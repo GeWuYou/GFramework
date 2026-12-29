@@ -72,13 +72,13 @@ Namespace: `GFramework.Godot.SourceGenerators.Abstractions`
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Containing class is not `partial` | Add the `partial` modifier |
-| `GF_Common_Class_002` | Error | Class already declares `Nodes` or `SceneTreeNodes` | Rename the conflicting member |
-| `GF_Godot_SceneTree_001` | Error | `[SceneTree]` applied to a nested class | Move the class to top-level namespace scope |
-| `GF_Godot_SceneTree_002` | Error | Target class does not derive from `Godot.Node` | Inherit from `Godot.Node` or a subtype |
-| `GF_Godot_SceneTree_003` | Error | No matching `.tscn` found in `AdditionalFiles` | Register the `.tscn` as `AdditionalFiles` or pass an explicit path |
-| `GF_Godot_SceneTree_004` | Error | Multiple `.tscn` candidates matched | Specify a disambiguated path in `[SceneTree("...")]` |
-| `GF_Godot_SceneTree_005` | Warning | Multiple node names normalized to the same identifier; numeric suffix appended | Rename one of the nodes to avoid ambiguity |
+| `GF_Common_001` | Error | Containing class is not `partial` | Add the `partial` modifier |
+| `GF_Common_002` | Error | Class already declares `Nodes` or `SceneTreeNodes` | Rename the conflicting member |
+| `GF_GodotSceneTree_001` | Error | `[SceneTree]` applied to a nested class | Move the class to top-level namespace scope |
+| `GF_GodotSceneTree_002` | Error | Target class does not derive from `Godot.Node` | Inherit from `Godot.Node` or a subtype |
+| `GF_GodotSceneTree_003` | Error | No matching `.tscn` found in `AdditionalFiles` | Register the `.tscn` as `AdditionalFiles` or pass an explicit path |
+| `GF_GodotSceneTree_004` | Error | Multiple `.tscn` candidates matched | Specify a disambiguated path in `[SceneTree("...")]` |
+| `GF_GodotSceneTree_005` | Warning | Multiple node names normalized to the same identifier; numeric suffix appended | Rename one of the nodes to avoid ambiguity |
 
 ## Related pages {#related}
 

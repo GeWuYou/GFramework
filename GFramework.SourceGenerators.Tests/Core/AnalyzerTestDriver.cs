@@ -30,7 +30,7 @@ public static class AnalyzerTestDriver<TAnalyzer>
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
 
         test.ExpectedDiagnostics.AddRange(diagnostics);

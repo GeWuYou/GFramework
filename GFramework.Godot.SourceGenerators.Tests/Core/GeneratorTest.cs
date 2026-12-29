@@ -27,14 +27,45 @@ public static class GeneratorTest<TGenerator>
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
+
+        AddPostInitSources(test.TestState.GeneratedSources);
 
         foreach (var (filename, content) in generatedSources)
             test.TestState.GeneratedSources.Add(
                 (typeof(TGenerator), filename, NormalizeLineEndings(content)));
 
         await test.RunAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     自动将生成器通过 <c>RegisterPostInitializationOutput</c> 注入的内部特性文件添加到期望生成源列表中。
+    /// </summary>
+    /// <param name="target">测试状态中的期望生成文件集合。</param>
+    public static void AddPostInitSources(Microsoft.CodeAnalysis.Testing.SourceFileCollection target)
+    {
+        var generator = new TGenerator();
+        ISourceGenerator sourceGenerator = generator switch
+        {
+            ISourceGenerator sg => sg,
+            IIncrementalGenerator ig => ig.AsSourceGenerator(),
+            _ => throw new InvalidOperationException(
+                $"Generator type '{typeof(TGenerator).FullName}' must implement ISourceGenerator or IIncrementalGenerator."),
+        };
+
+        var emptyCompilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            $"{typeof(TGenerator).Name}PostInitProbe",
+            [],
+            [],
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(sourceGenerator);
+        driver = driver.RunGenerators(emptyCompilation);
+
+        foreach (var generated in driver.GetRunResult().Results.SelectMany(static r => r.GeneratedSources))
+        {
+            target.Add((typeof(TGenerator), generated.HintName, generated.SourceText));
+        }
     }
 
     /// <summary>

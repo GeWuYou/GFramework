@@ -24,7 +24,7 @@ Install the generator package in the consuming project that declares the enum:
 dotnet add package GeWuYou.GFramework.Core.SourceGenerators
 ```
 
-The package automatically supplies `GFramework.Core.SourceGenerators.Abstractions.Enums.GenerateEnumExtensionsAttribute` at compile time.
+The generator automatically emits `internal` `GFramework.Core.SourceGenerators.Abstractions.Enums.GenerateEnumExtensionsAttribute` via `RegisterPostInitializationOutput` at compile time with zero runtime DLLs.
 
 ## Usage {#usage}
 
@@ -140,7 +140,7 @@ When an enum is declared in the global namespace (without a `namespace` declarat
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Attribute target is not a valid enum symbol | Apply `[GenerateEnumExtensions]` only to `enum` declarations |
+| `GF_Common_001` | Error | Attribute target is not a valid enum symbol | Apply `[GenerateEnumExtensions]` only to `enum` declarations |
 
 ## Related pages {#related}
 

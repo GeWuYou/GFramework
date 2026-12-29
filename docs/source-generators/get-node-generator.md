@@ -26,7 +26,7 @@ Install the generator package in your Godot C# project:
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 ```
 
-To enable compile-time `.tscn` node path and type validation (`GF_Godot_GetNode_007` / `GF_Godot_GetNode_008`), opt into scene file collection in your `.csproj`:
+To enable compile-time `.tscn` node path and type validation (`GF_GodotGetNode_007` / `GF_GodotGetNode_008`), opt into scene file collection in your `.csproj`:
 
 ```xml
 <PropertyGroup>
@@ -131,7 +131,7 @@ partial class TopBar
 }
 ```
 
-When your class **does** declare its own `public override void _Ready()`, the generator emits only `__InjectGetNodes_Generated()` and verifies that `_Ready()` calls it before reporting `GF_Godot_GetNode_006`:
+When your class **does** declare its own `public override void _Ready()`, the generator emits only `__InjectGetNodes_Generated()` and verifies that `_Ready()` calls it before reporting `GF_GodotGetNode_006`:
 
 ```csharp
 using GFramework.Godot.SourceGenerators.Abstractions;
@@ -179,16 +179,16 @@ In a custom `_Ready()`, always call `__InjectGetNodes_Generated()` **before** `_
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Containing class is not `partial` | Add `partial` to the class declaration |
-| `GF_Common_Class_002` | Error | Class already declares `__InjectGetNodes_Generated()` | Rename or remove the conflicting method |
-| `GF_Godot_GetNode_001` | Error | `[GetNode]` used inside a nested class | Move the class to top-level namespace scope |
-| `GF_Godot_GetNode_002` | Error | Target field is `static` | Remove `static` from the node field |
-| `GF_Godot_GetNode_003` | Error | Target field is `readonly` | Remove `readonly` so `_Ready()` can assign the field |
-| `GF_Godot_GetNode_004` | Error | Field type does not derive from `Godot.Node` | Use a `Godot.Node` subtype for the field |
-| `GF_Godot_GetNode_005` | Error | Field name cannot be converted into a node path (for example `_`) | Provide an explicit `Path` or rename the field |
-| `GF_Godot_GetNode_006` | Warning | Class defines `_Ready()` without calling `__InjectGetNodes_Generated()` | Call `__InjectGetNodes_Generated()` inside `_Ready()` or use `partial void OnGetNodeReadyGenerated()` |
-| `GF_Godot_GetNode_007` | Warning | Matching `.tscn` is included in `AdditionalFiles`, but a required node path does not exist in the scene | Fix the node name / `unique_name_in_owner` flag, or mark the field nullable / `Required = false` |
-| `GF_Godot_GetNode_008` | Warning | The Godot node type in the matching `.tscn` is incompatible with the field type | Align the field type with the scene node type |
+| `GF_Common_001` | Error | Containing class is not `partial` | Add `partial` to the class declaration |
+| `GF_Common_002` | Error | Class already declares `__InjectGetNodes_Generated()` | Rename or remove the conflicting method |
+| `GF_GodotGetNode_001` | Error | `[GetNode]` used inside a nested class | Move the class to top-level namespace scope |
+| `GF_GodotGetNode_002` | Error | Target field is `static` | Remove `static` from the node field |
+| `GF_GodotGetNode_003` | Error | Target field is `readonly` | Remove `readonly` so `_Ready()` can assign the field |
+| `GF_GodotGetNode_004` | Error | Field type does not derive from `Godot.Node` | Use a `Godot.Node` subtype for the field |
+| `GF_GodotGetNode_005` | Error | Field name cannot be converted into a node path (for example `_`) | Provide an explicit `Path` or rename the field |
+| `GF_GodotGetNode_006` | Warning | Class defines `_Ready()` without calling `__InjectGetNodes_Generated()` | Call `__InjectGetNodes_Generated()` inside `_Ready()` or use `partial void OnGetNodeReadyGenerated()` |
+| `GF_GodotGetNode_007` | Warning | Matching `.tscn` is included in `AdditionalFiles`, but a required node path does not exist in the scene | Fix the node name / `unique_name_in_owner` flag, or mark the field nullable / `Required = false` |
+| `GF_GodotGetNode_008` | Warning | The Godot node type in the matching `.tscn` is incompatible with the field type | Align the field type with the scene node type |
 
 ## Related pages {#related}
 

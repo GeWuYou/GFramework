@@ -23,7 +23,7 @@ difficulty: "intermediate"
 
 真正让上线游戏返工的往往不是语法错误，而是能一路瞒过本地试玩、直到特定切场景或发布构建才爆雷的隐蔽缺陷：忘记释放的事件订阅回调落到已销毁的 `Control` 上、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)` 导致续体掉到线程池后操作 `Label`、只调 `SetAnchorsPreset` 造成换分辨率后遮罩塌陷、硬编码 `InputMap` 动作字符串（`GF_Godot_002` 会捕获与已生成 `InputActions` 常量匹配的字面量，而非未知的拼写错误字符串，防止动作改名后静默失效），或在 `_Process` 热路径里随手写了 LINQ 引发间歇性 GC 卡顿。
 
-`GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，高频 5 类问题还自带 IDE 一键 CodeFix 自动修复。
+`GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，完整的 Godot + NativeAOT 游戏仓库可直接使用 `GodotGameStrict` 预设，高频 7 类问题还自带 IDE 一键 CodeFix 自动修复。
 
 该包是纯编译期 Roslyn 分析器（`PrivateAssets="all"`），不携带运行时程序集，也不会向消费工程引入运行时传递依赖。分析器通过编译上下文动态解析 GFramework 与 Godot 符号，因此可独立安装到不同版本的 GFramework 或纯 C# 项目中。
 
@@ -82,15 +82,17 @@ dotnet add package GeWuYou.GFramework.Analyzers
 
 ## 内置 Roslyn CodeFix 快速修复 {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 5 个零运行时依赖的 `CodeFixProvider`，全部支持 IDE 灯泡一键修复以及项目/解决方案级 **Fix All** 批量修复：
+`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 7 个零运行时依赖的 `CodeFixProvider`，全部支持 IDE 灯泡一键修复以及项目/解决方案级 **Fix All** 批量修复：
 
 | 诊断 ID | 自动修复动作 |
 | --- | --- |
 | `GF_Godot_001` | 将 `SetAnchorsPreset(...)` 重写为 `SetAnchorsAndOffsetsPreset(...)`（若存在不兼容的旧 `keepOffsets` 布尔参数则一并移除） |
 | `GF_Godot_002` | 将硬编码输入动作字符串字面量替换为 `InputActions.<Constant>`（未导入命名空间时自动使用 `global::GFramework.Godot.Generated.InputActions.<Constant>`） |
+| `GF_Life_001` | 将丢弃的 `IResourceHandle<T>` 租约捕获到 `using var lease = ...;`，或将内联 `.Resource` 解引用提取为作用域 `using var` 租约后再读取 `.Resource` |
 | `GF_Life_002` | 提供显式丢弃（`_ = ...;`）与捕获到不冲突局部变量（`var handle = ...;`）两种修复动作 |
 | `GF_Life_003` | 移除 `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)`，或为包含 `SuppressThrowing` 等其他标志位的调用补齐 `ConfigureAwaitOptions.ContinueOnCapturedContext` |
-| `GF_Common_Class_001` | 为缺失 `partial` 的源生成器目标类、`record` 与 `record struct` 自动补充 `partial` 修饰符 |
+| `GF_Det_001` | 将非确定性时钟调用改写为作用域内已有 `TimeProvider`（或自动注入 `TimeProvider` 参数），将 `Random.Shared` 映射为作用域内 `DeterministicRandom`，或为非模拟边界插入可审计的 `#pragma warning disable/restore GF_Det_001` |
+| `GF_Common_001` | 为缺失 `partial` 的源生成器目标类、`record` 与 `record struct` 自动补充 `partial` 修饰符 |
 
 ### `GF_Godot_001`：裸调 `SetAnchorsPreset` {#codefix-gf-godot-001}
 
@@ -165,6 +167,41 @@ public sealed partial class PlayerMovement : CharacterBody2D
             InputActions.MoveDown);
         Velocity = direction * 240f;
         MoveAndSlide();
+    }
+}
+```
+
+### `GF_Life_001`：未捕获的资源租约 {#codefix-gf-life-001}
+
+**修复前**（内联访问 `.Resource` 会丢弃返回的 `IResourceHandle<T>`，导致引用计数永远不会归还）：
+
+```csharp
+using GFramework.Core.Abstractions.Resource;
+
+namespace MyGame.UI;
+
+public sealed class PortraitLoader
+{
+    public string ReadTitle(IResourceManager resources)
+    {
+        return resources.Acquire<string>("ui/title").Resource;
+    }
+}
+```
+
+**修复后**（CodeFix：*Extract resource lease into 'using' variable*）：
+
+```csharp
+using GFramework.Core.Abstractions.Resource;
+
+namespace MyGame.UI;
+
+public sealed class PortraitLoader
+{
+    public string ReadTitle(IResourceManager resources)
+    {
+        using var lease = resources.Acquire<string>("ui/title");
+        return lease.Resource;
     }
 }
 ```
@@ -272,7 +309,35 @@ public sealed partial class SaveBanner : Control
 }
 ```
 
-### `GF_Common_Class_001`：源生成器目标类缺少 `partial` {#codefix-gf-common-class-001}
+### `GF_Det_001`：非确定性时钟或随机数调用 {#codefix-gf-det-001}
+
+**修复前**（在确定性模拟代码中直接读取系统时钟 `DateTime.UtcNow` 会破坏回放一致性）：
+
+```csharp
+using System;
+
+namespace MyGame.Sim;
+
+public sealed class TurnClock(TimeProvider clock)
+{
+    public DateTime ReadUtc() => DateTime.UtcNow;
+}
+```
+
+**修复后**（CodeFix：*Use deterministic TimeProvider 'clock'*；若作用域内尚无 `TimeProvider`，可选择 *Inject 'TimeProvider' parameter*；遥测或日志边界可选择 *Suppress GF_Det_001 for non-simulation boundary*）：
+
+```csharp
+using System;
+
+namespace MyGame.Sim;
+
+public sealed class TurnClock(TimeProvider clock)
+{
+    public DateTime ReadUtc() => clock.GetUtcNow().UtcDateTime;
+}
+```
+
+### `GF_Common_001`：源生成器目标类缺少 `partial` {#codefix-gf-common-001}
 
 **修复前**（非 `partial` 类型无法接收生成器发射的 `__InjectGetNodes_Generated()`）：
 
@@ -330,19 +395,20 @@ public sealed partial class HudBar : HBoxContainer
 
 ## 快速接入预设 {#presets}
 
-### 按需启用的 `.globalconfig` 预设（`GodotStrict` 与 `CoreAot`） {#preset-globalconfig}
+### 按需启用的 `.globalconfig` 预设（`GodotStrict`、`CoreAot` 与 `GodotGameStrict`） {#preset-globalconfig}
 
-`GeWuYou.GFramework.Analyzers` 通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供两套按需开启的 `.globalconfig` 预设。未设置 `GFrameworkAnalyzerPreset` 时不注入任何预设文件，完全保持默认行为；两套预设均声明 `global_level = -10`，因此项目 `.editorconfig` 中的局部覆盖始终优先。
+`GeWuYou.GFramework.Analyzers` 通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供三套按需开启的 `.globalconfig` 预设。未设置 `GFrameworkAnalyzerPreset` 时不注入任何预设文件，完全保持默认行为；所有预设均声明 `global_level = -10`，因此项目 `.editorconfig` 中的局部覆盖始终优先。
 
 ```xml
 <PropertyGroup>
-  <!-- 可选值：GodotStrict、CoreAot，或以分号组合 GodotStrict;CoreAot -->
-  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  <!-- 可选值：GodotStrict、CoreAot、GodotGameStrict，或以分号组合 -->
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
 </PropertyGroup>
 ```
 
 - **`GodotStrict`**：将 `GF_Arch_002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001` 提升为 `error`，并开启 `GF_Godot_002`、`GF_Godot_003`（内联主题覆写）与 `GF_Godot_004`（热路径堆分配）为 `warning`。
 - **`CoreAot`**：开启 `gframework_reflection.forbid_reflection = true`（`GF_Reflect_001` 为 `error`），启用 `GF_Det_001`（`warning`），并将 `GF_Arch_001..002`、`GF_Life_001..002`、`GF_Config_001` 设为 `error`。
+- **`GodotGameStrict`**：面向正式 Godot + NativeAOT 游戏仓库的严格组合基线。启用 `gframework_reflection.forbid_reflection = true`、`allow_embedded_resources = true`、`forbid_reflection_json = true` 与 `forbid_dynamic = true`；将 `GF_Reflect_001`、`GF_Det_001`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001..004` 全部设为 `error`，并以 `warning` 启用 `GF_Size_003`。
 
 ### 零配置最小安全预设 {#preset-minimal}
 

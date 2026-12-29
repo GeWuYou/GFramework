@@ -402,15 +402,15 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `UiAuditManifest(int SchemaVersion, string Resolution, int ViewportWidth, int ViewportHeight, string GeneratedAtUtc, bool OverallPass, int TotalErrors, int TotalWarnings, IReadOnlyList<UiAuditScreenEntry> Screens)` | 多画面 UI 可读性审计清单根对象（落盘为 `audit_manifest.json`）。 |
-| 属性 | `bool OverallPass { get; init; }` | — |
-| 属性 | `int SchemaVersion { get; init; }` | — |
-| 属性 | `int TotalErrors { get; init; }` | — |
-| 属性 | `int TotalWarnings { get; init; }` | — |
-| 属性 | `int ViewportHeight { get; init; }` | — |
-| 属性 | `int ViewportWidth { get; init; }` | — |
-| 属性 | `IReadOnlyList<UiAuditScreenEntry> Screens { get; init; }` | — |
-| 属性 | `string GeneratedAtUtc { get; init; }` | — |
-| 属性 | `string Resolution { get; init; }` | — |
+| 属性 | `bool OverallPass { get; init; }` | 所有画面是否均通过可读性误差门禁。 |
+| 属性 | `int SchemaVersion { get; init; }` | 审计清单格式版本号。 |
+| 属性 | `int TotalErrors { get; init; }` | 所有画面累计发现的错误级问题数。 |
+| 属性 | `int TotalWarnings { get; init; }` | 所有画面累计发现的警告级问题数。 |
+| 属性 | `int ViewportHeight { get; init; }` | 审计视口高度（像素）。 |
+| 属性 | `int ViewportWidth { get; init; }` | 审计视口宽度（像素）。 |
+| 属性 | `IReadOnlyList<UiAuditScreenEntry> Screens { get; init; }` | 按采集顺序排列的各画面审计结果列表。 |
+| 属性 | `string GeneratedAtUtc { get; init; }` | 清单生成时间的 ISO-8601 UTC 字符串。 |
+| 属性 | `string Resolution { get; init; }` | 审计运行使用的分辨率标签（例如 `1920x1080`）。 |
 
 ### `UiAuditScreenEntry` {#type-gframework-godot-acceptance-uiauditscreenentry}
 
@@ -421,28 +421,28 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `UiAuditScreenEntry(string ScreenId, string FileName, string Title, int Width, int Height, long FileSizeBytes, bool IsNonBlank, double LumaStdDev, double NonBlackRatio, int DistinctSampledColors, double HudCoveragePercent, int VisibleControls, int VisibleLabels, int VisibleButtons, int OverlapCount, int ViewportClipCount, int LabelTruncationCount, int UnlocalizedKeyCount, int SmallButtonCount, UiContrastSummary Contrast, IReadOnlyList<UiReadabilityIssue> Issues, IReadOnlyDictionary<string, string>? Metadata)` | 单个审计画面的完整布局、像素、对比度与可选业务元数据条目。 |
-| 属性 | `bool IsNonBlank { get; init; }` | — |
-| 属性 | `double HudCoveragePercent { get; init; }` | — |
-| 属性 | `double LumaStdDev { get; init; }` | — |
-| 属性 | `double NonBlackRatio { get; init; }` | — |
-| 属性 | `int DistinctSampledColors { get; init; }` | — |
-| 属性 | `int Height { get; init; }` | — |
-| 属性 | `int LabelTruncationCount { get; init; }` | — |
-| 属性 | `int OverlapCount { get; init; }` | — |
-| 属性 | `int SmallButtonCount { get; init; }` | — |
-| 属性 | `int UnlocalizedKeyCount { get; init; }` | — |
-| 属性 | `int ViewportClipCount { get; init; }` | — |
-| 属性 | `int VisibleButtons { get; init; }` | — |
-| 属性 | `int VisibleControls { get; init; }` | — |
-| 属性 | `int VisibleLabels { get; init; }` | — |
-| 属性 | `int Width { get; init; }` | — |
-| 属性 | `IReadOnlyDictionary<string, string>? Metadata { get; init; }` | — |
-| 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
-| 属性 | `long FileSizeBytes { get; init; }` | — |
-| 属性 | `string FileName { get; init; }` | — |
-| 属性 | `string ScreenId { get; init; }` | — |
-| 属性 | `string Title { get; init; }` | — |
-| 属性 | `UiContrastSummary Contrast { get; init; }` | — |
+| 属性 | `bool IsNonBlank { get; init; }` | 截图是否包含有效非纯色画面内容。 |
+| 属性 | `double HudCoveragePercent { get; init; }` | 可见 HUD 控件占视口面积百分比。 |
+| 属性 | `double LumaStdDev { get; init; }` | 采样像素亮度标准差。 |
+| 属性 | `double NonBlackRatio { get; init; }` | 非纯黑采样像素占比（0.0–1.0）。 |
+| 属性 | `int DistinctSampledColors { get; init; }` | 采样区域内的独立颜色数量。 |
+| 属性 | `int Height { get; init; }` | 截图像素高度。 |
+| 属性 | `int LabelTruncationCount { get; init; }` | 文本发生截断的标签数量。 |
+| 属性 | `int OverlapCount { get; init; }` | 检测到的非预期控件重叠数量。 |
+| 属性 | `int SmallButtonCount { get; init; }` | 点击区域小于最小触控/易读阈值的按钮数量。 |
+| 属性 | `int UnlocalizedKeyCount { get; init; }` | 疑似未本地化的原始键文本数量。 |
+| 属性 | `int ViewportClipCount { get; init; }` | 超出视口边界被裁切的控件数量。 |
+| 属性 | `int VisibleButtons { get; init; }` | 当前画面中可见按钮总数。 |
+| 属性 | `int VisibleControls { get; init; }` | 当前画面中可见控件总数。 |
+| 属性 | `int VisibleLabels { get; init; }` | 当前画面中可见标签总数。 |
+| 属性 | `int Width { get; init; }` | 截图像素宽度。 |
+| 属性 | `IReadOnlyDictionary<string, string>? Metadata { get; init; }` | 可选的附加业务元数据键值对。 |
+| 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | 当前画面检测到的全部可读性问题明细。 |
+| 属性 | `long FileSizeBytes { get; init; }` | 截图文件大小（字节）。 |
+| 属性 | `string FileName { get; init; }` | 导出的截图文件名。 |
+| 属性 | `string ScreenId { get; init; }` | 画面稳定标识符。 |
+| 属性 | `string Title { get; init; }` | 用于人类审计报告的画面标题。 |
+| 属性 | `UiContrastSummary Contrast { get; init; }` | 画面前景与背景文字对比度汇总指标。 |
 
 ### `UiContrastSummary` {#type-gframework-godot-acceptance-uicontrastsummary}
 

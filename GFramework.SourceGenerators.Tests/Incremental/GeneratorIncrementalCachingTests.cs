@@ -18,33 +18,11 @@ namespace GFramework.SourceGenerators.Tests.Incremental;
 public sealed class GeneratorIncrementalCachingTests
 {
     private const string CoreContractsSource = """
-        using System;
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-        {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class PriorityAttribute : Attribute
-            {
-                public int Value { get; }
-                public PriorityAttribute(int value) { Value = value; }
-            }
-        }
-
         namespace GFramework.Core.Abstractions.Bases
         {
             public interface IPrioritized
             {
                 int Priority { get; }
-            }
-        }
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Enums
-        {
-            [AttributeUsage(AttributeTargets.Enum, Inherited = false, AllowMultiple = false)]
-            public sealed class GenerateEnumExtensionsAttribute : Attribute
-            {
-                public bool GenerateIsMethods { get; set; } = true;
-                public bool GenerateIsInMethod { get; set; } = true;
             }
         }
         """;
@@ -193,7 +171,9 @@ public sealed class GeneratorIncrementalCachingTests
 
         var targetChangedRun = unrelatedRun.RunGenerators(
             baseCompilation.ReplaceSyntaxTree(targetTree, editedTargetTree));
-        var generated = targetChangedRun.GetRunResult().GeneratedTrees.Single().ToString();
+        var generated = targetChangedRun.GetRunResult().Results.Single().GeneratedSources
+            .Single(static s => !string.Equals(s.HintName, "PriorityAttribute.g.cs", StringComparison.Ordinal))
+            .SourceText.ToString();
         Assert.That(generated, Does.Contain("Priority => 42;"));
     }
 
@@ -307,9 +287,18 @@ public sealed class GeneratorIncrementalCachingTests
         Assert.That(result.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var other = driver.RunGenerators(CreateCompilation("Determinism",
             CSharpSyntaxTree.ParseText(code, path: "Other/Z.cs"), contracts));
-        Assert.That(first.GetRunResult().GeneratedTrees.Single().ToString(),
-            Is.EqualTo(other.GetRunResult().GeneratedTrees.Single().ToString()));
-        Assert.That(first.RunGenerators(input.RemoveSyntaxTrees(target)).GetRunResult().GeneratedTrees, Is.Empty);
+        Assert.That(
+            first.GetRunResult().Results.Single().GeneratedSources
+                .Single(static s => !string.Equals(s.HintName, "PriorityAttribute.g.cs", StringComparison.Ordinal))
+                .SourceText.ToString(),
+            Is.EqualTo(
+                other.GetRunResult().Results.Single().GeneratedSources
+                    .Single(static s => !string.Equals(s.HintName, "PriorityAttribute.g.cs", StringComparison.Ordinal))
+                    .SourceText.ToString()));
+        Assert.That(
+            first.RunGenerators(input.RemoveSyntaxTrees(target)).GetRunResult().Results.Single().GeneratedSources
+                .Where(static s => !string.Equals(s.HintName, "PriorityAttribute.g.cs", StringComparison.Ordinal)),
+            Is.Empty);
         using var cancelled = new System.Threading.CancellationTokenSource();
         cancelled.Cancel();
         Assert.Catch<OperationCanceledException>(() => driver.RunGenerators(input, cancelled.Token));

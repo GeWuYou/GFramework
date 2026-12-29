@@ -118,7 +118,7 @@ Do not reference `*.SourceGenerators` or `GeWuYou.GFramework.Analyzers` from sha
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | Compile-time CQRS handler registry generation (eliminates runtime assembly scanning for NativeAOT) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | JSON Schema to typed C# configuration loader generation |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot project metadata, `InputActions` constants, typed node lookup, signal binding, scene wrappers, and exported collection registration |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn static analyzers, 5 built-in CodeFixes, and `GodotStrict`/`CoreAot` presets |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn static analyzers, 7 built-in CodeFixes, and `GodotStrict`/`CoreAot`/`GodotGameStrict` presets |
 
 ### Testing Package (`GeWuYou.GFramework.Testing`) {#testing-package}
 
@@ -154,14 +154,14 @@ dotnet add package GeWuYou.GFramework.Networking.Steam
 dotnet add package GeWuYou.GFramework.Testing
 ```
 
-## Roslyn Analyzer Presets & 5 Built-in CodeFixes {#analyzers}
+## Roslyn Analyzer Presets & 7 Built-in CodeFixes {#analyzers}
 
 After installing `GeWuYou.GFramework.Analyzers` (or `GeWuYou.GFramework.Godot.All`), you do not have to hand-author a huge `.editorconfig` from scratch. Set `<GFrameworkAnalyzerPreset>` in your `.csproj` to opt into bundled `.globalconfig` presets (`global_level = -10`, so your project `.editorconfig` always wins for local overrides):
 
 ```xml
 <PropertyGroup>
-  <!-- Valid values: GodotStrict, CoreAot, or GodotStrict;CoreAot -->
-  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  <!-- Valid values: GodotStrict, CoreAot, GodotGameStrict, or semicolon-separated combinations -->
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
 </PropertyGroup>
 ```
 
@@ -169,8 +169,9 @@ After installing `GeWuYou.GFramework.Analyzers` (or `GeWuYou.GFramework.Godot.Al
 | --- | --- | --- |
 | **`GodotStrict`** | Godot 4.8 presentation & host projects | Elevates composition-root leaks (`GF_Arch_002`), handle/lease leaks & main-thread `ConfigureAwait(false)` (`GF_Life_001..003`), and `SetAnchorsPreset` (`GF_Godot_001`) to errors; enables warnings for hardcoded input actions (`GF_Godot_002`), inline theme overrides (`GF_Godot_003`), and `_Process`/`_PhysicsProcess` hot-path allocations (`GF_Godot_004`) |
 | **`CoreAot`** | Pure C# rule cores, simulations, NativeAOT apps | Enables compile-time reflection gate (`GF_Reflect_001` as error), determinism guard (`GF_Det_001` catching `Random`/`DateTime.Now`/`Guid.NewGuid`), and strict layer/lifecycle enforcement |
+| **`GodotGameStrict`** | Full Godot 4.8 + NativeAOT production game repositories | Combines reflection (`GF_Reflect_001`), determinism (`GF_Det_001`), layer/composition-root (`GF_Arch_001..002`), lifecycle (`GF_Life_001..003`), config (`GF_Config_001`), and Godot (`GF_Godot_001..004`) rules at `error`, plus `GF_Size_003` at `warning` |
 
-In Rider, Visual Studio, or VS Code C# Dev Kit, 5 high-frequency diagnostics ship with one-click CodeFixes: `GF_Godot_001` (rewrites to `SetAnchorsAndOffsetsPreset`), `GF_Godot_002` (replaces with generated `InputActions.<Constant>`), `GF_Life_002` (captures handle or inserts explicit `_ =`), `GF_Life_003` (removes `.ConfigureAwait(false)`), and `GF_Common_Class_001` (adds missing `partial`). See the full [Roslyn Analyzers Guide](../analyzers/index.md).
+In Rider, Visual Studio, or VS Code C# Dev Kit, 7 high-frequency diagnostics ship with one-click CodeFixes: `GF_Godot_001` (rewrites to `SetAnchorsAndOffsetsPreset`), `GF_Godot_002` (replaces with generated `InputActions.<Constant>`), `GF_Life_001` (captures/extracts `using var` resource lease), `GF_Life_002` (captures handle or inserts explicit `_ =`), `GF_Life_003` (removes `.ConfigureAwait(false)`), `GF_Det_001` (rewrites to `TimeProvider`/`DeterministicRandom` or auditable pragma), and `GF_Common_001` (adds missing `partial`). See the full [Roslyn Analyzers Guide](../analyzers/index.md).
 
 ## Logging for Standalone Console Apps (v4.0 Change) {#console-logging}
 
@@ -234,7 +235,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 config/features=PackedStringArray("4.8", "C#")
 ```
 
-After upgrading, follow [Integrate Godot](../tutorials/godot-integration.md) to verify scene composition and the smoke workflow. If you are also moving from v3.x to v4.0.0, check the [v4.0.0 Migration Guide](../guides/migration-v4.md).
+After upgrading, follow [Integrate Godot](../tutorials/godot-integration.md) to verify scene composition and the smoke workflow. If you are moving from v4.x to v5.0.0, check the [v5.0.0 Migration Guide](../guides/migration-v5.md).
 
 ## Optional Package Global Usings {#generators}
 
@@ -260,4 +261,4 @@ See the [Source Generators Guide](../source-generators/index.md) for the complet
 
 ## Where to Go Next {#next}
 
-<NextStepCards :columns="2" :items='[{"badge":"Hands-on","title":"5-Minute Quickstart","description":"Run Samples/MinimalGameLoop to see reactive state, combat event subscriptions, and StateMachine transitions.","href":"/getting-started/quick-start.html"},{"badge":"Godot Walkthrough","title":"Build a Godot Game","description":"Assemble a complete Godot 4 project skeleton on GeWuYou.GFramework.Godot.All with engine-free unit tests.","href":"/tutorials/godot-complete-project.html"},{"badge":"Guardrails","title":"Roslyn Analyzers Guide","description":"Explore every GF_* rule, built-in CodeFixes, and layered .editorconfig templates.","href":"/analyzers/index.html"},{"badge":"v3 Upgrade","title":"v4.0.0 Migration Guide","description":"Review all 5 breaking changes and the quick upgrade checklist.","href":"/guides/migration-v4.html"}]' />
+<NextStepCards :columns="2" :items='[{"badge":"Hands-on","title":"5-Minute Quickstart","description":"Run Samples/MinimalGameLoop to see reactive state, combat event subscriptions, and StateMachine transitions.","href":"/getting-started/quick-start.html"},{"badge":"Godot Walkthrough","title":"Build a Godot Game","description":"Assemble a complete Godot 4 project skeleton on GeWuYou.GFramework.Godot.All with engine-free unit tests.","href":"/tutorials/godot-complete-project.html"},{"badge":"Guardrails","title":"Roslyn Analyzers Guide","description":"Explore every GF_* rule, built-in CodeFixes, and layered .editorconfig templates.","href":"/analyzers/index.html"},{"badge":"v5 Upgrade","title":"v5.0.0 Migration Guide","description":"Review breaking changes, 97 normalized GF_* IDs, and the quick upgrade checklist.","href":"/guides/migration-v5.html"}]' />

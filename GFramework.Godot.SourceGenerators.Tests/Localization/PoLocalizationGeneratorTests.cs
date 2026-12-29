@@ -198,10 +198,10 @@ public sealed class PoLocalizationGeneratorTests
         var ids = result.Diagnostics.Select(static d => d.Id).ToArray();
         Assert.Multiple(() =>
         {
-            Assert.That(ids, Does.Contain("GF_Godot_L10n_001"));
-            Assert.That(ids, Does.Contain("GF_Godot_L10n_002"));
-            Assert.That(ids, Does.Contain("GF_Godot_L10n_003"));
-            Assert.That(ids, Does.Contain("GF_Godot_L10n_005"));
+            Assert.That(ids, Does.Contain("GF_GodotL10n_001"));
+            Assert.That(ids, Does.Contain("GF_GodotL10n_002"));
+            Assert.That(ids, Does.Contain("GF_GodotL10n_003"));
+            Assert.That(ids, Does.Contain("GF_GodotL10n_005"));
         });
     }
 
@@ -247,9 +247,9 @@ public sealed class PoLocalizationGeneratorTests
         var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.Multiple(() =>
         {
-            Assert.That(genIds, Does.Contain("GF_Godot_L10n_002"));
-            Assert.That(genIds, Does.Contain("GF_Godot_L10n_004"));
-            Assert.That(genIds, Does.Contain("GF_Godot_L10n_005"));
+            Assert.That(genIds, Does.Contain("GF_GodotL10n_002"));
+            Assert.That(genIds, Does.Contain("GF_GodotL10n_004"));
+            Assert.That(genIds, Does.Contain("GF_GodotL10n_005"));
             Assert.That(compileErrors, Is.Empty);
         });
     }

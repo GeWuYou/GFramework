@@ -13,19 +13,6 @@ namespace GFramework.SourceGenerators.Tests.Bases;
 public sealed class PriorityGeneratorDiagnosticsTests
 {
     private const string ContractsHeader = """
-        using System;
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-        {
-            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
-            public sealed class PriorityAttribute : Attribute
-            {
-                public int Value { get; }
-                public PriorityAttribute(int value) { Value = value; }
-                public PriorityAttribute() { Value = 0; }
-            }
-        }
-
         namespace GFramework.Core.Abstractions.Bases
         {
             public interface IPrioritized
@@ -54,8 +41,8 @@ public sealed class PriorityGeneratorDiagnosticsTests
 
         var result = RunGenerator(source);
 
-        Assert.That(result.GeneratedTrees, Is.Empty);
-        var diagnostic = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Common_Class_001", StringComparison.Ordinal));
+        Assert.That(GetNonPostInitSources(result), Is.Empty);
+        var diagnostic = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Common_001", StringComparison.Ordinal));
         Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Error));
         Assert.That(diagnostic.GetMessage(), Does.Contain("NotPartialSystem"));
     }
@@ -82,7 +69,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
 
         var result = RunGenerator(source);
 
-        Assert.That(result.GeneratedTrees, Is.Empty);
+        Assert.That(GetNonPostInitSources(result), Is.Empty);
         var diagnostic = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Priority_005", StringComparison.Ordinal));
         Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Error));
         Assert.That(diagnostic.GetMessage(), Does.Contain("InnerSystem"));
@@ -109,7 +96,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
 
         var result = RunGenerator(source);
 
-        Assert.That(result.GeneratedTrees, Is.Empty);
+        Assert.That(GetNonPostInitSources(result), Is.Empty);
         var diagnostic = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Priority_002", StringComparison.Ordinal));
         Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Warning));
         Assert.That(diagnostic.GetMessage(), Does.Contain("ManualPrioritySystem"));
@@ -134,7 +121,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
 
         var result = RunGenerator(source);
 
-        Assert.That(result.GeneratedTrees, Is.Empty);
+        Assert.That(GetNonPostInitSources(result), Is.Empty);
         var diagnostic = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Priority_004", StringComparison.Ordinal));
         Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Error));
     }
@@ -154,8 +141,9 @@ public sealed class PriorityGeneratorDiagnosticsTests
         var result = RunGenerator(source);
 
         Assert.That(result.Diagnostics.Where(static d => d.Severity >= DiagnosticSeverity.Warning), Is.Empty);
-        Assert.That(result.GeneratedTrees, Has.Length.EqualTo(1));
-        var generated = result.GeneratedTrees[0].GetText().ToString();
+        var generatedSources = GetNonPostInitSources(result);
+        Assert.That(generatedSources, Has.Length.EqualTo(1));
+        var generated = generatedSources[0].SourceText.ToString();
         Assert.That(generated, Does.Not.Contain("namespace "));
         Assert.That(generated, Does.Contain("partial class GlobalNamespaceSystem : global::GFramework.Core.Abstractions.Bases.IPrioritized"));
         Assert.That(generated, Does.Contain("public int Priority => 7;"));
@@ -193,7 +181,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
                 trackIncrementalGeneratorSteps: true));
 
         driver = driver.RunGenerators(compilation);
-        var firstSource = driver.GetRunResult().Results.Single().GeneratedSources.Single().SourceText.ToString();
+        var firstSource = GetNonPostInitSources(driver.GetRunResult()).Single().SourceText.ToString();
 
         // 相同编译再次运行应完全命中 Roslyn 增量缓存
         driver = driver.RunGenerators(compilation);
@@ -211,9 +199,9 @@ public sealed class PriorityGeneratorDiagnosticsTests
         var secondCompilation = compilation.AddSyntaxTrees(
             CSharpSyntaxTree.ParseText("namespace Unrelated { public sealed class Helper {} }"));
         driver = driver.RunGenerators(secondCompilation);
-        var secondResult = driver.GetRunResult().Results.Single();
-        Assert.That(secondResult.GeneratedSources, Has.Length.EqualTo(1));
-        Assert.That(secondResult.GeneratedSources[0].SourceText.ToString(), Is.EqualTo(firstSource));
+        var secondSources = GetNonPostInitSources(driver.GetRunResult());
+        Assert.That(secondSources, Has.Length.EqualTo(1));
+        Assert.That(secondSources[0].SourceText.ToString(), Is.EqualTo(firstSource));
     }
 
     private const string PartialRecordSource = ContractsHeader + """
@@ -241,7 +229,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
         }
         """;
 
-    /// <summary>验证 <c>partial record</c> 与 <c>partial record struct</c> 可正确生成并编译，且非 partial 记录触发 <c>GF_Common_Class_001</c>。</summary>
+    /// <summary>验证 <c>partial record</c> 与 <c>partial record struct</c> 可正确生成并编译，且非 partial 记录触发 <c>GF_Common_001</c>。</summary>
     [Test]
     public void PartialRecordAndRecordStruct_ShouldGenerateAndCompileCleanly()
     {
@@ -258,6 +246,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updatedCompilation, out var generatorDiagnostics);
 
         var runResult = driver.GetRunResult();
+        var generatedSources = GetNonPostInitSources(runResult);
         var compileErrors = updatedCompilation.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)
             .ToArray();
@@ -266,18 +255,18 @@ public sealed class PriorityGeneratorDiagnosticsTests
         {
             Assert.That(generatorDiagnostics, Is.Empty);
             Assert.That(compileErrors, Is.Empty);
-            Assert.That(runResult.GeneratedTrees, Has.Length.EqualTo(2));
+            Assert.That(generatedSources, Has.Length.EqualTo(2));
             Assert.That(
-                runResult.GeneratedTrees.Select(static t => t.GetText().ToString()),
+                generatedSources.Select(static t => t.SourceText.ToString()),
                 Has.Some.Contain("partial record PrioritizedRecord : global::GFramework.Core.Abstractions.Bases.IPrioritized"));
             Assert.That(
-                runResult.GeneratedTrees.Select(static t => t.GetText().ToString()),
+                generatedSources.Select(static t => t.SourceText.ToString()),
                 Has.Some.Contain("partial record struct PrioritizedRecordStruct : global::GFramework.Core.Abstractions.Bases.IPrioritized"));
         });
 
         var errorResult = RunGenerator(NonPartialRecordSource);
-        Assert.That(errorResult.GeneratedTrees, Is.Empty);
-        Assert.That(errorResult.Diagnostics.Select(static d => d.Id), Is.EqualTo((string[])["GF_Common_Class_001"]));
+        Assert.That(GetNonPostInitSources(errorResult), Is.Empty);
+        Assert.That(errorResult.Diagnostics.Select(static d => d.Id), Is.EqualTo((string[])["GF_Common_001"]));
     }
 
     /// <summary>验证不同命名空间/下划线边界与泛型重载类型在 PriorityGenerator 中不会发生 HintName 冲突。</summary>
@@ -316,7 +305,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
             """;
 
         var result = RunGenerator(source);
-        var hintNames = result.Results.Single().GeneratedSources.Select(static s => s.HintName).ToArray();
+        var hintNames = GetNonPostInitSources(result).Select(static s => s.HintName).ToArray();
 
         Assert.Multiple(() =>
         {
@@ -324,6 +313,16 @@ public sealed class PriorityGeneratorDiagnosticsTests
             Assert.That(hintNames, Has.Length.EqualTo(4));
             Assert.That(hintNames.Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(4));
         });
+    }
+
+    private static GeneratedSourceResult[] GetNonPostInitSources(GeneratorDriverRunResult result)
+    {
+        return
+        [
+            .. result.Results
+                .SelectMany(static r => r.GeneratedSources)
+                .Where(static s => !string.Equals(s.HintName, "PriorityAttribute.g.cs", StringComparison.Ordinal)),
+        ];
     }
 
     private static GeneratorDriverRunResult RunGenerator(string source)

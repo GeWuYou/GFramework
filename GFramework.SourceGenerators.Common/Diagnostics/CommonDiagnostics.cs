@@ -12,7 +12,7 @@ public static class CommonDiagnostics
     ///     定义类必须为partial的诊断描述符
     /// </summary>
     /// <remarks>
-    ///     诊断ID: GF001
+    ///     诊断ID: GF_Common_001
     ///     诊断消息: "Class '{0}' must be declared partial for code generation"
     ///     分类: GFramework.Common
     ///     严重性: Error
@@ -20,12 +20,12 @@ public static class CommonDiagnostics
     /// </remarks>
     public static readonly DiagnosticDescriptor ClassMustBePartial =
         new(
-            "GF_Common_Class_001",
+            "GF_Common_001",
             "Class must be partial",
             "Class '{0}' must be declared partial for code generation",
             "GFramework.Common",
             DiagnosticSeverity.Error,
-isEnabledByDefault: true
+            isEnabledByDefault: true
         );
 
     /// <summary>
@@ -37,19 +37,19 @@ isEnabledByDefault: true
     /// </remarks>
     public static readonly DiagnosticDescriptor GeneratedMethodNameConflict =
         new(
-            "GF_Common_Class_002",
+            "GF_Common_002",
             "Generated method name conflicts with an existing member",
             "Class '{0}' already defines method '{1}()', which conflicts with generated code",
             "GFramework.Common",
             DiagnosticSeverity.Error,
-isEnabledByDefault: true
+            isEnabledByDefault: true
         );
 
     /// <summary>
     ///     定义源代码生成器跟踪信息的诊断描述符
     /// </summary>
     /// <remarks>
-    ///     诊断ID: GF_Common_Trace_001
+    ///     诊断ID: GF_Common_003
     ///     诊断消息: "{0}"
     ///     分类: GFramework.Trace
     ///     严重性: Info
@@ -57,12 +57,12 @@ isEnabledByDefault: true
     /// </remarks>
     public static readonly DiagnosticDescriptor GeneratorTrace =
         new(
-            "GF_Common_Trace_001",
+            "GF_Common_003",
             "Source generator trace",
             "{0}",
             "GFramework.Trace",
             DiagnosticSeverity.Info,
-isEnabledByDefault: true
+            isEnabledByDefault: true
         );
 
     /// <summary>

@@ -177,29 +177,29 @@ sequenceDiagram
 ## 约束与注意事项 {#pitfalls}
 
 ::: warning 强制精确签名匹配
-回调方法必须返回 `void`、非静态、非泛型，且参数个数、参数类型及 `ref`/`out`/`in` 修饰符必须与事件委托完全一致，否则触发 `GF_Godot_BindNodeSignal_007`。
+回调方法必须返回 `void`、非静态、非泛型，且参数个数、参数类型及 `ref`/`out`/`in` 修饰符必须与事件委托完全一致，否则触发 `GF_GodotBindNodeSignal_007`。
 :::
 
 ::: warning 不会自动生成 `_Ready()` 或 `_ExitTree()`
-与 `[GetNode]` 不同，该生成器只发射 `__BindNodeSignals_Generated()` 和 `__UnbindNodeSignals_Generated()`。请在 `_Ready()` 和 `_ExitTree()` 中显式调用对应钩子（如果已覆盖生命周期方法却漏掉调用，会触发 `GF_Godot_BindNodeSignal_008` / `GF_Godot_BindNodeSignal_009` 警告）。
+与 `[GetNode]` 不同，该生成器只发射 `__BindNodeSignals_Generated()` 和 `__UnbindNodeSignals_Generated()`。请在 `_Ready()` 和 `_ExitTree()` 中显式调用对应钩子（如果已覆盖生命周期方法却漏掉调用，会触发 `GF_GodotBindNodeSignal_008` / `GF_GodotBindNodeSignal_009` 警告）。
 :::
 
 ## 诊断规则 {#diagnostics}
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 所在类未声明为 `partial` | 为类添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 类中已定义 `__BindNodeSignals_Generated()` 或 `__UnbindNodeSignals_Generated()` | 重命名或移除冲突方法 |
-| `GF_Godot_BindNodeSignal_001` | Error | 在嵌套类中使用 `[BindNodeSignal]` | 将类移至顶层命名空间 |
-| `GF_Godot_BindNodeSignal_002` | Error | 目标回调方法是 `static` | 改为实例方法 |
-| `GF_Godot_BindNodeSignal_003` | Error | 类中找不到指定的 `nodeFieldName` 字段 | 修正字段名（推荐使用 `nameof(_field)`） |
-| `GF_Godot_BindNodeSignal_004` | Error | 引用的节点字段是 `static` | 改为实例字段 |
-| `GF_Godot_BindNodeSignal_005` | Error | 字段类型未继承自 `Godot.Node` | 引用继承自 `Godot.Node` 的字段 |
-| `GF_Godot_BindNodeSignal_006` | Error | 字段类型及其基类上不存在名为 `signalName` 的事件 | 核对目标节点暴露的 CLR 事件名（如 `nameof(BaseButton.Pressed)`） |
-| `GF_Godot_BindNodeSignal_007` | Error | 回调方法签名与事件委托不兼容 | 使返回值（`void`）和参数列表与事件委托完全一致 |
-| `GF_Godot_BindNodeSignal_008` | Warning | 定义了 `_Ready()` 但未调用 `__BindNodeSignals_Generated()` | 在 `_Ready()` 中调用 `__BindNodeSignals_Generated()` |
-| `GF_Godot_BindNodeSignal_009` | Warning | 定义了 `_ExitTree()` 但未调用 `__UnbindNodeSignals_Generated()` | 在 `_ExitTree()` 中调用 `__UnbindNodeSignals_Generated()` |
-| `GF_Godot_BindNodeSignal_010` | Error | 构造参数为空、纯空白或不是字符串字面量/常量 | 传入非空字符串常量或 `nameof(...)` |
+| `GF_Common_001` | Error | 所在类未声明为 `partial` | 为类添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 类中已定义 `__BindNodeSignals_Generated()` 或 `__UnbindNodeSignals_Generated()` | 重命名或移除冲突方法 |
+| `GF_GodotBindNodeSignal_001` | Error | 在嵌套类中使用 `[BindNodeSignal]` | 将类移至顶层命名空间 |
+| `GF_GodotBindNodeSignal_002` | Error | 目标回调方法是 `static` | 改为实例方法 |
+| `GF_GodotBindNodeSignal_003` | Error | 类中找不到指定的 `nodeFieldName` 字段 | 修正字段名（推荐使用 `nameof(_field)`） |
+| `GF_GodotBindNodeSignal_004` | Error | 引用的节点字段是 `static` | 改为实例字段 |
+| `GF_GodotBindNodeSignal_005` | Error | 字段类型未继承自 `Godot.Node` | 引用继承自 `Godot.Node` 的字段 |
+| `GF_GodotBindNodeSignal_006` | Error | 字段类型及其基类上不存在名为 `signalName` 的事件 | 核对目标节点暴露的 CLR 事件名（如 `nameof(BaseButton.Pressed)`） |
+| `GF_GodotBindNodeSignal_007` | Error | 回调方法签名与事件委托不兼容 | 使返回值（`void`）和参数列表与事件委托完全一致 |
+| `GF_GodotBindNodeSignal_008` | Warning | 定义了 `_Ready()` 但未调用 `__BindNodeSignals_Generated()` | 在 `_Ready()` 中调用 `__BindNodeSignals_Generated()` |
+| `GF_GodotBindNodeSignal_009` | Warning | 定义了 `_ExitTree()` 但未调用 `__UnbindNodeSignals_Generated()` | 在 `_ExitTree()` 中调用 `__UnbindNodeSignals_Generated()` |
+| `GF_GodotBindNodeSignal_010` | Error | 构造参数为空、纯空白或不是字符串字面量/常量 | 传入非空字符串常量或 `nameof(...)` |
 
 ## 相关文档 {#related}
 

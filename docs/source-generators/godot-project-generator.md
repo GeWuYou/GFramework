@@ -173,14 +173,14 @@ Godot's Project Settings editor writes changes to `project.godot` on disk. Rebui
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Godot_Project_001` | Error | Class marked with `[AutoLoad]` does not derive from `Godot.Node` | Inherit from `Godot.Node` (or a subtype) |
-| `GF_Godot_Project_002` | Warning | Multiple C# types map to the same AutoLoad name; generated accessor falls back to `Godot.Node` | Keep at most one `[AutoLoad("...")]` mapping per AutoLoad key |
-| `GF_Godot_Project_003` | Warning | Two AutoLoad keys normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the AutoLoad keys if you want cleaner identifiers |
-| `GF_Godot_Project_004` | Warning | Two InputMap action names normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the action keys to avoid ambiguity |
-| `GF_Godot_Project_005` | Warning | Duplicate `[autoload]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
-| `GF_Godot_Project_006` | Warning | Duplicate `[input]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
-| `GF_Godot_Project_007` | Warning | Multiple `[layer_names]` entries in the same category normalized to the same identifier; numeric suffix appended | Rename one of the layers to avoid ambiguity |
-| `GF_Godot_Project_008` | Warning | Multiple audio bus names normalized to the same identifier; numeric suffix appended | Rename one of the audio buses to avoid ambiguity |
+| `GF_GodotProject_001` | Error | Class marked with `[AutoLoad]` does not derive from `Godot.Node` | Inherit from `Godot.Node` (or a subtype) |
+| `GF_GodotProject_002` | Warning | Multiple C# types map to the same AutoLoad name; generated accessor falls back to `Godot.Node` | Keep at most one `[AutoLoad("...")]` mapping per AutoLoad key |
+| `GF_GodotProject_003` | Warning | Two AutoLoad keys normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the AutoLoad keys if you want cleaner identifiers |
+| `GF_GodotProject_004` | Warning | Two InputMap action names normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the action keys to avoid ambiguity |
+| `GF_GodotProject_005` | Warning | Duplicate `[autoload]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
+| `GF_GodotProject_006` | Warning | Duplicate `[input]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
+| `GF_GodotProject_007` | Warning | Multiple `[layer_names]` entries in the same category normalized to the same identifier; numeric suffix appended | Rename one of the layers to avoid ambiguity |
+| `GF_GodotProject_008` | Warning | Multiple audio bus names normalized to the same identifier; numeric suffix appended | Rename one of the audio buses to avoid ambiguity |
 
 ## Related pages {#related}
 

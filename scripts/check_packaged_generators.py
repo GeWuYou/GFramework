@@ -111,7 +111,7 @@ def check(feed, dependencies):
             dll.name
             for dll in output_dir.glob("*.dll")
             if dll.name == "GFramework.SourceGenerators.Common.dll"
-            or ("SourceGenerators" in dll.name and not dll.name.endswith(".SourceGenerators.Abstractions.dll"))
+            or "SourceGenerators" in dll.name
         )
         if leaked_generator_dlls:
             raise ValueError(

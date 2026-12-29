@@ -46,7 +46,7 @@ difficulty: "intermediate"
 | 症状 | 常见根因 | 排查检查点 | 修复方案 |
 | --- | --- | --- | --- |
 | 事件订阅回调从未触发 | 发布方与订阅方拿到的不是同一个 `IEventBus` 实例、泛型事件类型 `T` 不一致，或订阅句柄被提前释放 | 核对双方是否解析自同一单例 `IEventBus`、事件类型完全相同，且句柄未被提前 `Dispose` | 将 `IEventBus` 注册为单例，保持事件类型一致，并在观察者生命周期内持续持有返回的 `IDisposable` 句柄。 |
-| 事件重复触发，或 UI 页面关闭后仍被回调 | 未释放 `IEventBus.Subscribe(...)` 句柄，或 `_ExitTree()` 遗漏 `__UnbindNodeSignals_Generated()` | 检查 `GF_Life_002` 与 `GF_Godot_BindNodeSignal_009` 警告 | 将订阅句柄统一收入复合释放器在页面关闭/`_ExitTree()` 时释放，并成对调用信号绑定与解绑方法。 |
+| 事件重复触发，或 UI 页面关闭后仍被回调 | 未释放 `IEventBus.Subscribe(...)` 句柄，或 `_ExitTree()` 遗漏 `__UnbindNodeSignals_Generated()` | 检查 `GF_Life_002` 与 `GF_GodotBindNodeSignal_009` 警告 | 将订阅句柄统一收入复合释放器在页面关闭/`_ExitTree()` 时释放，并成对调用信号绑定与解绑方法。 |
 | 触发 `GF_Life_001` 编译错误，或切换场景后内存不下降 | 丢弃了 `Acquire`/`AcquireAsync`/`Retain` 返回的 `IResourceHandle<T>`，或未及时释放租约 | 检查 `GF_Life_001` 报错位置与 `IResourceManager` 当前引用计数 | 使用 `using` 变量或明确归属于场景/页面的字段持有租约，退出时统一释放。 |
 
 参考：[同步事件总线](./core/events.md) 与 [资源租约管理](./core/resource.md)。
@@ -57,7 +57,7 @@ difficulty: "intermediate"
 | --- | --- | --- | --- |
 | 更新节点时报 Godot 线程亲和错误或偶发崩溃 | 异步恢复后在线程池线程调用了场景树 API（例如误用 `ConfigureAwait(false)` 或直接在网络线程回调改 UI） | 检查 `GF_Life_003` 警告与异常堆栈线程来源 | 在 Godot 节点和 UI 视图中移除 `ConfigureAwait(false)`，并通过在主线程创建的 `IGameDispatcher` 切回主线程。 |
 | 编辑器里正常，导出包中找不到 YAML 配置或 Schema | 导出预设未包含 `*.yaml`、`*.yml`、`*.schema.json` 非资源文件 | 检查 **Project → Export → Resources → Filters to export non-resource files** | 在导出过滤器中添加 `*.yaml, *.yml, *.schema.json`，并检查路径大小写一致性。详见[Godot 导出与重载](./game/config-system.md#godot)。 |
-| `[GetNode]` 字段为 `null` 或运行时抛 `NodeNotFoundException` | 场景节点未开启 **Access as Unique Name**（`%`），或自定义 `_Ready()` 忘记调用 `__InjectGetNodes_Generated()` | 检查 `GF_Godot_GetNode_006` 警告并核对 `.tscn` 中的 `%NodeName` | 勾选 **Access as Unique Name** 或改用显式 `Path` / `Lookup = NodeLookupMode.RelativePath`，并在自定义 `_Ready()` 顶部调用 `__InjectGetNodes_Generated()`。 |
+| `[GetNode]` 字段为 `null` 或运行时抛 `NodeNotFoundException` | 场景节点未开启 **Access as Unique Name**（`%`），或自定义 `_Ready()` 忘记调用 `__InjectGetNodes_Generated()` | 检查 `GF_GodotGetNode_006` 警告并核对 `.tscn` 中的 `%NodeName` | 勾选 **Access as Unique Name** 或改用显式 `Path` / `Lookup = NodeLookupMode.RelativePath`，并在自定义 `_Ready()` 顶部调用 `__InjectGetNodes_Generated()`。 |
 
 参考：[Godot 宿主装配](./godot/architecture.md) 与 [挂载 Godot UI](./godot/ui.md)。
 
@@ -73,7 +73,8 @@ difficulty: "intermediate"
 | 症状 | 常见根因 | 排查检查点 | 修复方案 |
 | --- | --- | --- | --- |
 | 找不到生成的 `AutoLoads`、`InputActions`、`CqrsRegistration` 或 `GeneratedConfigCatalog` | 未在消费项目安装生成器包，或 `project.godot` / `*.schema.json` 未进入 `AdditionalFiles` | 检查 `<PackageReference Include="GeWuYou.GFramework.*.SourceGenerators" />`、编译诊断与 `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>` | 在消费项目直接安装对应生成器包；使用项目引用时需手动声明 `<AdditionalFiles>`。 |
-| 出现 `GF_Cqrs_001` 或 `GF_Cqrs_002` 编译错误 | `GeWuYou.GFramework.Cqrs` 与 `GeWuYou.GFramework.Cqrs.SourceGenerators` 版本不一致 | 对比 `.csproj` 或 `Directory.Packages.props` 中两个包的版本 | 将运行时与生成器升级至完全相同的版本，并执行 `dotnet build --no-incremental`。 |
+| 出现 `GF_Cqrs_001` 编译错误 | 具体 CQRS 处理器或其消息类型对生成代码不可访问（例如 `private`/`protected` 嵌套处理器类），无法在无反射回退下完成静态注册 | 检查报错位置对应的处理器类型、外层宿主类型与消息类型的可见性 | 将处理器及消息类型调整为 `internal` 或 `public`，或改用强类型显式注册 API（`RegisterRequestHandler<TRequest, TResponse, THandler>()` / `RegisterNotificationHandler<TNotification, THandler>()`）。 |
+| 出现 `GF_Cqrs_002` 编译错误 | `GeWuYou.GFramework.Cqrs` 与 `GeWuYou.GFramework.Cqrs.SourceGenerators` 版本不一致或契约不兼容 | 对比 `.csproj` 或 `Directory.Packages.props` 中两个包的版本 | 将运行时与生成器升级至完全相同的版本，并执行 `dotnet build --no-incremental`。 |
 | 出现 `GF_ConfigSchema_014` / `015` / `016` / `017` | Schema 含归一化重名键、`oneOf`/`anyOf`、开放对象（`additionalProperties != false`）或元组数组 | 查看 MSBuild 错误中定位的 Schema 逻辑路径 | 将 Schema 调整为 GFramework 支持的闭合对象子集。详见[Schema 配置生成器](./source-generators/schema-config-generator.md)。 |
 
 ## 联机网络与 Steam 原生库加载 {#networking-steam}

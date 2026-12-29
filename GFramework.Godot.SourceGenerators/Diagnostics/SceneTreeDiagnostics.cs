@@ -14,7 +14,7 @@ public static class SceneTreeDiagnostics
     ///     嵌套类型不受支持。
     /// </summary>
     public static readonly DiagnosticDescriptor NestedClassNotSupported = new(
-        "GF_Godot_SceneTree_001",
+        "GF_GodotSceneTree_001",
         "Nested classes are not supported",
         "Class '{0}' cannot use [SceneTree] inside a nested type",
         PathContests.GodotNamespace,
@@ -25,7 +25,7 @@ public static class SceneTreeDiagnostics
     ///     目标类型必须继承自 <c>Godot.Node</c>。
     /// </summary>
     public static readonly DiagnosticDescriptor TypeMustDeriveFromNode = new(
-        "GF_Godot_SceneTree_002",
+        "GF_GodotSceneTree_002",
         "SceneTree target must derive from Godot.Node",
         "Class '{0}' must derive from Godot.Node to use [SceneTree]",
         PathContests.GodotNamespace,
@@ -36,7 +36,7 @@ public static class SceneTreeDiagnostics
     ///     在 <c>AdditionalFiles</c> 中未找到匹配的 <c>.tscn</c> 场景文件。
     /// </summary>
     public static readonly DiagnosticDescriptor SceneFileNotFound = new(
-        "GF_Godot_SceneTree_003",
+        "GF_GodotSceneTree_003",
         "Matching .tscn scene file was not found",
         "Class '{0}' could not resolve a matching .tscn AdditionalFile{1}",
         PathContests.GodotNamespace,
@@ -47,7 +47,7 @@ public static class SceneTreeDiagnostics
     ///     在 <c>AdditionalFiles</c> 中匹配到多个候选 <c>.tscn</c> 场景文件。
     /// </summary>
     public static readonly DiagnosticDescriptor AmbiguousSceneFile = new(
-        "GF_Godot_SceneTree_004",
+        "GF_GodotSceneTree_004",
         "Multiple .tscn scene files matched",
         "Class '{0}' matched multiple .tscn files ({1}); specify an explicit ScenePath in [SceneTree(\"...\")]",
         PathContests.GodotNamespace,
@@ -58,7 +58,7 @@ public static class SceneTreeDiagnostics
     ///     多个场景节点规范化为同一 C# 属性标识符时自动附加稳定数字后缀。
     /// </summary>
     public static readonly DiagnosticDescriptor NodeIdentifierCollision = new(
-        "GF_Godot_SceneTree_005",
+        "GF_GodotSceneTree_005",
         "Generated scene node identifier collision",
         "Scene node '{0}' collides with generated property '{1}'; a stable numeric suffix was appended",
         PathContests.GodotNamespace,

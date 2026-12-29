@@ -72,13 +72,13 @@ public sealed partial class MainMenu : Control
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 目标类未声明为 `partial` | 添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 类中已存在同名 `Nodes` 或 `SceneTreeNodes` 成员 | 重命名冲突成员 |
-| `GF_Godot_SceneTree_001` | Error | 在嵌套类中使用 `[SceneTree]` | 将类移至顶层命名空间 |
-| `GF_Godot_SceneTree_002` | Error | 目标类未继承自 `Godot.Node` | 继承 `Godot.Node` 或其派生类 |
-| `GF_Godot_SceneTree_003` | Error | 未在 `AdditionalFiles` 中找到匹配的 `.tscn` 文件 | 将 `.tscn` 加入 `AdditionalFiles` 或显式传入路径 |
-| `GF_Godot_SceneTree_004` | Error | 匹配到多个候选 `.tscn` 文件 | 在 `[SceneTree("...")]` 中提供更精确的相对路径 |
-| `GF_Godot_SceneTree_005` | Warning | 多个节点名称归一化为同一标识符，已追加稳定数字后缀 | 重命名节点以避免歧义 |
+| `GF_Common_001` | Error | 目标类未声明为 `partial` | 添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 类中已存在同名 `Nodes` 或 `SceneTreeNodes` 成员 | 重命名冲突成员 |
+| `GF_GodotSceneTree_001` | Error | 在嵌套类中使用 `[SceneTree]` | 将类移至顶层命名空间 |
+| `GF_GodotSceneTree_002` | Error | 目标类未继承自 `Godot.Node` | 继承 `Godot.Node` 或其派生类 |
+| `GF_GodotSceneTree_003` | Error | 未在 `AdditionalFiles` 中找到匹配的 `.tscn` 文件 | 将 `.tscn` 加入 `AdditionalFiles` 或显式传入路径 |
+| `GF_GodotSceneTree_004` | Error | 匹配到多个候选 `.tscn` 文件 | 在 `[SceneTree("...")]` 中提供更精确的相对路径 |
+| `GF_GodotSceneTree_005` | Warning | 多个节点名称归一化为同一标识符，已追加稳定数字后缀 | 重命名节点以避免歧义 |
 
 ## 相关文档 {#related}
 

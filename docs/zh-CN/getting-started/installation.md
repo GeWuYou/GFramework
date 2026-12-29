@@ -118,7 +118,7 @@ flowchart TD
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | 编译期 CQRS 处理器注册表生成（消除启动期程序集扫描，支持 NativeAOT） |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | 由 JSON Schema 生成强类型 C# 配置加载器 |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot 项目元数据、`InputActions` 常量、强类型节点查找、信号绑定、场景包装器与导出集合自动注册 |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器、5 项内置 CodeFix 与 `GodotStrict`/`CoreAot` 预设 |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器、7 项内置 CodeFix 与 `GodotStrict`/`CoreAot`/`GodotGameStrict` 预设 |
 
 ### 测试替身包（`GeWuYou.GFramework.Testing`） {#testing-package}
 
@@ -154,14 +154,14 @@ dotnet add package GeWuYou.GFramework.Networking.Steam
 dotnet add package GeWuYou.GFramework.Testing
 ```
 
-## 静态分析器预设与 5 项自动修复 {#analyzers}
+## 静态分析器预设与 7 项自动修复 {#analyzers}
 
 安装 `GeWuYou.GFramework.Analyzers`（或 `GeWuYou.GFramework.Godot.All`）后，你不需要从零手写几十行 `.editorconfig`。在 `.csproj` 中设置 `<GFrameworkAnalyzerPreset>` 即可一键启用内置 `.globalconfig` 预设（优先级为 `global_level = -10`，你项目自己的 `.editorconfig` 永远可以覆盖它）：
 
 ```xml
 <PropertyGroup>
-  <!-- 可选：GodotStrict、CoreAot，或分号同时启用 GodotStrict;CoreAot -->
-  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  <!-- 可选：GodotStrict、CoreAot、GodotGameStrict，或分号组合 -->
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
 </PropertyGroup>
 ```
 
@@ -169,8 +169,9 @@ dotnet add package GeWuYou.GFramework.Testing
 | --- | --- | --- |
 | **`GodotStrict`** | Godot 4.8 表现层与宿主工程 | 将组合根越界（`GF_Arch_002`）、句柄/租约泄漏与主线程 `ConfigureAwait(false)`（`GF_Life_001..003`）及 `SetAnchorsPreset`（`GF_Godot_001`）升为编译错误；同时开启硬编码输入动作（`GF_Godot_002`）、内联主题覆写（`GF_Godot_003`）和 `_Process`/`_PhysicsProcess` 热路径堆分配警告（`GF_Godot_004`） |
 | **`CoreAot`** | 纯 C# 领域核、模拟库、NativeAOT 工程 | 开启编译期反射门禁（`GF_Reflect_001` 设为错误），开启确定性守卫（`GF_Det_001` 拦截 `Random`/`DateTime.Now`/`Guid.NewGuid`），并严格执行分层边界与句柄释放规则 |
+| **`GodotGameStrict`** | 完整 Godot 4.8 + NativeAOT 正式游戏仓库 | 同步将反射门禁（`GF_Reflect_001`）、确定性（`GF_Det_001`）、架构分层（`GF_Arch_001..002`）、生命周期（`GF_Life_001..003`）、配置检查（`GF_Config_001`）与 Godot 规则（`GF_Godot_001..004`）设为 `error`，并启用 `GF_Size_003` 警告 |
 
-在 Rider / Visual Studio / VS Code C# Dev Kit 中，针对 5 类高频诊断可以直接按快捷键一键自动修复（CodeFix）：`GF_Godot_001`（改写为 `SetAnchorsAndOffsetsPreset`）、`GF_Godot_002`（替换为生成的 `InputActions.<Constant>`）、`GF_Life_002`（捕获句柄或显式 `_ =`）、`GF_Life_003`（移除 `.ConfigureAwait(false)`）以及 `GF_Common_Class_001`（自动补全 `partial`）。完整规则清单见 [静态分析器指南](../analyzers/index.md)。
+在 Rider / Visual Studio / VS Code C# Dev Kit 中，针对 7 类高频诊断可以直接按快捷键一键自动修复（CodeFix）：`GF_Godot_001`（改写为 `SetAnchorsAndOffsetsPreset`）、`GF_Godot_002`（替换为生成的 `InputActions.<Constant>`）、`GF_Life_001`（捕获或提取 `using var` 资源租约）、`GF_Life_002`（捕获句柄或显式 `_ =`）、`GF_Life_003`（移除 `.ConfigureAwait(false)`）、`GF_Det_001`（改写为 `TimeProvider`/`DeterministicRandom` 或可审计 `#pragma`）以及 `GF_Common_001`（自动补全 `partial`）。完整规则清单见 [静态分析器指南](../analyzers/index.md)。
 
 ## 独立控制台应用的日志包（v4.0 变更） {#console-logging}
 
@@ -234,7 +235,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 config/features=PackedStringArray("4.8", "C#")
 ```
 
-完成升级后，可按 [接入 Godot](../tutorials/godot-integration.md) 核对场景装配与冒烟验证流程；若同时从 v3.x 升级到 v4.0.0，请对照 [v4.0.0 迁移指南](../guides/migration-v4.md)。
+完成升级后，可按 [接入 Godot](../tutorials/godot-integration.md) 核对场景装配与冒烟验证流程；若从 v4.x 升级到 v5.0.0，请对照 [v5.0.0 迁移指南](../guides/migration-v5.md)。
 
 ## 可选包级全局导入 {#generators}
 
@@ -260,4 +261,4 @@ config/features=PackedStringArray("4.8", "C#")
 
 ## 下一步 {#next}
 
-<NextStepCards :columns="2" :items='[{"badge":"动手跑通","title":"5 分钟快速开始","description":"运行 Samples/MinimalGameLoop，亲手体验响应式状态、战斗事件订阅与状态机流转。","href":"/getting-started/quick-start.html"},{"badge":"Godot 实战","title":"制作 Godot 小游戏","description":"基于 GeWuYou.GFramework.Godot.All 搭建完整的 Godot 4 项目骨架与零引擎单测。","href":"/tutorials/godot-complete-project.html"},{"badge":"深入护栏","title":"静态分析器指南","description":"查看全部 GF_* 诊断规则、CodeFix 修复动作与分层 .editorconfig 模板。","href":"/analyzers/index.html"},{"badge":"v3 升级","title":"v4.0.0 迁移指南","description":"逐项对照 v4.0.0 破坏性变更与升级检查表。","href":"/guides/migration-v4.html"}]' />
+<NextStepCards :columns="2" :items='[{"badge":"动手跑通","title":"5 分钟快速开始","description":"运行 Samples/MinimalGameLoop，亲手体验响应式状态、战斗事件订阅与状态机流转。","href":"/getting-started/quick-start.html"},{"badge":"Godot 实战","title":"制作 Godot 小游戏","description":"基于 GeWuYou.GFramework.Godot.All 搭建完整的 Godot 4 项目骨架与零引擎单测。","href":"/tutorials/godot-complete-project.html"},{"badge":"深入护栏","title":"静态分析器指南","description":"查看全部 GF_* 诊断规则、CodeFix 修复动作与分层 .editorconfig 模板。","href":"/analyzers/index.html"},{"badge":"v5 升级","title":"v5.0.0 迁移指南","description":"逐项对照 v5.0.0 破坏性变更、97 条统一诊断 ID 映射与升级检查表。","href":"/guides/migration-v5.html"}]' />

@@ -127,9 +127,11 @@ public static class GeneratorSnapshotTest<TGenerator>
     /// <returns>按 HintName 排序后的生成文件名与内容。</returns>
     private static (string Filename, string Content)[] GetGeneratedSources(GeneratorDriver driver)
     {
+        var postInitHintNames = GetPostInitHintNames();
         var generatedSources = driver.GetRunResult()
             .Results
             .SelectMany(static result => result.GeneratedSources)
+            .Where(source => !postInitHintNames.Contains(source.HintName))
             .OrderBy(static source => source.HintName, StringComparer.Ordinal)
             .Select(static source => (source.HintName, source.SourceText.ToString()))
             .ToArray();
@@ -140,6 +142,27 @@ public static class GeneratorSnapshotTest<TGenerator>
             $"生成器 '{typeof(TGenerator).FullName}' 未产生任何输出。");
 
         return generatedSources;
+    }
+
+    /// <summary>
+    ///     探测目标生成器通过 <c>RegisterPostInitializationOutput</c> 发射的固定特性文件名，避免快照测试将内嵌特性重复落盘。
+    /// </summary>
+    private static HashSet<string> GetPostInitHintNames()
+    {
+        var emptyCompilation = CSharpCompilation.Create(
+            $"{typeof(TGenerator).Name}PostInitProbe",
+            [],
+            MetadataReferenceTestBuilder.GetRuntimeMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver probeDriver = CSharpGeneratorDriver.Create(CreateGenerator());
+        probeDriver = probeDriver.RunGenerators(emptyCompilation);
+        return
+        [
+            .. probeDriver.GetRunResult()
+                .Results
+                .SelectMany(static result => result.GeneratedSources)
+                .Select(static source => source.HintName),
+        ];
     }
 
     /// <summary>

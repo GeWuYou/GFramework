@@ -84,7 +84,7 @@ partial class GameplaySceneRoot
 ## 约束与注意事项 {#pitfalls}
 
 ::: warning 保留成员名不可手动冲突
-不要在标注 `[AutoScene]` 的类中手动声明 `GetScene()`、`SceneKeyStr` 或 `__autoSceneBehavior_Generated`，否则将触发 `GF_Common_Class_002` 并停止代码生成。
+不要在标注 `[AutoScene]` 的类中手动声明 `GetScene()`、`SceneKeyStr` 或 `__autoSceneBehavior_Generated`，否则将触发 `GF_Common_002` 并停止代码生成。
 :::
 
 ::: info 对 `SceneBehaviorFactory` 的依赖
@@ -95,11 +95,11 @@ partial class GameplaySceneRoot
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 目标类未声明为 `partial` | 为类添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 类中已存在 `GetScene()`、`SceneKeyStr` 或 `__autoSceneBehavior_Generated` | 移除或重命名冲突成员 |
-| `GF_AutoBehavior_001` | Error | `[AutoScene]` 应用于嵌套类 | 将场景类移至顶层命名空间 |
-| `GF_AutoBehavior_002` | Error | 目标类未继承自 `Godot.Node` | 继承自 `Godot.Node`（或其子类如 `Node2D` / `Control`） |
-| `GF_AutoBehavior_004` | Error | `[AutoScene]` 缺少参数或不是单个 `string` 常量 | 传入编译期字符串键，例如 `[AutoScene("gameplay")]` |
+| `GF_Common_001` | Error | 目标类未声明为 `partial` | 为类添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 类中已存在 `GetScene()`、`SceneKeyStr` 或 `__autoSceneBehavior_Generated` | 移除或重命名冲突成员 |
+| `GF_GodotAutoScene_001` | Error | `[AutoScene]` 应用于嵌套类 | 将场景类移至顶层命名空间 |
+| `GF_GodotAutoScene_002` | Error | 目标类未继承自 `Godot.Node` | 继承自 `Godot.Node`（或其子类如 `Node2D` / `Control`） |
+| `GF_GodotAutoScene_003` | Error | `[AutoScene]` 缺少参数或不是单个 `string` 常量 | 传入编译期字符串键，例如 `[AutoScene("gameplay")]` |
 
 ## 相关文档 {#related}
 

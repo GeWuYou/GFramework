@@ -65,7 +65,7 @@ internal static class CodeFixTestRunner
 
     /// <summary>
     ///     Applies <typeparamref name="TCodeFix" /> to a synthetic diagnostic at <paramref name="diagnosticSpan" />
-    ///     (used when the diagnostic descriptor lives in a separate generator assembly such as <c>GF_Common_Class_001</c>),
+    ///     (used when the diagnostic descriptor lives in a separate generator assembly such as <c>GF_Common_001</c>),
     ///     verifies the fixed project compiles without C# errors, and returns the rewritten target document source.
     /// </summary>
     /// <typeparam name="TCodeFix">The code fix provider under test.</typeparam>

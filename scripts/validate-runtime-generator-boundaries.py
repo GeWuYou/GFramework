@@ -53,18 +53,12 @@ CONSUMER_META_BUNDLES = (
 
 FORBIDDEN_ATTRIBUTE_NAMES = (
     "GenerateEnumExtensions",
-    "ContextAware",
-    "GetModel",
-    "GetModels",
-    "GetSystem",
-    "GetSystems",
-    "GetUtility",
-    "GetUtilities",
-    "GetService",
-    "GetServices",
-    "GetAll",
-    "Log",  # GFramework.Core.SourceGenerators.Abstractions.Logging.LogAttribute
-    "Priority",  # GFramework.Core.SourceGenerators.Abstractions.Bases.PriorityAttribute
+    "Priority",
+    "GenerateSettingsData",
+    "GetNode",
+    "BindNodeSignal",
+    "AutoScene",
+    "AutoRegisterExportedCollections",
 )
 
 FORBIDDEN_PROJECT_REFERENCE_PREFIX = "GFramework."
@@ -202,6 +196,26 @@ def is_comment_attribute_match(text: str, offset: int) -> bool:
     return line_prefix.startswith("///") or line_prefix.startswith("//") or line_prefix.startswith("/*") or line_prefix.startswith("*")
 
 
+CSHARP_NON_CODE_PATTERN = re.compile(
+    r'''
+    //[^\n]*                                         # single-line comment
+    | /\*[\s\S]*?\*/                                 # block comment
+    | \$*"""[\s\S]*?"""                              # raw string literal (3 quotes)
+    | (?:@\$|\$@|@)"(?:""|[^"])*"                    # verbatim or verbatim-interpolated string
+    | \$?"(?:\\.|[^"\\\n])*"                         # regular or interpolated string
+    ''',
+    re.VERBOSE,
+)
+
+
+def mask_comments_and_strings(text: str) -> str:
+    """Replace C# comments and string literals with spaces while preserving line breaks."""
+    return CSHARP_NON_CODE_PATTERN.sub(
+        lambda match: "".join("\n" if ch == "\n" else " " for ch in match.group(0)),
+        text,
+    )
+
+
 def validate_source_attributes() -> list[Violation]:
     violations: list[Violation] = []
     patterns = compile_attribute_patterns()
@@ -216,8 +230,9 @@ def validate_source_attributes() -> list[Violation]:
                 continue
 
             text = file_path.read_text(encoding="utf-8-sig")
+            masked_text = mask_comments_and_strings(text)
             for attribute_name, pattern in patterns.items():
-                for match in pattern.finditer(text):
+                for match in pattern.finditer(masked_text):
                     if is_comment_attribute_match(text, match.start()):
                         continue
 

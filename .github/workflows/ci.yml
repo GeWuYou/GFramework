@@ -113,6 +113,8 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config', '**/*.props', '**/*.targets') }}
       - name: Build affected projects
         run: python3 scripts/ci_run.py build
+      - name: Validate authored XML documentation for Godot modules
+        run: python3 scripts/validate-authored-xml-docs.py --impact-file .local/ci/impact.json
       - name: Verify API reference documentation
         run: python3 scripts/generate-api-docs.py --check --impact-file .local/ci/impact.json
       - name: Pack and validate affected modules

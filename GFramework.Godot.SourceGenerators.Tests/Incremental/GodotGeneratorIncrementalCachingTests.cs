@@ -38,57 +38,6 @@ public sealed class GodotGeneratorIncrementalCachingTests
             }
         }
 
-        namespace GFramework.Godot.SourceGenerators.Abstractions
-        {
-            [AttributeUsage(AttributeTargets.Field, Inherited = false, AllowMultiple = false)]
-            public sealed class GetNodeAttribute : Attribute
-            {
-                public GetNodeAttribute() { }
-                public GetNodeAttribute(string path) { Path = path; }
-                public string? Path { get; set; }
-                public bool Required { get; set; } = true;
-                public NodeLookupMode Lookup { get; set; } = NodeLookupMode.Auto;
-            }
-
-            public enum NodeLookupMode
-            {
-                Auto = 0,
-                UniqueName = 1,
-                RelativePath = 2,
-                AbsolutePath = 3
-            }
-
-            [AttributeUsage(AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
-            public sealed class BindNodeSignalAttribute : Attribute
-            {
-                public BindNodeSignalAttribute(string nodeFieldName, string signalName) { }
-            }
-
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class AutoLoadAttribute : Attribute
-            {
-                public AutoLoadAttribute(string name) { }
-            }
-        }
-
-        namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-        {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class AutoSceneAttribute : Attribute
-            {
-                public AutoSceneAttribute(string key) { }
-            }
-
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-            [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-            public sealed class RegisterExportedCollectionAttribute : Attribute
-            {
-                public RegisterExportedCollectionAttribute(string registryMemberName, string registerMethodName) { }
-            }
-        }
-
         namespace Godot
         {
             public class Node
@@ -315,7 +264,10 @@ public sealed class GodotGeneratorIncrementalCachingTests
         GeneratorDriver driver = CreateTrackedDriver(new GodotProjectMetadataGenerator(), projectFile);
 
         driver = driver.RunGenerators(baseCompilation);
-        Assert.That(driver.GetRunResult().GeneratedTrees, Has.Length.EqualTo(2));
+        Assert.That(
+            driver.GetRunResult().Results.Single().GeneratedSources
+                .Where(static s => !string.Equals(s.HintName, "AutoLoadAttribute.g.cs", StringComparison.Ordinal)),
+            Has.Exactly(2).Items);
 
         var unrelatedRun = driver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree));
         AssertAllOutputStepsCached(unrelatedRun.GetRunResult());
@@ -382,9 +334,9 @@ public sealed class GodotGeneratorIncrementalCachingTests
                     [GetNode]
                     private Button _confirmButton = null!;
 
-            #pragma warning disable GF_Godot_GetNode_006
+            #pragma warning disable GF_GodotGetNode_006
                     public override void _Ready() { }
-            #pragma warning restore GF_Godot_GetNode_006
+            #pragma warning restore GF_GodotGetNode_006
                 }
             }
             """,
@@ -395,7 +347,7 @@ public sealed class GodotGeneratorIncrementalCachingTests
         controlDriver.RunGeneratorsAndUpdateCompilation(controlCompilation, out _, out var controlDiagnostics);
 
         var controlWarnings = controlDiagnostics
-            .Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
+            .Where(static d => string.Equals(d.Id, "GF_GodotGetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
             .ToArray();
         Assert.That(controlWarnings, Has.Length.EqualTo(1));
         Assert.That(controlWarnings[0].Location.SourceTree, Is.SameAs(unsuppressedTree));
@@ -405,7 +357,7 @@ public sealed class GodotGeneratorIncrementalCachingTests
         suppressedDriver.RunGeneratorsAndUpdateCompilation(suppressedCompilation, out _, out var suppressedDiagnostics);
 
         var unsuppressed = suppressedDiagnostics
-            .Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
+            .Where(static d => string.Equals(d.Id, "GF_GodotGetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
             .ToArray();
         Assert.That(unsuppressed, Is.Empty);
     }
@@ -448,13 +400,17 @@ public sealed class GodotGeneratorIncrementalCachingTests
 
         GeneratorDriver getNodeDriver = CreateTrackedDriver(new GetNodeGenerator());
         getNodeDriver = getNodeDriver.RunGenerators(baseCompilation);
-        var getNodeSource = getNodeDriver.GetRunResult().GeneratedTrees.Single().ToString();
+        var getNodeSource = getNodeDriver.GetRunResult().Results.Single().GeneratedSources
+            .Single(static s => !string.Equals(s.HintName, "GetNodeAttributes.g.cs", StringComparison.Ordinal))
+            .SourceText.ToString();
         Assert.That(getNodeSource, Does.Contain("_okButton").And.Contain("_cancelButton").And.Contain("_applyButton"));
         AssertAllOutputStepsCached(getNodeDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
 
         GeneratorDriver bindDriver = CreateTrackedDriver(new BindNodeSignalGenerator());
         bindDriver = bindDriver.RunGenerators(baseCompilation);
-        var bindSource = bindDriver.GetRunResult().GeneratedTrees.Single().ToString();
+        var bindSource = bindDriver.GetRunResult().Results.Single().GeneratedSources
+            .Single(static s => !string.Equals(s.HintName, "BindNodeSignalAttribute.g.cs", StringComparison.Ordinal))
+            .SourceText.ToString();
         Assert.That(bindSource, Does.Contain("OnOk").And.Contain("OnCancel").And.Contain("OnApply"));
         AssertAllOutputStepsCached(bindDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
     }
@@ -467,18 +423,6 @@ public sealed class GodotGeneratorIncrementalCachingTests
     {
         var stubsTree = CSharpSyntaxTree.ParseText(
             GodotStubsSource + """
-
-            namespace GFramework.Godot.SourceGenerators.Abstractions
-            {
-                [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                public sealed class SceneTreeAttribute : Attribute
-                {
-                    public SceneTreeAttribute() { }
-                    public SceneTreeAttribute(string scenePath) => ScenePath = scenePath;
-                    public string? ScenePath { get; }
-                    public bool UniqueNamesOnly { get; set; } = true;
-                }
-            }
 
             namespace Godot
             {

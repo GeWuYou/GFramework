@@ -23,7 +23,7 @@ difficulty: "intermediate"
 
 Most painful bugs in shipping games are not syntax mistakes—they are quiet lifecycle and boundary bugs that survive playtesting until a specific scene transition or release build: a forgotten event subscription firing on a freed `Control`, a `.ConfigureAwait(false)` jumping off Godot's main thread right before updating a `Label`, a bare `SetAnchorsPreset` collapsing a modal overlay at a different resolution, a hardcoded `InputMap` action literal left behind when actions are renamed (caught by `GF_Godot_002` whenever the literal matches a generated `InputActions` constant rather than an unknown misspelled string), or a LINQ allocation inside `_Process` causing periodic GC stutters.
 
-`GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects or `CoreAot` for pure-C# / NativeAOT simulation libraries, and Roslyn flags every violation directly in your IDE—with one-click CodeFixes for the 5 most frequent mistakes.
+`GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects, `CoreAot` for pure-C# / NativeAOT simulation libraries, or `GodotGameStrict` for full Godot + NativeAOT game repositories—with one-click CodeFixes for the 7 most frequent mistakes.
 
 The package is pure build-time tooling (`PrivateAssets="all"`): it ships zero runtime assemblies and introduces zero transitive dependencies. Framework and engine symbols are discovered dynamically from the active compilation, so it works across GFramework versions or standalone C# projects.
 
@@ -82,15 +82,17 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 
 ## Built-in Roslyn code fixes {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` ships 5 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies. Every fix supports IDE lightbulb actions and Solution/Project **Fix All**.
+`GeWuYou.GFramework.Analyzers` ships 7 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies. Every fix supports IDE lightbulb actions and Solution/Project **Fix All**.
 
 | Diagnostic ID | Automated fix |
 | --- | --- |
 | `GF_Godot_001` | Rewrites `SetAnchorsPreset(...)` to `SetAnchorsAndOffsetsPreset(...)` (dropping the incompatible legacy `keepOffsets` boolean argument when present) |
 | `GF_Godot_002` | Replaces hardcoded input action string literals with `InputActions.<Constant>` (or `global::GFramework.Godot.Generated.InputActions.<Constant>` when the namespace is not imported) |
+| `GF_Life_001` | Captures discarded `IResourceHandle<T>` leases into `using var lease = ...;` or extracts inline `.Resource` dereferences onto a scoped `using var` lease before accessing `.Resource` |
 | `GF_Life_002` | Offers explicit discard (`_ = ...;`) and unique local variable capture (`var handle = ...;`) |
 | `GF_Life_003` | Removes `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)` or adds `ConfigureAwaitOptions.ContinueOnCapturedContext` when other flags such as `SuppressThrowing` are set |
-| `GF_Common_Class_001` | Inserts the missing `partial` modifier on source-generator target classes, `record`s, and `record struct`s |
+| `GF_Det_001` | Rewrites non-deterministic clock calls to an in-scope `TimeProvider` (or injects a `TimeProvider` parameter), maps `Random.Shared` to an in-scope `DeterministicRandom`, or inserts an auditable `#pragma warning disable/restore GF_Det_001` pair for non-simulation boundaries |
+| `GF_Common_001` | Inserts the missing `partial` modifier on source-generator target classes, `record`s, and `record struct`s |
 
 ### `GF_Godot_001`: Bare `SetAnchorsPreset` {#codefix-gf-godot-001}
 
@@ -165,6 +167,41 @@ public sealed partial class PlayerMovement : CharacterBody2D
             InputActions.MoveDown);
         Velocity = direction * 240f;
         MoveAndSlide();
+    }
+}
+```
+
+### `GF_Life_001`: Uncaptured resource lease {#codefix-gf-life-001}
+
+**Before** (inline `.Resource` dereference drops the returned `IResourceHandle<T>` without releasing the lease):
+
+```csharp
+using GFramework.Core.Abstractions.Resource;
+
+namespace MyGame.UI;
+
+public sealed class PortraitLoader
+{
+    public string ReadTitle(IResourceManager resources)
+    {
+        return resources.Acquire<string>("ui/title").Resource;
+    }
+}
+```
+
+**After** (CodeFix: *Extract resource lease into 'using' variable*):
+
+```csharp
+using GFramework.Core.Abstractions.Resource;
+
+namespace MyGame.UI;
+
+public sealed class PortraitLoader
+{
+    public string ReadTitle(IResourceManager resources)
+    {
+        using var lease = resources.Acquire<string>("ui/title");
+        return lease.Resource;
     }
 }
 ```
@@ -272,7 +309,35 @@ public sealed partial class SaveBanner : Control
 }
 ```
 
-### `GF_Common_Class_001`: Missing `partial` modifier {#codefix-gf-common-class-001}
+### `GF_Det_001`: Non-deterministic clock or RNG call {#codefix-gf-det-001}
+
+**Before** (reading wall-clock `DateTime.UtcNow` inside deterministic simulation breaks replay):
+
+```csharp
+using System;
+
+namespace MyGame.Sim;
+
+public sealed class TurnClock(TimeProvider clock)
+{
+    public DateTime ReadUtc() => DateTime.UtcNow;
+}
+```
+
+**After** (CodeFix: *Use deterministic TimeProvider 'clock'* — or *Inject 'TimeProvider' parameter* when none is in scope, or *Suppress GF_Det_001 for non-simulation boundary* for telemetry/logging boundaries):
+
+```csharp
+using System;
+
+namespace MyGame.Sim;
+
+public sealed class TurnClock(TimeProvider clock)
+{
+    public DateTime ReadUtc() => clock.GetUtcNow().UtcDateTime;
+}
+```
+
+### `GF_Common_001`: Missing `partial` modifier {#codefix-gf-common-001}
 
 **Before** (source generators cannot emit `__InjectGetNodes_Generated()` into a non-`partial` class):
 
@@ -330,19 +395,20 @@ Each directory's limits and counting mode apply to the whole type. A permissive 
 
 ## Quick-adoption presets {#presets}
 
-### Opt-in `.globalconfig` presets (`GodotStrict` and `CoreAot`) {#preset-globalconfig}
+### Opt-in `.globalconfig` presets (`GodotStrict`, `CoreAot`, and `GodotGameStrict`) {#preset-globalconfig}
 
-`GeWuYou.GFramework.Analyzers` ships two opt-in `.globalconfig` presets wired via `buildTransitive/GeWuYou.GFramework.Analyzers.targets`. Leaving `GFrameworkAnalyzerPreset` unset injects no preset files and preserves all default behaviors. Both presets set `global_level = -10` so project `.editorconfig` overrides always take precedence.
+`GeWuYou.GFramework.Analyzers` ships three opt-in `.globalconfig` presets wired via `buildTransitive/GeWuYou.GFramework.Analyzers.targets`. Leaving `GFrameworkAnalyzerPreset` unset injects no preset files and preserves all default behaviors. All presets set `global_level = -10` so project `.editorconfig` overrides always take precedence.
 
 ```xml
 <PropertyGroup>
-  <!-- Choose GodotStrict, CoreAot, or combine them with a semicolon: GodotStrict;CoreAot -->
-  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  <!-- Choose GodotStrict, CoreAot, GodotGameStrict, or combine with a semicolon -->
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
 </PropertyGroup>
 ```
 
 - **`GodotStrict`**: Promotes `GF_Arch_002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001` to `error`, and activates `GF_Godot_002`, `GF_Godot_003` (inline theme overrides), and `GF_Godot_004` (hot-path allocations) at `warning`.
 - **`CoreAot`**: Enables `gframework_reflection.forbid_reflection = true` (`GF_Reflect_001` at `error`), activates `GF_Det_001` (`warning`), and enforces `GF_Arch_001..002`, `GF_Life_001..002`, and `GF_Config_001` at `error`.
+- **`GodotGameStrict`**: Strict Godot + NativeAOT production game baseline. Enables `gframework_reflection.forbid_reflection = true`, `allow_embedded_resources = true`, `forbid_reflection_json = true`, and `forbid_dynamic = true`; promotes `GF_Reflect_001`, `GF_Det_001`, `GF_Arch_001..002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001..004` to `error`, and enforces `GF_Size_003` at `warning`.
 
 ### Minimal safety preset (zero-config defaults) {#preset-minimal}
 
