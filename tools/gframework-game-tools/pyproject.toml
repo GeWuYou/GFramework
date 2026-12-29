@@ -1,0 +1,26 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gframework-game-tools"
+version = "2.0.0"
+description = "Framework-neutral Godot/.NET game build, quality gate, localization, UI/audio verification, export, and release CLI toolkit."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+imaging = ["Pillow>=10.0"]
+
+[project.scripts]
+gft = "gframework_game_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gframework_game_tools*"]
+exclude = ["test_*"]

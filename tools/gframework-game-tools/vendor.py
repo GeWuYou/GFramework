@@ -1,7 +1,12 @@
 # Copyright (c) 2025-2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Install a pinned, inspectable source distribution in a game scripts directory."""
+"""Legacy vendoring helper for copying a source snapshot into a game scripts directory.
+
+Prefer installing the published wheel (`pip install gframework_game_tools-*.whl`) and using the
+declarative `gft` CLI with `game_tools.toml`. This helper remains available for offline vendoring
+compatibility.
+"""
 from __future__ import annotations
 
 import argparse

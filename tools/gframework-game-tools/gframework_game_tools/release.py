@@ -55,11 +55,19 @@ def read_baseline(root: Path, fallback: str = "0.1.0") -> str:
     return fallback
 
 
-def stable_tags(tags: list[str]) -> list[tuple[Version, str]]:
+def stable_tag_regex(tag_prefix: str = "v") -> re.Pattern[str]:
+    """Build a strict SemVer tag regex anchored to ``tag_prefix``."""
+    return re.compile(
+        rf"^{re.escape(tag_prefix)}(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)$"
+    )
+
+
+def stable_tags(tags: list[str], *, tag_prefix: str = "v") -> list[tuple[Version, str]]:
+    tag_re = STABLE_TAG_RE if tag_prefix == "v" else stable_tag_regex(tag_prefix)
     values: list[tuple[Version, str]] = []
     for raw in tags:
         tag = raw.strip()
-        match = STABLE_TAG_RE.fullmatch(tag)
+        match = tag_re.fullmatch(tag)
         if match:
             version = Version(*(int(match.group(part)) for part in ("major", "minor", "patch")))
             values.append((version, tag))
@@ -99,13 +107,15 @@ def next_stable_version(
     baseline: str,
     *,
     release_mode: str = "auto",
+    tag_prefix: str = "v",
+    pre_1_0: bool = True,
 ) -> dict[str, object]:
-    """Compute the next stable SemVer tag following Pre-1.0 0.x.x locking rules."""
+    """Compute the next stable SemVer tag, optionally enforcing Pre-1.0 0.x.x locking rules."""
     if release_mode not in {"auto", "promote_1_0_0"}:
         raise ValueError(f"Unsupported release mode: {release_mode!r}")
 
     floor = Version.parse(baseline)
-    stable = stable_tags(tags)
+    stable = stable_tags(tags, tag_prefix=tag_prefix)
     latest_tag = stable[-1][1] if stable else None
 
     if release_mode == "promote_1_0_0":
@@ -116,7 +126,7 @@ def next_stable_version(
         return {
             "releasable": True,
             "version": target.text(),
-            "tag": f"v{target.text()}",
+            "tag": f"{tag_prefix}{target.text()}",
             "major": target.major,
             "minor": target.minor,
             "patch": target.patch,
@@ -145,22 +155,22 @@ def next_stable_version(
                 "latest_tag": latest_tag,
                 "prerelease": False,
             }
-        effective_bump = "minor" if level == "major" and base.major == 0 else level
+        effective_bump = "minor" if (pre_1_0 and level == "major" and base.major == 0) else level
         target = base.bump(effective_bump)
-        if base.major == 0 and floor.major == 0 and floor > target:
+        if pre_1_0 and base.major == 0 and floor.major == 0 and floor > target:
             target = floor
 
     return {
         "releasable": True,
         "version": target.text(),
-        "tag": f"v{target.text()}",
+        "tag": f"{tag_prefix}{target.text()}",
         "major": target.major,
         "minor": target.minor,
         "patch": target.patch,
         "channel": "stable",
         "release_level": level,
         "latest_tag": latest_tag,
-        "prerelease": target.major == 0,
+        "prerelease": pre_1_0 and target.major == 0,
     }
 
 
@@ -197,6 +207,8 @@ def calculate_release(
     revision: str = "HEAD",
     release_mode: str = "auto",
     baseline: str | None = None,
+    tag_prefix: str = "v",
+    pre_1_0: bool = True,
 ) -> dict[str, object]:
     """Calculate the release SemVer identity for the exact target revision."""
     resolved_baseline = baseline if baseline is not None else read_baseline(root)
@@ -204,16 +216,17 @@ def calculate_release(
     short_sha = _git(root, "rev-parse", "--short=7", full_sha)
     committed_at = _git(root, "show", "-s", "--format=%cI", full_sha)
     tags = [line for line in _git(root, "tag", "--merged", full_sha).splitlines() if line.strip()]
+    tag_re = STABLE_TAG_RE if tag_prefix == "v" else stable_tag_regex(tag_prefix)
     pointing = [
         line.strip()
         for line in _git(root, "tag", "--points-at", full_sha).splitlines()
-        if STABLE_TAG_RE.fullmatch(line.strip())
+        if tag_re.fullmatch(line.strip())
     ]
     if len(pointing) > 1:
         raise ValueError(f"Source revision {short_sha} has ambiguous stable tags: {', '.join(pointing)}")
     if pointing and release_mode == "auto":
         tag = pointing[0]
-        parsed = Version.parse(tag[1:])
+        parsed = Version.parse(tag[len(tag_prefix):])
         return {
             "releasable": True,
             "version": parsed.text(),
@@ -226,16 +239,19 @@ def calculate_release(
             "channel": "stable",
             "release_level": None,
             "latest_tag": tag,
-            "prerelease": parsed.major == 0,
+            "prerelease": pre_1_0 and parsed.major == 0,
             "existing_tag": True,
             "revision": full_sha,
             "short_sha": short_sha,
             "committed_at": committed_at,
         }
 
-    stable = stable_tags(tags)
+    stable = stable_tags(tags, tag_prefix=tag_prefix)
     commits = _git_commits_since(root, stable[-1][1], full_sha) if stable else []
-    result = next_stable_version(tags, commits, resolved_baseline, release_mode=release_mode)
+    result = next_stable_version(
+        tags, commits, resolved_baseline,
+        release_mode=release_mode, tag_prefix=tag_prefix, pre_1_0=pre_1_0,
+    )
     if not result.get("releasable", True):
         result.update({
             "pe_version": None,

@@ -17,6 +17,7 @@ from .runtime import state_lock
 from .toolchain import ToolError, require_export_templates
 
 EXPORT_PROFILES = {"Windows Desktop": ("win-x64", "windows"), "Linux": ("linux-x64", "linuxbsd")}
+RUNTIME_TO_TEMPLATE_PRESET = {rid: preset for preset, (rid, _) in EXPORT_PROFILES.items()}
 PE_VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 EXPORT_DUMMY_TEXTURE_LEAK = re.compile(
     r"^ERROR: \d+ RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit\.$"
@@ -153,6 +154,67 @@ def run_export_smoke_impl(
         print(f"Release opening smoke passed. See {log_path}")
 
 
+def find_forbidden_export_artifacts(
+    root_dir: Path,
+    *,
+    forbidden_suffixes: tuple[str, ...] = (".pdb", ".xml"),
+    forbidden_filenames: tuple[str, ...] = ("steam_appid.txt", "art_manifest.json"),
+    forbidden_rel_suffixes: tuple[str, ...] = ("assets/source.md",),
+    recursive: bool = True,
+) -> list[str]:
+    """Return sorted relative POSIX paths of files forbidden in exported release outputs."""
+    if not root_dir.is_dir():
+        return []
+    candidates = root_dir.rglob("*") if recursive else root_dir.iterdir()
+    found: list[str] = []
+    suffixes = tuple(s.lower() for s in forbidden_suffixes)
+    filenames = {name.lower() for name in forbidden_filenames}
+    rel_suffixes = tuple(s.lower() for s in forbidden_rel_suffixes)
+    for item in candidates:
+        if not item.is_file():
+            continue
+        rel = item.relative_to(root_dir).as_posix()
+        lowered = rel.lower()
+        name = Path(lowered).name
+        if (
+            any(name.endswith(suffix) for suffix in suffixes)
+            or name in filenames
+            or any(lowered == suffix or lowered.endswith("/" + suffix) for suffix in rel_suffixes)
+        ):
+            found.append(rel)
+    return sorted(found)
+
+
+def verify_clean_export_output(
+    destination: Path,
+    *,
+    forbidden_suffixes: tuple[str, ...] = (".pdb", ".xml"),
+    forbidden_filenames: tuple[str, ...] = ("steam_appid.txt", "art_manifest.json"),
+    forbidden_rel_suffixes: tuple[str, ...] = ("assets/source.md",),
+) -> None:
+    """Reject exported outputs that leak debug symbols, XML docs, or internal manifests."""
+    output_dir = destination.expanduser().resolve().parent
+    leaks = find_forbidden_export_artifacts(
+        output_dir,
+        forbidden_suffixes=forbidden_suffixes,
+        forbidden_filenames=forbidden_filenames,
+        forbidden_rel_suffixes=forbidden_rel_suffixes,
+        recursive=False,
+    )
+    for child in sorted(output_dir.iterdir()):
+        if child.is_dir() and child.name.startswith("data_"):
+            for rel in find_forbidden_export_artifacts(
+                child,
+                forbidden_suffixes=forbidden_suffixes,
+                forbidden_filenames=forbidden_filenames,
+                forbidden_rel_suffixes=forbidden_rel_suffixes,
+                recursive=True,
+            ):
+                leaks.append(f"{child.name}/{rel}")
+    if leaks:
+        raise ToolError(f"Exported output contains forbidden release artifacts: {', '.join(sorted(leaks))}")
+
+
 def verify_export_layout(artifact: Path, *, required_siblings: tuple[str, ...] = ()) -> None:
     """Verify an exported executable, its adjacent .pck bundle, and any required sibling files exist and are non-empty."""
     resolved = artifact.expanduser().resolve()
@@ -186,13 +248,22 @@ def run_export_command(
     extra_env: dict[str, str] | None = None,
     extra_export_args: tuple[str, ...] = (),
     skip_import: bool = False,
+    runtime_id: str | None = None,
 ) -> None:
     if not (game_dir / "export_presets.cfg").is_file():
         raise ToolError("game/export_presets.cfg is missing; add an explicit export preset first.")
-    if args.preset not in EXPORT_PROFILES:
-        raise ToolError("Select the configured Windows Desktop or Linux export preset.")
+    if runtime_id is not None:
+        template_preset = RUNTIME_TO_TEMPLATE_PRESET.get(runtime_id)
+        if template_preset is None:
+            raise ToolError(f"Unsupported export runtime {runtime_id!r}; expected one of: {', '.join(sorted(RUNTIME_TO_TEMPLATE_PRESET))}.")
+        resolved_rid = runtime_id
+    else:
+        if args.preset not in EXPORT_PROFILES:
+            raise ToolError("Select the configured Windows Desktop or Linux export preset.")
+        template_preset = args.preset
+        resolved_rid, _ = EXPORT_PROFILES[args.preset]
     binary = native_preflight_fn(environment, dotnet, timeout, rebuild=True)
-    require_export_templates(args.preset, binary=binary)
+    require_export_templates(template_preset, binary=binary)
     if not skip_import:
         execute_fn([*native_args_fn(binary, True), "--editor", "--import"], environment,
                    "godot-import", timeout, native=True, mode="import")
@@ -202,8 +273,7 @@ def run_export_command(
         if not converted_scenes.resolve().is_relative_to(game_dir.resolve()):
             raise ToolError("The generated export cache must be inside this checkout's game directory.")
         shutil.rmtree(converted_scenes)
-    runtime_id, _ = EXPORT_PROFILES[args.preset]
-    restore_profile_fn(dotnet, environment, "ExportRelease", runtime_id, False, timeout)
+    restore_profile_fn(dotnet, environment, "ExportRelease", resolved_rid, False, timeout)
     # Godot's internal publish restores again; both environment and root
     # properties keep that restore locked to this configuration/RID graph.
     export_environment = dict(environment, RestoreLockedMode="true")
@@ -224,7 +294,7 @@ def run_export_command(
         export_environment["GameReleaseBuild"] = "true"
     destination = args.output.expanduser().resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    preset_pe = validated_pe if args.preset == "Windows Desktop" else None
+    preset_pe = validated_pe if template_preset == "Windows Desktop" else None
     with temporary_export_preset_version(game_dir / "export_presets.cfg", args.preset, preset_pe, timeout=timeout or 600):
         execute_fn([*native_args_fn(binary, True), *extra_export_args, "--export-release", args.preset, str(destination)],
                    export_environment, "godot-export", timeout, native=True,

@@ -207,14 +207,22 @@ def load_baseline(baseline_path: Path) -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "limits": limits, "files": files}
 
 
-def scan_repository(root: Path) -> dict[str, Any]:
+def scan_repository(
+    root: Path,
+    *,
+    excluded_prefixes: tuple[str, ...] = EXCLUDED_PREFIXES,
+    allowlist: tuple[str, ...] = (),
+) -> dict[str, Any]:
     """Scan governed non-C# files and collect counts, exemptions, and policy errors."""
     measured: dict[str, dict[str, Any]] = {}
     exemptions: list[dict[str, Any]] = []
     exempt_paths: set[str] = set()
     policy_diagnostics: list[Diagnostic] = []
+    allowset = set(allowlist)
 
-    for rel in discover_files(root):
+    for rel in discover_files(root, excluded_prefixes=excluded_prefixes):
+        if rel in allowset:
+            continue
         category = _category(rel)
         if category is None:
             continue

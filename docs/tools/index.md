@@ -1,13 +1,17 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 1.7.0 (Python 3.11+ stdlib CLI toolkit), MSBuild build-version injection, and the VS Code configuration extension."
+description: "Use gframework-game-tools 2.0.0 (zero-dependency Python 3.11+ installable wheel and declarative gft CLI), MSBuild build-version injection, and the VS Code configuration extension."
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
   - "GeWuYou.GFramework.Godot"
 host: "VS Code & Python 3.11+"
 key_apis:
-  - "vendor.py"
+  - "gft"
+  - "game_tools.toml"
+  - "gframework_game_tools.config"
+  - "gframework_game_tools.cli"
+  - "gframework_game_tools.auto_tag_cli"
   - "gframework_game_tools.toolchain"
   - "gframework_game_tools.audit"
   - "gframework_game_tools.localization"
@@ -23,53 +27,172 @@ difficulty: "intermediate"
 
 GFramework provides two companion developer tools that remain completely decoupled from your runtime C# dependencies:
 
-1. **`tools/gframework-game-tools` (`1.7.0`)** — A Python 3.11+ standard-library-only toolkit vendored into game repositories (with Apache-2.0 `LICENSE` and `SHA256SUMS`) to automate toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, export stamping and layout checks, multi-domain gettext `.po` / font / reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, and policy-free edition stripping.
+1. **`tools/gframework-game-tools` (`2.0.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
 2. **`tools/gframework-config-tool`** — A VS Code extension for browsing, validating, and visually editing YAML + JSON Schema game configuration files.
 
-## GFramework Game Tools (`1.7.0`) {#game-tools}
+## GFramework Game Tools (`2.0.0`) {#game-tools}
 
-`tools/gframework-game-tools` uses **Python 3.11+ with the standard library only**—no `pip`, virtual environments, or runtime network access required. Your game repository retains ownership of its `dev.py` entrypoint, export presets, smoke scenarios, success markers, and pinned lockfiles, while sharing battle-tested operational modules via explicit versioned vendoring.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0`, it ships as a standard wheel (`gframework_game_tools-2.0.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
-### Vendoring and integrity verification {#vendoring}
+### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.7.0)"] -->|"vendor.py /path/to/game/scripts --version 1.7.0"| GAME["Game Repo scripts/gframework_game_tools"]
-    GAME -->|"SHA-256 Manifest + LICENSE"| CHK["vendor.py ... --check (Drift Verification)"]
-    GAME --> DEV["Game-Owned dev.py Entrypoint"]
+    REL["GitHub Release (gframework_game_tools-2.0.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    TOML["Game Repo game_tools.toml"] --> CLI
+    CLI --> WORKFLOW["check / build / test / import / smoke / export / auto-tag"]
 ```
 
-Run from `tools/gframework-game-tools` inside a clean game task branch:
+Download the wheel and checksum file from a GFramework GitHub Release, or install directly from a local checkout:
 
 ```bash
-# Install or update the vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 1.7.0
+# Verify the wheel digest and install offline
+sha256sum -c gframework_game_tools.sha256
+python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
 
-# Verify vendored files, LICENSE, against the versioned source and SHA-256 manifest
-python3 vendor.py /path/to/game/scripts --version 1.7.0 --check
+# Or install in editable mode from this repository
+python3 -m pip install -e tools/gframework-game-tools
+
+# Verify CLI installation
+gft --version
+gft version --json
 ```
 
-Review the generated diff before committing to your game repository. When modifying shared code inside `tools/gframework-game-tools`, run its unit test suite before bumping the version:
+Optional image helpers (Pillow) can be requested via `gframework-game-tools[imaging]`.
+
+### Declarative configuration (`game_tools.toml`) {#configuration}
+
+Place `game_tools.toml` at your game repository root. `gft` auto-discovers it upward to the Git root (or pass `--config <path>` explicitly):
+
+```toml
+[project]
+name = "MyGame"
+solution = "MyGame.sln"
+game_csproj = "game/MyGame.csproj"
+core_csproj = "src/MyGame.Core/MyGame.Core.csproj"
+tests_csproj = ["tests/*/*.csproj"]
+godot_project_dir = "game"
+smoke_marker = "MY_GAME_SMOKE_PASS"
+godot_version = "4.8"
+
+[paths]
+artifacts_dir = "artifacts"
+logs_dir = "artifacts/logs"
+locale_dir = "game/localization"
+localization_manifest = "scripts/localization/domains.json"
+ui_theme_path = "game/presentation/theme.tres"
+ui_scenes = ["game"]
+audio_dir = "game/assets/audio"
+python_tests_dir = "scripts/tests"
+
+[gates]
+python_tests = true
+
+[gates.file_size]
+enabled = true
+no_baseline = true
+excluded_prefixes = ["game/addons/"]
+
+[gates.localization]
+enabled = true
+check_unused_keys = true
+
+[gates.ui_theme]
+enabled = true
+min_font_size = 12
+max_inline_overrides = 0
+
+[[gates.extra]]
+name = "custom-audit"
+command = ["{python}", "scripts/custom_audit.py", "--check"]
+release_only = false
+timeout = 120
+
+[export]
+default_output_dir = "artifacts/exports"
+presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
+
+[release]
+pre_1_0 = true
+tag_prefix = "v"
+provider = "github"
+```
+
+### Unified `gft` CLI usage {#cli-usage}
+
+```bash
+# Toolchain diagnostics and pinned binary installation
+gft doctor
+gft bootstrap-tools
+gft bootstrap-templates --platform windows
+
+# Build, test, import, headless smoke, and full acceptance checks
+gft restore --configuration Release
+gft build
+gft test
+gft import
+gft smoke
+gft check --parallel
+gft check --release
+
+# Desktop export, export smoke, edition stripping, and Conventional Commits auto-tagging
+gft export --preset linux-x64
+gft export-smoke --artifact artifacts/exports/linux-x64/MyGame.x86_64
+gft edition-strip --out-dir artifacts/demo-stripped
+gft auto-tag --dry-run
+
+# Individual quality gates and procedural chrome baking
+gft check-file-size --report
+gft check-localization --json
+gft format-localization --check
+gft check-l10n-hygiene --json
+gft check-ui-theme --json
+gft check-ui-chrome --json
+gft check-ui-layout --json
+gft check-audio --json
+gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/chrome
+```
+
+### Migrating from `vendor.py` and legacy compatibility {#vendoring}
+
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.0.0`:
+
+1. Install `gframework_game_tools-2.0.0-py3-none-any.whl` in local development and CI environments.
+2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[gates]`, `[[gates.extra]]`, and `[export]`.
+3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check`, `gft export`, and `gft auto-tag`.
+
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.0.0`:
+
+```bash
+# Legacy compatibility: sync or verify a vendored snapshot
+python3 vendor.py /path/to/game/scripts --version 2.0.0
+python3 vendor.py /path/to/game/scripts --version 2.0.0 --check
+```
+
+When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
 
 ```bash
 cd tools/gframework-game-tools
-python3 -m unittest discover
+python3 -m unittest discover -p "test_*.py" -v
 ```
 
 ::: warning Keep shared edits upstream
-Never patch vendored files directly in a game repository without mirroring the change upstream; `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
+Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`1.7.0`) {#modules}
+### Included modules (`2.0.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
-| `toolchain` | Pinned .NET / Godot binary and export template resolution with SHA-512 verification | Set `toolchain.CACHE_NAMESPACE` in your game entrypoint before resolving binaries so caches stay isolated per project. |
+| `config`, `config_models` | Declarative `game_tools.toml` discovery, typed dataclasses, and strict schema validation | Walks upward to the Git root and rejects unknown keys, invalid types, or unpinned Godot versions at load time. |
+| `cli`, `dev_cli`, `gate_cli` | Unified `gft` CLI entrypoint, build/test/import/smoke/export orchestration, and built-in gate runners | Holds a single checkout session lock across native preparation and launch, reaps owned process trees on interruption, and runs `[[gates.extra]]` hooks. |
+| `auto_tag_cli` | Reusable Conventional Commits SemVer auto-tagging engine and stdlib GitHub REST client | Supports `--dry-run`, custom `tag_prefix`, `pre_1_0` policy, and both `github` and `local` immutable tag providers. |
+| `toolchain` | Pinned .NET / Godot binary and export template resolution with SHA-512 verification | Applies `cache_namespace` from `game_tools.toml` automatically so caches stay isolated per project. |
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch`, `run_parallel_tasks`, `execute_check_steps` · Locked NuGet restore profiles, build/test commands, concurrent static checks, and isolated Linux Xvfb capture | Use `run_isolated_capture` for reproducible headless captures and `execute_check_steps(..., parallel=True)` to run independent check steps concurrently. |
 | `runtime` | Checkout-scoped native process receipt, explicit task binding (`bind`), subreaper supervision, status inspection, and safe stop/destroy | Prevents orphaned game processes and fails fast when a task-managed checkout is accessed with a missing or mismatched `PREVIEW_TASK_ID`. |
-| `export` | Temporary PE version stamping for `export_presets.cfg`, extensible `run_export_command` (`extra_env`, `extra_export_args`, `skip_import`), `verify_export_layout`, and export opening smoke runner | Stamps release/snapshot versions cleanly during export and validates `.pck` plus required runtime sibling files. |
-| `quality` | File-size governance scanning (including `--no-baseline` strict mode), baseline monotonicity checks, and exemption parsing | Complements `GeWuYou.GFramework.Analyzers`; new repositories or templates can pass `--no-baseline` to enforce default ceilings with zero baseline file. |
-| `release` | Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator | Produces reproducible version strings for CI tags and export stamping. |
+| `export` | Temporary PE version stamping for `export_presets.cfg`, custom preset name + separate `runtime_id` support, `verify_export_layout`, and export opening smoke runner | Stamps release/snapshot versions cleanly during export and validates `.pck` plus required runtime sibling files. |
+| `quality` | File-size governance scanning (including `--no-baseline` strict mode, excluded prefixes, and allowlists), baseline monotonicity checks, and exemption parsing | Complements `GeWuYou.GFramework.Analyzers`; new repositories can enable `no_baseline = true` to enforce default ceilings with zero baseline file. |
+| `release` | Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator | Supports configurable `tag_prefix` and `pre_1_0` rules for CI tags and export stamping. |
 | `snapshot`, `snapshot_gitea`, `snapshot_release` | Windows x64 bundle verification, zip packaging, Gitea V4 Actions Artifact upload/pruning, and immutable tag/release publishing | Expose the shared `snapshot_cli_main` entrypoint from your game's release script. |
 | `ai_editor` | Optional pinned Godot AI add-on setup, checkout-local editor settings, and verified MCP bridge | Keeps AI editor tooling isolated per worktree instead of mutating global user editor settings. |
 | `audit` | Isolated Xvfb UI readability audit runner, `UiAuditManifest` v1 verification, and Markdown report generation | Validates UI readability, clipping, and layout captures automatically during headless runs. |
