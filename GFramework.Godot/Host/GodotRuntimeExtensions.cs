@@ -228,8 +228,8 @@ public static class GodotRuntimeExtensions
         /// <inheritdoc />
         public async ValueTask DestroyAsync()
         {
-            var handler = Interlocked.Exchange(ref _registeredPauseHandler, null);
-            var detachBridge = Interlocked.Exchange(ref _detachOwnedBridge, null);
+            var handler = Interlocked.Exchange(ref _registeredPauseHandler, value: null);
+            var detachBridge = Interlocked.Exchange(ref _detachOwnedBridge, value: null);
             if (handler is null && detachBridge is null)
             {
                 return;
