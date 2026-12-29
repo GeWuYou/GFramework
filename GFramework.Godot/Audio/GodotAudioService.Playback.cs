@@ -280,6 +280,7 @@ public partial class GodotAudioService
         player.VolumeDb = effectiveGainDb;
         player.PitchScale = pitchScale;
         player.Play();
+        ApplyInitialSuspensionState(player);
         OnVoiceDispatched(player, request with
         {
             Pan = pan,
@@ -305,6 +306,7 @@ public partial class GodotAudioService
         if (!IsPlaybackSuppressed)
         {
             player.Play();
+            ApplyInitialSuspensionState(player);
         }
     }
 
@@ -329,6 +331,7 @@ public partial class GodotAudioService
         player.Stop();
         player.Stream = null;
         player.VolumeDb = _options.SilentDb;
+        _suspendedPlayers.Remove(player);
     }
 
     /// <inheritdoc />
@@ -345,6 +348,7 @@ public partial class GodotAudioService
         if (!IsPlaybackSuppressed)
         {
             _ambientPlayer.Play();
+            ApplyInitialSuspensionState(_ambientPlayer);
         }
     }
 

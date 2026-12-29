@@ -154,7 +154,7 @@ public static class FallbackSfxFactory
 }
 ```
 
-You can also synthesize mono PCM16 `AudioStreamWav` streams directly via `new ProceduralAudio(24000).SynthesizeRecipe(recipe)` (or `CreateToneSequence`, `CreateSweep`, `CreateBurst`, `SynthesizeChord`) and pass them to `audio.RegisterSfx(...)`.
+You can also synthesize PCM16 `AudioStreamWav` streams directly via `new ProceduralAudio(24000).SynthesizeRecipe(recipe, loop: false)` (or `CreateToneSequence`, `CreateSweep`, `CreateBurst`, `SynthesizeChord`, `EncodeWav(samples, loop)`); when any `ProceduralSfxLayer.Pan` is non-zero, `SynthesizeRecipe` renders constant-power stereo automatically before you register it with `audio.RegisterSfx(...)`.
 
 ## Automatic UI button & focus audio (`GodotUiAudioBinder`) {#ui-audio}
 
@@ -238,9 +238,10 @@ public static class AudioSettingsSetup
 
 See [Apply Godot Settings & Localization](./setting.md) for settings persistence and per-section reset integration.
 
-### Pause muffling & adaptive combat density {#effects-and-density}
+### Focus suspension, stream watchdog, bus effects & adaptive combat density {#effects-and-density}
 
-- **Smooth low-pass muffling (`GodotAudioBusEffectsController`)**: Call `muffler.SetMuffled(true)` on pause or underwater states and step `muffler.Update((float)delta)` each frame. It finds or adds an `AudioEffectLowPassFilter` on the target bus and bypasses the effect automatically when fully open.
+- **Suspension & stream liveness (`GodotAudioService`)**: Call `audio.SetPlaybackSuspended(true)` on focus loss to toggle `StreamPaused` across active and newly dispatched voices without losing track positions; call `audio.EnsureActiveStreamsAlive()` (or set `GodotAudioServiceOptions.StreamLivenessWatchdogIntervalSeconds`) to revive looping BGM/ambient players after audio device hiccups. Subclasses can also access protected `AmbientPlayer` and `BgmPlayers`.
+- **Low-pass muffling, gain ducking & 6-band EQ (`GodotAudioBusEffectsController`)**: Alongside `SetMuffled(true)` (`AudioEffectLowPassFilter`), use `SetDucking` / `SetDucked` (`AudioEffectAmplify`) for smooth voiceover ducking and `SetEqBandGainDb` / `SetEq6GainsDb` / `ResetEq6` (`AudioEffectEQ6`). Call `busEffects.Update((float)delta)` each frame in `_Process` to advance smooth transitions (unless `immediate: true` is passed); each effect binds lazily and bypasses automatically when back at unity/flat.
 - **High-density combat throttling (`FeedbackDensityGovernor`)**: Pair `GodotAudioService` with `GFramework.Gameplay.Common.Feedback.FeedbackDensityGovernor` to stretch cooldowns and gently attenuate gain during crowded fights:
 
 ```csharp

@@ -6,8 +6,8 @@
 
 面向 Godot 4.8 `.NET`（`net10.0`）的可选视觉特效、打击感编排、零 SDK 分层网格立绘与 `gl_compatibility` 着色器适配包，将纯托管可测试的规则内核与薄 Godot 节点适配器清晰分离。
 
-- **图集清单与批量渲染**：`SpriteSheetManifestParser`、`SpriteFramesBuilder`、`PixelRegionAnimator` 与自动扩容的 `GodotMultiMesh2DBuffer`。
-- **动作编排与打击感**：`ActChoreography` / `ActTimelinePlayer`、局部顿帧 `HitstopController`（不改全局 `Engine.TimeScale`）、确定性震屏 `CameraTraumaController`、`CombatFeelCoordinator`、`ActTargetDummyState` 与世界飘字 `FloatingNumberAggregator` / `GodotWorldTextOverlay`。
+- **图集清单与批量渲染**：`SpriteSheetManifestParser`、`SpriteFramesBuilder`、`PixelRegionAnimator` 与采用单次 `MultiMesh.Buffer` 浮点数组上传、支持 `CustomAabb` 与保底缩容的 `GodotMultiMesh2DBuffer`。
+- **动作编排与打击感**：`ActChoreography` / `ActTimelinePlayer`、局部顿帧 `HitstopController`（不改全局 `Engine.TimeScale`）、确定性震屏 `CameraTraumaController`、`CombatFeelCoordinator`（支持 `HitstopEnabled` 与 `maxTraumaCap`）、`ActTargetDummyState` 与世界飘字 `FloatingNumberAggregator`（单目标/空间聚簇上限与径向分离） / `GodotWorldTextOverlay`（屏幕空间投影与 4 向描边）。
 - **预算化特效池与着色器**：`VfxBudgetPool` / `GodotVfxService` 限制高密并发与优先级抢占；`GodotVisualShaders` 内置染色/闪白、双层自发光、调色板替换、2D 法线阶梯金属与立绘扫光着色器。
 - **零 SDK 分层立绘与工作台**：`PortraitRigParser`、`LayeredMeshDeformer`（含网格完整性审计）、`GodotLayeredPortrait2D` 与 `VisualWorkbenchSnapshots` A/B 对比快照。
 
@@ -19,8 +19,8 @@
 
 Opt-in Godot 4.8 `.NET` (`net10.0`) visual effects, combat-feel choreography, zero-SDK layered mesh portraits, and `gl_compatibility` shaders separating pure-managed testable cores from thin Godot adapters.
 
-- **Sprite sheets & batching**: `SpriteSheetManifestParser`, `SpriteFramesBuilder`, `PixelRegionAnimator`, and auto-growing `GodotMultiMesh2DBuffer`.
-- **Choreography & game feel**: `ActChoreography` / `ActTimelinePlayer`, non-global `HitstopController`, deterministic reduced-motion-aware `CameraTraumaController`, `CombatFeelCoordinator`, `ActTargetDummyState`, and `FloatingNumberAggregator` / `GodotWorldTextOverlay`.
+- **Sprite sheets & batching**: `SpriteSheetManifestParser`, `SpriteFramesBuilder`, `PixelRegionAnimator`, and `GodotMultiMesh2DBuffer` (single `MultiMesh.Buffer` float-array upload, `CustomAabb`, and floor-bounded shrinking).
+- **Choreography & game feel**: `ActChoreography` / `ActTimelinePlayer`, non-global `HitstopController`, deterministic reduced-motion-aware `CameraTraumaController`, `CombatFeelCoordinator` (`HitstopEnabled`, `maxTraumaCap`), `ActTargetDummyState`, and `FloatingNumberAggregator` (per-target/cluster caps & radial separation) / `GodotWorldTextOverlay` (screen-space projection & 4-way outline).
 - **Budgeted pooling & shaders**: `VfxBudgetPool` / `GodotVfxService` for concurrency budgets and priority preemption; `GodotVisualShaders` for tint/rim/flash, dual-buffer palette FX, stepped 2D normal metallic, and portrait glint materials.
 - **Zero-SDK layered portraits & workbench**: `PortraitRigParser`, `LayeredMeshDeformer` (with `AuditMeshIntegrity`), `GodotLayeredPortrait2D`, and `VisualWorkbenchSnapshots` A/B comparison slots.
 

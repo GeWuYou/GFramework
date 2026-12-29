@@ -32,6 +32,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     private readonly GuardedDocumentSlot<List<TEntry>> _catalogSlot;
     private List<TEntry> _entries = [];
     private bool _catalogLoaded;
+    private bool _offloadSerialization;
     private bool _disposed;
 
     /// <summary>
@@ -87,6 +88,19 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     /// <summary>获取目录文档槽最近一次加载状态。</summary>
     public DocumentLoadStatus CatalogStatus => _catalogSlot.Status;
+
+    /// <summary>
+    ///     获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 <see langword="false" />）。
+    /// </summary>
+    public bool OffloadSerialization
+    {
+        get => _offloadSerialization;
+        set
+        {
+            _offloadSerialization = value;
+            _catalogSlot.OffloadSerialization = value;
+        }
+    }
 
     /// <summary>从底层存储加载或刷新多槽位目录索引。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -500,6 +514,9 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     private GuardedDocumentSlot<TPayload> CreatePayloadSlot(string payloadKey)
     {
-        return new GuardedDocumentSlot<TPayload>(_storage, payloadKey, _serializePayload, _parsePayload, _logger);
+        return new GuardedDocumentSlot<TPayload>(_storage, payloadKey, _serializePayload, _parsePayload, _logger)
+        {
+            OffloadSerialization = _offloadSerialization,
+        };
     }
 }

@@ -133,6 +133,11 @@ portrait.Advance(delta);
 var currentPhase = portrait.Phase;
 ```
 
+## Floating Number Density & Combat-Feel Controls {#floating-text-and-feel}
+
+- **`FloatingNumberAggregator` & `GodotWorldTextOverlay`**: Configure `MaxPerTarget`, `MaxPerSpatialCluster` (with `SpatialClusterRadiusPx`), and deterministic golden-angle `RadialSeparationPx` to prevent overlapping stacks even across merged hits; enable `UseScreenSpaceProjection = true` on `GodotWorldTextOverlay` for crisp pixel-snapped screen-space rendering under camera zoom and `DrawOutline = true` for 4-way cardinal outlines.
+- **`CombatFeelCoordinator`**: Toggle `HitstopEnabled = false` to suppress hitstop independently of camera shake, and pass `maxTraumaCap` to `TriggerImpact(...)` so minor chip hits never exceed their ceiling or reduce a stronger active shake.
+
 ## Visual Workbench Snapshots
 
 `GFramework.Godot.Vfx.Preview.VisualWorkbenchSnapshots` provides pure-managed parameter defaults, A/B comparison slots, reset handling, and diff-line export for preview workbenches:

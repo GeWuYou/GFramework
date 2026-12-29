@@ -6,8 +6,9 @@ using GFramework.Game.Abstractions.Data;
 namespace GFramework.Game.Data;
 
 /// <summary>
-///     协调主档案（Profile）与局内断点（Checkpoint）两个 <see cref="GuardedDocumentSlot{T}" /> 的单文件守卫存档工作流，
-///     统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。
+///     协调主档案（Profile）与局内断点（Checkpoint）两个 <see cref="IGuardedDocumentSlot{T}" /> 的单文件守卫存档工作流，
+///     统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、防抖节流与高优先级直通刷盘、双阶段结算与断点清理，
+///     避免游戏侧重复编排双槽状态机。
 /// </summary>
 /// <typeparam name="TProfile">主档案业务模型类型。</typeparam>
 /// <typeparam name="TCheckpoint">局内断点业务模型类型。</typeparam>
@@ -15,15 +16,15 @@ namespace GFramework.Game.Data;
 /// <param name="checkpointSlot">局内断点守卫槽。</param>
 /// <param name="ownsSlots">释放本工作流时是否同时释放两个底层槽位，默认 <see langword="true" />。</param>
 /// <exception cref="ArgumentNullException"><paramref name="profileSlot" /> 或 <paramref name="checkpointSlot" /> 为空时抛出。</exception>
-public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
-    GuardedDocumentSlot<TProfile> profileSlot,
-    GuardedDocumentSlot<TCheckpoint> checkpointSlot,
+public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
+    IGuardedDocumentSlot<TProfile> profileSlot,
+    IGuardedDocumentSlot<TCheckpoint> checkpointSlot,
     bool ownsSlots = true) : IDisposable
     where TProfile : class
     where TCheckpoint : class
 {
-    private readonly GuardedDocumentSlot<TProfile> _profileSlot = profileSlot ?? throw new ArgumentNullException(nameof(profileSlot));
-    private readonly GuardedDocumentSlot<TCheckpoint> _checkpointSlot = checkpointSlot ?? throw new ArgumentNullException(nameof(checkpointSlot));
+    private readonly IGuardedDocumentSlot<TProfile> _profileSlot = profileSlot ?? throw new ArgumentNullException(nameof(profileSlot));
+    private readonly IGuardedDocumentSlot<TCheckpoint> _checkpointSlot = checkpointSlot ?? throw new ArgumentNullException(nameof(checkpointSlot));
     private readonly bool _ownsSlots = ownsSlots;
     private readonly SemaphoreSlim _checkpointGate = new(1, 1);
 #if NET9_0_OR_GREATER
@@ -36,21 +37,79 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private Task _pendingAutoSave = Task.CompletedTask;
     private TaskCompletionSource? _activeBatchTcs;
     private long _activeBatchId;
-    private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted)? _queuedAutoSave;
+    private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted, Action? OnException)? _queuedAutoSave;
     private (long Generation, long WriteVersion, string? ExpectedFingerprint)? _pendingCheckpointCleanup;
     private int _activeCheckpointOps;
     private bool _checkpointGateDisposed;
     private volatile bool _disposed;
 
     /// <summary>
-    ///     获取底层主档案守卫槽。
+    ///     使用具体 <see cref="GuardedDocumentSlot{T}" /> 实例初始化单文件守卫存档工作流（保留 <c>v4.0.0</c> 二进制与源码签名兼容）。
     /// </summary>
-    public GuardedDocumentSlot<TProfile> ProfileSlot => _profileSlot;
+    /// <param name="profileSlot">主档案守卫槽。</param>
+    /// <param name="checkpointSlot">局内断点守卫槽。</param>
+    /// <param name="ownsSlots">释放本工作流时是否同时释放两个底层槽位，默认 <see langword="true" />。</param>
+    public GuardedSaveWorkflow(
+        GuardedDocumentSlot<TProfile> profileSlot,
+        GuardedDocumentSlot<TCheckpoint> checkpointSlot,
+        bool ownsSlots = true)
+        : this((IGuardedDocumentSlot<TProfile>)profileSlot, (IGuardedDocumentSlot<TCheckpoint>)checkpointSlot, ownsSlots)
+    {
+    }
 
     /// <summary>
-    ///     获取底层局内断点守卫槽。
+    ///     使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。
     /// </summary>
-    public GuardedDocumentSlot<TCheckpoint> CheckpointSlot => _checkpointSlot;
+    /// <param name="profileSlot">主档案守卫槽。</param>
+    /// <param name="checkpointSlot">局内断点守卫槽。</param>
+    /// <param name="debounceOptions">可选自动存档防抖与节流参数。</param>
+    /// <param name="canSavePredicate">可选保存允许谓词；返回 <see langword="false" /> 时阻止自动存档刷盘。</param>
+    /// <param name="ownsSlots">释放本工作流时是否同时释放两个底层槽位，默认 <see langword="true" />。</param>
+    public GuardedSaveWorkflow(
+        IGuardedDocumentSlot<TProfile> profileSlot,
+        IGuardedDocumentSlot<TCheckpoint> checkpointSlot,
+        AutoSaveDebounceOptions? debounceOptions,
+        Func<bool>? canSavePredicate = null,
+        bool ownsSlots = true)
+        : this(profileSlot, checkpointSlot, ownsSlots)
+    {
+        AutoSaveDebounce = debounceOptions;
+        CanSavePredicate = canSavePredicate;
+    }
+
+    /// <summary>
+    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的主档案守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
+    /// </summary>
+    /// <remarks>
+    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="ProfileDocumentSlot" />。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">当前主档案槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
+    public GuardedDocumentSlot<TProfile> ProfileSlot =>
+        _profileSlot as GuardedDocumentSlot<TProfile>
+        ?? throw new InvalidOperationException(
+            "ProfileSlot is only available when constructed with GuardedDocumentSlot<TProfile>; use ProfileDocumentSlot for custom IGuardedDocumentSlot<TProfile> implementations.");
+
+    /// <summary>
+    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的局内断点守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
+    /// </summary>
+    /// <remarks>
+    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="CheckpointDocumentSlot" />。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">当前局内断点槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
+    public GuardedDocumentSlot<TCheckpoint> CheckpointSlot =>
+        _checkpointSlot as GuardedDocumentSlot<TCheckpoint>
+        ?? throw new InvalidOperationException(
+            "CheckpointSlot is only available when constructed with GuardedDocumentSlot<TCheckpoint>; use CheckpointDocumentSlot for custom IGuardedDocumentSlot<TCheckpoint> implementations.");
+
+    /// <summary>
+    ///     获取底层抽象接口类型的主档案守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
+    /// </summary>
+    public IGuardedDocumentSlot<TProfile> ProfileDocumentSlot => _profileSlot;
+
+    /// <summary>
+    ///     获取底层抽象接口类型的局内断点守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
+    /// </summary>
+    public IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot => _checkpointSlot;
 
     /// <summary>
     ///     获取最近一次有效加载或保存的主档案实例。
@@ -131,6 +190,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             ObjectDisposedException.ThrowIf(_disposed, this);
             generation = Interlocked.Increment(ref _checkpointGeneration);
             _queuedAutoSave = null;
+            ResetDebounceStateLocked();
             inFlight = _pendingAutoSave;
         }
 
@@ -150,28 +210,83 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(checkpoint);
+        if (!CanExecuteAutoSave())
+        {
+            return Task.CompletedTask;
+        }
 
-        TaskCompletionSource tcs;
+        var generation = Volatile.Read(ref _checkpointGeneration);
+        return EnqueueAutoSaveForGeneration(generation, checkpoint, onCompleted, out _);
+    }
+
+    private Task EnqueueAutoSaveForGeneration(
+        long expectedGeneration,
+        TCheckpoint checkpoint,
+        Action<DocumentSaveResult>? onCompleted,
+        out bool enqueued)
+    {
+        Task batchTask;
+        bool shouldStartDrain;
         long batchId;
-        long generation;
+        TaskCompletionSource? batchTcs;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            generation = Volatile.Read(ref _checkpointGeneration);
-            if (_activeBatchTcs is not null)
+            if (Volatile.Read(ref _checkpointGeneration) != expectedGeneration)
             {
-                _queuedAutoSave = (generation, checkpoint, onCompleted);
-                return _pendingAutoSave;
+                enqueued = false;
+                return Task.CompletedTask;
             }
 
-            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            batchId = ++_activeBatchId;
-            _activeBatchTcs = tcs;
-            _pendingAutoSave = tcs.Task;
+            // 若原始 EnqueueAutoSave 覆盖了此前处于排队状态的带追踪请求，需同步解除失效的在途修订占位。
+            if (_queuedAutoSave is { OnException: not null })
+            {
+                OnUntrackedAutoSaveReplacedQueuedLocked();
+            }
+
+            enqueued = true;
+            batchTask = EnqueueAutoSaveLocked(
+                expectedGeneration,
+                checkpoint,
+                onCompleted,
+                onException: null,
+                out shouldStartDrain,
+                out batchId,
+                out batchTcs);
         }
 
-        _ = DrainAutoSaveAsync(batchId, tcs, generation, checkpoint, onCompleted);
-        return tcs.Task;
+        if (shouldStartDrain && batchTcs is not null)
+        {
+            _ = DrainAutoSaveAsync(batchId, batchTcs, expectedGeneration, checkpoint, onCompleted, initialException: null);
+        }
+
+        return batchTask;
+    }
+
+    private Task EnqueueAutoSaveLocked(
+        long expectedGeneration,
+        TCheckpoint checkpoint,
+        Action<DocumentSaveResult>? onCompleted,
+        Action? onException,
+        out bool shouldStartDrain,
+        out long batchId,
+        out TaskCompletionSource? batchTcs)
+    {
+        if (_activeBatchTcs is not null)
+        {
+            _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted, onException);
+            shouldStartDrain = false;
+            batchId = 0;
+            batchTcs = null;
+            return _pendingAutoSave;
+        }
+
+        batchTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        batchId = ++_activeBatchId;
+        _activeBatchTcs = batchTcs;
+        _pendingAutoSave = batchTcs.Task;
+        shouldStartDrain = true;
+        return batchTcs.Task;
     }
 
     /// <summary>
@@ -271,6 +386,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             ObjectDisposedException.ThrowIf(_disposed, this);
             settlementGeneration = Interlocked.Increment(ref _checkpointGeneration);
             _queuedAutoSave = null;
+            ResetDebounceStateLocked();
             inFlight = _pendingAutoSave;
         }
 
@@ -360,6 +476,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             ObjectDisposedException.ThrowIf(_disposed, this);
             Interlocked.Increment(ref _checkpointGeneration);
             _queuedAutoSave = null;
+            ResetDebounceStateLocked();
             inFlight = _pendingAutoSave;
         }
 
@@ -432,9 +549,14 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         TaskCompletionSource batchTcs,
         long initialGeneration,
         TCheckpoint initialCheckpoint,
-        Action<DocumentSaveResult>? initialCompleted)
+        Action<DocumentSaveResult>? initialCompleted,
+        Action? initialException)
     {
-        var current = (Generation: initialGeneration, Checkpoint: initialCheckpoint, OnCompleted: initialCompleted);
+        var current = (
+            Generation: initialGeneration,
+            Checkpoint: initialCheckpoint,
+            OnCompleted: initialCompleted,
+            OnException: initialException);
         List<Exception>? batchExceptions = null;
         try
         {
@@ -482,7 +604,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     private async Task<(bool ShouldContinue, Exception? ItemException)> ExecuteAutoSaveItemAsync(
-        (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted) item)
+        (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted, Action? OnException) item)
     {
         if (_disposed || Volatile.Read(ref _checkpointGeneration) != item.Generation)
         {
@@ -514,6 +636,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         }
         catch (Exception ex)
         {
+            item.OnException?.Invoke();
             return (!_disposed, ex);
         }
         finally

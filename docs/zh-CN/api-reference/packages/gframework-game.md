@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
 | 命名空间数 | 14 |
-| 已记录类型数 | 80 |
+| 已记录类型数 | 83 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 32 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
@@ -170,6 +170,20 @@ generated: true
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
+### `AutoSaveDebounceOptions` {#type-gframework-game-data-autosavedebounceoptions}
+
+`public sealed class AutoSaveDebounceOptions`
+
+配置 `GuardedSaveWorkflow<T1, T2>` 的自动存档防抖与节流窗口参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AutoSaveDebounceOptions(double IdleSeconds, double MinIntervalSeconds, double MaxDirtyAgeSeconds)` | 配置 `GuardedSaveWorkflow<T1, T2>` 的自动存档防抖与节流窗口参数。 |
+| 属性 | `double IdleSeconds { get; init; }` | 自最近一次脏标记后需静默等待的秒数（默认 `2.0` 秒），用于在连续编辑或高频战斗期间合并多次变更。 |
+| 属性 | `double MaxDirtyAgeSeconds { get; init; }` | 数据处于脏状态的最长等待秒数（默认 `30.0` 秒；设为 `0` 表示不启用强制超时刷盘）， 防止持续高频变更导致自动存档无限期饥饿。 |
+| 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规自动存档刷盘之间的最小间隔秒数（默认 `5.0` 秒），用于限制磁盘写入频率。 |
+| 方法 | `void Validate(string paramName)` | 校验各项时间参数均为有限非负数。 |
+
 ### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
 
 `public sealed class ContentSaveIssue`
@@ -284,17 +298,24 @@ generated: true
 
 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。
 
-> 适用于在宿主线程串行管理单个进度或断点文档的场景；保存或删除成功后自动刷新当前观察指纹， 拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。 调用方保留底层 `IStorage` 的所有权，本类 `GuardedDocumentSlot<T>.Dispose()` 仅释放内部 `VersionedDocumentStore<T>`。
+> 适用于在宿主线程串行管理单个进度或断点文档的场景；保存或删除成功后自动刷新当前观察指纹， 拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。 调用方保留底层存储的所有权，本类 `GuardedDocumentSlot<T>.Dispose()` 仅释放内部 `VersionedDocumentStore<T>`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
-| 属性 | `DocumentLoadResult<T>? Observed { get; }` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
-| 属性 | `DocumentLoadStatus Status { get; }` | 获取最近一次观察到的文档加载状态；尚未调用 `GuardedDocumentSlot<T>.LoadAsync(CancellationToken)` 前返回 `DocumentLoadStatus.ReadFailed`。 |
-| 属性 | `T? Value { get; }` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
-| 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 `DocumentLoadStatus.Missing`。 返回：删除结果；若当前并非有效已观察文档（或未确认恢复）或磁盘已被外部改动，则返回 `Conflict = true`。 |
-| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并刷新当前观察状态与指纹。 返回：完整加载结果。 |
-| 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。 返回：保存结果；若尚未成功读取则返回 `DocumentSaveStatus.WriteFailed`，若未确认恢复则返回 `DocumentSaveStatus.Conflict`。 |
+| 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。 |
+| 构造函数 | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用 `IStorageBackup` 与零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化单文件守卫槽。 |
+| 构造函数 | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
+| 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
+| 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托（透传至底层 `VersionedDocumentStore<T>.OffloadSerialization`）。 |
+| 属性 | `DocumentLoadResult<T>? Observed { get; }` | 继承自基类或接口文档。 |
+| 属性 | `DocumentLoadStatus Status { get; }` | 继承自基类或接口文档。 |
+| 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `GuardedDocumentSlot<T>.MigrationGraph` 使用的目标架构版本号。 |
+| 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图（透传至底层 `VersionedDocumentStore<T>.MigrationGraph`）。 |
+| 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名。 |
+| 属性 | `T? Value { get; }` | 继承自基类或接口文档。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
@@ -313,22 +334,34 @@ generated: true
 
 `public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>`
 
-协调主档案（Profile）与局内断点（Checkpoint）两个 `GuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。
+协调主档案（Profile）与局内断点（Checkpoint）两个 `IGuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、防抖节流与高优先级直通刷盘、双阶段结算与断点清理， 避免游戏侧重复编排双槽状态机。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 协调主档案（Profile）与局内断点（Checkpoint）两个 `GuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。 |
+| 构造函数 | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 使用具体 `GuardedDocumentSlot<T>` 实例初始化单文件守卫存档工作流（保留 `v4.0.0` 二进制与源码签名兼容）。 |
+| 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, AutoSaveDebounceOptions? debounceOptions, Func<bool>? canSavePredicate, bool ownsSlots)` | 使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。 |
+| 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 协调主档案（Profile）与局内断点（Checkpoint）两个 `IGuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、防抖节流与高优先级直通刷盘、双阶段结算与断点清理， 避免游戏侧重复编排双槽状态机。 |
+| 属性 | `AutoSaveDebounceOptions? AutoSaveDebounce { get; set; }` | 获取或设置可选的自动存档防抖与节流参数；为 `null` 时禁用防抖延迟。 |
 | 属性 | `bool AnyRequiresRecovery { get; }` | 获取主档案或断点中是否任一项需要玩家确认恢复。 |
 | 属性 | `bool CheckpointRequiresRecovery { get; }` | 获取局内断点槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
 | 属性 | `bool HasPendingCheckpointCleanup { get; }` | 获取上一轮双阶段结算是否因主档案已提交但断点清理未完成而仍存在待重试的断点清理。 |
 | 属性 | `bool HasValidCheckpoint { get; }` | 获取当前是否存在有效的局内断点文档。 |
+| 属性 | `bool IsAutoSaveDirty { get; }` | 获取当前是否存在尚未刷盘的自动存档脏标记。 |
 | 属性 | `bool ProfileRequiresRecovery { get; }` | 获取主档案槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
-| 属性 | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层局内断点守卫槽。 |
-| 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层主档案守卫槽。 |
+| 属性 | `Func<bool>? CanSavePredicate { get; set; }` | 获取或设置可选的保存允许谓词；返回 `false` 时阻止自动存档刷盘并保留脏标记等待条件恢复。 |
+| 属性 | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的局内断点守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
+| 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的主档案守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
+| 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot { get; }` | 获取底层抽象接口类型的局内断点守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
+| 属性 | `IGuardedDocumentSlot<TProfile> ProfileDocumentSlot { get; }` | 获取底层抽象接口类型的主档案守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
 | 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
+| 属性 | `long LastFlushedAutoSaveRevision { get; }` | 获取最近一次已成功落盘的自动存档修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
 | 属性 | `TCheckpoint? Checkpoint { get; }` | 获取最近一次有效加载或保存的局内断点实例。 |
 | 属性 | `TProfile? Profile { get; }` | 获取最近一次有效加载或保存的主档案实例。 |
+| 方法 | `bool ShouldFlushAutoSave(double deltaSeconds)` | 按确定性时间步长推进防抖计时器并判断是否满足自动存档刷盘条件（不消耗脏标记，便于纯判定与测试）。 返回：满足刷盘条件返回 `true`。 |
+| 方法 | `bool TryEnqueueAutoSave(TCheckpoint checkpoint, long revision, out Task autoSaveTask, bool highPriority, Action<DocumentSaveResult>? onCompleted)` | 尝试以显式修订号与优先级策略入队自动存档： 修订号与最近已成功落盘版本一致时短路跳过；`highPriority` 为 `true` 时绕过全部防抖时间窗立即刷盘； 常规请求受 `GuardedSaveWorkflow<T1, T2>.AutoSaveDebounce` 最小间隔约束且统一受 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 门控。 返回：成功入队返回 `true`；被短路、节流或谓词门控阻止时返回 `false`。 |
+| 方法 | `bool TryFlushAutoSaveImmediate(Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, long? revision, Action<DocumentSaveResult>? onCompleted)` | 执行高优先级立即刷盘：绕过防抖空闲与最小间隔限制，但仍遵循修订号短路、会话代际隔离与 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 门控。 返回：成功入队返回 `true`；被修订号短路、代际切换或谓词门控阻止时返回 `false`。 |
+| 方法 | `bool TryStepAutoSave(double deltaSeconds, Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, Action<DocumentSaveResult>? onCompleted)` | 按确定性时间步长推进防抖策略并在满足条件时构造快照并入队自动存档； 若修订号未变化、尚在防抖窗口内、快照构造期间会话代际发生切换或 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 返回 `false`， 则不触发写盘并将 `autoSaveTask` 置为 `Task.CompletedTask`。 返回：成功触发刷盘返回 `true`；未触发返回 `false`。 |
 | 方法 | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
 | 方法 | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。 返回：删除结果。 |
 | 方法 | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理； 若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。 返回：重试删除结果。 |
@@ -338,6 +371,8 @@ generated: true
 | 方法 | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 执行双阶段安全结算：先递增断点代际并等待在途自动存档结束，第一阶段持久化主档案； 仅在主档案保存成功后，第二阶段再按需清理局内断点。若清理失败则标记 `GuardedSaveWorkflow<T1, T2>.HasPendingCheckpointCleanup` 供调用方安全重试。 返回：包含主档案保存结果与可选断点清理结果的双阶段结算结果。 |
 | 方法 | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | 开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。 返回：新的断点会话代际编号。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 方法 | `void MarkAutoSaveDirty(bool highPriority)` | 使用内部递增修订号标记局内断点已变更。 |
+| 方法 | `void MarkAutoSaveDirty(long revision, bool highPriority)` | 使用显式状态修订号标记局内断点已变更；若修订号与最近一次已成功落盘修订号一致则自动短路，不触发重复写盘。 |
 
 ### `GuardedSettlementResult` {#type-gframework-game-data-guardedsettlementresult}
 
@@ -352,6 +387,21 @@ generated: true
 | 属性 | `bool ProfileSaved { get; }` | 获取主档案保存是否成功。 |
 | 属性 | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
 | 属性 | `DocumentSaveResult ProfileSaveResult { get; init; }` | 第一阶段主档案的受保护保存结果。 |
+
+### `IGuardedDocumentSlot<T>` {#type-gframework-game-data-iguardeddocumentslot-1}
+
+`public interface IGuardedDocumentSlot<T>`
+
+定义单文件版本化文档有状态守卫槽的抽象契约，用于解耦 `GuardedSaveWorkflow<T1, T2>` 与具体存储实现，便于测试替身、自定义装饰器或不同序列化管线的注入。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `DocumentLoadResult<T>? Observed { get; }` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
+| 属性 | `DocumentLoadStatus Status { get; }` | 获取最近一次观察到的文档加载状态；尚未调用 `IGuardedDocumentSlot<T>.LoadAsync(CancellationToken)` 前返回 `DocumentLoadStatus.ReadFailed`。 |
+| 属性 | `T? Value { get; }` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 `DocumentLoadStatus.Missing`。 返回：删除结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并刷新当前观察状态与指纹。 返回：完整加载结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。 返回：保存结果。 |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
 
@@ -464,6 +514,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。 |
+| 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 `false`）。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
 | 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
 | 方法 | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
@@ -610,18 +661,34 @@ generated: true
 | 方法 | `void Dispose(bool disposing)` | 释放受托管资源。 |
 | 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 注册数据类型到类型注册表中 |
 
+### `VersionedDocumentStore` {#type-gframework-game-data-versioneddocumentstore}
+
+`public static class VersionedDocumentStore`
+
+提供创建 `VersionedDocumentStore<T>` 实例的静态工厂方法，避免在泛型类型上声明公共静态成员。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `VersionedDocumentStore<T> CreateFromBackup<T>(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 基于 `IStorageBackup` 创建使用文本编解码委托的文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
+| 方法 | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 基于 `IStorage` 创建使用 UTF-8 `ReadOnlyMemory<T>` 编解码委托的文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
+
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
 
 `public sealed class VersionedDocumentStore<T>`
 
 面向单文件版本化文档（如战役进度、指挥官档案、局内断点存档）的轻量原子存储协调器。
 
-> 该类型在调用方提供的 `IStorage`（必须同时实现 `IStorageBackup`）之上， 使用显式序列化/解析委托（天然支持 `System.Text.Json` 源生成且零反射），统一封装状态区分、 进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。 所有共享同一 `IStorage` 实例与相同键的 `VersionedDocumentStore<T>` 会自动共享同一把按键串行闸门， 且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。 调用方保留底层 `IStorage` 的所有权；`VersionedDocumentStore<T>.Dispose()` 仅关闭当前协调器实例的访问权限。
+> 该类型在调用方提供的 `IStorage`（必须同时实现 `IStorageBackup`）或直接传入的 `IStorageBackup` 之上，使用显式文本或 UTF-8 字节（`ReadOnlyMemory<T>`）序列化/解析委托 （天然支持 `System.Text.Json` 源生成且零反射），统一封装状态区分、可选 `SaveMigrationGraph` 自动迁移、 进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。 所有共享同一底层存储实例与相同键的 `VersionedDocumentStore<T>` 会自动共享同一把按键串行闸门， 且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。 调用方保留底层存储的所有权；`VersionedDocumentStore<T>.Dispose()` 仅关闭当前协调器实例的访问权限。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 初始化单文件版本化文档存储。 |
+| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用文本序列化/解析委托初始化单文件版本化文档存储。 |
+| 构造函数 | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托与 `IStorageBackup` 初始化单文件版本化文档存储。 |
+| 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
+| 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
+| 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图；配置后加载旧版本 JSON 文档时将自动规划并执行迁移管线， 返回迁移后解析出的文档对象并保留原磁盘快照指纹以支持后续受保护写回。 |
+| 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名（默认 `"version"`，不区分大小写，且默认兼容回退至 `"schemaVersion"`）。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |

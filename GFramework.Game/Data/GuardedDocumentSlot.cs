@@ -3,6 +3,7 @@
 
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -15,62 +16,123 @@ namespace GFramework.Game.Data;
 /// <remarks>
 ///     适用于在宿主线程串行管理单个进度或断点文档的场景；保存或删除成功后自动刷新当前观察指纹，
 ///     拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。
-///     调用方保留底层 <see cref="IStorage" /> 的所有权，本类 <see cref="Dispose" /> 仅释放内部 <see cref="VersionedDocumentStore{T}" />。
+///     调用方保留底层存储的所有权，本类 <see cref="Dispose" /> 仅释放内部 <see cref="VersionedDocumentStore{T}" />。
 /// </remarks>
 /// <remarks>
-///     使用存储实例、文档键与显式序列化/解析委托初始化单文件守卫槽。
+///     包装已配置的 <see cref="VersionedDocumentStore{T}" /> 实例初始化单文件守卫槽（接管其释放生命周期）。
 /// </remarks>
-/// <param name="storage">底层存储实现（必须同时实现 <c>IStorageBackup</c>）。</param>
-/// <param name="key">文档存储键或路径。</param>
-/// <param name="serialize">序列化委托。</param>
-/// <param name="parse">解析与版本校验委托。</param>
-/// <param name="logger">可选日志记录器。</param>
-/// <param name="deleteOverride">可选删除覆盖委托。</param>
-public sealed class GuardedDocumentSlot<T>(
-    IStorage storage,
-    string key,
-    Func<T, string> serialize,
-    Func<string, DocumentParseResult<T>> parse,
-    ILogger? logger = null,
-    Func<string, CancellationToken, Task>? deleteOverride = null) : IDisposable where T : class
+/// <param name="store">底层版本化文档存储协调器。</param>
+/// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
+public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>
+    where T : class
 {
-    private readonly VersionedDocumentStore<T> _store = new(storage, key, serialize, parse, logger, deleteOverride);
+    private readonly VersionedDocumentStore<T> _store = store ?? throw new ArgumentNullException(nameof(store));
     private DocumentLoadResult<T>? _observed;
 
     /// <summary>
-    ///     获取最近一次观察到的文档加载状态；尚未调用 <see cref="LoadAsync" /> 前返回 <see cref="DocumentLoadStatus.ReadFailed" />。
+    ///     使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。
     /// </summary>
+    /// <param name="storage">底层存储实现（必须同时实现 <c>IStorageBackup</c>）。</param>
+    /// <param name="key">文档存储键或路径。</param>
+    /// <param name="serialize">序列化委托。</param>
+    /// <param name="parse">解析与版本校验委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    public GuardedDocumentSlot(
+        IStorage storage,
+        string key,
+        Func<T, string> serialize,
+        Func<string, DocumentParseResult<T>> parse,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null)
+        : this(new VersionedDocumentStore<T>(storage, key, serialize, parse, logger, deleteOverride))
+    {
+    }
+
+    /// <summary>
+    ///     使用 <see cref="IStorageBackup" /> 与零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托初始化单文件守卫槽。
+    /// </summary>
+    /// <param name="backup">底层无损快照存储实现。</param>
+    /// <param name="key">文档存储键或路径。</param>
+    /// <param name="serializeUtf8">UTF-8 字节序列化委托。</param>
+    /// <param name="parseUtf8">UTF-8 字节解析委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    /// <param name="migrationGraph">可选版本迁移有向图。</param>
+    public GuardedDocumentSlot(
+        IStorageBackup backup,
+        string key,
+        Func<T, ReadOnlyMemory<byte>> serializeUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null,
+        SaveMigrationGraph? migrationGraph = null)
+        : this(new VersionedDocumentStore<T>(backup, key, serializeUtf8, parseUtf8, logger, deleteOverride, migrationGraph))
+    {
+    }
+
+    /// <summary>
+    ///     获取或设置是否在后台线程池执行序列化委托（透传至底层 <see cref="VersionedDocumentStore{T}.OffloadSerialization" />）。
+    /// </summary>
+    public bool OffloadSerialization
+    {
+        get => _store.OffloadSerialization;
+        set => _store.OffloadSerialization = value;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的版本迁移有向图（透传至底层 <see cref="VersionedDocumentStore{T}.MigrationGraph" />）。
+    /// </summary>
+    public SaveMigrationGraph? MigrationGraph
+    {
+        get => _store.MigrationGraph;
+        set => _store.MigrationGraph = value;
+    }
+
+    /// <summary>
+    ///     获取或设置配合 <see cref="MigrationGraph" /> 使用的目标架构版本号。
+    /// </summary>
+    public int? TargetVersion
+    {
+        get => _store.TargetVersion;
+        set => _store.TargetVersion = value;
+    }
+
+    /// <summary>
+    ///     获取或设置是否允许自动执行包含有损步骤（<see cref="SaveMigrationStep.IsLossy" />）或降级步骤的迁移路径（默认 <see langword="false" />）。
+    /// </summary>
+    public bool AllowLossyAutoMigration
+    {
+        get => _store.AllowLossyAutoMigration;
+        set => _store.AllowLossyAutoMigration = value;
+    }
+
+    /// <summary>
+    ///     获取或设置读取 JSON 文档版本号时优先检查的根属性名。
+    /// </summary>
+    public string VersionPropertyName
+    {
+        get => _store.VersionPropertyName;
+        set => _store.VersionPropertyName = value;
+    }
+
+    /// <inheritdoc />
     public DocumentLoadStatus Status => _observed?.Status ?? DocumentLoadStatus.ReadFailed;
 
-    /// <summary>
-    ///     获取最近一次有效加载或保存的文档实例；无效或缺失时为 <see langword="null" />。
-    /// </summary>
+    /// <inheritdoc />
     public T? Value => _observed?.Value;
 
-    /// <summary>
-    ///     获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。
-    /// </summary>
+    /// <inheritdoc />
     public DocumentLoadResult<T>? Observed => _observed;
 
-    /// <summary>
-    ///     异步读取并刷新当前观察状态与指纹。
-    /// </summary>
-    /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>完整加载结果。</returns>
+    /// <inheritdoc />
     public async Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken = default)
     {
         _observed = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
         return _observed;
     }
 
-    /// <summary>
-    ///     依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。
-    /// </summary>
-    /// <param name="data">待写入的文档对象。</param>
-    /// <param name="confirmRecovery">仅当调用方已明确确认覆盖损坏或不兼容旧档时设为 <see langword="true" />。</param>
-    /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>保存结果；若尚未成功读取则返回 <see cref="DocumentSaveStatus.WriteFailed" />，若未确认恢复则返回 <see cref="DocumentSaveStatus.Conflict" />。</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="data" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <inheritdoc />
     public async Task<DocumentSaveResult> SaveAsync(
         T data,
         bool confirmRecovery = false,
@@ -97,12 +159,7 @@ public sealed class GuardedDocumentSlot<T>(
         return result;
     }
 
-    /// <summary>
-    ///     在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 <see cref="DocumentLoadStatus.Missing" />。
-    /// </summary>
-    /// <param name="confirmRecovery">仅当调用方已明确确认删除损坏或不兼容旧档时设为 <see langword="true" />。</param>
-    /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>删除结果；若当前并非有效已观察文档（或未确认恢复）或磁盘已被外部改动，则返回 <c>Conflict = true</c>。</returns>
+    /// <inheritdoc />
     public async Task<DocumentDeleteResult> DeleteObservedAsync(
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)

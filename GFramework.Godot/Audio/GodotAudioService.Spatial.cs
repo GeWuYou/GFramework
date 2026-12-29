@@ -297,6 +297,7 @@ public partial class GodotAudioService
         player.VolumeDb = volumeDb;
         player.PitchScale = pitchScale;
         player.Play();
+        ApplyInitialSuspensionState(player);
     }
 
     /// <summary>

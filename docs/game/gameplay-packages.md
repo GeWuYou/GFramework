@@ -72,7 +72,8 @@ bool eligible = canCleanse.Matches(actorTags); // true (Burn matches ancestor St
 .NET randomizes `string.GetHashCode()` on every process restart, making it unsafe for level seeds, and `System.Random` cannot snapshot its internal state into mid-run checkpoints.
 
 - **`DeterministicSeed`**: stable cross-process, cross-platform seed derivation (`FNV-1a` + `Murmur3`/`SplitMix64`) via `FromString`, `FromString64`, `Combine`, and `Combine64`.
-- **`DeterministicRandom`**: lightweight SplitMix64 PRNG with zero-allocation `NextUInt64`, unbiased `NextInt`, `NextSingle`, `NextDouble`, plus gameplay helpers (`NextRange`, `NextChance`, `Pick`, `Shuffle`, `PickWeightedIndex`) and lossless `CaptureState()` / `RestoreState(...)`.
+- **`DeterministicRandom`**: lightweight SplitMix64 PRNG with zero-allocation `NextUInt64`, unbiased `NextInt`, `NextSingle`, `NextDouble`, pure order-independent child stream derivation (`Fork(ulong salt)` / `Derive(string salt)`), plus gameplay helpers (`NextRange`, `NextChance`, `Pick`, `Shuffle`, `PickWeightedIndex`) and lossless `CaptureState()` / `RestoreState(...)`.
+- **`DeterministicStateHasher`**: zero-allocation streaming FNV-1a 64-bit value-type hasher (`Add(int/long/ulong/float/double/bool/ReadOnlySpan<char>)`, `Value`) with `-0.0`/`NaN` canonicalization and length-prefixed UTF-8 spans for replay and desync verification.
 - **`ShuffleBag<T>`**: draw-without-replacement bag (great for music tracks, voice barks, and roguelike encounter decks) with `avoidConsecutiveRepeat: true` across reshuffles and full state snapshot/restore.
 
 ```csharp
@@ -107,7 +108,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 - **`EmbeddedRules`**: loads embedded assembly rule data via `ReadBytes`, `ReadJson<T>`, and AOT-friendly `ReadJsonWithTypeInfo<T>`.
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**: derives downgrade/recovery thresholds for 30/60/120/144 Hz displays via `FrameBudgetOptions.ForRefreshRate(targetFps, ...)`.
-- **`BoundedExpressionEvaluator`**: pure C#, AOT-compatible math/comparison/boolean evaluator capped by token and depth limits so malformed mod formulas can't blow the stack.
+- **`BoundedExpressionEvaluator`**: pure C#, AOT-compatible math/comparison/boolean evaluator capped by token and depth limits, with custom numeric (`BoundedExpressionFunctionResolver`), string-argument (`BoundedExpressionStringFunctionResolver`), and static syntax validation (`TryValidate(expression, out error)`) hooks so malformed mod formulas can't blow the stack.
 - **`SlashCommandRegistry`**: slash-command parser and completion registry supporting `IsHidden` commands and custom `ArgumentCompleter` delegates.
 
 ## Stateful stat containers & evaluation (`GFramework.Gameplay.Stats`) {#stats}
@@ -179,7 +180,7 @@ if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
 
 - **`FixedTimestepClock`**: slices variable render frame deltas into deterministic logic ticks (e.g., `1.0 / 60.0`), caps catch-up spikes via `MaxStepsPerAdvance` and `FixedTimestepOverflow` (`DropOverflow`, `KeepOneStep`, `ClampBeforeAdvance`), exposes `[0, 1]` `InterpolationAlpha`, and supports `CaptureState()` / `RestoreState(...)`.
 - **`CooldownSet<TKey>`**: manages skill and interaction cooldowns (`Start`, `StartOrExtend`, `Reduce`, `Tick`, snapshots) with zero steady-state heap allocations during `Tick`.
-- **`TimedEffectTracker<TKey>`**: tracks stackable timed effects (`RefreshDuration`, `ExtendDuration`, `AddStackAndRefresh`, `Replace`), max-stack clamps, periodic DoT/HoT callbacks, expiration callbacks, and lossless snapshots.
+- **`TimedEffectTracker<TKey>`**: tracks stackable timed effects (`RefreshDuration`, `ExtendDuration`, `AddStackAndRefresh`, `Replace`, and per-tick stack decay `DecayStacksOnTick`), dynamic stack adjustment (`TryAdjustStacks`), max-stack clamps, periodic DoT/HoT callbacks, expiration callbacks, and lossless snapshots.
 - **`ActionClock<TActorId>`**: deterministic turn-based / ATB gauge scheduler accumulating energy by actor speed toward `ActionThreshold`, with deterministic tie-breaking and `PeekTurnOrder`.
 
 ```csharp
@@ -220,8 +221,8 @@ int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 In tactics, tower defense, survival, or horde-action games, allocating fresh lists and coordinate buffers every frame quickly turns GC pauses into visible stutters. `GFramework.Gameplay.Grid` provides allocation-conscious hot-path primitives:
 
 - **`GridPoint` / `GridFootprint` / `CircleSpanCache`**: `checked` orthogonal coordinates (with zero-allocation `WriteNeighbors(Span<GridPoint>)` in right, left, down, up order), continuous overlap separation, and cached circle row spans.
-- **`UniformSpatialHashGrid<TItem>`**: generation-cleared bucket heads and a flat intrusive node pool deliver **`O(1)` frame clearing** and **zero-steady-state-allocation** `QueryRadius` / `QueryRect` queries—ideal for bullets, aggro checks, and boid separation.
-- **`GridVisibilityMask` + `GridLineOfSight`**: Bresenham / Supercover line-of-sight and symmetric 8-octant recursive shadowcasting FOV. `GridVisibilityMask` uses per-frame generation stamps so `BeginFrame()` downgrades previous `Visible` cells to `Explored` in `O(1)` without scanning the whole map, and supports `CaptureState()` / `RestoreState(GridVisibilityMaskState)` for saving fog of war.
+- **`UniformSpatialHashGrid<TItem>`**: generation-cleared bucket head/tail arrays and a flat intrusive node pool deliver **`O(1)` frame clearing**, **deterministic per-cell FIFO order**, and **zero-steady-state-allocation** `QueryRadius` / `QueryRect` queries (including `Action<TItem>` visitor and `Span<TItem>` buffer overloads)—ideal for bullets, aggro checks, and boid separation.
+- **`GridVisibilityMask` + `GridLineOfSight`**: Bresenham / Supercover line-of-sight and symmetric 8-octant recursive shadowcasting FOV (including exact float-radius `RevealFieldOfView(GridPoint, float, ...)` and continuous-center `RevealCircle(float cx, float cy, float radius)`). `GridVisibilityMask` uses per-frame generation stamps so `BeginFrame()` downgrades previous `Visible` cells to `Explored` in `O(1)` without scanning the whole map, and supports `CaptureState()` / `RestoreState(GridVisibilityMaskState)` for saving fog of war.
 - **Sparse layers & pathfinding**: `SparseRowGrid<T>` lazily allocates sparse overlays per row; `FlatAStarWorkspace.TryFindPathToAny` searches to the nearest goal in one pass; `FlowFieldWorkspace` bakes central-difference directions and supports weighted incremental relaxation.
 
 ```csharp

@@ -25,6 +25,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private readonly AudioCueCatalog _catalog = new();
     private readonly AudioPlaybackTelemetry _telemetry = new();
     private readonly List<VoiceFadeEntry> _activeVoiceFades = [];
+    private readonly HashSet<AudioStreamPlayer> _suspendedPlayers = [];
+    private readonly HashSet<AudioStreamPlayer2D> _suspendedSpatialPlayers = [];
     private GodotAudioServiceOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private const string Spatial2DVoiceGroupName = "spatial2d";
     private const int MaxCachedBusNames = 64;
@@ -37,6 +39,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private AudioVoicePool? _voicePool;
     private AudioDualVoiceCrossfader? _crossfader;
     private AudioAmbientFader? _ambientFader;
+    private float _livenessWatchdogElapsed;
     private bool _initialized;
 
     /// <summary>
@@ -55,6 +58,25 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         get;
         set;
     }
+
+    /// <summary>
+    ///     获取当前是否处于窗口失焦/挂起暂停状态（通过 <see cref="SetPlaybackSuspended" /> 切换全部活跃播放器的 <c>StreamPaused</c>）。
+    /// </summary>
+    public bool IsPlaybackSuspended
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     获取底层环境音铺底播放器实例（供派生子类进行频谱探测、自定义总线或混音钩子扩展）。
+    /// </summary>
+    protected AudioStreamPlayer? AmbientPlayer => _ambientPlayer;
+
+    /// <summary>
+    ///     获取底层双声道背景音乐播放器只读列表（供派生子类同步播放进度、状态或自定义混音）。
+    /// </summary>
+    protected IReadOnlyList<AudioStreamPlayer> BgmPlayers => _musicPlayers;
 
     /// <summary>
     ///     获取当前主总线是否处于静音状态。
@@ -138,9 +160,14 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     public override void _Process(double delta)
     {
         var dt = (float)delta;
-        _crossfader?.Update(dt);
-        _ambientFader?.Update(dt);
-        UpdateVoiceFades(dt);
+        if (!IsPlaybackSuspended)
+        {
+            _crossfader?.Update(dt);
+            _ambientFader?.Update(dt);
+            UpdateVoiceFades(dt);
+            UpdateStreamLivenessWatchdog(dt);
+        }
+
         OnAudioProcess(delta);
     }
 
@@ -177,10 +204,233 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>
+    ///     切换全部池化音频播放器的 <see cref="AudioStreamPlayer.StreamPaused" /> 挂起状态（适用于应用失焦/后台挂起与恢复），
+    ///     保留音轨播放位置与淡入淡出状态机而不强制停止音频流。
+    /// </summary>
+    /// <param name="suspended">为 <see langword="true" /> 时挂起播放，为 <see langword="false" /> 时恢复播放。</param>
+    public void SetPlaybackSuspended(bool suspended)
+    {
+        if (IsPlaybackSuspended == suspended)
+        {
+            return;
+        }
+
+        IsPlaybackSuspended = suspended;
+        if (suspended)
+        {
+            SuspendActivePlayers(_musicPlayers);
+            SuspendActivePlayers(_sfxPool);
+            SuspendActiveSpatialPlayers(_spatial2DPool);
+            if (_ambientPlayer is not null && GodotObject.IsInstanceValid(_ambientPlayer) &&
+                _ambientPlayer.Playing && !_ambientPlayer.StreamPaused)
+            {
+                _ambientPlayer.StreamPaused = true;
+                _suspendedPlayers.Add(_ambientPlayer);
+            }
+        }
+        else
+        {
+            ResumeSuspendedPlayers();
+        }
+    }
+
+    /// <summary>
+    ///     检查当前期望处于播放状态的背景音乐与环境音播放器；若因音频设备切换或驱动中断意外停止，
+    ///     则在非抑制、非挂起且音轨配置为循环播放时自动拉起对应音频流。
+    /// </summary>
+    public void EnsureActiveStreamsAlive()
+    {
+        var hasRequestedBgm = _crossfader is not null && !string.IsNullOrWhiteSpace(_crossfader.RequestedTrack);
+        for (var i = 0; i < _musicPlayers.Length; i++)
+        {
+            var player = _musicPlayers[i];
+            if (!GodotObject.IsInstanceValid(player))
+            {
+                continue;
+            }
+
+            if (ShouldReviveStream(
+                    hasRequestedBgm,
+                    player.Stream is not null,
+                    player.Playing,
+                    player.StreamPaused,
+                    IsPlaybackSuppressed,
+                    IsPlaybackSuspended,
+                    player.VolumeDb,
+                    _options.SilentDb,
+                    IsStreamLooping(player.Stream)))
+            {
+                player.Play();
+            }
+        }
+
+        var hasRequestedAmbient = _ambientFader is not null && !string.IsNullOrWhiteSpace(_ambientFader.RequestedTrack);
+        if (_ambientPlayer is not null &&
+            GodotObject.IsInstanceValid(_ambientPlayer) &&
+            ShouldReviveStream(
+                hasRequestedAmbient,
+                _ambientPlayer.Stream is not null,
+                _ambientPlayer.Playing,
+                _ambientPlayer.StreamPaused,
+                IsPlaybackSuppressed,
+                IsPlaybackSuspended,
+                _ambientPlayer.VolumeDb,
+                _options.SilentDb,
+                IsStreamLooping(_ambientPlayer.Stream)))
+        {
+            _ambientPlayer.Play();
+        }
+    }
+
+    /// <summary>
+    ///     判断单个音轨播放器是否应被保活看门狗重新拉起（纯托管静态判定方法，便于单元测试）。
+    /// </summary>
+    /// <param name="hasRequestedTrack">状态机当前是否存在期望播放的音轨。</param>
+    /// <param name="hasStream">播放器当前是否已绑定有效音频流。</param>
+    /// <param name="isPlaying">播放器当前是否处于播放中。</param>
+    /// <param name="isStreamPaused">播放器当前是否处于主动暂停态。</param>
+    /// <param name="isSuppressed">全局是否处于抑制播放模式。</param>
+    /// <param name="isSuspended">全局是否处于失焦挂起模式。</param>
+    /// <param name="volumeDb">播放器当前音量分贝。</param>
+    /// <param name="silentDb">静音底噪分贝阈值。</param>
+    /// <param name="isLooping">当前绑定的音频流是否配置为循环播放（非循环音轨自然结束后不应被重新拉起）。</param>
+    /// <returns>应当重新拉起播放返回 <see langword="true" />。</returns>
+    internal static bool ShouldReviveStream(
+        bool hasRequestedTrack,
+        bool hasStream,
+        bool isPlaying,
+        bool isStreamPaused,
+        bool isSuppressed,
+        bool isSuspended,
+        float volumeDb,
+        float silentDb,
+        bool isLooping = true)
+    {
+        return hasRequestedTrack &&
+               hasStream &&
+               isLooping &&
+               !isPlaying &&
+               !isStreamPaused &&
+               !isSuppressed &&
+               !isSuspended &&
+               float.IsFinite(volumeDb) &&
+               volumeDb > silentDb + 0.5f;
+    }
+
+    private static bool IsStreamLooping(AudioStream? stream)
+    {
+        return stream switch
+        {
+            AudioStreamOggVorbis ogg => ogg.Loop,
+            AudioStreamWav wav => wav.LoopMode != AudioStreamWav.LoopModeEnum.Disabled,
+            AudioStreamMP3 mp3 => mp3.Loop,
+            AudioStreamGenerator => true,
+            _ => false,
+        };
+    }
+
+    private void UpdateStreamLivenessWatchdog(float dt)
+    {
+        var interval = _options.StreamLivenessWatchdogIntervalSeconds;
+        if (!float.IsFinite(interval) || interval <= 0f || !float.IsFinite(dt) || dt <= 0f)
+        {
+            return;
+        }
+
+        _livenessWatchdogElapsed += dt;
+        if (_livenessWatchdogElapsed >= interval)
+        {
+            _livenessWatchdogElapsed %= interval;
+            EnsureActiveStreamsAlive();
+        }
+    }
+
+    private void SuspendActivePlayers(AudioStreamPlayer[] players)
+    {
+        for (var i = 0; i < players.Length; i++)
+        {
+            var player = players[i];
+            if (GodotObject.IsInstanceValid(player) && player.Playing && !player.StreamPaused)
+            {
+                player.StreamPaused = true;
+                _suspendedPlayers.Add(player);
+            }
+        }
+    }
+
+    private void SuspendActiveSpatialPlayers(AudioStreamPlayer2D[] players)
+    {
+        for (var i = 0; i < players.Length; i++)
+        {
+            var player = players[i];
+            if (GodotObject.IsInstanceValid(player) && player.Playing && !player.StreamPaused)
+            {
+                player.StreamPaused = true;
+                _suspendedSpatialPlayers.Add(player);
+            }
+        }
+    }
+
+    private void ResumeSuspendedPlayers()
+    {
+        foreach (var player in _suspendedPlayers)
+        {
+            if (GodotObject.IsInstanceValid(player))
+            {
+                player.StreamPaused = false;
+            }
+        }
+
+        _suspendedPlayers.Clear();
+
+        foreach (var player in _suspendedSpatialPlayers)
+        {
+            if (GodotObject.IsInstanceValid(player))
+            {
+                player.StreamPaused = false;
+            }
+        }
+
+        _suspendedSpatialPlayers.Clear();
+    }
+
+    private void ApplyInitialSuspensionState(AudioStreamPlayer player)
+    {
+        if (IsPlaybackSuspended)
+        {
+            player.StreamPaused = true;
+            _suspendedPlayers.Add(player);
+        }
+        else
+        {
+            player.StreamPaused = false;
+            _suspendedPlayers.Remove(player);
+        }
+    }
+
+    private void ApplyInitialSuspensionState(AudioStreamPlayer2D player)
+    {
+        if (IsPlaybackSuspended)
+        {
+            player.StreamPaused = true;
+            _suspendedSpatialPlayers.Add(player);
+        }
+        else
+        {
+            player.StreamPaused = false;
+            _suspendedSpatialPlayers.Remove(player);
+        }
+    }
+
+    /// <summary>
     ///     停止全部播放器并释放音频流引用，供宿主在优雅关闭前调用。
     /// </summary>
     public virtual void Shutdown()
     {
+        IsPlaybackSuspended = false;
+        _suspendedPlayers.Clear();
+        _suspendedSpatialPlayers.Clear();
+        _livenessWatchdogElapsed = 0f;
         _activeVoiceFades.Clear();
         _telemetry.Reset();
         _crossfader?.Reset();

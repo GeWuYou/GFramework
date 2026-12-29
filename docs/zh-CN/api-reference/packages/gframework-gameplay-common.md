@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Common` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
 | 命名空间数 | 4 |
-| 已记录类型数 | 23 |
+| 已记录类型数 | 27 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 15 |
+| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Diagnostics`](#ns-gframework-gameplay-common-diagnostics) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
@@ -36,15 +36,42 @@ generated: true
 
 `public static class BoundedExpressionEvaluator`
 
-纯 C#、AOT 兼容且带语法深度与词元数量上限的轻量数学/比较/布尔表达式求值器。 支持数值字面量、命名变量、四则与取模运算（`+ - * / %`）、一元 `+ - !`、 比较运算（`== != < <= > >=`）、逻辑运算（`&& ||`）、 三元条件（`?:`）以及内置函数（`min`、`max`、`clamp`、`abs`、`floor`、`ceil`、`round`）。
+纯 C#、AOT 兼容且带语法深度与词元数量上限的轻量数学/比较/布尔表达式求值器。 支持数值字面量、命名变量、四则与取模运算（`+ - * / %`）、一元 `+ - !`、 比较运算（`== != < <= > >=`）、逻辑运算（`&& ||`）、 三元条件（`?:`）、内置函数（`min`、`max`、`clamp`、`abs`、`floor`、`ceil`、`round`） 以及可选自定义数值函数与字符串参数函数扩展。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | 尝试对表达式求值，捕获语法错误、未知变量、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
+| 方法 | `bool TryEvaluateWithResolvers(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | 使用组合解析器尝试对表达式求值，捕获语法错误、未知变量/函数、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
+| 方法 | `bool TryValidate(string expression, out string? error, int maxDepth, int maxTokens, bool allowCustomFunctions)` | 对表达式执行静态语法、词元预算与嵌套深度校验（不触发任何变量或自定义函数求值副作用）。 返回：表达式语法与预算合法返回 `true`。 |
+| 方法 | `double Evaluate(string expression, Func<string, double?>? variableResolver, BoundedExpressionFunctionResolver? functionResolver, BoundedExpressionStringFunctionResolver? stringFunctionResolver, int maxDepth, int maxTokens)` | 使用自定义变量、数值函数与字符串参数函数解析委托对表达式求值。 返回：求值结果。 |
 | 方法 | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | 使用自定义变量解析委托对表达式求值。 返回：求值结果。 |
 | 方法 | `double Evaluate(string expression, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | 使用字典变量表对表达式求值。 返回：求值结果。 |
 | 字段 | `const int DefaultMaxDepth` | 默认最大递归求值深度。 |
 | 字段 | `const int DefaultMaxTokens` | 默认最大词元数。 |
+
+### `BoundedExpressionFunctionResolver` {#type-gframework-gameplay-common-boundedexpressionfunctionresolver}
+
+`public delegate double? BoundedExpressionFunctionResolver(string name, ReadOnlySpan<double> arguments)`
+
+用于解析 `BoundedExpressionEvaluator` 自定义数值函数的委托（接收函数名与只读数值参数切片）。
+
+### `BoundedExpressionResolvers` {#type-gframework-gameplay-common-boundedexpressionresolvers}
+
+`public readonly struct BoundedExpressionResolvers`
+
+组合 `BoundedExpressionEvaluator` 求值所需的变量与自定义函数解析委托。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `BoundedExpressionFunctionResolver? FunctionResolver { get; init; }` | 获取或设置可选自定义数值函数解析委托。 |
+| 属性 | `BoundedExpressionStringFunctionResolver? StringFunctionResolver { get; init; }` | 获取或设置可选自定义字符串参数函数解析委托。 |
+| 属性 | `Func<string, double?>? VariableResolver { get; init; }` | 获取或设置可选变量解析委托。 |
+
+### `BoundedExpressionStringFunctionResolver` {#type-gframework-gameplay-common-boundedexpressionstringfunctionresolver}
+
+`public delegate double? BoundedExpressionStringFunctionResolver(string name, ReadOnlySpan<string> arguments)`
+
+用于解析 `BoundedExpressionEvaluator` 自定义字符串参数函数的委托（如 `hasTag("fire")`）。
 
 ### `DeterministicRandom` {#type-gframework-gameplay-common-deterministicrandom}
 
@@ -61,6 +88,8 @@ generated: true
 | 构造函数 | `DeterministicRandom(ulong seed)` | 使用 64 位种子初始化确定性伪随机数发生器。 |
 | 方法 | `bool NextChance(double probability)` | 按给定概率执行伯努利判定（`<= 0` 恒为 `false`，`>= 1` 恒为 `true`）。 返回：命中返回 `true`。 |
 | 方法 | `bool NextChance(float probability)` | 按给定单精度概率执行伯努利判定。 返回：命中返回 `true`。 |
+| 方法 | `DeterministicRandom Derive(string salt)` | 基于当前状态与语义字符串盐值派生一个统计独立的确定性子随机流（不修改当前发生器的内部状态）。 返回：新的确定性子伪随机数发生器实例。 |
+| 方法 | `DeterministicRandom Fork(ulong salt)` | 基于当前状态与 64 位盐值派生一个统计独立的确定性子随机流（不修改当前发生器的内部状态， 因此以任意顺序派生多个子流均产生完全一致的结果）。 返回：新的确定性子伪随机数发生器实例。 |
 | 方法 | `DeterministicRandomState CaptureState()` | 导出当前内部状态快照以便序列化保存。 返回：当前状态快照。 |
 | 方法 | `double NextDouble()` | 生成位于 `[0.0, 1.0)` 内的双精度随机浮点数（53 位尾数精度）。 返回：双精度随机值。 |
 | 方法 | `double NextRange(double minInclusive, double maxExclusive)` | 生成位于 `[minInclusive, maxExclusive)` 内的双精度随机浮点数。 返回：位于区间内的双精度随机值。 |
@@ -110,6 +139,33 @@ generated: true
 | 方法 | `ulong FromString64(ReadOnlySpan<char> text)` | 将字符跨度按 UTF-8 编码确定性哈希为 64 位无符号种子（短文本零堆分配）。 返回：跨进程稳定的 64 位种子。 |
 | 方法 | `ulong FromString64(string? text)` | 将 UTF-8 字符串确定性哈希为 64 位无符号种子。 返回：跨进程稳定的 64 位种子。 |
 | 方法 | `ulong Mix64(ulong value)` | 对任意 64 位整数执行 SplitMix64 雪崩终结混合。 返回：混合后的 64 位无符号值。 |
+
+### `DeterministicStateHasher` {#type-gframework-gameplay-common-deterministicstatehasher}
+
+`public struct DeterministicStateHasher`
+
+零稳态分配、跨平台一致的流式 FNV-1a 64 位确定性状态哈希器， 适用于局内状态校验、回放脱同步检测与确定性缓存键生成。
+
+> 支持直接通过 `default` 或无参构造初始化；对 `-0.0` 与 `NaN` 浮点值执行规范化， 并对字符切片采用“长度前缀 + UTF-8 字节”编码以消除拼接边界碰撞。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DeterministicStateHasher()` | 使用标准 FNV-1a 64 位偏移基准值初始化哈希器。 |
+| 构造函数 | `DeterministicStateHasher(ulong initialSeed)` | 使用自定义初始状态种子初始化哈希器。 |
+| 属性 | `ulong Value { get; }` | 获取当前累计的 64 位 FNV-1a 哈希值。 |
+| 方法 | `void Add(bool value)` | 向流式哈希器混入布尔值（`1` 或 `0`）。 |
+| 方法 | `void Add(byte value)` | 向流式哈希器混入单个字节。 |
+| 方法 | `void Add(double value)` | 向流式哈希器混入双精度浮点数（自动将 `-0.0` 规范化为 `+0.0`，将全部 `NaN` 规范化为统一静默 NaN）。 |
+| 方法 | `void Add(float value)` | 向流式哈希器混入单精度浮点数（自动将 `-0.0f` 规范化为 `+0.0f`，将全部 `NaN` 规范化为统一静默 NaN）。 |
+| 方法 | `void Add(int value)` | 向流式哈希器按小端字节序混入 32 位有符号整数。 |
+| 方法 | `void Add(long value)` | 向流式哈希器按小端字节序混入 64 位有符号整数。 |
+| 方法 | `void Add(ReadOnlySpan<char> value)` | 向流式哈希器混入 UTF-8 编码后的字符跨度（含长度前缀以防止相邻字段拼接碰撞，短文本零堆分配）。 |
+| 方法 | `void Add(string? value)` | 向流式哈希器混入可空字符串（`null` 与空字符串分别编码以避免碰撞）。 |
+| 方法 | `void Add(uint value)` | 向流式哈希器按小端字节序混入 32 位无符号整数。 |
+| 方法 | `void Add(ulong value)` | 向流式哈希器按小端字节序混入 64 位无符号整数。 |
+| 方法 | `void AddBytes(ReadOnlySpan<byte> bytes)` | 向流式哈希器混入原始字节切片。 |
+| 方法 | `void Reset()` | 重置哈希器至标准 FNV-1a 64 位偏移基准值。 |
+| 字段 | `const ulong OffsetBasis` | 标准 FNV-1a 64 位偏移基准值。 |
 
 ### `EmbeddedRules` {#type-gframework-gameplay-common-embeddedrules}
 

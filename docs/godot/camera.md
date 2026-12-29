@@ -78,7 +78,8 @@ public partial class BattleMapHost : Node2D
 | --- | --- | --- |
 | Initialize or switch maps | `FrameMap(worldBounds, focusWorld, initialZoom)` | Recomputes adaptive `CurrentMinZoom`, frames `focusWorld`, and clamps to bounds. |
 | Expand map bounds dynamically | `UpdateWorldBounds(newBounds)` | Updates bounds and minimum zoom without resetting the player's current view. |
-| Cinematic focus / snap home | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos)` | Smooth tweens automatically `CancelSmoothPan()` when the player takes over. |
+| Cinematic focus / snap home | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos, edgePanCooldownSeconds)` | Smooth tweens automatically `CancelSmoothPan()` when the player takes over; instant jumps can supply a post-jump edge-pan cooldown to prevent immediate drift. |
+| Read-only diagnostic/test probes | `PanSpeedScale`, `ZoomSpeedScale`, `IsInputBlocked`, `IsDragging`, `EdgePanCooldownRemaining`, `HasSmoothPanTween` | Inspect live camera state cleanly from debug panels or automated tests. |
 | Lock camera behind modals/cutscenes | `SetInputBlocked(true)` | Immediately blocks input and clears any active drag or edge-pan ramp. |
 | Prevent HUD bleed-through | `EdgePanSuppressed = true` and `Options.IgnoreWheelOverGui = true` | Suppresses edge scrolling over HUD panels and blocks wheel zoom over interactive controls. |
 | Player sensitivity sliders | `SetSpeedScales(panScale, zoomScale)` | Clamped safely to `[0.5, 2.0]`. |

@@ -78,7 +78,8 @@ public partial class BattleMapHost : Node2D
 | --- | --- | --- |
 | 初始化或切换关卡地图 | `FrameMap(worldBounds, focusWorld, initialZoom)` | 按世界跨度重算 `CurrentMinZoom`，定位并夹取到边界。 |
 | 地图动态扩展（不重置玩家当前视角） | `UpdateWorldBounds(newBounds)` | 更新边界与最小缩放下限，保留当前位置与缩放。 |
-| 剧情聚焦 / 跳回基地 | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos)` | 平滑补间会在玩家手动操作时自动 `CancelSmoothPan()`。 |
+| 剧情聚焦 / 跳回基地 | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos, edgePanCooldownSeconds)` | 平滑补间会在玩家手动操作时自动 `CancelSmoothPan()`；瞬移跳转可附加边缘滚动冷却防止指针停在屏边导致立即漂移。 |
+| 诊断与测试只读探测 | `PanSpeedScale`、`ZoomSpeedScale`、`IsInputBlocked`、`IsDragging`、`EdgePanCooldownRemaining`、`HasSmoothPanTween` | 无需破坏封装即可在调试面板或自动化测试中观测相机状态。 |
 | 打开模态框或过场时锁死相机 | `SetInputBlocked(true)` | 立即阻塞所有输入并清空在途拖拽与边缘滚动计时。 |
 | 鼠标悬停在 HUD 上时防误触 | `EdgePanSuppressed = true` 与 `Options.IgnoreWheelOverGui = true` | 分别抑制屏幕边缘滚动与滚轮穿透 GUI。 |
 | 玩家灵敏度设置 | `SetSpeedScales(panScale, zoomScale)` | 自动钳制到 `[0.5, 2.0]`。 |
