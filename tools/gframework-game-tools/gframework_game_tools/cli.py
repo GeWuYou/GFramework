@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
 
-from . import __version__, ai_discovery, ai_editor, dev_cli, gate_cli, runtime, toolchain
+from . import __version__, ai_discovery, ai_editor, ai_sync, dev_cli, gate_cli, runtime, toolchain
 from .config import ConfigError, GameToolsConfig, discover_config_path, load_config
 from .localization import LocalizationConfigError
 from .toolchain import ToolError
@@ -278,10 +279,31 @@ def _handle_ai_editor(args: argparse.Namespace, cfg: GameToolsConfig | None) -> 
                 print(f"  detail: {install_error}")
         return 0
     if sub_cmd == "call":
+        venv_python = ai_editor.python(root)
+        if not venv_python.is_file():
+            raise ToolError(
+                f"Checkout AI Python runtime not found at {venv_python}. Run: gft ai-editor install"
+            )
         call_argv = [args.tool, "--arguments", args.arguments, "--timeout", str(args.timeout)]
         if args.image_output is not None:
             call_argv.extend(["--image-output", str(args.image_output)])
-        return ai_editor.bridge_cli_main(root, call_argv, game_subdir=game_subdir)
+        pkg_root = str(Path(__file__).resolve().parent.parent)
+        env = dict(os.environ)
+        existing_py_path = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = pkg_root + (os.pathsep + existing_py_path if existing_py_path else "")
+        bridge_runner = (
+            "import json, pathlib, sys; "
+            "from gframework_game_tools import ai_editor; "
+            "raise SystemExit(ai_editor.bridge_cli_main("
+            "pathlib.Path(sys.argv[1]), json.loads(sys.argv[2]), game_subdir=sys.argv[3]))"
+        )
+        proc = subprocess.run(
+            [str(venv_python), "-c", bridge_runner, str(root), json.dumps(call_argv), game_subdir],
+            cwd=root,
+            env=env,
+            check=False,
+        )
+        return proc.returncode
     raise ToolError(f"Unknown ai-editor subcommand: {sub_cmd}")
 
 
@@ -312,7 +334,7 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     if cmd == "ai":
         root = cfg.root if cfg is not None else (args.root_override or Path.cwd())
         if args.ai_command == "sync":
-            return ai_discovery.run_ai_sync(
+            return ai_sync.run_ai_sync(
                 root,
                 agents_file=args.agents_file,
                 skills_dir=args.skills_dir,

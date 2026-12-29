@@ -1,7 +1,7 @@
 # Copyright (c) 2025-2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Offline GFramework NuGet API discovery, XML-doc inspection, and bounded AGENTS.md/skill sync."""
+"""Offline GFramework NuGet package graph discovery, capability map loading, and XML-doc parsing."""
 from __future__ import annotations
 
 from collections import Counter
@@ -10,11 +10,26 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
-import sys
 from typing import Any
 import xml.etree.ElementTree as ET
+
+from .ai_query import (
+    format_search_markdown,
+    format_show_markdown,
+    run_api_search,
+    run_api_show,
+    search_api,
+    show_api,
+)
+from .ai_sync import (
+    AI_INDEX_END,
+    AI_INDEX_MAX_BYTES,
+    AI_INDEX_START,
+    SKILL_DIR_PREFIX,
+    render_ai_index_block,
+    run_ai_sync,
+    sync_ai_context,
+)
 
 GFRAMEWORK_PACKAGE_PREFIX = "gewuyou.gframework"
 SKIP_WALK_DIRS: frozenset[str] = frozenset({
@@ -30,12 +45,6 @@ PREFERRED_METADATA_PACKAGES: tuple[str, ...] = (
     "gewuyou.gframework.godot.all",
     "gewuyou.gframework",
 )
-AI_INDEX_START = "<!-- gframework:ai-index:start -->"
-AI_INDEX_END = "<!-- gframework:ai-index:end -->"
-AI_INDEX_MAX_BYTES = 4096
-SKILL_DIR_PREFIX = "gframework-"
-_SKIP_SKILL_NAMES: frozenset[str] = frozenset({"__pycache__", ".DS_Store"})
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_.+-]+")
 _WS_RE = re.compile(r"\s+")
 _XML_PREFIX_TO_KIND: dict[str, str] = {
     "T": "type",
@@ -44,18 +53,11 @@ _XML_PREFIX_TO_KIND: dict[str, str] = {
     "F": "field",
     "E": "event",
 }
-_MEMBER_KIND_ORDER: dict[str, int] = {
-    "constructor": 0,
-    "property": 1,
-    "method": 2,
-    "event": 3,
-    "field": 4,
-}
 
 
 @dataclass(frozen=True)
 class ResolvedPackage:
-    """A resolved ``GeWuYou.GFramework*`` NuGet package across discovered project graphs."""
+    """A resolved ``(package_id, version)`` entry across discovered project graphs."""
 
     package_id: str
     version: str
@@ -71,6 +73,8 @@ class PackageGraph:
     root: Path
     nuget_packages_dir: Path
     packages: dict[str, ResolvedPackage]
+    package_instances: tuple[ResolvedPackage, ...]
+    version_conflicts: dict[str, dict[str, tuple[str, ...]]]
     discovered_files: tuple[str, ...]
     primary_version: str | None
     capability_map_path: Path | None
@@ -142,13 +146,10 @@ def _infer_assets_project_name(root: Path, assets_path: Path, data: dict[str, An
         if isinstance(proj_path, str) and proj_path.strip():
             return Path(proj_path).stem
     rel = assets_path.relative_to(root).as_posix()
-    marker = "/.godot/mono/temp/obj/project.assets.json"
-    if rel.endswith(marker):
-        prefix = rel[:-len(marker)]
-        return Path(prefix).name if prefix else root.name
-    if rel.endswith("/obj/project.assets.json"):
-        prefix = rel[:-len("/obj/project.assets.json")]
-        return Path(prefix).name if prefix else root.name
+    for suffix in ("/.godot/mono/temp/obj/project.assets.json", "/obj/project.assets.json"):
+        if rel.endswith(suffix):
+            prefix = rel[: -len(suffix)]
+            return Path(prefix).name if prefix else root.name
     return assets_path.parent.parent.name or root.name
 
 
@@ -163,9 +164,10 @@ def _extract_packages_from_assets(data: dict[str, Any]) -> list[tuple[str, str]]
     found: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
-    libraries = data.get("libraries")
-    if isinstance(libraries, dict):
-        for key, meta in libraries.items():
+    def scan_mapping(mapping: Any) -> None:
+        if not isinstance(mapping, dict):
+            return
+        for key, meta in mapping.items():
             if not isinstance(key, str) or "/" not in key or not isinstance(meta, dict):
                 continue
             if str(meta.get("type", "")).lower() != "package":
@@ -177,23 +179,10 @@ def _extract_packages_from_assets(data: dict[str, Any]) -> list[tuple[str, str]]
                     seen.add(pair)
                     found.append(pair)
 
-    if not found:
-        targets = data.get("targets")
-        if isinstance(targets, dict):
-            for tfm_map in targets.values():
-                if not isinstance(tfm_map, dict):
-                    continue
-                for key, meta in tfm_map.items():
-                    if not isinstance(key, str) or "/" not in key or not isinstance(meta, dict):
-                        continue
-                    if str(meta.get("type", "")).lower() != "package":
-                        continue
-                    pkg_id, ver = key.split("/", 1)
-                    if is_gframework_package(pkg_id) and ver.strip():
-                        pair = (pkg_id.strip(), ver.strip())
-                        if pair not in seen:
-                            seen.add(pair)
-                            found.append(pair)
+    scan_mapping(data.get("libraries"))
+    if not found and isinstance(data.get("targets"), dict):
+        for tfm_map in data["targets"].values():
+            scan_mapping(tfm_map)
     return found
 
 
@@ -286,7 +275,7 @@ def _resolve_metadata_file(
         if pkg_dir is None:
             continue
         candidate = pkg_dir / rel_in_pkg
-        if (candidate.is_dir() if expect_dir else candidate.is_file()):
+        if candidate.is_dir() if expect_dir else candidate.is_file():
             return candidate
 
     for rel_fb in repo_fallbacks:
@@ -313,23 +302,27 @@ def discover_package_graph(
     resolved_root = root.resolve()
     godot_assets, obj_assets, lock_files = _collect_discovery_files(resolved_root)
 
-    merged_id: dict[str, str] = {}
-    merged_version: dict[str, str] = {}
-    merged_projects: dict[str, set[str]] = {}
-    merged_sources: dict[str, list[str]] = {}
+    instance_id: dict[tuple[str, str], str] = {}
+    instance_projects: dict[tuple[str, str], set[str]] = {}
+    instance_sources: dict[tuple[str, str], list[str]] = {}
+    assets_seen_project_pkg: set[tuple[str, str]] = set()
     discovered_files: list[str] = []
     assets_packages_path: Path | None = None
 
-    def record(pkg_id: str, version: str, project_name: str, rel_source: str) -> None:
+    def record(pkg_id: str, version: str, project_name: str, rel_source: str, *, from_assets: bool) -> None:
         key = pkg_id.lower()
-        if key not in merged_id:
-            merged_id[key] = pkg_id
-            merged_version[key] = version
-            merged_projects[key] = set()
-            merged_sources[key] = []
-        merged_projects[key].add(project_name)
-        if rel_source not in merged_sources[key]:
-            merged_sources[key].append(rel_source)
+        if not from_assets and (project_name, key) in assets_seen_project_pkg:
+            return
+        if from_assets:
+            assets_seen_project_pkg.add((project_name, key))
+        inst_key = (key, version)
+        if inst_key not in instance_id:
+            instance_id[inst_key] = pkg_id
+            instance_projects[inst_key] = set()
+            instance_sources[inst_key] = []
+        instance_projects[inst_key].add(project_name)
+        if rel_source not in instance_sources[inst_key]:
+            instance_sources[inst_key].append(rel_source)
 
     for assets_file in (*godot_assets, *obj_assets):
         rel = assets_file.relative_to(resolved_root).as_posix()
@@ -344,7 +337,7 @@ def discover_package_graph(
             assets_packages_path = _extract_packages_path_from_assets(data)
         project_name = _infer_assets_project_name(resolved_root, assets_file, data)
         for pkg_id, ver in _extract_packages_from_assets(data):
-            record(pkg_id, ver, project_name, rel)
+            record(pkg_id, ver, project_name, rel, from_assets=True)
 
     for lock_file in lock_files:
         rel = lock_file.relative_to(resolved_root).as_posix()
@@ -357,7 +350,7 @@ def discover_package_graph(
         discovered_files.append(rel)
         project_name = _infer_lock_project_name(resolved_root, lock_file)
         for pkg_id, ver in _extract_packages_from_lock(data):
-            record(pkg_id, ver, project_name, rel)
+            record(pkg_id, ver, project_name, rel, from_assets=False)
 
     if nuget_packages_dir is not None:
         effective_nuget = nuget_packages_dir.expanduser().resolve()
@@ -370,22 +363,31 @@ def discover_package_graph(
         else:
             effective_nuget = (Path.home() / ".nuget" / "packages").resolve()
 
-    packages: dict[str, ResolvedPackage] = {}
-    for key in sorted(merged_id):
-        pkg_id = merged_id[key]
-        version = merged_version[key]
+    instances_by_key: dict[str, list[ResolvedPackage]] = {}
+    all_instances: list[ResolvedPackage] = []
+    for key, version in sorted(instance_id, key=lambda kv: (kv[0], _version_sort_key(kv[1]))):
+        pkg_id = instance_id[(key, version)]
         candidate_dir = effective_nuget / key / version.lower()
-        packages[key] = ResolvedPackage(
+        resolved_pkg = ResolvedPackage(
             package_id=pkg_id,
             version=version,
-            projects=tuple(sorted(merged_projects[key])),
+            projects=tuple(sorted(instance_projects[(key, version)])),
             package_dir=candidate_dir if candidate_dir.is_dir() else None,
-            sources=tuple(merged_sources[key]),
+            sources=tuple(instance_sources[(key, version)]),
         )
+        all_instances.append(resolved_pkg)
+        instances_by_key.setdefault(key, []).append(resolved_pkg)
+
+    packages: dict[str, ResolvedPackage] = {}
+    version_conflicts: dict[str, dict[str, tuple[str, ...]]] = {}
+    for key, group in sorted(instances_by_key.items()):
+        packages[key] = group[-1]
+        if len(group) > 1:
+            version_conflicts[group[-1].package_id] = {inst.version: inst.projects for inst in group}
 
     primary_version: str | None = None
-    if packages:
-        counts = Counter(pkg.version for pkg in packages.values())
+    if all_instances:
+        counts = Counter(inst.version for inst in all_instances)
         primary_version = max(counts.items(), key=lambda item: (item[1], _version_sort_key(item[0])))[0]
 
     cap_path = _resolve_metadata_file(
@@ -409,6 +411,8 @@ def discover_package_graph(
         root=resolved_root,
         nuget_packages_dir=effective_nuget,
         packages=packages,
+        package_instances=tuple(all_instances),
+        version_conflicts=version_conflicts,
         discovered_files=tuple(discovered_files),
         primary_version=primary_version,
         capability_map_path=cap_path,
@@ -483,10 +487,9 @@ def _select_package_lib_dir(package_dir: Path) -> Path | None:
 
 
 def iter_package_assemblies(graph: PackageGraph) -> list[tuple[ResolvedPackage, Path | None, Path | None]]:
-    """Return ``(package, dll_path, xml_path)`` tuples across all resolved GFramework packages."""
+    """Return ``(package, dll_path, xml_path)`` tuples across all resolved GFramework package instances."""
     results: list[tuple[ResolvedPackage, Path | None, Path | None]] = []
-    for key in sorted(graph.packages):
-        pkg = graph.packages[key]
+    for pkg in graph.package_instances:
         if pkg.package_dir is None:
             continue
         tfm_dir = _select_package_lib_dir(pkg.package_dir)
@@ -499,6 +502,12 @@ def iter_package_assemblies(graph: PackageGraph) -> list[tuple[ResolvedPackage, 
     return results
 
 
+def _strip_cref_prefix(cref: str) -> str:
+    if len(cref) > 2 and cref[1] == ":" and cref[0] in "TMPFE!":
+        return cref[2:]
+    return cref
+
+
 def _render_xml_inline(elem: ET.Element | None) -> str:
     if elem is None:
         return ""
@@ -508,9 +517,7 @@ def _render_xml_inline(elem: ET.Element | None) -> str:
     for child in elem:
         tag = child.tag.rsplit("}", 1)[-1]
         if tag in ("see", "seealso"):
-            cref = child.attrib.get("cref") or child.attrib.get("langword") or child.attrib.get("href") or ""
-            if len(cref) > 2 and cref[1] == ":" and cref[0] in "TMPFE!":
-                cref = cref[2:]
+            cref = _strip_cref_prefix(child.attrib.get("cref") or child.attrib.get("langword") or child.attrib.get("href") or "")
             inner = _render_xml_inline(child).strip()
             parts.append(inner or cref)
         elif tag in ("paramref", "typeparamref"):
@@ -535,10 +542,7 @@ def _parse_xml_member_id(xml_id: str) -> tuple[str, str, str, str, str]:
         return kind, body, short_name, body, short_name
 
     no_params, sep, params_tail = body.partition("(")
-    if "." in no_params:
-        declaring_type, member_name = no_params.rsplit(".", 1)
-    else:
-        declaring_type, member_name = "", no_params
+    declaring_type, member_name = no_params.rsplit(".", 1) if "." in no_params else ("", no_params)
     if member_name == "#ctor":
         kind = "constructor"
         display_name = declaring_type.rsplit(".", 1)[-1] if declaring_type else "#ctor"
@@ -569,19 +573,6 @@ def load_xml_doc_members(graph: PackageGraph) -> list[XmlDocMember]:
             if not xml_id:
                 continue
             kind, full_name, short_name, declaring_type, signature = _parse_xml_member_id(xml_id)
-            summary = _render_xml_inline(member_elem.find("summary"))
-            remarks = _render_xml_inline(member_elem.find("remarks"))
-            returns = _render_xml_inline(member_elem.find("returns"))
-            params = tuple(
-                (p.attrib.get("name", "").strip(), _render_xml_inline(p))
-                for p in member_elem.findall("param")
-                if p.attrib.get("name", "").strip()
-            )
-            exceptions = tuple(
-                (_strip_cref_prefix(e.attrib.get("cref", "").strip()), _render_xml_inline(e))
-                for e in member_elem.findall("exception")
-                if e.attrib.get("cref", "").strip()
-            )
             members.append(
                 XmlDocMember(
                     xml_id=xml_id,
@@ -590,11 +581,19 @@ def load_xml_doc_members(graph: PackageGraph) -> list[XmlDocMember]:
                     short_name=short_name,
                     declaring_type=declaring_type,
                     signature=signature,
-                    summary=summary,
-                    remarks=remarks,
-                    params=params,
-                    returns=returns,
-                    exceptions=exceptions,
+                    summary=_render_xml_inline(member_elem.find("summary")),
+                    remarks=_render_xml_inline(member_elem.find("remarks")),
+                    params=tuple(
+                        (p.attrib.get("name", "").strip(), _render_xml_inline(p))
+                        for p in member_elem.findall("param")
+                        if p.attrib.get("name", "").strip()
+                    ),
+                    returns=_render_xml_inline(member_elem.find("returns")),
+                    exceptions=tuple(
+                        (_strip_cref_prefix(e.attrib.get("cref", "").strip()), _render_xml_inline(e))
+                        for e in member_elem.findall("exception")
+                        if e.attrib.get("cref", "").strip()
+                    ),
                     package_id=pkg.package_id,
                     package_version=pkg.version,
                     assembly_name=assembly_name,
@@ -605,778 +604,30 @@ def load_xml_doc_members(graph: PackageGraph) -> list[XmlDocMember]:
     return members
 
 
-def _strip_cref_prefix(cref: str) -> str:
-    if len(cref) > 2 and cref[1] == ":" and cref[0] in "TMPFE!":
-        return cref[2:]
-    return cref
-
-
-def _install_status_for_package(
-    graph: PackageGraph, package_id: str
-) -> tuple[bool, str, str | None, tuple[str, ...]]:
-    pkg = graph.packages.get(package_id.lower())
-    if pkg is not None:
-        if pkg.projects:
-            tag = f"[INSTALLED in {', '.join(pkg.projects)}]"
-        else:
-            tag = "[INSTALLED]"
-        return True, tag, pkg.version, pkg.projects
-    return False, f"[AVAILABLE: {package_id or 'unknown'}]", None, ()
-
-
-def _score_match(query_lower: str, tokens: list[str], primary_fields: tuple[str, ...], body: str) -> int:
-    if not query_lower or query_lower == "*":
-        return 10
-    body_lower = body.lower()
-    if not all(tok in body_lower for tok in tokens):
-        return 0
-    score = 15
-    for field in primary_fields:
-        fl = field.lower()
-        if not fl:
-            continue
-        short = fl.rsplit(".", 1)[-1]
-        if query_lower == fl or query_lower == short:
-            score = max(score, 100)
-        elif fl.startswith(query_lower) or short.startswith(query_lower):
-            score = max(score, 65)
-        elif query_lower in fl:
-            score = max(score, 40)
-    if query_lower in body_lower:
-        score += 10
-    return score
-
-
-def search_api(
-    graph: PackageGraph,
-    query: str,
-    *,
-    installed_only: bool = False,
-    limit: int = 20,
-) -> dict[str, Any]:
-    """Search ``ai/capability-map.json`` and installed XML docs for matching GFramework APIs."""
-    query_clean = query.strip()
-    query_lower = query_clean.lower()
-    tokens = [t.lower() for t in _TOKEN_RE.findall(query_clean)] if query_clean and query_clean != "*" else []
-
-    capabilities = load_capability_map(graph.capability_map_path)
-    xml_members = load_xml_doc_members(graph)
-
-    scored: list[tuple[int, int, str, dict[str, Any]]] = []
-
-    for cap in capabilities:
-        installed, tag, version, projects = _install_status_for_package(graph, cap.package_id)
-        if installed_only and not installed:
-            continue
-        haystack = " ".join((
-            cap.id,
-            cap.domain,
-            cap.intent,
-            cap.package_id,
-            " ".join(cap.entry_types),
-            cap.headless_escape_hatch,
-            " ".join(cap.never_hand_roll),
-            cap.when_not_to_use,
-            cap.skill,
-        ))
-        score = _score_match(query_lower, tokens, (cap.id, cap.domain, cap.package_id, *cap.entry_types), haystack)
-        if score <= 0:
-            continue
-        if installed:
-            score += 5
-        scored.append((
-            -score,
-            0,
-            cap.id.lower(),
-            {
-                "source": "capability",
-                "id": cap.id,
-                "domain": cap.domain,
-                "intent": cap.intent,
-                "packageId": cap.package_id,
-                "version": version,
-                "installed": installed,
-                "projects": list(projects),
-                "statusTag": tag,
-                "entryTypes": list(cap.entry_types),
-                "headlessEscapeHatch": cap.headless_escape_hatch,
-                "neverHandRoll": list(cap.never_hand_roll),
-                "optional": cap.optional,
-                "whenNotToUse": cap.when_not_to_use,
-                "skill": cap.skill,
-            },
-        ))
-
-    for member in xml_members:
-        haystack = " ".join((
-            member.full_name,
-            member.short_name,
-            member.declaring_type,
-            member.signature,
-            member.summary,
-            member.remarks,
-            member.package_id,
-            member.assembly_name,
-        ))
-        primary = (member.full_name, member.short_name, f"{member.declaring_type.rsplit('.', 1)[-1]}.{member.short_name}")
-        score = _score_match(query_lower, tokens, primary, haystack)
-        if score <= 0:
-            continue
-        if member.kind == "type":
-            score += 6
-        tag = f"[INSTALLED in {', '.join(member.projects)}]" if member.projects else "[INSTALLED]"
-        scored.append((
-            -score,
-            1 if member.kind == "type" else 2,
-            member.full_name.lower(),
-            {
-                "source": "xml_doc",
-                "kind": member.kind,
-                "name": member.full_name,
-                "shortName": member.short_name,
-                "signature": member.signature,
-                "declaringType": member.declaring_type,
-                "summary": member.summary,
-                "packageId": member.package_id,
-                "version": member.package_version,
-                "installed": True,
-                "projects": list(member.projects),
-                "statusTag": tag,
-            },
-        ))
-
-    scored.sort(key=lambda item: (item[0], item[1], item[2]))
-    total = len(scored)
-    capped = [item[3] for item in scored[:max(1, limit)]]
-
-    return {
-        "query": query_clean,
-        "root": str(graph.root),
-        "primaryVersion": graph.primary_version,
-        "installedOnly": installed_only,
-        "capabilityMap": str(graph.capability_map_path) if graph.capability_map_path else None,
-        "installedPackages": [
-            {"packageId": pkg.package_id, "version": pkg.version, "projects": list(pkg.projects)}
-            for pkg in graph.packages.values()
-        ],
-        "totalMatches": total,
-        "results": capped,
-    }
-
-
-def format_search_markdown(payload: dict[str, Any]) -> str:
-    """Format ``search_api`` payload as compact Markdown."""
-    lines = [
-        f"## GFramework API Search: `{payload['query']}`",
-        f"- Matches: {len(payload['results'])} of {payload['totalMatches']}"
-        + (f" (GFramework {payload['primaryVersion']})" if payload.get("primaryVersion") else ""),
-    ]
-    if not payload["results"]:
-        lines.append("\nNo matching capabilities or installed XML documentation members found.")
-        return "\n".join(lines)
-
-    for item in payload["results"]:
-        lines.append("")
-        if item["source"] == "capability":
-            header = f"### `{item['id']}` ({item['domain'] or 'capability'}) {item['statusTag']}"
-            lines.append(header)
-            if item.get("intent"):
-                lines.append(f"- Intent: {item['intent']}")
-            if item.get("entryTypes"):
-                lines.append("- Entry types: " + ", ".join(f"`{t}`" for t in item["entryTypes"]))
-            if item.get("headlessEscapeHatch"):
-                lines.append(f"- Headless escape hatch: `{item['headlessEscapeHatch']}`")
-            if item.get("neverHandRoll"):
-                lines.append("- Never hand-roll: " + "; ".join(item["neverHandRoll"]))
-        else:
-            lines.append(f"### `{item['name']}` ({item['kind']}) {item['statusTag']}")
-            lines.append(f"- Package: `{item['packageId']}` `{item['version']}`")
-            if item.get("summary"):
-                lines.append(f"- Summary: {item['summary']}")
-    return "\n".join(lines)
-
-
-def _inspect_signatures(full_type_name: str, dll_path: Path | None) -> dict[str, Any]:
-    if not full_type_name:
-        return {"available": False, "command": None, "output": None, "note": "No CLR type name resolved for IL inspection."}
-    if dll_path is None or not dll_path.is_file():
-        return {"available": False, "command": None, "output": None, "note": f"Resolved assembly DLL not found on disk for {full_type_name}."}
-    dnx_path = shutil.which("dnx")
-    cmd = ["dnx", "dotnet-inspect", "-y", "--", "type", full_type_name, "--dll", str(dll_path)]
-    if not dnx_path:
-        return {
-            "available": False,
-            "command": cmd,
-            "output": None,
-            "note": "dnx is not available on PATH; install .NET 10 SDK with dnx to inspect exact IL signatures.",
-        }
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {
-            "available": False,
-            "command": cmd,
-            "output": None,
-            "note": f"dnx dotnet-inspect failed to execute: {exc}",
-        }
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()
-        return {
-            "available": False,
-            "command": cmd,
-            "output": None,
-            "note": f"dnx dotnet-inspect exited with code {proc.returncode}" + (f": {detail}" if detail else "."),
-        }
-    return {
-        "available": True,
-        "command": cmd,
-        "output": proc.stdout.strip(),
-        "note": None,
-    }
-
-
-def _find_matching_xml_member(members: list[XmlDocMember], target: str) -> XmlDocMember | None:
-    raw = target.strip()
-    if not raw:
-        return None
-    stripped = _strip_cref_prefix(raw)
-    no_parens = stripped.split("(", 1)[0]
-    lowered = no_parens.lower()
-
-    def pick(candidates: list[XmlDocMember]) -> XmlDocMember | None:
-        if not candidates:
-            return None
-        candidates.sort(key=lambda m: (0 if m.kind == "type" else 1, len(m.full_name), m.full_name))
-        return candidates[0]
-
-    for predicate in (
-        lambda m: m.xml_id == raw or m.full_name == no_parens,
-        lambda m: m.full_name.lower() == lowered,
-        lambda m: m.short_name == no_parens or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}" == no_parens,
-        lambda m: m.short_name.lower() == lowered or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}".lower() == lowered,
-        lambda m: m.full_name.lower().endswith("." + lowered),
-    ):
-        match = pick([m for m in members if predicate(m)])
-        if match is not None:
-            return match
-    return None
-
-
-def _match_capabilities_for_target(
-    capabilities: list[CapabilityEntry], target: str, matched_member: XmlDocMember | None
-) -> list[CapabilityEntry]:
-    lowered = _strip_cref_prefix(target.strip()).split("(", 1)[0].lower()
-    type_names = {lowered}
-    if matched_member is not None:
-        type_names.add(matched_member.full_name.lower())
-        type_names.add(matched_member.short_name.lower())
-        if matched_member.declaring_type:
-            type_names.add(matched_member.declaring_type.lower())
-            type_names.add(matched_member.declaring_type.rsplit(".", 1)[-1].lower())
-
-    hits: list[CapabilityEntry] = []
-    for cap in capabilities:
-        if cap.id.lower() == lowered:
-            hits.append(cap)
-            continue
-        entry_lowers = set()
-        for et in cap.entry_types:
-            el = et.lower()
-            entry_lowers.add(el)
-            entry_lowers.add(el.rsplit(".", 1)[-1])
-        if type_names & entry_lowers:
-            hits.append(cap)
-            continue
-        if matched_member is not None and cap.package_id.lower() == matched_member.package_id.lower():
-            hits.append(cap)
-    return hits
-
-
-def show_api(
-    graph: PackageGraph,
-    target: str,
-    *,
-    signatures: bool = False,
-) -> dict[str, Any]:
-    """Inspect a specific GFramework type, member, or capability from offline XML docs and metadata."""
-    capabilities = load_capability_map(graph.capability_map_path)
-    xml_members = load_xml_doc_members(graph)
-    matched = _find_matching_xml_member(xml_members, target)
-    related_caps = _match_capabilities_for_target(capabilities, target, matched)
-
-    if matched is None and not related_caps:
-        return {
-            "found": False,
-            "query": target,
-            "error": f"No installed XML documentation or capability entry matched '{target}'.",
-        }
-
-    public_members: list[dict[str, str]] = []
-    full_type_name = ""
-    dll_path: Path | None = None
-    package_id = ""
-    package_version: str | None = None
-    projects: list[str] = []
-
-    if matched is not None:
-        package_id = matched.package_id
-        package_version = matched.package_version
-        projects = list(matched.projects)
-        dll_path = matched.dll_path
-        full_type_name = matched.full_name if matched.kind == "type" else matched.declaring_type
-        if matched.kind == "type":
-            type_members = [
-                m for m in xml_members
-                if m.kind != "type" and m.declaring_type == matched.full_name
-            ]
-            type_members.sort(key=lambda m: (_MEMBER_KIND_ORDER.get(m.kind, 9), m.signature.lower()))
-            public_members = [
-                {"kind": m.kind, "name": m.short_name, "signature": m.signature, "summary": m.summary}
-                for m in type_members
-            ]
-    else:
-        primary_cap = related_caps[0]
-        package_id = primary_cap.package_id
-        _, _, package_version, pkg_projects = _install_status_for_package(graph, package_id)
-        projects = list(pkg_projects)
-        if primary_cap.entry_types:
-            full_type_name = primary_cap.entry_types[0]
-
-    sig_info = _inspect_signatures(full_type_name, dll_path) if signatures else None
-
-    return {
-        "found": True,
-        "query": target,
-        "kind": matched.kind if matched else "capability",
-        "name": matched.full_name if matched else related_caps[0].id,
-        "signature": matched.signature if matched else related_caps[0].id,
-        "packageId": package_id,
-        "version": package_version,
-        "projects": projects,
-        "assembly": matched.assembly_name if matched else None,
-        "dllPath": str(dll_path) if dll_path else None,
-        "summary": matched.summary if matched else related_caps[0].intent,
-        "remarks": matched.remarks if matched else "",
-        "params": [{"name": k, "description": v} for k, v in matched.params] if matched else [],
-        "returns": matched.returns if matched else "",
-        "exceptions": [{"type": k, "description": v} for k, v in matched.exceptions] if matched else [],
-        "members": public_members,
-        "capabilities": [
-            {
-                "id": c.id,
-                "domain": c.domain,
-                "intent": c.intent,
-                "packageId": c.package_id,
-                "entryTypes": list(c.entry_types),
-                "headlessEscapeHatch": c.headless_escape_hatch,
-                "neverHandRoll": list(c.never_hand_roll),
-                "skill": c.skill,
-            }
-            for c in related_caps
-        ],
-        "signatures": sig_info,
-    }
-
-
-def format_show_markdown(payload: dict[str, Any]) -> str:
-    """Format ``show_api`` payload as Markdown."""
-    if not payload.get("found"):
-        return f"ERROR: {payload.get('error', 'Not found.')}"
-
-    lines = [f"## `{payload['name']}` ({payload['kind']})"]
-    pkg_line = f"- Package: `{payload['packageId']}`"
-    if payload.get("version"):
-        pkg_line += f" `{payload['version']}`"
-    if payload.get("projects"):
-        pkg_line += f" [INSTALLED in {', '.join(payload['projects'])}]"
-    lines.append(pkg_line)
-
-    if payload.get("summary"):
-        lines.append(f"\n### Summary\n{payload['summary']}")
-    if payload.get("remarks"):
-        lines.append(f"\n### Remarks\n{payload['remarks']}")
-    if payload.get("params"):
-        lines.append("\n### Parameters")
-        for p in payload["params"]:
-            lines.append(f"- `{p['name']}`: {p['description']}")
-    if payload.get("returns"):
-        lines.append(f"\n### Returns\n{payload['returns']}")
-    if payload.get("exceptions"):
-        lines.append("\n### Exceptions")
-        for exc in payload["exceptions"]:
-            lines.append(f"- `{exc['type']}`: {exc['description']}")
-    if payload.get("capabilities"):
-        lines.append("\n### Capability Context")
-        for cap in payload["capabilities"]:
-            lines.append(f"- `{cap['id']}` ({cap['domain']}): {cap['intent']}")
-            if cap.get("neverHandRoll"):
-                lines.append("  - Never hand-roll: " + "; ".join(cap["neverHandRoll"]))
-            if cap.get("headlessEscapeHatch"):
-                lines.append(f"  - Headless escape hatch: `{cap['headlessEscapeHatch']}`")
-    if payload.get("members"):
-        lines.append(f"\n### Public Members ({len(payload['members'])})")
-        for m in payload["members"]:
-            desc = f" — {m['summary']}" if m.get("summary") else ""
-            lines.append(f"- `{m['kind']}` `{m['signature']}`{desc}")
-    if payload.get("signatures") is not None:
-        sig = payload["signatures"]
-        lines.append("\n### IL Signatures")
-        if sig.get("available") and sig.get("output"):
-            lines.append("```text")
-            lines.append(sig["output"])
-            lines.append("```")
-        else:
-            lines.append(f"- Note: {sig.get('note') or 'Unavailable.'}")
-    return "\n".join(lines)
-
-
-def _cell(text: str, max_len: int = 72) -> str:
-    cleaned = _WS_RE.sub(" ", text).replace("|", "/").strip()
-    if len(cleaned) <= max_len:
-        return cleaned
-    return cleaned[: max(1, max_len - 1)].rstrip() + "…"
-
-
-def _list_source_skills(skills_source_dir: Path | None) -> list[Path]:
-    if skills_source_dir is None or not skills_source_dir.is_dir():
-        return []
-    return sorted(
-        (p for p in skills_source_dir.iterdir() if p.is_dir() and p.name.startswith(SKILL_DIR_PREFIX)),
-        key=lambda p: p.name,
-    )
-
-
-def render_ai_index_block(
-    graph: PackageGraph,
-    capabilities: list[CapabilityEntry],
-    skill_names: list[str],
-    *,
-    skills_dir_display: str = ".agents/skills",
-) -> str:
-    """Render the bounded ``<= 4096`` UTF-8 byte managed AGENTS.md index block."""
-    version_label = f"v{graph.primary_version}" if graph.primary_version else "unrestored"
-    installed_ids = sorted(pkg.package_id for pkg in graph.packages.values())
-    if installed_ids:
-        shown_pkgs = installed_ids[:6]
-        pkg_summary = ", ".join(f"`{p}`" for p in shown_pkgs)
-        if len(installed_ids) > len(shown_pkgs):
-            pkg_summary += f" (+{len(installed_ids) - len(shown_pkgs)} more)"
-    else:
-        pkg_summary = "none detected (run restore or `gft api search`)"
-
-    header_lines = [
-        AI_INDEX_START,
-        f"## GFramework AI Index ({version_label})",
-        f"- Installed packages ({len(installed_ids)}): {pkg_summary}",
-        "- Mandatory discovery rule: Before implementing infrastructure or guessing framework APIs, "
-        "run `gft api search <query>` and `gft api show <TypeOrMember> [--signatures]`.",
-        "",
-        "| Need | Entrypoint / Package | Never Hand-Roll |",
-        "| --- | --- | --- |",
-    ]
-
-    optional_entries = [c for c in capabilities if c.optional or c.when_not_to_use]
-    table_entries = sorted(
-        [c for c in capabilities if not c.optional],
-        key=lambda c: (0 if c.package_id.lower() in graph.packages else 1, c.domain.lower(), c.id.lower()),
-    )
-
-    opt_lines: list[str] = []
-    if optional_entries:
-        opt_lines.append("")
-        opt_lines.append("### Optional / When NOT to Use")
-        for cap in optional_entries[:8]:
-            reason = _cell(cap.when_not_to_use or cap.intent or "Opt-in package.", 90)
-            pkg = _cell(cap.package_id or cap.id, 48)
-            opt_lines.append(f"- `{pkg}`: {reason}")
-
-    skill_lines: list[str] = []
-    if skill_names:
-        skill_lines.append("")
-        skill_lines.append("### Synced Skills")
-        for name in sorted(skill_names)[:10]:
-            skill_lines.append(f"- `{name}`: `{skills_dir_display.rstrip('/')}/{name}/SKILL.md`")
-
-    def assemble(rows: list[str], opt: list[str], sk: list[str]) -> str:
-        parts = [*header_lines, *rows, *opt, *sk, AI_INDEX_END]
-        return "\n".join(parts)
-
-    def byte_len(text: str) -> int:
-        return len(text.encode("utf-8"))
-
-    # Ensure trailing sections fit alongside at least an empty/placeholder table.
-    while opt_lines and byte_len(assemble([], opt_lines, skill_lines)) > AI_INDEX_MAX_BYTES - 256:
-        opt_lines.pop()
-        if len(opt_lines) <= 2:
-            opt_lines.clear()
-    while skill_lines and byte_len(assemble([], opt_lines, skill_lines)) > AI_INDEX_MAX_BYTES - 160:
-        skill_lines.pop()
-        if len(skill_lines) <= 2:
-            skill_lines.clear()
-
-    rows: list[str] = []
-    omitted = 0
-    for idx, cap in enumerate(table_entries):
-        installed = cap.package_id.lower() in graph.packages
-        need = _cell(cap.intent or cap.id, 44)
-        ep = cap.entry_types[0].rsplit(".", 1)[-1] if cap.entry_types else cap.id
-        pkg_short = cap.package_id.replace("GeWuYou.", "") if cap.package_id else ""
-        status = "" if installed else " [opt]"
-        entrypoint = _cell(f"`{ep}` ({pkg_short}){status}" if pkg_short else f"`{ep}`{status}", 54)
-        never = _cell("; ".join(cap.never_hand_roll) if cap.never_hand_roll else "-", 48)
-        row = f"| {need} | {entrypoint} | {never} |"
-        remaining = len(table_entries) - (idx + 1)
-        more_row = f"| ... | Run `gft api search <query>` (+{remaining} more) | - |" if remaining > 0 else None
-        candidate_rows = [*rows, row] + ([more_row] if more_row else [])
-        if byte_len(assemble(candidate_rows, opt_lines, skill_lines)) <= AI_INDEX_MAX_BYTES:
-            rows.append(row)
-        else:
-            omitted = len(table_entries) - idx
-            break
-
-    if not rows and not table_entries:
-        rows.append("| Discover framework APIs | `gft api search <query>` | Hand-rolled framework plumbing |")
-    elif omitted > 0:
-        more_row = f"| ... | Run `gft api search <query>` (+{omitted} more) | - |"
-        if byte_len(assemble([*rows, more_row], opt_lines, skill_lines)) <= AI_INDEX_MAX_BYTES:
-            rows.append(more_row)
-
-    rendered = assemble(rows, opt_lines, skill_lines)
-    if byte_len(rendered) > AI_INDEX_MAX_BYTES:
-        # Final deterministic safety guard so the 4096-byte invariant always holds.
-        suffix = "\n" + AI_INDEX_END
-        budget = AI_INDEX_MAX_BYTES - len(suffix.encode("utf-8"))
-        body_bytes = rendered[: -len(AI_INDEX_END)].rstrip("\n").encode("utf-8")[:budget]
-        body_text = body_bytes.decode("utf-8", errors="ignore").rstrip()
-        rendered = body_text + suffix
-    return rendered
-
-
-def _merge_agents_content(existing: str | None, block: str) -> str:
-    if existing is None:
-        return block + "\n"
-    start_idx = existing.find(AI_INDEX_START)
-    end_idx = existing.find(AI_INDEX_END)
-    if (start_idx == -1) != (end_idx == -1):
-        raise ValueError(
-            f"Unbalanced GFramework AI index markers: expected both '{AI_INDEX_START}' and '{AI_INDEX_END}'."
-        )
-    if start_idx != -1 and end_idx != -1:
-        if end_idx < start_idx:
-            raise ValueError("Invalid GFramework AI index marker order: end marker appears before start marker.")
-        end_after = end_idx + len(AI_INDEX_END)
-        return existing[:start_idx] + block + existing[end_after:]
-    if not existing:
-        return block + "\n"
-    if existing.endswith("\n\n"):
-        sep = ""
-    elif existing.endswith("\n"):
-        sep = "\n"
-    else:
-        sep = "\n\n"
-    return existing + sep + block + "\n"
-
-
-def _collect_tree_bytes(directory: Path) -> dict[str, bytes]:
-    files: dict[str, bytes] = {}
-    for dirpath, dirnames, filenames in os.walk(directory):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_SKILL_NAMES)
-        cur = Path(dirpath)
-        for fname in sorted(filenames):
-            if fname in _SKIP_SKILL_NAMES:
-                continue
-            full = cur / fname
-            rel = full.relative_to(directory).as_posix()
-            files[rel] = full.read_bytes()
-    return files
-
-
-def sync_ai_context(
-    graph: PackageGraph,
-    *,
-    agents_file: Path,
-    skills_dir: Path,
-    check_only: bool = False,
-) -> dict[str, Any]:
-    """Idempotently sync the bounded AGENTS.md AI index block and ``gframework-*`` skills."""
-    resolved_agents = agents_file if agents_file.is_absolute() else (graph.root / agents_file)
-    resolved_skills = skills_dir if skills_dir.is_absolute() else (graph.root / skills_dir)
-    try:
-        skills_display = resolved_skills.relative_to(graph.root).as_posix()
-    except ValueError:
-        skills_display = str(resolved_skills)
-
-    capabilities = load_capability_map(graph.capability_map_path)
-    source_skill_dirs = _list_source_skills(graph.skills_source_dir)
-    skill_names = [p.name for p in source_skill_dirs]
-
-    block = render_ai_index_block(graph, capabilities, skill_names, skills_dir_display=skills_display)
-    block_bytes = len(block.encode("utf-8"))
-
-    drifts: list[str] = []
-    agents_exists = resolved_agents.is_file()
-    existing_text = resolved_agents.read_text(encoding="utf-8") if agents_exists else None
-    desired_text = _merge_agents_content(existing_text, block)
-    agents_changed = (not agents_exists) or (existing_text != desired_text)
-    if agents_changed:
-        if not agents_exists:
-            drifts.append(f"agents_file_missing: {resolved_agents}")
-        else:
-            drifts.append(f"agents_block_out_of_date: {resolved_agents}")
-
-    skills_added: list[str] = []
-    skills_updated: list[str] = []
-    skills_removed: list[str] = []
-    skills_unchanged: list[str] = []
-
-    if graph.skills_source_dir is not None:
-        desired_skill_names = {p.name for p in source_skill_dirs}
-        existing_managed_dirs: set[str] = set()
-        if resolved_skills.is_dir():
-            for child in sorted(resolved_skills.iterdir(), key=lambda p: p.name):
-                if child.is_dir() and child.name.startswith(SKILL_DIR_PREFIX):
-                    existing_managed_dirs.add(child.name)
-
-        for stale_dir_name in sorted(existing_managed_dirs - desired_skill_names):
-            skills_removed.append(stale_dir_name)
-            drifts.append(f"skill_stale_dir: {resolved_skills / stale_dir_name}")
-
-        for src_dir in source_skill_dirs:
-            name = src_dir.name
-            dest_dir = resolved_skills / name
-            src_files = _collect_tree_bytes(src_dir)
-            if not dest_dir.is_dir():
-                skills_added.append(name)
-                drifts.append(f"skill_missing: {dest_dir}")
-                continue
-            dest_files = _collect_tree_bytes(dest_dir)
-            if src_files == dest_files:
-                skills_unchanged.append(name)
-                continue
-            skills_updated.append(name)
-            for rel in sorted(set(src_files) | set(dest_files)):
-                if rel not in dest_files:
-                    drifts.append(f"skill_file_missing: {dest_dir / rel}")
-                elif rel not in src_files:
-                    drifts.append(f"skill_stale_file: {dest_dir / rel}")
-                elif src_files[rel] != dest_files[rel]:
-                    drifts.append(f"skill_file_differs: {dest_dir / rel}")
-
-        if not check_only:
-            for stale_dir_name in skills_removed:
-                shutil.rmtree(resolved_skills / stale_dir_name)
-            for src_dir in source_skill_dirs:
-                dest_dir = resolved_skills / src_dir.name
-                src_files = _collect_tree_bytes(src_dir)
-                dest_files = _collect_tree_bytes(dest_dir) if dest_dir.is_dir() else {}
-                if dest_dir.is_dir() and src_files == dest_files:
-                    continue
-                for rel in sorted(set(dest_files) - set(src_files)):
-                    (dest_dir / rel).unlink(missing_ok=True)
-                for rel, content in src_files.items():
-                    target_path = dest_dir / rel
-                    if dest_files.get(rel) == content and target_path.is_file():
-                        continue
-                    target_path.parent.mkdir(parents=True, exist_ok=True)
-                    target_path.write_bytes(content)
-
-    if not check_only and agents_changed:
-        resolved_agents.parent.mkdir(parents=True, exist_ok=True)
-        resolved_agents.write_text(desired_text, encoding="utf-8", newline="\n")
-
-    in_sync = not drifts
-    return {
-        "inSync": in_sync if check_only else True,
-        "checkOnly": check_only,
-        "changed": not in_sync,
-        "primaryVersion": graph.primary_version,
-        "blockBytes": block_bytes,
-        "maxBytes": AI_INDEX_MAX_BYTES,
-        "agentsFile": str(resolved_agents),
-        "agentsChanged": agents_changed,
-        "skillsDir": str(resolved_skills),
-        "skillsSource": str(graph.skills_source_dir) if graph.skills_source_dir else None,
-        "skillsAdded": skills_added,
-        "skillsUpdated": skills_updated,
-        "skillsRemoved": skills_removed,
-        "skillsUnchanged": skills_unchanged,
-        "drifts": drifts,
-    }
-
-
-def run_api_search(
-    root: Path,
-    *,
-    query: str,
-    installed_only: bool = False,
-    limit: int = 20,
-    as_json: bool = False,
-    capability_map: Path | None = None,
-) -> int:
-    """CLI handler for ``gft api search``."""
-    graph = discover_package_graph(root, capability_map=capability_map)
-    payload = search_api(graph, query, installed_only=installed_only, limit=limit)
-    if as_json:
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
-    else:
-        print(format_search_markdown(payload))
-    return 0
-
-
-def run_api_show(
-    root: Path,
-    *,
-    target: str,
-    signatures: bool = False,
-    as_json: bool = False,
-    capability_map: Path | None = None,
-) -> int:
-    """CLI handler for ``gft api show``."""
-    graph = discover_package_graph(root, capability_map=capability_map)
-    payload = show_api(graph, target, signatures=signatures)
-    if as_json:
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
-    else:
-        stream = sys.stdout if payload.get("found") else sys.stderr
-        print(format_show_markdown(payload), file=stream)
-    return 0 if payload.get("found") else 1
-
-
-def run_ai_sync(
-    root: Path,
-    *,
-    agents_file: Path = Path("AGENTS.md"),
-    skills_dir: Path = Path(".agents/skills"),
-    check_only: bool = False,
-    as_json: bool = False,
-    capability_map: Path | None = None,
-    skills_source: Path | None = None,
-) -> int:
-    """CLI handler for ``gft ai sync``."""
-    graph = discover_package_graph(root, capability_map=capability_map, skills_source=skills_source)
-    result = sync_ai_context(graph, agents_file=agents_file, skills_dir=skills_dir, check_only=check_only)
-    if as_json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-    else:
-        if check_only:
-            if result["inSync"]:
-                print(
-                    f"AI sync check PASS: {result['agentsFile']} ({result['blockBytes']}/{result['maxBytes']} B) "
-                    f"and {len(result['skillsUnchanged'])} skill(s) are up to date."
-                )
-            else:
-                for drift in result["drifts"]:
-                    print(f"DRIFT: {drift}", file=sys.stderr)
-                print(
-                    f"AI sync check FAIL: {len(result['drifts'])} drift item(s) detected. Run `gft ai sync` to update.",
-                    file=sys.stderr,
-                )
-        else:
-            print(
-                f"AI sync complete: {result['agentsFile']} ({result['blockBytes']}/{result['maxBytes']} B, "
-                f"{'updated' if result['agentsChanged'] else 'unchanged'}), "
-                f"skills +{len(result['skillsAdded'])} ~{len(result['skillsUpdated'])} -{len(result['skillsRemoved'])}."
-            )
-    if check_only and not result["inSync"]:
-        return 1
-    return 0
+__all__ = [
+    "AI_INDEX_END",
+    "AI_INDEX_MAX_BYTES",
+    "AI_INDEX_START",
+    "CapabilityEntry",
+    "GFRAMEWORK_PACKAGE_PREFIX",
+    "PREFERRED_METADATA_PACKAGES",
+    "PackageGraph",
+    "ResolvedPackage",
+    "SKILL_DIR_PREFIX",
+    "SKIP_WALK_DIRS",
+    "XmlDocMember",
+    "discover_package_graph",
+    "format_search_markdown",
+    "format_show_markdown",
+    "is_gframework_package",
+    "iter_package_assemblies",
+    "load_capability_map",
+    "load_xml_doc_members",
+    "render_ai_index_block",
+    "run_ai_sync",
+    "run_api_search",
+    "run_api_show",
+    "search_api",
+    "show_api",
+    "sync_ai_context",
+]

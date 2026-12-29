@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from gframework_game_tools import ai_discovery, ai_editor, cli
+from gframework_game_tools import ai_discovery, ai_editor, ai_query, ai_sync, cli
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:
@@ -177,6 +177,15 @@ def _create_fake_workspace(tmp: Path) -> tuple[Path, Path]:
     <member name="P:GFramework.Core.Architecture.Architecture.IsInitialized">
       <summary>Gets whether the architecture has completed initialization.</summary>
     </member>
+    <member name="T:Example.Widget">
+      <summary>Widget with overloaded Run methods.</summary>
+    </member>
+    <member name="M:Example.Widget.Run(System.Int32)">
+      <summary>Runs widget with an integer count.</summary>
+    </member>
+    <member name="M:Example.Widget.Run(System.String)">
+      <summary>Runs widget with a string command.</summary>
+    </member>
   </members>
 </doc>
 """,
@@ -222,6 +231,75 @@ class PackageGraphDiscoveryTests(unittest.TestCase):
                 graph = ai_discovery.discover_package_graph(repo)
             self.assertEqual(graph.nuget_packages_dir, alt_cache.resolve())
 
+    def test_mixed_versions_across_projects_are_tracked_and_reported_as_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "split-repo"
+            nuget = tmp_path / "nuget"
+            repo.mkdir()
+            nuget.mkdir()
+
+            _write_json(
+                repo / "game/.godot/mono/temp/obj/project.assets.json",
+                {
+                    "version": 3,
+                    "libraries": {"GeWuYou.GFramework.Core/5.0.0": {"type": "package"}},
+                    "project": {"restore": {"projectName": "ProjectA", "packagesPath": str(nuget)}},
+                },
+            )
+            _write_json(
+                repo / "src/Core/obj/project.assets.json",
+                {
+                    "version": 3,
+                    "libraries": {"GeWuYou.GFramework.Core/5.1.0": {"type": "package"}},
+                    "project": {"restore": {"projectName": "ProjectB", "packagesPath": str(nuget)}},
+                },
+            )
+            _write_json(
+                repo / "ai/capability-map.json",
+                {
+                    "schemaVersion": 1,
+                    "capabilities": [
+                        {
+                            "id": "core-di",
+                            "domain": "core",
+                            "intent": "Core container",
+                            "packageId": "GeWuYou.GFramework.Core",
+                            "entryTypes": ["GFramework.Core.Container"],
+                        }
+                    ],
+                },
+            )
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                graph = ai_discovery.discover_package_graph(repo)
+                self.assertEqual(len(graph.package_instances), 2)
+                by_ver = {inst.version: inst.projects for inst in graph.package_instances}
+                self.assertEqual(by_ver, {"5.0.0": ("ProjectA",), "5.1.0": ("ProjectB",)})
+                self.assertEqual(
+                    graph.version_conflicts,
+                    {"GeWuYou.GFramework.Core": {"5.0.0": ("ProjectA",), "5.1.0": ("ProjectB",)}},
+                )
+                # Primary lookup entry must not mislabel ProjectA as 5.1.0.
+                self.assertEqual(graph.packages["gewuyou.gframework.core"].version, "5.1.0")
+                self.assertEqual(graph.packages["gewuyou.gframework.core"].projects, ("ProjectB",))
+
+                rc_s, out_s, err_s = _run_cli(["--root", str(repo), "api", "search", "Core", "--json"])
+                self.assertEqual(rc_s, 0, err_s)
+                search_payload = json.loads(out_s)
+                self.assertIn("GeWuYou.GFramework.Core", search_payload["versionConflicts"])
+                self.assertEqual(len(search_payload["installedPackages"]), 2)
+                cap_res = search_payload["results"][0]
+                self.assertTrue(cap_res["versionConflict"])
+                self.assertIn("CONFLICT", cap_res["statusTag"])
+
+                # ai sync must fail fast without writing AGENTS.md when versions conflict.
+                rc_sync, out_sync, _ = _run_cli(["--root", str(repo), "ai", "sync", "--json"])
+                self.assertEqual(rc_sync, 1)
+                sync_err = json.loads(out_sync)
+                self.assertIn("GeWuYou.GFramework.Core", sync_err["versionConflicts"])
+                self.assertFalse((repo / "AGENTS.md").exists())
+
 
 class ApiSearchAndShowTests(unittest.TestCase):
     def test_api_search_combines_capabilities_and_xml_docs_with_install_tags(self) -> None:
@@ -263,8 +341,8 @@ class ApiSearchAndShowTests(unittest.TestCase):
                     stderr="",
                 )
                 with (
-                    mock.patch.object(ai_discovery.shutil, "which", return_value="/usr/bin/dnx"),
-                    mock.patch.object(ai_discovery.subprocess, "run", return_value=fake_proc) as run_mock,
+                    mock.patch.object(ai_query.shutil, "which", return_value="/usr/bin/dnx"),
+                    mock.patch.object(ai_query.subprocess, "run", return_value=fake_proc) as run_mock,
                 ):
                     rc, out, err = _run_cli([
                         "--root", str(repo), "api", "show", "Architecture", "--signatures", "--json",
@@ -286,7 +364,7 @@ class ApiSearchAndShowTests(unittest.TestCase):
                 )
 
                 # 2. Show method with missing dnx (graceful note, no crash)
-                with mock.patch.object(ai_discovery.shutil, "which", return_value=None):
+                with mock.patch.object(ai_query.shutil, "which", return_value=None):
                     rc_m, out_m, err_m = _run_cli([
                         "--root", str(repo), "api", "show", "Architecture.RegisterSystem``1", "--signatures",
                     ])
@@ -295,7 +373,22 @@ class ApiSearchAndShowTests(unittest.TestCase):
                 self.assertIn("System.ArgumentNullException", out_m)
                 self.assertIn("dnx is not available on PATH", out_m)
 
-                # 3. Unknown symbol returns exit 1
+                # 3. Exact xml_id overload lookup picks the requested overload deterministically
+                rc_ov, out_ov, err_ov = _run_cli([
+                    "--root", str(repo), "api", "show", "M:Example.Widget.Run(System.String)", "--json",
+                ])
+                self.assertEqual(rc_ov, 0, err_ov)
+                ov_payload = json.loads(out_ov)
+                self.assertEqual(ov_payload["xmlId"], "M:Example.Widget.Run(System.String)")
+                self.assertIn("string command", ov_payload["summary"])
+
+                rc_ov2, out_ov2, err_ov2 = _run_cli([
+                    "--root", str(repo), "api", "show", "Example.Widget.Run(System.Int32)", "--json",
+                ])
+                self.assertEqual(rc_ov2, 0, err_ov2)
+                self.assertEqual(json.loads(out_ov2)["xmlId"], "M:Example.Widget.Run(System.Int32)")
+
+                # 4. Unknown symbol returns exit 1
                 rc_miss, _, err_miss = _run_cli(["--root", str(repo), "api", "show", "NoSuchFrameworkType"])
                 self.assertEqual(rc_miss, 1)
                 self.assertIn("No installed XML documentation", err_miss)
@@ -393,6 +486,81 @@ class AiSyncAndBudgetTests(unittest.TestCase):
             end = content.index(ai_discovery.AI_INDEX_END) + len(ai_discovery.AI_INDEX_END)
             self.assertLessEqual(len(content[start:end].encode("utf-8")), 4096)
 
+    def test_ai_sync_fails_explicitly_when_no_metadata_discovered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rc, out, _ = _run_cli(["--root", str(root), "ai", "sync", "--json"])
+            self.assertEqual(rc, 1)
+            payload = json.loads(out)
+            self.assertIn("No GFramework AI metadata found", payload["error"])
+            self.assertFalse((root / "AGENTS.md").exists())
+
+    def test_ai_sync_rejects_symlinks_in_agents_and_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo, _ = _create_fake_workspace(tmp_path)
+            outside = tmp_path / "outside-secret.txt"
+            outside.write_text("DO NOT TOUCH\n", encoding="utf-8")
+            outside_dir = tmp_path / "outside-dir"
+            outside_dir.mkdir()
+            (outside_dir / "keep.txt").write_text("KEEP\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                # 1. Symlinked AGENTS.md
+                (repo / "AGENTS.md").symlink_to(outside)
+                rc_a, _, err_a = _run_cli(["--root", str(repo), "ai", "sync"])
+                self.assertEqual(rc_a, 1)
+                self.assertIn("symlink", err_a.lower())
+                self.assertEqual(outside.read_text(encoding="utf-8"), "DO NOT TOUCH\n")
+                (repo / "AGENTS.md").unlink()
+
+                # 2. Symlinked managed skill directory pointing outside checkout
+                skills_dir = repo / ".agents/skills"
+                skills_dir.mkdir(parents=True)
+                (skills_dir / "gframework-architecture").symlink_to(outside_dir)
+                rc_s, _, err_s = _run_cli(["--root", str(repo), "ai", "sync"])
+                self.assertEqual(rc_s, 1)
+                self.assertIn("symlink", err_s.lower())
+                self.assertTrue((outside_dir / "keep.txt").is_file())
+                (skills_dir / "gframework-architecture").unlink()
+
+                # 3. Nested symlink inside a managed skill directory
+                nested_skill = skills_dir / "gframework-architecture"
+                nested_skill.mkdir(parents=True)
+                (nested_skill / "SKILL.md").symlink_to(outside)
+                rc_n, _, err_n = _run_cli(["--root", str(repo), "ai", "sync"])
+                self.assertEqual(rc_n, 1)
+                self.assertIn("symlink", err_n.lower())
+                self.assertEqual(outside.read_text(encoding="utf-8"), "DO NOT TOUCH\n")
+
+    def test_ai_sync_handles_directory_file_replacement_and_empty_dir_pruning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, nuget = _create_fake_workspace(Path(tmp))
+            # Add a nested file to source skill
+            src_nested = nuget / "gewuyou.gframework.analyzers/5.1.0/skills/gframework-architecture/refs/guide.md"
+            src_nested.parent.mkdir(parents=True)
+            src_nested.write_text("# Guide\n", encoding="utf-8")
+
+            # Create conflicting types in destination:
+            # - SKILL.md is a directory instead of a file
+            # - refs is a regular file instead of a directory
+            # - stale_empty is a leftover empty directory
+            dest_skill = repo / ".agents/skills/gframework-architecture"
+            (dest_skill / "SKILL.md/sub").mkdir(parents=True)
+            (dest_skill / "SKILL.md/sub/x.txt").write_text("x", encoding="utf-8")
+            (dest_skill / "refs").write_text("file-blocking-dir", encoding="utf-8")
+            (dest_skill / "stale_empty/deep").mkdir(parents=True)
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                rc_sync, _, err_sync = _run_cli(["--root", str(repo), "ai", "sync"])
+                self.assertEqual(rc_sync, 0, err_sync)
+                self.assertTrue((dest_skill / "SKILL.md").is_file())
+                self.assertTrue((dest_skill / "refs/guide.md").is_file())
+                self.assertFalse((dest_skill / "stale_empty").exists())
+
+                rc_chk, _, err_chk = _run_cli(["--root", str(repo), "ai", "sync", "--check"])
+                self.assertEqual(rc_chk, 0, err_chk)
+
 
 class AiEditorCliTests(unittest.TestCase):
     def test_ai_editor_help_status_install_and_call_wiring(self) -> None:
@@ -426,16 +594,36 @@ class AiEditorCliTests(unittest.TestCase):
             self.assertEqual(json.loads(out_in)["version"], ai_editor.VERSION)
             install_mock.assert_called_once_with(root.resolve(), 120, game_subdir="game")
 
-            with mock.patch.object(ai_editor, "bridge_cli_main", return_value=0) as call_mock:
+            # Missing .local/ai-venv python fails with actionable message
+            rc_missing, _, err_missing = _run_cli([
+                "--root", str(root), "ai-editor", "call", "scene_tree",
+            ])
+            self.assertEqual(rc_missing, 1)
+            self.assertIn("gft ai-editor install", err_missing)
+
+            # Present .local/ai-venv python invokes subprocess.run using venv python and PYTHONPATH
+            fake_venv_py = ai_editor.python(root)
+            fake_venv_py.parent.mkdir(parents=True, exist_ok=True)
+            fake_venv_py.write_text("", encoding="utf-8")
+            fake_proc = subprocess.CompletedProcess(args=[str(fake_venv_py)], returncode=0)
+            with mock.patch.object(cli.subprocess, "run", return_value=fake_proc) as run_mock:
                 rc_call, _, err_call = _run_cli([
                     "--root", str(root), "ai-editor", "call", "scene_tree", "--arguments", '{"depth":2}', "--timeout", "45",
                 ])
             self.assertEqual(rc_call, 0, err_call)
-            call_mock.assert_called_once_with(
-                root.resolve(),
+            run_mock.assert_called_once()
+            cmd_args = run_mock.call_args[0][0]
+            self.assertEqual(cmd_args[0], str(fake_venv_py))
+            self.assertEqual(cmd_args[1], "-c")
+            self.assertEqual(cmd_args[3], str(root.resolve()))
+            self.assertEqual(
+                json.loads(cmd_args[4]),
                 ["scene_tree", "--arguments", '{"depth":2}', "--timeout", "45"],
-                game_subdir="game",
             )
+            self.assertEqual(cmd_args[5], "game")
+            call_env = run_mock.call_args[1]["env"]
+            expected_pkg_root = str(Path(cli.__file__).resolve().parent.parent)
+            self.assertIn(expected_pkg_root, call_env["PYTHONPATH"].split(os.pathsep))
 
 
 if __name__ == "__main__":

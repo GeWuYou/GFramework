@@ -98,7 +98,7 @@ provider = "github"
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
-- `config`, `cli`, `dev_cli`, `auto_tag_cli`, `ai_discovery`: Declarative `game_tools.toml` schema, unified `gft` CLI,
+- `config`, `cli`, `dev_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`: Declarative `game_tools.toml` schema, unified `gft` CLI,
   workflow orchestrator, reusable Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / AGENTS.md sync.
 - `toolchain`, `development`, `runtime`, `export`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
   Pinned .NET/Godot resolution, locked restores, isolated Xvfb capture, task-scoped runtime supervision,

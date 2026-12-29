@@ -462,84 +462,226 @@ def build_typed_localization_map(catalog_keys: list[str]) -> dict[tuple[str, str
     return mapping
 
 
-def _strip_cs_string_literals(clean: str) -> str:
-    """Replace C# string/char literal contents with spaces while preserving line structure."""
-    out: list[str] = []
-    i, n = 0, len(clean)
+def _mask_interpolated_string(
+    src: str,
+    i: int,
+    n: int,
+    out: list[str],
+    *,
+    verbatim: bool,
+    raw_quotes: int,
+    dollar_count: int,
+) -> int:
+    """Mask literal segments of a C# interpolated string while preserving code inside ``{...}`` holes."""
+    close_seq = '"' * raw_quotes if raw_quotes >= 3 else '"'
+    open_braces = "{" * dollar_count
+    close_braces = "}" * dollar_count
+
     while i < n:
-        ch = clean[i]
-        if (
-            (ch == "@" and i + 2 < n and clean[i + 1] == "$" and clean[i + 2] == '"')
-            or (ch == "$" and i + 2 < n and clean[i + 1] == "@" and clean[i + 2] == '"')
-        ):
-            out.append("   ")
-            i += 3
-            while i < n:
-                if clean[i] == '"':
-                    if i + 1 < n and clean[i + 1] == '"':
-                        out.append("  ")
-                        i += 2
-                        continue
-                    out.append(" ")
-                    i += 1
-                    break
-                out.append("\n" if clean[i] == "\n" else " ")
+        if raw_quotes >= 3:
+            if src.startswith(close_seq, i):
+                out.append(" " * raw_quotes)
+                return i + raw_quotes
+            if src[i] == "{":
+                run_end = i
+                while run_end < n and src[run_end] == "{":
+                    run_end += 1
+                run_len = run_end - i
+                if run_len < dollar_count:
+                    out.append(" " * run_len)
+                    i = run_end
+                    continue
+                out.append(" " * run_len)
+                i = _mask_code_segment(src, run_end, n, out, close_braces=close_braces)
+                continue
+            out.append("\n" if src[i] == "\n" else " ")
+            i += 1
+            continue
+
+        ch = src[i]
+        if verbatim:
+            if ch == '"':
+                if i + 1 < n and src[i + 1] == '"':
+                    out.append("  ")
+                    i += 2
+                    continue
+                out.append(" ")
+                return i + 1
+        else:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+                continue
+            if ch == '"':
+                out.append(" ")
+                return i + 1
+
+        if ch == "{":
+            if src.startswith(open_braces * 2, i):
+                out.append(" " * (dollar_count * 2))
+                i += dollar_count * 2
+                continue
+            out.append(" " * dollar_count)
+            i = _mask_code_segment(src, i + dollar_count, n, out, close_braces=close_braces)
+            continue
+        if ch == "}" and src.startswith(close_braces * 2, i):
+            out.append(" " * (dollar_count * 2))
+            i += dollar_count * 2
+            continue
+        out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return i
+
+
+def _mask_code_segment(
+    src: str,
+    i: int,
+    n: int,
+    out: list[str],
+    *,
+    close_braces: str = "",
+) -> int:
+    """Mask C# string/char literals while preserving code, optionally stopping at an interpolation close."""
+    brace_depth = 0
+    paren_depth = 0
+    bracket_depth = 0
+    in_format_spec = False
+
+    while i < n:
+        ch = src[i]
+        if close_braces and brace_depth == 0 and paren_depth == 0 and bracket_depth == 0:
+            if src.startswith(close_braces, i):
+                out.append(" " * len(close_braces))
+                return i + len(close_braces)
+            if in_format_spec:
+                out.append("\n" if ch == "\n" else " ")
                 i += 1
-        elif ch == "@" and i + 1 < n and clean[i + 1] == '"':
+                continue
+            if ch == ":":
+                if i + 1 < n and src[i + 1] == ":":
+                    out.append("::")
+                    i += 2
+                    continue
+                in_format_spec = True
+                out.append(" ")
+                i += 1
+                continue
+
+        # Raw interpolated strings: $$"""..."""
+        if ch == "$":
+            d_end = i
+            while d_end < n and src[d_end] == "$":
+                d_end += 1
+            dollar_count = d_end - i
+            if d_end + 2 < n and src[d_end : d_end + 3] == '"""':
+                q_end = d_end
+                while q_end < n and src[q_end] == '"':
+                    q_end += 1
+                q_count = q_end - d_end
+                out.append(" " * (q_end - i))
+                i = _mask_interpolated_string(
+                    src, q_end, n, out, verbatim=False, raw_quotes=q_count, dollar_count=dollar_count
+                )
+                continue
+            if dollar_count == 1 and d_end + 1 < n and src[d_end] == "@" and src[d_end + 1] == '"':
+                out.append("   ")
+                i = _mask_interpolated_string(
+                    src, d_end + 2, n, out, verbatim=True, raw_quotes=0, dollar_count=1
+                )
+                continue
+            if dollar_count == 1 and d_end < n and src[d_end] == '"':
+                out.append("  ")
+                i = _mask_interpolated_string(
+                    src, d_end + 1, n, out, verbatim=False, raw_quotes=0, dollar_count=1
+                )
+                continue
+
+        if ch == "@" and i + 2 < n and src[i + 1] == "$" and src[i + 2] == '"':
+            out.append("   ")
+            i = _mask_interpolated_string(src, i + 3, n, out, verbatim=True, raw_quotes=0, dollar_count=1)
+            continue
+
+        if ch == "@" and i + 1 < n and src[i + 1] == '"':
             out.append("  ")
             i += 2
             while i < n:
-                if clean[i] == '"':
-                    if i + 1 < n and clean[i + 1] == '"':
+                if src[i] == '"':
+                    if i + 1 < n and src[i + 1] == '"':
                         out.append("  ")
                         i += 2
                         continue
                     out.append(" ")
                     i += 1
                     break
-                out.append("\n" if clean[i] == "\n" else " ")
+                out.append("\n" if src[i] == "\n" else " ")
                 i += 1
-        elif ch == '"' and i + 2 < n and clean[i:i + 3] == '"""':
+            continue
+
+        if ch == '"' and i + 2 < n and src[i : i + 3] == '"""':
             q_end = i
-            while q_end < n and clean[q_end] == '"':
+            while q_end < n and src[q_end] == '"':
                 q_end += 1
             q_count = q_end - i
             close_seq = '"' * q_count
-            end_idx = clean.find(close_seq, q_end)
+            end_idx = src.find(close_seq, q_end)
             end = end_idx + q_count if end_idx != -1 else n
-            out.append("".join("\n" if c == "\n" else " " for c in clean[i:end]))
+            out.append("".join("\n" if c == "\n" else " " for c in src[i:end]))
             i = end
-        elif ch == '"':
+            continue
+
+        if ch == '"':
             out.append(" ")
             i += 1
             while i < n:
-                if clean[i] == "\\" and i + 1 < n:
+                if src[i] == "\\" and i + 1 < n:
                     out.append("  ")
                     i += 2
                     continue
-                if clean[i] == '"':
+                if src[i] == '"':
                     out.append(" ")
                     i += 1
                     break
-                out.append("\n" if clean[i] == "\n" else " ")
+                out.append("\n" if src[i] == "\n" else " ")
                 i += 1
-        elif ch == "'":
+            continue
+
+        if ch == "'":
             out.append(" ")
             i += 1
-            while i < n and clean[i] != "\n":
-                if clean[i] == "\\" and i + 1 < n:
+            while i < n and src[i] != "\n":
+                if src[i] == "\\" and i + 1 < n:
                     out.append("  ")
                     i += 2
                     continue
-                if clean[i] == "'":
+                if src[i] == "'":
                     out.append(" ")
                     i += 1
                     break
                 out.append(" ")
                 i += 1
-        else:
-            out.append(ch)
-            i += 1
+            continue
+
+        if ch == "{":
+            brace_depth += 1
+        elif ch == "}" and brace_depth > 0:
+            brace_depth -= 1
+        elif ch == "(":
+            paren_depth += 1
+        elif ch == ")" and paren_depth > 0:
+            paren_depth -= 1
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]" and bracket_depth > 0:
+            bracket_depth -= 1
+        out.append(ch)
+        i += 1
+    return i
+
+
+def _strip_cs_string_literals(clean: str) -> str:
+    """Replace C# string/char literal text with spaces while preserving interpolation hole expressions."""
+    out: list[str] = []
+    _mask_code_segment(clean, 0, len(clean), out)
     return "".join(out)
 
 
