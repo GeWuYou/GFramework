@@ -211,7 +211,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 | Godot 集成包 | `net10.0` + **Godot .NET 4.8** | 适用于 `GeWuYou.GFramework.Godot.All`、`Godot`、`Godot.Acceptance`、`Godot.Testing`、`Godot.Yaml`、`Godot.Vfx` 与 `Godot.Networking` |
 | 源码生成器与静态分析器 | `netstandard2.0`（仅编译期） | 零运行时 DLL，仅在 Roslyn 编译期运行 |
 | 构建本仓库或运行 `Samples/` | .NET SDK `10.0.403`（或 `10.0.4xx` 功能带内较新补丁） | 由仓库根目录 `global.json` 规定（`rollForward: "latestPatch"`） |
-| 独立 Python 开发工具（`tools/gframework-game-tools`） | Python 3.11+（`gframework-game-tools 2.1.0` / `gft` CLI） | 可选；详见[开发工具集](../tools/index.md) |
+| 独立 Python 开发工具（`tools/gframework-game-tools`） | Python 3.11+（`gframework-game-tools 2.1.1` / `gft` CLI） | 可选；详见[开发工具集](../tools/index.md) |
 
 ## 从 Godot 4.7 / 1.x 升级 {#migration-godot-4-8}
 

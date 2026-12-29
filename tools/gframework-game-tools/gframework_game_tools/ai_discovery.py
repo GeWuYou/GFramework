@@ -34,7 +34,13 @@ from .ai_sync import (
 GFRAMEWORK_PACKAGE_PREFIX = "gewuyou.gframework"
 SKIP_WALK_DIRS: frozenset[str] = frozenset({
     ".git",
+    ".worktrees",
+    ".vs",
+    ".idea",
     "artifacts",
+    "bin",
+    "build",
+    "dist",
     "node_modules",
     ".local",
     "__pycache__",

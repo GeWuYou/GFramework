@@ -145,6 +145,7 @@ class ExtraGateConfig:
     command: tuple[str, ...]
     release_only: bool = False
     timeout: int = 300
+    after_restore: bool = False
 
 
 @dataclass(frozen=True)

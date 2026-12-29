@@ -602,6 +602,51 @@ class AiSyncAndBudgetTests(unittest.TestCase):
                 rc_chk, _, err_chk = _run_cli(["--root", str(repo), "ai", "sync", "--check"])
                 self.assertEqual(rc_chk, 0, err_chk)
 
+    def test_discover_package_graph_ignores_worktrees_and_build_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, nuget = _create_fake_workspace(root)
+
+            # Seed stale conflicting older-version lockfiles and assets inside .worktrees/ and bin/.
+            stale_lock = repo / ".worktrees" / "01" / "game" / "packages.lock.json"
+            stale_lock.parent.mkdir(parents=True)
+            stale_lock.write_text(
+                json.dumps({
+                    "version": 1,
+                    "dependencies": {
+                        "net10.0": {
+                            "GeWuYou.GFramework.Godot": {"resolved": "4.1.0"},
+                            "GeWuYou.GFramework.Analyzers": {"resolved": "4.1.0"},
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+            stale_assets = repo / ".worktrees" / "02" / "game" / "obj" / "project.assets.json"
+            stale_assets.parent.mkdir(parents=True)
+            stale_assets.write_text(
+                json.dumps({
+                    "project": {"restore": {"projectName": "StaleWorktree", "packagesPath": str(nuget)}},
+                    "libraries": {"GeWuYou.GFramework.Godot/3.8.1": {"type": "package"}},
+                }),
+                encoding="utf-8",
+            )
+            stale_bin = repo / "bin" / "obj" / "project.assets.json"
+            stale_bin.parent.mkdir(parents=True)
+            stale_bin.write_text(
+                json.dumps({
+                    "project": {"restore": {"projectName": "StaleBin", "packagesPath": str(nuget)}},
+                    "libraries": {"GeWuYou.GFramework.Godot/3.5.0": {"type": "package"}},
+                }),
+                encoding="utf-8",
+            )
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": str(nuget)}, clear=False):
+                graph = ai_discovery.discover_package_graph(repo)
+            self.assertEqual(graph.primary_version, "5.1.0")
+            self.assertEqual(graph.version_conflicts, {})
+            self.assertFalse(any(p.startswith(".worktrees/") or p.startswith("bin/") for p in graph.discovered_files))
+
     def test_repo_shipped_ai_capability_map_and_skills_sync_within_budget(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
         cap_map = repo_root / "ai" / "capability-map.json"
