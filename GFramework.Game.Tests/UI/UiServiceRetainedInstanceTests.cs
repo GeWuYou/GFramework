@@ -189,6 +189,162 @@ public sealed class UiServiceRetainedInstanceTests
         });
     }
 
+    /// <summary>验证配置了 onDisposeUnused 的托管保留路由在从未打开时于 StopAsync 自动释放，已打开过的路由不会重复触发未使用释放。</summary>
+    [Test]
+    public async Task RegisterRetained_WithDisposeUnused_Should_DisposeNeverOpenedAndSkipAlreadyOpenedOnStop()
+    {
+        var neverOpenedOwnedRoute = new UiRoute("never_opened_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var openedOwnedRoute = new UiRoute("opened_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var callerOwnedRoute = new UiRoute("caller_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var failedCreateOwnedRoute = new UiRoute("failed_create_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+
+        var neverOpenedDisposed = 0;
+        var openedUnusedDisposed = 0;
+        var failedCreateUnusedDisposed = 0;
+        var openedView = new TrackingView();
+        var callerOwnedView = new TrackingView();
+        var host = new TrackingUiHost();
+
+        var registry = new UiRegistry()
+            .RegisterRetained(
+                neverOpenedOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(new TrackingView()),
+                onDisposeUnused: _ =>
+                {
+                    neverOpenedDisposed++;
+                    return ValueTask.CompletedTask;
+                })
+            .RegisterRetained(
+                openedOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(openedView),
+                onDisposeUnused: _ =>
+                {
+                    openedUnusedDisposed++;
+                    return ValueTask.CompletedTask;
+                })
+            .RegisterRetained(
+                callerOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(callerOwnedView))
+            .RegisterRetained(
+                failedCreateOwnedRoute,
+                (_, _) => throw new InvalidOperationException("create failed"),
+                onDisposeUnused: _ =>
+                {
+                    failedCreateUnusedDisposed++;
+                    return ValueTask.CompletedTask;
+                });
+
+        var service = new UiService(registry, host, new InlineGameDispatcher());
+        await service.ShowAsync(openedOwnedRoute).ConfigureAwait(false);
+        await service.BackAsync().ConfigureAwait(false);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ShowAsync(failedCreateOwnedRoute)).ConfigureAwait(false);
+
+        await service.StopAsync().ConfigureAwait(false);
+        await service.StopAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(neverOpenedDisposed, Is.EqualTo(1));
+            Assert.That(openedUnusedDisposed, Is.Zero);
+            Assert.That(openedView.DisposeCount, Is.EqualTo(1));
+            Assert.That(callerOwnedView.DisposeCount, Is.Zero);
+            Assert.That(failedCreateUnusedDisposed, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>验证使用 onDisposeOnStop 托管的预创建保留路由在首次 OpenAsync 取消回滚后仍保持存活可重试，并在 StopAsync 时精确释放一次（含从未打开路由）。</summary>
+    [Test]
+    public async Task RegisterRetained_WithDisposeOnStop_Should_KeepPreCreatedControlRetryableOnCancelAndDisposeOnceOnStop()
+    {
+        var retryableRoute = new UiRoute("retryable_precreated", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var neverOpenedRoute = new UiRoute("never_opened_precreated", new UiRouteOptions { Kind = UiRouteKind.Window });
+
+        var openAttempts = 0;
+        var wrapperDisposeCount = 0;
+        var ownedControlFreedCount = 0;
+        var neverOpenedFreedCount = 0;
+        var host = new TrackingUiHost();
+
+        var registry = new UiRegistry()
+            .RegisterRetained(
+                retryableRoute,
+                (_, _) => Task.FromResult<IUiView>(new CancelableFirstOpenView(
+                    onOpenAttempt: () => ++openAttempts,
+                    onWrapperDispose: () => wrapperDisposeCount++)),
+                onDisposeOnStop: _ =>
+                {
+                    ownedControlFreedCount++;
+                    return ValueTask.CompletedTask;
+                })
+            .RegisterRetained(
+                neverOpenedRoute,
+                (_, _) => Task.FromResult<IUiView>(new TrackingView()),
+                onDisposeOnStop: _ =>
+                {
+                    neverOpenedFreedCount++;
+                    return ValueTask.CompletedTask;
+                });
+
+        var service = new UiService(registry, host, new InlineGameDispatcher());
+        _ = await Assert.ThrowsAsync<OperationCanceledException>(
+            () => service.ShowAsync(retryableRoute)).ConfigureAwait(false);
+        Assert.That((openAttempts, wrapperDisposeCount, ownedControlFreedCount), Is.EqualTo((1, 1, 0)));
+
+        var retryOpen = await service.ShowAsync(retryableRoute).ConfigureAwait(false);
+        await service.BackAsync().ConfigureAwait(false);
+        Assert.That((retryOpen.Status, openAttempts, ownedControlFreedCount), Is.EqualTo((UiOperationStatus.Applied, 2, 0)));
+
+        await service.StopAsync().ConfigureAwait(false);
+        await service.StopAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(wrapperDisposeCount, Is.EqualTo(2));
+            Assert.That(ownedControlFreedCount, Is.EqualTo(1));
+            Assert.That(neverOpenedFreedCount, Is.EqualTo(1));
+        });
+    }
+
+    private sealed class CancelableFirstOpenView(Func<int> onOpenAttempt, Action onWrapperDispose) : IUiView
+    {
+        private bool _disposed;
+
+        /// <inheritdoc />
+        public bool IsAlive => !_disposed;
+
+        /// <inheritdoc />
+        public Task OpenAsync(CancellationToken cancellationToken = default)
+        {
+            if (onOpenAttempt() == 1)
+            {
+                throw new OperationCanceledException("Simulated first-open cancellation.", cancellationToken);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void SetVisible(bool visible)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetActive(bool active)
+        {
+        }
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync()
+        {
+            _disposed = true;
+            onWrapperDispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class FailingCloseView : IUiView
     {
         public bool IsAlive => true;

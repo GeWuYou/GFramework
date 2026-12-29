@@ -15,7 +15,7 @@ difficulty: "intermediate"
 
 ## 原生应用器能力
 
-- **`GodotAudioSettings`**：支持注入可选 `ILogger<GodotAudioSettings>`，并通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`）、可选独立 `Ui` / `Ambient` 总线目标（对应 `AudioSettings.UiVolume` / `AmbientVolume`）、多音效/音乐总线列表（`SfxTargets` / `BgmTargets`，使用 `AudioBusTarget(Name, BaseDb)`）、静音底噪阈值（`SilentDb`、`SilenceLinearThreshold`、`MuteBusWhenSilent`）以及主总线手动/失焦静音（`MasterMuted`、`MuteWhenUnfocused` 与 `SetWindowFocused(bool)`）。
+- **`GodotAudioSettings`**：支持注入可选 `ILogger<GodotAudioSettings>`，并通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`、`UiBaseDb`、`AmbientBaseDb`）、声明式多总线目标列表（`SfxTargets` / `BgmTargets` / `UiTargets` / `AmbientTargets`，使用 `AudioBusTarget(Name, BaseDb)`）、运行期可变的 `ManageAmbientBus`、与 `GodotAudioServiceOptions` 统一对齐的静音底噪阈值（`SilentDb = -72f`、`SilenceLinearThreshold`、`MuteBusWhenSilent`）、完整 `Reset()` 与 `ToAudioServiceOptions()` / `GodotAudioServiceOptions.FromBusMap(busMap)` 同步，以及主总线手动/失焦静音（`MasterMuted`、`MuteWhenUnfocused` 与 `SetWindowFocused(bool)`）。
 - **`GodotGraphicsSettings`**：
   - 支持 `WindowDisplayMode` 三态切换：`Windowed`、`BorderlessFullscreen`（直接映射为 Godot 4 原生 `Fullscreen`）与 `ExclusiveFullscreen`。
   - 退出全屏且目标分辨率未变时自动恢复原窗口几何（分辨率变更时按新尺寸居中），幂等更新窗口几何，仅在无边框标志开启时清除 `Borderless`，支持可选 `VSync` / `MaxFps` 以及通过 `ClampWindowSizeToUsableRect` 按安全屏幕可用区夹取尺寸与居中。

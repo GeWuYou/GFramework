@@ -90,6 +90,88 @@ public sealed class GodotUiRegistrationExtensionsTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotUiRegistrationExtensions.RegisterGodotRetained(UiRegistry, string, Control, UiRouteOptions?, bool)" />
+    ///     及其工厂重载支持显式声明控件所有权并完成参数校验与路由登记。
+    /// </summary>
+    [Test]
+    public void RegisterGodotRetainedOverloads_Should_SupportOwnedAndNonOwnedControlsAndValidateArguments()
+    {
+        var registry = new UiRegistry();
+        var ownedControl = CreateManagedControlShell();
+        var callerOwnedControl = CreateManagedControlShell();
+
+        var ownedKeyRoute = registry.RegisterGodotRetained("retained_owned_key", ownedControl, ownsControl: true);
+        var callerOwnedRoute = new UiRoute("retained_caller_owned");
+        var ownedTypedRoute = new UiRoute<int>("retained_owned_typed");
+        var factoryRoute = new UiRoute("retained_factory");
+        var factoryTypedRoute = new UiRoute<string>("retained_factory_typed");
+
+        registry.RegisterGodotRetained(callerOwnedRoute, callerOwnedControl, onBind: null, ownsControl: false);
+        registry.RegisterGodotRetained(ownedTypedRoute, ownedControl, onBind: static (_, _) => { }, ownsControl: true);
+        registry.RegisterGodotRetained(factoryRoute, static _ => CreateManagedControlShell(), onRebind: static (_, _) => { }, ownsControl: true);
+        registry.RegisterGodotRetained(factoryTypedRoute, static (_, _) => CreateManagedControlShell(), onRebind: static (_, _, _) => { }, ownsControl: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ownedKeyRoute.Options.RetainInstance, Is.True);
+            Assert.That(ownedKeyRoute.Options.AllowMultiple, Is.False);
+            Assert.Throws<InvalidOperationException>(() => registry.RegisterGodotRetained(callerOwnedRoute, callerOwnedControl));
+            Assert.Throws<InvalidOperationException>(() => registry.RegisterGodotRetained(ownedTypedRoute, ownedControl));
+            Assert.Throws<InvalidOperationException>(() => registry.RegisterGodotRetained(factoryRoute, static _ => CreateManagedControlShell()));
+            Assert.Throws<InvalidOperationException>(() => registry.RegisterGodotRetained(factoryTypedRoute, static (_, _) => CreateManagedControlShell()));
+            Assert.Throws<ArgumentNullException>(() => registry.RegisterGodotRetained(new UiRoute("null_factory"), (Func<UiViewContext, Control>)null!));
+            Assert.Throws<ArgumentNullException>(() => registry.RegisterGodotRetained(new UiRoute<int>("null_typed_factory"), (Func<int, UiViewContext, Control>)null!));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiView.TryDisposeControl" /> 对托管保留控件的释放与防重复释放保护。
+    /// </summary>
+    [Test]
+    public void GodotUiView_TryDisposeControl_Owned_Should_FreeLiveOnlyOnceAndSkipInvalidOrQueued()
+    {
+        var restored = 0;
+        var hidden = 0;
+        var freed = 0;
+
+        var freedLive = GodotUiView.TryDisposeControl(ownsControl: true, isValid: true, isQueuedForDeletion: false, () => restored++, () => hidden++, () => freed++);
+        var freedQueued = GodotUiView.TryDisposeControl(ownsControl: true, isValid: true, isQueuedForDeletion: true, () => restored++, () => hidden++, () => freed++);
+        var freedInvalid = GodotUiView.TryDisposeControl(ownsControl: true, isValid: false, isQueuedForDeletion: false, () => restored++, () => hidden++, () => freed++);
+
+        var unusedFreed = 0;
+        var unusedLive = GodotUiView.TryDisposeUnusedControl(isValid: true, isQueuedForDeletion: false, () => unusedFreed++);
+        var unusedQueued = GodotUiView.TryDisposeUnusedControl(isValid: true, isQueuedForDeletion: true, () => unusedFreed++);
+        var unusedInvalid = GodotUiView.TryDisposeUnusedControl(isValid: false, isQueuedForDeletion: false, () => unusedFreed++);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((freedLive, freedQueued, freedInvalid), Is.EqualTo((true, false, false)));
+            Assert.That((restored, hidden, freed), Is.EqualTo((0, 0, 1)));
+            Assert.That((unusedLive, unusedQueued, unusedInvalid, unusedFreed), Is.EqualTo((true, false, false, 1)));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiView.TryDisposeControl" /> 对调用方持有控件仅恢复输入属性并隐藏，绝不执行原生释放。
+    /// </summary>
+    [Test]
+    public void GodotUiView_TryDisposeControl_CallerOwned_Should_RestoreAndHideWithoutFreeing()
+    {
+        var restored = 0;
+        var hidden = 0;
+        var freed = 0;
+
+        var freedLive = GodotUiView.TryDisposeControl(ownsControl: false, isValid: true, isQueuedForDeletion: false, () => restored++, () => hidden++, () => freed++);
+        var freedInvalid = GodotUiView.TryDisposeControl(ownsControl: false, isValid: false, isQueuedForDeletion: false, () => restored++, () => hidden++, () => freed++);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((freedLive, freedInvalid), Is.EqualTo((false, false)));
+            Assert.That((restored, hidden, freed), Is.EqualTo((2, 1, 0)));
+        });
+    }
+
     /// <summary>创建仅用于参数守卫测试的无原生句柄 <see cref="PackedScene" /> 壳对象。</summary>
     private static PackedScene CreateManagedSceneShell()
     {

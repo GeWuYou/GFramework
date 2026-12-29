@@ -3,7 +3,7 @@ title: "Godot UI Input & Components"
 description: "Wire gamepad focus recovery, controller-family detection, dynamic prompt glyphs, notch-safe layout containers, live control localization, dialogs, toasts, popovers, and reduced-motion UI feedback."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
 difficulty: "intermediate"
 ---
 
@@ -92,7 +92,7 @@ public static class UiInputBridgeSetup
 
 ### Input sub-components at a glance {#input-subcomponents}
 
-- **Automatic focus recovery (`EnableFocusRecovery`)**: Whenever a default navigation action (`ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_focus_next`, `ui_focus_prev`, `ui_accept`) arrives while `GuiGetFocusOwner()` is `null`, the bridge restores focus to the last valid focused control—or falls back to `FocusRecoveryFallback`—and marks the event handled so navigation does not skip past the first item.
+- **Automatic focus recovery (`EnableFocusRecovery` & `NavigationActions`)**: Whenever a navigation action (defaults to `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_focus_next`, `ui_focus_prev`, `ui_accept`; customizable via `NavigationActions` or `GodotUiInputBridgeOptions.NavigationActions`) arrives while `GuiGetFocusOwner()` is `null`, the bridge restores focus to the last valid focused control—or falls back to `FocusRecoveryFallback`—and marks the event handled so navigation does not skip past the first item. When wiring through `AddGodotGameRuntime`, configure all bridge properties declaratively via `GodotRuntimeOptions.UiInputBridge` (including `Configure` for `GlyphResolver` and event subscriptions) and access the live bridge through `GodotGameHost.UiInputBridge`, `GodotUiRoot.InputBridge`, or `IGodotUiInputBridgeAccessor`.
 - **Controller-family detection (`GodotControllerFamilyDetector`)**: Inspects Godot joypad name and SDL GUID to distinguish `KeyboardMouse`, `Xbox`, `PlayStation`, `Nintendo`, `SteamDeck`, and `GenericGamepad`, and implements `IInputDeviceTracker` so pure C# layers can query `CurrentDevice`.
 - **Axial & radial stick deadzone shaping (`GodotStickDeadzoneShaper`)**: Offers `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` and direction-preserving radial `ShapeStick(rawInput, ...)`, also exposed directly as `bridge.ShapeAxis` / `bridge.ShapeStick`.
 - **Decoupled input-buffer & coyote-time hooks**: Without adding extra package dependencies, wire `BufferedActions`, `RecordBufferedInput` (`Action<string, double>`), and `ShouldAllowCoyoteAction` (`Func<string, bool>`) into your gameplay buffering or coyote-window system. An internal coordinator deduplicates identical physical presses across `_Input` and `_UnhandledInput`.

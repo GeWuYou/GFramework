@@ -15,23 +15,41 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiInputBridge : Node, IInputDeviceTracker
 {
-    private static readonly StringName[] DefaultFocusRecoveryActions =
+    private static readonly string[] DefaultNavigationActionNames =
     [
-        new("ui_up"),
-        new("ui_down"),
-        new("ui_left"),
-        new("ui_right"),
-        new("ui_focus_next"),
-        new("ui_focus_prev"),
-        new("ui_accept"),
+        "ui_up",
+        "ui_down",
+        "ui_left",
+        "ui_right",
+        "ui_focus_next",
+        "ui_focus_prev",
+        "ui_accept",
     ];
+
+    // 延迟构造原生 StringName 数组，避免纯托管静态辅助测试触发 Godot 原生互操作。
+    private static StringName[]? _defaultFocusRecoveryActions;
 
     private readonly ActionPressCoordinator _actionCoordinator = new();
     private string? _cachedCancelAction;
     private StringName? _cachedCancelActionName;
     private string? _cachedConfirmAction;
     private StringName? _cachedConfirmActionName;
+    private IReadOnlyList<string>? _navigationActions;
+    private StringName[]? _cachedNavigationActions;
     private WeakReference<Control>? _lastFocusedControl;
+    private Action<Func<Task>> _runAction = null!;
+    private Action<UiInputAction, Func<bool, Task>>? _runSemanticAction;
+    private Action<GodotUiInputBridge>? _exitedTreeCallback;
+
+    /// <summary>
+    ///     获取或设置节点离开场景树时触发的一次性内部清理回调（由运行时自动装配挂接，
+    ///     用于在外部代码提前移除或释放桥接节点时同步清空已发布的宿主与 DI 引用）。
+    /// </summary>
+    internal Action<GodotUiInputBridge>? ExitedTreeCallback
+    {
+        get => Volatile.Read(ref _exitedTreeCallback);
+        set => Volatile.Write(ref _exitedTreeCallback, value);
+    }
 
     /// <summary>Gets the underlying pure controller owning device state, glyph resolution, and action hooks.</summary>
     public GodotUiInputBridgeController Controller { get; } = new();
@@ -44,6 +62,21 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
 
     /// <summary>Gets or sets the native action name used for semantic UI Confirm dispatch (default <c>"ui_accept"</c>).</summary>
     public string ConfirmAction { get; set; } = "ui_accept";
+
+    /// <summary>
+    ///     Gets or sets the native navigation action names that trigger automatic focus recovery when no control owns focus.
+    ///     When <see langword="null" />, defaults to <c>ui_up</c>, <c>ui_down</c>, <c>ui_left</c>, <c>ui_right</c>,
+    ///     <c>ui_focus_next</c>, <c>ui_focus_prev</c>, and <c>ui_accept</c>.
+    /// </summary>
+    public IReadOnlyList<string>? NavigationActions
+    {
+        get => _navigationActions;
+        set
+        {
+            _navigationActions = value;
+            _cachedNavigationActions = null;
+        }
+    }
 
     /// <summary>
     ///     Gets or sets whether Confirm/Cancel UI dispatch runs at <see cref="_Input" /> priority ahead of world handlers
@@ -69,7 +102,26 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     public bool IsWorldActionInputBlocked => ShouldBlockWorldActionInput(Service?.Snapshot);
 
     /// <summary>Gets or sets the host's action boundary, which must observe the supplied task.</summary>
-    public Action<Func<Task>> RunAction { get; set; } = null!;
+    public Action<Func<Task>> RunAction
+    {
+        get => _runAction;
+        set
+        {
+            _runAction = value;
+            // 若调用方显式覆写公开 RunAction（例如在 Configure 回调中），清除默认装配的语义动作执行器以确保覆写生效。
+            _runSemanticAction = null;
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置带语义动作类别与未处理回退开关的内部执行边界（由 <see cref="Host.GodotRuntimeExtensions" /> 装配）；
+    ///     为空时回退到公开的 <see cref="RunAction" />。
+    /// </summary>
+    internal Action<UiInputAction, Func<bool, Task>>? RunSemanticAction
+    {
+        get => _runSemanticAction;
+        set => _runSemanticAction = value;
+    }
 
     /// <summary>Gets or sets the observed fallback when no UI owns Cancel, for example opening a gameplay pause menu.</summary>
     public Func<Task>? UnhandledCancelAsync
@@ -148,6 +200,100 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
 
     /// <summary>Keeps UI navigation available while gameplay is paused.</summary>
     public override void _Ready() => ProcessMode = ProcessModeEnum.Always;
+
+    /// <summary>Clears cached weak focus references and notifies runtime ownership tracking when leaving the scene tree.</summary>
+    public override void _ExitTree()
+    {
+        NotifyExitedTree();
+    }
+
+    /// <summary>
+    ///     执行离树清理并触发一次性离树通知回调（纯托管可测试辅助）。
+    /// </summary>
+    internal void NotifyExitedTree()
+    {
+        _lastFocusedControl = null;
+        var callback = Interlocked.Exchange(ref _exitedTreeCallback, value: null);
+        callback?.Invoke(this);
+    }
+
+    /// <summary>
+    ///     将声明式 <see cref="GodotUiInputBridgeOptions" /> 应用到当前输入桥接实例。
+    /// </summary>
+    /// <param name="options">要应用的配置选项。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyOptions(GodotUiInputBridgeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        CancelAction = options.CancelAction;
+        ConfirmAction = options.ConfirmAction;
+        NavigationActions = options.NavigationActions is null ? null : [.. options.NavigationActions];
+        DispatchInInputPhase = options.DispatchInInputPhase;
+        GateWorldInput = options.GateWorldInput;
+        EnableFocusRecovery = options.EnableFocusRecovery;
+        FocusRecoveryFallback = options.FocusRecoveryFallback;
+        UnhandledCancelAsync = options.UnhandledCancelAsync;
+        BufferedActions = options.BufferedActions is null ? null : [.. options.BufferedActions];
+        RecordBufferedInput = options.RecordBufferedInput;
+        ShouldAllowCoyoteAction = options.ShouldAllowCoyoteAction;
+        if (options.RunAction is { } runAction)
+        {
+            RunAction = runAction;
+        }
+
+        if (options.StickInnerDeadzone is { } innerDeadzone)
+        {
+            StickInnerDeadzone = innerDeadzone;
+        }
+
+        if (options.StickOuterThreshold is { } outerThreshold)
+        {
+            StickOuterThreshold = outerThreshold;
+        }
+
+        if (options.StickResponseExponent is { } responseExponent)
+        {
+            StickResponseExponent = responseExponent;
+        }
+    }
+
+    /// <summary>
+    ///     规范化导航焦点恢复动作名称列表（纯托管可测试辅助）：为 <see langword="null" /> 时返回内置默认集合，
+    ///     非空时剔除空白项并按原始顺序去重。
+    /// </summary>
+    /// <param name="configuredActions">调用方配置的导航动作名称集合。</param>
+    /// <returns>生效的导航动作名称只读列表。</returns>
+    internal static IReadOnlyList<string> ResolveNavigationActionNames(IReadOnlyList<string>? configuredActions)
+    {
+        if (configuredActions is null)
+        {
+            return DefaultNavigationActionNames;
+        }
+
+        if (configuredActions.Count == 0)
+        {
+            return [];
+        }
+
+        var resolved = new List<string>(configuredActions.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < configuredActions.Count; i++)
+        {
+            var raw = configuredActions[i];
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var trimmed = raw.Trim();
+            if (seen.Add(trimmed))
+            {
+                resolved.Add(trimmed);
+            }
+        }
+
+        return resolved;
+    }
 
     /// <summary>Resolves the glyph key for <paramref name="actionName" /> using the currently active controller family.</summary>
     /// <param name="actionName">Input action name.</param>
@@ -305,9 +451,26 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         }
     }
 
+    /// <summary>
+    ///     执行语义 UI 动作并在存在内部宿主边界时传递动作类别与未处理回退权限（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="semanticAction">触发的语义 UI 动作。</param>
+    /// <param name="operation">接收 <c>allowUnhandledFallback</c> 标志的异步执行委托。</param>
+    internal void ExecuteSemanticAction(UiInputAction semanticAction, Func<bool, Task> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (_runSemanticAction is { } semanticRunner)
+        {
+            semanticRunner(semanticAction, operation);
+            return;
+        }
+
+        RunAction(() => operation(arg: true));
+    }
+
     private bool TryDispatchSemanticUiAction(InputEvent inputEvent, bool requireCapturingView)
     {
-        if (Service is null || RunAction is null || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
+        if (Service is null || (RunAction is null && _runSemanticAction is null) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
         {
             return false;
         }
@@ -326,9 +489,11 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             }
 
             GetViewport()?.SetInputAsHandled();
-            RunAction(async () =>
+            ExecuteSemanticAction(UiInputAction.Cancel, async allowUnhandledFallback =>
             {
-                if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) && UnhandledCancelAsync is not null)
+                if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) &&
+                    allowUnhandledFallback &&
+                    UnhandledCancelAsync is not null)
                 {
                     await UnhandledCancelAsync().ConfigureAwait(true);
                 }
@@ -351,7 +516,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             }
 
             GetViewport()?.SetInputAsHandled();
-            RunAction(async () => _ = await Service.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(true));
+            ExecuteSemanticAction(UiInputAction.Confirm, async _ =>
+                _ = await Service.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(true));
             return true;
         }
 
@@ -488,22 +654,51 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         return true;
     }
 
-    private static bool IsFocusRecoveryTrigger(InputEvent inputEvent)
+    private bool IsFocusRecoveryTrigger(InputEvent inputEvent)
     {
         if (inputEvent.IsEcho())
         {
             return false;
         }
 
-        foreach (var action in DefaultFocusRecoveryActions)
+        var actions = GetEffectiveNavigationActions();
+        for (var i = 0; i < actions.Length; i++)
         {
-            if (inputEvent.IsActionPressed(action))
+            if (inputEvent.IsActionPressed(actions[i]))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private StringName[] GetEffectiveNavigationActions()
+    {
+        if (_navigationActions is null)
+        {
+            return _defaultFocusRecoveryActions ??= BuildStringNames(DefaultNavigationActionNames);
+        }
+
+        if (_cachedNavigationActions is not null)
+        {
+            return _cachedNavigationActions;
+        }
+
+        var names = ResolveNavigationActionNames(_navigationActions);
+        _cachedNavigationActions = names.Count == 0 ? [] : BuildStringNames(names);
+        return _cachedNavigationActions;
+    }
+
+    private static StringName[] BuildStringNames(IReadOnlyList<string> names)
+    {
+        var compiled = new StringName[names.Count];
+        for (var i = 0; i < names.Count; i++)
+        {
+            compiled[i] = new StringName(names[i]);
+        }
+
+        return compiled;
     }
 
     private static bool IsFocusableControl(Control? control)

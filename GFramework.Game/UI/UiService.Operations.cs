@@ -135,6 +135,11 @@ public sealed partial class UiService
             var created = await route.Create(args, identity, this,
                 (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
                 ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
+            if (effectiveOptions.RetainInstance)
+            {
+                _openedRetainedRoutes.Add(route.Key);
+            }
+
             return (created, ReusedRetained: false);
         }
         catch
@@ -325,27 +330,59 @@ public sealed partial class UiService
             throw new AggregateException("One or more UI views failed during cleanup.", errors);
     }
 
-    /// <summary>Detaches and disposes all hidden retained views when the service shuts down.</summary>
+    /// <summary>Detaches and disposes all hidden retained views and any never-opened owned retained registrations when the service shuts down.</summary>
     private async Task DisposeRetainedViewsAsync()
     {
-        if (_retainedViews.Count == 0)
+        var errors = new List<Exception>();
+        if (_retainedViews.Count != 0)
         {
-            return;
+            var retained = _retainedViews.Values.ToArray();
+            _retainedViews.Clear();
+            foreach (var view in retained)
+            {
+                TryAction(() => _host.Detach(view), errors);
+                try
+                {
+                    await view.DisposeAsync().ConfigureAwait(true);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
+            }
         }
 
-        var errors = new List<Exception>();
-        var retained = _retainedViews.Values.ToArray();
-        _retainedViews.Clear();
-        foreach (var view in retained)
+        foreach (var registration in _registrations.Values)
         {
-            TryAction(() => _host.Detach(view), errors);
-            try
+            if (!registration.Options.RetainInstance)
             {
-                await view.DisposeAsync().ConfigureAwait(true);
+                continue;
             }
-            catch (Exception exception)
+
+            if (registration.DisposeUnused is { } disposeUnused &&
+                _openedRetainedRoutes.Add(registration.Key))
             {
-                errors.Add(exception);
+                try
+                {
+                    await disposeUnused(CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
+            }
+
+            if (registration.DisposeOnStop is { } disposeOnStop &&
+                _disposedOnStopRoutes.Add(registration.Key))
+            {
+                try
+                {
+                    await disposeOnStop(CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
             }
         }
 
