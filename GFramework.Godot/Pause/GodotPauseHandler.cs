@@ -140,15 +140,14 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
             ArgumentNullException.ThrowIfNull(target);
             if (!_targetBindings.TryGetValue(target, out var state))
             {
-                var initialResumed = resumedMode ?? getMode(target);
-                state = new TargetBindings(initialResumed);
+                state = new TargetBindings();
                 _targetBindings[target] = state;
             }
 
             var effectiveResumed = resumedMode
                 ?? (state.Groups.TryGetValue(group, out var existingEntry)
                     ? existingEntry.ResumedMode
-                    : state.DefaultResumedMode);
+                    : state.GetFallbackResumedMode() ?? getMode(target));
             state.Groups[group] = new GroupEntry(pausedMode, effectiveResumed);
 
             if (!_groupTargets.TryGetValue(group, out var targets))
@@ -297,7 +296,8 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
                 return;
             }
 
-            setMode(target, ResolveEffectiveModeForTarget(state, state.DefaultResumedMode));
+            var fallbackResumed = state.GetFallbackResumedMode() ?? getMode(target);
+            setMode(target, ResolveEffectiveModeForTarget(state, fallbackResumed));
         }
 
         private Node.ProcessModeEnum ResolveEffectiveModeForTarget(
@@ -321,11 +321,19 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
             return activePausedMode ?? resolvedResumedMode;
         }
 
-        private sealed class TargetBindings(Node.ProcessModeEnum defaultResumedMode)
+        private sealed class TargetBindings
         {
             public Dictionary<PauseGroup, GroupEntry> Groups { get; } = [];
 
-            public Node.ProcessModeEnum DefaultResumedMode { get; } = defaultResumedMode;
+            public Node.ProcessModeEnum? GetFallbackResumedMode()
+            {
+                foreach (var entry in Groups.Values)
+                {
+                    return entry.ResumedMode;
+                }
+
+                return null;
+            }
         }
 
         [StructLayout(LayoutKind.Auto)]

@@ -273,6 +273,36 @@ public sealed class GodotUiHostPauseThemeTests
         });
     }
 
+    /// <summary>验证移除旧绑定后新增未显式指定恢复模式的暂停组时，沿用存活绑定的恢复模式而非已移除绑定的陈旧初始模式。</summary>
+    [Test]
+    public void PauseGroupBindingTable_Should_InheritSurvivingResumedModeAfterUnbindingEarlierGroup()
+    {
+        var table = new GodotPauseHandler.PauseGroupBindingTable<FakePauseNode>(
+            isValid: static n => n.Valid,
+            getMode: static n => n.Mode,
+            setMode: static (n, m) => n.Mode = m);
+        var node = new FakePauseNode { Mode = Node.ProcessModeEnum.Pausable };
+
+        var gameplayHandle = table.Bind(PauseGroup.Gameplay, node, Node.ProcessModeEnum.Disabled);
+        using var audioHandle = table.Bind(
+            PauseGroup.Audio,
+            node,
+            Node.ProcessModeEnum.Disabled,
+            resumedMode: Node.ProcessModeEnum.Always);
+
+        gameplayHandle.Dispose();
+        Assert.That(node.Mode, Is.EqualTo(Node.ProcessModeEnum.Always));
+
+        using var animHandle = table.Bind(PauseGroup.Animation, node, Node.ProcessModeEnum.Disabled);
+        Assert.That(node.Mode, Is.EqualTo(Node.ProcessModeEnum.Always));
+
+        table.Apply(PauseGroup.Animation, isPaused: true);
+        Assert.That(node.Mode, Is.EqualTo(Node.ProcessModeEnum.Disabled));
+
+        table.Apply(PauseGroup.Animation, isPaused: false);
+        Assert.That(node.Mode, Is.EqualTo(Node.ProcessModeEnum.Always));
+    }
+
     /// <summary>验证确认对话框防抖判定、默认选项以及三态注册重载。</summary>
     [Test]
     public void ConfirmDialog_Should_EnforceDebounceAndSupportTriStateRegistration()
