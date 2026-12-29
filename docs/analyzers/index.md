@@ -397,7 +397,7 @@ Each directory's limits and counting mode apply to the whole type. A permissive 
 
 ### Opt-in `.globalconfig` presets (`GodotStrict`, `CoreAot`, and `GodotGameStrict`) {#preset-globalconfig}
 
-`GeWuYou.GFramework.Analyzers` ships three opt-in `.globalconfig` presets wired via `buildTransitive/GeWuYou.GFramework.Analyzers.targets`. Leaving `GFrameworkAnalyzerPreset` unset injects no preset files and preserves all default behaviors. All presets set `global_level = -10` so project `.editorconfig` overrides always take precedence.
+`GeWuYou.GFramework.Analyzers` ships three opt-in `.globalconfig` presets wired via `buildTransitive/GeWuYou.GFramework.Analyzers.targets`. Leaving `GFrameworkAnalyzerPreset` unset injects no preset files and preserves all default behaviors. `GodotStrict` and `CoreAot` set `global_level = -10` while `GodotGameStrict` sets `global_level = -5` so combining presets preserves strict error severities without conflicts, and project `.editorconfig` overrides always take precedence.
 
 ```xml
 <PropertyGroup>

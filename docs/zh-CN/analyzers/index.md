@@ -397,7 +397,7 @@ public sealed partial class HudBar : HBoxContainer
 
 ### 按需启用的 `.globalconfig` 预设（`GodotStrict`、`CoreAot` 与 `GodotGameStrict`） {#preset-globalconfig}
 
-`GeWuYou.GFramework.Analyzers` 通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供三套按需开启的 `.globalconfig` 预设。未设置 `GFrameworkAnalyzerPreset` 时不注入任何预设文件，完全保持默认行为；所有预设均声明 `global_level = -10`，因此项目 `.editorconfig` 中的局部覆盖始终优先。
+`GeWuYou.GFramework.Analyzers` 通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供三套按需开启的 `.globalconfig` 预设。未设置 `GFrameworkAnalyzerPreset` 时不注入任何预设文件，完全保持默认行为；`GodotStrict` 与 `CoreAot` 声明 `global_level = -10`，`GodotGameStrict` 声明 `global_level = -5`，因此组合启用预设时严格错误级别不会被丢弃，同时项目 `.editorconfig` 中的局部覆盖始终优先。
 
 ```xml
 <PropertyGroup>

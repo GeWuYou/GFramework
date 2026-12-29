@@ -194,57 +194,57 @@ Update any `.editorconfig`, `Directory.Build.props`, `#pragma warning disable`, 
 
 | Old ID (v4.x) | New ID (v5.0.0) | Package | Description |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | `GF_Common_001` | `SourceGenerators.Common` | Target type is missing the `partial` modifier |
-| `GF_Common_Class_002` | `GF_Common_002` | `SourceGenerators.Common` | Target type defines a conflicting reserved member name |
-| `GF_Common_Trace_001` | `GF_Common_003` | `SourceGenerators.Common` | Generator diagnostic trace message |
-| `GF_Priority_Usage_001` | `GF_Priority_006` | `Core.SourceGenerators` | Calling `GetAll<T>()` on an `IPrioritized` service instead of `GetAllByPriority<T>()` |
-| `GF_AutoBehavior_001` | `GF_GodotAutoScene_001` | `Godot.SourceGenerators` | `[AutoScene]` applied to a nested class |
-| `GF_AutoBehavior_002` | `GF_GodotAutoScene_002` | `Godot.SourceGenerators` | `[AutoScene]` target class must inherit from `Godot.Node` |
-| `GF_AutoBehavior_004` | `GF_GodotAutoScene_003` | `Godot.SourceGenerators` | `[AutoScene]` missing valid string key (closes the legacy `003` gap) |
-| `GF_AutoExport_001` | `GF_GodotAutoExport_001` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` only supports classes |
-| `GF_AutoExport_002` | `GF_GodotAutoExport_002` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` does not support nested classes |
-| `GF_AutoExport_003` | `GF_GodotAutoExport_003` | `Godot.SourceGenerators` | Invalid or empty registration method name |
-| `GF_AutoExport_004` | `GF_GodotAutoExport_004` | `Godot.SourceGenerators` | No eligible exported collection members found |
-| `GF_AutoExport_005` | `GF_GodotAutoExport_005` | `Godot.SourceGenerators` | Exported collection must implement typed `IEnumerable<T>` |
-| `GF_AutoExport_006` | `GF_GodotAutoExport_006` | `Godot.SourceGenerators` | Inaccessible or incompatible collection element type |
-| `GF_AutoExport_007` | `GF_GodotAutoExport_007` | `Godot.SourceGenerators` | Missing or incompatible registry registration method |
-| `GF_AutoExport_008` | `GF_GodotAutoExport_008` | `Godot.SourceGenerators` | `[RegisterExportedCollection]` used without enclosing host attribute |
-| `GF_Godot_GetNode_001` | `GF_GodotGetNode_001` | `Godot.SourceGenerators` | `[GetNode]` only supports fields or properties |
-| `GF_Godot_GetNode_002` | `GF_GodotGetNode_002` | `Godot.SourceGenerators` | `[GetNode]` member cannot be `static` or `readonly` |
-| `GF_Godot_GetNode_003` | `GF_GodotGetNode_003` | `Godot.SourceGenerators` | `[GetNode]` member type must inherit from `Godot.Node` |
-| `GF_Godot_GetNode_004` | `GF_GodotGetNode_004` | `Godot.SourceGenerators` | `[GetNode]` containing class must inherit from `Godot.Node` |
-| `GF_Godot_GetNode_005` | `GF_GodotGetNode_005` | `Godot.SourceGenerators` | Invalid `[GetNode]` path specification |
+| `GF_Common_Class_001` | `GF_Common_001` | `SourceGenerators.Common` | Target class must be declared `partial` for code generation |
+| `GF_Common_Class_002` | `GF_Common_002` | `SourceGenerators.Common` | Generated method name conflicts with an existing zero-parameter method |
+| `GF_Common_Trace_001` | `GF_Common_003` | `SourceGenerators.Common` | Source generator trace diagnostic (`Info`) |
+| `GF_Priority_Usage_001` | `GF_Priority_006` | `Core.SourceGenerators` | Suggests `GetAllByPriority<T>()` instead of `GetAll<T>()` on `IPrioritized` services (`Info`) |
+| `GF_AutoBehavior_001` | `GF_GodotAutoScene_001` | `Godot.SourceGenerators` | `[AutoScene]` does not support nested classes |
+| `GF_AutoBehavior_002` | `GF_GodotAutoScene_002` | `Godot.SourceGenerators` | `[AutoScene]` target class must inherit from a compatible Godot base type (`Godot.Node`) |
+| `GF_AutoBehavior_004` | `GF_GodotAutoScene_003` | `Godot.SourceGenerators` | `[AutoScene]` attribute arguments are invalid (closes the legacy `003` gap) |
+| `GF_AutoExport_001` | `GF_GodotAutoExport_001` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` does not support nested classes |
+| `GF_AutoExport_002` | `GF_GodotAutoExport_002` | `Godot.SourceGenerators` | Registry member referenced by an exported collection was not found on the host type |
+| `GF_AutoExport_003` | `GF_GodotAutoExport_003` | `Godot.SourceGenerators` | Compatible register method was not found on the registry member |
+| `GF_AutoExport_004` | `GF_GodotAutoExport_004` | `Godot.SourceGenerators` | Exported collection member must be enumerable |
+| `GF_AutoExport_005` | `GF_GodotAutoExport_005` | `Godot.SourceGenerators` | Exported collection must expose a generic enumerable element type |
+| `GF_AutoExport_006` | `GF_GodotAutoExport_006` | `Godot.SourceGenerators` | Exported collection member must be an instance field or readable non-indexer instance property |
+| `GF_AutoExport_007` | `GF_GodotAutoExport_007` | `Godot.SourceGenerators` | Registry member must be an instance field or readable non-indexer instance property |
+| `GF_AutoExport_008` | `GF_GodotAutoExport_008` | `Godot.SourceGenerators` | `[RegisterExportedCollection]` constructor arguments are invalid (requires string member and method names) |
+| `GF_Godot_GetNode_001` | `GF_GodotGetNode_001` | `Godot.SourceGenerators` | `[GetNode]` does not support nested classes |
+| `GF_Godot_GetNode_002` | `GF_GodotGetNode_002` | `Godot.SourceGenerators` | `[GetNode]` field cannot be `static` |
+| `GF_Godot_GetNode_003` | `GF_GodotGetNode_003` | `Godot.SourceGenerators` | `[GetNode]` field cannot be `readonly` |
+| `GF_Godot_GetNode_004` | `GF_GodotGetNode_004` | `Godot.SourceGenerators` | `[GetNode]` field type must derive from `Godot.Node` |
+| `GF_Godot_GetNode_005` | `GF_GodotGetNode_005` | `Godot.SourceGenerators` | Cannot infer node path from `[GetNode]` field name when no path is provided |
 | `GF_Godot_GetNode_006` | `GF_GodotGetNode_006` | `Godot.SourceGenerators` | Custom `_Ready()` does not call `__InjectGetNodes_Generated()` |
-| `GF_Godot_GetNode_007` | `GF_GodotGetNode_007` | `Godot.SourceGenerators` | Target node path not found in `.tscn` scene |
-| `GF_Godot_GetNode_008` | `GF_GodotGetNode_008` | `Godot.SourceGenerators` | `.tscn` node type does not match declared member type |
-| `GF_Godot_BindNodeSignal_001` | `GF_GodotBindNodeSignal_001` | `Godot.SourceGenerators` | `[BindNodeSignal]` containing class must inherit from `Godot.Node` |
-| `GF_Godot_BindNodeSignal_002` | `GF_GodotBindNodeSignal_002` | `Godot.SourceGenerators` | `[BindNodeSignal]` does not support nested classes |
-| `GF_Godot_BindNodeSignal_003` | `GF_GodotBindNodeSignal_003` | `Godot.SourceGenerators` | Target member referenced by `[BindNodeSignal]` not found |
-| `GF_Godot_BindNodeSignal_004` | `GF_GodotBindNodeSignal_004` | `Godot.SourceGenerators` | Target member is not a valid node type |
-| `GF_Godot_BindNodeSignal_005` | `GF_GodotBindNodeSignal_005` | `Godot.SourceGenerators` | Specified CLR signal event not found on target node |
-| `GF_Godot_BindNodeSignal_006` | `GF_GodotBindNodeSignal_006` | `Godot.SourceGenerators` | Callback method not found |
-| `GF_Godot_BindNodeSignal_007` | `GF_GodotBindNodeSignal_007` | `Godot.SourceGenerators` | Callback signature does not match signal delegate |
+| `GF_Godot_GetNode_007` | `GF_GodotGetNode_007` | `Godot.SourceGenerators` | Required `[GetNode]` target path not found in associated `.tscn` scene |
+| `GF_Godot_GetNode_008` | `GF_GodotGetNode_008` | `Godot.SourceGenerators` | `[GetNode]` field type does not match node type in associated `.tscn` scene |
+| `GF_Godot_BindNodeSignal_001` | `GF_GodotBindNodeSignal_001` | `Godot.SourceGenerators` | `[BindNodeSignal]` does not support nested classes |
+| `GF_Godot_BindNodeSignal_002` | `GF_GodotBindNodeSignal_002` | `Godot.SourceGenerators` | `[BindNodeSignal]` handler method cannot be `static` |
+| `GF_Godot_BindNodeSignal_003` | `GF_GodotBindNodeSignal_003` | `Godot.SourceGenerators` | Referenced node field was not found on the containing class |
+| `GF_Godot_BindNodeSignal_004` | `GF_GodotBindNodeSignal_004` | `Godot.SourceGenerators` | Referenced node field must be an instance field |
+| `GF_Godot_BindNodeSignal_005` | `GF_GodotBindNodeSignal_005` | `Godot.SourceGenerators` | Referenced field type must derive from `Godot.Node` |
+| `GF_Godot_BindNodeSignal_006` | `GF_GodotBindNodeSignal_006` | `Godot.SourceGenerators` | Referenced CLR signal event was not found on the node field |
+| `GF_Godot_BindNodeSignal_007` | `GF_GodotBindNodeSignal_007` | `Godot.SourceGenerators` | Callback method signature is not compatible with the referenced event delegate |
 | `GF_Godot_BindNodeSignal_008` | `GF_GodotBindNodeSignal_008` | `Godot.SourceGenerators` | Custom `_Ready()` does not call `__BindNodeSignals_Generated()` |
 | `GF_Godot_BindNodeSignal_009` | `GF_GodotBindNodeSignal_009` | `Godot.SourceGenerators` | Custom `_ExitTree()` does not call `__UnbindNodeSignals_Generated()` |
-| `GF_Godot_BindNodeSignal_010` | `GF_GodotBindNodeSignal_010` | `Godot.SourceGenerators` | Duplicate node signal binding declaration |
-| `GF_Godot_Project_001` | `GF_GodotProject_001` | `Godot.SourceGenerators` | Failed to parse `project.godot` |
-| `GF_Godot_Project_002` | `GF_GodotProject_002` | `Godot.SourceGenerators` | Normalized identifier collision in `project.godot` metadata |
-| `GF_Godot_Project_003` | `GF_GodotProject_003` | `Godot.SourceGenerators` | Failed to parse `AudioBusLayout` (`.tres`) |
-| `GF_Godot_Project_004` | `GF_GodotProject_004` | `Godot.SourceGenerators` | Multiple `project.godot` files detected |
-| `GF_Godot_Project_005` | `GF_GodotProject_005` | `Godot.SourceGenerators` | `[AutoLoad]` target class must inherit from `Godot.Node` |
-| `GF_Godot_Project_006` | `GF_GodotProject_006` | `Godot.SourceGenerators` | `[AutoLoad]` name not registered in `project.godot` |
-| `GF_Godot_Project_007` | `GF_GodotProject_007` | `Godot.SourceGenerators` | `[AutoLoad]` cannot be applied to nested classes |
-| `GF_Godot_Project_008` | `GF_GodotProject_008` | `Godot.SourceGenerators` | Empty or duplicate `[AutoLoad]` name |
-| `GF_Godot_SceneTree_001` | `GF_GodotSceneTree_001` | `Godot.SourceGenerators` | `[SceneTree]` containing class must inherit from `Godot.Node` |
-| `GF_Godot_SceneTree_002` | `GF_GodotSceneTree_002` | `Godot.SourceGenerators` | `[SceneTree]` does not support nested classes |
-| `GF_Godot_SceneTree_003` | `GF_GodotSceneTree_003` | `Godot.SourceGenerators` | Matching `.tscn` scene file not found |
-| `GF_Godot_SceneTree_004` | `GF_GodotSceneTree_004` | `Godot.SourceGenerators` | Failed to parse `.tscn` scene file |
-| `GF_Godot_SceneTree_005` | `GF_GodotSceneTree_005` | `Godot.SourceGenerators` | Generated scene node identifier collision |
-| `GF_Godot_L10n_001` | `GF_GodotL10n_001` | `Godot.SourceGenerators` | Failed to parse `.po` localization catalog |
-| `GF_Godot_L10n_002` | `GF_GodotL10n_002` | `Godot.SourceGenerators` | Normalized `.po` localization key collision |
-| `GF_Godot_L10n_003` | `GF_GodotL10n_003` | `Godot.SourceGenerators` | Placeholder arity mismatch across `.po` locales |
-| `GF_Godot_L10n_004` | `GF_GodotL10n_004` | `Godot.SourceGenerators` | Duplicate `msgid` in `.po` catalog |
-| `GF_Godot_L10n_005` | `GF_GodotL10n_005` | `Godot.SourceGenerators` | Missing default locale or fallback `.po` entry |
+| `GF_Godot_BindNodeSignal_010` | `GF_GodotBindNodeSignal_010` | `Godot.SourceGenerators` | `[BindNodeSignal]` constructor argument must be a non-empty string literal |
+| `GF_Godot_Project_001` | `GF_GodotProject_001` | `Godot.SourceGenerators` | Type annotated with `[AutoLoad]` must derive from `Godot.Node` |
+| `GF_Godot_Project_002` | `GF_GodotProject_002` | `Godot.SourceGenerators` | Duplicate `[AutoLoad]` type mapping; generated accessor falls back to `Godot.Node` |
+| `GF_Godot_Project_003` | `GF_GodotProject_003` | `Godot.SourceGenerators` | Generated AutoLoad identifier collision; stable numeric suffix appended |
+| `GF_Godot_Project_004` | `GF_GodotProject_004` | `Godot.SourceGenerators` | Generated Input Action identifier collision; stable numeric suffix appended |
+| `GF_Godot_Project_005` | `GF_GodotProject_005` | `Godot.SourceGenerators` | Duplicate AutoLoad entry in `project.godot` |
+| `GF_Godot_Project_006` | `GF_GodotProject_006` | `Godot.SourceGenerators` | Duplicate Input Action entry in `project.godot` |
+| `GF_Godot_Project_007` | `GF_GodotProject_007` | `Godot.SourceGenerators` | Generated layer name identifier collision; stable numeric suffix appended |
+| `GF_Godot_Project_008` | `GF_GodotProject_008` | `Godot.SourceGenerators` | Generated audio bus identifier collision; stable numeric suffix appended |
+| `GF_Godot_SceneTree_001` | `GF_GodotSceneTree_001` | `Godot.SourceGenerators` | `[SceneTree]` does not support nested classes |
+| `GF_Godot_SceneTree_002` | `GF_GodotSceneTree_002` | `Godot.SourceGenerators` | `[SceneTree]` target class must derive from `Godot.Node` |
+| `GF_Godot_SceneTree_003` | `GF_GodotSceneTree_003` | `Godot.SourceGenerators` | Matching `.tscn` scene `AdditionalFile` was not found |
+| `GF_Godot_SceneTree_004` | `GF_GodotSceneTree_004` | `Godot.SourceGenerators` | Multiple `.tscn` scene files matched; specify an explicit `ScenePath` in `[SceneTree("...")]` |
+| `GF_Godot_SceneTree_005` | `GF_GodotSceneTree_005` | `Godot.SourceGenerators` | Generated scene node property identifier collision; stable numeric suffix appended |
+| `GF_Godot_L10n_001` | `GF_GodotL10n_001` | `Godot.SourceGenerators` | Duplicate `msgid` localization key in the same locale |
+| `GF_Godot_L10n_002` | `GF_GodotL10n_002` | `Godot.SourceGenerators` | Localization key is missing in one or more locales |
+| `GF_Godot_L10n_003` | `GF_GodotL10n_003` | `Godot.SourceGenerators` | Localization placeholder argument count mismatch across locales |
+| `GF_Godot_L10n_004` | `GF_GodotL10n_004` | `Godot.SourceGenerators` | Generated localization key identifier collision; stable numeric suffix appended |
+| `GF_Godot_L10n_005` | `GF_GodotL10n_005` | `Godot.SourceGenerators` | Malformed composite format placeholder in localization entry |
 
 #### Unchanged Diagnostic IDs (46 Rules) {#diagnostic-id-unchanged}
 

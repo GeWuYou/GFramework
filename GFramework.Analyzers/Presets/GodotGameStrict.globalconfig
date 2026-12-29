@@ -8,7 +8,10 @@
 #   </PropertyGroup>
 
 is_global = true
-global_level = -10
+# Higher than GodotStrict/CoreAot (-10) so combining presets (e.g. CoreAot;GodotGameStrict)
+# preserves strict error severities without dropping conflicting entries, while staying below
+# user globalconfig (0) and project .editorconfig overrides.
+global_level = -5
 
 # NativeAOT-friendly compile-time reflection gate
 gframework_reflection.forbid_reflection = true

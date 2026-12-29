@@ -99,7 +99,11 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
             return;
         }
 
-        var existingProviderName = FindAccessibleSymbolNameOfType(expression, semanticModel, timeProviderSymbol);
+        var existingProviderName = FindAccessibleSymbolNameOfType(
+            expression,
+            semanticModel,
+            timeProviderSymbol,
+            context.CancellationToken);
         if (existingProviderName is not null)
         {
             context.RegisterCodeFix(
@@ -161,7 +165,11 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
             return;
         }
 
-        var rngName = FindAccessibleSymbolNameOfType(expression, semanticModel, deterministicRandomType);
+        var rngName = FindAccessibleSymbolNameOfType(
+            expression,
+            semanticModel,
+            deterministicRandomType,
+            context.CancellationToken);
         if (rngName is null)
         {
             return;
@@ -194,11 +202,50 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
 
         return op.TargetMethod.Name switch
         {
-            "Next" when invocation.ArgumentList.Arguments.Count is 1 or 2 => "NextInt",
+            // System.Random.Next(0) and Random.Next(x, x) accept empty ranges and return 0/x, whereas
+            // DeterministicRandom.NextInt throws ArgumentOutOfRangeException unless maxExclusive > 0
+            // (1-arg) or minInclusive < maxExclusive (2-arg). Only rewrite when compile-time constants
+            // prove the strict inequality so the fix cannot introduce new runtime exceptions.
+            "Next" when HasProvablyNonEmptyNextBounds(op) => "NextInt",
             "NextSingle" when invocation.ArgumentList.Arguments.Count == 0 => "NextSingle",
             "NextDouble" when invocation.ArgumentList.Arguments.Count == 0 => "NextDouble",
             _ => null,
         };
+    }
+
+    private static bool HasProvablyNonEmptyNextBounds(IInvocationOperation invocation)
+    {
+        if (invocation.Arguments.Length == 1)
+        {
+            var maxArg = FindArgumentByParameterName(invocation, "maxValue");
+            return maxArg?.Value.ConstantValue is { HasValue: true, Value: int maxValue } && maxValue > 0;
+        }
+
+        if (invocation.Arguments.Length == 2)
+        {
+            var minArg = FindArgumentByParameterName(invocation, "minValue");
+            var maxArg = FindArgumentByParameterName(invocation, "maxValue");
+            return minArg?.Value.ConstantValue is { HasValue: true, Value: int minValue }
+                   && maxArg?.Value.ConstantValue is { HasValue: true, Value: int maxValue }
+                   && minValue < maxValue;
+        }
+
+        return false;
+    }
+
+    private static IArgumentOperation? FindArgumentByParameterName(
+        IInvocationOperation invocation,
+        string parameterName)
+    {
+        foreach (var arg in invocation.Arguments)
+        {
+            if (string.Equals(arg.Parameter?.Name, parameterName, StringComparison.Ordinal))
+            {
+                return arg;
+            }
+        }
+
+        return null;
     }
 
     private static TimeProviderReplacementKind ClassifyTimeProviderReplacement(
@@ -315,9 +362,63 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        var replacement = SyntaxFactory.ParseExpression($"{rngName}.{methodName}{invocation.ArgumentList.ToFullString()}")
+        // System.Random.Next names its parameters 'minValue'/'maxValue', while DeterministicRandom.NextInt
+        // uses 'minInclusive'/'maxExclusive'. Rewrite named-argument colons in place so callers using named
+        // or reordered arguments continue compiling with identical evaluation order.
+        var mappedArguments = MapRandomNextArgumentNames(invocation.ArgumentList, methodName);
+        var targetMemberAccess = SyntaxFactory.MemberAccessExpression(
+            SyntaxKind.SimpleMemberAccessExpression,
+            SyntaxFactory.IdentifierName(rngName),
+            SyntaxFactory.IdentifierName(methodName));
+        var replacement = SyntaxFactory.InvocationExpression(targetMemberAccess, mappedArguments)
             .WithTriviaFrom(invocation);
         return document.WithSyntaxRoot(root.ReplaceNode(invocation, replacement));
+    }
+
+    private static ArgumentListSyntax MapRandomNextArgumentNames(
+        ArgumentListSyntax argumentList,
+        string mappedMethodName)
+    {
+        if (!string.Equals(mappedMethodName, "NextInt", StringComparison.Ordinal)
+            || argumentList.Arguments.Count == 0)
+        {
+            return argumentList;
+        }
+
+        var updatedArguments = new List<ArgumentSyntax>(argumentList.Arguments.Count);
+        var changed = false;
+        foreach (var argument in argumentList.Arguments)
+        {
+            if (argument.NameColon is { Name.Identifier.ValueText: var paramName })
+            {
+                var mappedName = paramName switch
+                {
+                    "minValue" => "minInclusive",
+                    "maxValue" => "maxExclusive",
+                    _ => null,
+                };
+                if (mappedName is not null)
+                {
+                    var newIdentifier = SyntaxFactory.Identifier(mappedName)
+                        .WithTriviaFrom(argument.NameColon.Name.Identifier);
+                    var newNameColon = argument.NameColon.WithName(
+                        argument.NameColon.Name.WithIdentifier(newIdentifier));
+                    updatedArguments.Add(argument.WithNameColon(newNameColon));
+                    changed = true;
+                    continue;
+                }
+            }
+
+            updatedArguments.Add(argument);
+        }
+
+        if (!changed)
+        {
+            return argumentList;
+        }
+
+        return argumentList.WithArguments(
+            SyntaxFactory.SeparatedList(updatedArguments, argumentList.Arguments.GetSeparators()));
     }
 
     private static async Task<Document> SuppressWithPragmaAsync(
@@ -444,13 +545,23 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
     private static string? FindAccessibleSymbolNameOfType(
         ExpressionSyntax expression,
         SemanticModel semanticModel,
-        INamedTypeSymbol targetType)
+        INamedTypeSymbol targetType,
+        CancellationToken cancellationToken)
     {
+        // Exclude the enclosing property/field being evaluated or initialized (for example
+        // 'public TimeProvider Clock => TimeProvider.System;' or 'private readonly TimeProvider _clock = TimeProvider.System;')
+        // so the fix never rewrites a provider definition into self-recursion or an uninitialized self-reference.
+        var excludedSymbols = CollectSelfReferencingSymbols(expression, semanticModel, cancellationToken);
         var isStaticContext = IsInStaticMemberContext(expression);
         string? memberCandidate = null;
 
         foreach (var symbol in semanticModel.LookupSymbols(expression.SpanStart))
         {
+            if (excludedSymbols.Contains(symbol))
+            {
+                continue;
+            }
+
             ITypeSymbol? symbolType = symbol switch
             {
                 IParameterSymbol parameter => parameter.Type,
@@ -465,6 +576,7 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
                 continue;
             }
 
+            // Prefer narrowest-scope parameters/locals over containing type fields/properties.
             if (symbol is IParameterSymbol or ILocalSymbol)
             {
                 return symbol.Name;
@@ -474,6 +586,39 @@ public sealed class DeterminismCodeFixProvider : CodeFixProvider
         }
 
         return memberCandidate;
+    }
+
+    private static HashSet<ISymbol> CollectSelfReferencingSymbols(
+        ExpressionSyntax expression,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        var excluded = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var enclosing = semanticModel.GetEnclosingSymbol(expression.SpanStart, cancellationToken);
+        if (enclosing is not null)
+        {
+            excluded.Add(enclosing);
+            if (enclosing is IMethodSymbol { AssociatedSymbol: { } associated })
+            {
+                excluded.Add(associated);
+            }
+        }
+
+        foreach (var ancestor in expression.Ancestors())
+        {
+            if (ancestor is VariableDeclaratorSyntax declarator
+                && semanticModel.GetDeclaredSymbol(declarator, cancellationToken) is { } declaredVar)
+            {
+                excluded.Add(declaredVar);
+            }
+            else if (ancestor is PropertyDeclarationSyntax property
+                     && semanticModel.GetDeclaredSymbol(property, cancellationToken) is { } declaredProp)
+            {
+                excluded.Add(declaredProp);
+            }
+        }
+
+        return excluded;
     }
 
     private static bool IsInStaticMemberContext(SyntaxNode node)

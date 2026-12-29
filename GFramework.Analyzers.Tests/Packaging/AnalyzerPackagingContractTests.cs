@@ -145,6 +145,50 @@ public sealed partial class AnalyzerPackagingContractTests
     }
 
     /// <summary>
+    ///     Verifies combining <c>GodotGameStrict</c> (<c>global_level = -5</c>) with <c>CoreAot</c> or
+    ///     <c>GodotStrict</c> (<c>global_level = -10</c>) preserves strict <see cref="DiagnosticSeverity.Error" />
+    ///     severities in Roslyn's <see cref="AnalyzerConfigSet" /> instead of dropping conflicting rules, while
+    ///     project <c>.editorconfig</c> overrides still take precedence.
+    /// </summary>
+    [Test]
+    public async Task CombinedGlobalConfigPresets_PreserveGodotGameStrictErrorSeverities()
+    {
+        var repoRoot = ResolveRepositoryRoot();
+        var godotStrictText = await File.ReadAllTextAsync(Path.Combine(repoRoot, "GFramework.Analyzers", "Presets", "GodotStrict.globalconfig")).ConfigureAwait(false);
+        var coreAotText = await File.ReadAllTextAsync(Path.Combine(repoRoot, "GFramework.Analyzers", "Presets", "CoreAot.globalconfig")).ConfigureAwait(false);
+        var godotGameStrictText = await File.ReadAllTextAsync(Path.Combine(repoRoot, "GFramework.Analyzers", "Presets", "GodotGameStrict.globalconfig")).ConfigureAwait(false);
+
+        const string detSource = "using System; public sealed class Probe { public Guid Next() => Guid.NewGuid(); }";
+        const string godotStub = "namespace Godot { public class Control { public void AddThemeColorOverride(string name, object c) { } } }";
+        const string godotSource = "using Godot; public sealed class Probe { public void Style(Control c) => c.AddThemeColorOverride(\"a\", c); }";
+
+        var coreAndGameDet = await AnalyzerTestRunner.AnalyzeWithGlobalConfigsAsync<DeterminismAnalyzer>(
+            [("Probe.cs", detSource)],
+            [("/CoreAot.globalconfig", coreAotText), ("/GodotGameStrict.globalconfig", godotGameStrictText)]).ConfigureAwait(false);
+
+        var godotAndGameTheme = await AnalyzerTestRunner.AnalyzeWithGlobalConfigsAsync<GodotInlineThemeOverrideAnalyzer>(
+            [("stubs/Godot.g.cs", godotStub), ("UiProbe.cs", godotSource)],
+            [("/GodotStrict.globalconfig", godotStrictText), ("/GodotGameStrict.globalconfig", godotGameStrictText)]).ConfigureAwait(false);
+
+        var allThreeDet = await AnalyzerTestRunner.AnalyzeWithGlobalConfigsAsync<DeterminismAnalyzer>(
+            [("Probe.cs", detSource)],
+            [("/GodotStrict.globalconfig", godotStrictText), ("/CoreAot.globalconfig", coreAotText), ("/GodotGameStrict.globalconfig", godotGameStrictText)]).ConfigureAwait(false);
+
+        var overriddenByEditorConfig = await AnalyzerTestRunner.AnalyzeWithGlobalConfigsAsync<DeterminismAnalyzer>(
+            [("Probe.cs", detSource)],
+            [("/CoreAot.globalconfig", coreAotText), ("/GodotGameStrict.globalconfig", godotGameStrictText)],
+            editorConfig: "root = true\n\n[*.cs]\ndotnet_diagnostic.GF_Det_001.severity = none\n").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(coreAndGameDet.Select(static d => (d.Id, d.Severity)).Single(), Is.EqualTo((AnalyzerDiagnosticIds.NonDeterministicApiUsage, DiagnosticSeverity.Error)));
+            Assert.That(godotAndGameTheme.Select(static d => (d.Id, d.Severity)).Single(), Is.EqualTo((AnalyzerDiagnosticIds.InlineThemeOverride, DiagnosticSeverity.Error)));
+            Assert.That(allThreeDet.Select(static d => (d.Id, d.Severity)).Single(), Is.EqualTo((AnalyzerDiagnosticIds.NonDeterministicApiUsage, DiagnosticSeverity.Error)));
+            Assert.That(overriddenByEditorConfig, Is.Empty);
+        });
+    }
+
+    /// <summary>
     ///     Verifies all 97 active analyzer and source-generator diagnostic IDs across the repository strictly follow
     ///     <c>GF_&lt;Module&gt;_&lt;NNN&gt;</c> with unique identifiers and contiguous <c>001..N</c> numbering per module.
     /// </summary>

@@ -20,6 +20,56 @@ internal static class CodeFixTestRunner
     private static readonly Lazy<ImmutableArray<MetadataReference>> TrustedReferences = new(LoadTrustedReferences);
 
     /// <summary>
+    ///     Runs <typeparamref name="TAnalyzer" /> on <paramref name="sources" /> and returns the titles of all
+    ///     code actions registered by <typeparamref name="TCodeFix" /> for the first matching diagnostic in
+    ///     <paramref name="targetFilePath" />.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The analyzer producing the diagnostic.</typeparam>
+    /// <typeparam name="TCodeFix">The code fix provider under test.</typeparam>
+    /// <param name="sources">Virtual source files for the test project.</param>
+    /// <param name="targetFilePath">Virtual path of the file receiving the diagnostic.</param>
+    /// <param name="editorConfig">Optional <c>.editorconfig</c> text.</param>
+    /// <returns>Registered code action titles (empty when the provider declines the diagnostic).</returns>
+    public static async Task<IReadOnlyList<string>> GetRegisteredCodeActionTitlesAsync<TAnalyzer, TCodeFix>(
+        IReadOnlyList<(string FilePath, string Source)> sources,
+        string targetFilePath,
+        string? editorConfig = null)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+        where TCodeFix : CodeFixProvider, new()
+    {
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<TAnalyzer>(sources, editorConfig).ConfigureAwait(false);
+        var provider = new TCodeFix();
+        var matching = diagnostics
+            .Where(d => provider.FixableDiagnosticIds.Contains(d.Id, StringComparer.Ordinal)
+                        && string.Equals(d.Location.SourceTree?.FilePath, targetFilePath, StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.That(matching, Is.Not.Empty, $"Expected at least one fixable diagnostic in '{targetFilePath}'.");
+
+        using var workspace = new AdhocWorkspace();
+        var project = CreateProject(workspace, sources);
+        var document = FindDocument(project, targetFilePath);
+        var tree = await document.GetSyntaxTreeAsync(CancellationToken.None).ConfigureAwait(false);
+        Assert.That(tree, Is.Not.Null);
+
+        var reboundDiagnostic = Diagnostic.Create(
+            matching[0].Descriptor,
+            Location.Create(tree!, matching[0].Location.SourceSpan),
+            additionalLocations: null,
+            properties: matching[0].Properties);
+
+        var actions = new List<CodeAction>();
+        var context = new CodeFixContext(
+            document,
+            reboundDiagnostic,
+            (action, _) => actions.Add(action),
+            CancellationToken.None);
+
+        await provider.RegisterCodeFixesAsync(context).ConfigureAwait(false);
+        return [.. actions.Select(static action => action.Title)];
+    }
+
+    /// <summary>
     ///     Runs <typeparamref name="TAnalyzer" /> to obtain diagnostics on <paramref name="targetFilePath" />,
     ///     applies <typeparamref name="TCodeFix" /> to the first matching diagnostic, verifies the fixed project compiles
     ///     without C# errors and no longer reports the fixed diagnostic ID, and returns the rewritten source.

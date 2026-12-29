@@ -194,57 +194,57 @@ v5.0.0 将仓库全部 97 条 Roslyn 分析器与源码生成器诊断 ID 统一
 
 | 旧诊断 ID（v4.x） | 新诊断 ID（v5.0.0） | 所属包 | 说明 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | `GF_Common_001` | `SourceGenerators.Common` | 目标类型缺少 `partial` 修饰符 |
-| `GF_Common_Class_002` | `GF_Common_002` | `SourceGenerators.Common` | 目标类型存在与保留生成成员同名的冲突成员 |
-| `GF_Common_Trace_001` | `GF_Common_003` | `SourceGenerators.Common` | 源码生成器追踪/诊断辅助消息 |
-| `GF_Priority_Usage_001` | `GF_Priority_006` | `Core.SourceGenerators` | 对 `IPrioritized` 服务调用 `GetAll<T>()` 时建议改用 `GetAllByPriority<T>()` |
-| `GF_AutoBehavior_001` | `GF_GodotAutoScene_001` | `Godot.SourceGenerators` | `[AutoScene]` 不能用于嵌套类 |
-| `GF_AutoBehavior_002` | `GF_GodotAutoScene_002` | `Godot.SourceGenerators` | `[AutoScene]` 目标类必须继承 `Godot.Node` |
-| `GF_AutoBehavior_004` | `GF_GodotAutoScene_003` | `Godot.SourceGenerators` | `[AutoScene]` 缺少有效字符串键（同时填补原 `003` 编号空洞） |
-| `GF_AutoExport_001` | `GF_GodotAutoExport_001` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` 仅支持类 |
-| `GF_AutoExport_002` | `GF_GodotAutoExport_002` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` 不支持嵌套类 |
-| `GF_AutoExport_003` | `GF_GodotAutoExport_003` | `Godot.SourceGenerators` | 注册方法名称为空或非法 |
-| `GF_AutoExport_004` | `GF_GodotAutoExport_004` | `Godot.SourceGenerators` | 未找到任何有效的导出集合成员 |
-| `GF_AutoExport_005` | `GF_GodotAutoExport_005` | `Godot.SourceGenerators` | 导出集合必须实现强类型 `IEnumerable<T>` |
-| `GF_AutoExport_006` | `GF_GodotAutoExport_006` | `Godot.SourceGenerators` | 集合元素类型不可访问或不兼容 |
-| `GF_AutoExport_007` | `GF_GodotAutoExport_007` | `Godot.SourceGenerators` | 找不到匹配的注册器方法或签名不兼容 |
-| `GF_AutoExport_008` | `GF_GodotAutoExport_008` | `Godot.SourceGenerators` | `[RegisterExportedCollection]` 缺少外层宿主特性 |
-| `GF_Godot_GetNode_001` | `GF_GodotGetNode_001` | `Godot.SourceGenerators` | `[GetNode]` 仅支持字段或属性 |
-| `GF_Godot_GetNode_002` | `GF_GodotGetNode_002` | `Godot.SourceGenerators` | `[GetNode]` 成员不能为 `static` 或 `readonly` |
-| `GF_Godot_GetNode_003` | `GF_GodotGetNode_003` | `Godot.SourceGenerators` | `[GetNode]` 目标类型必须继承 `Godot.Node` |
-| `GF_Godot_GetNode_004` | `GF_GodotGetNode_004` | `Godot.SourceGenerators` | `[GetNode]` 宿主类必须继承 `Godot.Node` |
-| `GF_Godot_GetNode_005` | `GF_GodotGetNode_005` | `Godot.SourceGenerators` | `[GetNode]` 路径参数无效 |
+| `GF_Common_Class_001` | `GF_Common_001` | `SourceGenerators.Common` | 目标类未声明为 `partial` |
+| `GF_Common_Class_002` | `GF_Common_002` | `SourceGenerators.Common` | 生成方法名与类中已有零参方法冲突 |
+| `GF_Common_Trace_001` | `GF_Common_003` | `SourceGenerators.Common` | 源码生成器跟踪诊断信息（`Info`） |
+| `GF_Priority_Usage_001` | `GF_Priority_006` | `Core.SourceGenerators` | 对 `IPrioritized` 服务调用 `GetAll<T>()` 时建议改用 `GetAllByPriority<T>()`（`Info`） |
+| `GF_AutoBehavior_001` | `GF_GodotAutoScene_001` | `Godot.SourceGenerators` | `[AutoScene]` 不支持嵌套类 |
+| `GF_AutoBehavior_002` | `GF_GodotAutoScene_002` | `Godot.SourceGenerators` | `[AutoScene]` 目标类必须继承兼容的 Godot 基类（`Godot.Node`） |
+| `GF_AutoBehavior_004` | `GF_GodotAutoScene_003` | `Godot.SourceGenerators` | `[AutoScene]` 特性参数无效（同时填补原 `003` 编号空洞） |
+| `GF_AutoExport_001` | `GF_GodotAutoExport_001` | `Godot.SourceGenerators` | `[AutoRegisterExportedCollections]` 不支持嵌套类 |
+| `GF_AutoExport_002` | `GF_GodotAutoExport_002` | `Godot.SourceGenerators` | 导出集合引用的注册表成员在宿主类型上不存在 |
+| `GF_AutoExport_003` | `GF_GodotAutoExport_003` | `Godot.SourceGenerators` | 注册表成员上未找到与集合元素类型兼容的注册方法 |
+| `GF_AutoExport_004` | `GF_GodotAutoExport_004` | `Godot.SourceGenerators` | 被标记为导出集合的成员不是可枚举类型 |
+| `GF_AutoExport_005` | `GF_GodotAutoExport_005` | `Godot.SourceGenerators` | 导出集合未暴露泛型可枚举元素类型，无法安全推导元素类型 |
+| `GF_AutoExport_006` | `GF_GodotAutoExport_006` | `Godot.SourceGenerators` | 导出集合成员必须是实例字段或可读非索引器实例属性 |
+| `GF_AutoExport_007` | `GF_GodotAutoExport_007` | `Godot.SourceGenerators` | 注册表成员必须是实例字段或可读非索引器实例属性 |
+| `GF_AutoExport_008` | `GF_GodotAutoExport_008` | `Godot.SourceGenerators` | `[RegisterExportedCollection]` 构造参数无效（需提供字符串注册表成员名与方法名） |
+| `GF_Godot_GetNode_001` | `GF_GodotGetNode_001` | `Godot.SourceGenerators` | `[GetNode]` 不支持嵌套类 |
+| `GF_Godot_GetNode_002` | `GF_GodotGetNode_002` | `Godot.SourceGenerators` | `[GetNode]` 字段不能为 `static` |
+| `GF_Godot_GetNode_003` | `GF_GodotGetNode_003` | `Godot.SourceGenerators` | `[GetNode]` 字段不能为 `readonly` |
+| `GF_Godot_GetNode_004` | `GF_GodotGetNode_004` | `Godot.SourceGenerators` | `[GetNode]` 字段类型必须继承 `Godot.Node` |
+| `GF_Godot_GetNode_005` | `GF_GodotGetNode_005` | `Godot.SourceGenerators` | 未提供路径且无法从字段名推导节点路径 |
 | `GF_Godot_GetNode_006` | `GF_GodotGetNode_006` | `Godot.SourceGenerators` | 自定义 `_Ready()` 未调用 `__InjectGetNodes_Generated()` |
-| `GF_Godot_GetNode_007` | `GF_GodotGetNode_007` | `Godot.SourceGenerators` | `.tscn` 场景中未找到目标节点路径 |
-| `GF_Godot_GetNode_008` | `GF_GodotGetNode_008` | `Godot.SourceGenerators` | `.tscn` 节点类型与成员声明类型不匹配 |
-| `GF_Godot_BindNodeSignal_001` | `GF_GodotBindNodeSignal_001` | `Godot.SourceGenerators` | `[BindNodeSignal]` 宿主类必须继承 `Godot.Node` |
-| `GF_Godot_BindNodeSignal_002` | `GF_GodotBindNodeSignal_002` | `Godot.SourceGenerators` | `[BindNodeSignal]` 不支持嵌套类 |
-| `GF_Godot_BindNodeSignal_003` | `GF_GodotBindNodeSignal_003` | `Godot.SourceGenerators` | `[BindNodeSignal]` 目标成员未找到 |
-| `GF_Godot_BindNodeSignal_004` | `GF_GodotBindNodeSignal_004` | `Godot.SourceGenerators` | `[BindNodeSignal]` 目标成员不是有效节点类型 |
-| `GF_Godot_BindNodeSignal_005` | `GF_GodotBindNodeSignal_005` | `Godot.SourceGenerators` | 目标节点上不存在指定的 CLR 信号事件 |
-| `GF_Godot_BindNodeSignal_006` | `GF_GodotBindNodeSignal_006` | `Godot.SourceGenerators` | 指定的回调方法不存在 |
-| `GF_Godot_BindNodeSignal_007` | `GF_GodotBindNodeSignal_007` | `Godot.SourceGenerators` | 回调方法签名与信号委托不匹配 |
+| `GF_Godot_GetNode_007` | `GF_GodotGetNode_007` | `Godot.SourceGenerators` | 关联 `.tscn` 场景中未找到必填 `[GetNode]` 目标节点路径 |
+| `GF_Godot_GetNode_008` | `GF_GodotGetNode_008` | `Godot.SourceGenerators` | `[GetNode]` 字段类型与关联 `.tscn` 场景中的节点类型不匹配 |
+| `GF_Godot_BindNodeSignal_001` | `GF_GodotBindNodeSignal_001` | `Godot.SourceGenerators` | `[BindNodeSignal]` 不支持嵌套类 |
+| `GF_Godot_BindNodeSignal_002` | `GF_GodotBindNodeSignal_002` | `Godot.SourceGenerators` | `[BindNodeSignal]` 处理方法不能为 `static` |
+| `GF_Godot_BindNodeSignal_003` | `GF_GodotBindNodeSignal_003` | `Godot.SourceGenerators` | 引用的节点字段在宿主类上不存在 |
+| `GF_Godot_BindNodeSignal_004` | `GF_GodotBindNodeSignal_004` | `Godot.SourceGenerators` | 引用的节点字段必须是实例字段 |
+| `GF_Godot_BindNodeSignal_005` | `GF_GodotBindNodeSignal_005` | `Godot.SourceGenerators` | 引用的字段类型必须继承 `Godot.Node` |
+| `GF_Godot_BindNodeSignal_006` | `GF_GodotBindNodeSignal_006` | `Godot.SourceGenerators` | 目标节点字段上不存在指定的 CLR 信号事件 |
+| `GF_Godot_BindNodeSignal_007` | `GF_GodotBindNodeSignal_007` | `Godot.SourceGenerators` | 回调方法签名与事件委托不兼容 |
 | `GF_Godot_BindNodeSignal_008` | `GF_GodotBindNodeSignal_008` | `Godot.SourceGenerators` | 自定义 `_Ready()` 未调用 `__BindNodeSignals_Generated()` |
 | `GF_Godot_BindNodeSignal_009` | `GF_GodotBindNodeSignal_009` | `Godot.SourceGenerators` | 自定义 `_ExitTree()` 未调用 `__UnbindNodeSignals_Generated()` |
-| `GF_Godot_BindNodeSignal_010` | `GF_GodotBindNodeSignal_010` | `Godot.SourceGenerators` | 重复声明相同的节点信号绑定 |
-| `GF_Godot_Project_001` | `GF_GodotProject_001` | `Godot.SourceGenerators` | `project.godot` 解析失败 |
-| `GF_Godot_Project_002` | `GF_GodotProject_002` | `Godot.SourceGenerators` | `project.godot` 标识符规范化冲突 |
-| `GF_Godot_Project_003` | `GF_GodotProject_003` | `Godot.SourceGenerators` | `AudioBusLayout`（`.tres`）解析失败 |
-| `GF_Godot_Project_004` | `GF_GodotProject_004` | `Godot.SourceGenerators` | 检测到多个 `project.godot` 文件 |
-| `GF_Godot_Project_005` | `GF_GodotProject_005` | `Godot.SourceGenerators` | `[AutoLoad]` 目标类必须继承 `Godot.Node` |
-| `GF_Godot_Project_006` | `GF_GodotProject_006` | `Godot.SourceGenerators` | `[AutoLoad]` 名称未在 `project.godot` 中注册 |
-| `GF_Godot_Project_007` | `GF_GodotProject_007` | `Godot.SourceGenerators` | `[AutoLoad]` 不能用于嵌套类 |
-| `GF_Godot_Project_008` | `GF_GodotProject_008` | `Godot.SourceGenerators` | `[AutoLoad]` 名称为空或重复 |
-| `GF_Godot_SceneTree_001` | `GF_GodotSceneTree_001` | `Godot.SourceGenerators` | `[SceneTree]` 宿主类必须继承 `Godot.Node` |
-| `GF_Godot_SceneTree_002` | `GF_GodotSceneTree_002` | `Godot.SourceGenerators` | `[SceneTree]` 不支持嵌套类 |
-| `GF_Godot_SceneTree_003` | `GF_GodotSceneTree_003` | `Godot.SourceGenerators` | 未找到对应的 `.tscn` 场景文件 |
-| `GF_Godot_SceneTree_004` | `GF_GodotSceneTree_004` | `Godot.SourceGenerators` | `.tscn` 场景文件解析失败 |
-| `GF_Godot_SceneTree_005` | `GF_GodotSceneTree_005` | `Godot.SourceGenerators` | 场景节点生成标识符冲突 |
-| `GF_Godot_L10n_001` | `GF_GodotL10n_001` | `Godot.SourceGenerators` | `.po` 本地化目录解析失败 |
-| `GF_Godot_L10n_002` | `GF_GodotL10n_002` | `Godot.SourceGenerators` | `.po` 键名规范化冲突 |
-| `GF_Godot_L10n_003` | `GF_GodotL10n_003` | `Godot.SourceGenerators` | 不同语言 `.po` 间占位符数量不一致 |
-| `GF_Godot_L10n_004` | `GF_GodotL10n_004` | `Godot.SourceGenerators` | `.po` 包含重复的 `msgid` |
-| `GF_Godot_L10n_005` | `GF_GodotL10n_005` | `Godot.SourceGenerators` | `.po` 缺少默认语言或回退条目 |
+| `GF_Godot_BindNodeSignal_010` | `GF_GodotBindNodeSignal_010` | `Godot.SourceGenerators` | `[BindNodeSignal]` 构造参数无效（必须为非空字符串字面量） |
+| `GF_Godot_Project_001` | `GF_GodotProject_001` | `Godot.SourceGenerators` | 标注 `[AutoLoad]` 的类型必须继承 `Godot.Node` |
+| `GF_Godot_Project_002` | `GF_GodotProject_002` | `Godot.SourceGenerators` | 多个类型映射到同一 AutoLoad 名称，生成的访问器退化为 `Godot.Node` |
+| `GF_Godot_Project_003` | `GF_GodotProject_003` | `Godot.SourceGenerators` | 多个 AutoLoad 名称规范化为同一标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_Project_004` | `GF_GodotProject_004` | `Godot.SourceGenerators` | 多个 Input Action 名称规范化为同一标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_Project_005` | `GF_GodotProject_005` | `Godot.SourceGenerators` | `project.godot` 中存在重复的 AutoLoad 条目 |
+| `GF_Godot_Project_006` | `GF_GodotProject_006` | `Godot.SourceGenerators` | `project.godot` 中存在重复的 Input Action 条目 |
+| `GF_Godot_Project_007` | `GF_GodotProject_007` | `Godot.SourceGenerators` | 多个图层名称规范化为同一标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_Project_008` | `GF_GodotProject_008` | `Godot.SourceGenerators` | 多个音频总线名称规范化为同一标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_SceneTree_001` | `GF_GodotSceneTree_001` | `Godot.SourceGenerators` | `[SceneTree]` 不支持嵌套类 |
+| `GF_Godot_SceneTree_002` | `GF_GodotSceneTree_002` | `Godot.SourceGenerators` | `[SceneTree]` 目标类必须继承 `Godot.Node` |
+| `GF_Godot_SceneTree_003` | `GF_GodotSceneTree_003` | `Godot.SourceGenerators` | 在 `AdditionalFiles` 中未找到匹配的 `.tscn` 场景文件 |
+| `GF_Godot_SceneTree_004` | `GF_GodotSceneTree_004` | `Godot.SourceGenerators` | 匹配到多个候选 `.tscn` 场景文件，需在 `[SceneTree("...")]` 中显式指定 `ScenePath` |
+| `GF_Godot_SceneTree_005` | `GF_GodotSceneTree_005` | `Godot.SourceGenerators` | 多个场景节点规范化为同一 C# 属性标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_L10n_001` | `GF_GodotL10n_001` | `Godot.SourceGenerators` | 同一语言的 `.po` 目录中存在重复的 `msgid` 键 |
+| `GF_Godot_L10n_002` | `GF_GodotL10n_002` | `Godot.SourceGenerators` | 本地化键在一个或多个语言目录中缺失 |
+| `GF_Godot_L10n_003` | `GF_GodotL10n_003` | `Godot.SourceGenerators` | 同一本地化键在不同语言中的格式化占位符数量不一致 |
+| `GF_Godot_L10n_004` | `GF_GodotL10n_004` | `Godot.SourceGenerators` | 多个本地化键规范化为同一 C# 标识符，已自动附加稳定数字后缀 |
+| `GF_Godot_L10n_005` | `GF_GodotL10n_005` | `Godot.SourceGenerators` | 本地化条目中存在未闭合或非法的复合格式占位符花括号 |
 
 #### 保持不变的 46 条诊断 ID 汇总 {#diagnostic-id-unchanged}
 
