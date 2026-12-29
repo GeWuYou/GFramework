@@ -3,7 +3,7 @@ title: "应用 Godot 设置"
 description: "在 Godot 主线程应用并持久化音频、三态窗口图形、多域 gettext 本地化与输入重绑设置。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap", "GenerateSettingsDataAttribute", "GodotSettingsShell", "IGameSettingsSection", "GodotRebindRow", "InputBindingStoreExportExtensions"]
+key_apis: ["GodotSettings", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap", "GenerateSettingsDataAttribute", "GodotSettingsShell", "IGameSettingsSection", "IGameSettingsSection<TDraft>", "SettingsRowFactory", "GodotRebindRow", "InputBindingStoreExportExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -170,31 +170,36 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 - **`GodotLocalizedControlBinder`**：将 `Label`、`Button`、`RichTextLabel`、`LinkButton` 或自定义目标绑定到本地化键或 `LocalizedMessage` 提供器，在 `LocaleChanged` 触发时自动刷新并在 `TreeExited` 时自动清理。
 - **`ProceduralAudio`**：`new ProceduralAudio(44100)` 在 Godot 线程生成单声道 PCM16 音频流（扫频、音符序列、噪声与和弦）。调用 `RegisterSfxWithFallback` 传入外部路径与延迟构造工厂，返回值表示是否成功加载外部资源，`out` 参数返回实际采用的音频流；待播放与所有使用者停止后再释放音频流。
 
-## 音频与设置装配及保存生命周期（`GodotSettings` 与 `GodotSettingsRuntime`） {#settings-runtime}
+## 音频与设置装配及保存生命周期（`GodotSettings` 与 `SettingsModel`） {#settings-runtime}
 
 使用 `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` 传入存储、序列化器、路径与调度器，按需选择 `audio`、`localization`、`input` 与 `graphics`，再追加自定义领域应用器并创建 `SettingsSystem`。已持有 `AudioSettings` 时也可直接调用 `GodotAudioSettings.Apply(data, map)`；当 `AudioBusMap.BgmTargets` 非空时会替代单一 `Bgm` 目标，可为音乐与环境声设置独立基准增益。
 
-在宿主线程为每份设置文档创建 `GodotSettingsRuntime`，把已有的读取、应用与写入委托交给它以统一协调初始化、合并保存与退出刷新：
+自 **v5.0** 起，原先 `GodotSettingsRuntime` 中的合并保存、停止排空、放弃挂起变更与异步释放生命周期已直接并入 `SettingsModel<TRepository>`（实现 `IAsyncDisposable`，提供 `IsAcceptingChanges`、`RequestSaveAsync`、`FlushAsync`、`StopAsync` 与 `DiscardPending`），且 `GodotSettings.CreateModel(...)` 自动将其内部创建的 `UnifiedSettingsDataRepository` 交给模型托管，退出时 `await model.DisposeAsync()` 即可统一排空落盘并释放仓库：
 
 ```csharp
-using GFramework.Game.Abstractions.Setting;
+using GFramework.Game.Setting;
 using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
 
-static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem system)
-{
-    return new GodotSettingsRuntime(
-        async token =>
-        {
-            await model.InitializeAsync(token);
-            await system.ApplyAllAsync(token);
-        },
-        () => system.RequestSaveAsync());
-}
+await using var model = GodotSettings.CreateModel(
+    storage,
+    serializer,
+    "user://settings.json",
+    dispatcher,
+    audio: new AudioBusMap(),
+    graphics: new GodotGraphicsSettingsOptions());
+
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+
+// 宿主退出时停止接收修改并冲刷全部挂起写入：
+await settings.StopAsync(cancellationToken);
 ```
 
-1. **先初始化再开放编辑**：在同一主线程上下文等待 `InitializeAsync()`，成功后再允许界面修改。旧版 JSON 可使用自定义读写委托，保留文件名、字段与版本检查；写入失败时委托应抛出异常，且切勿在委托内部等待同一个 `GodotSettingsRuntime`。
-2. **合并写入与可重试刷新**：修改前检查 `IsAcceptingChanges`，修改后调用并观察 `RequestSaveAsync()`。写入期间的后续修改会合并为补写并读取最新值。关闭可取消对话框前调用 `FlushAsync()`，失败后允许重试。
-3. **停止与存储所有权**：确认退出后先等待 `StopAsync()` 停止接收修改并刷新，再 `await DisposeAsync()` 释放独占的 `ownedResource`。写入失败会保留待保存状态以便重试。多个文档共享的存储切勿传给 `ownedResource`，应通过 `services.AddDocumentStorage(storage)` 注册（要求同时实现 `IStorage` 与 `IStorageBackup`，不提供跨进程互斥），并由宿主在全部使用者停止后释放。
+1. **先初始化再开放编辑**：在同一主线程上下文等待 `InitializeAsync()`，并发调用自动去重，失败后允许重试。
+2. **合并写入与可重试刷新**：修改前检查 `model.IsAcceptingChanges`，修改后调用并观察 `settings.RequestSaveAsync()`。写入期间的后续修改会合并为补写并捕获最新脱离快照。关闭可取消对话框前调用 `FlushAsync()`，失败后允许重试。
+3. **停止、放弃与存储所有权**：确认退出后等待 `StopAsync()`（或 `DisposeAsync()`）停止接收修改、汇合在途初始化并冲刷挂起写入。若保存失败，脏态会保留以便重试，或由玩家显式调用 `DiscardPending()` 放弃后完成释放。多个文档共享的存储切勿传给 `ownedResource`，应通过 `services.AddDocumentStorage(storage)` 注册并由宿主在全部使用者停止后释放。
 
 ## 零反射设置数据生成（`[GenerateSettingsData]`） {#settings-sourcegen}
 
@@ -219,31 +224,43 @@ public sealed partial class GameplayProfileSettings : ISettingsData
 - **递归深拷贝与安全守卫**：生成器对 `List<T>`、`HashSet<T>`、`Dictionary<TKey, TValue>`、一维数组与带强类型 `Clone()` 的嵌套设置类执行递归深拷贝，并通过 `GF_SettingsData_005` 在编译期拒绝无法深拷贝的可变引用属性（要求标注 `[SettingsIgnore]` 或实现强类型 `Clone()`），防止快照与草稿共享可变引用。
 - **保留原始导入与兼容性**：生成的 `Reset()` 从新建默认实例恢复字段，保留声明文件内的 `using` 别名与基类初始值；该能力默认按需启用，与手写 `ISettingsData` 实现完全并存且兼容 `v4.0.0`。
 
-## 标签页式设置外壳、改键行与脱敏导出 {#settings-shell}
+## 标签页式设置外壳、跨分组草稿、改键行与脱敏导出 {#settings-shell}
 
-使用 `GFramework.Godot.UI.Settings` 命名空间下的 `GodotSettingsShell` 组织音频、画面、键位与无障碍等可插拔设置分组（实现 `IGameSettingsSection` 并配合 `SettingsSectionOrders` 排序），并使用 `SettingsRowFactory` 与 `GodotRebindRow` 快速装配行控件与带冲突提示的交互式改键行：
+使用 `GFramework.Godot.UI.Settings` 命名空间下的 `GodotSettingsShell` 组织音频、画面、键位与无障碍等可插拔设置分组（支持独立 `IGameSettingsSection` 或共享草稿 `IGameSettingsSection<TDraft>`，按 `SettingsSectionOrders` 排序），并使用 `SettingsRowFactory`（所有行工厂方法同时返回 `Label` 与控件句柄以支持运行期本地化刷新）与 `GodotRebindRow`（带冲突互换提示的交互式改键行）：
 
 ```csharp
+using GFramework.Game.Setting;
 using GFramework.Godot.Input;
 using GFramework.Godot.UI.Settings;
 
 var shell = new GodotSettingsShell();
-shell.RegisterSection(audioSection);
-shell.RegisterSection(controlsSection);
+var draft = new SettingsDraftController<MySettingsDraft>();
+shell.ConfigureDraft(
+    draft,
+    loadSnapshot: CaptureCommittedDraft,
+    createDefaults: static () => MySettingsDraft.Default,
+    commitAsync: CommitDraftAsync,
+    revertPreviewAsync: RevertPreviewAsync);
+shell.RegisterDraftSection(audioSection);
+shell.RegisterDraftSection(controlsSection);
 shell.OperationFailed += (_, e) => GD.PushError($"Settings {e.OperationName} failed: {e.Exception.Message}");
+
+// 切换语言后一次性刷新外壳按钮文案与全部分组标签：
+shell.RefreshLocalizedTexts();
 
 // 导出不含本机路径与敏感状态的脱敏键位绑定 JSON（用于故障排查或反馈附件）
 var sanitizedJson = inputStore.ExportSanitizedJson();
 ```
 
-- **主线程上下文与事务串行化**：`SettingsShellController` 在异步 `ApplyAllAsync` / `RevertAllAsync` / `ResetActiveSectionAsync` 期间保留调用方同步上下文（Godot 主线程），禁用底部操作按钮与页签防止重叠触发，并在底层写入异常时通过 `OperationFailed` 上报且保留脏草稿以便重试。
+- **Godot 生命周期与零 `async void`**：`GodotSettingsShell` 将全部 Godot 节点构建推迟到 `_Ready()`（构造函数不实例化任何节点），通过 `PendingOperationTask` 追踪所有 UI 触发的异步事务（零 `async void` 信号处理器），在 `_ExitTree()` 自动解绑全部信号与控制器事件，并通过 `HandleCancelInput()` 协调取消/返回输入。
+- **主线程上下文与事务串行化**：`SettingsShellController` 在异步 `ApplyAllAsync` / `RevertAllAsync` / `ResetActiveSectionAsync` / `ResetAllSectionsAsync` 期间保留调用方同步上下文（Godot 主线程），禁用底部操作按钮与页签防止重叠触发，并在底层写入异常时通过 `OperationFailed` 上报且保留脏草稿以便重试。
 
 ## 核心 API 与契约
 
 | 类型 | 命名空间 | 线程要求 | 职责 |
 | --- | --- | --- | --- |
-| `GodotSettings` | `GFramework.Godot.Setting` | 组合根配置阶段 | 通过 `CreateModel` 组合单文件设置仓库与所选 Godot 应用器。 |
-| `GodotSettingsRuntime` | `GFramework.Godot.Setting` | Godot 主线程 | 协调单次初始化、合并写入、可重试刷新与按序停止释放。 |
+| `GodotSettings` | `GFramework.Godot.Setting` | 组合根配置阶段 | 通过 `CreateModel` 组合单文件设置仓库、托管生命周期 `SettingsModel` 与所选 Godot 应用器。 |
+| `GodotSettingsShell` | `GFramework.Godot.UI.Settings` | Godot 主线程 | `_Ready()` 构建的标签页设置外壳，支持跨分组 `SettingsDraftController<TDraft>`、`RefreshLocalizedTexts()`、`HandleCancelInput()` 与 `_ExitTree()` 清理。 |
 | `GodotAudioSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 将 `AudioSettings` 应用到 `AudioServer` 总线，支持基准分贝偏移与失焦静音。 |
 | `GodotGraphicsSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 应用三态 `WindowDisplayMode`、几何恢复、可用区夹取、`VSync`、`MaxFps` 与 UI 缩放。 |
 | `GodotAccessibilitySettings` | `GFramework.Godot.Setting` | Godot 主线程 | 应用无障碍偏好（同步 `GodotUiMotion.GlobalReducedMotion` 并驱动自定义应用回调）。 |

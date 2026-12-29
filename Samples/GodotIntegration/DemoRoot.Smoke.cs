@@ -12,7 +12,6 @@ using GFramework.Game.Data;
 using GFramework.Godot.Generated;
 using GFramework.Godot.Scene;
 using Godot;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GodotIntegration;
 
@@ -218,7 +217,7 @@ public partial class DemoRoot
     private async Task VerifySaveAndContinueAsync(DemoWorld world)
     {
         await ClickAsync("Save slot 1").ConfigureAwait(true);
-        var loaded = await _saves.LoadAsync(1, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
+        var loaded = await LoadSlot1Async().ConfigureAwait(true);
         Require(!ReferenceEquals(loaded, Save), "slot load reused the in-memory DTO");
         Require(loaded.X == Save.X && loaded.Y == Save.Y && loaded.Collected == Save.Collected,
             "slot reload did not preserve gameplay state");
@@ -245,7 +244,7 @@ public partial class DemoRoot
         Require(!_awaitingBinding, "native key input did not finish rebinding");
         await ClickAsync("Save settings").ConfigureAwait(true);
 
-        var repository = new UnifiedSettingsDataRepository(_storage ?? throw new InvalidOperationException("Storage was not initialized."), new JsonSerializer(),
+        using var repository = new UnifiedSettingsDataRepository(_storage ?? throw new InvalidOperationException("Storage was not initialized."), DemoJsonContext.CreateSerializer(),
             new DataRepositoryOptions { BasePath = _dataRootPath, EnableEvents = false });
         repository.RegisterDataType(_settingsLocation, typeof(DemoPreferences));
         var preferences = await repository.LoadAsync<DemoPreferences>(_settingsLocation, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);

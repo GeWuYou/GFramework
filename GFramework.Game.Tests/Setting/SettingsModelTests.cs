@@ -2,28 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using GFramework.Core.Abstractions.Architectures;
+using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Enums;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
-using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.Setting.Events;
 using GFramework.Game.Storage;
 
 namespace GFramework.Game.Tests.Setting;
 
+/// <summary>验证 <see cref="SettingsModel{TRepository}" /> 的初始化、快照克隆、合并落盘与生命周期释放契约。</summary>
 [TestFixture]
 [Category("Unit")]
 public sealed class SettingsModelTests
 {
+    /// <summary>验证通过 <see cref="SettingsModel{TRepository}.GetData{T}" /> 注册的新设置类型会同步登记至仓储。</summary>
     [Test]
     public void GetData_After_Initialize_Should_Register_New_Type_In_Repository()
     {
@@ -31,141 +31,209 @@ public sealed class SettingsModelTests
         var repository = new FakeSettingsDataRepository();
         var model = new SettingsModel<FakeSettingsDataRepository>(locationProvider, repository);
 
-
         _ = model.GetData<TestSettingsData>();
 
         Assert.That(repository.RegisteredTypes, Contains.Key("TestSettingsData"));
         Assert.That(repository.RegisteredTypes["TestSettingsData"], Is.EqualTo(typeof(TestSettingsData)));
     }
 
+    /// <summary>验证连续保存请求合并落盘，StopAsync 与 DisposeAsync 阻止新修改、排空写入且仅释放一次独占资源。</summary>
     [Test]
-    public async Task RegisterMigration_After_Cache_Warmup_Should_Invalidate_Type_Cache()
+    public async Task StopAndDisposeAsync_Should_DrainLatestChangesAndDisposeOwnedResourceOnce()
     {
-        var locationProvider = new TestDataLocationProvider();
-        var repository = new FakeSettingsDataRepository();
-        var model = new SettingsModel<FakeSettingsDataRepository>(locationProvider, repository);
+        var repository = new GatedSettingsDataRepository();
+        var owned = new Mock<IDisposable>();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            ownedResource: owned.Object);
+        var data = model.GetData<TestSettingsData>();
+        data.Value = "v1";
 
+        await model.InitializeAsync().ConfigureAwait(false);
+        Assert.That(model.IsAcceptingChanges, Is.True);
+
+        var firstSave = model.RequestSaveAsync();
+        await WaitForRepositoryStartAsync(firstSave, repository).ConfigureAwait(false);
+
+        data.Value = "v2";
+        var secondSave = model.RequestSaveAsync();
+        Assert.That(secondSave, Is.SameAs(firstSave));
+
+        var closeTask = model.DisposeAsync().AsTask();
+        Assert.Multiple(() =>
+        {
+            Assert.That(closeTask.IsCompleted, Is.False);
+            Assert.That(model.IsAcceptingChanges, Is.False);
+        });
+        Assert.Throws<InvalidOperationException>(() => _ = model.RequestSaveAsync());
+        owned.Verify(resource => resource.Dispose(), Times.Never);
+
+        repository.Release.TrySetResult();
+        await closeTask.ConfigureAwait(false);
+        await model.DisposeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.SaveCount, Is.EqualTo(2));
+            Assert.That(((TestSettingsData)repository.Captured["TestSettingsData"]).Value, Is.EqualTo("v2"));
+        });
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+    }
+
+    /// <summary>验证直接调用 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 仍在落盘时，<see cref="SettingsModel{TRepository}.DisposeAsync" /> 会排空在途保存后再释放门闸与独占资源。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task DisposeAsync_ShouldDrainInFlightDirectSaveAllAsyncBeforeDisposingResources()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var owned = new Mock<IDisposable>();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            ownedResource: owned.Object);
+        var data = model.GetData<TestSettingsData>();
+        data.Value = "direct-v1";
+
+        var directSaveTask = model.SaveAllAsync();
+        await WaitForRepositoryStartAsync(directSaveTask, repository).ConfigureAwait(false);
+
+        var disposeTask = model.DisposeAsync().AsTask();
+        Assert.Multiple(() =>
+        {
+            Assert.That(disposeTask.IsCompleted, Is.False);
+            Assert.That(model.IsAcceptingChanges, Is.False);
+        });
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => model.SaveAllAsync());
+        owned.Verify(resource => resource.Dispose(), Times.Never);
+
+        repository.Release.TrySetResult();
+        await Task.WhenAll(directSaveTask, disposeTask).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.SaveCount, Is.EqualTo(1));
+            Assert.That(((TestSettingsData)repository.Captured["TestSettingsData"]).Value, Is.EqualTo("direct-v1"));
+        });
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+    }
+
+    /// <summary>验证继承自内置设置类（如 <see cref="AudioSettings" />）且未重写 <see cref="ICloneable.Clone" /> 的子类可以正常捕获快照并保存。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenDerivedBuiltInSettingsDataRegistered_ShouldCloneAndPersistDerivedState()
+    {
+        var repository = new FakeSettingsDataRepository();
+        var model = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repository);
+        var customAudio = model.GetData<CustomAudioSettings>();
+        customAudio.MasterVolume = 0.65f;
+        customAudio.VoiceVolume = 0.42f;
+
+        await model.SaveAllAsync().ConfigureAwait(false);
+        customAudio.MasterVolume = 0.1f;
+        customAudio.VoiceVolume = 0.05f;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.Stored, Contains.Key(nameof(CustomAudioSettings)));
+            var saved = repository.Stored[nameof(CustomAudioSettings)] as CustomAudioSettings;
+            Assert.That(saved, Is.Not.Null);
+            Assert.That(saved, Is.Not.SameAs(customAudio));
+            Assert.That(saved!.MasterVolume, Is.EqualTo(0.65f));
+            Assert.That(saved.VoiceVolume, Is.EqualTo(0.42f));
+        });
+    }
+
+    /// <summary>验证初始化失败后可重试、并发 InitializeAsync 去重，以及初始化期间调用 StopAsync 会汇合并拒绝新初始化。</summary>
+    [Test]
+    public async Task InitializeAsync_Should_RetryAfterFailure_DeduplicateConcurrentCalls_AndJoinStop()
+    {
+        var gate = new TaskCompletionSource<IDictionary<string, IData>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loadCalls = 0;
+        var repository = new Mock<ISettingsDataRepository>();
+        repository
+            .Setup(r => r.LoadAllAsync(It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                loadCalls++;
+                return loadCalls == 1
+                    ? Task.FromException<IDictionary<string, IData>>(new IOException("transient load error"))
+                    : gate.Task;
+            });
+
+        await using var model = new SettingsModel<ISettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository.Object);
         _ = model.GetData<TestSettingsData>();
 
-        repository.Stored["TestSettingsData"] = new TestSettingsData
-        {
-            Version = 1,
-            Value = "legacy",
-        };
+        await Assert.CatchAsync<AggregateException>(() => model.InitializeAsync()).ConfigureAwait(false);
+        Assert.That(model.IsInitialized, Is.False);
 
-        await model.InitializeAsync();
-        Assert.That(model.GetData<TestSettingsData>().Version, Is.EqualTo(1));
+        var init1 = model.InitializeAsync();
+        var init2 = model.InitializeAsync();
+        Assert.That(init2, Is.SameAs(init1));
 
-        model.GetData<TestSettingsData>().Version = 2;
-        model.RegisterMigration(new TestSettingsMigration());
-
-        repository.Stored["TestSettingsData"] = new TestSettingsData
-        {
-            Version = 1,
-            Value = "legacy",
-        };
-
-        await model.InitializeAsync();
-
-        var current = model.GetData<TestSettingsData>();
+        var stopTask = model.StopAsync();
         Assert.Multiple(() =>
         {
-            Assert.That(current.Version, Is.EqualTo(2));
-            Assert.That(current.Value, Is.EqualTo("legacy-migrated"));
+            Assert.That(model.IsAcceptingChanges, Is.False);
+            Assert.That(stopTask.IsCompleted, Is.False);
         });
+        Assert.Throws<InvalidOperationException>(() => _ = model.InitializeAsync());
+
+        gate.SetResult(new Dictionary<string, IData>(StringComparer.Ordinal));
+        await Task.WhenAll(init1, stopTask).ConfigureAwait(false);
+        Assert.That(loadCalls, Is.EqualTo(2));
     }
 
+    /// <summary>验证保存失败后通过 DiscardPending 可释放独占资源，且在途保存失败时不会清除放弃后的新修改。</summary>
     [Test]
-    public void RegisterMigration_Should_Reject_Duplicate_FromVersion_For_Same_SettingsType()
+    public async Task DiscardPending_Should_AllowDisposeAfterFailure_AndPreservePostDiscardChanges()
     {
-        var locationProvider = new TestDataLocationProvider();
-        var repository = new FakeSettingsDataRepository();
-        var model = new SettingsModel<FakeSettingsDataRepository>(locationProvider, repository);
+        var owned = new Mock<IDisposable>();
+        var failingRepo = new Mock<ISettingsDataRepository>();
+        failingRepo
+            .Setup(r => r.SaveAllAsync(It.IsAny<IEnumerable<(IDataLocation location, IData data)>>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException(new IOException("disk full")));
 
-        model.RegisterMigration(new TestSettingsMigration());
+        var model = new SettingsModel<ISettingsDataRepository>(
+            new TestDataLocationProvider(),
+            failingRepo.Object,
+            ownedResource: owned.Object);
+        _ = model.GetData<TestSettingsData>();
 
-        var exception = Assert.Throws<InvalidOperationException>(() => model.RegisterMigration(new TestSettingsMigration()));
+        await Assert.ThrowsAsync<IOException>(() => model.RequestSaveAsync()).ConfigureAwait(false);
+        await Assert.ThrowsAsync<IOException>(() => model.DisposeAsync().AsTask()).ConfigureAwait(false);
+        owned.Verify(resource => resource.Dispose(), Times.Never);
 
-        Assert.That(exception!.Message, Does.Contain("Duplicate settings migration registration"));
+        model.DiscardPending();
+        await model.DisposeAsync().ConfigureAwait(false);
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+
+        // 验证在途失败期间调用 DiscardPending 后再发起新保存：旧失败不覆盖新脏态。
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saveCount = 0;
+        var stagedRepo = new Mock<ISettingsDataRepository>();
+        stagedRepo
+            .Setup(r => r.SaveAllAsync(It.IsAny<IEnumerable<(IDataLocation location, IData data)>>(), It.IsAny<CancellationToken>()))
+            .Returns(() => ++saveCount == 1 ? firstGate.Task : Task.CompletedTask);
+
+        var secondModel = new SettingsModel<ISettingsDataRepository>(
+            new TestDataLocationProvider(),
+            stagedRepo.Object);
+        _ = secondModel.GetData<TestSettingsData>();
+
+        var inFlight = secondModel.RequestSaveAsync();
+        secondModel.DiscardPending();
+        _ = secondModel.RequestSaveAsync();
+        firstGate.SetException(new IOException("first batch failed"));
+
+        await Assert.ThrowsAsync<IOException>(() => inFlight).ConfigureAwait(false);
+        await secondModel.DisposeAsync().ConfigureAwait(false);
+        Assert.That(saveCount, Is.EqualTo(2));
     }
 
-    [Test]
-    public async Task InitializeAsync_Should_Keep_Current_Instance_When_Migration_Chain_Is_Incomplete()
-    {
-        var locationProvider = new TestDataLocationProvider();
-        var repository = new FakeSettingsDataRepository();
-        var model = new SettingsModel<FakeSettingsDataRepository>(locationProvider, repository);
-
-        _ = model.GetData<TestLatestSettingsData>();
-
-        repository.Stored["TestLatestSettingsData"] = new TestLatestSettingsData
-        {
-            Version = 1,
-            Value = "legacy",
-        };
-
-        model.RegisterMigration(new TestLatestSettingsMigrationV1ToV2());
-
-        await Assert.CatchAsync<AggregateException>(() => model.InitializeAsync());
-
-        var current = model.GetData<TestLatestSettingsData>();
-        Assert.Multiple(() =>
-        {
-            Assert.That(model.IsInitialized, Is.False);
-            Assert.That(current.Version, Is.EqualTo(3));
-            Assert.That(current.Value, Is.EqualTo("default-v3"));
-        });
-    }
-
-    [Test]
-    public async Task RegisterMigration_During_Cache_Rebuild_Should_Not_Leave_Stale_Type_Cache()
-    {
-        var locationProvider = new TestDataLocationProvider();
-        var repository = new FakeSettingsDataRepository();
-        var model = new SettingsModel<FakeSettingsDataRepository>(locationProvider, repository);
-
-        _ = model.GetData<TestLatestSettingsData>();
-
-        model.RegisterMigration(new TestLatestSettingsMigrationV1ToV2());
-
-        repository.Stored["TestLatestSettingsData"] = new TestLatestSettingsData
-        {
-            Version = 1,
-            Value = "legacy",
-        };
-
-        var tasks = StartConcurrentMigrationWork(model);
-
-        var (initializeTask, registerTask) = tasks;
-
-        // The first load may observe the older migration snapshot; that failure must be observable.
-        try
-        {
-            await Task.WhenAll(initializeTask, registerTask);
-        }
-        catch (AggregateException)
-        {
-            Assert.That(model.IsInitialized, Is.False);
-        }
-        await registerTask;
-
-        repository.Stored["TestLatestSettingsData"] = new TestLatestSettingsData
-        {
-            Version = 1,
-            Value = "legacy",
-        };
-
-        await model.InitializeAsync();
-
-        var current = model.GetData<TestLatestSettingsData>();
-        Assert.Multiple(() =>
-        {
-            Assert.That(current.Version, Is.EqualTo(3));
-            Assert.That(current.Value, Is.EqualTo("legacy-migrated-v3"));
-        });
-    }
-
-    /// <summary>A failed independent migration cannot commit an otherwise valid section early.</summary>
+    /// <summary>A failed section load cannot commit an otherwise valid section early.</summary>
     [Test]
     public async Task InitializeAsync_WhenAnySectionFails_RetainsAllCurrentData()
     {
@@ -176,7 +244,7 @@ public sealed class SettingsModelTests
         var simple = model.GetData<TestSettingsData>();
         var latest = model.GetData<TestLatestSettingsData>();
         repository.Stored["TestSettingsData"] = new TestSettingsData { Value = "persisted", Version = 1 };
-        repository.Stored["TestLatestSettingsData"] = new TestLatestSettingsData { Value = "legacy", Version = 1 };
+        repository.Stored["TestLatestSettingsData"] = new TestSettingsData { Value = "wrong-type", Version = 1 };
 
         await Assert.CatchAsync<AggregateException>(() => model.InitializeAsync());
 
@@ -422,13 +490,13 @@ public sealed class SettingsModelTests
     }
 
     /// <summary>
-    ///     验证既未实现 <see cref="ICloneable" /> 也无公开无参构造函数的应用器设置数据，
-    ///     注册与 <see cref="SettingsModel{TRepository}.ApplyAllAsync" /> 仍可正常执行，
-    ///     但 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 会在调用仓储前抛出 <see cref="NotSupportedException" />。
+    ///     验证未实现 <see cref="ICloneable" /> 的应用器设置数据（无论是否有公开无参构造函数）
+    ///     经 <see cref="SettingsSystem.ApplyAllAsync" /> 仍可正常应用，
+    ///     但 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 在零反射模式下会抛出 <see cref="NotSupportedException" />。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataLacksICloneableAndPublicParameterlessCtor_ShouldThrowNotSupportedExceptionBeforeRepository()
+    public async Task SaveAllAsync_WhenApplicatorDataLacksICloneable_ShouldThrowNotSupportedExceptionBeforeRepository()
     {
         var paramOnlyRepo = new FailOnSaveRepository();
         var paramNotifications = new List<object>();
@@ -436,9 +504,10 @@ public sealed class SettingsModelTests
             new TestDataLocationProvider(),
             paramOnlyRepo,
             publishEvent: paramNotifications.Add);
+        var paramSystem = new SettingsSystem(paramOnlyModel, paramNotifications.Add);
         paramOnlyModel.RegisterApplicator(new ParameterizedOnlyApplicator(new ParameterizedOnlySettingsData("tag")));
 
-        await paramOnlyModel.ApplyAllAsync().ConfigureAwait(false);
+        await paramSystem.ApplyAllAsync().ConfigureAwait(false);
         var paramEx = await Assert.CatchAsync<NotSupportedException>(() => paramOnlyModel.SaveAllAsync()).ConfigureAwait(false);
 
         var privateCtorRepo = new FailOnSaveRepository();
@@ -449,44 +518,19 @@ public sealed class SettingsModelTests
 
         var privateEx = await Assert.CatchAsync<NotSupportedException>(() => privateCtorModel.SaveAllAsync()).ConfigureAwait(false);
 
+        var valueTypeRepo = new FailOnSaveRepository();
+        var valueTypeModel = new SettingsModel<FailOnSaveRepository>(
+            new TestDataLocationProvider(),
+            valueTypeRepo);
+        valueTypeModel.RegisterApplicator(new ValueTypeSettingsApplicator("v1-struct"));
+        var valueEx = await Assert.CatchAsync<NotSupportedException>(() => valueTypeModel.SaveAllAsync()).ConfigureAwait(false);
+
         Assert.Multiple(() =>
         {
             Assert.That(paramEx, Is.Not.Null);
             Assert.That(paramNotifications.OfType<SettingsSavedAllEvent>(), Is.Empty);
             Assert.That(privateEx, Is.Not.Null);
-        });
-    }
-
-    /// <summary>
-    ///     验证通过应用器注册的值类型 <see cref="ISettingsData" />（未实现 <see cref="ICloneable" />）
-    ///     可通过默认值实例化与 <c>LoadFrom</c> 捕获脱离快照并隔离后续修改。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataIsValueType_ShouldCaptureDetachedCopyViaLoadFrom()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var applicator = new ValueTypeSettingsApplicator("v1-struct");
-        model.RegisterApplicator(applicator);
-
-        var saveTask = model.SaveAllAsync();
-        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
-
-        applicator.UpdateValue("v2-struct-mutated");
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (ValueTypeSettingsData)repository.Captured[nameof(ValueTypeSettingsData)];
-            Assert.That(saved.Value, Is.EqualTo("v1-struct"));
-            Assert.That(((ValueTypeSettingsData)applicator.Data).Value, Is.EqualTo("v2-struct-mutated"));
+            Assert.That(valueEx, Is.Not.Null);
         });
     }
 
@@ -549,7 +593,7 @@ public sealed class SettingsModelTests
         });
     }
 
-    /// <summary>验证应用器注册、查询、SaveAllAsync、ApplyAllAsync、Reset 与 ResetAll 的完整生命周期事件。</summary>
+    /// <summary>验证应用器注册、查询、SaveAllAsync、SettingsSystem.ApplyAllAsync、Reset 与 ResetAll 的完整生命周期事件。</summary>
     [Test]
     public async Task ApplicatorLifecycle_SaveApplyAndReset_ShouldNotifyAndMutateState()
     {
@@ -559,6 +603,7 @@ public sealed class SettingsModelTests
             new TestDataLocationProvider(),
             repository,
             publishEvent: notifications.Add);
+        var system = new SettingsSystem(model, notifications.Add);
 
         var applicator = new RecordingApplicator();
         model.RegisterApplicator(applicator);
@@ -573,7 +618,7 @@ public sealed class SettingsModelTests
 
         applicator.SettingsData.Value = "custom";
         await model.SaveAllAsync().ConfigureAwait(false);
-        await model.ApplyAllAsync().ConfigureAwait(false);
+        await system.ApplyAllAsync().ConfigureAwait(false);
         model.Reset<TestSettingsData>();
         applicator.SettingsData.Value = "dirty";
         model.ResetAll();
@@ -590,7 +635,7 @@ public sealed class SettingsModelTests
         });
     }
 
-    /// <summary>验证 ApplyAllAsync 在应用器失败时汇总 AggregateException 并不发布成功事件。</summary>
+    /// <summary>验证 SettingsSystem.ApplyAllAsync 在应用器失败时汇总 AggregateException 并不发布成功事件。</summary>
     [Test]
     public async Task ApplyAllAsync_WhenApplicatorFails_ThrowsAggregateExceptionWithoutNotification()
     {
@@ -599,12 +644,13 @@ public sealed class SettingsModelTests
             new TestDataLocationProvider(),
             new FakeSettingsDataRepository(),
             publishEvent: notifications.Add);
+        var system = new SettingsSystem(model, notifications.Add);
         model.RegisterApplicator(new FailingApplicator());
 
-        var ex = await Assert.CatchAsync<AggregateException>(() => model.ApplyAllAsync()).ConfigureAwait(false);
+        var ex = await Assert.CatchAsync<AggregateException>(() => system.ApplyAllAsync()).ConfigureAwait(false);
 
         Assert.That(ex!.InnerExceptions, Has.Count.EqualTo(1));
-        Assert.That(notifications, Is.Empty);
+        Assert.That(notifications.OfType<SettingsAppliedAllEvent>(), Is.Empty);
     }
 
     /// <summary>验证 InitializeAsync 在仓储读取失败或反序列化出不兼容类型时保留当前数据并抛出 AggregateException。</summary>
@@ -628,37 +674,14 @@ public sealed class SettingsModelTests
         Assert.That(mismatchModel.IsInitialized, Is.False);
     }
 
-    /// <summary>验证设置迁移器返回空对象或不兼容设置类型时被拒绝。</summary>
-    [Test]
-    public async Task InitializeAsync_WhenMigrationReturnsInvalidOrIncompatibleData_ThrowsAggregateException()
-    {
-        var repo1 = new FakeSettingsDataRepository();
-        var model1 = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repo1);
-        var current1 = model1.GetData<TestSettingsData>();
-        current1.Version = 2;
-        repo1.Stored["TestSettingsData"] = new TestSettingsData { Version = 1, Value = "old" };
-        model1.RegisterMigration(new NullResultMigration());
-
-        await Assert.CatchAsync<AggregateException>(() => model1.InitializeAsync()).ConfigureAwait(false);
-
-        var repo2 = new FakeSettingsDataRepository();
-        var model2 = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repo2);
-        var current2 = model2.GetData<TestSettingsData>();
-        current2.Version = 2;
-        repo2.Stored["TestSettingsData"] = new TestSettingsData { Version = 1, Value = "old" };
-        model2.RegisterMigration(new WrongTypeMigration());
-
-        await Assert.CatchAsync<AggregateException>(() => model2.InitializeAsync()).ConfigureAwait(false);
-    }
-
     /// <summary>
-    ///     验证所有 5 个内置设置数据类型经由真实 <see cref="JsonSerializer" /> 序列化与反序列化后，
+    ///     验证所有 5 个内置设置数据类型经由零反射源生成 <see cref="GFramework.Game.Serializer.JsonSerializer" /> 序列化与反序列化后，
     ///     具有公开 setter 的 <c>Version</c> 与 <c>LastModified</c> 均完整保留。
     /// </summary>
     [Test]
     public void BuiltInSettings_JsonSerializer_ShouldRoundTripVersionAndLastModified()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var expectedTimestamp = new DateTime(2024, 6, 15, 12, 34, 56, DateTimeKind.Utc);
         const string expectedTimestampIso = "2024-06-15T12:34:56Z";
 
@@ -703,20 +726,41 @@ public sealed class SettingsModelTests
     }
 
     /// <summary>
-    ///     验证使用真实 <see cref="JsonSerializer" /> 与 <see cref="UnifiedSettingsDataRepository" /> 加载持久化 JSON 时，
-    ///     旧版本号会真实触发 <see cref="SettingsModel{TRepository}" /> 迁移链，而高于当前运行时的版本号会被拒绝。
+    ///     验证使用真实 <see cref="GFramework.Game.Serializer.JsonSerializer" /> 与 UTF-8
+    ///     <see cref="UnifiedSettingsDataRepository" /> + <see cref="SaveMigrationGraph" /> 时，
+    ///     旧版文档会经由迁移图升级到目标版本。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task SettingsModel_WithRealJsonSerializer_ShouldTriggerMigrationAndRejectNewerVersion()
+    public async Task SettingsModel_WithRealJsonSerializer_ShouldMigrateViaSaveMigrationGraph()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var locationProvider = new DefaultSettingsLocationProvider();
+        var migrated = false;
+        var migrationGraph = new SaveMigrationGraph(
+        [
+            new SaveMigrationStep(
+                1,
+                2,
+                "Scale master volume to v2 range",
+                (block, _) =>
+                {
+                    migrated = true;
+                    var next = block.Clone();
+                    next.Version = 2;
+                    if (next.Data["sections"]?["audio"] is System.Text.Json.Nodes.JsonObject audioNode)
+                    {
+                        var oldVolume = audioNode["MasterVolume"]?.GetValue<float>() ?? 0.4f;
+                        audioNode["MasterVolume"] = oldVolume * 2.0f;
+                    }
 
-        // 1) 旧版本 JSON（Version = 0）必须触发 AudioSettings 的 0 -> 1 迁移器。
+                    return Task.FromResult(next);
+                }),
+        ]);
+
         var legacyStorage = new InMemoryStorage(serializer);
         const string legacyUnifiedJson =
-            """{"Version":1,"Sections":{"audio":"{\"MasterVolume\":0.4,\"Version\":0,\"LastModified\":\"2024-06-15T12:34:56Z\"}"}}""";
+            """{"version":1,"sections":{"audio":{"MasterVolume":0.4,"Version":1,"LastModified":"2024-06-15T12:34:56Z"}}}""";
         await legacyStorage.WriteSnapshotAsync(
             "user://settings.json",
             new StorageSnapshot(Encoding.UTF8.GetBytes(legacyUnifiedJson))).ConfigureAwait(false);
@@ -725,25 +769,33 @@ public sealed class SettingsModelTests
             legacyStorage,
             serializer,
             new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
-            "user://settings.json");
+            "user://settings.json",
+            migrationGraph: migrationGraph,
+            targetVersion: 2);
         var legacyModel = new SettingsModel<UnifiedSettingsDataRepository>(locationProvider, legacyRepository);
-        var migration = new AudioSettingsV0ToV1Migration();
-        legacyModel.RegisterMigration(migration);
         var legacyAudio = legacyModel.GetData<AudioSettings>();
 
         await legacyModel.InitializeAsync().ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
-            Assert.That(migration.Invoked, Is.True);
-            Assert.That(legacyAudio.Version, Is.EqualTo(1));
-            Assert.That(legacyAudio.MasterVolume, Is.EqualTo(0.8f));
+            Assert.That(migrated, Is.True);
+            Assert.That(legacyAudio.MasterVolume, Is.EqualTo(0.8f).Within(0.0001f));
         });
+    }
 
-        // 2) 新版本 JSON（Version = 99）必须被 SettingsModel 拒绝，并保留当前默认值。
+    /// <summary>
+    ///     验证高于当前目标版本的统一设置文档会被拒绝并保留当前默认值。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SettingsModel_WithRealJsonSerializer_ShouldRejectNewerDocumentVersion()
+    {
+        var serializer = GameTestsJsonContext.CreateSerializer();
+        var locationProvider = new DefaultSettingsLocationProvider();
         var newerStorage = new InMemoryStorage(serializer);
         const string newerUnifiedJson =
-            """{"Version":1,"Sections":{"audio":"{\"MasterVolume\":0.2,\"Version\":99,\"LastModified\":\"2024-06-15T12:34:56Z\"}"}}""";
+            """{"version":99,"sections":{"audio":{"MasterVolume":0.2,"Version":1,"LastModified":"2024-06-15T12:34:56Z"}}}""";
         await newerStorage.WriteSnapshotAsync(
             "user://settings.json",
             new StorageSnapshot(Encoding.UTF8.GetBytes(newerUnifiedJson))).ConfigureAwait(false);
@@ -762,64 +814,8 @@ public sealed class SettingsModelTests
         {
             Assert.That(ex, Is.Not.Null);
             Assert.That(newerModel.IsInitialized, Is.False);
-            Assert.That(newerAudio.Version, Is.EqualTo(1));
             Assert.That(newerAudio.MasterVolume, Is.EqualTo(1.0f));
         });
-    }
-
-    /// <summary>Starts cache rebuild and registration while the shared migration lock is held.</summary>
-    private static (Task InitializeTask, Task RegisterTask) StartConcurrentMigrationWork(
-        SettingsModel<FakeSettingsDataRepository> model)
-    {
-        var lockField = typeof(SettingsModel<FakeSettingsDataRepository>)
-            .GetField("_migrationMapLock", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.That(lockField, Is.Not.Null);
-
-        var migrationMapLock = lockField!.GetValue(model);
-        Assert.That(migrationMapLock, Is.Not.Null);
-
-        return WithSynchronizationLockHeld(migrationMapLock!, () =>
-        {
-            var initializeTask = Task.Run(() => model.InitializeAsync());
-            var registerTask = Task.Run(() => model.RegisterMigration(new TestLatestSettingsMigrationV2ToV3()));
-
-            Thread.Sleep(50);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(initializeTask.IsCompleted, Is.False);
-                Assert.That(registerTask.IsCompleted, Is.False);
-            });
-
-            return (initializeTask, registerTask);
-        });
-    }
-
-    /// <summary>
-    ///     以与被测代码相同的同步原语持有反射获取到的锁对象，避免在 .NET 9+ 上把 <see cref="System.Threading.Lock" />
-    ///     退化成 <see cref="Monitor" /> 语义，导致并发测试误判。
-    /// </summary>
-    /// <param name="syncRoot">通过反射读取到的私有锁字段。</param>
-    /// <typeparam name="TResult">持锁代码返回的结果类型。</typeparam>
-    /// <param name="action">持锁期间执行的断言与并发调度逻辑。</param>
-    /// <returns>持锁代码的返回值。</returns>
-    private static TResult WithSynchronizationLockHeld<TResult>(object syncRoot, Func<TResult> action)
-    {
-        ArgumentNullException.ThrowIfNull(syncRoot);
-        ArgumentNullException.ThrowIfNull(action);
-
-        if (syncRoot is System.Threading.Lock typedLock)
-        {
-            using (typedLock.EnterScope())
-            {
-                return action();
-            }
-        }
-
-        lock (syncRoot)
-        {
-            return action();
-        }
     }
 
     /// <summary>描述 <see cref="InvalidCloneableSettingsData" /> 的异常克隆返回模式。</summary>
@@ -835,26 +831,43 @@ public sealed class SettingsModelTests
         ReturnsIncompatibleType,
     }
 
-    private sealed class TestSettingsData : ISettingsData
+    private sealed class TestSettingsData : ISettingsData, ICloneable
     {
+        /// <summary>获取或设置测试设置文本值。</summary>
         public string Value { get; set; } = "default";
 
+        /// <inheritdoc />
         public int Version { get; set; } = 1;
 
+        /// <inheritdoc />
         public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
-        /// <summary>当作为 <see cref="LoadFrom" /> 源对象被复制时触发的观测回调。</summary>
+        /// <summary>当作为快照源对象被复制时触发的观测回调。</summary>
         public Action? OnSnapshotCopied
         {
             get; set;
         }
 
+        /// <inheritdoc />
+        public object Clone()
+        {
+            OnSnapshotCopied?.Invoke();
+            return new TestSettingsData
+            {
+                Value = Value,
+                Version = Version,
+                LastModified = LastModified,
+            };
+        }
+
+        /// <inheritdoc />
         public void Reset()
         {
             Value = "default";
             Version = 1;
         }
 
+        /// <inheritdoc />
         public void LoadFrom(ISettingsData source)
         {
             if (source is not TestSettingsData data)
@@ -869,39 +882,25 @@ public sealed class SettingsModelTests
         }
     }
 
-    private sealed class TestSettingsMigration : ISettingsMigration
-    {
-        public Type SettingsType => typeof(TestSettingsData);
-
-        public int FromVersion => 1;
-
-        public int ToVersion => 2;
-
-        public ISettingsData Migrate(ISettingsData oldData)
-        {
-            var data = (TestSettingsData)oldData;
-            return new TestSettingsData
-            {
-                Version = 2,
-                Value = $"{data.Value}-migrated",
-            };
-        }
-    }
-
     private sealed class TestLatestSettingsData : ISettingsData
     {
+        /// <summary>获取或设置最新版本测试设置文本值。</summary>
         public string Value { get; set; } = "default-v3";
 
+        /// <inheritdoc />
         public int Version { get; set; } = 3;
 
+        /// <inheritdoc />
         public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
+        /// <inheritdoc />
         public void Reset()
         {
             Value = "default-v3";
             Version = 3;
         }
 
+        /// <inheritdoc />
         public void LoadFrom(ISettingsData source)
         {
             if (source is not TestLatestSettingsData data)
@@ -912,44 +911,6 @@ public sealed class SettingsModelTests
             Value = data.Value;
             Version = data.Version;
             LastModified = data.LastModified;
-        }
-    }
-
-    private sealed class TestLatestSettingsMigrationV1ToV2 : ISettingsMigration
-    {
-        public Type SettingsType => typeof(TestLatestSettingsData);
-
-        public int FromVersion => 1;
-
-        public int ToVersion => 2;
-
-        public ISettingsData Migrate(ISettingsData oldData)
-        {
-            var data = (TestLatestSettingsData)oldData;
-            return new TestLatestSettingsData
-            {
-                Version = 2,
-                Value = $"{data.Value}-migrated",
-            };
-        }
-    }
-
-    private sealed class TestLatestSettingsMigrationV2ToV3 : ISettingsMigration
-    {
-        public Type SettingsType => typeof(TestLatestSettingsData);
-
-        public int FromVersion => 2;
-
-        public int ToVersion => 3;
-
-        public ISettingsData Migrate(ISettingsData oldData)
-        {
-            var data = (TestLatestSettingsData)oldData;
-            return new TestLatestSettingsData
-            {
-                Version = 3,
-                Value = $"{data.Value}-v3",
-            };
         }
     }
 
@@ -1384,11 +1345,18 @@ public sealed class SettingsModelTests
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <summary>获取累计保存调用次数。</summary>
+        public int SaveCount
+        {
+            get; private set;
+        }
+
         /// <inheritdoc />
         public async Task SaveAllAsync(
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
         {
+            SaveCount++;
             var materialized = dataList.ToArray();
             Started.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1414,28 +1382,33 @@ public sealed class SettingsModelTests
 
         public Dictionary<string, IData> Stored { get; } = new(StringComparer.Ordinal);
 
+        /// <inheritdoc />
         public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default) where T : class, IData, new()
         {
             return Task.FromResult(Stored.TryGetValue(location.Key, out var data) ? (T)data : new T());
         }
 
+        /// <inheritdoc />
         public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default) where T : class, IData
         {
             Stored[location.Key] = data;
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(Stored.ContainsKey(location.Key));
         }
 
+        /// <inheritdoc />
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default)
         {
             Stored.Remove(location.Key);
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task SaveAllAsync(IEnumerable<(IDataLocation location, IData data)> dataList, CancellationToken cancellationToken = default)
         {
             foreach (var (location, data) in dataList)
@@ -1452,6 +1425,7 @@ public sealed class SettingsModelTests
             return Task.FromResult(snapshot);
         }
 
+        /// <inheritdoc />
         public void RegisterDataType(IDataLocation location, Type type)
         {
             RegisteredTypes[location.Key] = type;
@@ -1460,6 +1434,7 @@ public sealed class SettingsModelTests
 
     private sealed class TestDataLocationProvider : IDataLocationProvider
     {
+        /// <inheritdoc />
         public IDataLocation GetLocation(Type type)
         {
             return new TestDataLocation(type.Name);
@@ -1468,10 +1443,13 @@ public sealed class SettingsModelTests
 
     private sealed class TestDataLocation(string key) : IDataLocation
     {
+        /// <inheritdoc />
         public string Key { get; } = key;
 
+        /// <inheritdoc />
         public StorageKinds Kinds => StorageKinds.Memory;
 
+        /// <inheritdoc />
         public string? Namespace => "tests";
 
         public IReadOnlyDictionary<string, string>? Metadata => null;
@@ -1559,71 +1537,27 @@ public sealed class SettingsModelTests
         }
     }
 
-    /// <summary>返回空引用的错误迁移器。</summary>
-    private sealed class NullResultMigration : ISettingsMigration
+    /// <summary>未重写 <see cref="AudioSettings.Clone" /> 的内置设置派生类，用于回归验证快照克隆回退路径。</summary>
+    private sealed class CustomAudioSettings : AudioSettings
     {
-        /// <inheritdoc />
-        public Type SettingsType => typeof(TestSettingsData);
+        /// <summary>获取或设置语音音量。</summary>
+        public float VoiceVolume { get; set; } = 0.8f;
 
         /// <inheritdoc />
-        public int FromVersion => 1;
-
-        /// <inheritdoc />
-        public int ToVersion => 2;
-
-        /// <inheritdoc />
-        public ISettingsData Migrate(ISettingsData oldData) => null!;
-    }
-
-    /// <summary>返回不兼容设置类型的错误迁移器。</summary>
-    private sealed class WrongTypeMigration : ISettingsMigration
-    {
-        /// <inheritdoc />
-        public Type SettingsType => typeof(TestSettingsData);
-
-        /// <inheritdoc />
-        public int FromVersion => 1;
-
-        /// <inheritdoc />
-        public int ToVersion => 2;
-
-        /// <inheritdoc />
-        public ISettingsData Migrate(ISettingsData oldData) => new TestLatestSettingsData { Version = 2 };
-    }
-
-    /// <summary>用于验证真实 JSON 反序列化后旧版 <see cref="AudioSettings" /> 迁移触发的测试迁移器。</summary>
-    private sealed class AudioSettingsV0ToV1Migration : ISettingsMigration
-    {
-        /// <summary>获取迁移器是否已被调用。</summary>
-        public bool Invoked
+        public override void Reset()
         {
-            get; private set;
+            base.Reset();
+            VoiceVolume = 0.8f;
         }
 
         /// <inheritdoc />
-        public Type SettingsType => typeof(AudioSettings);
-
-        /// <inheritdoc />
-        public int FromVersion => 0;
-
-        /// <inheritdoc />
-        public int ToVersion => 1;
-
-        /// <inheritdoc />
-        public ISettingsData Migrate(ISettingsData oldData)
+        public override void LoadFrom(ISettingsData source)
         {
-            Invoked = true;
-            var source = (AudioSettings)oldData;
-            return new AudioSettings
+            base.LoadFrom(source);
+            if (source is CustomAudioSettings other)
             {
-                MasterVolume = source.MasterVolume * 2.0f,
-                BgmVolume = source.BgmVolume,
-                SfxVolume = source.SfxVolume,
-                UiVolume = source.UiVolume,
-                AmbientVolume = source.AmbientVolume,
-                MasterMuted = source.MasterMuted,
-                MuteWhenUnfocused = source.MuteWhenUnfocused,
-            };
+                VoiceVolume = other.VoiceVolume;
+            }
         }
     }
 }

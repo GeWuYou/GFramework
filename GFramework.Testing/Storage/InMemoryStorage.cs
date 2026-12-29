@@ -8,26 +8,24 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
-using GFramework.Game.Abstractions.Storage;
 using GameInMemoryStorage = GFramework.Game.Storage.InMemoryStorage;
 
 namespace GFramework.Testing.Storage;
 
 /// <summary>
-///     Deterministic, thread-safe in-memory test double implementing <see cref="IStorage" />,
-///     <see cref="IStorageBackup" />, and <see cref="IExclusiveSnapshotStorage" /> with fault-injection hooks,
+///     Deterministic, thread-safe in-memory test double implementing <see cref="IStorage" /> with fault-injection hooks,
 ///     operation recording, and raw byte seeding for save/load failure tests.
 /// </summary>
 /// <param name="serializer">
-///     Optional <see cref="ISerializer" /> used by typed <c>Read</c>, <c>Write</c>, and
-///     <see cref="DeserializeSnapshot{T}" /> calls. May be <see langword="null" /> when only raw snapshot APIs are used.
+///     Optional <see cref="ISerializer" /> used by typed <c>ReadAsync</c> and <c>WriteAsync</c> calls.
+///     May be <see langword="null" /> when only raw snapshot APIs are used.
 /// </param>
 /// <remarks>
 ///     Storage semantics (key normalization, <c>user://</c> scheme preservation, path-traversal rejection, and virtual
 ///     directories) delegate directly to <see cref="GameInMemoryStorage" /> so test behavior stays aligned with runtime
 ///     storage contracts.
 /// </remarks>
-public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, IStorageBackup, IExclusiveSnapshotStorage
+public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage
 {
     private readonly GameInMemoryStorage _inner = new(serializer);
     private readonly List<FaultRule> _faultRules = [];
@@ -180,7 +178,7 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     public void SeedRawBytes(string key, byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        _inner.WriteSnapshotAsync(key, new StorageSnapshot(bytes)).GetAwaiter().GetResult();
+        _inner.SetSnapshot(key, new StorageSnapshot(bytes));
     }
 
     /// <summary>
@@ -200,30 +198,16 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     /// </summary>
     /// <param name="key">Storage key to inspect.</param>
     /// <returns>A copy of the stored bytes, or <see langword="null" /> when the key does not exist.</returns>
-    public byte[]? TryGetRawBytes(string key)
-    {
-        if (!_inner.Exists(key))
-        {
-            return null;
-        }
-
-        return _inner.ReadSnapshotAsync(key).GetAwaiter().GetResult().ToArray();
-    }
+    public byte[]? TryGetRawBytes(string key) =>
+        _inner.TryGetSnapshot(key, out var snapshot) ? snapshot.ToArray() : null;
 
     /// <summary>
     ///     Inspects UTF-8 decoded text for <paramref name="key" /> without triggering fault injection or recording an operation.
     /// </summary>
     /// <param name="key">Storage key to inspect.</param>
     /// <returns>The decoded text, or <see langword="null" /> when the key does not exist.</returns>
-    public string? TryGetText(string key)
-    {
-        if (!_inner.Exists(key))
-        {
-            return null;
-        }
-
-        return _inner.ReadSnapshotAsync(key).GetAwaiter().GetResult().ReadText();
-    }
+    public string? TryGetText(string key) =>
+        _inner.TryGetSnapshot(key, out var snapshot) ? snapshot.ReadText() : null;
 
     /// <summary>
     ///     Clears all stored entries and virtual directories while preserving fault rules and operation logs.
@@ -244,116 +228,82 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     }
 
     /// <inheritdoc />
-    public bool Exists(string key)
+    public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Exists, key, isAsync: false);
-        return _inner.Exists(key);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.Exists, key);
+        return _inner.ExistsAsync(key, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<bool> ExistsAsync(string key)
+    public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Exists, key, isAsync: true);
-        return _inner.ExistsAsync(key);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.Read, key);
+        return _inner.ReadAsync<T>(key, cancellationToken);
     }
 
     /// <inheritdoc />
-    public T Read<T>(string key)
+    public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Read, key, isAsync: false);
-        return _inner.Read<T>(key);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.Write, key);
+        return _inner.WriteAsync(key, value, cancellationToken);
     }
 
     /// <inheritdoc />
-    public T Read<T>(string key, T defaultValue)
+    public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Read, key, isAsync: false);
-        return _inner.Read(key, defaultValue);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.Delete, key);
+        return _inner.DeleteAsync(key, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<T> ReadAsync<T>(string key)
+    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Read, key, isAsync: true);
-        return _inner.ReadAsync<T>(key);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.ListDirectories, path ?? string.Empty);
+        return _inner.ListDirectoriesAsync(path ?? string.Empty, cancellationToken);
     }
 
     /// <inheritdoc />
-    public void Write<T>(string key, T value)
+    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Write, key, isAsync: false);
-        _inner.Write(key, value);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.ListFiles, path ?? string.Empty);
+        return _inner.ListFilesAsync(path ?? string.Empty, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task WriteAsync<T>(string key, T value)
+    public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Write, key, isAsync: true);
-        return _inner.WriteAsync(key, value);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.DirectoryExists, path ?? string.Empty);
+        return _inner.DirectoryExistsAsync(path ?? string.Empty, cancellationToken);
     }
 
     /// <inheritdoc />
-    public void Delete(string key)
+    public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
     {
-        GuardAndRecord(StorageOperation.Delete, key, isAsync: false);
-        _inner.Delete(key);
-    }
-
-    /// <inheritdoc />
-    public Task DeleteAsync(string key)
-    {
-        GuardAndRecord(StorageOperation.Delete, key, isAsync: true);
-        return _inner.DeleteAsync(key);
-    }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
-    {
-        GuardAndRecord(StorageOperation.ListDirectories, path ?? string.Empty, isAsync: true);
-        return _inner.ListDirectoriesAsync(path ?? string.Empty);
-    }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
-    {
-        GuardAndRecord(StorageOperation.ListFiles, path ?? string.Empty, isAsync: true);
-        return _inner.ListFilesAsync(path ?? string.Empty);
-    }
-
-    /// <inheritdoc />
-    public Task<bool> DirectoryExistsAsync(string path)
-    {
-        GuardAndRecord(StorageOperation.DirectoryExists, path ?? string.Empty, isAsync: true);
-        return _inner.DirectoryExistsAsync(path ?? string.Empty);
-    }
-
-    /// <inheritdoc />
-    public Task CreateDirectoryAsync(string path)
-    {
-        GuardAndRecord(StorageOperation.CreateDirectory, path ?? string.Empty, isAsync: true);
-        return _inner.CreateDirectoryAsync(path ?? string.Empty);
+        cancellationToken.ThrowIfCancellationRequested();
+        GuardAndRecord(StorageOperation.CreateDirectory, path ?? string.Empty);
+        return _inner.CreateDirectoryAsync(path ?? string.Empty, cancellationToken);
     }
 
     /// <inheritdoc />
     public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        GuardAndRecord(StorageOperation.ReadSnapshot, key, isAsync: true);
+        GuardAndRecord(StorageOperation.ReadSnapshot, key);
         return _inner.ReadSnapshotAsync(key, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public T DeserializeSnapshot<T>(StorageSnapshot snapshot)
-    {
-        GuardAndRecord(StorageOperation.DeserializeSnapshot, string.Empty, isAsync: false);
-        return _inner.DeserializeSnapshot<T>(snapshot);
     }
 
     /// <inheritdoc />
     public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        GuardAndRecord(StorageOperation.WriteSnapshot, key, isAsync: true);
+        GuardAndRecord(StorageOperation.WriteSnapshot, key);
         return _inner.WriteSnapshotAsync(key, snapshot, cancellationToken);
     }
 
@@ -364,14 +314,14 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        GuardAndRecord(StorageOperation.TryCreateSnapshot, key, isAsync: true);
+        GuardAndRecord(StorageOperation.TryCreateSnapshot, key);
         return _inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
     }
 
-    private void GuardAndRecord(StorageOperation operation, string key, bool isAsync)
+    private void GuardAndRecord(StorageOperation operation, string key)
     {
         var safeKey = key ?? string.Empty;
-        var context = new StorageFaultContext(operation, safeKey, isAsync);
+        var context = new StorageFaultContext(operation, safeKey, IsAsync: true);
         Func<StorageFaultContext, Exception?>? customInjector;
 
         Exception? injectedFault;
@@ -388,7 +338,7 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
 
         lock (_syncRoot)
         {
-            _operations.Add(new StorageOperationRecord(operation, safeKey, isAsync, injectedFault is not null));
+            _operations.Add(new StorageOperationRecord(operation, safeKey, IsAsync: true, injectedFault is not null));
         }
 
         if (injectedFault is not null)
@@ -418,20 +368,13 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         return null;
     }
 
-    /// <summary>
-    ///     Represents one registered fault-injection rule.
-    /// </summary>
     private sealed record FaultRule(
         StorageOperation Operation,
         string? KeyFilter,
         Func<StorageFaultContext, Exception> ExceptionFactory,
         bool OneShot)
     {
-        /// <summary>
-        ///     Returns <see langword="true" /> when this rule matches <paramref name="context" />.
-        /// </summary>
-        /// <param name="context">The current storage operation context.</param>
-        /// <returns><see langword="true" /> if the operation and optional key filter match; otherwise <see langword="false" />.</returns>
+        /// <summary>判断给定存储故障上下文是否命中本故障规则。</summary>
         public bool Matches(StorageFaultContext context)
         {
             if (Operation != context.Operation)

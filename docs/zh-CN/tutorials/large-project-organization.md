@@ -33,7 +33,7 @@ MyGame/
 │   ├── Composition/              # 单一 Architecture 组合根 + 分组服务聚合记录
 │   ├── Gameplay/                 # DodgeWorld、DodgePlayer、GameBoardAdapter、GameSceneFactory
 │   ├── Presentation/             # 菜单、HUD、GamePresentationState
-│   ├── Progress/                 # SaveService（将 SaveRepository<T> 适配到 IRunStore）
+│   ├── Progress/                 # SaveService（将 DodgeSaveStore / JsonSaveDocumentCodec 适配到 IRunStore）
 │   ├── Settings/                 # SettingsService（适配 GodotSettings 与音频/图形设置）
 │   └── Content/                  # 内容包与选择服务
 └── MyGame.Tests/                 # 面向 MyGame.Core 的快速纯 C# NUnit 测试

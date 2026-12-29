@@ -115,7 +115,7 @@ public sealed class GodotRuntimeExtensionsTests
     public void CreatesOnlySelectedSettingsApplicators()
     {
         var mode = new GodotAcceptance(["--smoke"]);
-        var serializer = new Game.Serializer.JsonSerializer();
+        var serializer = GodotTestsJsonContext.CreateSerializer();
         var model = GodotSettings.CreateModel(mode.CreateStorage(serializer), serializer, "settings.json",
             new InlineGameDispatcher(), audio: new AudioBusMap());
         Assert.That(model.GetApplicator<GodotAudioSettings>(), Is.Not.Null);
@@ -377,6 +377,7 @@ public sealed class GodotRuntimeExtensionsTests
 
     private sealed class YieldingAsyncPreComponent(Action<int> onCompletedThread) : IAsyncInitializable
     {
+        /// <inheritdoc />
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             await Task.Run(static () => Task.Yield(), cancellationToken).ConfigureAwait(false);
@@ -386,8 +387,10 @@ public sealed class GodotRuntimeExtensionsTests
 
     private sealed class BridgeDispatchTestArchitecture(IGameDispatcher dispatcher) : Architecture
     {
+        /// <summary>获取前置异步组件完成时所在的托管线程 ID。</summary>
         public int PreComponentCompletedOnThreadId { get; private set; } = -1;
 
+        /// <inheritdoc />
         protected override void ConfigureServices(IServiceCollection services)
         {
             services.AddComponent(

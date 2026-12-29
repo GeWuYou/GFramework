@@ -358,45 +358,39 @@ Fast, thread-safe in-memory implementation of `ISettingsDataRepository` for sett
 
 `public sealed class InMemoryStorage`
 
-Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests.
+Deterministic, thread-safe in-memory test double implementing `IStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests.
 
 > Storage semantics (key normalization, `user://` scheme preservation, path-traversal rejection, and virtual directories) delegate directly to `InMemoryStorage` so test behavior stays aligned with runtime storage contracts.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InMemoryStorage(ISerializer? serializer)` | Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests. |
+| Constructor | `InMemoryStorage(ISerializer? serializer)` | Deterministic, thread-safe in-memory test double implementing `IStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests. |
 | Property | `Func<StorageFaultContext, Exception?>? FaultInjector { get; set; }` | Gets or sets an optional custom fault-injection callback evaluated before every storage operation. Returning a non-`null` `Exception` aborts the operation by throwing it. |
 | Property | `int Count { get; }` | Gets the number of stored entries currently present in memory. |
 | Property | `IReadOnlyList<StorageOperationRecord> Operations { get; }` | Gets an immutable point-in-time snapshot of all recorded storage operations. |
-| Method | `bool Exists(string key)` | Inherited documentation. |
 | Method | `byte[]? TryGetRawBytes(string key)` | Inspects raw stored bytes for `key` without triggering fault injection or recording an operation. Returns: A copy of the stored bytes, or `null` when the key does not exist. |
 | Method | `int GetOperationCount(StorageOperation operation)` | Returns the number of recorded invocations of `operation`. Returns: The number of recorded invocations matching `operation`. |
 | Method | `string? TryGetText(string key)` | Inspects UTF-8 decoded text for `key` without triggering fault injection or recording an operation. Returns: The decoded text, or `null` when the key does not exist. |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
-| Method | `T Read<T>(string key)` | Inherited documentation. |
-| Method | `T Read<T>(string key, T defaultValue)` | Inherited documentation. |
-| Method | `Task CreateDirectoryAsync(string path)` | Inherited documentation. |
-| Method | `Task DeleteAsync(string key)` | Inherited documentation. |
-| Method | `Task WriteAsync<T>(string key, T value)` | Inherited documentation. |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | Inherited documentation. |
-| Method | `Task<bool> ExistsAsync(string key)` | Inherited documentation. |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<T> ReadAsync<T>(string key)` | Inherited documentation. |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Clear()` | Clears all stored entries and virtual directories while preserving fault rules and operation logs. |
 | Method | `void ClearFaults()` | Removes all queued fault rules and clears `InMemoryStorage.FaultInjector`. |
 | Method | `void ClearOperations()` | Clears the recorded operation log without modifying stored data or active fault rules. |
-| Method | `void Delete(string key)` | Inherited documentation. |
 | Method | `void FailAll(StorageOperation operation, Exception exception, string? keyFilter)` | Schedules a persistent fault rule that throws `exception` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
 | Method | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string? keyFilter)` | Schedules a persistent fault rule that invokes `exceptionFactory` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
 | Method | `void FailNext(StorageOperation operation, Exception exception, string? keyFilter)` | Schedules a one-shot fault that throws `exception` on the next matching operation. |
 | Method | `void Reset()` | Clears all stored entries, virtual directories, recorded operations, and fault rules. |
 | Method | `void SeedRawBytes(string key, byte[] bytes)` | Seeds raw bytes directly into memory without triggering fault injection or recording an operation. |
 | Method | `void SeedText(string key, string text)` | Seeds UTF-8 text directly into memory without triggering fault injection or recording an operation. |
-| Method | `void Write<T>(string key, T value)` | Inherited documentation. |
 
 ### `StorageFaultContext` {#type-gframework-testing-storage-storagefaultcontext}
 
@@ -420,16 +414,15 @@ Identifies the storage operation being executed on `InMemoryStorage` for fault i
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Field | `CreateDirectory` | Directory creation (`CreateDirectoryAsync`). |
-| Field | `Delete` | Key deletion (`Delete` / `DeleteAsync`). |
-| Field | `DeserializeSnapshot` | Snapshot deserialization (`DeserializeSnapshot`). |
+| Field | `Delete` | Key deletion (`DeleteAsync`). |
 | Field | `DirectoryExists` | Directory existence check (`DirectoryExistsAsync`). |
-| Field | `Exists` | Key existence check (`Exists` / `ExistsAsync`). |
+| Field | `Exists` | Key existence check (`ExistsAsync`). |
 | Field | `ListDirectories` | Child directory enumeration (`ListDirectoriesAsync`). |
 | Field | `ListFiles` | Child file enumeration (`ListFilesAsync`). |
-| Field | `Read` | Typed value read (`Read` / `ReadAsync`). |
+| Field | `Read` | Typed value read (`ReadAsync`). |
 | Field | `ReadSnapshot` | Raw lossless snapshot read (`ReadSnapshotAsync`). |
 | Field | `TryCreateSnapshot` | Atomic exclusive snapshot creation (`TryCreateSnapshotAsync`). |
-| Field | `Write` | Typed value write (`Write` / `WriteAsync`). |
+| Field | `Write` | Typed value write (`WriteAsync`). |
 | Field | `WriteSnapshot` | Raw lossless snapshot write (`WriteSnapshotAsync`). |
 
 ### `StorageOperationRecord` {#type-gframework-testing-storage-storageoperationrecord}

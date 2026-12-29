@@ -106,7 +106,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 ### Other lightweight tools in `Gameplay.Common` {#common-extras}
 
-- **`EmbeddedRules`**: loads embedded assembly rule data via `ReadBytes`, `ReadJson<T>`, and AOT-friendly `ReadJsonWithTypeInfo<T>`.
+- **`EmbeddedRules`**: loads embedded assembly rule data via `ReadBytes` and zero-reflection NativeAOT `ReadJson<T>(..., JsonTypeInfo<T>)`.
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**: derives downgrade/recovery thresholds for 30/60/120/144 Hz displays via `FrameBudgetOptions.ForRefreshRate(targetFps, ...)`.
 - **`BoundedExpressionEvaluator`**: pure C#, AOT-compatible math/comparison/boolean evaluator capped by token and depth limits, with custom numeric (`BoundedExpressionFunctionResolver`), string-argument (`BoundedExpressionStringFunctionResolver`), and static syntax validation (`TryValidate(expression, out error)`) hooks so malformed mod formulas can't blow the stack.
 - **`SlashCommandRegistry`**: slash-command parser and completion registry supporting `IsHidden` commands and custom `ArgumentCompleter` delegates.

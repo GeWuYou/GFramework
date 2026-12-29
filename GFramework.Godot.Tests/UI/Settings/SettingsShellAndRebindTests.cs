@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Input;
+using GFramework.Game.Setting;
 using GFramework.Godot.Input;
 using GFramework.Godot.UI.Settings;
 using Godot;
@@ -219,8 +220,507 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(section.ResetCalls, Is.EqualTo(1));
     }
 
+    /// <summary>
+    ///     验证跨分组共享 <see cref="SettingsDraftController{TDraft}" /> 的联合脏追踪、原子提交、回滚、
+    ///     单分组默认重置（保留其他分组未保存修改）与全分组默认重置。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellController_SharedDraft_Should_CoordinateDirtyCommitRevertAndScopedReset()
+    {
+        var committed = new TestShellDraft(Volume: 0.8f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var previewSnapshots = new List<TestShellDraft>();
+        var draftController = new SettingsDraftController<TestShellDraft>();
+        using var shell = CreateSharedDraftShell(
+            draftController,
+            () => committed,
+            defaults,
+            next => committed = next,
+            previewSnapshots.Add,
+            out var audio,
+            out var video);
+
+        var dirtyEvents = new List<bool>();
+        shell.DirtyStateChanged += (_, args) => dirtyEvents.Add(args.HasUnsavedChanges);
+
+        draftController.Update(static d => d with { Volume = 0.4f });
+        Assert.That(shell.HasSharedDraft && shell.HasUnsavedChanges && dirtyEvents[^1], Is.True);
+        draftController.Update(static d => d with { Volume = 0.8f });
+        Assert.That(shell.HasUnsavedChanges, Is.False);
+
+        await draftController.PreviewAsync(
+            static d => d with { Volume = 0.3f, Fullscreen = true },
+            static (_, _) => Task.CompletedTask);
+        Assert.That(shell.SelectSectionById("video"), Is.True);
+        Assert.That(await shell.ResetActiveSectionAsync(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(draftController.Current.Volume, Is.EqualTo(0.3f));
+            Assert.That(draftController.Current.Fullscreen, Is.True);
+            Assert.That(audio.SyncedDrafts[^1].Volume, Is.EqualTo(0.3f));
+            Assert.That(video.SyncedDrafts[^1].Fullscreen, Is.True);
+        });
+
+        await shell.RevertAllAsync();
+        Assert.That(shell.HasUnsavedChanges, Is.False);
+        Assert.That(previewSnapshots, Is.EqualTo((TestShellDraft[])[committed]));
+
+        await shell.ResetAllSectionsAsync();
+        var applied = await shell.ApplyAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(committed, Is.EqualTo(defaults));
+            Assert.That(shell.HasUnsavedChanges, Is.False);
+        });
+    }
+
+    private static SettingsShellController CreateSharedDraftShell(
+        SettingsDraftController<TestShellDraft> draftController,
+        Func<TestShellDraft> readCommitted,
+        TestShellDraft defaults,
+        Action<TestShellDraft> writeCommitted,
+        Action<TestShellDraft> onPreviewRevert,
+        out StubDraftSection audio,
+        out StubDraftSection video)
+    {
+        var shell = new SettingsShellController();
+        shell.ConfigureDraft(
+            draftController,
+            readCommitted,
+            () => defaults,
+            (next, _) =>
+            {
+                writeCommitted(next);
+                return Task.CompletedTask;
+            },
+            (reverted, _) =>
+            {
+                onPreviewRevert(reverted);
+                return Task.CompletedTask;
+            });
+
+        audio = new StubDraftSection("audio", "Audio", SettingsSectionOrders.Audio, static (c, d) => c with { Volume = d.Volume });
+        video = new StubDraftSection("video", "Video", SettingsSectionOrders.Video, static (c, d) => c with { Fullscreen = d.Fullscreen });
+        shell.RegisterDraftSection(audio);
+        shell.RegisterDraftSection(video);
+        return shell;
+    }
+
+    /// <summary>验证 RefreshLocalizedTexts、HandleCancelInput 路由优先级与 Dispose 解绑清理。</summary>
+    [Test]
+    public async Task SettingsShellController_LocalizationCancelRoutingAndDispose_Should_Work()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var section = new StubSettingsSection("controls", "Controls", SettingsSectionOrders.Controls)
+        {
+            OnApplyAsync = _ => gate.Task,
+        };
+        var controller = new SettingsShellController();
+        controller.RegisterSection(section);
+
+        var localizedRefreshed = 0;
+        controller.LocalizedTextsRefreshed += (_, _) => localizedRefreshed++;
+        controller.RefreshLocalizedTexts();
+        Assert.Multiple(() =>
+        {
+            Assert.That(section.LocalizedRefreshCalls, Is.EqualTo(1));
+            Assert.That(localizedRefreshed, Is.EqualTo(1));
+        });
+
+        // 1. 活动分组消费取消输入（如取消改键监听）时优先拦截且不触发 CancelRequested。
+        var cancelRequestedCount = 0;
+        controller.CancelRequested += (_, args) =>
+        {
+            cancelRequestedCount++;
+            args.Handled = true;
+        };
+        section.ConsumeCancelInput = true;
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.Zero);
+        });
+
+        // 2. 活动分组未消费时交由 CancelRequested 订阅者处理。
+        section.ConsumeCancelInput = false;
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.EqualTo(1));
+        });
+
+        // 3. 事务忙碌时直接吞掉取消输入，避免中途关闭导致半落盘。
+        section.MarkDirty(dirty: true);
+        var busyApply = controller.ApplyAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.EqualTo(1));
+        });
+        gate.SetResult();
+        await busyApply;
+
+        // 4. Dispose 解绑所有分组事件，后续分组状态变化不再触发外壳事件。
+        var dirtyAfterDispose = 0;
+        controller.DirtyStateChanged += (_, _) => dirtyAfterDispose++;
+        controller.Dispose();
+        section.MarkDirty(dirty: true);
+        Assert.That(dirtyAfterDispose, Is.Zero);
+    }
+
+    /// <summary>验证已注册草稿分组时重复调用 <see cref="SettingsShellController.ConfigureDraft{TDraft}" /> 会抛出 <see cref="InvalidOperationException" />，避免孤立既有分组。</summary>
+    [Test]
+    public async Task SettingsShellController_ConfigureDraft_WhenDraftSectionsRegistered_ShouldThrowInvalidOperationException()
+    {
+        var committed = new TestShellDraft(Volume: 0.7f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var firstDraft = new SettingsDraftController<TestShellDraft>();
+        using var shell = CreateSharedDraftShell(
+            firstDraft,
+            () => committed,
+            defaults,
+            next => committed = next,
+            static _ => { },
+            out _,
+            out _);
+
+        var secondDraft = new SettingsDraftController<TestShellDraft>();
+        _ = Assert.Throws<InvalidOperationException>(() =>
+            shell.ConfigureDraft(
+                secondDraft,
+                () => committed,
+                () => defaults,
+                static (_, _) => Task.CompletedTask));
+
+        // 原草稿绑定仍保持有效，既有分组可正常提交。
+        firstDraft.Update(static d => d with { Volume = 0.25f });
+        Assert.That(await shell.ApplyAllAsync(), Is.EqualTo(1));
+        Assert.That(committed.Volume, Is.EqualTo(0.25f));
+
+        // 全部注销草稿分组后允许重新配置共享草稿。
+        Assert.That(shell.UnregisterSection("audio"), Is.True);
+        Assert.That(shell.UnregisterSection("video"), Is.True);
+        Assert.DoesNotThrow(() =>
+            shell.ConfigureDraft(
+                secondDraft,
+                () => committed,
+                () => defaults,
+                static (_, _) => Task.CompletedTask));
+    }
+
+    /// <summary>验证 <see cref="SettingsShellTreeLifecycle" /> 在节点离开并重新进入场景树时重建令牌并幂等重连事件，而不重复构建视觉树。</summary>
+    [Test]
+    public void SettingsShellTreeLifecycle_ReenterTreeAfterExit_ShouldReconnectWithoutRebuildingTree()
+    {
+        var buildCount = 0;
+        var wireCount = 0;
+        var unwireCount = 0;
+        var syncCount = 0;
+        var lifecycle = new SettingsShellTreeLifecycle(
+            () => buildCount++,
+            () => wireCount++,
+            () => unwireCount++,
+            () => syncCount++);
+
+        // 首次进入场景树：_EnterTree 先于 _Ready，尚未建树时不提前绑定。
+        lifecycle.OnEnterTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsTreeBuilt, Is.False);
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(wireCount, Is.Zero);
+        });
+
+        lifecycle.OnReady();
+        var firstToken = lifecycle.LifetimeToken;
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildCount, Is.EqualTo(1));
+            Assert.That(wireCount, Is.EqualTo(1));
+            Assert.That(syncCount, Is.EqualTo(1));
+            Assert.That(firstToken.IsCancellationRequested, Is.False);
+        });
+
+        // 从场景树移除：解绑并取消当前挂载令牌。
+        lifecycle.OnExitTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(unwireCount, Is.EqualTo(1));
+            Assert.That(firstToken.IsCancellationRequested, Is.True);
+        });
+
+        // 重新加入场景树（Godot 不再触发 _Ready）：自动重连且不重建树、不双绑。
+        lifecycle.OnEnterTree();
+        lifecycle.OnEnterTree();
+        var secondToken = lifecycle.LifetimeToken;
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildCount, Is.EqualTo(1));
+            Assert.That(wireCount, Is.EqualTo(2));
+            Assert.That(unwireCount, Is.EqualTo(1));
+            Assert.That(syncCount, Is.EqualTo(3));
+            Assert.That(lifecycle.IsWired, Is.True);
+            Assert.That(secondToken.IsCancellationRequested, Is.False);
+        });
+
+        lifecycle.OnExitTree();
+        Assert.That(secondToken.IsCancellationRequested, Is.True);
+    }
+
+    /// <summary>验证在途 Commit 或 Revert 等待期间取消令牌触发（例如节点离开场景树）后，完成后不再回写 <see cref="IGameSettingsSection{TDraft}.SyncFromDraft" /> 触碰已释放控件。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_SharedDraft_WhenCanceledDuringInFlightCommitOrRevert_ShouldNotSyncFreedSections()
+    {
+        var committed = new TestShellDraft(Volume: 0.8f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRevert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var draft = new SettingsDraftController<TestShellDraft>();
+        using var shell = new SettingsShellController();
+        shell.ConfigureDraft(
+            draft,
+            () => committed,
+            () => defaults,
+            async (next, _) =>
+            {
+                commitStarted.TrySetResult();
+                await releaseCommit.Task.ConfigureAwait(false);
+                committed = next;
+            },
+            async (_, _) =>
+            {
+                revertStarted.TrySetResult();
+                await releaseRevert.Task.ConfigureAwait(false);
+            });
+
+        var audio = new StubDraftSection("audio", "Audio", SettingsSectionOrders.Audio, static (c, d) => c with { Volume = d.Volume });
+        shell.RegisterDraftSection(audio);
+
+        draft.Update(static d => d with { Volume = 0.4f });
+        using var commitCts = new CancellationTokenSource();
+        var applyTask = shell.ApplyAllAsync(commitCts.Token);
+        await commitStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var syncedBeforeCommitCancel = audio.SyncedDrafts.Count;
+        await commitCts.CancelAsync().ConfigureAwait(false);
+        releaseCommit.TrySetResult();
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => applyTask).ConfigureAwait(false);
+        Assert.That(audio.SyncedDrafts, Has.Count.EqualTo(syncedBeforeCommitCancel));
+
+        await draft.PreviewAsync(static d => d with { Volume = 0.2f }, static (_, _) => Task.CompletedTask, CancellationToken.None)
+            .ConfigureAwait(false);
+        using var revertCts = new CancellationTokenSource();
+        var revertTask = shell.RevertAllAsync(revertCts.Token);
+        await revertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var syncedBeforeRevertCancel = audio.SyncedDrafts.Count;
+        await revertCts.CancelAsync().ConfigureAwait(false);
+        releaseRevert.TrySetResult();
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => revertTask).ConfigureAwait(false);
+        Assert.That(audio.SyncedDrafts, Has.Count.EqualTo(syncedBeforeRevertCancel));
+    }
+
+    /// <summary>验证永久销毁调用 <see cref="SettingsShellTreeLifecycle.OnPermanentDestroy" /> 会释放内部控制器并解绑共享草稿，而临时退出场景树仍保持可复用。</summary>
+    [Test]
+    public void SettingsShellTreeLifecycle_PermanentDestroy_ShouldDisposeControllerAndUnsubscribeDraft()
+    {
+        var committed = new TestShellDraft(Volume: 0.7f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var draft = new SettingsDraftController<TestShellDraft>();
+        var controller = CreateSharedDraftShell(
+            draft,
+            () => committed,
+            defaults,
+            next => committed = next,
+            static _ => { },
+            out _,
+            out _);
+
+        var dirtyCount = 0;
+        controller.DirtyStateChanged += (_, _) => dirtyCount++;
+
+        var disposeCalls = 0;
+        var lifecycle = new SettingsShellTreeLifecycle(
+            static () => { },
+            static () => { },
+            static () => { },
+            static () => { },
+            () =>
+            {
+                disposeCalls++;
+                controller.Dispose();
+            });
+
+        lifecycle.OnReady();
+        lifecycle.OnExitTree();
+        lifecycle.OnEnterTree();
+        draft.Update(static d => d with { Volume = 0.5f });
+        Assert.Multiple(() =>
+        {
+            Assert.That(disposeCalls, Is.Zero);
+            Assert.That(dirtyCount, Is.EqualTo(1));
+        });
+
+        lifecycle.OnPermanentDestroy();
+        lifecycle.OnPermanentDestroy();
+        lifecycle.OnEnterTree();
+        draft.Update(static d => d with { Volume = 0.2f });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsPermanentlyDisposed, Is.True);
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(disposeCalls, Is.EqualTo(1));
+            Assert.That(dirtyCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>验证在途 <see cref="SettingsShellController.ApplyAllAsync" /> 或 <see cref="SettingsShellController.RevertAllAsync" /> 等待期间释放控制器不会因集合被清空而抛出 <see cref="InvalidOperationException" />。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_DisposeDuringInFlightApplyOrRevert_ShouldCompleteWithoutCollectionModifiedError()
+    {
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseApply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyController = new SettingsShellController();
+        var applyFirst = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnApplyAsync = async _ =>
+            {
+                applyStarted.TrySetResult();
+                await releaseApply.Task.ConfigureAwait(false);
+            },
+        };
+        var applySecond = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        applyController.RegisterSection(applyFirst);
+        applyController.RegisterSection(applySecond);
+        applyFirst.MarkDirty(dirty: true);
+        applySecond.MarkDirty(dirty: true);
+
+        var applyTask = applyController.ApplyAllAsync();
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        applyController.Dispose();
+        releaseApply.TrySetResult();
+        var applied = await applyTask.ConfigureAwait(false);
+
+        var revertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRevert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revertController = new SettingsShellController();
+        var revertFirst = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnRevertAsync = async _ =>
+            {
+                revertStarted.TrySetResult();
+                await releaseRevert.Task.ConfigureAwait(false);
+            },
+        };
+        var revertSecond = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        revertController.RegisterSection(revertFirst);
+        revertController.RegisterSection(revertSecond);
+
+        var revertTask = revertController.RevertAllAsync();
+        await revertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        revertController.Dispose();
+        releaseRevert.TrySetResult();
+        await revertTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(applySecond.ApplyCalls, Is.Zero);
+            Assert.That(applyController.IsBusy, Is.False);
+            Assert.That(revertSecond.RevertCalls, Is.Zero);
+            Assert.That(revertController.IsBusy, Is.False);
+        });
+    }
+
+    /// <summary>验证在遍历快照期间若后续分组被中途注销，控制器不会再调用已注销分组的回调。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_UnregisterSectionMidLoop_ShouldSkipRemovedSection()
+    {
+        using var controller = new SettingsShellController();
+        var second = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        var first = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnApplyAsync = ct =>
+            {
+                _ = ct;
+                _ = controller.UnregisterSection("second");
+                return Task.CompletedTask;
+            },
+        };
+        controller.RegisterSection(first);
+        controller.RegisterSection(second);
+        first.MarkDirty(dirty: true);
+        second.MarkDirty(dirty: true);
+
+        var applied = await controller.ApplyAllAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(first.ApplyCalls, Is.EqualTo(1));
+            Assert.That(second.ApplyCalls, Is.Zero);
+        });
+    }
+
+    private sealed record TestShellDraft(float Volume, bool Fullscreen);
+
+    private sealed class StubDraftSection(
+        string id,
+        string title,
+        int order,
+        Func<TestShellDraft, TestShellDraft, TestShellDraft> resetFunc)
+        : IGameSettingsSection<TestShellDraft>
+    {
+        /// <inheritdoc />
+        public string SectionId { get; } = id;
+
+        /// <inheritdoc />
+        public string Title { get; } = title;
+
+        /// <inheritdoc />
+        public int Order { get; } = order;
+
+        /// <summary>获取分组历次通过 SyncFromDraft 接收到的草稿快照记录。</summary>
+        public List<TestShellDraft> SyncedDrafts { get; } = [];
+
+        public int LocalizedRefreshCalls
+        {
+            get; private set;
+        }
+
+        public bool ConsumeCancelInput
+        {
+            get; set;
+        }
+
+        /// <inheritdoc />
+        public Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TestShellDraft> draft) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public void SyncFromDraft(TestShellDraft draft) => SyncedDrafts.Add(draft);
+
+        /// <inheritdoc />
+        public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
+
+        /// <inheritdoc />
+        public bool HandleCancelInput() => ConsumeCancelInput;
+
+        /// <summary>仅将指定草稿分组对应字段重置为默认值并同步全部分组。</summary>
+        public TestShellDraft ResetSectionToDefaults(TestShellDraft currentDraft, TestShellDraft defaultDraft) =>
+            resetFunc(currentDraft, defaultDraft);
+    }
+
     private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
     {
+        /// <inheritdoc />
         public override void Post(SendOrPostCallback d, object? state)
         {
             var prev = Current;
@@ -243,10 +743,18 @@ public sealed class SettingsShellAndRebindTests
             get; set;
         }
 
+        public Func<CancellationToken, Task>? OnRevertAsync
+        {
+            get; set;
+        }
+
+        /// <inheritdoc />
         public string SectionId { get; } = id;
 
+        /// <inheritdoc />
         public string Title { get; } = title;
 
+        /// <inheritdoc />
         public int Order { get; } = order;
 
         public bool IsDirty
@@ -269,20 +777,41 @@ public sealed class SettingsShellAndRebindTests
             get; private set;
         }
 
+        public int LocalizedRefreshCalls
+        {
+            get; private set;
+        }
+
+        public bool ConsumeCancelInput
+        {
+            get; set;
+        }
+
+        /// <inheritdoc />
         public event EventHandler? DirtyStateChanged;
 
+        /// <summary>设置测试分组脏状态并触发脏状态变更事件。</summary>
         public void MarkDirty(bool dirty)
         {
             IsDirty = dirty;
             DirtyStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <inheritdoc />
         public Control BuildContent(SettingsRowFactory rows) => throw new NotSupportedException();
 
+        /// <inheritdoc />
         public void RefreshFromSource()
         {
         }
 
+        /// <inheritdoc />
+        public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
+
+        /// <inheritdoc />
+        public bool HandleCancelInput() => ConsumeCancelInput;
+
+        /// <inheritdoc />
         public async Task ApplyAsync(CancellationToken cancellationToken = default)
         {
             ApplyCalls++;
@@ -294,13 +823,19 @@ public sealed class SettingsShellAndRebindTests
             MarkDirty(dirty: false);
         }
 
-        public Task RevertAsync(CancellationToken cancellationToken = default)
+        /// <summary>异步回滚共享草稿与预览并在宿主仍有效时同步全部草稿分组。</summary>
+        public async Task RevertAsync(CancellationToken cancellationToken = default)
         {
             RevertCalls++;
+            if (OnRevertAsync is not null)
+            {
+                await OnRevertAsync(cancellationToken).ConfigureAwait(true);
+            }
+
             MarkDirty(dirty: false);
-            return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task ResetToDefaultsAsync(CancellationToken cancellationToken = default)
         {
             ResetCalls++;

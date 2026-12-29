@@ -25,27 +25,21 @@ public sealed partial class GameplayCommonExtensionsTests
     [JsonSerializable(typeof(EmbeddedRuleDocument))]
     private sealed partial class TestRulesJsonContext : JsonSerializerContext;
 
-    /// <summary>验证源生成 JsonTypeInfo 重载可无反射读取内嵌 JSON 且不与传统 null options 重载产生歧义。</summary>
+    /// <summary>验证源生成 JsonTypeInfo 重载可无反射读取内嵌 JSON 并执行校验。</summary>
     [Test]
-    public void EmbeddedRules_ReadJsonWithTypeInfo_Should_DeserializeAndValidate()
+    public void EmbeddedRules_ReadJson_Should_DeserializeAndValidateWithTypeInfo()
     {
         var validated = false;
-        var doc = EmbeddedRules.ReadJsonWithTypeInfo(
+        var doc = EmbeddedRules.ReadJson(
             typeof(GameplayCommonExtensionsTests).Assembly,
             "Tests.Rules.json",
             TestRulesJsonContext.Default.EmbeddedRuleDocument,
             d => validated = string.Equals(d.Steps, "20", StringComparison.Ordinal));
-        var legacyNullOptions = EmbeddedRules.ReadJson<EmbeddedRuleDocument>(
-            typeof(GameplayCommonExtensionsTests).Assembly,
-            "Tests.Rules.json",
-            options: null,
-            validate: static _ => { });
 
         Assert.Multiple(() =>
         {
             Assert.That(doc.Steps, Is.EqualTo("20"));
             Assert.That(validated, Is.True);
-            Assert.That(legacyNullOptions.Steps, Is.EqualTo("20"));
         });
     }
 

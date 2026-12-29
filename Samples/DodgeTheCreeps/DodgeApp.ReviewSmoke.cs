@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 
 namespace DodgeTheCreeps;
 
+/// <summary>历史审查回归冒烟流程，覆盖必需内容修复、菜单反馈与未保存移动状态检查。</summary>
 public partial class DodgeApp
 {
     /// <summary>Exercises recoverable content removal and post-save movement through production views and actions.</summary>
@@ -86,7 +87,7 @@ public partial class DodgeApp
         await _storage.WriteAsync(dataRoot + "/content.json", new DodgeContentPreferences
         {
             Profile = new ContentPackProfile { EnabledPackages = RequiredRemovalPackages, LoadOrder = [] },
-        }).ConfigureAwait(true);
+        }, _lifetime.Token).ConfigureAwait(true);
     }
 
     /// <summary>Moves the native player after a save without advancing score, then observes the real discard dialog.</summary>

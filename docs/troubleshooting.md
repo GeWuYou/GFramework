@@ -12,7 +12,7 @@ key_apis:
   - "IAsyncInitializable"
   - "IEventBus"
   - "IGameDispatcher"
-  - "SaveRepository<T>"
+  - "VersionedDocumentStore<T>"
   - "SteamworksNativeResolver"
 difficulty: "intermediate"
 ---
@@ -66,7 +66,7 @@ See [Compose a Godot host](./godot/architecture.md) and [Mount Godot UI](./godot
 | Symptom | Likely root cause | Diagnostic check | Fix |
 | --- | --- | --- | --- |
 | Old save fails to load after a game update | Missing migration step from saved version to current schema version, or confirmation required before committing migration | Inspect the prepared `DocumentLoadResult<T>` / migration candidate diagnostics before committing | Register an incremental migration chain and handle confirmation states cleanly. See [Load and confirm](./game/data.md#load). |
-| Save file corrupted after crash or power loss | Writing directly to target file without atomic snapshot/backup strategy | Verify whether `IExclusiveSnapshotStorage` / `SaveRepository<T>` backup options are configured | Route saves through `SaveRepository<T>` with atomic staging and backups enabled, and verify `user://` write permissions. |
+| Save file corrupted after crash or power loss | Writing directly to target file without atomic snapshot/backup strategy | Verify whether `IStorage.WriteSnapshotAsync` / `VersionedDocumentStore<T>` or `GuardedSaveWorkflow` guards are configured | Route saves through `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` with atomic `StorageSnapshot` staging and backups, and verify `user://` write permissions. |
 
 ## Source generators {#generator-issues}
 

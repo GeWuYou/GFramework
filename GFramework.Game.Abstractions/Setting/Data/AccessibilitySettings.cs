@@ -6,7 +6,7 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 /// <summary>
 ///     通用的无障碍与视觉舒适度设置数据节（覆盖减少动态、减少闪光、震屏倍率、界面缩放、高对比度与字号档位等跨游戏共享偏好）。
 /// </summary>
-public class AccessibilitySettings : ISettingsData
+public class AccessibilitySettings : ISettingsData, ICloneable
 {
     private float _screenShakeScale = 1.0f;
     private float _uiScale = 1.0f;
@@ -87,7 +87,7 @@ public class AccessibilitySettings : ISettingsData
     public DateTime LastModified { get; set; } = DateTime.UtcNow;
 
     /// <inheritdoc />
-    public void Reset()
+    public virtual void Reset()
     {
         ReducedMotion = false;
         ReducedFlash = false;
@@ -100,7 +100,7 @@ public class AccessibilitySettings : ISettingsData
     }
 
     /// <inheritdoc />
-    public void LoadFrom(ISettingsData source)
+    public virtual void LoadFrom(ISettingsData source)
     {
         if (source is not AccessibilitySettings other)
         {
@@ -117,5 +117,16 @@ public class AccessibilitySettings : ISettingsData
         EnableTypewriterText = other.EnableTypewriterText;
         Version = other.Version;
         LastModified = other.LastModified;
+    }
+
+    /// <summary>
+    ///     创建脱离当前实例的无障碍设置独立副本。
+    /// </summary>
+    /// <returns>新的 <see cref="AccessibilitySettings" /> 副本。</returns>
+    public virtual object Clone()
+    {
+        var copy = new AccessibilitySettings();
+        copy.LoadFrom(this);
+        return copy;
     }
 }

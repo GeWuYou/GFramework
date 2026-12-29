@@ -14,7 +14,6 @@ using GFramework.Game.UI;
 using GFramework.Godot.Pause;
 using GFramework.Godot.Storage;
 using GFramework.Godot.UI;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 using Microsoft.Extensions.DependencyInjection;
 
 using DodgeTheCreeps.Advanced.Gameplay;
@@ -49,7 +48,7 @@ internal sealed class AdvancedGameArchitecture(AdvancedGameRoot host, GameLaunch
         services.AddSingleton<GameSession>();
         services.AddSingleton(_ => new DodgeLocalization(dispatcher));
         services.AddSingleton(provider => new GamePresentationState(provider.GetRequiredService<DodgeLocalization>()));
-        services.AddSingleton(static _ => new GodotFileStorage(new JsonSerializer()));
+        services.AddSingleton(static _ => new GodotFileStorage(DodgeAdvancedJsonContext.CreateSerializer()));
         services.AddSingleton(static _ => new PauseStackManager());
         services.AddSingleton(provider => new ModService(dispatcher, provider.GetRequiredService<WorldState>()));
         services.AddSingleton(provider =>

@@ -3,21 +3,21 @@ title: "Godot Storage Paths"
 description: "Choose res:// vs user:// paths, perform atomic JSON and raw byte snapshot writes with GodotFileStorage, and export safe local diagnostics."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotFileStorage", "StorageSnapshot", "IStorage", "IStorageBackup", "IExclusiveSnapshotStorage"]
+key_apis: ["GodotFileStorage", "StorageSnapshot", "IStorage"]
 difficulty: "intermediate"
 ---
 
 # Godot Storage Paths {#overview}
 
-Godot separates read-only packaged assets (`res://`) from writable per-user data (`user://`). `GFramework.Godot.Storage.GodotFileStorage` implements `IStorage`, `IStorageBackup`, `IExclusiveSnapshotStorage`, and `IDisposable` with fine-grained per-key async locks and atomic temp-file replacement.
+Godot separates read-only packaged assets (`res://`) from writable per-user data (`user://`). `GFramework.Godot.Storage.GodotFileStorage` implements the async-only `IStorage` contract (including first-class `ReadSnapshotAsync`, `WriteSnapshotAsync`, `TryCreateSnapshotAsync`) and `IDisposable` with fine-grained per-key async locks and atomic temp-file replacement.
 
 | Path Prefix | Purpose | Read Support | Write / Delete / Snapshot Support |
 | --- | --- | --- | --- |
-| `res://` | Bundled game assets, static JSON tables inside PCK | Yes (via Godot `FileAccess`; include raw JSON in your export preset) | **No** — writes/deletes throw `NotSupportedException`; snapshot APIs throw `ArgumentException` |
+| `res://` | Bundled game assets, static JSON tables inside PCK | Yes (via Godot `FileAccess`, executed synchronously on the caller's Godot thread before any async continuation; include raw JSON in your export preset) | **No** — writes/deletes throw `NotSupportedException`; snapshot APIs throw `ArgumentException` |
 | `user://` | Player settings, save slots, backups, local exports | Yes (resolved via `ProjectSettings.GlobalizePath` before async I/O) | Yes — atomic write to sibling temp file, then replace destination |
 
-::: warning Call `user://` Operations from the Godot Main Thread
-`GodotFileStorage` resolves `user://` paths via `ProjectSettings.GlobalizePath` **before the first `await`** so subsequent managed filesystem I/O can run asynchronously off the lock. Initiate `user://` file and directory operations from the Godot main thread, and reuse one shared `GodotFileStorage` instance so concurrent reads/writes to the same key share the same per-key lock.
+::: warning Call `user://` and `res://` Operations from the Godot Main Thread
+`GodotFileStorage` resolves `user://` paths via `ProjectSettings.GlobalizePath` and completes read-only `res://` `FileAccess` / `DirAccess` calls **before the first `await`**, never invoking Godot native file APIs after `ConfigureAwait(false)`. Initiate `user://` and `res://` operations from the Godot main thread, and reuse one shared `GodotFileStorage` instance so concurrent reads/writes to the same key share the same per-key lock.
 :::
 
 ## Save Existing JSON {#save-json}
@@ -40,7 +40,7 @@ If your game has already serialized a complete JSON string, encode it as UTF-8 b
 
 ```csharp
 using System.Text;
-using GFramework.Game.Abstractions.Storage;
+using GFramework.Core.Abstractions.Storage;
 
 await storage.WriteSnapshotAsync(
     "user://settings/player.json",
@@ -50,8 +50,8 @@ await storage.WriteSnapshotAsync(
 ### Semantics for Missing Files and Atomic Replacement
 
 - **Parent directories & atomic swap**: Writes create missing parent directories automatically, write the full payload to a sibling temporary file, and replace the destination in a single operation while preserving the exact filename. Atomic replacement applies to a single file and does not guarantee power-loss durability beyond the underlying filesystem.
-- **Missing files**: `ExistsAsync` returns `false`, `ReadAsync` throws `FileNotFoundException`, `DeleteAsync` succeeds as a no-op, and `Read(key, fallback)` returns the fallback. Permission errors and invalid JSON always surface to the caller.
-- **Lossless backups & versioned saves**: Use `ReadSnapshotAsync` / `WriteSnapshotAsync` whenever backups must preserve exact original bytes, and use [versioned save repositories](../game/data.md) for save slots and schema migrations.
+- **Missing files**: `ExistsAsync` returns `false`, `ReadAsync` throws `FileNotFoundException`, and `DeleteAsync` succeeds as a no-op. Permission errors and invalid JSON always surface to the caller.
+- **Lossless backups & versioned saves**: Use `ReadSnapshotAsync` / `WriteSnapshotAsync` whenever backups must preserve exact original bytes, and use [versioned document stores and workflows](../game/data.md) for save slots and schema migrations.
 
 ## Local Diagnostics Bundle Example {#diagnostics-bundle}
 
@@ -80,13 +80,13 @@ The sample writes and verifies three synthetic archives under `user://diagnostic
 | Type | Namespace | Threading | Ownership / Disposal |
 | --- | --- | --- | --- |
 | `GodotFileStorage` | `GFramework.Godot.Storage` | Initiate `user://` calls on Godot main thread | Implements `IDisposable`; dispose in host teardown after all writers stop. |
-| `StorageSnapshot` | `GFramework.Game.Abstractions.Storage` | Thread-safe immutable bytes | Lossless byte buffer for backup and raw UTF-8 snapshot I/O. |
+| `StorageSnapshot` | `GFramework.Core.Abstractions.Storage` | Thread-safe immutable bytes | Lossless byte buffer for backup and raw UTF-8 snapshot I/O. |
 
 ## Next Steps
 
 <NextStepCards :columns="2" :items='[
-  { "title": "Implement Saves Tutorial", "description": "Persist recoverable snapshots with SaveRepository and GodotFileStorage.", "href": "/tutorials/save-system", "badge": "Tutorial" },
-  { "title": "Apply Godot Settings", "description": "Coordinate coalesced settings saves with GodotSettingsRuntime.", "href": "/godot/setting", "badge": "Settings" },
+  { "title": "Implement Saves Tutorial", "description": "Persist recoverable snapshots with VersionedDocumentStore and GodotFileStorage.", "href": "/tutorials/save-system", "badge": "Tutorial" },
+  { "title": "Apply Godot Settings", "description": "Coordinate coalesced settings saves and shutdown directly with SettingsModel.", "href": "/godot/setting", "badge": "Settings" },
   { "title": "Core Storage & Snapshots", "description": "Learn atomic replacement, backups, and exclusive snapshot creation.", "href": "/game/storage", "badge": "Game" },
   { "title": "Migrate Versioned Saves", "description": "Upgrade and downgrade save schemas safely with SaveMigrationGraph.", "href": "/tutorials/data-migration", "badge": "Migration" }
 ]' />

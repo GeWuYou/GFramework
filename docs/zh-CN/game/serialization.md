@@ -15,14 +15,14 @@ GFramework 的存储与数据仓库依赖 `GFramework.Core.Abstractions.Serializ
 
 | 需求 | 推荐 API | 所属包 / 命名空间 |
 | --- | --- | --- |
-| 常规类型化存储（`FileStorage`、`DataRepository`、`SettingsModel`） | `ISerializer` / `JsonSerializer` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
+| 常规类型化存储（`FileStorage`、`SettingsModel`） | `ISerializer` / `JsonSerializer(IJsonTypeInfoResolver)` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
 | 运行时才确定类型的多分区读写（如 `UnifiedSettingsDataRepository`） | `IRuntimeTypeSerializer` / `JsonSerializer` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
-| 零反射、AOT 友好的单文件版本化文档 | 显式 `Func<T, string>` + `Func<string, DocumentParseResult<T>>` 配合 `System.Text.Json` 源生成 | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>`（见[数据与版本化存档](./data.md#versioned-document-store)） |
+| 零反射、AOT 友好的单文件版本化文档 | 显式 `Func<T, ReadOnlyMemory<byte>>` + `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` 配合 `System.Text.Json` 源生成 | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>`（见[数据与版本化存档](./data.md#versioned-document-store)） |
 | 零反射联机报文编解码 | `JsonPacketCodec<TEnvelope>` 配合 `JsonTypeInfo<TEnvelope>` | `GeWuYou.GFramework.Networking`（见[网络](../networking/index.md#codec-and-loopback)） |
 
 ## 配置 `JsonSerializer`
 
-`GFramework.Game.Serializer.JsonSerializer` 基于 `System.Text.Json` 实现 `IRuntimeTypeSerializer`（继承自 `ISerializer`）：
+自 v5.0 起，`GFramework.Game.Serializer.JsonSerializer` 全面移除反射回退并面向 NativeAOT 设计。构造时必须传入源生成 `IJsonTypeInfoResolver`（`JsonSerializerContext`）或已配置 `TypeInfoResolver` / `TypeInfoResolverChain` 的 `JsonSerializerOptions`：
 
 ```csharp
 using System.Text.Encodings.Web;
@@ -36,7 +36,8 @@ var options = new JsonSerializerOptions
 {
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    TypeInfoResolver = MyAppJsonContext.Default,
 };
 options.Converters.Add(new JsonStringEnumConverter());
 
@@ -66,5 +67,5 @@ using var storage = new FileStorage("GameData", serializer, ".json");
 
 <NextStepCards :columns="2" :items='[
   {"title": "文件存储", "description": "将 JsonSerializer 接入 FileStorage、ScopedStorage 或 InMemoryStorage。", "href": "/game/storage", "badge": "存储"},
-  {"title": "数据与版本化存档", "description": "了解 SaveRepository 或搭配 System.Text.Json 源生成的 VersionedDocumentStore。", "href": "/game/data", "badge": "持久化"}
+  {"title": "数据与版本化存档", "description": "了解搭配 System.Text.Json 源生成的 VersionedDocumentStore、SaveCatalogStore 与 JsonSaveDocumentCodec。", "href": "/game/data", "badge": "持久化"}
 ]' />

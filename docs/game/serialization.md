@@ -15,14 +15,14 @@ GFramework's storage and repository services accept pluggable serialization cont
 
 | Need | API | Package / Namespace |
 | --- | --- | --- |
-| Typed storage (`FileStorage`, `DataRepository`, `SettingsModel`) | `ISerializer` / `JsonSerializer` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
+| Typed storage (`FileStorage`, `SettingsModel`) | `ISerializer` / `JsonSerializer(IJsonTypeInfoResolver)` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
 | Polymorphic or runtime-discovered types (e.g., `UnifiedSettingsDataRepository`) | `IRuntimeTypeSerializer` / `JsonSerializer` | `GFramework.Core.Abstractions.Serializer` · `GFramework.Game.Serializer` |
-| Zero-reflection, AOT-friendly single-file documents | Explicit `Func<T, string>` + `Func<string, DocumentParseResult<T>>` with `System.Text.Json` source generation | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` ([Data and versioned saves](./data.md#versioned-document-store)) |
+| Zero-reflection, AOT-friendly single-file documents | Explicit `Func<T, ReadOnlyMemory<byte>>` + `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` with `System.Text.Json` source generation | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` ([Data and versioned saves](./data.md#versioned-document-store)) |
 | Zero-reflection network envelopes | `JsonPacketCodec<TEnvelope>` with `JsonTypeInfo<TEnvelope>` | `GeWuYou.GFramework.Networking` ([Networking](../networking/index.md#codec-and-loopback)) |
 
 ## Configuring `JsonSerializer`
 
-`GFramework.Game.Serializer.JsonSerializer` implements `IRuntimeTypeSerializer` (which extends `ISerializer`) on top of `System.Text.Json`:
+In v5.0, `GFramework.Game.Serializer.JsonSerializer` is strictly reflection-free and NativeAOT-ready. Always supply a source-generated `IJsonTypeInfoResolver` (`JsonSerializerContext`) or `JsonSerializerOptions` configured with a `TypeInfoResolver` / `TypeInfoResolverChain`:
 
 ```csharp
 using System.Text.Encodings.Web;
@@ -36,7 +36,8 @@ var options = new JsonSerializerOptions
 {
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    TypeInfoResolver = MyAppJsonContext.Default,
 };
 options.Converters.Add(new JsonStringEnumConverter());
 
@@ -66,5 +67,5 @@ Share one consistently configured serializer instance across collaborating `ISto
 
 <NextStepCards :columns="2" :items='[
   {"title": "File storage", "description": "Wire JsonSerializer into FileStorage, ScopedStorage, or InMemoryStorage.", "href": "/game/storage", "badge": "Storage"},
-  {"title": "Data and versioned saves", "description": "Use SaveRepository or zero-reflection System.Text.Json with VersionedDocumentStore.", "href": "/game/data", "badge": "Persistence"}
+  {"title": "Data and versioned saves", "description": "Use VersionedDocumentStore, SaveCatalogStore, and JsonSaveDocumentCodec with System.Text.Json source generation.", "href": "/game/data", "badge": "Persistence"}
 ]' />

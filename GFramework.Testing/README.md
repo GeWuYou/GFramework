@@ -8,7 +8,7 @@
 
 - **架构测试宿主（`Architectures`）**：`TestArchitectureHarness` 封装测试 `IArchitecture` 的注册、启停、服务解析与幂等释放，默认静默日志。
 - **确定性时间源（`Time`）**：`ManualTimeSource` 继承 `TimeProvider` 并实现 `ITimeSource` / `ITimeProvider`，用 `Advance` 与 `StepFrames` 精确步进帧与计时器。
-- **故障注入存储（`Storage`）**：`InMemoryStorage` 实现 `IStorage`、`IStorageBackup` 与 `IExclusiveSnapshotStorage`，支持 `FailNext` / `FaultInjector` 模拟磁盘满或损坏恢复。
+- **故障注入存储（`Storage`）**：`InMemoryStorage` 实现全异步 `IStorage`（含一等原始字节快照读写与排他建档），支持 `FailNext` / `FaultInjector` 模拟磁盘满或损坏恢复。
 - **事件录制与设置替身（`Events`、`Settings`）**：`EventRecorder<TEvent>` 按序记录事件并自动退订；`InMemorySettingsRepository` 提供线程安全设置读写与故障注入。
 
 仅依赖 `Core`、`Game` 及其 `.Abstractions` 包，可配合任意 .NET 测试运行器。
@@ -21,7 +21,7 @@ Test-framework-agnostic, NativeAOT-compatible test doubles and harnesses for GFr
 
 - **Architecture harness (`Architectures`)**: `TestArchitectureHarness` builds, starts, queries, and idempotently tears down a test `IArchitecture` with silent logging.
 - **Deterministic clock (`Time`)**: `ManualTimeSource` inherits `TimeProvider` and implements `ITimeSource` / `ITimeProvider`, with `Advance`, `StepFrames`, and deterministic timers.
-- **Fault-injectable storage (`Storage`)**: `InMemoryStorage` implements `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with `FailNext` / `FaultInjector` hooks.
+- **Fault-injectable storage (`Storage`)**: `InMemoryStorage` implements async-only `IStorage` (including first-class raw snapshot reads/writes and exclusive creation) with `FailNext` / `FaultInjector` hooks.
 - **Event recorder & settings double (`Events`, `Settings`)**: `EventRecorder<TEvent>` records ordered events with `IDisposable` cleanup; `InMemorySettingsRepository` backs `ISettingsDataRepository` with optional fault hooks.
 
 Depends only on `Core`, `Game`, and their `.Abstractions` packages, and works with any .NET test runner.

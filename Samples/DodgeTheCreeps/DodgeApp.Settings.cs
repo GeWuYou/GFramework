@@ -104,7 +104,7 @@ public partial class DodgeApp
                 ApplyNativePreferences(candidate, Preferences);
                 // Storage already provides a complete temporary-file replacement. A write failure
                 // retains its old file; native state is restored before the error reaches the view.
-                await _storage.WriteAsync(_dataRoot + "/preferences.json", candidate).ConfigureAwait(true);
+                await _storage.WriteAsync(_dataRoot + "/preferences.json", candidate, _lifetime.Token).ConfigureAwait(true);
             }
             catch (Exception exception)
             {

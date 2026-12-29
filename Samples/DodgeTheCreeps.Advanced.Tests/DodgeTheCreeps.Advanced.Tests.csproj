@@ -13,5 +13,13 @@
     <PackageReference Include="NUnit"/>
     <PackageReference Include="NUnit3TestAdapter"/>
     <ProjectReference Include="../DodgeTheCreeps.Advanced.Core/DodgeTheCreeps.Advanced.Core.csproj"/>
+    <ProjectReference Include="../../GFramework.Game/GFramework.Game.csproj"/>
+    <ProjectReference Include="../../GFramework.Game.Yaml/GFramework.Game.Yaml.csproj"/>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../DodgeTheCreeps.Advanced/DodgeProgress.cs" Link="Progress/DodgeProgress.cs"/>
+    <Compile Include="../DodgeTheCreeps.Advanced/Content/DodgeContentPreferences.cs" Link="Content/DodgeContentPreferences.cs"/>
+    <Compile Include="../DodgeTheCreeps.Advanced/Progress/DodgeAdvancedJsonContext.cs" Link="Progress/DodgeAdvancedJsonContext.cs"/>
+    <Compile Include="../DodgeTheCreeps.Advanced/Progress/DodgeSaveStore.cs" Link="Progress/DodgeSaveStore.cs"/>
   </ItemGroup>
 </Project>

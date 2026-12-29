@@ -153,8 +153,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `byte[] ReadBytes(Assembly assembly, string name)` | — |
-| Method | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options, Action<T>? validate)` | — |
-| Method | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | — |
+| Method | `T ReadJson<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | — |
 
 ### `EventBuffer` {#type-gframework-gameplay-common-eventbuffer}
 

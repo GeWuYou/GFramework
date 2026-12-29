@@ -19,7 +19,7 @@ public partial class DodgeApp
         using var paused = _pause.PauseScope("External DLL adoption acceptance");
         Require(CanStart, "Mod session did not prepare: " + _content.Error);
         var key = _dataRoot + "/modding-stage.json";
-        var stage = continuation ? await _storage.ReadAsync<int>(key).ConfigureAwait(true) : 0;
+        var stage = continuation ? await _storage.ReadAsync<int>(key, _lifetime.Token).ConfigureAwait(true) : 0;
         if (stage == 0)
         {
             await PrepareCodeSelectionSmokeAsync().ConfigureAwait(true);
@@ -56,7 +56,7 @@ public partial class DodgeApp
         }
         else
             throw new InvalidOperationException("Unknown modding acceptance stage.");
-        await _storage.WriteAsync(key, stage + 1).ConfigureAwait(true);
+        await _storage.WriteAsync(key, stage + 1, _lifetime.Token).ConfigureAwait(true);
         GD.Print("DODGE_MODDING_RESULT PASS " + stage.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (stage < 3)
             GD.Print("DODGE_MODDING_NEXT " + _smokeId);
@@ -126,7 +126,7 @@ public partial class DodgeApp
     }
 
     /// <summary>Inspects the sample mod's plain JSON through its active owner scope.</summary>
-    private int ReadBonusAwards() => (int?)_modState.ForMod("code-bonus").Read<JsonObject>()?["score"]?["Awards"] ?? 0;
+    private int ReadBonusAwards() => (int?)_modState.ForMod("code-bonus").ReadObject()?["score"]?["Awards"] ?? 0;
 
     /// <summary>Crosses one score boundary on a deterministic protected board rather than racing random collisions.</summary>
     private void AdvanceModScore()

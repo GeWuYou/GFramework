@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 82 |
+| 已记录类型数 | 68 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -36,7 +36,7 @@ generated: true
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
 | [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
-| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 5 |
+| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
 
 ## `GFramework.Game.Config` {#ns-gframework-game-config}
@@ -237,58 +237,6 @@ generated: true
 | 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规自动存档刷盘之间的最小间隔秒数（默认 `5.0` 秒），用于限制磁盘写入频率。 |
 | 方法 | `void Validate(string paramName)` | 校验各项时间参数均为有限非负数。 |
 
-### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
-
-`public sealed class ContentSaveIssue`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string? packId, ContentReference? reference)` | — |
-| 属性 | `bool Blocking { get; }` | — |
-| 属性 | `ContentReference? Reference { get; }` | — |
-| 属性 | `ContentSaveIssueKind Kind { get; }` | — |
-| 属性 | `string Detail { get; }` | — |
-| 属性 | `string? PackId { get; }` | — |
-
-### `ContentSaveIssueKind` {#type-gframework-game-data-contentsaveissuekind}
-
-`public enum ContentSaveIssueKind`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 字段 | `AdditionalPack` | — |
-| 字段 | `IncompatiblePack` | — |
-| 字段 | `LoadOrderChanged` | — |
-| 字段 | `MissingContent` | — |
-| 字段 | `MissingMetadata` | — |
-| 字段 | `MissingPack` | — |
-
-### `ContentSaveOptions` {#type-gframework-game-data-contentsaveoptions}
-
-`public sealed class ContentSaveOptions`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ContentSaveOptions()` | — |
-| 属性 | `Func<ContentCatalog> CurrentCatalog { get; init; }` | — |
-| 属性 | `Func<ContentPackStamp, ContentPackStamp, bool>? IsPackCompatible { get; init; }` | — |
-| 属性 | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>>? RecoverAsync { get; init; }` | — |
-| 属性 | `Func<SaveDocument, IEnumerable<ContentReference>> EnumerateReferences { get; init; }` | — |
-
-### `ContentSaveReport` {#type-gframework-game-data-contentsavereport}
-
-`public sealed class ContentSaveReport`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `bool HasChanges { get; }` | — |
-| 属性 | `bool RequiresRecovery { get; }` | — |
-| 属性 | `ContentSnapshot CurrentContent { get; }` | — |
-| 属性 | `ContentSnapshot? SavedContent { get; }` | — |
-| 属性 | `int Slot { get; }` | — |
-| 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
-| 属性 | `string SourceFingerprint { get; }` | — |
-
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -302,22 +250,6 @@ generated: true
 | 属性 | `StorageKinds Kinds { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string Key { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string? Namespace { get; }` | 继承自基类或接口文档。 |
-
-### `DataRepository` {#type-gframework-game-data-datarepository}
-
-`public class DataRepository`
-
-数据仓库类，用于管理游戏数据的存储和读取。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `DataRepository(IStorage storage, DataRepositoryOptions? options, Action<object>? publishEvent, ILogger? observerLogger)` | 数据仓库类，用于管理游戏数据的存储和读取。 |
-| 方法 | `DataRepository RegisterDataType<T>()` | — |
-| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的数据 |
-| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个数据项 |
-| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 |
-| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在返回true，否则返回false |
-| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
 
 ### `DefaultSettingsLocationProvider` {#type-gframework-game-data-defaultsettingslocationprovider}
 
@@ -342,8 +274,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | 为只公开基本存储接口的工厂结果登记同一个存储及其备份能力。释放仍由调用者负责。 返回：原服务集合。 |
-| 方法 | `IServiceCollection AddDocumentStorage<TStorage>(IServiceCollection services, TStorage storage)` | 登记唯一的存储实例。实例由调用者持有并在所有文档停止后释放。 返回：原服务集合。 |
+| 方法 | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | 登记唯一的 `IStorage` 单例；实例由调用者持有并在所有文档停止后释放。 返回：原服务集合。 |
 
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
@@ -355,8 +286,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用 `IStorage` 与零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化单文件守卫槽。 |
 | 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。 |
-| 构造函数 | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用 `IStorageBackup` 与零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化单文件守卫槽。 |
 | 构造函数 | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托（透传至底层 `VersionedDocumentStore<T>.OffloadSerialization`）。 |
@@ -383,6 +314,38 @@ generated: true
 | 属性 | `DocumentLoadResult<TCheckpoint> Checkpoint { get; init; }` | 局内断点槽的加载结果。 |
 | 属性 | `DocumentLoadResult<TProfile> Profile { get; init; }` | 主档案槽的加载结果。 |
 
+### `GuardedSaveWorkflow` {#type-gframework-game-data-guardedsaveworkflow}
+
+`public sealed class GuardedSaveWorkflow`
+
+通用多槽位守卫存档工作流：支持按稳定槽位标识动态注册任意数量的异构 `IGuardedDocumentSlot<T>`（不限于固定双槽 Profile + Checkpoint）， 提供统一的批量加载、跨槽位恢复状态巡检、按键串行受保护保存/删除以及多槽位两阶段安全结算与失败清理重试。
+
+> 所有类型擦除均通过静态泛型适配器在注册期完成，全程零反射且完全兼容 NativeAOT。 每个已注册槽位拥有独立异步串行闸门，并追踪槽位写入版本与观察指纹以防止跨会话误删新写入数据。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GuardedSaveWorkflow()` | — |
+| 属性 | `bool AnyRequiresRecovery { get; }` | 获取任意已注册槽位是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
+| 属性 | `bool HasPendingCleanups { get; }` | 获取是否存在上一轮两阶段结算遗留的待重试槽位清理。 |
+| 属性 | `IReadOnlyList<string> PendingCleanupSlotIds { get; }` | 获取当前待重试清理的槽位标识只读列表。 |
+| 属性 | `IReadOnlyList<string> SlotIds { get; }` | 获取按注册顺序排列的只读槽位标识列表。 |
+| 属性 | `IReadOnlyList<string> SlotsRequiringRecovery { get; }` | 获取当前全部处于需要确认恢复状态的槽位标识列表。 |
+| 方法 | `bool ContainsSlot(string slotId)` | 检查指定标识的槽位是否已注册。 返回：已注册返回 `true`，否则返回 `false`。 |
+| 方法 | `bool SlotRequiresRecovery(string slotId)` | 检查指定槽位是否处于需要确认恢复的状态。 返回：处于损坏或不兼容版本状态时返回 `true`。 |
+| 方法 | `bool TryGetSlot<T>(string slotId, out IGuardedDocumentSlot<T>? slot)` | 尝试按标识与期望文档类型获取已注册的守卫槽位。 返回：槽位存在且类型匹配时返回 `true`。 |
+| 方法 | `bool UnregisterSlot(string slotId, bool disposeIfOwned)` | 按标识移除已注册的守卫文档槽位。 返回：成功移除返回 `true`；未找到返回 `false`。 |
+| 方法 | `DocumentLoadStatus GetSlotStatus(string slotId)` | 获取指定槽位最近一次观察到的文档加载状态。 返回：槽位当前状态。 |
+| 方法 | `GuardedSaveWorkflow RegisterSlot<T>(string slotId, IGuardedDocumentSlot<T> slot, bool ownsSlot)` | 注册一个命名守卫文档槽位，支持链式调用。 返回：当前工作流实例。 |
+| 方法 | `IGuardedDocumentSlot<T> GetSlot<T>(string slotId)` | 按标识与期望文档类型获取已注册的守卫槽位。 返回：对应的强类型 `IGuardedDocumentSlot<T>` 实例。 |
+| 方法 | `T? GetValue<T>(string slotId)` | 获取指定槽位最近一次有效加载或保存的文档实例。 返回：当前有效文档实例；缺失或无效时返回 `null`。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 在确认槽位指纹未发生外部变更后安全删除指定命名槽位；若槽位已缺失则视为成功无操作。 返回：删除结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadSlotAsync<T>(string slotId, CancellationToken cancellationToken)` | 异步加载指定命名槽位并刷新其观察状态与指纹。 返回：完整的文档加载结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveSlotAsync<T>(string slotId, T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据指定命名槽位最近一次观察到的指纹执行受保护保存。 返回：保存结果。 |
+| 方法 | `Task<GuardedSlotSettlementResult> SettleAsync<TPrimary>(string primarySlotId, TPrimary primaryData, IReadOnlyList<string>? clearSlotIds, bool confirmRecovery, CancellationToken cancellationToken)` | 执行多槽位两阶段安全结算：先在写入主槽位前捕获待清理槽位的写入版本与观察指纹， 第一阶段受保护持久化主槽位；仅当主槽位保存成功后，第二阶段依次校验并清理 `clearSlotIds` 中版本与指纹仍未发生变化的临时/断点槽位。 若某槽位在主槽位写入期间已被更新，将返回冲突并保留较新进度； 若删除本身因 I/O 失败，将登记待重试清理记录供 `GuardedSaveWorkflow.RetryPendingCleanupsAsync(bool, CancellationToken)` 安全重试。 返回：包含主槽位保存结果与各清理槽位结果的两阶段结算结果。 |
+| 方法 | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当各待清理槽位的注册实例、写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除； 若某槽位已被注销或替换，将自动剪除过期记录；若已被重新写入新进度，则返回冲突并保留新进度。 返回：各待清理槽位的重试删除结果映射。 |
+| 方法 | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllAsync(CancellationToken cancellationToken)` | 按注册顺序加载全部已注册槽位，并返回各槽位的加载状态快照。 返回：槽位标识到加载状态的只读字典。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+
 ### `GuardedSaveWorkflow<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveworkflow-2}
 
 `public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>`
@@ -394,7 +357,7 @@ generated: true
 | 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, AutoSaveDebounceOptions? debounceOptions, Func<bool>? canSavePredicate, bool ownsSlots)` | 使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。 |
 | 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 协调主档案（Profile）与局内断点（Checkpoint）两个 `IGuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、防抖节流与高优先级直通刷盘、双阶段结算与断点清理， 避免游戏侧重复编排双槽状态机。 |
 | 属性 | `AutoSaveDebounceOptions? AutoSaveDebounce { get; set; }` | 获取或设置可选的自动存档防抖与节流参数；为 `null` 时禁用防抖延迟。 |
-| 属性 | `bool AnyRequiresRecovery { get; }` | 获取主档案或断点中是否任一项需要玩家确认恢复。 |
+| 属性 | `bool AnyRequiresRecovery { get; }` | 获取主档案、断点或任意已注册扩展槽位中是否任一项需要玩家确认恢复。 |
 | 属性 | `bool CheckpointRequiresRecovery { get; }` | 获取局内断点槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
 | 属性 | `bool HasPendingCheckpointCleanup { get; }` | 获取上一轮双阶段结算是否因主档案已提交但断点清理未完成而仍存在待重试的断点清理。 |
 | 属性 | `bool HasValidCheckpoint { get; }` | 获取当前是否存在有效的局内断点文档。 |
@@ -403,6 +366,7 @@ generated: true
 | 属性 | `Func<bool>? CanSavePredicate { get; set; }` | 获取或设置可选的保存允许谓词；返回 `false` 时阻止自动存档刷盘并保留脏标记等待条件恢复。 |
 | 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层抽象接口类型的局内断点守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
 | 属性 | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层抽象接口类型的主档案守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
+| 属性 | `IReadOnlyList<string> AuxiliarySlotIds { get; }` | 获取已注册扩展槽位的只读标识列表。 |
 | 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
 | 属性 | `long LastFlushedAutoSaveRevision { get; }` | 获取最近一次已成功落盘的自动存档修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
@@ -412,11 +376,15 @@ generated: true
 | 方法 | `bool TryEnqueueAutoSave(TCheckpoint checkpoint, long revision, out Task autoSaveTask, bool highPriority, Action<DocumentSaveResult>? onCompleted)` | 尝试以显式修订号与优先级策略入队自动存档： 修订号与最近已成功落盘版本一致时短路跳过；`highPriority` 为 `true` 时绕过全部防抖时间窗立即刷盘； 常规请求受 `GuardedSaveWorkflow<T1, T2>.AutoSaveDebounce` 最小间隔约束且统一受 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 门控。 返回：成功入队返回 `true`；被短路、节流或谓词门控阻止时返回 `false`。 |
 | 方法 | `bool TryFlushAutoSaveImmediate(Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, long? revision, Action<DocumentSaveResult>? onCompleted)` | 执行高优先级立即刷盘：绕过防抖空闲与最小间隔限制，但仍遵循修订号短路、会话代际隔离与 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 门控。 返回：成功入队返回 `true`；被修订号短路、代际切换或谓词门控阻止时返回 `false`。 |
 | 方法 | `bool TryStepAutoSave(double deltaSeconds, Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, Action<DocumentSaveResult>? onCompleted)` | 按确定性时间步长推进防抖策略并在满足条件时构造快照并入队自动存档； 若修订号未变化、尚在防抖窗口内、快照构造期间会话代际发生切换或 `GuardedSaveWorkflow<T1, T2>.CanSavePredicate` 返回 `false`， 则不触发写盘并将 `autoSaveTask` 置为 `Task.CompletedTask`。 返回：成功触发刷盘返回 `true`；未触发返回 `false`。 |
+| 方法 | `GuardedSaveWorkflow<TProfile, TCheckpoint> RegisterSlot<TSlot>(string slotId, IGuardedDocumentSlot<TSlot> slot, bool ownsSlot)` | 向当前双槽工作流注册额外的命名守卫文档槽位（如 MetaProgress、Campaign、Codex）， 使其参与 `GuardedSaveWorkflow<T1, T2>.LoadAllAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.AnyRequiresRecovery` 与统一释放生命周期。 返回：当前工作流实例，支持链式调用。 |
+| 方法 | `IGuardedDocumentSlot<TSlot> GetSlot<TSlot>(string slotId)` | 获取已注册的命名扩展守卫槽位。 返回：对应的强类型守卫槽位实例。 |
 | 方法 | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
 | 方法 | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。 返回：删除结果。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除已注册的命名扩展槽位。 返回：删除结果。 |
 | 方法 | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理； 若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。 返回：重试删除结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 依据局内断点槽最近一次观察到的指纹执行受保护保存，并与后台自动存档队列串行化，避免并发写入交错破坏槽位状态。 返回：断点保存结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveProfileAsync(TProfile profile, bool confirmRecovery, CancellationToken cancellationToken)` | 依据主档案槽最近一次观察到的指纹执行受保护保存。 返回：主档案保存结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveSlotAsync<TSlot>(string slotId, TSlot data, bool confirmRecovery, CancellationToken cancellationToken)` | 对已注册的命名扩展槽位执行受保护保存。 返回：保存结果。 |
 | 方法 | `Task<GuardedSaveLoadSnapshot<TProfile, TCheckpoint>> LoadAllAsync(CancellationToken cancellationToken)` | 顺序读取并刷新主档案槽与局内断点槽的当前状态与指纹。 返回：包含两个槽位完整加载结果的快照。 |
 | 方法 | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 执行双阶段安全结算：先递增断点代际并等待在途自动存档结束，第一阶段持久化主档案； 仅在主档案保存成功后，第二阶段再按需清理局内断点。若清理失败则标记 `GuardedSaveWorkflow<T1, T2>.HasPendingCheckpointCleanup` 供调用方安全重试。 返回：包含主档案保存结果与可选断点清理结果的双阶段结算结果。 |
 | 方法 | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | 开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。 返回：新的断点会话代际编号。 |
@@ -437,6 +405,20 @@ generated: true
 | 属性 | `bool ProfileSaved { get; }` | 获取主档案保存是否成功。 |
 | 属性 | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
 | 属性 | `DocumentSaveResult ProfileSaveResult { get; init; }` | 第一阶段主档案的受保护保存结果。 |
+
+### `GuardedSlotSettlementResult` {#type-gframework-game-data-guardedslotsettlementresult}
+
+`public sealed class GuardedSlotSettlementResult`
+
+多槽位两阶段结算（先受保护提交主槽位，再按需清理指定临时或断点槽位）的结构化结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GuardedSlotSettlementResult(DocumentSaveResult PrimarySaveResult, IReadOnlyDictionary<string, DocumentDeleteResult> CleanupResults)` | 多槽位两阶段结算（先受保护提交主槽位，再按需清理指定临时或断点槽位）的结构化结果。 |
+| 属性 | `bool FullySettled { get; }` | 获取主槽位保存与全部请求清理槽位是否均已完成。 |
+| 属性 | `bool PrimarySaved { get; }` | 获取第一阶段主槽位是否保存成功。 |
+| 属性 | `DocumentSaveResult PrimarySaveResult { get; init; }` | 第一阶段主槽位的受保护保存结果。 |
+| 属性 | `IReadOnlyDictionary<string, DocumentDeleteResult> CleanupResults { get; init; }` | 第二阶段各待清理槽位标识到删除结果的映射；未请求清理或第一阶段失败时为空映射。 |
 
 ### `IGuardedDocumentSlot<T>` {#type-gframework-game-data-iguardeddocumentslot-1}
 
@@ -468,64 +450,21 @@ generated: true
 
 `public sealed class JsonSaveDocumentCodec`
 
+使用 `Text.Json` 源生成元数据将稳定存档信封编码为 UTF-8 JSON，完全零反射并兼容 NativeAOT 与裁剪。 拒绝重复属性名、尾随令牌及超过 64 层的嵌套，不启用任何受文件控制的 CLR 类型激活；未知载荷字段在转换期间得以保留。
+
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `JsonSaveDocumentCodec()` | — |
-| 构造函数 | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | — |
-| 构造函数 | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | — |
-| 属性 | `JsonSerializerOptions PayloadOptions { get; }` | — |
+| 构造函数 | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | 使用显式 `IJsonTypeInfoResolver`（例如源生成 `JsonSerializerContext`）创建零反射存档编解码器。 |
+| 构造函数 | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | 使用已配置显式 `IJsonTypeInfoResolver` 的 `JsonSerializerOptions` 创建零反射存档编解码器。 |
+| 属性 | `JsonSerializerOptions PayloadOptions { get; }` | 获取用于载荷 DTO 转换的 `JsonSerializerOptions`。 |
 | 方法 | `JsonObject SerializeData<T>(T data)` | 继承自基类或接口文档。 |
-| 方法 | `JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver)` | — |
-| 方法 | `JsonSaveDocumentCodec Create(JsonSerializerOptions options)` | — |
+| 方法 | `JsonObject SerializeData<T>(T data, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将游戏 DTO 转换为 JSON 对象。 返回：拥有独立所有权的 `JsonObject`。 |
+| 方法 | `JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver)` | 使用指定的 `IJsonTypeInfoResolver` 创建零反射存档编解码器。 返回：配置完成的 `JsonSaveDocumentCodec` 实例。 |
+| 方法 | `JsonSaveDocumentCodec Create(JsonSerializerOptions options)` | 使用已配置类型解析器的 `JsonSerializerOptions` 创建零反射存档编解码器。 返回：配置完成的 `JsonSaveDocumentCodec` 实例。 |
 | 方法 | `SaveDocument Decode(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `StorageSnapshot Encode(SaveDocument document)` | 继承自基类或接口文档。 |
 | 方法 | `T DeserializeData<T>(JsonObject data)` | 继承自基类或接口文档。 |
-
-### `ModSavePolicy` {#type-gframework-game-data-modsavepolicy}
-
-`public sealed class ModSavePolicy`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph? migrations)` | — |
-| 属性 | `int CurrentVersion { get; }` | — |
-| 属性 | `IReadOnlyList<int>? VersionPath { get; init; }` | — |
-| 属性 | `SaveMigrationGraph Migrations { get; }` | — |
-| 属性 | `string ModId { get; }` | — |
-
-### `ModSaveScope` {#type-gframework-game-data-modsavescope}
-
-`public sealed class ModSaveScope`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `T? Read<T>()` | — |
-| 方法 | `void Write<T>(T data)` | — |
-
-### `ModSaveSession` {#type-gframework-game-data-modsavesession}
-
-`public sealed class ModSaveSession`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `ModSaveScope ForMod(string modId)` | — |
-
-### `PreparedSave<TSaveData>` {#type-gframework-game-data-preparedsave-1}
-
-`public sealed class PreparedSave<TSaveData>`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `bool RequiresCommit { get; }` | — |
-| 属性 | `bool RequiresConfirmation { get; }` | — |
-| 属性 | `ContentSnapshot? SavedContent { get; }` | — |
-| 属性 | `int Slot { get; }` | — |
-| 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
-| 属性 | `IReadOnlyList<SaveMigrationStep> MigrationPath { get; }` | — |
-| 属性 | `ModSaveSession ModState { get; }` | — |
-| 属性 | `SaveDocument Document { get; }` | — |
-| 属性 | `string SourceFingerprint { get; }` | — |
-| 属性 | `TSaveData Data { get; }` | — |
+| 方法 | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将 JSON 对象反序列化为当前 DTO。 返回：新构造的非空 DTO 实例。 |
 
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
@@ -563,7 +502,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。 |
+| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | 使用共享存储、目录文档键以及零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化多槽位存档目录存储器。 |
+| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及文本编解码委托初始化多槽位存档目录存储器。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 `false`）。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
 | 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
@@ -574,28 +514,6 @@ generated: true
 | 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
 | 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
-
-### `SaveCommitResult<TSaveData>` {#type-gframework-game-data-savecommitresult-1}
-
-`public sealed class SaveCommitResult<TSaveData>`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `string BackupKey { get; }` | — |
-| 属性 | `TSaveData Data { get; }` | — |
-
-### `SaveConfiguration` {#type-gframework-game-data-saveconfiguration}
-
-`public sealed class SaveConfiguration`
-
-存档系统配置
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SaveConfiguration()` | — |
-| 属性 | `string SaveFileName { get; init; }` | 存档文件名 (如 "save.json") |
-| 属性 | `string SaveRoot { get; init; }` | 存档根目录 (如 "user://saves") |
-| 属性 | `string SaveSlotPrefix { get; init; }` | 存档槽位前缀 (如 "slot_") |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -630,6 +548,7 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | — |
 | 方法 | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | — |
+| 方法 | `Task<SaveDataBlock> ConvertAsync(SaveDataBlock source, IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)` | — |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
 
@@ -643,73 +562,31 @@ generated: true
 | 属性 | `int ToVersion { get; }` | — |
 | 属性 | `string Description { get; }` | — |
 
-### `SavePreparationRequiredException<TSaveData>` {#type-gframework-game-data-savepreparationrequiredexception-1}
-
-`public sealed class SavePreparationRequiredException<TSaveData>`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SavePreparationRequiredException(PreparedSave<TSaveData> prepared)` | — |
-| 属性 | `PreparedSave<TSaveData> Prepared { get; }` | — |
-
-### `SaveRepository<TSaveData>` {#type-gframework-game-data-saverepository-1}
-
-`public sealed class SaveRepository<TSaveData>`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SaveRepository(IStorage storage, SaveConfiguration configuration, SaveRepositoryOptions<TSaveData> options)` | — |
-| 方法 | `ModSaveSession CreateModState()` | — |
-| 方法 | `Task DeleteAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task SaveAsync(int slot, TSaveData data, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task SaveDocumentAsync(int slot, TSaveData data, ModSaveSession modState, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<int>> ListSlotsAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<SaveCommitResult<TSaveData>> CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<string?> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-
-### `SaveRepositoryOptions<TSaveData>` {#type-gframework-game-data-saverepositoryoptions-1}
-
-`public sealed class SaveRepositoryOptions<TSaveData>`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SaveRepositoryOptions()` | — |
-| 属性 | `Action<TSaveData>? Validate { get; init; }` | — |
-| 属性 | `ContentSaveOptions? Content { get; init; }` | — |
-| 属性 | `int CurrentVersion { get; init; }` | — |
-| 属性 | `IReadOnlyList<ModSavePolicy> ModPolicies { get; init; }` | — |
-| 属性 | `ISaveDocumentCodec Codec { get; init; }` | — |
-| 属性 | `SaveMigrationGraph Migrations { get; init; }` | — |
-| 属性 | `string GameId { get; init; }` | — |
-
 ### `UnifiedSettingsDataRepository` {#type-gframework-game-data-unifiedsettingsdatarepository}
 
 `public class UnifiedSettingsDataRepository`
 
-使用单一文件存储所有设置数据的仓库实现。
+基于 UTF-8 `VersionedDocumentStore<T>` 与 `SaveMigrationGraph` 的单文件统一设置数据仓库。
 
-> 该仓库通过内存缓存聚合所有设置 section，并在公开的保存或删除操作发生时整文件回写。 虽然底层不是“一项一个文件”，但它仍遵循 `DataRepositoryOptions` 定义的统一契约： 启用自动备份时，覆盖写入前会为整个统一文件创建单份备份；批量保存只发出批量事件，不重复发出单项保存事件。
+> 所有设置节直接以单层嵌套 JSON 对象存储于统一文档的 `sections` 节点下（消除双层 JSON 字符串转义）， 底层持久化与架构迁移统一交由 UTF-8 `VersionedDocumentStore<T>` 与 `SaveMigrationGraph` 协调。 启用 `DataRepositoryOptions.AutoBackup` 时，覆盖写入前会为整个统一设置文档写入单份备份； 启用 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad` 时，损坏加载会进入只读锁存态， 需显式异步调用 `UnifiedSettingsDataRepository.ClearReadOnlyLatchAsync(bool, CancellationToken)` 解除（无同步锁阻塞）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, Action<object>? publishEvent, ILogger? observerLogger)` | 使用单一文件存储所有设置数据的仓库实现。 |
+| 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IJsonTypeInfoResolver typeInfoResolver, DataRepositoryOptions? options, string fileName, SaveMigrationGraph? migrationGraph, int targetVersion, Action<object>? publishEvent, ILogger? observerLogger)` | 使用指定存储与源生成 `IJsonTypeInfoResolver`（例如 `JsonSerializerContext`）初始化统一设置数据仓库。 |
+| 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, SaveMigrationGraph? migrationGraph, int targetVersion, Action<object>? publishEvent, ILogger? observerLogger)` | 使用指定存储、运行时类型序列化器与可选迁移图初始化统一设置数据仓库。 |
 | 属性 | `bool IsReadOnlyLatched { get; }` | 获取当前仓库是否因损坏加载而处于只读保护锁存状态。 |
-| 属性 | `Exception? LastLoadFailure { get; }` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 `UnifiedSettingsDataRepository.ClearReadOnlyLatch(bool)` 清除时为 `null`。 |
-| 方法 | `string GetUnifiedKey()` | 获取统一文件的存储键名。 返回：完整的存储键名。 |
-| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 删除指定位置的数据 返回：异步操作任务 |
-| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 批量保存多个数据项到存储 返回：异步操作任务 |
-| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 返回：异步操作任务 |
-| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在则返回true，否则返回false |
-| 方法 | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | 加载所有存储的数据项 返回：包含所有数据项的字典，键为数据位置键，值为数据对象 |
-| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
-| 方法 | `void ClearReadOnlyLatch(bool reloadFromStorage)` | 在仓库内部互斥锁保护下显式解除只读保护锁存，允许后续保存与删除重新落盘。 |
-| 方法 | `void Dispose()` | 释放仓库持有的异步互斥信号量。 |
+| 属性 | `Exception? LastLoadFailure { get; }` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已清除时为 `null`。 |
+| 方法 | `string GetUnifiedKey()` | 获取统一设置文件的存储键名。 返回：完整的存储键名。 |
+| 方法 | `Task ClearReadOnlyLatchAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | 在仓库内部异步互斥锁保护下显式解除只读保护锁存，允许后续保存与删除重新落盘。 返回：解除锁存完成的异步任务。 |
+| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose(bool disposing)` | 释放受托管资源。 |
-| 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 注册数据类型到类型注册表中 |
+| 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 继承自基类或接口文档。 |
 
 ### `VersionedDocumentStore` {#type-gframework-game-data-versioneddocumentstore}
 
@@ -719,7 +596,6 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `VersionedDocumentStore<T> CreateFromBackup<T>(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 基于 `IStorageBackup` 创建使用文本编解码委托的文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
 | 方法 | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 基于 `IStorage` 创建使用 UTF-8 `ReadOnlyMemory<T>` 编解码委托的文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
 
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
@@ -728,12 +604,12 @@ generated: true
 
 面向单文件版本化文档（如战役进度、指挥官档案、局内断点存档）的轻量原子存储协调器。
 
-> 该类型在调用方提供的 `IStorage`（必须同时实现 `IStorageBackup`）或直接传入的 `IStorageBackup` 之上，使用显式文本或 UTF-8 字节（`ReadOnlyMemory<T>`）序列化/解析委托 （天然支持 `System.Text.Json` 源生成且零反射），统一封装状态区分、可选 `SaveMigrationGraph` 自动迁移、 进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。 所有共享同一底层存储实例与相同键的 `VersionedDocumentStore<T>` 会自动共享同一把按键串行闸门， 且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。 调用方保留底层存储的所有权；`VersionedDocumentStore<T>.Dispose()` 仅关闭当前协调器实例的访问权限。
+> 该类型在调用方提供的 `IStorage` 之上，使用显式文本或 UTF-8 字节（`ReadOnlyMemory<T>`）序列化/解析委托 （天然支持 `System.Text.Json` 源生成且零反射），统一封装状态区分、可选 `SaveMigrationGraph` 自动迁移、 进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。 所有共享同一底层存储实例与相同键的 `VersionedDocumentStore<T>` 会自动共享同一把按键串行闸门， 且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。 调用方保留底层存储的所有权；`VersionedDocumentStore<T>.Dispose()` 仅关闭当前协调器实例的访问权限。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托与 `IStorage` 初始化单文件版本化文档存储。 |
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用文本序列化/解析委托初始化单文件版本化文档存储。 |
-| 构造函数 | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托与 `IStorageBackup` 初始化单文件版本化文档存储。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
@@ -991,19 +867,22 @@ generated: true
 
 `public sealed class JsonSerializer`
 
-基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。
+基于 `Text.Json` 源生成元数据的零反射运行时 JSON 序列化器，完全兼容 NativeAOT 与 IL 裁剪。
 
-> 该类型会直接持有并复用外部提供的 `JsonSerializerOptions` 实例及其转换器集合，而不会在构造时复制配置。 请在组合根或启动阶段完成全部配置，并在注册给其他组件后将这些配置视为只读； 首次执行序列化或反序列化后，`Text.Json` 会冻结该选项实例以保证并发读安全。 在 NativeAOT 或 IL 裁剪场景中，请向构造函数传入已配置源生成 `JsonSerializerContext` 的 `JsonSerializerOptions`，序列化器将优先通过 `JsonTypeInfo` 执行零反射路径。
+> 本类型严格禁止反射回退：构造时必须显式提供 `IJsonTypeInfoResolver`（通常为源生成 `JsonSerializerContext`）或已配置 `JsonSerializerOptions.TypeInfoResolver` / `JsonSerializerOptions.TypeInfoResolverChain` 的 `JsonSerializerOptions`。 首次执行序列化或反序列化时，`Text.Json` 会冻结选项实例以保证并发读安全。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `JsonSerializer(JsonSerializerOptions? options)` | 基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。 |
+| 构造函数 | `JsonSerializer(IJsonTypeInfoResolver typeInfoResolver)` | 使用显式 `IJsonTypeInfoResolver`（例如源生成 `JsonSerializerContext`）初始化零反射 JSON 序列化器。 |
+| 构造函数 | `JsonSerializer(JsonSerializerOptions options)` | 使用已配置显式 `IJsonTypeInfoResolver` 的 `JsonSerializerOptions` 初始化零反射 JSON 序列化器。 |
 | 属性 | `IList<JsonConverter> Converters { get; }` | 获取当前序列化器使用的自定义转换器集合。 |
 | 属性 | `JsonSerializerOptions Options { get; }` | 获取当前序列化器使用的 `JsonSerializerOptions` 配置实例。 |
 | 方法 | `object Deserialize(string data, Type type)` | 继承自基类或接口文档。 |
 | 方法 | `string Serialize(object obj, Type type)` | 继承自基类或接口文档。 |
 | 方法 | `string Serialize<T>(T value)` | 继承自基类或接口文档。 |
+| 方法 | `string Serialize<T>(T value, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将指定对象序列化为 JSON 字符串。 返回：序列化后的 JSON 字符串。 |
 | 方法 | `T Deserialize<T>(string data)` | 继承自基类或接口文档。 |
+| 方法 | `T Deserialize<T>(string data, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将 JSON 字符串反序列化为目标类型实例。 返回：反序列化后的非空对象实例。 |
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
@@ -1011,13 +890,13 @@ generated: true
 
 `public sealed class SettingsDraftController<TDraft>`
 
-通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。
+通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供跨设置分组共享的实时预览、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交、取消回滚与恢复默认。
 
 > 约定在 UI 主线程串行调用；若 `TDraft` 为可变引用类型，请在构造时传入 `cloner` 与 `comparer`，避免编辑态修改直接污染 `SettingsDraftController<T>.Original` 基准快照。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsDraftController(IEqualityComparer<TDraft>? comparer, Func<TDraft, TDraft>? cloner)` | 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。 |
+| 构造函数 | `SettingsDraftController(IEqualityComparer<TDraft>? comparer, Func<TDraft, TDraft>? cloner)` | 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供跨设置分组共享的实时预览、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交、取消回滚与恢复默认。 |
 | 属性 | `bool HasActiveDraft { get; }` | 获取当前是否处于激活的编辑会话中。 |
 | 属性 | `bool HasLivePreview { get; }` | 获取当前编辑会话期间是否执行过实时预览（取消时需要回滚至基准快照）。 |
 | 属性 | `bool IsDirty { get; }` | 获取当前草稿是否与基准快照存在未保存差异。 |
@@ -1025,33 +904,37 @@ generated: true
 | 属性 | `TDraft Original { get; }` | 获取打开编辑会话时的基准快照；未开启会话时抛出 `InvalidOperationException`。 |
 | 方法 | `Task CancelAsync(Func<TDraft, CancellationToken, Task>? revertPreviewAsync, CancellationToken cancellationToken)` | 放弃当前编辑草稿；若期间触发过实时预览且提供了回滚委托，则先将运行态恢复至 `SettingsDraftController<T>.Original`。 返回：表示异步回滚完成的任务。 |
 | 方法 | `Task PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | 更新当前草稿并同步触发实时预览回调（如音量实时试听），标记取消时需要回滚。 返回：表示异步预览完成的任务。 |
-| 方法 | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | 将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。 返回：若存在差异或实时预览并完成提交返回 `true`；无变更时跳过提交并返回 `false`。 |
+| 方法 | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | 将当前草稿提交持久化；提交成功后以已落盘快照推进 `SettingsDraftController<T>.Original` 基准。 若在异步提交等待期间未发生新的编辑，则同步重置 `SettingsDraftController<T>.Current` 与脏标记； 若期间产生了较新编辑，则完整保留新的 `SettingsDraftController<T>.Current` 与未保存脏态，绝不静默丢弃用户输入。 返回：若存在差异或实时预览并完成提交返回 `true`；无变更时跳过提交并返回 `false`。 |
+| 方法 | `TDraft ResetDraft(TDraft defaultSnapshot)` | 将当前编辑草稿整体替换为给定默认快照（保留 `SettingsDraftController<T>.Original` 基准以便脏状态追踪与取消回滚）。 返回：更新后的当前草稿。 |
 | 方法 | `TDraft Update(Func<TDraft, TDraft> mutator)` | 以纯变换委托更新当前草稿快照。 返回：更新后的当前草稿。 |
 | 方法 | `void BeginEdit(TDraft committedSnapshot)` | 基于给定已提交快照开启或重置一次设置编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当编辑会话开启、草稿更新、实时预览、提交、取消或恢复默认导致状态变化时触发。 |
 
 ### `SettingsModel<TRepository>` {#type-gframework-game-setting-settingsmodel-1}
 
 `public class SettingsModel<TRepository>`
 
-设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为
+设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用）
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher)` | 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为 |
-| 属性 | `bool IsInitialized { get; }` | 获取一个布尔值，指示当前对象是否已初始化。 返回：如果对象已初始化则返回 true，否则返回 false。 |
-| 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 获取所有设置应用器的集合。 返回：返回一个包含所有设置应用器的可枚举集合。 |
-| 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有设置数据实例的集合 返回：包含所有ISettingsData实例的可枚举集合 |
-| 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。 返回：返回当前 `ISettingsModel` 实例，支持链式调用。 |
-| 方法 | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | 注册一个设置迁移对象，并将其与指定的设置类型和版本关联。 返回：返回当前 ISettingsModel 实例，支持链式调用。 |
-| 方法 | `T GetData<T>()` | 获取指定类型的设置数据实例（唯一实例） 返回：指定类型的设置数据实例 |
-| 方法 | `T? GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
-| 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 |
+| 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | 设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用） |
+| 属性 | `bool IsAcceptingChanges { get; }` | 继承自基类或接口文档。 |
+| 属性 | `bool IsInitialized { get; }` | 继承自基类或接口文档。 |
+| 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 继承自基类或接口文档。 |
+| 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
+| 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |
+| 方法 | `T GetData<T>()` | 继承自基类或接口文档。 |
+| 方法 | `T? GetApplicator<T>()` | 继承自基类或接口文档。 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化设置模型： - 加载所有已存在的 Settings Data - 执行必要的迁移 |
+| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 将所有 Settings Data 持久化。 |
-| 方法 | `void Reset<T>()` | 重置指定类型的可重置对象 |
-| 方法 | `void ResetAll()` | 重置所有设置 |
+| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
+| 方法 | `void DiscardPending()` | 继承自基类或接口文档。 |
+| 方法 | `void Reset<T>()` | 继承自基类或接口文档。 |
+| 方法 | `void ResetAll()` | 继承自基类或接口文档。 |
 
 ### `SettingsSystem` {#type-gframework-game-setting-settingssystem}
 
@@ -1067,6 +950,8 @@ generated: true
 | 方法 | `Task ResetAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task ResetAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void DiscardPending()` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Setting.Events` {#ns-gframework-game-setting-events}
 
@@ -1161,127 +1046,76 @@ generated: true
 
 ## `GFramework.Game.Storage` {#ns-gframework-game-storage}
 
-### `BackupScopedStorage` {#type-gframework-game-storage-backupscopedstorage}
-
-`public class BackupScopedStorage`
-
-支持无损快照备份能力（`IStorageBackup`）的作用域存储包装器。
-
-> 本类型在构造期强制要求底层存储支持 `IStorageBackup`，避免运行期抛出 `NotSupportedException`。当底层存储同时支持 `IExclusiveSnapshotStorage` 时， 请通过 `ScopedStorage.Create(IStorage, string)` 或 `ExclusiveBackupScopedStorage` 创建完整能力包装器。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `BackupScopedStorage(IStorage inner, IStorageBackup backup, string prefix)` | 支持无损快照备份能力（`IStorageBackup`）的作用域存储包装器。 |
-| 构造函数 | `BackupScopedStorage(IStorage inner, string prefix)` | 使用同时实现 `IStorage` 与 `IStorageBackup` 的底层存储初始化作用域存储包装器。 |
-| 属性 | `IStorageBackup BackupInner { get; }` | 获取底层无损快照备份实现。 |
-| 方法 | `IStorage Scope(string scope)` | 继承自基类或接口文档。 |
-| 方法 | `IStorageBackup RequireBackup(IStorage inner)` | 校验底层存储实现 `IStorageBackup` 并在不满足时于构造期快速失败。 返回：强类型的 `IStorageBackup` 实例。 |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
-| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-
-### `ExclusiveBackupScopedStorage` {#type-gframework-game-storage-exclusivebackupscopedstorage}
-
-`public sealed class ExclusiveBackupScopedStorage`
-
-同时支持无损快照备份（`IStorageBackup`）与原子排他创建快照（`IExclusiveSnapshotStorage`） 的作用域存储包装器。
-
-> 使用显式提供的底层存储、快照备份实现与原子排他创建实现初始化作用域存储包装器。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ExclusiveBackupScopedStorage(IStorage inner, IStorageBackup backup, IExclusiveSnapshotStorage exclusive, string prefix)` | 同时支持无损快照备份（`IStorageBackup`）与原子排他创建快照（`IExclusiveSnapshotStorage`） 的作用域存储包装器。 |
-| 构造函数 | `ExclusiveBackupScopedStorage(IStorage inner, string prefix)` | 使用同时实现 `IStorage`、`IStorageBackup` 与 `IExclusiveSnapshotStorage` 的底层存储初始化作用域存储包装器。 |
-| 方法 | `IStorage Scope(string scope)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-
 ### `FileStorage` {#type-gframework-game-storage-filestorage}
 
 `public sealed class FileStorage`
 
-基于文件系统的存储实现，实现了IFileStorage接口，支持按key细粒度锁保证线程安全 使用异步安全的锁机制、原子写入和自动清理
+基于文件系统的全异步存储实现，实现了 `IFileStorage` 接口，支持按 key 细粒度锁保证线程安全， 使用异步安全锁机制、原子临时文件替换和自动清理。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | 初始化FileStorage实例 |
-| 方法 | `bool Exists(string key)` | 检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key)` | 读取指定键的存储项 返回：反序列化后的对象 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键的存储项，如果不存在则返回默认值 返回：反序列化后的对象或默认值 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录） 返回：表示异步操作的Task |
-| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键的存储项 返回：表示异步操作的任务 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步写入指定键的存储项，使用原子写入防止文件损坏 返回：表示异步操作的任务 |
+| 构造函数 | `FileStorage(string rootPath, ISerializer? serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | 初始化 `FileStorage` 实例。 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在 返回：如果目录存在则返回true，否则返回false |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称 返回：子目录名称列表 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称 返回：文件名称列表 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键的存储项 返回：反序列化后的对象 |
-| 方法 | `void Delete(string key)` | 删除指定键的存储项 |
-| 方法 | `void Dispose()` | 释放资源 |
-| 方法 | `void Write<T>(string key, T value)` | 写入指定键的存储项 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void Dispose()` | 释放内部持有的锁管理器资源。 |
 
 ### `InMemoryStorage` {#type-gframework-game-storage-inmemorystorage}
 
 `public sealed class InMemoryStorage`
 
-提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。
+提供线程安全的全异步内存存储实现，适用于单元测试与无头冒烟运行时的零磁盘隔离。
 
-> 所有数据均以不可变 UTF-8 字节副本保存在内存中，使对象读写接口与快照备份接口互通， 并保持与 `FileStorage` 一致的键规范化与防路径逃逸语义（兼容 `user://` 等前缀键）。 若仅使用 `IStorageBackup` 快照接口，可省略 `ISerializer`。
+> 所有数据均以不可变 UTF-8 字节副本保存在内存中，使类型化对象读写与原始字节快照接口互通， 并保持与 `FileStorage` 一致的键规范化与防路径逃逸语义（兼容 `user://` 等前缀键）。 若仅使用原始字节快照接口，可省略 `ISerializer`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InMemoryStorage(ISerializer? serializer)` | 提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。 |
+| 构造函数 | `InMemoryStorage(ISerializer? serializer)` | 提供线程安全的全异步内存存储实现，适用于单元测试与无头冒烟运行时的零磁盘隔离。 |
 | 属性 | `int Count { get; }` | 获取当前存储中的条目数量。 |
-| 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 继承自基类或接口文档。 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task DeleteAsync(string key)` | 继承自基类或接口文档。 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryGetSnapshot(string key, out StorageSnapshot? snapshot)` | 非阻塞读取内存中指定键的不可变原始字节快照副本，供测试替身或内存巡检使用。 返回：键存在返回 `true`，否则返回 `false`。 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Clear()` | 清空所有内存条目与虚拟目录记录。 |
-| 方法 | `void Delete(string key)` | 继承自基类或接口文档。 |
-| 方法 | `void Write<T>(string key, T value)` | 继承自基类或接口文档。 |
+| 方法 | `void SetSnapshot(string key, StorageSnapshot snapshot)` | 非阻塞写入指定键的原始字节快照到内存存储中，供测试数据预置使用。 |
 
 ### `ScopedStorage` {#type-gframework-game-storage-scopedstorage}
 
-`public class ScopedStorage`
+`public sealed class ScopedStorage`
 
-提供带有作用域前缀的基础存储包装器，将所有键都加上指定的前缀。
-
-> 本类型仅实现 `IScopedStorage`（即基础 `IStorage` 契约）， 严格遵循里氏替换原则，绝不为不支持无损快照或排他创建的底层存储伪造 `IStorageBackup` 或 `IExclusiveSnapshotStorage` 能力。 若需保留底层存储的可选快照能力，请使用 `ScopedStorage.Create(IStorage, string)` 工厂方法，或直接构造 `BackupScopedStorage` / `ExclusiveBackupScopedStorage`。
+提供带有作用域前缀的全异步存储包装器，将所有键与目录路径统一拼接指定前缀后委托给底层 `IStorage`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ScopedStorage(IStorage inner, string prefix)` | 提供带有作用域前缀的基础存储包装器，将所有键都加上指定的前缀。 |
-| 属性 | `IStorage Inner { get; }` | 获取被包装的底层存储实例。 |
-| 方法 | `bool Exists(string key)` | 检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `IStorage Scope(string scope)` | 在当前作用域下创建一个嵌套子作用域存储实例，并保持当前包装器相同的能力契约。 返回：新的作用域存储实例。 |
-| 方法 | `ScopedStorage Create(IStorage inner, string prefix)` | 根据底层存储实际实现的可选能力接口，创建精确匹配该能力集的作用域存储实例。 返回：底层同时实现 `IStorageBackup` 与 `IExclusiveSnapshotStorage` 时返回 `ExclusiveBackupScopedStorage`；仅实现 `IStorageBackup` 时返回 `BackupScopedStorage`；否则返回仅暴露底层实际能力的作用域包装器。 |
-| 方法 | `string Key(string key)` | 为给定的键添加作用域前缀。 返回：添加前缀后的键。 |
-| 方法 | `T Read<T>(string key)` | 读取指定键的值。 返回：键对应的值。 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键的值，如果键不存在则返回默认值。 返回：键对应的值或默认值。 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录）。 返回：表示异步操作的任务。 |
-| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键。 返回：异步操作任务。 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步写入指定键值对。 返回：表示异步写入完成的任务。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在。 返回：如果目录存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称。 返回：子目录名称列表。 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称。 返回：文件名称列表。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键的值。 返回：键对应的值的任务。 |
-| 方法 | `void Delete(string key)` | 删除指定键。 |
-| 方法 | `void Write<T>(string key, T value)` | 写入指定键值对。 |
+| 构造函数 | `ScopedStorage(IStorage inner, string prefix)` | 提供带有作用域前缀的全异步存储包装器，将所有键与目录路径统一拼接指定前缀后委托给底层 `IStorage`。 |
+| 方法 | `ScopedStorage Scope(string scope)` | 在当前作用域下创建一个嵌套子作用域存储实例。 返回：新的作用域存储实例。 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.UI` {#ns-gframework-game-ui}
 

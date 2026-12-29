@@ -3,14 +3,12 @@
 
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
-using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Setting.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
-using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.Storage;
 using NUnit.Framework;
@@ -189,15 +187,60 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         Assert.That(await storage.ExistsAsync("slot_2.json").ConfigureAwait(false), Is.False);
     }
 
+    /// <summary>验证多槽位存档目录存储器的 UTF-8 字节重载可在零 UTF-16 中转下保存、加载、巡检并删除槽位。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SaveCatalogStore_Utf8Overload_Should_SaveLoadInspectAndDelete()
+    {
+        var storage = new InMemoryStorage();
+        using var store = new SaveCatalogStore<TestCatalogEntry, TestCheckpoint>(
+            storage,
+            "catalog_utf8.json",
+            entries => Encoding.UTF8.GetBytes(string.Join('\n', entries.Select(static e => $"{e.SlotId}|{e.PayloadKey}|{e.Label}"))),
+            bytes =>
+            {
+                var raw = Encoding.UTF8.GetString(bytes.Span);
+                var list = new List<TestCatalogEntry>();
+                foreach (var line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = line.Split('|');
+                    list.Add(new TestCatalogEntry(parts[0], parts[1], parts[2]));
+                }
+
+                return DocumentParseResult.Valid(list);
+            },
+            static e => e.SlotId,
+            static e => e.PayloadKey,
+            static p => Encoding.UTF8.GetBytes(p.Floor.ToString(CultureInfo.InvariantCulture)),
+            static bytes => int.TryParse(Encoding.UTF8.GetString(bytes.Span), NumberStyles.Integer, CultureInfo.InvariantCulture, out var floor)
+                ? DocumentParseResult.Valid(new TestCheckpoint(floor))
+                : DocumentParseResult.Corrupt<TestCheckpoint>("bad floor"));
+
+        _ = await store.LoadCatalogAsync().ConfigureAwait(false);
+        Assert.That(await store.SaveSlotAsync(new TestCatalogEntry("u1", "utf8_1.json", "UTF8 1"), new TestCheckpoint(11)).ConfigureAwait(false), Is.True);
+        var loaded = await store.LoadSlotAsync("u1").ConfigureAwait(false);
+        var health = await store.InspectAllSlotsAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(loaded.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
+            Assert.That(loaded.Payload, Is.EqualTo(new TestCheckpoint(11)));
+            Assert.That(health["u1"], Is.EqualTo(SaveCatalogSlotStatus.Valid));
+        });
+
+        Assert.That(await store.DeleteSlotAsync("u1").ConfigureAwait(false), Is.True);
+        Assert.That(await storage.ExistsAsync("utf8_1.json").ConfigureAwait(false), Is.False);
+    }
+
     /// <summary>验证开启损坏只读锁存后，损坏设置文件不会被默认写入覆写，清除锁存后恢复写入。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]
     public async Task UnifiedSettingsDataRepository_CorruptReadOnlyLatch_Should_ProtectCorruptFileUntilCleared()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         const string corruptPayload = "{not valid json";
-        await storage.WriteSnapshotAsync("settings.json", new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes(corruptPayload)))
+        await storage.WriteSnapshotAsync("settings.json", new StorageSnapshot(Encoding.UTF8.GetBytes(corruptPayload)))
             .ConfigureAwait(false);
 
         using var repo = new UnifiedSettingsDataRepository(
@@ -220,7 +263,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             Assert.That(stillCorrupt, Is.EqualTo(corruptPayload));
         });
 
-        repo.ClearReadOnlyLatch(reloadFromStorage: false);
+        await repo.ClearReadOnlyLatchAsync(reloadFromStorage: false).ConfigureAwait(false);
         await repo.SaveAsync(location, loaded).ConfigureAwait(false);
         var persisted = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
         Assert.Multiple(() =>
@@ -386,6 +429,82 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         });
     }
 
+    /// <summary>验证草稿控制器的预览、提交与取消回滚在异步续延后仍于调用方同步上下文触发 <see cref="SettingsDraftController{TDraft}.StateChanged" />。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsDraftController_CommitAndCancel_ShouldRaiseStateChangedOnCallerSynchronizationContext()
+    {
+        var controller = new SettingsDraftController<TestDraft>();
+        var customContext = new InlineTrackingSynchronizationContext();
+        var observedContexts = new List<SynchronizationContext?>();
+        controller.StateChanged += (_, _) => observedContexts.Add(SynchronizationContext.Current);
+
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            controller.BeginEdit(new TestDraft(0.8f, ReducedMotion: false));
+            await controller.PreviewAsync(
+                static d => d with { Volume = 0.2f },
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            await controller.CancelAsync(
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            controller.Update(static d => d with { ReducedMotion = true });
+            var committed = await controller.CommitAsync(
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(committed, Is.True);
+                Assert.That(observedContexts, Has.Count.GreaterThanOrEqualTo(4));
+                Assert.That(observedContexts.TrueForAll(ctx => ReferenceEquals(ctx, customContext)), Is.True);
+            });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    /// <summary>验证在 <see cref="SettingsDraftController{TDraft}.CommitAsync" /> 异步持久化期间发生的新编辑不会被旧快照覆写且保持脏态。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsDraftController_EditDuringInFlightCommit_ShouldPreserveNewerEditsAndStayDirty()
+    {
+        var controller = new SettingsDraftController<TestDraft>();
+        controller.BeginEdit(new TestDraft(0.8f, ReducedMotion: false));
+        controller.Update(static d => d with { Volume = 0.3f });
+
+        var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestDraft? persisted = null;
+
+        var commitTask = controller.CommitAsync(async (snapshot, _) =>
+        {
+            persisted = snapshot;
+            commitStarted.TrySetResult();
+            await releaseCommit.Task.ConfigureAwait(false);
+        });
+
+        await commitStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 在异步落盘进行期间修改草稿，提交完成后不得丢弃该编辑。
+        controller.Update(static d => d with { Volume = 0.9f, ReducedMotion = true });
+        releaseCommit.TrySetResult();
+
+        var didCommit = await commitTask.ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(didCommit, Is.True);
+            Assert.That(persisted, Is.EqualTo(new TestDraft(0.3f, ReducedMotion: false)));
+            Assert.That(controller.Original, Is.EqualTo(new TestDraft(0.3f, ReducedMotion: false)));
+            Assert.That(controller.Current, Is.EqualTo(new TestDraft(0.9f, ReducedMotion: true)));
+            Assert.That(controller.IsDirty, Is.True);
+        });
+    }
+
     /// <summary>验证结算断点清理失败后，新会话写入相同内容指纹的断点时重试旧清理会返回冲突且不会误删新进度。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]
@@ -420,12 +539,13 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         var savedNew = await workflow.SaveCheckpointAsync(new TestCheckpoint(4)).ConfigureAwait(false);
         var retry = await workflow.RetryPendingCheckpointCleanupAsync().ConfigureAwait(false);
 
+        var checkpointStillExists = await storage.ExistsAsync("checkpoint.json").ConfigureAwait(false);
         Assert.Multiple(() =>
         {
             Assert.That(savedNew.Status, Is.EqualTo(DocumentSaveStatus.Saved));
             Assert.That(retry.Succeeded, Is.False);
             Assert.That(retry.Conflict, Is.True);
-            Assert.That(storage.Exists("checkpoint.json"), Is.True);
+            Assert.That(checkpointStillExists, Is.True);
         });
     }
 
@@ -434,15 +554,15 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
     [Test]
     public async Task UnifiedSettingsDataRepository_FailedResetRetry_Should_PreserveRetainedBackup()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var storage = new FaultInjectingStorage(new InMemoryStorage(serializer));
         const string retainedBackup = "{retained-corrupt-backup}";
         await storage.WriteSnapshotAsync(
             "settings.json.backup",
-            new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes(retainedBackup))).ConfigureAwait(false);
+            new StorageSnapshot(Encoding.UTF8.GetBytes(retainedBackup))).ConfigureAwait(false);
         await storage.WriteSnapshotAsync(
             "settings.json",
-            new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes("{not valid json"))).ConfigureAwait(false);
+            new StorageSnapshot(Encoding.UTF8.GetBytes("{not valid json"))).ConfigureAwait(false);
 
         using var repo = new UnifiedSettingsDataRepository(
             storage,
@@ -454,7 +574,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         var loaded = await repo.LoadAsync<AccessibilitySettings>(location).ConfigureAwait(false);
         Assert.That(repo.IsReadOnlyLatched, Is.True);
 
-        repo.ClearReadOnlyLatch(reloadFromStorage: false);
+        await repo.ClearReadOnlyLatchAsync(reloadFromStorage: false).ConfigureAwait(false);
         loaded.ReducedMotion = true;
 
         storage.FailWriteKey = "settings.json";
@@ -472,7 +592,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         });
     }
 
-    private sealed class FaultInjectingStorage(InMemoryStorage inner) : IStorage, IStorageBackup, IExclusiveSnapshotStorage
+    private sealed class FaultInjectingStorage(InMemoryStorage inner) : IStorage
     {
         public string? FailDeleteKey
         {
@@ -486,57 +606,94 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             set;
         }
 
-        public bool Exists(string key) => inner.Exists(key);
+        /// <inheritdoc />
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.ExistsAsync(key, cancellationToken);
 
-        public Task<bool> ExistsAsync(string key) => inner.ExistsAsync(key);
+        /// <inheritdoc />
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync<T>(key, cancellationToken);
 
-        public T Read<T>(string key) => inner.Read<T>(key);
-
-        public T Read<T>(string key, T defaultValue) => inner.Read(key, defaultValue);
-
-        public Task<T> ReadAsync<T>(string key) => inner.ReadAsync<T>(key);
-
-        public void Write<T>(string key, T value) => inner.Write(key, value);
-
-        public Task WriteAsync<T>(string key, T value)
+        /// <inheritdoc />
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
             {
                 return Task.FromException(new IOException("Injected write failure."));
             }
 
-            return inner.WriteAsync(key, value);
+            return inner.WriteAsync(key, value, cancellationToken);
         }
 
-        public void Delete(string key) => inner.Delete(key);
-
-        public Task DeleteAsync(string key)
+        /// <inheritdoc />
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailDeleteKey, StringComparison.Ordinal))
             {
                 return Task.FromException(new IOException("Injected delete failure."));
             }
 
-            return inner.DeleteAsync(key);
+            return inner.DeleteAsync(key, cancellationToken);
         }
 
-        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "") => inner.ListDirectoriesAsync(path);
+        /// <inheritdoc />
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            inner.ListDirectoriesAsync(path, cancellationToken);
 
-        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "") => inner.ListFilesAsync(path);
+        /// <inheritdoc />
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            inner.ListFilesAsync(path, cancellationToken);
 
-        public Task<bool> DirectoryExistsAsync(string path) => inner.DirectoryExistsAsync(path);
+        /// <inheritdoc />
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
+            inner.DirectoryExistsAsync(path, cancellationToken);
 
-        public Task CreateDirectoryAsync(string path) => inner.CreateDirectoryAsync(path);
+        /// <inheritdoc />
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            inner.CreateDirectoryAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             inner.ReadSnapshotAsync(key, cancellationToken);
 
-        public T DeserializeSnapshot<T>(StorageSnapshot snapshot) => inner.DeserializeSnapshot<T>(snapshot);
+        /// <inheritdoc />
+        public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
+            {
+                return Task.FromException(new IOException("Injected snapshot write failure."));
+            }
 
-        public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
-            inner.WriteSnapshotAsync(key, snapshot, cancellationToken);
+            return inner.WriteSnapshotAsync(key, snapshot, cancellationToken);
+        }
 
-        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
-            inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
+        /// <inheritdoc />
+        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
+            {
+                return Task.FromException<bool>(new IOException("Injected snapshot create failure."));
+            }
+
+            return inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
+        }
+    }
+
+    private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
+    {
+        /// <inheritdoc />
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
     }
 }

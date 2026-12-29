@@ -3,7 +3,7 @@ title: "Apply Godot Settings"
 description: "Apply and persist audio, three-state graphics, multi-domain gettext localization, and input binding preferences on the Godot main thread."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap", "GenerateSettingsDataAttribute", "GodotSettingsShell", "IGameSettingsSection", "GodotRebindRow", "InputBindingStoreExportExtensions"]
+key_apis: ["GodotSettings", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap", "GenerateSettingsDataAttribute", "GodotSettingsShell", "IGameSettingsSection", "IGameSettingsSection<TDraft>", "SettingsRowFactory", "GodotRebindRow", "InputBindingStoreExportExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -170,31 +170,36 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 - **`GodotLocalizedControlBinder`**: Bind `Label`, `Button`, `RichTextLabel`, `LinkButton`, or custom targets to `ILocalizationService` keys or `LocalizedMessage` providers with automatic refresh on `LocaleChanged` and cleanup on `TreeExited`.
 - **`ProceduralAudio`**: `new ProceduralAudio(44100)` generates mono PCM16 streams (sweeps, note sequences, noise, chords) on the Godot thread. Use `RegisterSfxWithFallback` with an external path and lazy procedural fallback factory; the boolean return indicates whether the external asset loaded, and the `out` parameter returns the active stream. Release streams only after playback and all consumers have stopped.
 
-## Compose Settings & Coordinate Shutdown (`GodotSettings` & `GodotSettingsRuntime`) {#settings-runtime}
+## Compose Settings & Coordinate Shutdown (`GodotSettings` & `SettingsModel`) {#settings-runtime}
 
 Use `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` to register only the selected native applicators (`audio`, `localization`, `input`, `graphics`), append any game-specific applicators, and construct `SettingsSystem`. When you already hold `AudioSettings`, you can also call `GodotAudioSettings.Apply(data, map)` directly; a non-empty `AudioBusMap.BgmTargets` replaces the single `Bgm` target so music and ambient buses can carry independent base gains.
 
-To coordinate initialization, coalesced saves, and graceful host exit for a settings document without locking your project into a single JSON format, create a `GodotSettingsRuntime` on the host thread:
+Starting in **v5.0**, the coalescing save/stop/discard/dispose lifecycle previously in `GodotSettingsRuntime` is merged directly into `SettingsModel<TRepository>` (implementing `IAsyncDisposable`, with `IsAcceptingChanges`, `RequestSaveAsync`, `FlushAsync`, `StopAsync`, and `DiscardPending`), and `GodotSettings.CreateModel(...)` transfers ownership of its internally created `UnifiedSettingsDataRepository` to the model so `await model.DisposeAsync()` drains pending writes and releases the repository cleanly:
 
 ```csharp
-using GFramework.Game.Abstractions.Setting;
+using GFramework.Game.Setting;
 using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
 
-static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem system)
-{
-    return new GodotSettingsRuntime(
-        async token =>
-        {
-            await model.InitializeAsync(token);
-            await system.ApplyAllAsync(token);
-        },
-        () => system.RequestSaveAsync());
-}
+await using var model = GodotSettings.CreateModel(
+    storage,
+    serializer,
+    "user://settings.json",
+    dispatcher,
+    audio: new AudioBusMap(),
+    graphics: new GodotGraphicsSettingsOptions());
+
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+
+// During host shutdown:
+await settings.StopAsync(cancellationToken);
 ```
 
-1. **Initialize before editing**: Await `InitializeAsync()` on the Godot main thread before enabling settings controls. Legacy JSON files can pass custom load/save delegates that preserve filenames, schemas, and version checks. Throw on write failure and never await the same `GodotSettingsRuntime` from inside its own delegates.
-2. **Coalesced saves**: Check `IsAcceptingChanges` before edits, then call and observe `RequestSaveAsync()`. Concurrent edits while a write is in flight coalesce into one follow-up write reading the latest state. Call `FlushAsync()` before a cancelable dialog closes so failures allow retry.
-3. **Graceful stop & storage ownership**: On confirmed quit, await `StopAsync()` to stop accepting edits and flush pending writes, then `await DisposeAsync()` to release any exclusive `ownedResource`. If a save fails, dirty state is preserved so you can retry `FlushAsync()` or `StopAsync()`. Do **not** pass storage shared by multiple documents as `ownedResource`; register shared storage via `services.AddDocumentStorage(storage)` (requires both `IStorage` and `IStorageBackup`, without cross-process locking) and dispose it only after every consumer has stopped.
+1. **Initialize before editing**: Await `InitializeAsync()` on the Godot main thread before enabling settings controls. Concurrent calls to `InitializeAsync()` deduplicate cleanly, and failures can be retried.
+2. **Coalesced saves**: Check `model.IsAcceptingChanges` before edits, then call and observe `settings.RequestSaveAsync()`. Concurrent edits while a write is in flight coalesce into one follow-up write reading the latest detached snapshot. Call `FlushAsync()` before a cancelable dialog closes so failures allow retry.
+3. **Graceful stop, discard & storage ownership**: On confirmed quit, await `StopAsync()` (or `DisposeAsync()`) to stop accepting edits, join any in-flight initialization, and flush pending writes. If a save fails on shutdown, dirty state is preserved for retry until the user explicitly calls `DiscardPending()`. Do **not** pass storage shared by multiple documents as `ownedResource`; register shared storage via `services.AddDocumentStorage(storage)` and dispose it only after every consumer has stopped.
 
 ## Zero-Reflection Settings Data Generation (`[GenerateSettingsData]`) {#settings-sourcegen}
 
@@ -219,31 +224,43 @@ public sealed partial class GameplayProfileSettings : ISettingsData
 - **Recursive deep-copy safety**: The generator recursively deep-clones `List<T>`, `HashSet<T>`, `Dictionary<TKey, TValue>`, single-dimensional arrays, and nested types exposing a typed `Clone()`. Unsupported mutable reference properties are rejected at compile time with diagnostic `GF_SettingsData_005` (mark them `[SettingsIgnore]` or add a public typed `Clone()`) so save snapshots never alias live drafts.
 - **Import fidelity and compatibility**: Generated `Reset()` restores defaults from a fresh default-constructed instance, preserving file-local `using` aliases and base-class initializers. Generation is strictly opt-in and coexists cleanly with hand-written `v4.0.0` `ISettingsData` types.
 
-## Tabbed Settings Shell, Rebind Rows, and Sanitized Export {#settings-shell}
+## Tabbed Settings Shell, Cross-Section Drafts, Rebind Rows, and Sanitized Export {#settings-shell}
 
-Compose modular audio, video, control, and accessibility tabs with `GodotSettingsShell` (`GFramework.Godot.UI.Settings`), pluggable `IGameSettingsSection` modules ordered by `SettingsSectionOrders`, `SettingsRowFactory`, and `GodotRebindRow` (interactive key/button listener with conflict swap prompts):
+Compose modular audio, video, control, and accessibility tabs with `GodotSettingsShell` (`GFramework.Godot.UI.Settings`), pluggable `IGameSettingsSection` or shared-draft `IGameSettingsSection<TDraft>` modules ordered by `SettingsSectionOrders`, `SettingsRowFactory` (returning `Label` handles alongside controls so callers can update localized labels dynamically), and `GodotRebindRow` (interactive key/button listener with conflict swap prompts):
 
 ```csharp
+using GFramework.Game.Setting;
 using GFramework.Godot.Input;
 using GFramework.Godot.UI.Settings;
 
 var shell = new GodotSettingsShell();
-shell.RegisterSection(audioSection);
-shell.RegisterSection(controlsSection);
+var draft = new SettingsDraftController<MySettingsDraft>();
+shell.ConfigureDraft(
+    draft,
+    loadSnapshot: CaptureCommittedDraft,
+    createDefaults: static () => MySettingsDraft.Default,
+    commitAsync: CommitDraftAsync,
+    revertPreviewAsync: RevertPreviewAsync);
+shell.RegisterDraftSection(audioSection);
+shell.RegisterDraftSection(controlsSection);
 shell.OperationFailed += (_, e) => GD.PushError($"Settings {e.OperationName} failed: {e.Exception.Message}");
+
+// After locale switches, refresh chrome + all section labels in one call:
+shell.RefreshLocalizedTexts();
 
 // Export sanitized input bindings JSON (safe for diagnostics or bug reports)
 var sanitizedJson = inputStore.ExportSanitizedJson();
 ```
 
-- **Main-thread context and serialized actions**: `SettingsShellController` preserves the caller's `SynchronizationContext` across `ApplyAllAsync`, `RevertAllAsync`, and `ResetActiveSectionAsync`, disables footer controls and tabs while an async transaction is in flight, and reports recoverable save failures through `OperationFailed` while keeping unsaved drafts intact for retry.
+- **Godot lifecycle & zero `async void`**: `GodotSettingsShell` defers all Godot node construction to `_Ready()`, tracks every UI-triggered transaction via `PendingOperationTask` (zero `async void` signal handlers), unsubscribes every signal and controller event in `_ExitTree()`, and routes Escape/Back cleanly via `HandleCancelInput()`.
+- **Main-thread context and serialized actions**: `SettingsShellController` preserves the caller's `SynchronizationContext` across `ApplyAllAsync`, `RevertAllAsync`, `ResetActiveSectionAsync`, and `ResetAllSectionsAsync`, disables footer controls and tabs while an async transaction is in flight, and reports recoverable save failures through `OperationFailed` while keeping unsaved drafts intact for retry.
 
 ## Key APIs & Contracts
 
 | Type | Namespace | Threading | Responsibility |
 | --- | --- | --- | --- |
-| `GodotSettings` | `GFramework.Godot.Setting` | Composition root | Factory (`CreateModel`) wiring unified settings storage with selected Godot applicators. |
-| `GodotSettingsRuntime` | `GFramework.Godot.Setting` | Godot main thread | Coordinates one-shot init, coalesced saves, retryable flush, and ordered stop/dispose. |
+| `GodotSettings` | `GFramework.Godot.Setting` | Composition root | Factory (`CreateModel`) wiring unified settings storage and `SettingsModel` lifecycle with selected Godot applicators. |
+| `GodotSettingsShell` | `GFramework.Godot.UI.Settings` | Godot main thread | `_Ready()`-built tabbed settings shell with cross-section `SettingsDraftController<TDraft>`, `RefreshLocalizedTexts()`, `HandleCancelInput()`, and `_ExitTree()` cleanup. |
 | `GodotAudioSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies `AudioSettings` to `AudioServer` buses with base dB offsets and focus muting. |
 | `GodotGraphicsSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies three-state `WindowDisplayMode`, geometry restore, clamping, `VSync`, `MaxFps`, and UI scale. |
 | `GodotAccessibilitySettings` | `GFramework.Godot.Setting` | Godot main thread | Applies accessibility preferences (`GodotUiMotion.GlobalReducedMotion` plus optional host callback). |

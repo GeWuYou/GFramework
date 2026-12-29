@@ -3,7 +3,7 @@ title: "教程与可运行示例"
 description: "面向纯 C# Core 应用、CQRS、Arch ECS、Godot 4.8 实战项目、版本化存档与协程的动手教程与仓库示例索引。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "SaveRepository"]
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
 
@@ -32,7 +32,7 @@ difficulty: "beginner"
 
 | 主题 | 教程 | 核心能力 |
 | --- | --- | --- |
-| 持久化与迁移 | [实现版本化存档](./save-system.md) · [迁移版本化存档](./data-migration.md) | `SaveRepository<TSaveData>`、`VersionedDocumentStore<T>`、`IStorageBackup`、Schema 迁移与确认 |
+| 持久化与迁移 | [实现版本化存档](./save-system.md) · [迁移版本化存档](./data-migration.md) | `VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`、`StorageSnapshot`、Schema 迁移与确认 |
 | 玩法流程控制 | [实现嵌套暂停菜单](./pause-system.md) · [编排跨帧游戏流程](./coroutine-tutorial.md) · [编排游戏状态切换](./state-machine-tutorial.md) | `IPauseStackManager` 作用域、协程调度、异步 `StateMachine` |
 | 资源与工程正确性 | [在场景间管理资源](./resource-management.md) · [组合可失败的计算](./functional-programming.md) · [测试游戏规则与用例](./unit-testing.md) | `IResourceHandle<T>` 租约、`Option`/`Result`、无引擎单元测试 |
 | 扩展与规模化 | [扩展已有游戏](./advanced-patterns.md) · [按功能组织大型项目](./large-project-organization.md) | 内容包、代码模组、按功能分层的项目组织 |

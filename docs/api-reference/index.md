@@ -30,7 +30,7 @@ key_apis:
   - "ICqrsRuntime"
   - "IEventBus"
   - "YamlConfigLoader"
-  - "SaveRepository<T>"
+  - "VersionedDocumentStore<T>"
   - "UiService"
   - "GodotGameHost"
   - "IArchRuntime"
@@ -51,7 +51,7 @@ Use this reference map to locate the NuGet package, primary namespaces, public e
 | `GeWuYou.GFramework` | `net10.0` | Meta-package | Aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, and `Game` (AOT-clean; opt into `Game.Yaml` separately) | [Installation](../getting-started/installation.md) |
 | `GeWuYou.GFramework.Core` | `net10.0` | `GFramework.Core.Architectures`, `.Events`, `.Coroutine`, `.State`, `.StateManagement`, `.Resource`, `.Pool`, `.Pause`, `.Localization`, `.Functional`, `.Logging`, `.Time`, `.Diagnostics` | `Architecture`, `EventBus`, `CoroutineScheduler`, `AsyncStateMachine`, `Store<TState>`, `ResourceManager`, `ObjectPoolSystem<TKey, TValue>`, `PauseStackManager`, `Result<T>`, `Option<T>`, `RuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `ZipDiagnosticBundleWriter` | [Core framework](../core/index.md) |
 | `GeWuYou.GFramework.Cqrs` | `net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`, `AddCqrsHandlers(...)`, `AddCqrsRequestHandler<...>()`, `ICqrsRuntime`, `ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`, `.Content`, `.Data`, `.Storage`, `.Scene`, `.UI`, `.Input`, `.Setting` | `ConfigRegistry`, `SaveRepository<T>`, `VersionedDocumentStore<T>`, `SceneRouter`, `UiService`, `SettingsSystem`, `ContentPackDiscovery`, `ContentPackResolver` | [Game systems](../game/index.md) |
+| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`, `.Content`, `.Data`, `.Storage`, `.Scene`, `.UI`, `.Input`, `.Setting` | `ConfigRegistry`, `VersionedDocumentStore<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>`, `SceneRouter`, `UiService`, `SettingsSystem`, `ContentPackDiscovery`, `ContentPackResolver` | [Game systems](../game/index.md) |
 | `GeWuYou.GFramework.Game.Modding` | `net10.0` | `GFramework.Game.Modding` | `GameModHost`, `GameModHostOptions`, `CodeModAdmission`, `GameModException` | [Code mods & Harmony](../game/code-mods.md) |
 | `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `GFramework.Game.Yaml.Config`, `.Content` | `YamlConfigLoader`, `GameConfigBootstrap`, `GameConfigModule`, `ContentCatalogLoader` | [Typed game configuration](../game/config-system.md) |
 | `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`, `IModPatchService`, `ModPatchDiagnostic`, `ModPatchMethod` | [Code mods & Harmony](../game/code-mods.md) |
@@ -89,7 +89,7 @@ Pure-C# gameplay building blocks with zero engine dependencies:
 | --- | --- | --- | --- |
 | `GeWuYou.GFramework.Core.Abstractions` | `GFramework.Core.Abstractions.*` | `IArchitecture`, `IArchitectureModule`, `IInitializable`, `IAsyncInitializable`, `IEventBus`, `IResourceManager`, `IResourceHandle<T>`, `IStore<TState>`, `IPauseStackManager`, `ITimeProvider` | [Core contracts](../abstractions/core-abstractions.md) |
 | `GeWuYou.GFramework.Cqrs.Abstractions` | `GFramework.Cqrs.Abstractions.Cqrs` | `IRequest<TResponse>`, `IRequestHandler<TRequest, TResponse>`, `INotification`, `INotificationHandler<TNotification>`, `IStreamRequest<TResponse>`, `IStreamRequestHandler<TRequest, TResponse>`, `IPipelineBehavior<TRequest, TResponse>`, `ICqrsRuntime` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game.Abstractions` | `GFramework.Game.Abstractions.*` | `IConfigRegistry`, `IDataRepository`, `IFileStorage`, `IGameMod`, `ISceneRouter`, `IUiService`, `ISettingsSystem`, `IGameDispatcher`, `IInputBindingStore` | [Game contracts](../abstractions/game-abstractions.md) |
+| `GeWuYou.GFramework.Game.Abstractions` | `GFramework.Game.Abstractions.*` | `IConfigRegistry`, `ISettingsDataRepository`, `IFileStorage`, `IGameMod`, `ISceneRouter`, `IUiService`, `ISettingsSystem`, `IGameDispatcher`, `IInputBindingStore` | [Game contracts](../abstractions/game-abstractions.md) |
 | `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `GFramework.Ecs.Arch.Abstractions` | `IArchRuntime`, `IArchSystemAdapter<T>`, `ArchOptions`, `ArchUpdatePhase`, `ArchStatisticsSnapshot` | [Arch ECS contracts](../abstractions/ecs-arch-abstractions.md) |
 | `GeWuYou.GFramework.Networking.Abstractions` | `GFramework.Networking.Abstractions.Transport`, `.Authority` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IHostSeatAuthority`, `NetworkingConstants`, `PeerDisconnectReason` | [Networking contracts](../abstractions/networking-abstractions.md) |
 

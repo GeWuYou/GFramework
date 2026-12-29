@@ -36,7 +36,7 @@ Instead of loading the entire documentation site, fetch only the topic bundle ma
 | --- | --- | --- | --- |
 | `getting-started` | `/GFramework/llms-getting-started.txt` | `/GFramework/zh-CN/llms-getting-started.txt` | Overview, architecture & selection matrices, installation, quickstart, task index, AI docs guide, and the 7-step `MinimalApp` tutorial |
 | `core` | `/GFramework/llms-core.txt` | `/GFramework/zh-CN/llms-core.txt` | `Architecture`, DI, lifecycle, `ICqrsRuntime`, `IEventBus`, state machines, coroutines, resource leases, pause stack, and `Core.Abstractions` |
-| `game` | `/GFramework/llms-game.txt` | `/GFramework/zh-CN/llms-game.txt` | Typed YAML/Schema configs, content packs, code mods, versioned saves, `IStorageBackup`, UI/scene/input routing, `Gameplay.*`, and `Game.Abstractions` |
+| `game` | `/GFramework/llms-game.txt` | `/GFramework/zh-CN/llms-game.txt` | Typed YAML/Schema configs, content packs, code mods, versioned saves, `StorageSnapshot`, UI/scene/input routing, `Gameplay.*`, and `Game.Abstractions` |
 | `godot` | `/GFramework/llms-godot.txt` | `/GFramework/zh-CN/llms-godot.txt` | `GodotGameHost`, main-thread `IGameDispatcher`, native UI/scenes/splash, InputMap, signals, settings, and all three Godot project tutorials |
 | `tooling` | `/GFramework/llms-tooling.txt` | `/GFramework/zh-CN/llms-tooling.txt` | All Roslyn source generators, `GeWuYou.GFramework.Analyzers` (`GF_*` rules), `gframework-game-tools`, VS Code config tool, API map, FAQ, and troubleshooting |
 | `networking-ecs` | `/GFramework/llms-networking-ecs.txt` | `/GFramework/zh-CN/llms-networking-ecs.txt` | Host seat authority, zero-reflection codecs, Godot ENet, Steamworks transport & lobbies, Arch ECS systems, and multiplayer practices |
@@ -83,7 +83,7 @@ The repository root ships a verified [Context7 configuration](https://github.com
 - Respect TFM boundaries (`net8.0;net9.0;net10.0` for non-Godot runtimes; `net10.0` for `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking` on Godot 4.8 `.NET`).
 - Install `*.SourceGenerators` only in consumer projects.
 - Dispatch Godot scene-tree and `Control` mutations to the owning main thread via `IGameDispatcher` and dispose `IResourceHandle<T>`, `IEventBus` subscriptions, and pause scopes deterministically.
-- Use `VersionedDocumentStore<T>` or `SaveRepository<TSaveData>` with `IStorageBackup` for atomic, fingerprint-guarded persistence.
+- Use `VersionedDocumentStore<T>`, `SaveCatalogStore<TEntry, TPayload>`, or `GuardedSaveWorkflow` with `IStorage` snapshot methods for atomic, fingerprint-guarded persistence.
 
 ## Pinning Docs to a Release Tag in Agent Instructions {#pinning}
 

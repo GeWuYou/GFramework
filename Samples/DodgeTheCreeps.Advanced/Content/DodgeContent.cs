@@ -101,7 +101,7 @@ internal sealed class DodgeContent : IDisposable, IAsyncDisposable
                 ArenaId = _preferences.ArenaId,
                 CodeApprovals = [.. _preferences.CodeApprovals.Where(item => !string.Equals(item.Id, id, StringComparison.Ordinal)), stamp],
             };
-            await _storage.WriteAsync(_settingsKey, next).ConfigureAwait(true);
+            await _storage.WriteAsync(_settingsKey, next, cancellationToken).ConfigureAwait(true);
             _preferences = next;
         }
         finally { _selectionGate.Release(); }
@@ -252,7 +252,7 @@ internal sealed class DodgeContent : IDisposable, IAsyncDisposable
         var next = arenas[(index + 1) % arenas.Length].Id;
         var preferences = new DodgeContentPreferences { Profile = _preferences.Profile, ArenaId = next, CodeApprovals = _preferences.CodeApprovals };
         cancellationToken.ThrowIfCancellationRequested();
-        await _storage.WriteAsync(_settingsKey, preferences).ConfigureAwait(true);
+        await _storage.WriteAsync(_settingsKey, preferences, cancellationToken).ConfigureAwait(true);
         _preferences = preferences;
     }
 
@@ -307,7 +307,7 @@ internal sealed class DodgeContent : IDisposable, IAsyncDisposable
             // A broken selection must remain editable one package at a time. Its effective
             // order/error is shown by management, while this process keeps its original session.
             var next = new DodgeContentPreferences { Profile = profile, ArenaId = _preferences.ArenaId, CodeApprovals = _preferences.CodeApprovals };
-            await _storage.WriteAsync(_settingsKey, next).ConfigureAwait(true);
+            await _storage.WriteAsync(_settingsKey, next, cancellationToken).ConfigureAwait(true);
             _preferences = next;
         }
         finally { _selectionGate.Release(); }

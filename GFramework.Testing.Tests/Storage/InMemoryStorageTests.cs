@@ -4,9 +4,10 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
-using GFramework.Game.Abstractions.Storage;
+using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Serializer;
 using GFramework.Testing.Storage;
 using NUnit.Framework;
@@ -14,25 +15,27 @@ using NUnit.Framework;
 namespace GFramework.Testing.Tests.Storage;
 
 /// <summary>
-///     Unit tests verifying <see cref="InMemoryStorage" /> storage semantics, fault injection, raw seeding, and telemetry.
+///     Unit tests verifying <see cref="InMemoryStorage" /> async storage semantics, fault injection, raw seeding, and telemetry.
 /// </summary>
 [TestFixture]
 [Category("Unit")]
-public sealed class InMemoryStorageTests
+public sealed partial class InMemoryStorageTests
 {
+    [JsonSerializable(typeof(int))]
+    [JsonSerializable(typeof(string))]
+    private sealed partial class StorageTestJsonContext : JsonSerializerContext;
+
+    private static JsonSerializer CreateSerializer() => new(StorageTestJsonContext.Default);
+
     /// <summary>
-    ///     Verifies sync/async read, write, exists, delete, and virtual directory operations round-trip and record telemetry.
+    ///     Verifies async read, write, exists, delete, and virtual directory operations round-trip and record telemetry.
     /// </summary>
     [Test]
     public async Task ReadWriteDeleteAndDirectories_Should_RoundTripAndRecordOperations()
     {
-        var storage = new InMemoryStorage(new JsonSerializer());
+        var storage = new InMemoryStorage(CreateSerializer());
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(storage.Exists("saves/slot1"), Is.False);
-            Assert.That(storage.Read("saves/slot1", 7), Is.EqualTo(7));
-        });
+        Assert.That(await storage.ExistsAsync("saves/slot1").ConfigureAwait(false), Is.False);
 
         await storage.CreateDirectoryAsync("saves/empty").ConfigureAwait(false);
         await storage.WriteAsync("saves/slot1", 42).ConfigureAwait(false);
@@ -55,7 +58,7 @@ public sealed class InMemoryStorageTests
             Assert.That(dirExists, Is.True);
             Assert.That(storage.Count, Is.EqualTo(2));
             Assert.That(storage.GetOperationCount(StorageOperation.Write), Is.EqualTo(2));
-            Assert.That(storage.GetOperationCount(StorageOperation.Read), Is.EqualTo(3));
+            Assert.That(storage.GetOperationCount(StorageOperation.Read), Is.EqualTo(2));
         });
 
         await storage.DeleteAsync("saves/slot1").ConfigureAwait(false);
@@ -69,14 +72,15 @@ public sealed class InMemoryStorageTests
     [Test]
     public async Task SnapshotsAndExclusiveCreate_Should_PreserveBytesAndEnforceAtomicity()
     {
-        var storage = new InMemoryStorage(new JsonSerializer());
+        var serializer = CreateSerializer();
+        var storage = new InMemoryStorage(serializer);
         var first = new StorageSnapshot(Encoding.UTF8.GetBytes("123"));
         var second = new StorageSnapshot(Encoding.UTF8.GetBytes("456"));
 
         var createdFirst = await storage.TryCreateSnapshotAsync("user://slot.json", first).ConfigureAwait(false);
         var createdSecond = await storage.TryCreateSnapshotAsync("user://slot.json", second).ConfigureAwait(false);
         var loaded = await storage.ReadSnapshotAsync("user://slot.json").ConfigureAwait(false);
-        var parsed = storage.DeserializeSnapshot<int>(loaded);
+        var parsed = serializer.Deserialize<int>(loaded.ReadText());
 
         Assert.Multiple(() =>
         {
@@ -97,7 +101,7 @@ public sealed class InMemoryStorageTests
     [Test]
     public async Task FailNext_Should_InjectOneShotFaultMatchingOperationAndKey()
     {
-        var storage = new InMemoryStorage(new JsonSerializer());
+        var storage = new InMemoryStorage(CreateSerializer());
         storage.FailNext(StorageOperation.Write, new IOException("disk-full"), keyFilter: "save.json");
 
         await storage.WriteAsync("other.json", "ok").ConfigureAwait(false);
@@ -108,7 +112,6 @@ public sealed class InMemoryStorageTests
         Assert.That(ex?.Message, Is.EqualTo("disk-full"));
         Assert.That(await storage.ExistsAsync("save.json").ConfigureAwait(false), Is.False);
 
-        // Second attempt succeeds because FailNext is one-shot.
         await storage.WriteAsync("save.json", "recovered").ConfigureAwait(false);
         Assert.That(await storage.ReadAsync<string>("save.json").ConfigureAwait(false), Is.EqualTo("recovered"));
 
@@ -144,18 +147,19 @@ public sealed class InMemoryStorageTests
     ///     Verifies custom <see cref="InMemoryStorage.FaultInjector" /> predicates can inspect <see cref="StorageFaultContext" />.
     /// </summary>
     [Test]
-    public void FaultInjector_Should_AllowCustomConditionalFailure()
+    public async Task FaultInjector_Should_AllowCustomConditionalFailure()
     {
-        var storage = new InMemoryStorage(new JsonSerializer())
+        var storage = new InMemoryStorage(CreateSerializer())
         {
-            FaultInjector = context => context is { Operation: StorageOperation.Read, IsAsync: false }
+            FaultInjector = context => context is { Operation: StorageOperation.Read, IsAsync: true }
                 ? new InvalidOperationException($"blocked:{context.Key}")
                 : null,
         };
 
         storage.SeedText("k", "42");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => storage.Read<int>("k"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => storage.ReadAsync<int>("k")).ConfigureAwait(false);
         Assert.That(ex?.Message, Is.EqualTo("blocked:k"));
     }
 
@@ -186,11 +190,11 @@ public sealed class InMemoryStorageTests
     ///     <see cref="InMemoryStorage.Reset" /> have distinct, predictable scopes.
     /// </summary>
     [Test]
-    public void Reset_Should_ClearEntriesOperationsAndFaults()
+    public async Task Reset_Should_ClearEntriesOperationsAndFaults()
     {
         var storage = new InMemoryStorage();
         storage.SeedText("a", "1");
-        _ = storage.Exists("a");
+        _ = await storage.ExistsAsync("a").ConfigureAwait(false);
         storage.FailAll(StorageOperation.Exists, new IOException("fail"));
 
         storage.Clear();
@@ -202,18 +206,19 @@ public sealed class InMemoryStorageTests
 
         storage.ClearOperations();
         Assert.That(storage.Operations, Is.Empty);
-        Assert.Throws<IOException>(() => storage.Exists("a"));
+        await Assert.ThrowsAsync<IOException>(() => storage.ExistsAsync("a")).ConfigureAwait(false);
 
         storage.Reset();
+        var existsAfterReset = await storage.ExistsAsync("a").ConfigureAwait(false);
         Assert.Multiple(() =>
         {
-            Assert.That(storage.Operations, Is.Empty);
-            Assert.That(storage.Exists("a"), Is.False);
+            Assert.That(existsAfterReset, Is.False);
+            Assert.That(storage.Operations, Has.Count.EqualTo(1));
         });
     }
 
     /// <summary>
-    ///     Verifies cancelled tokens abort snapshot operations with <see cref="OperationCanceledException" />.
+    ///     Verifies cancelled tokens abort storage operations with <see cref="OperationCanceledException" />.
     /// </summary>
     [Test]
     public async Task CancelledToken_Should_ThrowOperationCanceledExceptionBeforeStorageWork()

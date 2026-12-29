@@ -3,7 +3,6 @@
 
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -26,8 +25,10 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     private readonly IStorage _storage;
     private readonly Func<TEntry, string> _getSlotId;
     private readonly Func<TEntry, string> _getPayloadKey;
-    private readonly Func<TPayload, string> _serializePayload;
-    private readonly Func<string, DocumentParseResult<TPayload>> _parsePayload;
+    private readonly Func<TPayload, string>? _serializePayloadText;
+    private readonly Func<string, DocumentParseResult<TPayload>>? _parsePayloadText;
+    private readonly Func<TPayload, ReadOnlyMemory<byte>>? _serializePayloadUtf8;
+    private readonly Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>>? _parsePayloadUtf8;
     private readonly ILogger? _logger;
     private readonly GuardedDocumentSlot<List<TEntry>> _catalogSlot;
     private List<TEntry> _entries = [];
@@ -36,9 +37,9 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     private bool _disposed;
 
     /// <summary>
-    ///     使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。
+    ///     使用共享存储、目录文档键以及文本编解码委托初始化多槽位存档目录存储器。
     /// </summary>
-    /// <param name="storage">底层存储（必须实现 <c>IStorageBackup</c>）。</param>
+    /// <param name="storage">底层全异步存储。</param>
     /// <param name="catalogKey">目录索引文档存储键。</param>
     /// <param name="serializeCatalog">目录条目列表序列化委托。</param>
     /// <param name="parseCatalog">目录条目列表解析委托。</param>
@@ -48,7 +49,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     /// <param name="parsePayload">单个槽位载荷解析委托。</param>
     /// <param name="logger">可选日志记录器。</param>
     /// <exception cref="ArgumentNullException">必填委托或存储为空时抛出。</exception>
-    /// <exception cref="ArgumentException"><paramref name="catalogKey" /> 为空或存储不支持快照备份时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="catalogKey" /> 为空或空白时抛出。</exception>
     public SaveCatalogStore(
         IStorage storage,
         string catalogKey,
@@ -72,14 +73,62 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         _storage = storage;
         _getSlotId = getSlotId;
         _getPayloadKey = getPayloadKey;
-        _serializePayload = serializePayload;
-        _parsePayload = parsePayload;
+        _serializePayloadText = serializePayload;
+        _parsePayloadText = parsePayload;
         _logger = logger;
         _catalogSlot = new GuardedDocumentSlot<List<TEntry>>(
             storage,
             catalogKey,
             list => serializeCatalog(list),
             parseCatalog,
+            logger);
+    }
+
+    /// <summary>
+    ///     使用共享存储、目录文档键以及零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托初始化多槽位存档目录存储器。
+    /// </summary>
+    /// <param name="storage">底层全异步存储。</param>
+    /// <param name="catalogKey">目录索引文档存储键。</param>
+    /// <param name="serializeCatalogUtf8">目录条目列表 UTF-8 序列化委托。</param>
+    /// <param name="parseCatalogUtf8">目录条目列表 UTF-8 解析委托。</param>
+    /// <param name="getSlotId">从目录条目提取槽位唯一标识的委托。</param>
+    /// <param name="getPayloadKey">从目录条目提取槽位载荷存储键的委托。</param>
+    /// <param name="serializePayloadUtf8">单个槽位载荷 UTF-8 序列化委托。</param>
+    /// <param name="parsePayloadUtf8">单个槽位载荷 UTF-8 解析委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <exception cref="ArgumentNullException">必填委托或存储为空时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="catalogKey" /> 为空或空白时抛出。</exception>
+    public SaveCatalogStore(
+        IStorage storage,
+        string catalogKey,
+        Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8,
+        Func<TEntry, string> getSlotId,
+        Func<TEntry, string> getPayloadKey,
+        Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8,
+        ILogger? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalogKey);
+        ArgumentNullException.ThrowIfNull(serializeCatalogUtf8);
+        ArgumentNullException.ThrowIfNull(parseCatalogUtf8);
+        ArgumentNullException.ThrowIfNull(getSlotId);
+        ArgumentNullException.ThrowIfNull(getPayloadKey);
+        ArgumentNullException.ThrowIfNull(serializePayloadUtf8);
+        ArgumentNullException.ThrowIfNull(parsePayloadUtf8);
+
+        _storage = storage;
+        _getSlotId = getSlotId;
+        _getPayloadKey = getPayloadKey;
+        _serializePayloadUtf8 = serializePayloadUtf8;
+        _parsePayloadUtf8 = parsePayloadUtf8;
+        _logger = logger;
+        _catalogSlot = new GuardedDocumentSlot<List<TEntry>>(
+            storage,
+            catalogKey,
+            list => serializeCatalogUtf8(list),
+            parseCatalogUtf8,
             logger);
     }
 
@@ -408,17 +457,12 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         string payloadKey,
         CancellationToken cancellationToken)
     {
-        if (_storage is not IStorageBackup backup)
+        if (!await _storage.ExistsAsync(payloadKey, cancellationToken).ConfigureAwait(false))
         {
             return (false, null);
         }
 
-        if (!await _storage.ExistsAsync(payloadKey).ConfigureAwait(false))
-        {
-            return (false, null);
-        }
-
-        var snapshot = await backup.ReadSnapshotAsync(payloadKey, cancellationToken).ConfigureAwait(false);
+        var snapshot = await _storage.ReadSnapshotAsync(payloadKey, cancellationToken).ConfigureAwait(false);
         return (true, snapshot);
     }
 
@@ -429,14 +473,14 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     {
         try
         {
-            if (hadPreviousPayload && previousPayload is not null && _storage is IStorageBackup backup)
+            if (hadPreviousPayload && previousPayload is not null)
             {
-                await backup.WriteSnapshotAsync(payloadKey, previousPayload, CancellationToken.None)
+                await _storage.WriteSnapshotAsync(payloadKey, previousPayload, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             else if (!hadPreviousPayload)
             {
-                await _storage.DeleteAsync(payloadKey).ConfigureAwait(false);
+                await _storage.DeleteAsync(payloadKey, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -514,9 +558,10 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     private GuardedDocumentSlot<TPayload> CreatePayloadSlot(string payloadKey)
     {
-        return new GuardedDocumentSlot<TPayload>(_storage, payloadKey, _serializePayload, _parsePayload, _logger)
-        {
-            OffloadSerialization = _offloadSerialization,
-        };
+        var slot = _serializePayloadUtf8 is not null
+            ? new GuardedDocumentSlot<TPayload>(_storage, payloadKey, _serializePayloadUtf8, _parsePayloadUtf8!, _logger)
+            : new GuardedDocumentSlot<TPayload>(_storage, payloadKey, _serializePayloadText!, _parsePayloadText!, _logger);
+        slot.OffloadSerialization = _offloadSerialization;
+        return slot;
     }
 }

@@ -30,7 +30,7 @@ key_apis:
   - "ICqrsRuntime"
   - "IEventBus"
   - "YamlConfigLoader"
-  - "SaveRepository<T>"
+  - "VersionedDocumentStore<T>"
   - "UiService"
   - "GodotGameHost"
   - "IArchRuntime"
@@ -51,7 +51,7 @@ doc_type: "reference"
 | `GeWuYou.GFramework` | `net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game`（保持默认 AOT 洁净；YAML 配置按需安装 `Game.Yaml`） | [安装与选包](../getting-started/installation.md) |
 | `GeWuYou.GFramework.Core` | `net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time`、`.Diagnostics` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>`、`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`ZipDiagnosticBundleWriter` | [Core 基础框架](../core/index.md) |
 | `GeWuYou.GFramework.Cqrs` | `net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`、`AddCqrsHandlers(...)`、`AddCqrsRequestHandler<...>()`、`ICqrsRuntime`、`ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting` | `ConfigRegistry`、`SaveRepository<T>`、`VersionedDocumentStore<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackDiscovery`、`ContentPackResolver` | [Game 业务系统](../game/index.md) |
+| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting` | `ConfigRegistry`、`VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackDiscovery`、`ContentPackResolver` | [Game 业务系统](../game/index.md) |
 | `GeWuYou.GFramework.Game.Modding` | `net10.0` | `GFramework.Game.Modding` | `GameModHost`、`GameModHostOptions`、`CodeModAdmission`、`GameModException` | [代码模组与 Harmony](../game/code-mods.md) |
 | `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `GFramework.Game.Yaml.Config`、`.Content` | `YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`、`ContentCatalogLoader` | [类型化游戏配置](../game/config-system.md) |
 | `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
@@ -89,7 +89,7 @@ doc_type: "reference"
 | --- | --- | --- | --- |
 | `GeWuYou.GFramework.Core.Abstractions` | `GFramework.Core.Abstractions.*` | `IArchitecture`、`IArchitectureModule`、`IInitializable`、`IAsyncInitializable`、`IEventBus`、`IResourceManager`、`IResourceHandle<T>`、`IStore<TState>`、`IPauseStackManager`、`ITimeProvider` | [Core 接口契约](../abstractions/core-abstractions.md) |
 | `GeWuYou.GFramework.Cqrs.Abstractions` | `GFramework.Cqrs.Abstractions.Cqrs` | `IRequest<TResponse>`、`IRequestHandler<TRequest, TResponse>`、`INotification`、`INotificationHandler<TNotification>`、`IStreamRequest<TResponse>`、`IStreamRequestHandler<TRequest, TResponse>`、`IPipelineBehavior<TRequest, TResponse>`、`ICqrsRuntime` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game.Abstractions` | `GFramework.Game.Abstractions.*` | `IConfigRegistry`、`IDataRepository`、`IFileStorage`、`IGameMod`、`ISceneRouter`、`IUiService`、`ISettingsSystem`、`IGameDispatcher`、`IInputBindingStore` | [Game 接口契约](../abstractions/game-abstractions.md) |
+| `GeWuYou.GFramework.Game.Abstractions` | `GFramework.Game.Abstractions.*` | `IConfigRegistry`、`ISettingsDataRepository`、`IFileStorage`、`IGameMod`、`ISceneRouter`、`IUiService`、`ISettingsSystem`、`IGameDispatcher`、`IInputBindingStore` | [Game 接口契约](../abstractions/game-abstractions.md) |
 | `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `GFramework.Ecs.Arch.Abstractions` | `IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions`、`ArchUpdatePhase`、`ArchStatisticsSnapshot` | [Arch ECS 接口契约](../abstractions/ecs-arch-abstractions.md) |
 | `GeWuYou.GFramework.Networking.Abstractions` | `GFramework.Networking.Abstractions.Transport`、`.Authority` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、`NetworkingConstants`、`PeerDisconnectReason` | [网络接口契约](../abstractions/networking-abstractions.md) |
 

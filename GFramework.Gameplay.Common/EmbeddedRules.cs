@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -17,6 +16,7 @@ public static class EmbeddedRules
     /// <param name="assembly">拥有内嵌资源的程序集。</param>
     /// <param name="name">含命名空间的完整逻辑资源名。</param>
     /// <returns>原始资源字节。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="assembly" /> 为 <see langword="null" /> 时抛出。</exception>
     /// <exception cref="ArgumentException">资源名为空白。</exception>
     /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
     public static byte[] ReadBytes(Assembly assembly, string name)
@@ -25,27 +25,6 @@ public static class EmbeddedRules
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         return buffer.ToArray();
-    }
-
-    /// <summary>按调用方提供的序列化策略读取规则，返回前执行领域校验。</summary>
-    /// <typeparam name="T">规则数据类型。</typeparam>
-    /// <param name="assembly">拥有内嵌资源的程序集。</param>
-    /// <param name="name">含命名空间的完整逻辑资源名。</param>
-    /// <param name="options">可选的 JSON 反序列化配置。</param>
-    /// <param name="validate">可选的应用校验，异常原样传递。</param>
-    /// <returns>非空规则对象。</returns>
-    /// <exception cref="ArgumentException">资源名为空白。</exception>
-    /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
-    /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
-    [RequiresUnreferencedCode("JSON serialization and deserialization might require types that cannot be statically analyzed. Use ReadJsonWithTypeInfo<T> instead.")]
-    [RequiresDynamicCode("JSON serialization and deserialization might require types that cannot be statically analyzed and might need runtime code generation. Use ReadJsonWithTypeInfo<T> instead.")]
-    public static T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options = null, Action<T>? validate = null)
-    {
-        using var stream = Open(assembly, name);
-        var value = JsonSerializer.Deserialize<T>(stream, options) ??
-            throw new InvalidDataException($"Empty JSON resource: {name}");
-        validate?.Invoke(value);
-        return value;
     }
 
     /// <summary>按源生成的 <see cref="JsonTypeInfo{T}" /> 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。</summary>
@@ -59,7 +38,7 @@ public static class EmbeddedRules
     /// <exception cref="ArgumentException">资源名为空白。</exception>
     /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
     /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
-    public static T ReadJsonWithTypeInfo<T>(
+    public static T ReadJson<T>(
         Assembly assembly,
         string name,
         JsonTypeInfo<T> jsonTypeInfo,

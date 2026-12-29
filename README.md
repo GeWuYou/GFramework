@@ -50,7 +50,7 @@ Upgrading from `v3.x`? Walk through the [v4.0.0 Migration Guide](https://gewuyou
 
 - **Adopt only the layers you need.** Every capability ships as a focused NuGet package with `.Abstractions` contracts where boundaries matter, so small prototypes stay light and larger projects scale cleanly.
 - **Engine-free gameplay rules.** `Gameplay.Common` (`GameplayTag`), `Gameplay.Stats` (`StatContainer`), `Gameplay.Timing` (`InputBuffer`, `CoyoteTime`), `Gameplay.Grid`, `Core`, and the networking core run in plain C# unit tests and dedicated servers.
-- **Data-driven content & safe saves.** Typed YAML/Schema configuration, content packs, code mods, strict-LSP scoped storage (`ScopedStorage.Create`, `BackupScopedStorage`), and versioned save migrations are built into `GeWuYou.GFramework.Game`.
+- **Data-driven content & safe saves.** Typed YAML/Schema configuration, content packs, code mods, async-only snapshot storage (`IStorage`, `new ScopedStorage(...)`), and versioned UTF-8 document migrations are built into `GeWuYou.GFramework.Game`.
 - **First-class Godot 4.8 integration.** Native scene & UI routing, threaded resource loading, controller glyph detection, safe-area containers, VFX choreography, and ENet / Steam adapters sit cleanly above the same engine-free core.
 - **Compile-time safety without ceremony.** Roslyn source generators eliminate boilerplate, while configurable analyzers and CodeFixes guard architectural boundaries and lifecycle safety.
 

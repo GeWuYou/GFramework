@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 82 |
+| Documented Types | 68 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -36,7 +36,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
 | [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
-| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 5 |
+| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
 
 ## `GFramework.Game.Config` {#ns-gframework-game-config}
@@ -235,68 +235,6 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `double MinIntervalSeconds { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
 
-### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
-
-`public sealed class ContentSaveIssue`
-
-Provides a structured difference suitable for a game's load/recovery dialog.
-
-> Creates one content difference.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string? packId, ContentReference? reference)` | Provides a structured difference suitable for a game's load/recovery dialog. |
-| Property | `bool Blocking { get; }` | Gets whether the game must use explicit recovery/import before loading. |
-| Property | `ContentReference? Reference { get; }` | Gets the unresolved content reference. |
-| Property | `ContentSaveIssueKind Kind { get; }` | Gets the stable difference category. |
-| Property | `string Detail { get; }` | Gets the explanation for logs or a load dialog. |
-| Property | `string? PackId { get; }` | Gets the affected package identifier. |
-
-### `ContentSaveIssueKind` {#type-gframework-game-data-contentsaveissuekind}
-
-`public enum ContentSaveIssueKind`
-
-Identifies a content difference between a save and the running content session.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Field | `AdditionalPack` | A new package is enabled; this is advisory. |
-| Field | `IncompatiblePack` | A package version or fingerprint is not declared compatible. |
-| Field | `LoadOrderChanged` | The order of retained packages changed; this is advisory. |
-| Field | `MissingContent` | A stored content reference no longer resolves. |
-| Field | `MissingMetadata` | The envelope lacks content metadata and requires an explicit game-owned recovery decision. |
-| Field | `MissingPack` | A previously used package is no longer enabled. |
-
-### `ContentSaveOptions` {#type-gframework-game-data-contentsaveoptions}
-
-`public sealed class ContentSaveOptions`
-
-Game-owned content policy operating on current-schema documents before CLR DTO conversion. Preparation callbacks must be pure: no world mutation, file writes, or calls to unavailable mod code are permitted.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `ContentSaveOptions()` | — |
-| Property | `Func<ContentCatalog> CurrentCatalog { get; init; }` | Gets the game's immutable active content session. |
-| Property | `Func<ContentPackStamp, ContentPackStamp, bool>? IsPackCompatible { get; init; }` | Gets a compatibility override; otherwise exact stamps or declared old-version ranges apply. |
-| Property | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>>? RecoverAsync { get; init; }` | Gets a pure recovery transformation; absent means blocking differences cannot be repaired. |
-| Property | `Func<SaveDocument, IEnumerable<ContentReference>> EnumerateReferences { get; init; }` | Gets every content reference across current-schema game and mod blocks. |
-
-### `ContentSaveReport` {#type-gframework-game-data-contentsavereport}
-
-`public sealed class ContentSaveReport`
-
-Read-only source content differences supplied to pure document recovery during preparation. This report does not authorize writes; confirmation applies to the complete immutable prepared candidate.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `bool HasChanges { get; }` | Gets whether any blocking or advisory differences were found. |
-| Property | `bool RequiresRecovery { get; }` | Gets whether ordinary loading is blocked. |
-| Property | `ContentSnapshot CurrentContent { get; }` | Gets the active content session used during preparation. |
-| Property | `ContentSnapshot? SavedContent { get; }` | Gets the save's previous content metadata. |
-| Property | `int Slot { get; }` | Gets the inspected slot. |
-| Property | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | Gets all blocking and advisory differences in deterministic order. |
-| Property | `string SourceFingerprint { get; }` | Gets the exact original serialized-file hash for source diagnostics. |
-
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -308,20 +246,6 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `StorageKinds Kinds { get; }` | Inherited documentation. |
 | Property | `string Key { get; }` | Inherited documentation. |
 | Property | `string? Namespace { get; }` | Inherited documentation. |
-
-### `DataRepository` {#type-gframework-game-data-datarepository}
-
-`public class DataRepository`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `DataRepository(IStorage storage, DataRepositoryOptions? options, Action<object>? publishEvent, ILogger? observerLogger)` | — |
-| Method | `DataRepository RegisterDataType<T>()` | Registers an exact runtime data type for heterogeneous batches using a compiled generic writer. Returns: This repository for composition-time chaining. |
-| Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | — |
-| Method | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | — |
 
 ### `DefaultSettingsLocationProvider` {#type-gframework-game-data-defaultsettingslocationprovider}
 
@@ -341,7 +265,6 @@ Read-only source content differences supplied to pure document recovery during p
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | — |
-| Method | `IServiceCollection AddDocumentStorage<TStorage>(IServiceCollection services, TStorage storage)` | — |
 
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
@@ -349,8 +272,8 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
-| Constructor | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
@@ -375,6 +298,34 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `DocumentLoadResult<TCheckpoint> Checkpoint { get; init; }` | — |
 | Property | `DocumentLoadResult<TProfile> Profile { get; init; }` | — |
 
+### `GuardedSaveWorkflow` {#type-gframework-game-data-guardedsaveworkflow}
+
+`public sealed class GuardedSaveWorkflow`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GuardedSaveWorkflow()` | — |
+| Property | `bool AnyRequiresRecovery { get; }` | — |
+| Property | `bool HasPendingCleanups { get; }` | — |
+| Property | `IReadOnlyList<string> PendingCleanupSlotIds { get; }` | — |
+| Property | `IReadOnlyList<string> SlotIds { get; }` | — |
+| Property | `IReadOnlyList<string> SlotsRequiringRecovery { get; }` | — |
+| Method | `bool ContainsSlot(string slotId)` | — |
+| Method | `bool SlotRequiresRecovery(string slotId)` | — |
+| Method | `bool TryGetSlot<T>(string slotId, out IGuardedDocumentSlot<T>? slot)` | — |
+| Method | `bool UnregisterSlot(string slotId, bool disposeIfOwned)` | — |
+| Method | `DocumentLoadStatus GetSlotStatus(string slotId)` | — |
+| Method | `GuardedSaveWorkflow RegisterSlot<T>(string slotId, IGuardedDocumentSlot<T> slot, bool ownsSlot)` | — |
+| Method | `IGuardedDocumentSlot<T> GetSlot<T>(string slotId)` | — |
+| Method | `T? GetValue<T>(string slotId)` | — |
+| Method | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadSlotAsync<T>(string slotId, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveSlotAsync<T>(string slotId, T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<GuardedSlotSettlementResult> SettleAsync<TPrimary>(string primarySlotId, TPrimary primaryData, IReadOnlyList<string>? clearSlotIds, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void Dispose()` | Inherited documentation. |
+
 ### `GuardedSaveWorkflow<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveworkflow-2}
 
 `public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>`
@@ -393,6 +344,7 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `Func<bool>? CanSavePredicate { get; set; }` | — |
 | Property | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
 | Property | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
+| Property | `IReadOnlyList<string> AuxiliarySlotIds { get; }` | — |
 | Property | `long CheckpointGeneration { get; }` | — |
 | Property | `long LastFlushedAutoSaveRevision { get; }` | — |
 | Property | `Task PendingAutoSaveTask { get; }` | — |
@@ -402,11 +354,15 @@ Read-only source content differences supplied to pure document recovery during p
 | Method | `bool TryEnqueueAutoSave(TCheckpoint checkpoint, long revision, out Task autoSaveTask, bool highPriority, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `bool TryFlushAutoSaveImmediate(Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, long? revision, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `bool TryStepAutoSave(double deltaSeconds, Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, Action<DocumentSaveResult>? onCompleted)` | — |
+| Method | `GuardedSaveWorkflow<TProfile, TCheckpoint> RegisterSlot<TSlot>(string slotId, IGuardedDocumentSlot<TSlot> slot, bool ownsSlot)` | — |
+| Method | `IGuardedDocumentSlot<TSlot> GetSlot<TSlot>(string slotId)` | — |
 | Method | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveProfileAsync(TProfile profile, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveSlotAsync<TSlot>(string slotId, TSlot data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<GuardedSaveLoadSnapshot<TProfile, TCheckpoint>> LoadAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | — |
@@ -425,6 +381,18 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `bool ProfileSaved { get; }` | — |
 | Property | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | — |
 | Property | `DocumentSaveResult ProfileSaveResult { get; init; }` | — |
+
+### `GuardedSlotSettlementResult` {#type-gframework-game-data-guardedslotsettlementresult}
+
+`public sealed class GuardedSlotSettlementResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GuardedSlotSettlementResult(DocumentSaveResult PrimarySaveResult, IReadOnlyDictionary<string, DocumentDeleteResult> CleanupResults)` | — |
+| Property | `bool FullySettled { get; }` | — |
+| Property | `bool PrimarySaved { get; }` | — |
+| Property | `DocumentSaveResult PrimarySaveResult { get; init; }` | — |
+| Property | `IReadOnlyDictionary<string, DocumentDeleteResult> CleanupResults { get; init; }` | — |
 
 ### `IGuardedDocumentSlot<T>` {#type-gframework-game-data-iguardeddocumentslot-1}
 
@@ -456,76 +424,19 @@ Separates document storage encoding and plain DTO conversion from repository orc
 
 `public sealed class JsonSaveDocumentCodec`
 
-Encodes the stable save envelope as UTF-8 JSON using `Text.Json`. Duplicate property names, trailing tokens, and depths beyond 64 are rejected; no file-controlled CLR type activation is used. Unknown payload fields survive conversion.
-
-> For trimmed and NativeAOT builds, construct this codec with a source-generated `JsonSerializerContext` (via `JsonSaveDocumentCodec(IJsonTypeInfoResolver)` or `JsonSaveDocumentCodec.Create(IJsonTypeInfoResolver)`) or a `JsonSerializerOptions` configured with `JsonSerializerOptions.TypeInfoResolver` so payload DTO serialization never falls back to reflection.
-
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `JsonSaveDocumentCodec()` | Creates a codec using default `Text.Json` payload options. |
-| Constructor | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | Creates a NativeAOT- and trim-safe codec backed by an explicit `IJsonTypeInfoResolver` such as a source-generated `JsonSerializerContext`. |
-| Constructor | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | Creates a codec using caller-supplied `JsonSerializerOptions` for payload DTO conversion. |
-| Property | `JsonSerializerOptions PayloadOptions { get; }` | Gets the `JsonSerializerOptions` used for payload DTO conversion. |
+| Constructor | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | — |
+| Constructor | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | — |
+| Property | `JsonSerializerOptions PayloadOptions { get; }` | — |
 | Method | `JsonObject SerializeData<T>(T data)` | Inherited documentation. |
-| Method | `JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver)` | Creates a NativeAOT- and trim-safe codec backed by the specified `IJsonTypeInfoResolver` or `JsonSerializerContext`. Returns: A configured `JsonSaveDocumentCodec` instance. |
-| Method | `JsonSaveDocumentCodec Create(JsonSerializerOptions options)` | Creates a codec backed by the specified `JsonSerializerOptions`. Returns: A configured `JsonSaveDocumentCodec` instance. |
+| Method | `JsonObject SerializeData<T>(T data, JsonTypeInfo<T> jsonTypeInfo)` | — |
+| Method | `JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver)` | — |
+| Method | `JsonSaveDocumentCodec Create(JsonSerializerOptions options)` | — |
 | Method | `SaveDocument Decode(StorageSnapshot snapshot)` | Inherited documentation. |
 | Method | `StorageSnapshot Encode(SaveDocument document)` | Inherited documentation. |
 | Method | `T DeserializeData<T>(JsonObject data)` | Inherited documentation. |
-
-### `ModSavePolicy` {#type-gframework-game-data-modsavepolicy}
-
-`public sealed class ModSavePolicy`
-
-Declares one active mod's independent data schema and pure conversion graph.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph? migrations)` | Creates an active mod policy. |
-| Property | `int CurrentVersion { get; }` | Gets the current schema version. |
-| Property | `IReadOnlyList<int>? VersionPath { get; init; }` | Gets an optional complete version path to resolve equal shortest routes. |
-| Property | `SaveMigrationGraph Migrations { get; }` | Gets the owner's immutable conversion graph. |
-| Property | `string ModId { get; }` | Gets the owning mod ID. |
-
-### `ModSaveScope` {#type-gframework-game-data-modsavescope}
-
-`public sealed class ModSaveScope`
-
-A mod-bound state capability; the game must expose only the matching handle to each mod.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `T? Read<T>()` | Reads an independent current-schema state DTO. Returns: Stored data or null when absent. |
-| Method | `void Write<T>(T data)` | Writes a draft without persisting the enclosing save. |
-
-### `ModSaveSession` {#type-gframework-game-data-modsavesession}
-
-`public sealed class ModSaveSession`
-
-Game-owned complete mod snapshot for one run. A loaded session retains that run's unavailable owners; a new session starts empty. A scoped handle can only address its assigned mod namespace. Use on the game's owning thread; persistence takes a deep snapshot and never stores runtime mod objects.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `ModSaveScope ForMod(string modId)` | Returns a capability bound to one active mod; callers cannot choose another namespace on that handle. Returns: A scoped data handle. |
-
-### `PreparedSave<TSaveData>` {#type-gframework-game-data-preparedsave-1}
-
-`public sealed class PreparedSave<TSaveData>`
-
-Immutable approval candidate. Public DTO/document/session access returns independent copies; commit uses the private encoded candidate, never a caller-mutated object. Preparing never persists or activates gameplay.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `bool RequiresCommit { get; }` | Gets whether transformed or updated metadata must be explicitly committed before ordinary loading. |
-| Property | `bool RequiresConfirmation { get; }` | Gets whether downgrade, lossy conversion or content repair needs an explicit player decision. |
-| Property | `ContentSnapshot? SavedContent { get; }` | Gets the original package stamps for displaying source versions without exposing raw source bytes. |
-| Property | `int Slot { get; }` | Gets the inspected slot. |
-| Property | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | Gets structured original content differences. |
-| Property | `IReadOnlyList<SaveMigrationStep> MigrationPath { get; }` | Gets selected game and mod conversion steps in execution order. |
-| Property | `ModSaveSession ModState { get; }` | Gets an independent mod draft, including opaque data from unavailable mods. |
-| Property | `SaveDocument Document { get; }` | Gets an independent document for inspection. |
-| Property | `string SourceFingerprint { get; }` | Gets the exact source file identity. |
-| Property | `TSaveData Data { get; }` | Gets a fresh current DTO; editing it does not change the approved candidate. |
+| Method | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | — |
 
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
@@ -555,6 +466,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | — |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
@@ -566,28 +478,6 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | Method | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | — |
 | Method | `TEntry? FindEntry(string slotId)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
-
-### `SaveCommitResult<TSaveData>` {#type-gframework-game-data-savecommitresult-1}
-
-`public sealed class SaveCommitResult<TSaveData>`
-
-A committed current save and the lossless original backup location.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `string BackupKey { get; }` | Gets the slot-relative backup key. |
-| Property | `TSaveData Data { get; }` | Gets a fresh game DTO decoded from the approved candidate. |
-
-### `SaveConfiguration` {#type-gframework-game-data-saveconfiguration}
-
-`public sealed class SaveConfiguration`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `SaveConfiguration()` | — |
-| Property | `string SaveFileName { get; init; }` | — |
-| Property | `string SaveRoot { get; init; }` | — |
-| Property | `string SaveSlotPrefix { get; init; }` | — |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -628,6 +518,7 @@ Immutable directed schema graph shared by game and mod payloads. Only monotonic 
 | --- | --- | --- |
 | Constructor | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | Captures all declared edges; later caller collection changes cannot alter this policy. |
 | Method | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | Plans a deterministic monotonic conversion without running any callbacks. Returns: Immutable selected conversion edges. |
+| Method | `Task<SaveDataBlock> ConvertAsync(SaveDataBlock source, IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)` | Executes only the planned edges on private block copies and verifies every declared output version. Returns: A newly converted independent `SaveDataBlock`. |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
 
@@ -643,77 +534,27 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Property | `int ToVersion { get; }` | Gets the destination schema version. |
 | Property | `string Description { get; }` | Gets the explanation displayed in preparation results. |
 
-### `SavePreparationRequiredException<TSaveData>` {#type-gframework-game-data-savepreparationrequiredexception-1}
-
-`public sealed class SavePreparationRequiredException<TSaveData>`
-
-Stops ordinary load when explicit preparation/commit is required; the file remains unchanged.
-
-> Creates a load decision carrying the immutable prepared candidate.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `SavePreparationRequiredException(PreparedSave<TSaveData> prepared)` | Stops ordinary load when explicit preparation/commit is required; the file remains unchanged. |
-| Property | `PreparedSave<TSaveData> Prepared { get; }` | Gets the prepared load decision. |
-
-### `SaveRepository<TSaveData>` {#type-gframework-game-data-saverepository-1}
-
-`public sealed class SaveRepository<TSaveData>`
-
-Envelope-level content checks, independent of current game DTO construction.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `SaveRepository(IStorage storage, SaveConfiguration configuration, SaveRepositoryOptions<TSaveData> options)` | Creates an explicitly configured document repository; storage must support lossless atomic snapshots. |
-| Method | `ModSaveSession CreateModState()` | Creates a new run's empty mod snapshot, independent of any existing slot or prior run. Returns: A game-owned draft for a new session. |
-| Method | `Task DeleteAsync(int slot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task SaveAsync(int slot, TSaveData data, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task SaveDocumentAsync(int slot, TSaveData data, ModSaveSession modState, CancellationToken cancellationToken)` | Atomically writes game state and an explicitly captured mod draft together. Returns: Completion after the whole document is committed. |
-| Method | `Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<int>> ListSlotsAsync(CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | Prepares a complete private document without writes or live-world mutation. Conversion and recovery hooks must be pure. Only the successfully transformed document is deserialized as the current game DTO. Returns: An immutable candidate; display its losses before explicitly committing it. |
-| Method | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | Prepares using an explicitly selected complete game-version route. Returns: An immutable candidate. |
-| Method | `Task<SaveCommitResult<TSaveData>> CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | Commits exactly the candidate shown to and accepted by the caller. The caller must obtain explicit confirmation when RequiresConfirmation is true. No callbacks are rerun and no mutable public DTO is trusted. Returns: The committed DTO and original backup location. |
-| Method | `Task<string?> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | Restores exact bytes while first preserving the currently occupied slot in a separate backup. Returns: The displaced file's backup key, or null for an originally empty slot. |
-| Method | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | Inherited documentation. |
-
-### `SaveRepositoryOptions<TSaveData>` {#type-gframework-game-data-saverepositoryoptions-1}
-
-`public sealed class SaveRepositoryOptions<TSaveData>`
-
-Explicit immutable-at-composition save policy. No version is inferred by constructing a DTO.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `SaveRepositoryOptions()` | — |
-| Property | `Action<TSaveData>? Validate { get; init; }` | Gets current-DTO business validation performed before any write or game activation. |
-| Property | `ContentSaveOptions? Content { get; init; }` | Gets optional immutable startup content policy. |
-| Property | `int CurrentVersion { get; init; }` | Gets the schema accepted by the current game. |
-| Property | `IReadOnlyList<ModSavePolicy> ModPolicies { get; init; }` | Gets active mod schema policies; missing owners' blocks are preserved without executing their code. |
-| Property | `ISaveDocumentCodec Codec { get; init; }` | Gets the outer document codec and plain DTO converter. |
-| Property | `SaveMigrationGraph Migrations { get; init; }` | Gets separately declared upward and downward game transformations. |
-| Property | `string GameId { get; init; }` | Gets the owning game's stable identity. |
-
 ### `UnifiedSettingsDataRepository` {#type-gframework-game-data-unifiedsettingsdatarepository}
 
 `public class UnifiedSettingsDataRepository`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, Action<object>? publishEvent, ILogger? observerLogger)` | — |
+| Constructor | `UnifiedSettingsDataRepository(IStorage storage, IJsonTypeInfoResolver typeInfoResolver, DataRepositoryOptions? options, string fileName, SaveMigrationGraph? migrationGraph, int targetVersion, Action<object>? publishEvent, ILogger? observerLogger)` | — |
+| Constructor | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, SaveMigrationGraph? migrationGraph, int targetVersion, Action<object>? publishEvent, ILogger? observerLogger)` | — |
 | Property | `bool IsReadOnlyLatched { get; }` | — |
 | Property | `Exception? LastLoadFailure { get; }` | — |
 | Method | `string GetUnifiedKey()` | — |
-| Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | — |
-| Method | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `void ClearReadOnlyLatch(bool reloadFromStorage)` | — |
-| Method | `void Dispose()` | — |
+| Method | `Task ClearReadOnlyLatchAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | — |
+| Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Dispose(bool disposing)` | — |
-| Method | `void RegisterDataType(IDataLocation location, Type type)` | — |
+| Method | `void RegisterDataType(IDataLocation location, Type type)` | Inherited documentation. |
 
 ### `VersionedDocumentStore` {#type-gframework-game-data-versioneddocumentstore}
 
@@ -721,7 +562,6 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `VersionedDocumentStore<T> CreateFromBackup<T>(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Method | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
@@ -730,8 +570,8 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
-| Constructor | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
@@ -985,13 +825,16 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `JsonSerializer(JsonSerializerOptions? options)` | — |
+| Constructor | `JsonSerializer(IJsonTypeInfoResolver typeInfoResolver)` | — |
+| Constructor | `JsonSerializer(JsonSerializerOptions options)` | — |
 | Property | `IList<JsonConverter> Converters { get; }` | — |
 | Property | `JsonSerializerOptions Options { get; }` | — |
 | Method | `object Deserialize(string data, Type type)` | Inherited documentation. |
 | Method | `string Serialize(object obj, Type type)` | Inherited documentation. |
 | Method | `string Serialize<T>(T value)` | Inherited documentation. |
+| Method | `string Serialize<T>(T value, JsonTypeInfo<T> jsonTypeInfo)` | — |
 | Method | `T Deserialize<T>(string data)` | Inherited documentation. |
+| Method | `T Deserialize<T>(string data, JsonTypeInfo<T> jsonTypeInfo)` | — |
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
@@ -1010,8 +853,10 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `Task CancelAsync(Func<TDraft, CancellationToken, Task>? revertPreviewAsync, CancellationToken cancellationToken)` | — |
 | Method | `Task PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | — |
+| Method | `TDraft ResetDraft(TDraft defaultSnapshot)` | — |
 | Method | `TDraft Update(Func<TDraft, TDraft> mutator)` | — |
 | Method | `void BeginEdit(TDraft committedSnapshot)` | — |
+| Event | `event EventHandler? StateChanged` | — |
 
 ### `SettingsModel<TRepository>` {#type-gframework-game-setting-settingsmodel-1}
 
@@ -1019,21 +864,23 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher)` | — |
-| Property | `bool IsInitialized { get; }` | — |
-| Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | — |
-| Method | `IEnumerable<ISettingsData> AllData()` | — |
-| Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | — |
-| Method | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | — |
-| Method | `T GetData<T>()` | — |
-| Method | `T? GetApplicator<T>()` | — |
-| Method | `Task ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | — |
+| Property | `bool IsAcceptingChanges { get; }` | Inherited documentation. |
+| Property | `bool IsInitialized { get; }` | Inherited documentation. |
+| Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | Inherited documentation. |
+| Method | `IEnumerable<ISettingsData> AllData()` | Inherited documentation. |
+| Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | Inherited documentation. |
+| Method | `T GetData<T>()` | Inherited documentation. |
+| Method | `T? GetApplicator<T>()` | Inherited documentation. |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task RequestSaveAsync(CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | — |
-| Method | `void Reset<T>()` | — |
-| Method | `void ResetAll()` | — |
+| Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `ValueTask DisposeAsync()` | Inherited documentation. |
+| Method | `void DiscardPending()` | Inherited documentation. |
+| Method | `void Reset<T>()` | Inherited documentation. |
+| Method | `void ResetAll()` | Inherited documentation. |
 
 ### `SettingsSystem` {#type-gframework-game-setting-settingssystem}
 
@@ -1051,6 +898,8 @@ Applies and persists settings through an explicitly supplied model. Notification
 | Method | `Task ResetAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task ResetAsync<T>(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `void DiscardPending()` | Inherited documentation. |
 
 ## `GFramework.Game.Setting.Events` {#ns-gframework-game-setting-events}
 
@@ -1131,57 +980,25 @@ Applies and persists settings through an explicitly supplied model. Notification
 
 ## `GFramework.Game.Storage` {#ns-gframework-game-storage}
 
-### `BackupScopedStorage` {#type-gframework-game-storage-backupscopedstorage}
-
-`public class BackupScopedStorage`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `BackupScopedStorage(IStorage inner, IStorageBackup backup, string prefix)` | — |
-| Constructor | `BackupScopedStorage(IStorage inner, string prefix)` | — |
-| Property | `IStorageBackup BackupInner { get; }` | — |
-| Method | `IStorage Scope(string scope)` | Inherited documentation. |
-| Method | `IStorageBackup RequireBackup(IStorage inner)` | — |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
-| Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
-
-### `ExclusiveBackupScopedStorage` {#type-gframework-game-storage-exclusivebackupscopedstorage}
-
-`public sealed class ExclusiveBackupScopedStorage`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `ExclusiveBackupScopedStorage(IStorage inner, IStorageBackup backup, IExclusiveSnapshotStorage exclusive, string prefix)` | — |
-| Constructor | `ExclusiveBackupScopedStorage(IStorage inner, string prefix)` | — |
-| Method | `IStorage Scope(string scope)` | Inherited documentation. |
-| Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-
 ### `FileStorage` {#type-gframework-game-storage-filestorage}
 
 `public sealed class FileStorage`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | — |
-| Method | `bool Exists(string key)` | — |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
-| Method | `T Read<T>(string key)` | — |
-| Method | `T Read<T>(string key, T defaultValue)` | — |
-| Method | `Task CreateDirectoryAsync(string path)` | — |
-| Method | `Task DeleteAsync(string key)` | — |
-| Method | `Task WriteAsync<T>(string key, T value)` | — |
+| Constructor | `FileStorage(string rootPath, ISerializer? serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | — |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | — |
-| Method | `Task<bool> ExistsAsync(string key)` | — |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | — |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | — |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<T> ReadAsync<T>(string key)` | — |
-| Method | `void Delete(string key)` | — |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | — |
-| Method | `void Write<T>(string key, T value)` | — |
 
 ### `InMemoryStorage` {#type-gframework-game-storage-inmemorystorage}
 
@@ -1191,49 +1008,40 @@ Applies and persists settings through an explicitly supplied model. Notification
 | --- | --- | --- |
 | Constructor | `InMemoryStorage(ISerializer? serializer)` | — |
 | Property | `int Count { get; }` | — |
-| Method | `bool Exists(string key)` | Inherited documentation. |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
-| Method | `T Read<T>(string key)` | Inherited documentation. |
-| Method | `T Read<T>(string key, T defaultValue)` | Inherited documentation. |
-| Method | `Task CreateDirectoryAsync(string path)` | Inherited documentation. |
-| Method | `Task DeleteAsync(string key)` | Inherited documentation. |
-| Method | `Task WriteAsync<T>(string key, T value)` | Inherited documentation. |
+| Method | `bool TryGetSnapshot(string key, out StorageSnapshot? snapshot)` | — |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | Inherited documentation. |
-| Method | `Task<bool> ExistsAsync(string key)` | Inherited documentation. |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<T> ReadAsync<T>(string key)` | Inherited documentation. |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Clear()` | — |
-| Method | `void Delete(string key)` | Inherited documentation. |
-| Method | `void Write<T>(string key, T value)` | Inherited documentation. |
+| Method | `void SetSnapshot(string key, StorageSnapshot snapshot)` | — |
 
 ### `ScopedStorage` {#type-gframework-game-storage-scopedstorage}
 
-`public class ScopedStorage`
+`public sealed class ScopedStorage`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ScopedStorage(IStorage inner, string prefix)` | — |
-| Property | `IStorage Inner { get; }` | — |
-| Method | `bool Exists(string key)` | — |
-| Method | `IStorage Scope(string scope)` | — |
-| Method | `ScopedStorage Create(IStorage inner, string prefix)` | — |
-| Method | `string Key(string key)` | — |
-| Method | `T Read<T>(string key)` | — |
-| Method | `T Read<T>(string key, T defaultValue)` | — |
-| Method | `Task CreateDirectoryAsync(string path)` | — |
-| Method | `Task DeleteAsync(string key)` | — |
-| Method | `Task WriteAsync<T>(string key, T value)` | — |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | — |
-| Method | `Task<bool> ExistsAsync(string key)` | — |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | — |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | — |
-| Method | `Task<T> ReadAsync<T>(string key)` | — |
-| Method | `void Delete(string key)` | — |
-| Method | `void Write<T>(string key, T value)` | — |
+| Method | `ScopedStorage Scope(string scope)` | — |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ## `GFramework.Game.UI` {#ns-gframework-game-ui}
 

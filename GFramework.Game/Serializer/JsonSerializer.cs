@@ -1,9 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using GFramework.Core.Abstractions.Serializer;
@@ -11,25 +11,51 @@ using GFramework.Core.Abstractions.Serializer;
 namespace GFramework.Game.Serializer;
 
 /// <summary>
-///     基于 <see cref="System.Text.Json" /> 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。
+///     基于 <see cref="System.Text.Json" /> 源生成元数据的零反射运行时 JSON 序列化器，完全兼容 NativeAOT 与 IL 裁剪。
 /// </summary>
 /// <remarks>
-///     该类型会直接持有并复用外部提供的 <see cref="JsonSerializerOptions" /> 实例及其转换器集合，而不会在构造时复制配置。
-///     请在组合根或启动阶段完成全部配置，并在注册给其他组件后将这些配置视为只读；
-///     首次执行序列化或反序列化后，<see cref="System.Text.Json" /> 会冻结该选项实例以保证并发读安全。
-///     在 NativeAOT 或 IL 裁剪场景中，请向构造函数传入已配置源生成 <see cref="JsonSerializerContext" /> 的
-///     <see cref="JsonSerializerOptions" />，序列化器将优先通过 <see cref="JsonTypeInfo" /> 执行零反射路径。
+///     本类型严格禁止反射回退：构造时必须显式提供 <see cref="IJsonTypeInfoResolver" />（通常为源生成
+///     <see cref="JsonSerializerContext" />）或已配置 <see cref="JsonSerializerOptions.TypeInfoResolver" /> /
+///     <see cref="JsonSerializerOptions.TypeInfoResolverChain" /> 的 <see cref="JsonSerializerOptions" />。
+///     首次执行序列化或反序列化时，<see cref="System.Text.Json" /> 会冻结选项实例以保证并发读安全。
 /// </remarks>
-/// <param name="options">
-///     可选的 <see cref="JsonSerializerOptions" /> 配置实例；不提供时使用默认配置。
-/// </param>
-public sealed class JsonSerializer(JsonSerializerOptions? options = null)
-    : IRuntimeTypeSerializer
+public sealed class JsonSerializer : IRuntimeTypeSerializer
 {
-    private readonly JsonSerializerOptions _options = options ?? new JsonSerializerOptions
+    private readonly JsonSerializerOptions _options;
+
+    /// <summary>
+    ///     使用显式 <see cref="IJsonTypeInfoResolver" />（例如源生成 <see cref="JsonSerializerContext" />）初始化零反射 JSON 序列化器。
+    /// </summary>
+    /// <param name="typeInfoResolver">提供目标类型 <see cref="JsonTypeInfo" /> 的元数据解析器。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="typeInfoResolver" /> 为 <see langword="null" /> 时抛出。</exception>
+    public JsonSerializer(IJsonTypeInfoResolver typeInfoResolver)
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+        ArgumentNullException.ThrowIfNull(typeInfoResolver);
+
+        var options = new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            TypeInfoResolver = typeInfoResolver,
+        };
+        options.MakeReadOnly();
+        _options = options;
+    }
+
+    /// <summary>
+    ///     使用已配置显式 <see cref="IJsonTypeInfoResolver" /> 的 <see cref="JsonSerializerOptions" /> 初始化零反射 JSON 序列化器。
+    /// </summary>
+    /// <param name="options">
+    ///     必须配置 <see cref="JsonSerializerOptions.TypeInfoResolver" /> 或非空
+    ///     <see cref="JsonSerializerOptions.TypeInfoResolverChain" /> 的序列化配置实例。
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="options" /> 未配置任何类型元数据解析器时抛出。</exception>
+    public JsonSerializer(JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        EnsureHasTypeInfoResolver(options, nameof(options));
+        _options = options;
+    }
 
     /// <summary>
     ///     获取当前序列化器使用的 <see cref="JsonSerializerOptions" /> 配置实例。
@@ -45,26 +71,30 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
     public string Serialize<T>(T value)
     {
         var runtimeType = value is null ? typeof(T) : value.GetType();
-        if (TryResolveTypeInfo(runtimeType, out var typeInfo))
-        {
-            return System.Text.Json.JsonSerializer.Serialize(value, typeInfo);
-        }
+        var typeInfo = ResolveTypeInfo(runtimeType);
+        return System.Text.Json.JsonSerializer.Serialize(value, typeInfo);
+    }
 
-        return value is null
-            ? SerializeGenericReflectionFallback(value, _options)
-            : SerializeRuntimeReflectionFallback(value, runtimeType, _options);
+    /// <summary>
+    ///     使用调用方显式提供的 <see cref="JsonTypeInfo{T}" /> 将指定对象序列化为 JSON 字符串。
+    /// </summary>
+    /// <typeparam name="T">目标对象类型。</typeparam>
+    /// <param name="value">要序列化的对象实例。</param>
+    /// <param name="jsonTypeInfo">源生成的类型元数据。</param>
+    /// <returns>序列化后的 JSON 字符串。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="jsonTypeInfo" /> 为 <see langword="null" /> 时抛出。</exception>
+    public static string Serialize<T>(T value, JsonTypeInfo<T> jsonTypeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        return System.Text.Json.JsonSerializer.Serialize(value, jsonTypeInfo);
     }
 
     /// <inheritdoc />
     public string Serialize(object obj, Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        if (TryResolveTypeInfo(type, out var typeInfo))
-        {
-            return System.Text.Json.JsonSerializer.Serialize(obj, typeInfo);
-        }
-
-        return SerializeRuntimeReflectionFallback(obj, type, _options);
+        var typeInfo = ResolveTypeInfo(type);
+        return System.Text.Json.JsonSerializer.Serialize(obj, typeInfo);
     }
 
     /// <inheritdoc />
@@ -73,9 +103,26 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
         return (T)DeserializeCore(
             data,
             typeof(T),
-            (json, targetType, opts) => TryResolveTypeInfo(targetType, out var typeInfo)
-                ? System.Text.Json.JsonSerializer.Deserialize(json, typeInfo)
-                : DeserializeGenericReflectionFallback<T>(json, opts));
+            (json, targetType) => System.Text.Json.JsonSerializer.Deserialize(json, ResolveTypeInfo(targetType)));
+    }
+
+    /// <summary>
+    ///     使用调用方显式提供的 <see cref="JsonTypeInfo{T}" /> 将 JSON 字符串反序列化为目标类型实例。
+    /// </summary>
+    /// <typeparam name="T">目标对象类型。</typeparam>
+    /// <param name="data">待反序列化的 JSON 字符串。</param>
+    /// <param name="jsonTypeInfo">源生成的类型元数据。</param>
+    /// <returns>反序列化后的非空对象实例。</returns>
+    /// <exception cref="ArgumentException"><paramref name="data" /> 为空或空白时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="jsonTypeInfo" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">反序列化失败或结果为 <see langword="null" /> 时抛出。</exception>
+    public static T Deserialize<T>(string data, JsonTypeInfo<T> jsonTypeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        return (T)DeserializeCore(
+            data,
+            typeof(T),
+            (json, _) => System.Text.Json.JsonSerializer.Deserialize(json, jsonTypeInfo));
     }
 
     /// <inheritdoc />
@@ -84,27 +131,61 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
         return DeserializeCore(
             data,
             type,
-            (json, targetType, opts) => TryResolveTypeInfo(targetType, out var typeInfo)
-                ? System.Text.Json.JsonSerializer.Deserialize(json, typeInfo)
-                : DeserializeRuntimeReflectionFallback(json, targetType, opts));
+            (json, targetType) => System.Text.Json.JsonSerializer.Deserialize(json, ResolveTypeInfo(targetType)));
     }
 
-    private bool TryResolveTypeInfo(Type targetType, [NotNullWhen(true)] out JsonTypeInfo? typeInfo)
+    /// <summary>
+    ///     将对象直接序列化为 <see cref="JsonNode" />，避免经过中间 JSON 字符串编码，供统一设置文档等嵌套结构使用。
+    /// </summary>
+    /// <param name="value">要序列化的对象实例。</param>
+    /// <param name="type">目标序列化类型。</param>
+    /// <returns>对应的 <see cref="JsonNode" /> 表示。</returns>
+    internal JsonNode? SerializeToNode(object? value, Type type)
     {
-        if (_options.TypeInfoResolver is null && _options.TypeInfoResolverChain.Count == 0)
+        ArgumentNullException.ThrowIfNull(type);
+        var typeInfo = ResolveTypeInfo(type);
+        return System.Text.Json.JsonSerializer.SerializeToNode(value, typeInfo);
+    }
+
+    /// <summary>
+    ///     直接从 <see cref="JsonNode" /> 反序列化指定运行时类型的非空对象实例。
+    /// </summary>
+    /// <param name="node">源 JSON 节点。</param>
+    /// <param name="type">目标对象类型。</param>
+    /// <returns>反序列化后的非空对象实例。</returns>
+    internal object DeserializeNode(JsonNode node, Type type)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(type);
+        var typeInfo = ResolveTypeInfo(type);
+        object? result;
+        try
         {
-            typeInfo = null;
-            return false;
+            result = System.Text.Json.JsonSerializer.Deserialize(node, typeInfo);
         }
+        catch (Exception ex) when (ex is not ArgumentException)
+        {
+            throw new InvalidOperationException(
+                $"Failed to deserialize JSON node to target type '{type.FullName}'.",
+                ex);
+        }
+
+        return result ?? throw new InvalidOperationException(
+            $"Deserialization returned null for target type '{type.FullName}'.");
+    }
+
+    private JsonTypeInfo ResolveTypeInfo(Type targetType)
+    {
+        EnsureHasTypeInfoResolver(_options, nameof(_options));
 
         if (!_options.IsReadOnly)
         {
             _options.MakeReadOnly();
         }
 
-        if (_options.TryGetTypeInfo(targetType, out typeInfo))
+        if (_options.TryGetTypeInfo(targetType, out var typeInfo))
         {
-            return true;
+            return typeInfo;
         }
 
         throw new NotSupportedException(
@@ -112,10 +193,21 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
             $"Register the type in the configured {nameof(IJsonTypeInfoResolver)} or {nameof(JsonSerializerContext)}.");
     }
 
-    private object DeserializeCore(
+    private static void EnsureHasTypeInfoResolver(JsonSerializerOptions options, string paramName)
+    {
+        if (options.TypeInfoResolver is null && options.TypeInfoResolverChain.Count == 0)
+        {
+            throw new ArgumentException(
+                $"Reflection-based JSON serialization is not supported. Configure {nameof(JsonSerializerOptions)}.{nameof(JsonSerializerOptions.TypeInfoResolver)} " +
+                $"with a source-generated {nameof(JsonSerializerContext)} or explicit {nameof(IJsonTypeInfoResolver)}.",
+                paramName);
+        }
+    }
+
+    private static object DeserializeCore(
         string data,
         Type targetType,
-        Func<string, Type, JsonSerializerOptions, object?> deserialize)
+        Func<string, Type, object?> deserialize)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(data);
         ArgumentNullException.ThrowIfNull(targetType);
@@ -124,7 +216,7 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
         object? result;
         try
         {
-            result = deserialize(data, targetType, _options);
+            result = deserialize(data, targetType);
         }
         catch (Exception ex) when (ex is not ArgumentException)
         {
@@ -140,71 +232,5 @@ public sealed class JsonSerializer(JsonSerializerOptions? options = null)
         }
 
         return result;
-    }
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    private static string SerializeGenericReflectionFallback<T>(T value, JsonSerializerOptions options)
-    {
-        EnsureReflectionSerializationSupported(typeof(T));
-        return System.Text.Json.JsonSerializer.Serialize(value, options);
-    }
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    private static string SerializeRuntimeReflectionFallback(object? value, Type type, JsonSerializerOptions options)
-    {
-        EnsureReflectionSerializationSupported(type);
-        return System.Text.Json.JsonSerializer.Serialize(value, type, options);
-    }
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    private static object? DeserializeGenericReflectionFallback<T>(string json, JsonSerializerOptions options)
-    {
-        EnsureReflectionSerializationSupported(typeof(T));
-        return System.Text.Json.JsonSerializer.Deserialize<T>(json, options);
-    }
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT consumers configure JsonSerializerOptions.TypeInfoResolver with a JsonSerializerContext and take the JsonTypeInfo path.")]
-    private static object? DeserializeRuntimeReflectionFallback(string json, Type type, JsonSerializerOptions options)
-    {
-        EnsureReflectionSerializationSupported(type);
-        return System.Text.Json.JsonSerializer.Deserialize(json, type, options);
-    }
-
-    private static void EnsureReflectionSerializationSupported(Type targetType)
-    {
-        if (!System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault)
-        {
-            throw new NotSupportedException(
-                $"Reflection-based JSON serialization is disabled for type '{targetType.FullName}'. " +
-                $"Configure {nameof(JsonSerializerOptions)}.{nameof(JsonSerializerOptions.TypeInfoResolver)} with a {nameof(JsonSerializerContext)}.");
-        }
     }
 }

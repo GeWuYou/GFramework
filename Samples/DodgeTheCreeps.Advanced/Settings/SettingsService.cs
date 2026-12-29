@@ -44,8 +44,8 @@ internal sealed class SettingsService : IDisposable
     /// <summary>Loads settings before publishing them to the native display and audio services.</summary>
     internal async Task LoadAsync()
     {
-        if (await _storage.ExistsAsync(_dataRoot + "/preferences.json").ConfigureAwait(true))
-            Preferences = await _storage.ReadAsync<DodgePreferences>(_dataRoot + "/preferences.json").ConfigureAwait(true);
+        if (await _storage.ExistsAsync(_dataRoot + "/preferences.json", _cancellationToken).ConfigureAwait(true))
+            Preferences = await _storage.ReadAsync<DodgePreferences>(_dataRoot + "/preferences.json", _cancellationToken).ConfigureAwait(true);
         ApplyPreferences();
     }
 
@@ -129,7 +129,7 @@ internal sealed class SettingsService : IDisposable
                 ApplyNativePreferences(candidate, Preferences);
                 // Storage already provides a complete temporary-file replacement. A write failure
                 // retains its old file; native state is restored before the error reaches the view.
-                await _storage.WriteAsync(_dataRoot + "/preferences.json", candidate).ConfigureAwait(true);
+                await _storage.WriteAsync(_dataRoot + "/preferences.json", candidate, _cancellationToken).ConfigureAwait(true);
             }
             catch (Exception exception)
             {

@@ -72,51 +72,47 @@ public partial class DodgeApp
 
     // #region tutorial-save-policy
     /// <summary>Builds the explicit document schema independently of the current gameplay DTO.</summary>
-    private SaveRepositoryOptions<DodgeProgress> CreateSaveOptions()
+    private DodgeSaveStore.SaveOptions CreateSaveOptions()
     {
         using var random = new RandomNumberGenerator { Seed = 0xD0D63 };
-        return new SaveRepositoryOptions<DodgeProgress>
+        return new DodgeSaveStore.SaveOptions
         {
             GameId = "dodge-the-creeps",
             CurrentVersion = DodgeProgress.CurrentVersion,
             Migrations = DodgeProgressMigration.CreateGraph(random.State),
             Validate = ValidateProgress,
-            ModPolicies = _content.IsReady ? [.. _content.Catalog.Packages.Where(static pack => pack.Manifest.Code is not null).Select(static pack => new ModSavePolicy(pack.Manifest.Id, 1))] : Array.Empty<ModSavePolicy>(),
-            Content = new ContentSaveOptions
+            CurrentCatalog = () => _content.Catalog,
+            EnumerateReferences = EnumerateProgressReferences,
+            RecoverAsync = (document, _, cancellationToken) =>
             {
-                CurrentCatalog = () => _content.Catalog,
-                EnumerateReferences = EnumerateProgressReferences,
-                RecoverAsync = (document, _, cancellationToken) =>
+                cancellationToken.ThrowIfCancellationRequested();
+                var data = document.Game.Data;
+                // Preparation owns this detached DOM. Missing-content policies never touch the running world.
+                var arena = (string?)data["ArenaId"] ?? "base:yard";
+                if (!_content.Catalog.Contains(new ContentReference("arenas", new ContentId(arena))))
+                    data["ArenaId"] = "base:yard";
+                var enemies = data["Enemies"] as JsonArray ?? throw new InvalidOperationException("Enemies must be an array.");
+                for (var i = enemies.Count - 1; i >= 0; i--)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var data = document.Game.Data;
-                    // Preparation owns this detached DOM. Missing-content policies never touch the running world.
-                    var arena = (string?)data["ArenaId"] ?? "base:yard";
-                    if (!_content.Catalog.Contains(new ContentReference("arenas", new ContentId(arena))))
-                        data["ArenaId"] = "base:yard";
-                    var enemies = data["Enemies"] as JsonArray ?? throw new InvalidOperationException("Enemies must be an array.");
-                    for (var i = enemies.Count - 1; i >= 0; i--)
+                    if (enemies[i] is not JsonObject enemy)
                     {
-                        if (enemies[i] is not JsonObject enemy)
-                        {
-                            continue;
-                        }
-
-                        var id = new ContentId((string?)enemy["EnemyId"] ?? string.Empty);
-                        if (!_content.Catalog.Contains(new ContentReference("enemies", id)))
-                        {
-                            enemies.RemoveAt(i);
-                            continue;
-                        }
-                        var definition = _content.Catalog.GetTable<Content.DodgeEnemyDefinition>("enemies").Get(id);
-                        if (((int?)enemy["AnimationFrame"] ?? 0) >= (definition.Texture.Length > 0 ? 1 : 2))
-                        {
-                            enemy["AnimationFrame"] = 0;
-                            enemy["AnimationProgress"] = 0;
-                        }
+                        continue;
                     }
-                    return Task.FromResult(document);
-                },
+
+                    var id = new ContentId((string?)enemy["EnemyId"] ?? string.Empty);
+                    if (!_content.Catalog.Contains(new ContentReference("enemies", id)))
+                    {
+                        enemies.RemoveAt(i);
+                        continue;
+                    }
+                    var definition = _content.Catalog.GetTable<Content.DodgeEnemyDefinition>("enemies").Get(id);
+                    if (((int?)enemy["AnimationFrame"] ?? 0) >= (definition.Texture.Length > 0 ? 1 : 2))
+                    {
+                        enemy["AnimationFrame"] = 0;
+                        enemy["AnimationProgress"] = 0;
+                    }
+                }
+                return Task.FromResult(document);
             },
         };
     }
@@ -141,30 +137,30 @@ public partial class DodgeApp
     }
 
     private Task StoreBackupKeyAsync() => _latestBackup is null
-        ? _storage.DeleteAsync(_dataRoot + "/last-content-backup.json")
-        : _storage.WriteAsync(_dataRoot + "/last-content-backup.json", _latestBackup);
+        ? _storage.DeleteAsync(_dataRoot + "/last-content-backup.json", _lifetime.Token)
+        : _storage.WriteAsync(_dataRoot + "/last-content-backup.json", _latestBackup, _lifetime.Token);
 
     /// <summary>Displays structural conversion steps and content differences together before a write.</summary>
-    private string FormatPreparedSave(PreparedSave<DodgeProgress> prepared) => string.Join('\n',
+    private string FormatPreparedSave(DodgeSaveStore.PreparedSave prepared) => string.Join('\n',
         prepared.MigrationPath.Select(step => Text.Get("migration_step", ("from", step.FromVersion), ("to", step.ToVersion),
             ("detail", step.FromVersion == 1 && step.ToVersion == 2 ? Text.Get("migration_sparse") :
                 step.FromVersion == 3 && step.ToVersion == 2 ? Text.Get("migration_downgrade") : step.Description)))
             .Concat(prepared.Issues.Select(issue => FormatSaveIssue(prepared, issue))));
 
     /// <summary>Preserves localized recovery messages while showing stable author-defined IDs and exact source versions.</summary>
-    private string FormatSaveIssue(PreparedSave<DodgeProgress> prepared, ContentSaveIssue issue)
+    private string FormatSaveIssue(DodgeSaveStore.PreparedSave prepared, DodgeSaveStore.ContentSaveIssue issue)
     {
         var id = issue.PackId ?? string.Empty;
         var previous = prepared.SavedContent?.Packs.FirstOrDefault(pack => string.Equals(pack.Id, id, StringComparison.Ordinal))?.Version ?? "?";
         var current = _content.Catalog.Snapshot.Packs.FirstOrDefault(pack => string.Equals(pack.Id, id, StringComparison.Ordinal))?.Version ?? "?";
         return issue.Kind switch
         {
-            ContentSaveIssueKind.MissingPack => Text.Get("issue_missing_pack", ("id", id), ("version", previous)),
-            ContentSaveIssueKind.IncompatiblePack => Text.Get("issue_incompatible_pack", ("id", id), ("old", previous), ("current", current)),
-            ContentSaveIssueKind.MissingContent => Text.Get("issue_missing_content", ("id", issue.Reference?.Id.ToString() ?? "?"), ("table", issue.Reference?.TableName ?? "?")),
-            ContentSaveIssueKind.AdditionalPack => Text.Get("issue_added_pack", ("id", id)),
-            ContentSaveIssueKind.LoadOrderChanged => Text.Get("issue_order"),
-            ContentSaveIssueKind.MissingMetadata => Text.Get("issue_missing_metadata"),
+            DodgeSaveStore.ContentSaveIssueKind.MissingPack => Text.Get("issue_missing_pack", ("id", id), ("version", previous)),
+            DodgeSaveStore.ContentSaveIssueKind.IncompatiblePack => Text.Get("issue_incompatible_pack", ("id", id), ("old", previous), ("current", current)),
+            DodgeSaveStore.ContentSaveIssueKind.MissingContent => Text.Get("issue_missing_content", ("id", issue.Reference?.Id.ToString() ?? "?"), ("table", issue.Reference?.TableName ?? "?")),
+            DodgeSaveStore.ContentSaveIssueKind.AdditionalPack => Text.Get("issue_added_pack", ("id", id)),
+            DodgeSaveStore.ContentSaveIssueKind.LoadOrderChanged => Text.Get("issue_order"),
+            DodgeSaveStore.ContentSaveIssueKind.MissingMetadata => Text.Get("issue_missing_metadata"),
             _ => issue.Detail,
         };
     }

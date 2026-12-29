@@ -7,8 +7,12 @@ namespace GFramework.Godot.UI.Settings;
 ///     定义可注册到 <see cref="GodotSettingsShell" /> 的单个设置分组页签契约。
 /// </summary>
 /// <remarks>
-///     每个设置分组自主管理其草稿编辑态、脏状态通知、视图构建及事务性应用/回滚/恢复默认逻辑，
-///     从而使外壳容器（<see cref="GodotSettingsShell" />）无需耦合任何具体设置模型。
+///     支持两种接入方式：
+///     1. 独立实现本接口自主管理草稿编辑态与事务；
+///     2. 实现 <see cref="IGameSettingsSection{TDraft}" /> 并通过
+///        <see cref="SettingsShellController.ConfigureDraft{TDraft}" /> /
+///        <see cref="SettingsShellController.RegisterDraftSection{TDraft}" /> 共享跨分组
+///        <see cref="GFramework.Game.Setting.SettingsDraftController{TDraft}" />。
 /// </remarks>
 public interface IGameSettingsSection
 {
@@ -18,7 +22,7 @@ public interface IGameSettingsSection
         get;
     }
 
-    /// <summary>获取展示在页签栏中的分组标题（建议已通过本地化服务解析）。</summary>
+    /// <summary>获取展示在页签栏中的分组标题（语言切换后应返回最新本地化文案）。</summary>
     string Title
     {
         get;
@@ -46,6 +50,16 @@ public interface IGameSettingsSection
 
     /// <summary>从当前生效的设置源刷新控件与草稿状态（通常在弹窗重新打开或回滚后调用）。</summary>
     void RefreshFromSource();
+
+    /// <summary>在运行期切换界面语言后刷新当前分组内所有已构建控件的本地化标签与文案。</summary>
+    void RefreshLocalizedTexts();
+
+    /// <summary>
+    ///     当用户按下取消/返回输入（如 <c>ui_cancel</c> / Escape）且本分组处于激活态时由外壳优先询问。
+    ///     若本分组正在捕获按键重绑等子状态，可取消该子状态并返回 <see langword="true" /> 以阻止外壳整体取消或关闭。
+    /// </summary>
+    /// <returns>已消费本次取消输入返回 <see langword="true" />；未消费交由外壳继续处理返回 <see langword="false" />。</returns>
+    bool HandleCancelInput();
 
     /// <summary>将当前分组中已修改的草稿提交应用并持久化。</summary>
     /// <param name="cancellationToken">取消令牌。</param>

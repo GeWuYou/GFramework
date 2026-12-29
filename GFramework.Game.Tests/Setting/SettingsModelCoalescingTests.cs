@@ -133,7 +133,7 @@ public sealed class SettingsModelCoalescingTests
     [Test]
     public async Task InputBindingsSettings_Should_RoundTripThroughUnifiedRepositoryAndCloneDetached()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         var locationProvider = new DefaultSettingsLocationProvider();
         var repository = new UnifiedSettingsDataRepository(
@@ -258,20 +258,26 @@ public sealed class SettingsModelCoalescingTests
     {
         private readonly List<float> _savedMasterVolumes = [];
 
+        /// <summary>获取测试仓储已记录的主音量快照序列。</summary>
         public List<float> SavedMasterVolumes => _savedMasterVolumes;
 
+        /// <inheritdoc />
         public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
             where T : class, IData, new() => Task.FromResult(new T());
 
+        /// <inheritdoc />
         public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
             where T : class, IData => Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task SaveAllAsync(
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
@@ -285,6 +291,7 @@ public sealed class SettingsModelCoalescingTests
         public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
 
+        /// <inheritdoc />
         public void RegisterDataType(IDataLocation location, Type type)
         {
         }
@@ -301,28 +308,38 @@ public sealed class SettingsModelCoalescingTests
         private int _activeWrites;
         private int _maxConcurrentWrites;
 
+        /// <summary>获取仓储累计写入次数。</summary>
         public int WriteCount => Volatile.Read(ref _writeCount);
 
+        /// <summary>获取仓储观测到的最大并发写入数。</summary>
         public int MaxConcurrentWrites => Volatile.Read(ref _maxConcurrentWrites);
 
+        /// <summary>获取测试仓储已记录的主音量快照序列。</summary>
         public IReadOnlyList<float> SavedMasterVolumes => _savedMasterVolumes;
 
+        /// <summary>等待首次写入进入测试闸门。</summary>
         public Task WaitForFirstWriteStartedAsync() => _firstWriteStarted.Task;
 
+        /// <summary>放行被闸门阻塞的首次写入。</summary>
         public void ReleaseFirstWrite() => _releaseFirstWrite.TrySetResult();
 
+        /// <inheritdoc />
         public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
             where T : class, IData, new() => Task.FromResult(new T());
 
+        /// <inheritdoc />
         public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
             where T : class, IData => Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <inheritdoc />
         public async Task SaveAllAsync(
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
@@ -370,6 +387,7 @@ public sealed class SettingsModelCoalescingTests
         public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
 
+        /// <inheritdoc />
         public void RegisterDataType(IDataLocation location, Type type)
         {
         }
@@ -395,18 +413,23 @@ public sealed class SettingsModelCoalescingTests
             private set;
         }
 
+        /// <inheritdoc />
         public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
             where T : class, IData, new() => Task.FromResult(new T());
 
+        /// <inheritdoc />
         public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
             where T : class, IData => Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task SaveAllAsync(
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
@@ -425,6 +448,7 @@ public sealed class SettingsModelCoalescingTests
         public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
 
+        /// <inheritdoc />
         public void RegisterDataType(IDataLocation location, Type type)
         {
         }

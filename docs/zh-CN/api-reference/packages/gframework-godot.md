@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 343 |
+| 已记录类型数 | 344 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -41,14 +41,14 @@ generated: true
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
 | [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 10 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
-| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
+| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
 | [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 1 |
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 78 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 28 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -2876,25 +2876,6 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 | --- | --- | --- |
 | 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | 仅登记显式选择的应用器，允许调用者追加领域设置后再启动系统。 返回：未初始化的模型，注册领域应用器后再初始化。 |
 
-### `GodotSettingsRuntime` {#type-gframework-godot-setting-godotsettingsruntime}
-
-`public sealed class GodotSettingsRuntime`
-
-在初始化、合并写入与宿主退出之间协调单份设置，保留调用方的序列化格式。
-
-> 在同一 Godot 主线程上下文调用，委托在该线程读取当前数据。初始化和保存委托不得等待本实例的操作。 每次修改后请求保存，在退出时等待停止；失败后可重新刷新。只释放显式移交的资源。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GodotSettingsRuntime(Func<CancellationToken, Task> initialize, Func<Task> save, IDisposable? ownedResource)` | 在初始化、合并写入与宿主退出之间协调单份设置，保留调用方的序列化格式。 |
-| 属性 | `bool IsAcceptingChanges { get; }` | 仅初始化成功且未开始关闭时允许提交更改。 |
-| 方法 | `Task FlushAsync()` | 等待在途保存，或重试失败后保留的修改。没有修改时不写入。 返回：本轮保存任务。 |
-| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 加载并应用一次。并发调用共享首次调用的取消令牌，失败后可重试。 返回：当前初始化任务。 |
-| 方法 | `Task RequestSaveAsync()` | 登记修改。若已有写入，则在该写入完成后合并保存最新值。 返回：包括当前批次内追加写入的任务。委托错误传递给所有等待方。 |
-| 方法 | `Task StopAsync()` | 立即停止接收新修改，等待初始化或最后一批写入。重复调用可重试保存。 返回：需要在宿主退出前等待的任务。 |
-| 方法 | `ValueTask DisposeAsync()` | 停止并在成功后释放独占资源。保存失败时保留资源供调用者重试。 返回：停止与释放的异步操作。 |
-| 方法 | `void DiscardPending()` | 放弃尚未落盘的挂起修改标记，使后续 `GodotSettingsRuntime.FlushAsync()` 或 `GodotSettingsRuntime.DisposeAsync()` 可在明确放弃重试时完成资源释放。 |
-
 ## `GFramework.Godot.Setting.Data` {#ns-gframework-godot-setting-data}
 
 ### `AudioBusMap` {#type-gframework-godot-setting-data-audiobusmap}
@@ -2963,29 +2944,25 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 `public sealed class GodotFileStorage`
 
-Godot 特化的文件存储实现，支持 res://、user:// 和普通文件路径 支持按 key 细粒度锁保证线程安全，持久化写入先写临时文件再替换目标文件。 res:// 只用于读取打包资源；存档和设置应使用 user://。user:// 文件操作在首次异步等待前解析路径， 因此应从 Godot 线程调用。
+Godot 特化的全异步文件存储实现，支持 `res://`、`user://` 与普通物理文件路径， 支持按 key 细粒度锁保证线程安全，持久化写入先写临时文件再原子替换目标文件。
+
+> `res://` 仅用于只读打包资源，且所有 `res://` 存在性检查、文本读取与目录列举均在首次异步等待前 直接在调用方的 Godot 线程同步完成，绝不在 `ConfigureAwait(false)` 之后跨线程调用 Godot 原生 `FileAccess` 或 `DirAccess`。 存档与设置应使用 `user://`；`user://` 同样在首次异步等待前于调用线程解析为物理路径，再交由托管文件系统执行异步 I/O。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 初始化 Godot 文件存储。 |
-| 方法 | `bool Exists(string key)` | 检查指定键对应的文件是否存在 返回：文件存在返回 true，否则返回 false |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key)` | 读取指定键对应的序列化数据并反序列化为指定类型 返回：反序列化后的对象实例 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键对应的序列化数据，如果文件不存在则返回默认值 返回：反序列化后的对象实例或默认值 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录）。 返回：表示异步操作的任务。 |
-| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键对应的文件。文件或父目录不存在时直接返回。 返回：异步任务 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步将指定对象序列化并写入到指定键对应的文件中 返回：表示异步操作的任务 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在。 返回：如果目录存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键对应的文件是否存在。对物理路径保留访问权限等 I/O 错误。 返回：表示异步操作的任务，结果为布尔值表示文件是否存在 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称。 返回：子目录名称列表。 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称。 返回：文件名称列表。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键对应的序列化数据并反序列化为指定类型 返回：表示异步操作的任务，结果为反序列化后的对象实例 |
-| 方法 | `void Delete(string key)` | 删除指定键对应的文件。文件或父目录不存在时直接返回。 |
-| 方法 | `void Dispose()` | 释放资源 |
-| 方法 | `void Write<T>(string key, T value)` | 将指定对象序列化并写入到指定键对应的文件中 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void Dispose()` | 释放内部创建的锁管理器资源。 |
 
 ## `GFramework.Godot.Text` {#ns-gframework-godot-text}
 
@@ -5233,18 +5210,29 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public class GodotSettingsShell`
 
-可复用的标签页式 Godot 设置弹窗外壳容器： 通过 `IGameSettingsSection` 插件化承载音频、画面、键位、无障碍等分组， 并提供统一滚动内容区与底部 `Apply / Cancel / Reset Section` 事务操作栏。
+可复用的标签页式 Godot 设置弹窗外壳容器： 通过 `IGameSettingsSection` 或跨分组共享草稿 `IGameSettingsSection<T>` 插件化承载音频、画面、键位、无障碍与语言分组，并在 `GodotSettingsShell._Ready()` 中延迟构建节点树、 在 `GodotSettingsShell._ExitTree()` 中完整反订阅信号与取消在途操作，杜绝构造函数建节点与 `async void` 信号处理。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotSettingsShell(GodotSettingsShellOptions? options)` | 使用可选配置初始化标签页式 Godot 设置外壳。 |
+| 构造函数 | `GodotSettingsShell()` | 使用默认配置初始化设置外壳（遵循 Godot 生命周期规范，不在构造函数中实例化任何 Godot 节点）。 |
+| 构造函数 | `GodotSettingsShell(GodotSettingsShellOptions? options)` | 使用可选配置初始化标签页式 Godot 设置外壳（节点树延迟至 `GodotSettingsShell._Ready()` 构建）。 |
 | 属性 | `SettingsRowFactory RowFactory { get; }` | 获取外壳用于构建行控件的共享工厂。 |
 | 属性 | `SettingsShellController Controller { get; }` | 获取内部纯逻辑设置外壳协调器。 |
+| 属性 | `Task PendingOperationTask { get; }` | 获取最近一次由按钮或取消输入发起的受观察异步操作任务（供宿主安全退出前等待）。 |
+| 方法 | `bool HandleCancelInput()` | 处理取消/返回输入（如 `ui_cancel` / Escape）： 依次委派给忙碌门控、当前激活分组与 `Controller.CancelRequested` 事件； 若仍未消费且存在未保存修改并启用 `GodotSettingsShellOptions.RevertUnsavedChangesOnCancel`， 则以受观察方式回滚草稿并返回 `true`；干净状态下返回 `false` 供宿主关闭弹窗。 返回：外壳消费了本次取消输入返回 `true`；宿主可关闭弹窗返回 `false`。 |
 | 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除设置分组并销毁其缓存视图。 返回：成功移除返回 `true`。 |
 | 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 异步回滚所有未保存草稿。 返回：表示回滚完成的异步任务。 |
-| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交所有脏分组变更。 返回：实际提交的分组数量。 |
+| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交共享草稿与所有脏分组变更。 返回：实际提交的单元数量。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | 为设置外壳绑定跨分组共享的 `SettingsDraftController<T>`。 |
+| 方法 | `void Dispose(bool disposing)` | 继承自基类或接口文档。 |
 | 方法 | `void RefreshAll()` | 刷新全部已注册设置分组的数据与页签显示。 |
-| 方法 | `void RegisterSection(IGameSettingsSection section)` | 向设置外壳注册新的设置分组并立即刷新页签。 |
+| 方法 | `void RefreshLocalizedTexts()` | 在语言切换后刷新所有设置分组控件文案、页签标题与底部操作栏按钮文案。 |
+| 方法 | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | 向设置外壳注册绑定到共享草稿的设置分组。 |
+| 方法 | `void RegisterSection(IGameSettingsSection section)` | 向设置外壳注册独立设置分组并在节点树就绪后刷新页签。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。 |
@@ -5267,13 +5255,30 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Notification` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName BuildVisualTree` | — |
+| 字段 | `static readonly StringName Dispose` | — |
+| 字段 | `static readonly StringName HandleCancelInput` | — |
 | 字段 | `static readonly StringName OnApplyPressed` | — |
 | 字段 | `static readonly StringName OnResetPressed` | — |
 | 字段 | `static readonly StringName OnRevertPressed` | — |
+| 字段 | `static readonly StringName OnTabSelected` | — |
 | 字段 | `static readonly StringName RebuildTabs` | — |
 | 字段 | `static readonly StringName RefreshAll` | — |
+| 字段 | `static readonly StringName RefreshFooterTexts` | — |
+| 字段 | `static readonly StringName RefreshLocalizedTexts` | — |
+| 字段 | `static readonly StringName RefreshTabTitles` | — |
+| 字段 | `static readonly StringName ResolveApplyButtonText` | — |
+| 字段 | `static readonly StringName ResolveResetButtonText` | — |
+| 字段 | `static readonly StringName ResolveRevertButtonText` | — |
+| 字段 | `static readonly StringName SyncVisualState` | — |
 | 字段 | `static readonly StringName UnregisterSection` | — |
+| 字段 | `static readonly StringName UnwireSignalsAndEvents` | — |
 | 字段 | `static readonly StringName UpdateControlStates` | — |
+| 字段 | `static readonly StringName WireSignalsAndEvents` | — |
 
 ### `GodotSettingsShell.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsshell-propertyname}
 
@@ -5301,17 +5306,21 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public sealed class GodotSettingsShellOptions`
 
-配置 `GodotSettingsShell` 底部操作栏与布局文案选项。
+配置 `GodotSettingsShell` 底部操作栏、本地化文案提供器、取消输入策略与布局选项。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotSettingsShellOptions()` | — |
+| 属性 | `bool RevertUnsavedChangesOnCancel { get; init; }` | 获取或设置当 `GodotSettingsShell.HandleCancelInput()` 未被活动分组或 `CancelRequested` 事件消费 且存在未保存更改时，是否自动触发受观察的回滚操作（默认 `true`）。 |
+| 属性 | `Func<string>? ApplyButtonTextProvider { get; init; }` | 获取或设置可选的应用按钮动态本地化文案提供器；调用 `GodotSettingsShell.RefreshLocalizedTexts()` 时重新求值。 |
+| 属性 | `Func<string>? ResetSectionButtonTextProvider { get; init; }` | 获取或设置可选的恢复当前分组默认按钮动态本地化文案提供器。 |
+| 属性 | `Func<string>? RevertButtonTextProvider { get; init; }` | 获取或设置可选的取消/放弃按钮动态本地化文案提供器。 |
 | 属性 | `int FooterSeparation { get; init; }` | 获取或设置底部操作栏按钮间距（像素）。 |
 | 属性 | `int ShellSeparation { get; init; }` | 获取或设置主垂直容器间距（像素）。 |
 | 属性 | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | 获取或设置传递给各设置分组的行控件工厂配置。 |
-| 属性 | `string ApplyButtonText { get; init; }` | 获取或设置应用按钮文案。 |
-| 属性 | `string ResetSectionButtonText { get; init; }` | 获取或设置恢复当前分组默认设置按钮文案。 |
-| 属性 | `string RevertButtonText { get; init; }` | 获取或设置放弃/取消按钮文案。 |
+| 属性 | `string ApplyButtonText { get; init; }` | 获取或设置应用按钮默认文案。 |
+| 属性 | `string ResetSectionButtonText { get; init; }` | 获取或设置恢复当前分组默认设置按钮默认文案。 |
+| 属性 | `string RevertButtonText { get; init; }` | 获取或设置放弃/取消按钮默认文案。 |
 
 ### `IGameSettingsSection` {#type-gframework-godot-ui-settings-igamesettingssection}
 
@@ -5319,20 +5328,39 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 定义可注册到 `GodotSettingsShell` 的单个设置分组页签契约。
 
-> 每个设置分组自主管理其草稿编辑态、脏状态通知、视图构建及事务性应用/回滚/恢复默认逻辑， 从而使外壳容器（`GodotSettingsShell`）无需耦合任何具体设置模型。
+> 支持两种接入方式： 1. 独立实现本接口自主管理草稿编辑态与事务； 2. 实现 `IGameSettingsSection<T>` 并通过 `SettingsShellController.ConfigureDraft<T>(SettingsDraftController<TMethod>, Func<TMethod>, Func<TMethod>, Func<TMethod, CancellationToken, Task>, Func<TMethod, CancellationToken, Task>)` / `SettingsShellController.RegisterDraftSection<T>(IGameSettingsSection<TMethod>)` 共享跨分组 `SettingsDraftController<T>`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 属性 | `bool IsDirty { get; }` | 获取当前分组是否存在尚未提交的编辑草稿差异。 |
 | 属性 | `int Order { get; }` | 获取用于页签排序的数值（数值越小越靠前，可参考 `SettingsSectionOrders`）。 |
 | 属性 | `string SectionId { get; }` | 获取在当前设置外壳中唯一且稳定的分组标识。 |
-| 属性 | `string Title { get; }` | 获取展示在页签栏中的分组标题（建议已通过本地化服务解析）。 |
+| 属性 | `string Title { get; }` | 获取展示在页签栏中的分组标题（语言切换后应返回最新本地化文案）。 |
+| 方法 | `bool HandleCancelInput()` | 当用户按下取消/返回输入（如 `ui_cancel` / Escape）且本分组处于激活态时由外壳优先询问。 若本分组正在捕获按键重绑等子状态，可取消该子状态并返回 `true` 以阻止外壳整体取消或关闭。 返回：已消费本次取消输入返回 `true`；未消费交由外壳继续处理返回 `false`。 |
 | 方法 | `Control BuildContent(SettingsRowFactory rows)` | 使用外壳提供的统一行控件工厂构建当前分组的 Godot 控件树。 返回：挂载至外壳内容区域的根 `Control`。 |
 | 方法 | `Task ApplyAsync(CancellationToken cancellationToken)` | 将当前分组中已修改的草稿提交应用并持久化。 返回：表示提交完成的异步任务。 |
 | 方法 | `Task ResetToDefaultsAsync(CancellationToken cancellationToken)` | 将当前分组的设置恢复为默认值并刷新展示。 返回：表示恢复默认完成的异步任务。 |
 | 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前分组未提交的草稿并回滚任何实时预览变更。 返回：表示回滚完成的异步任务。 |
 | 方法 | `void RefreshFromSource()` | 从当前生效的设置源刷新控件与草稿状态（通常在弹窗重新打开或回滚后调用）。 |
+| 方法 | `void RefreshLocalizedTexts()` | 在运行期切换界面语言后刷新当前分组内所有已构建控件的本地化标签与文案。 |
 | 事件 | `event EventHandler? DirtyStateChanged` | 当当前分组的 `IGameSettingsSection.IsDirty` 状态发生变化时触发。 |
+
+### `IGameSettingsSection<TDraft>` {#type-gframework-godot-ui-settings-igamesettingssection-1}
+
+`public interface IGameSettingsSection<TDraft>`
+
+定义共享跨分组 `SettingsDraftController<T>` 的强类型设置分组契约， 使音频、画面、键位、无障碍与语言等页签围绕同一事务草稿协同追踪脏状态、实时预览、原子提交、回滚与分组默认重置。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `int Order { get; }` | 获取用于页签排序的数值（可参考 `SettingsSectionOrders`）。 |
+| 属性 | `string SectionId { get; }` | 获取在当前设置外壳中唯一且稳定的分组标识。 |
+| 属性 | `string Title { get; }` | 获取展示在页签栏中的分组标题（语言切换后应返回最新本地化文案）。 |
+| 方法 | `bool HandleCancelInput()` | 当用户触发取消输入且本分组处于激活态时由外壳优先询问。 若本分组消费了取消输入（例如中止正在监听的改键行）则返回 `true`。 返回：已消费返回 `true`，否则返回 `false`。 |
+| 方法 | `Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TDraft> draft)` | 使用统一行工厂与共享草稿控制器构建本分组的 Godot 控件树。 返回：挂载至外壳内容区域的根 `Control`。 |
+| 方法 | `TDraft ResetSectionToDefaults(TDraft currentDraft, TDraft defaultDraft)` | 返回仅将本分组负责的字段重置为 `defaultDraft`、同时保留其他分组草稿修改的新草稿快照。 返回：合并后的新草稿快照。 |
+| 方法 | `void RefreshLocalizedTexts()` | 在语言切换后刷新本分组内所有标签、选项与提示文案。 |
+| 方法 | `void SyncFromDraft(TDraft draft)` | 将最新草稿快照中的本分组字段同步刷新到已构建的控件展示。 |
 
 ### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
 
@@ -5435,6 +5463,18 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `SettingsBusyStateChangedEventArgs(bool isBusy)` | 设置外壳异步事务忙碌状态变化时的事件参数。 |
 | 属性 | `bool IsBusy { get; }` | 获取当前是否正忙于异步设置操作。 |
 
+### `SettingsCancelRequestedEventArgs` {#type-gframework-godot-ui-settings-settingscancelrequestedeventargs}
+
+`public sealed class SettingsCancelRequestedEventArgs`
+
+当 `SettingsShellController.HandleCancelInput()` 或 `GodotSettingsShell.HandleCancelInput()` 收到未被活动分组消费的取消输入时传递的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsCancelRequestedEventArgs(bool hasUnsavedChanges)` | 当 `SettingsShellController.HandleCancelInput()` 或 `GodotSettingsShell.HandleCancelInput()` 收到未被活动分组消费的取消输入时传递的事件参数。 |
+| 属性 | `bool Handled { get; set; }` | 获取或设置取消输入是否已被订阅方接管处理（例如弹出“是否放弃未保存修改”确认框或直接关闭弹窗）； 设为 `true` 将阻止外壳执行默认自动回滚。 |
+| 属性 | `bool HasUnsavedChanges { get; }` | 获取当前是否存在未保存的设置更改。 |
+
 ### `SettingsDirtyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsdirtystatechangedeventargs}
 
 `public sealed class SettingsDirtyStateChangedEventArgs`
@@ -5452,23 +5492,21 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public sealed class SettingsRowFactory`
 
-统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性。
-
-> 使用可选布局配置初始化设置行工厂。
+统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性，并返回行标签（`Label`）与交互控件句柄以支持运行期本地化文案刷新。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | 统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性。 |
+| 构造函数 | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | 统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性，并返回行标签（`Label`）与交互控件句柄以支持运行期本地化文案刷新。 |
 | 属性 | `SettingsRowFactoryOptions Options { get; }` | 获取当前工厂生效的布局配置。 |
 | 方法 | `double ClampSliderValue(double value, double min, double max)` | 将滑条输入值夹取并对齐到合法范围 `[min, max]`。 返回：处于 `[min, max]` 内的有限数值。 |
-| 方法 | `HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip)` | 创建左标签、右自定义编辑控件的标准两列设置行。 返回：装配完成的 `HBoxContainer`。 |
 | 方法 | `Label CreateSectionHeader(string title)` | 创建用于分隔设置子组的标题标签。 返回：配置好的 `Label` 控件。 |
 | 方法 | `string FormatDecimal(double value, int decimals)` | 将数值格式化为固定小数位文本。 返回：不变区域格式化的数值字符串。 |
 | 方法 | `string FormatPercentage(double ratio)` | 将浮点比例（例如 `0.0..1.0`）格式化为整数百分比文本（如 `"80%"`）。 返回：格式化后的百分比字符串。 |
-| 方法 | `ValueTuple<HBoxContainer, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | 创建带单个动作按钮（`Button`）的设置行。 返回：行容器与内部 `Button` 控件。 |
-| 方法 | `ValueTuple<HBoxContainer, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | 创建带布尔开关（`CheckButton`）的设置行。 返回：行容器与内部 `CheckButton` 控件。 |
-| 方法 | `ValueTuple<HBoxContainer, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | 创建带水平滑条（`HSlider`）与实时数值读数的设置行。 返回：行容器、滑条与数值读数标签。 |
-| 方法 | `ValueTuple<HBoxContainer, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | 创建带下拉选项列表（`OptionButton`）的设置行。 返回：行容器与内部 `OptionButton` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, Label, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | 创建带单个动作按钮（`Button`）的设置行。 返回：行容器、标题 `Label` 与内部 `Button` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, Label, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | 创建带布尔开关（`CheckButton`）的设置行。 返回：行容器、标题 `Label` 与内部 `CheckButton` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, Label, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | 创建带水平滑条（`HSlider`）与实时数值读数的设置行。 返回：行容器、标题 `Label`、滑条与数值读数标签。 |
+| 方法 | `ValueTuple<HBoxContainer, Label, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | 创建带下拉选项列表（`OptionButton`）的设置行。 返回：行容器、标题 `Label` 与内部 `OptionButton` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, Label> CreateCustomRow(string label, Control editorControl, string? tooltip)` | 创建左标签、右自定义编辑控件的标准两列设置行。 返回：装配完成的 `HBoxContainer` 与左侧标题 `Label`。 |
 
 ### `SettingsRowFactoryOptions` {#type-gframework-godot-ui-settings-settingsrowfactoryoptions}
 
@@ -5512,34 +5550,42 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public sealed class SettingsShellController`
 
-`GodotSettingsShell` 的纯 C# 事务与页签协调器： 负责按 `IGameSettingsSection.Order` 稳定排序、维护当前激活分组、汇总全局脏状态， 并串行协调多分组的异步应用、回滚与恢复默认操作（保留调用方同步上下文以保障 Godot 主线程安全）。
+`GodotSettingsShell` 的纯 C# 事务与页签协调器： 负责按 `IGameSettingsSection.Order` 稳定排序、维护当前激活分组、汇总跨分组脏状态、 支持共享跨分组 `SettingsDraftController<T>` 的原子应用/回滚/恢复默认， 并协调本地化文案刷新与取消输入路由（保留调用方同步上下文以保障 Godot 主线程安全）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsShellController()` | — |
-| 属性 | `bool HasUnsavedChanges { get; }` | 获取是否存在任意分组包含未保存的草稿变更。 |
+| 属性 | `bool HasSharedDraft { get; }` | 获取当前是否已绑定跨分组共享 `SettingsDraftController<T>`。 |
+| 属性 | `bool HasUnsavedChanges { get; }` | 获取是否存在任意分组或共享跨分组草稿包含未保存变更。 |
 | 属性 | `bool IsBusy { get; }` | 获取当前是否存在正在执行的异步设置事务操作。 |
 | 属性 | `IGameSettingsSection? ActiveSection { get; }` | 获取当前选中的设置分组；无分组时为 `null`。 |
 | 属性 | `int ActiveIndex { get; }` | 获取当前选中的分组索引；无分组时为 `-1`。 |
 | 属性 | `IReadOnlyList<IGameSettingsSection> Sections { get; }` | 获取已按 `IGameSettingsSection.Order` 与 `IGameSettingsSection.SectionId` 排序的只读分组列表。 |
+| 方法 | `bool HandleCancelInput()` | 按“忙碌保护 -&gt; 活动分组优先消费 -&gt; `SettingsShellController.CancelRequested` 订阅者”的顺序路由取消/返回输入。 返回：若当前正在执行事务、活动分组消费了输入（例如取消改键监听）或 `SettingsShellController.CancelRequested` 订阅者标记已处理， 返回 `true`；否则返回 `false` 交由外壳或宿主决定是否回滚/关闭。 |
 | 方法 | `bool SelectSection(int index)` | 按索引切换当前激活设置分组（事务进行期间忽略切换以防止活动分组在恢复默认途中漂移）。 返回：索引有效且切换完成返回 `true`。 |
 | 方法 | `bool SelectSectionById(string sectionId)` | 按稳定分组标识切换当前激活设置分组。 返回：找到并选中返回 `true`。 |
 | 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除已注册的设置分组。 返回：成功移除返回 `true`；未找到返回 `false`。 |
-| 方法 | `Task ResetAllSectionsAsync(CancellationToken cancellationToken)` | 将所有已注册分组依次恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示恢复完成的异步任务。 |
-| 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 回滚全部设置分组的未保存草稿与实时预览（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示回滚完成的异步任务。 |
-| 方法 | `Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken)` | 将当前激活分组恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：若存在激活分组并完成恢复返回 `true`。 |
+| 方法 | `Task ResetAllSectionsAsync(CancellationToken cancellationToken)` | 将共享草稿与所有独立分组依次恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示恢复完成的异步任务。 |
+| 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 回滚共享草稿与全部独立设置分组的未保存草稿及实时预览（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken)` | 将当前激活分组恢复为默认设置（共享草稿分组仅重置自身字段并保留其余分组草稿）。 返回：若存在激活分组并完成恢复返回 `true`。 |
 | 方法 | `Task<bool> TryApplyAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全提交入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报且保留未保存草稿供玩家重试。 返回：提交成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
 | 方法 | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：存在激活分组并恢复成功返回 `true`；无激活分组、忙碌忽略、取消或异常返回 `false`。 |
 | 方法 | `Task<bool> TryRevertAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全回滚入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：回滚成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
-| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 依次提交全部处于脏状态的设置分组（保留调用方同步上下文且拒绝并发重叠调用）。 返回：本次实际执行提交的分组数量。 |
-| 方法 | `void RefreshAll()` | 通知所有已注册分组从持久化或运行态源刷新展示数据。 |
-| 方法 | `void RegisterSection(IGameSettingsSection section)` | 注册一个设置分组并按 `(Order, SectionId)` 重新稳定排序。 |
+| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 依次提交共享草稿与全部处于脏状态的独立设置分组（保留调用方同步上下文且拒绝并发重叠调用）。 返回：本次实际执行提交的单元数量（共享草稿提交计 1，外加每个提交的独立分组）。 |
+| 方法 | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | 为当前外壳绑定跨分组共享的 `SettingsDraftController<T>`， 统一协调所有通过 `SettingsShellController.RegisterDraftSection<T>(IGameSettingsSection<TMethod>)` 注册的分组的脏追踪、原子提交、回滚与恢复默认。 |
+| 方法 | `void Dispose()` | 解除控制器对所有分组与共享草稿的事件订阅，避免弹窗退出场景树后产生委托引用泄漏。 |
+| 方法 | `void RefreshAll()` | 通知共享草稿与所有已注册分组从持久化或运行态源刷新展示数据。 |
+| 方法 | `void RefreshLocalizedTexts()` | 在运行期语言切换后刷新所有已注册设置分组的本地化文案，并触发 `SettingsShellController.LocalizedTextsRefreshed`。 |
+| 方法 | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | 注册一个绑定到当前共享 `SettingsDraftController<T>` 的设置分组，并按 `(Order, SectionId)` 稳定排序。 |
+| 方法 | `void RegisterSection(IGameSettingsSection section)` | 注册一个独立设置分组并按 `(Order, SectionId)` 重新稳定排序。 |
 | 事件 | `event EventHandler<ActiveSettingsSectionChangedEventArgs>? ActiveSectionChanged` | 当当前激活分组变化时触发。 |
 | 事件 | `event EventHandler<SettingsBusyStateChangedEventArgs>? BusyStateChanged` | 当异步事务忙碌状态变化时触发。 |
-| 事件 | `event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged` | 当任意分组脏状态变化时触发。 |
+| 事件 | `event EventHandler<SettingsCancelRequestedEventArgs>? CancelRequested` | 当 `SettingsShellController.HandleCancelInput()` 未被忙碌态或活动分组消费时触发，允许宿主接管取消或关闭逻辑。 |
+| 事件 | `event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged` | 当跨分组共享草稿或任意分组脏状态变化时触发。 |
 | 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当 UI 触发的异步设置事务发生可恢复异常时触发。 |
-| 事件 | `event EventHandler? ChangesApplied` | 当全部脏分组成功提交应用后触发。 |
+| 事件 | `event EventHandler? ChangesApplied` | 当全部脏分组或共享草稿成功提交应用后触发。 |
 | 事件 | `event EventHandler? ChangesReverted` | 当草稿回滚完成后触发。 |
+| 事件 | `event EventHandler? LocalizedTextsRefreshed` | 当调用 `SettingsShellController.RefreshLocalizedTexts()` 刷新本地化文案后触发。 |
 | 事件 | `event EventHandler? SectionsChanged` | 当分组集合或排序发生变化时触发。 |
 
 ### `SettingsShellOperationFailedEventArgs` {#type-gframework-godot-ui-settings-settingsshelloperationfailedeventargs}

@@ -3,7 +3,7 @@ title: "Migrate Versioned Saves"
 description: "Define lossless upgrades and lossy downgrades with SaveMigrationStep and SaveMigrationGraph, confirm risky changes, and commit safely."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot"]
 host: "Godot 4.8 .NET (net10.0) / .NET"
-key_apis: ["SaveMigrationStep", "SaveMigrationGraph", "SaveDataBlock", "SaveRepository<T>", "PrepareLoadAsync", "CommitPreparedAsync"]
+key_apis: ["SaveMigrationStep", "SaveMigrationGraph", "SaveDataBlock", "JsonSaveDocumentCodec", "VersionedDocumentStore<T>", "GuardedSaveWorkflow"]
 difficulty: "intermediate"
 ---
 
@@ -38,7 +38,7 @@ Never mutate `block.Data` in place or touch disk/engine APIs inside a `SaveMigra
 
 ## Prepare and commit {#commit}
 
-Wire the graph into `SaveRepository<T>` options, then split loading into two explicit phases:
+Wire the graph into `VersionedDocumentStore<T>` or your game save store (built on `JsonSaveDocumentCodec` + `IStorage`), then split loading into two explicit phases:
 
 1. **Prepare (`PrepareLoadAsync`)**: Reads the save slot, locates the shortest path in `SaveMigrationGraph` from the stored version to the current version, and executes conversions in memory. Nothing on disk has changed yet.
 2. **Inspect & confirm**: Check whether the prepared result requires player confirmation (triggered automatically when any traversed step has `isLossy: true` or when content packs are missing). If the player declines, exit cleanly — the original save file remains untouched.
@@ -58,7 +58,7 @@ godot --headless --path Samples/DodgeTheCreeps -- --persistence-smoke
 ## Next Steps
 
 <NextStepCards :columns="2" :items='[
-  { "title": "Implement Saves", "description": "Review DodgeProgress snapshot design and SaveRepository setup.", "href": "/tutorials/save-system", "badge": "Saves" },
+  { "title": "Implement Saves", "description": "Review DodgeProgress snapshot design and JsonSaveDocumentCodec / VersionedDocumentStore setup.", "href": "/tutorials/save-system", "badge": "Saves" },
   { "title": "Versioned Save Repositories", "description": "Explore full PrepareLoadAsync results, backups, and slot policies.", "href": "/game/data", "badge": "Reference" },
   { "title": "Godot Storage Paths", "description": "Learn how GodotFileStorage backs up exact bytes with StorageSnapshot.", "href": "/godot/storage", "badge": "Storage" }
 ]' />

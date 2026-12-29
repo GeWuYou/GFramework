@@ -3,7 +3,7 @@ title: "Game"
 description: "接入静态游戏配置、内容包、代码模组、版本化存档、玩家设置、场景路由、UI、输入与独立玩法规则包。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
 host: ".NET 8/9/10"
-key_apis: ["ConfigRegistry", "SaveRepository<TSaveData>", "VersionedDocumentStore<T>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
+key_apis: ["ConfigRegistry", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "SaveCatalogStore<TEntry, TPayload>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
 difficulty: "beginner"
 ---
 
@@ -50,7 +50,7 @@ flowchart TD
 | `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | 无 | `EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom` 与 `ShuffleBag<T>` |
 
 ::: tip 渐进式按需接入
-无需一次性接入全部子系统。所有 Game 运行时服务（`ConfigRegistry`、`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`、`SettingsSystem`、`SceneRouter`、`UiService`、`InputBindingStore`）均通过构造函数显式接收依赖，既可直接实例化，也可接入标准 DI 或 `Architecture`。
+无需一次性接入全部子系统。所有 Game 运行时服务（`ConfigRegistry`、`VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`、`SettingsSystem`、`SceneRouter`、`UiService`、`InputBindingStore`）均通过构造函数显式接收依赖，既可直接实例化，也可接入标准 DI 或 `Architecture`。
 :::
 
 ## 子系统指南
@@ -60,8 +60,8 @@ flowchart TD
 | 定义并加载类型化 YAML 配置表 | [类型化配置](./config-system.md) · [VS Code 配置工具](./config-tool.md) | `YamlConfigLoader`、`ConfigRegistry`、`GameConfigBootstrap` |
 | 通过 DLC 与资料型模组扩展内容 | [DLC 与资料型模组](./content-packs.md) | `ContentPackDiscovery`、`ContentPackResolver`、`ContentCatalogLoader` |
 | 加载可信桌面 DLL 代码模组 | [代码模组与 Harmony](./code-mods.md) | `IGameMod`、`GameModHost`、`HarmonyModExtension` |
-| 持久化版本化文档与多槽位存档 | [数据与版本化存档](./data.md) | `VersionedDocumentStore<T>`、`GuardedDocumentSlot<T>`、`SaveRepository<TSaveData>` |
-| 管理本地文件与逐字节备份 | [文件存储](./storage.md) · [JSON 序列化](./serialization.md) | `FileStorage`、`ScopedStorage`、`InMemoryStorage`、`IStorageBackup`、`JsonSerializer` |
+| 持久化版本化文档与多槽位存档 | [数据与版本化存档](./data.md) | `VersionedDocumentStore<T>`、`GuardedDocumentSlot<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>` |
+| 管理本地文件与逐字节备份 | [文件存储](./storage.md) · [JSON 序列化](./serialization.md) | `FileStorage`、`ScopedStorage`、`InMemoryStorage`、`StorageSnapshot`、`JsonSerializer` |
 | 加载、应用与合并写入玩家偏好 | [玩家设置](./setting.md) | `SettingsModel<TRepository>`、`SettingsSystem`、`UnifiedSettingsDataRepository` |
 | 管理场景栈与跨层转场帷幕 | [场景路由](./scene.md) | `SceneRouter`、`SceneTransitionCoordinator`、`ISceneTransitionCurtain` |
 | 管理页面、模态窗口与强类型对话框 | [UI 路由与对话框](./ui.md) | `UiService`、`UiRegistry`、`UiRoute<TArgs>`、`UiDialogRoute<TArgs, TResult>` |
@@ -79,7 +79,7 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-var storage = new FileStorage("GameData", new JsonSerializer(), ".json");
+var storage = new FileStorage("GameData", new JsonSerializer(AppJsonContext.Default), ".json");
 var dispatcher = new InlineGameDispatcher(); // Godot 宿主中请替换为 GodotGameDispatcher
 
 var services = new ServiceCollection();

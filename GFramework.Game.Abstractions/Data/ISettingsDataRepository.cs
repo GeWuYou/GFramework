@@ -1,42 +1,76 @@
 // Copyright (c) 2026 GeWuYou
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-// 
-//     http://www.apache.org/licenses/LICENSE-2.0
-// 
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GFramework.Game.Abstractions.Data;
 
 /// <summary>
-///     定义设置数据仓库接口，用于管理应用程序设置数据的存储和检索
+///     定义设置数据仓库接口，用于管理应用程序设置数据的异步加载、保存、删除与类型注册。
 /// </summary>
-/// <remarks>
-///     该接口继承自IDataRepository，专门用于处理配置设置相关的数据操作
-/// </remarks>
-public interface ISettingsDataRepository : IDataRepository
+public interface ISettingsDataRepository
 {
     /// <summary>
-    ///     异步加载所有设置项
+    ///     异步加载指定位置的设置数据。
     /// </summary>
-    /// <returns>
-    ///     返回一个包含所有设置键值对的字典，其中键为设置名称，值为对应的设置数据对象
-    /// </returns>
-    /// <remarks>
-    ///     此方法将从数据源中异步读取所有可用的设置项，并将其组织成字典格式返回
-    /// </remarks>
-    /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
+    /// <typeparam name="T">设置数据类型，必须实现 <see cref="IData" /> 并具有公开无参构造函数。</typeparam>
+    /// <param name="location">数据位置信息。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>加载的设置数据对象；不存在时返回默认新实例。</returns>
+    Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+        where T : class, IData, new();
+
+    /// <summary>
+    ///     异步保存指定位置的设置数据。
+    /// </summary>
+    /// <typeparam name="T">设置数据类型，必须实现 <see cref="IData" />。</typeparam>
+    /// <param name="location">数据位置信息。</param>
+    /// <param name="data">要保存的设置数据对象。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>表示异步保存完成的任务。</returns>
+    Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+        where T : class, IData;
+
+    /// <summary>
+    ///     异步检查指定位置是否存在设置数据。
+    /// </summary>
+    /// <param name="location">数据位置信息。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>如果存在则返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     异步删除指定位置的设置数据。
+    /// </summary>
+    /// <param name="location">数据位置信息。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>表示异步删除完成的任务。</returns>
+    Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     异步批量保存多个设置数据项。
+    /// </summary>
+    /// <param name="dataList">包含数据位置与对应设置数据对象的集合。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>表示异步批量保存完成的任务。</returns>
+    Task SaveAllAsync(
+        IEnumerable<(IDataLocation location, IData data)> dataList,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     异步加载所有已注册类型的设置项。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>包含所有已加载设置键值对的字典。</returns>
     Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     注册数据类型到类型注册表中
+    ///     将指定设置位置与运行时数据类型注册到仓库类型映射表中。
     /// </summary>
-    /// <param name="location">数据位置信息，用于获取键值</param>
-    /// <param name="type">数据类型</param>
+    /// <param name="location">数据位置信息。</param>
+    /// <param name="type">设置数据的运行时类型。</param>
     void RegisterDataType(IDataLocation location, Type type);
 }

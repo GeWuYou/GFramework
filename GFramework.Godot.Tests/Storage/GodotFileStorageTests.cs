@@ -4,15 +4,15 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using GFramework.Core.Concurrency;
 using GFramework.Core.Abstractions.Serializer;
+using GFramework.Core.Abstractions.Storage;
+using GFramework.Core.Concurrency;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Godot.Storage;
 using NUnit.Framework;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Godot.Tests.Storage;
 
@@ -45,7 +45,7 @@ public sealed class GodotFileStorageTests
     public async Task WriteAsync_UserPath_ResolvesBeforeWritingAndPreservesFileName()
     {
         string? resolvedKey = null;
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, key =>
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, key =>
         {
             resolvedKey = key;
             return Path.Combine(_root, key["user://".Length..]);
@@ -69,7 +69,7 @@ public sealed class GodotFileStorageTests
     {
         const string key = "user://saves/slot.json";
         var path = Path.Combine(_root, "saves", "slot.json");
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, _ => path);
 
         await storage.WriteAsync(key, 42);
 
@@ -78,7 +78,7 @@ public sealed class GodotFileStorageTests
         await storage.DeleteAsync(key);
         Assert.That(File.Exists(path), Is.False);
         Assert.That(await storage.ExistsAsync(key), Is.False);
-        Assert.That(storage.Read(key, defaultValue: -1), Is.EqualTo(-1));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<int>(key));
         await storage.DeleteAsync(key);
     }
 
@@ -91,7 +91,7 @@ public sealed class GodotFileStorageTests
         await File.WriteAllTextAsync(path, "42");
         using var locks = new AsyncKeyLockManager();
         var resolutionCount = 0;
-        using var storage = new GodotFileStorage(new JsonSerializer(), locks, _ =>
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), locks, _ =>
         {
             resolutionCount++;
             return path;
@@ -140,7 +140,7 @@ public sealed class GodotFileStorageTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllTextAsync(path, "99").ConfigureAwait(false);
         using var locks = new AsyncKeyLockManager();
-        using var storage = new GodotFileStorage(new JsonSerializer(), locks, _ => path);
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), locks, _ => path);
 
         Task<int> readWithBackslash;
         var lockHandle = await locks.AcquireLockAsync(canonicalKey).ConfigureAwait(false);
@@ -165,11 +165,10 @@ public sealed class GodotFileStorageTests
         var parent = Path.Combine(_root, "absent");
         var path = Path.Combine(parent, "slot.json");
         var key = useUserPath ? "user://absent/slot.json" : path;
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, _ => path);
 
         Assert.That(await storage.ExistsAsync(key), Is.False);
         await Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<int>(key));
-        Assert.That(storage.Read(key, defaultValue: 19), Is.EqualTo(19));
         await storage.DeleteAsync(key);
         Assert.That(Directory.Exists(parent), Is.False);
     }
@@ -188,7 +187,7 @@ public sealed class GodotFileStorageTests
         var parent = Directory.CreateDirectory(Path.Combine(_root, "locked")).FullName;
         var path = Path.Combine(parent, "slot.json");
         await File.WriteAllTextAsync(path, "42");
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, _ => path);
         var originalMode = File.GetUnixFileMode(parent);
         File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
@@ -218,23 +217,23 @@ public sealed class GodotFileStorageTests
     public async Task UserPath_TargetIsDirectory_ReportsReadAndDeleteFailures()
     {
         const string key = "user://directory";
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => _root);
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, _ => _root);
 
         Assert.That(await storage.ExistsAsync(key), Is.False);
-        Assert.Throws<UnauthorizedAccessException>(() => storage.Read(key, defaultValue: 19));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.ReadAsync<int>(key));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.DeleteAsync(key));
         Assert.That(Directory.Exists(_root), Is.True);
     }
 
-    /// <summary>A custom serializer's I/O failure must propagate even when a read has a missing-file fallback.</summary>
+    /// <summary>A custom serializer's I/O failure must propagate cleanly from asynchronous reads.</summary>
     [Test]
-    public async Task ReadWithDefault_WhenSerializerThrowsFileNotFound_ReportsDeserializerFailure()
+    public async Task ReadAsync_WhenSerializerThrowsFileNotFound_ReportsDeserializerFailure()
     {
         var path = Path.Combine(_root, "slot.json");
         await File.WriteAllTextAsync(path, "42");
         using var storage = new GodotFileStorage(new FailingSerializer(), lockManager: null, _ => path);
 
-        Assert.Throws<FileNotFoundException>(() => storage.Read("user://slot.json", defaultValue: 19));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<int>("user://slot.json"));
     }
 
     /// <summary>A single filename resolves against the working directory without requiring a directory segment.</summary>
@@ -242,7 +241,7 @@ public sealed class GodotFileStorageTests
     public async Task WriteAsync_SingleSegmentKey_RoundTrips()
     {
         var key = $"gframework-godot-storage-{Guid.NewGuid():N}.json";
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Ordinary paths do not need native resolution"));
 
         try
@@ -263,7 +262,7 @@ public sealed class GodotFileStorageTests
     public async Task WriteAsync_AbsolutePath_PreservesRootAndRoundTrips()
     {
         var path = Path.Combine(_root, "nested", "save.json");
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Ordinary paths do not need native resolution"));
 
         await storage.WriteAsync(path, 42);
@@ -293,7 +292,7 @@ public sealed class GodotFileStorageTests
     [Test]
     public async Task DeleteAsync_ResourcePath_IsRejectedBeforeNativeResolution()
     {
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Resolver must not be called"));
 
         await Assert.ThrowsAsync<NotSupportedException>(() => storage.DeleteAsync("res://save.json"));
@@ -303,17 +302,95 @@ public sealed class GodotFileStorageTests
     [Test]
     public async Task WriteAsync_ResourcePath_IsRejectedBeforeNativeResolution()
     {
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Resolver must not be called"));
 
         await Assert.ThrowsAsync<NotSupportedException>(() => storage.WriteAsync("res://save.json", 42));
+    }
+
+    /// <summary>
+    ///     验证只读 <c>res://</c> 的存在性探测与读取在首次异步等待前于调用线程同步完成，
+    ///     绝不在 <c>ConfigureAwait(false)</c> 之后跨线程调用 Godot 原生 <c>FileAccess</c>（即使同键存在外部异步锁）。
+    /// </summary>
+    [Test]
+    public async Task ResourcePath_ExistsAndRead_Should_ExecuteSynchronouslyOnCallerThreadBeforeAsyncContinuation()
+    {
+        const string key = "res://configs/balance.json";
+        var callerThreadId = Environment.CurrentManagedThreadId;
+        var existsThreadId = -1;
+        var readThreadId = -1;
+        using var locks = new AsyncKeyLockManager();
+        using var storage = new GodotFileStorage(
+            GodotTestsJsonContext.CreateSerializer(),
+            locks,
+            _ => throw new InvalidOperationException("GlobalizePath must not be called for res://."),
+            resFileExists: path =>
+            {
+                existsThreadId = Environment.CurrentManagedThreadId;
+                return string.Equals(path, key, StringComparison.Ordinal);
+            },
+            resReadText: path =>
+            {
+                readThreadId = Environment.CurrentManagedThreadId;
+                return string.Equals(path, key, StringComparison.Ordinal) ? "123" : null;
+            });
+
+        // 即使外部持有同键异步锁，只读 res:// 访问也绝不先 await 锁再切到后台线程调 Godot 原生 API。
+        await using (await locks.AcquireLockAsync(key))
+        {
+            var existsTask = storage.ExistsAsync(key);
+            var readTask = storage.ReadAsync<int>(key);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(existsTask.IsCompletedSuccessfully, Is.True);
+                Assert.That(readTask.IsCompletedSuccessfully, Is.True);
+                Assert.That(existsThreadId, Is.EqualTo(callerThreadId));
+                Assert.That(readThreadId, Is.EqualTo(callerThreadId));
+                Assert.That(existsTask.Result, Is.True);
+                Assert.That(readTask.Result, Is.EqualTo(123));
+            });
+        }
+    }
+
+    /// <summary>验证缺失的 <c>res://</c> 资源在调用线程同步返回不存在或抛出 <see cref="FileNotFoundException" />。</summary>
+    [Test]
+    public async Task ResourcePath_MissingFile_Should_ReportMissingSynchronouslyOnCallerThread()
+    {
+        var callerThreadId = Environment.CurrentManagedThreadId;
+        var probeThreadId = -1;
+        using var storage = new GodotFileStorage(
+            GodotTestsJsonContext.CreateSerializer(),
+            lockManager: null,
+            _ => throw new InvalidOperationException("GlobalizePath must not be called for res://."),
+            resFileExists: _ =>
+            {
+                probeThreadId = Environment.CurrentManagedThreadId;
+                return false;
+            },
+            resReadText: _ =>
+            {
+                probeThreadId = Environment.CurrentManagedThreadId;
+                return null;
+            });
+
+        var existsTask = storage.ExistsAsync("res://missing.json");
+        Assert.Multiple(() =>
+        {
+            Assert.That(existsTask.IsCompletedSuccessfully, Is.True);
+            Assert.That(existsTask.Result, Is.False);
+            Assert.That(probeThreadId, Is.EqualTo(callerThreadId));
+        });
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<int>("res://missing.json"));
+        Assert.That(probeThreadId, Is.EqualTo(callerThreadId));
     }
 
     /// <summary>Lossless backups preserve original bytes and unknown data through user-path resolution.</summary>
     [Test]
     public async Task Snapshot_UserPath_PreservesBytesAndCanRestoreOriginalFile()
     {
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             key => Path.Combine(_root, key["user://".Length..]));
         var source = Path.Combine(_root, "source.json");
         var bytes = new byte[] { 0xEF, 0xBB, 0xBF, 52, 50, 32, 32 };
@@ -326,7 +403,7 @@ public sealed class GodotFileStorageTests
         Assert.Multiple(() =>
         {
             Assert.That(File.ReadAllBytes(source), Is.EqualTo(bytes));
-            Assert.That(storage.DeserializeSnapshot<int>(backup), Is.EqualTo(42));
+            Assert.That(GodotTestsJsonContext.CreateSerializer().Deserialize<int>(backup.ReadText()), Is.EqualTo(42));
         });
     }
 
@@ -334,7 +411,7 @@ public sealed class GodotFileStorageTests
     [Test]
     public async Task Snapshot_ResourcePath_IsRejected()
     {
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Resolver must not be called"));
         await Assert.ThrowsAsync<ArgumentException>(() => storage.ReadSnapshotAsync("res://save.json"));
     }
@@ -347,7 +424,7 @@ public sealed class GodotFileStorageTests
     public async Task DirectoryOperations_UserPath_ResolveAndRoundTrip()
     {
         var resolveCalls = 0;
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, key =>
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null, key =>
         {
             resolveCalls++;
             var relative = key["user://".Length..].TrimStart('/');
@@ -392,7 +469,7 @@ public sealed class GodotFileStorageTests
     [Test]
     public async Task CreateDirectoryAsync_ResourcePath_IsRejectedBeforeNativeResolution()
     {
-        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+        using var storage = new GodotFileStorage(GodotTestsJsonContext.CreateSerializer(), lockManager: null,
             _ => throw new InvalidOperationException("Resolver must not be called"));
 
         await Assert.ThrowsAsync<NotSupportedException>(() => storage.CreateDirectoryAsync("res://generated"));
@@ -440,8 +517,7 @@ public sealed class GodotFileStorageTests
     }
 
     /// <summary>
-    ///     验证省略 <see cref="ISerializer" /> 时调用类型化序列化接口会抛出明确的 <see cref="InvalidOperationException" />，
-    ///     而缺失文件带默认值的读取仍返回默认值。
+    ///     验证省略 <see cref="ISerializer" /> 时调用类型化序列化接口会抛出明确的 <see cref="InvalidOperationException" />。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
@@ -450,22 +526,17 @@ public sealed class GodotFileStorageTests
         var path = Path.Combine(_root, "typed.json");
         using var storage = new GodotFileStorage(serializer: null, lockManager: null, _ => path);
 
-        Assert.That(storage.Read("user://typed.json", defaultValue: 77), Is.EqualTo(77));
-
         await storage.WriteSnapshotAsync("user://typed.json", new StorageSnapshot("42"u8.ToArray())).ConfigureAwait(false);
-        var snapshot = await storage.ReadSnapshotAsync("user://typed.json").ConfigureAwait(false);
 
         var writeError = await Assert.ThrowsAsync<InvalidOperationException>(() => storage.WriteAsync("user://typed.json", 42))
             .ConfigureAwait(false);
         var readError = await Assert.ThrowsAsync<InvalidOperationException>(() => storage.ReadAsync<int>("user://typed.json"))
             .ConfigureAwait(false);
-        var deserializeError = Assert.Throws<InvalidOperationException>(() => storage.DeserializeSnapshot<int>(snapshot));
 
         Assert.Multiple(() =>
         {
             Assert.That(writeError, Is.Not.Null);
             Assert.That(readError, Is.Not.Null);
-            Assert.That(deserializeError, Is.Not.Null);
         });
     }
 

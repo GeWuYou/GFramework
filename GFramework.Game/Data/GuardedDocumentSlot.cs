@@ -3,7 +3,6 @@
 
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -18,9 +17,6 @@ namespace GFramework.Game.Data;
 ///     拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。
 ///     调用方保留底层存储的所有权，本类 <see cref="Dispose" /> 仅释放内部 <see cref="VersionedDocumentStore{T}" />。
 /// </remarks>
-/// <remarks>
-///     包装已配置的 <see cref="VersionedDocumentStore{T}" /> 实例初始化单文件守卫槽（接管其释放生命周期）。
-/// </remarks>
 /// <param name="store">底层版本化文档存储协调器。</param>
 /// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
 public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>
@@ -32,7 +28,7 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     /// <summary>
     ///     使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。
     /// </summary>
-    /// <param name="storage">底层存储实现（必须同时实现 <c>IStorageBackup</c>）。</param>
+    /// <param name="storage">底层全异步存储实现。</param>
     /// <param name="key">文档存储键或路径。</param>
     /// <param name="serialize">序列化委托。</param>
     /// <param name="parse">解析与版本校验委托。</param>
@@ -50,9 +46,9 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     }
 
     /// <summary>
-    ///     使用 <see cref="IStorageBackup" /> 与零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托初始化单文件守卫槽。
+    ///     使用 <see cref="IStorage" /> 与零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托初始化单文件守卫槽。
     /// </summary>
-    /// <param name="backup">底层无损快照存储实现。</param>
+    /// <param name="storage">底层全异步存储实现。</param>
     /// <param name="key">文档存储键或路径。</param>
     /// <param name="serializeUtf8">UTF-8 字节序列化委托。</param>
     /// <param name="parseUtf8">UTF-8 字节解析委托。</param>
@@ -60,14 +56,14 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     /// <param name="deleteOverride">可选删除覆盖委托。</param>
     /// <param name="migrationGraph">可选版本迁移有向图。</param>
     public GuardedDocumentSlot(
-        IStorageBackup backup,
+        IStorage storage,
         string key,
         Func<T, ReadOnlyMemory<byte>> serializeUtf8,
         Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
         ILogger? logger = null,
         Func<string, CancellationToken, Task>? deleteOverride = null,
         SaveMigrationGraph? migrationGraph = null)
-        : this(new VersionedDocumentStore<T>(backup, key, serializeUtf8, parseUtf8, logger, deleteOverride, migrationGraph))
+        : this(new VersionedDocumentStore<T>(storage, key, serializeUtf8, parseUtf8, logger, deleteOverride, migrationGraph))
     {
     }
 

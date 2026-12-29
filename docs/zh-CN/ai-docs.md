@@ -36,7 +36,7 @@ GFramework 文档站在每次构建时，直接从 Markdown 源码与可编译�
 | --- | --- | --- | --- |
 | `getting-started` | `/GFramework/zh-CN/llms-getting-started.txt` | `/GFramework/llms-getting-started.txt` | 入门总览、架构与选型矩阵、安装选包、5 分钟快速开始、任务索引、AI 文档指南及 7 步 `MinimalApp` 教程 |
 | `core` | `/GFramework/zh-CN/llms-core.txt` | `/GFramework/llms-core.txt` | `Architecture`、DI、生命周期、`ICqrsRuntime`、`IEventBus`、状态机、协程、资源租约、暂停栈及 `Core.Abstractions` |
-| `game` | `/GFramework/zh-CN/llms-game.txt` | `/GFramework/llms-game.txt` | 类型化 YAML/Schema 配置、内容包、代码模组、版本化存档、`IStorageBackup`、UI/场景/输入路由、`Gameplay.*` 及 `Game.Abstractions` |
+| `game` | `/GFramework/zh-CN/llms-game.txt` | `/GFramework/llms-game.txt` | 类型化 YAML/Schema 配置、内容包、代码模组、版本化存档、`StorageSnapshot`、UI/场景/输入路由、`Gameplay.*` 及 `Game.Abstractions` |
 | `godot` | `/GFramework/zh-CN/llms-godot.txt` | `/GFramework/llms-godot.txt` | `GodotGameHost`、主线程 `IGameDispatcher`、原生 UI/场景/开屏、InputMap、信号、设置及全部三个 Godot 实战教程 |
 | `tooling` | `/GFramework/zh-CN/llms-tooling.txt` | `/GFramework/llms-tooling.txt` | 全部 Roslyn 源码生成器、`GeWuYou.GFramework.Analyzers`（`GF_*` 规则）、`gframework-game-tools`、VS Code 配置工具、API 入口、FAQ 与故障排查 |
 | `networking-ecs` | `/GFramework/zh-CN/llms-networking-ecs.txt` | `/GFramework/llms-networking-ecs.txt` | 主机席位权威、零反射编解码、Godot ENet、Steamworks 传输与大厅、Arch ECS 系统及联机同步实践 |
@@ -83,7 +83,7 @@ curl -s https://gewuyou.github.io/GFramework/llms-manifest.json \
 - 严格区分目标框架边界：非 Godot 运行时支持 `net8.0;net9.0;net10.0`；`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 面向 Godot 4.8 `.NET` 的 `net10.0`。
 - `*.SourceGenerators` 仅安装在消费项目中，不从运行时库或契约库传递引用。
 - Godot 宿主上的场景树与 `Control` 操作必须通过 `IGameDispatcher` 在拥有主线程执行，且确定性释放 `IResourceHandle<T>`、`IEventBus` 订阅与暂停作用域。
-- 使用 `VersionedDocumentStore<T>` 或 `SaveRepository<TSaveData>` 搭配 `IStorageBackup` 实现原子写入、指纹校验与迁移确认。
+- 使用 `VersionedDocumentStore<T>`、`SaveCatalogStore<TEntry, TPayload>` 或 `GuardedSaveWorkflow` 搭配 `IStorage` 一等快照方法实现原子写入、指纹校验与迁移确认。
 
 ## 在项目协作说明中固定发布标签 {#pinning}
 

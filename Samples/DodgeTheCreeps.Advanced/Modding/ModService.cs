@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using DodgeTheCreeps.Advanced.Gameplay;
+using DodgeTheCreeps.Advanced.Progress;
 
 namespace DodgeTheCreeps.Advanced.Modding;
 
@@ -20,7 +21,7 @@ internal sealed class ModService
 {
     private readonly List<Func<int, int>> _scoreModifiers = [];
     /// <summary>The active save envelope, replaced on new run or confirmed continuation.</summary>
-    internal ModSaveSession State { get; set; } = null!;
+    internal DodgeSaveStore.ModSaveSession State { get; set; } = null!;
     private readonly IGameDispatcher _gameDispatcher;
     private readonly WorldState _worldState;
     private Content.DodgeContent? _content;
@@ -62,7 +63,7 @@ internal sealed class ModService
     }
 
     /// <summary>Distinguishes mod-host startup from per-run data lifetime with an actionable contract error.</summary>
-    private ModSaveScope ActiveModState(string modId)
+    private DodgeSaveStore.ModSaveScope ActiveModState(string modId)
     {
         if (_worldState.World is not { IsRunning: true })
             throw new InvalidOperationException("Start or load a run before accessing mod save data.");
@@ -87,7 +88,7 @@ internal sealed class ModService
         public T? ReadState<T>(string key) where T : class
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
-            return app.ActiveModState(modId).Read<JsonObject>()?[key]?.Deserialize<T>();
+            return app.ActiveModState(modId).ReadObject()?[key]?.Deserialize<T>();
         }
 
         /// <inheritdoc />
@@ -96,7 +97,7 @@ internal sealed class ModService
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
             ArgumentNullException.ThrowIfNull(value);
             var scope = app.ActiveModState(modId);
-            var data = scope.Read<JsonObject>() ?? [];
+            var data = scope.ReadObject() ?? [];
             data[key] = JsonSerializer.SerializeToNode(value);
             scope.Write(data);
         }

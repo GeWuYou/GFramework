@@ -394,9 +394,9 @@ internal static class QuickStartSmoke
 
             var dispatcher = new SynchronizationContextGameDispatcher(SynchronizationContext.Current
                 ?? throw new InvalidOperationException("Audio settings require the owning context."));
-            var serializer = new JsonSerializer();
+            var serializer = DemoJsonContext.CreateSerializer();
             using var storage = new GodotFileStorage(serializer);
-            var repository = new UnifiedSettingsDataRepository(storage, serializer);
+            using var repository = new UnifiedSettingsDataRepository(storage, serializer);
             var model = new SettingsModel<UnifiedSettingsDataRepository>(new AudioLocationProvider(), repository,
                 dispatcher: dispatcher);
             var audio = new GodotAudioSettings(model, new AudioBusMap());

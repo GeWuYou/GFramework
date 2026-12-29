@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Core.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 24 |
-| Documented Types | 118 |
+| Documented Types | 119 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-core-abstractions) or IDE IntelliSense for those XML notes.
@@ -45,7 +45,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Core.Abstractions.Serializer`](#ns-gframework-core-abstractions-serializer) | 2 |
 | [`GFramework.Core.Abstractions.State`](#ns-gframework-core-abstractions-state) | 6 |
 | [`GFramework.Core.Abstractions.StateManagement`](#ns-gframework-core-abstractions-statemanagement) | 11 |
-| [`GFramework.Core.Abstractions.Storage`](#ns-gframework-core-abstractions-storage) | 1 |
+| [`GFramework.Core.Abstractions.Storage`](#ns-gframework-core-abstractions-storage) | 2 |
 | [`GFramework.Core.Abstractions.Time`](#ns-gframework-core-abstractions-time) | 1 |
 | [`GFramework.Core.Abstractions.Utility.Numeric`](#ns-gframework-core-abstractions-utility-numeric) | 5 |
 | [`GFramework.Core.Abstractions.Versioning`](#ns-gframework-core-abstractions-versioning) | 1 |
@@ -1433,19 +1433,31 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool Exists(string key)` | — |
-| Method | `T Read<T>(string key)` | — |
-| Method | `T Read<T>(string key, T defaultValue)` | — |
-| Method | `Task CreateDirectoryAsync(string path)` | — |
-| Method | `Task DeleteAsync(string key)` | — |
-| Method | `Task WriteAsync<T>(string key, T value)` | — |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | — |
-| Method | `Task<bool> ExistsAsync(string key)` | — |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | — |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | — |
-| Method | `Task<T> ReadAsync<T>(string key)` | — |
-| Method | `void Delete(string key)` | — |
-| Method | `void Write<T>(string key, T value)` | — |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | — |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | — |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | — |
+| Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | — |
+| Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | — |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | — |
+
+### `StorageSnapshot` {#type-gframework-core-abstractions-storage-storagesnapshot}
+
+`public sealed class StorageSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `StorageSnapshot(byte[] bytes)` | — |
+| Constructor | `StorageSnapshot(ReadOnlySpan<byte> bytes)` | — |
+| Property | `int Length { get; }` | — |
+| Property | `string Fingerprint { get; }` | — |
+| Method | `byte[] ToArray()` | — |
+| Method | `ReadOnlySpan<byte> AsSpan()` | — |
+| Method | `string ReadText()` | — |
 
 ## `GFramework.Core.Abstractions.Time` {#ns-gframework-core-abstractions-time}
 

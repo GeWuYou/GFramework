@@ -895,25 +895,25 @@ Steam 联机大厅的可见性策略。
 
 `public sealed class SteamCloudStorage`
 
-基于 `ISteamRemoteStorage` 的 `IStorage` 实现： 将框架标准键值存储契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节、UTF-8 文本与自定义 `ISerializer`。
+基于 `ISteamRemoteStorage` 的全异步 `IStorage` 实现： 将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 `ISerializer`。
+
+> `SteamCloudStorage.TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` 的排他建档原子性在进程内按底层 `ISteamRemoteStorage` 实例串行协调， 即使多个 `SteamCloudStorage` 包装共享同一后端实例也不会并发互相覆写； 跨进程 Steam Cloud 同步一致性仍受 Steam 后端能力边界约束。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | 基于 `ISteamRemoteStorage` 的 `IStorage` 实现： 将框架标准键值存储契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节、UTF-8 文本与自定义 `ISerializer`。 |
+| 构造函数 | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | 基于 `ISteamRemoteStorage` 的全异步 `IStorage` 实现： 将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 `ISerializer`。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 获取底层 `ISteamRemoteStorage` 实例。 |
-| 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 继承自基类或接口文档。 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task DeleteAsync(string key)` | 继承自基类或接口文档。 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 继承自基类或接口文档。 |
-| 方法 | `void Delete(string key)` | 继承自基类或接口文档。 |
-| 方法 | `void Write<T>(string key, T value)` | 继承自基类或接口文档。 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `SteamworksRemoteStorage` {#type-gframework-networking-steam-storage-steamworksremotestorage}
 
