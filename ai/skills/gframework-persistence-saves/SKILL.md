@@ -37,8 +37,7 @@ gft api show DirtyFlushDebouncePolicy --signatures
 
 4. **Coalesced Autosave Debouncing (`DirtyFlushDebouncePolicy`)**
    - Never hand-roll ad-hoc autosave float timers, max-wait accumulators, or re-entrant flush flags.
-   - Use `GFramework.Gameplay.Common.Persistence.DirtyFlushDebouncePolicy` + `DirtyFlushDebounceOptions` (`DebounceSeconds`, `MaxDelaySeconds`):
-     - Call `MarkDirty()` on state mutation.
-     - Advance deterministically via `Advance(deltaSeconds)` (returns `true` when ready to flush).
-     - Bracket async saves with `BeginFlush()` and `CompleteFlush(succeeded)` so mutations arriving mid-save re-arm cleanly and failed flushes retry without data loss.
-     - Call `RequestImmediateFlush()` on pause/quit checkpoints.
+   - Use `GFramework.Gameplay.Common.Persistence.DirtyFlushDebouncePolicy` + `DirtyFlushDebounceOptions` (`IdleSeconds`, `MinIntervalSeconds`, `MaxDirtyAgeSeconds`):
+     - Call `MarkDirty()` or `MarkDirty(long revision, bool highPriority = false)` on state mutation (set `highPriority: true` on pause/quit checkpoints to bypass `IdleSeconds` and `MinIntervalSeconds`).
+     - Advance timers deterministically via `Step(deltaSeconds)` or evaluate readiness via `ShouldFlush(deltaSeconds)` (pure check, does not consume dirty state).
+     - Reserve an in-flight revision with `TryReserveFlush(out long revision)` before starting async persistence, then report completion via `NotifyFlushSucceeded(revision)` or `NotifyFlushFailed(revision)` so mutations arriving mid-save re-arm cleanly and stale failures never roll back newer revisions.

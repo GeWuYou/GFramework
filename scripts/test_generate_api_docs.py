@@ -1281,6 +1281,17 @@ class GenerateApiDocsTests(unittest.TestCase):
             issues_fm = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
             self.assertTrue(any("does not match directory" in i for i in issues_fm))
 
+            # Targeted --check touching only a non-API carrier project (0 eligible library projects)
+            # must still execute skill frontmatter validation instead of early-returning 0.
+            chk_skill = self._run_cli(
+                "--root", str(root),
+                "--docs-dir", str(root / "docs"),
+                "--check",
+                "--projects", "GFramework.Analyzers/GFramework.Analyzers.csproj",
+            )
+            self.assertNotEqual(chk_skill.returncode, 0)
+            self.assertIn("does not match directory", chk_skill.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

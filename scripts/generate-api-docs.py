@@ -2028,7 +2028,15 @@ def main(argv: list[str] | None = None) -> int:
                 targeted_mode = True
                 selected_specs = [spec for spec in eligible if spec.csproj_rel in target_set]
                 if not selected_specs:
-                    print("No affected API library projects; skipping targeted API reference check.")
+                    ai_issues = validate_ai_assets(root, [], None, targeted_mode=True)
+                    if ai_issues:
+                        print(
+                            f"AI asset validation failed with {len(ai_issues)} issue(s):\n"
+                            + "\n".join(f"  - {issue}" for issue in ai_issues),
+                            file=sys.stderr,
+                        )
+                        return 1
+                    print("No affected API library projects; skipping targeted API reference check (AI asset check passed).")
                     return 0
 
         packages, missing = resolve_repo_packages(selected_specs)

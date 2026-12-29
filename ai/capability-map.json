@@ -96,7 +96,7 @@
         "GFramework.Gameplay.Common.Persistence.DirtyFlushDebouncePolicy",
         "GFramework.Gameplay.Common.Persistence.DirtyFlushDebounceOptions"
       ],
-      "headlessEscapeHatch": "Drive Advance(deltaSeconds) deterministically with no timers, threads, or engine nodes.",
+      "headlessEscapeHatch": "Drive Step(deltaSeconds) / ShouldFlush(deltaSeconds) and TryReserveFlush(out revision) deterministically with no timers, threads, or engine nodes.",
       "neverHandRoll": [
         "Ad-hoc autosave float timers, max-wait counters, and re-entrant flush flags"
       ],

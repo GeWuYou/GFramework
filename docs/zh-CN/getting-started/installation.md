@@ -22,7 +22,7 @@ dotnet add package GeWuYou.GFramework.Godot.All
 这一条引用会自动把最终 Godot 游戏工程最常用的整套能力打包带齐：
 
 - **运行时栈**：`Godot`（含传递带入的 `Game` 与 `Core`）、`Godot.Acceptance`（验收隔离、开发脚本、UI 可读性探针与调试控制台）、`Godot.Vfx`（特效/立绘/顿帧）以及 `Godot.Networking`（ENet 传输适配）。如需加载 YAML 配置表，按需额外安装 `GeWuYou.GFramework.Godot.Yaml`（保持默认元包不引入 `YamlDotNet`）。
-- **编译期提效与护栏**：`Game.SourceGenerators`（Schema 配置与 `[GenerateSettingsData]`）、`Godot.SourceGenerators`（强类型节点、信号与输入动作常量生成，通过 `RegisterPostInitializationOutput` 实现零运行时 DLL）与 `GeWuYou.GFramework.Analyzers`（Roslyn 静态检查 + 7 项内置 CodeFix）。
+- **编译期提效与护栏**：`Game.SourceGenerators`（Schema 配置与 `[GenerateSettingsData]`）、`Godot.SourceGenerators`（强类型节点、信号、`InputActions` 与 `LocalizationKeys` 常量生成，通过 `RegisterPostInitializationOutput` 实现零运行时 DLL）与 `GeWuYou.GFramework.Analyzers`（Roslyn 静态检查 + 8 项内置 CodeFix + 随包被动分发的 NuGet AI 技能）。
 
 紧接着，在游戏工程的 `.csproj` 里加上一行推荐的严格分析器预设，让编译器从第一天起就替你挡住反射、确定性、主线程与生命周期坑：
 
@@ -34,7 +34,7 @@ dotnet add package GeWuYou.GFramework.Godot.All
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.1.0" />
   </ItemGroup>
 </Project>
 ```
@@ -86,7 +86,7 @@ flowchart TD
 | `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | 无（完全独立） | 引擎无关的有序属性求值引擎与带脏标记缓存的 `StatContainer` |
 | `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | 无（完全独立） | 固定步长模拟时钟、动作输入缓冲 `InputBuffer<T>` 与土狼时间 `CoyoteTime` |
 | `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | 无（完全独立） | 网格坐标与距离计算 |
-| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | 无（完全独立） | 层级玩法标签（`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`）、零反射内嵌 JSON 数据读取与轻量事件缓冲 |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | 无（完全独立） | 层级玩法标签（`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`）、`DirtyFlushDebouncePolicy` 自动存档防抖、零反射内嵌 JSON 数据读取与轻量事件缓冲 |
 | `GeWuYou.GFramework.Godot` | `net10.0` | `Game`、`Game.Abstractions`、`Core.Abstractions` | Godot 4.8 `.NET` 宿主（`GodotGameHost`、`GodotRuntimeOptions`）、主线程 `IGameDispatcher`、场景/UI 路由、`GodotThreadedResourceLoader`、`GodotUiInputBridge`、`GodotSafeAreaContainer`、音频/设置/存储/日志 |
 | `GeWuYou.GFramework.Godot.Acceptance` | `net10.0` | `Godot`、`Game`、`Core` | 运行时验收隔离（`GodotAcceptance`）、开发脚本回放、UI 可读性探针与调试控制台覆盖层 |
 | `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `Godot`、`Testing` | 无头 Godot 场景树驱动与原生输入测试辅助包 |
@@ -121,7 +121,7 @@ flowchart TD
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | 编译期 CQRS 处理器注册表生成（消除启动期程序集扫描，支持 NativeAOT） |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | 由 JSON Schema 生成强类型 C# 配置加载器与 `[GenerateSettingsData]` |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot 项目元数据、`InputActions` 常量、强类型节点查找、信号绑定、场景包装器与导出集合自动注册 |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器、7 项内置 CodeFix 与 `GodotStrict`/`CoreAot`/`GodotGameStrict` 预设 |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器、8 项内置 CodeFix、被动打包的 NuGet AI 能力地图与技能包以及 `GodotStrict`/`CoreAot`/`GodotGameStrict` 预设 |
 
 ### 测试替身包（`GeWuYou.GFramework.Testing`） {#testing-package}
 
@@ -157,7 +157,7 @@ dotnet add package GeWuYou.GFramework.Networking.Steam
 dotnet add package GeWuYou.GFramework.Testing
 ```
 
-## 静态分析器预设与 7 项自动修复 {#analyzers}
+## 静态分析器预设与 8 项自动修复 {#analyzers}
 
 安装 `GeWuYou.GFramework.Analyzers`（或 `GeWuYou.GFramework.Godot.All`）后，你不需要从零手写几十行 `.editorconfig`。在 `.csproj` 中设置 `<GFrameworkAnalyzerPreset>` 即可一键启用内置 `.globalconfig` 预设（优先级为 `global_level = -10`，你项目自己的 `.editorconfig` 永远可以覆盖它）：
 
@@ -170,11 +170,11 @@ dotnet add package GeWuYou.GFramework.Testing
 
 | 预设名 | 适用工程 | 核心护栏 |
 | --- | --- | --- |
-| **`GodotStrict`** | Godot 4.8 表现层与宿主工程 | 将组合根越界（`GF_Arch_002`）、句柄/租约泄漏与主线程 `ConfigureAwait(false)`（`GF_Life_001..003`）及 `SetAnchorsPreset`（`GF_Godot_001`）升为编译错误；同时开启硬编码输入动作（`GF_Godot_002`）、内联主题覆写（`GF_Godot_003`）和 `_Process`/`_PhysicsProcess` 热路径堆分配警告（`GF_Godot_004`） |
+| **`GodotStrict`** | Godot 4.8 表现层与宿主工程 | 将组合根越界（`GF_Arch_002`）、句柄/租约泄漏与主线程 `ConfigureAwait(false)`（`GF_Life_001..003`）及 `SetAnchorsPreset`（`GF_Godot_001`）升为编译错误；同时开启硬编码输入动作（`GF_Godot_002`）、内联主题覆写（`GF_Godot_003`）、`_Process`/`_PhysicsProcess` 热路径堆分配与资源加载警告（`GF_Godot_004`）、硬编码本地化键（`GF_Godot_005`）与直接 `System.IO.File` 写入警告（`GF_Godot_006`） |
 | **`CoreAot`** | 纯 C# 领域核、模拟库、NativeAOT 工程 | 开启编译期反射门禁（`GF_Reflect_001` 设为错误），开启确定性守卫（`GF_Det_001` 拦截 `Random`/`DateTime.Now`/`Guid.NewGuid`），并严格执行分层边界与句柄释放规则 |
-| **`GodotGameStrict`** | 完整 Godot 4.8 + NativeAOT 正式游戏仓库 | 同步将反射门禁（`GF_Reflect_001`）、确定性（`GF_Det_001`）、架构分层（`GF_Arch_001..002`）、生命周期（`GF_Life_001..003`）、配置检查（`GF_Config_001`）与 Godot 规则（`GF_Godot_001..004`）设为 `error`，并启用 `GF_Size_003` 警告 |
+| **`GodotGameStrict`** | 完整 Godot 4.8 + NativeAOT 正式游戏仓库 | 同步将反射门禁（`GF_Reflect_001`）、确定性（`GF_Det_001`）、架构分层（`GF_Arch_001..002`）、生命周期（`GF_Life_001..003`）、配置检查（`GF_Config_001`）与 Godot 规则（`GF_Godot_001..006`）设为 `error`，并启用 `GF_Size_003` 警告 |
 
-在 Rider / Visual Studio / VS Code C# Dev Kit 中，针对 7 类高频诊断可以直接按快捷键一键自动修复（CodeFix）：`GF_Godot_001`（改写为 `SetAnchorsAndOffsetsPreset`）、`GF_Godot_002`（替换为生成的 `InputActions.<Constant>`）、`GF_Life_001`（捕获或提取 `using var` 资源租约）、`GF_Life_002`（捕获句柄或显式 `_ =`）、`GF_Life_003`（移除 `.ConfigureAwait(false)`）、`GF_Det_001`（改写为 `TimeProvider`/`DeterministicRandom` 或可审计 `#pragma`）以及 `GF_Common_001`（自动补全 `partial`）。完整规则清单见 [静态分析器指南](../analyzers/index.md)。
+在 Rider / Visual Studio / VS Code C# Dev Kit 中，针对 8 类高频诊断可以直接按快捷键一键自动修复（CodeFix）：`GF_Godot_001`（改写为 `SetAnchorsAndOffsetsPreset`）、`GF_Godot_002`（替换为生成的 `InputActions.<Constant>`）、`GF_Godot_005`（替换为生成的 `LocalizationKeys.<Constant>`）、`GF_Life_001`（捕获或提取 `using var` 资源租约）、`GF_Life_002`（捕获句柄或显式 `_ =`）、`GF_Life_003`（移除 `.ConfigureAwait(false)`）、`GF_Det_001`（改写为 `TimeProvider`/`DeterministicRandom` 或可审计 `#pragma`）以及 `GF_Common_001`（自动补全 `partial`）。完整规则清单见 [静态分析器指南](../analyzers/index.md)。
 
 ## 独立控制台应用的日志包 {#console-logging}
 
@@ -211,7 +211,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 | Godot 集成包 | `net10.0` + **Godot .NET 4.8** | 适用于 `GeWuYou.GFramework.Godot.All`、`Godot`、`Godot.Acceptance`、`Godot.Testing`、`Godot.Yaml`、`Godot.Vfx` 与 `Godot.Networking` |
 | 源码生成器与静态分析器 | `netstandard2.0`（仅编译期） | 零运行时 DLL，仅在 Roslyn 编译期运行 |
 | 构建本仓库或运行 `Samples/` | .NET SDK `10.0.403`（或 `10.0.4xx` 功能带内较新补丁） | 由仓库根目录 `global.json` 规定（`rollForward: "latestPatch"`） |
-| 独立 Python 开发工具（`tools/gframework-game-tools`） | Python 3.11+（`gframework-game-tools 2.0.0` / `gft` CLI） | 可选；详见[开发工具集](../tools/index.md) |
+| 独立 Python 开发工具（`tools/gframework-game-tools`） | Python 3.11+（`gframework-game-tools 2.1.0` / `gft` CLI） | 可选；详见[开发工具集](../tools/index.md) |
 
 ## 从 Godot 4.7 / 1.x 升级 {#migration-godot-4-8}
 
@@ -229,7 +229,7 @@ internal sealed class MyConsoleArchitecture : Architecture
   </PropertyGroup>
   <ItemGroup>
     <!-- 推荐一站式聚合包，或按需单独引用 GeWuYou.GFramework.Godot -->
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.1.0" />
   </ItemGroup>
 </Project>
 ```

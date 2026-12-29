@@ -393,6 +393,47 @@ class ApiSearchAndShowTests(unittest.TestCase):
                 self.assertEqual(rc_miss, 1)
                 self.assertIn("No installed XML documentation", err_miss)
 
+    def test_api_show_and_search_resolve_generic_types_by_bare_angle_and_clr_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, nuget = _create_fake_workspace(Path(tmp))
+            grid_xml = nuget / "gewuyou.gframework.core/5.1.0/lib/net10.0/GeWuYou.GFramework.Core.xml"
+            existing_xml = grid_xml.read_text(encoding="utf-8")
+            generic_members = (
+                '    <member name="T:GFramework.Gameplay.Grid.UniformSpatialHashGrid`1">\n'
+                '      <summary>Generic spatial hash grid.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Gameplay.Grid.UniformSpatialHashGrid`1.Insert(`0)">\n'
+                '      <summary>Inserts an item.</summary>\n'
+                '    </member>\n'
+            )
+            grid_xml.write_text(existing_xml.replace("</members>", generic_members + "  </members>"), encoding="utf-8")
+
+            cap_path = nuget / "gewuyou.gframework.analyzers/5.1.0/ai/capability-map.json"
+            cap_data = json.loads(cap_path.read_text(encoding="utf-8"))
+            cap_data["capabilities"].append({
+                "id": "gameplay-grid",
+                "domain": "Gameplay",
+                "intent": "Spatial hash grid",
+                "packageId": "GeWuYou.GFramework.Core",
+                "entryTypes": ["GFramework.Gameplay.Grid.UniformSpatialHashGrid<TItem>"],
+            })
+            cap_path.write_text(json.dumps(cap_data), encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                for query_name in (
+                    "UniformSpatialHashGrid",
+                    "UniformSpatialHashGrid<TItem>",
+                    "UniformSpatialHashGrid`1",
+                    "GFramework.Gameplay.Grid.UniformSpatialHashGrid",
+                ):
+                    rc, out, err = _run_cli(["--root", str(repo), "api", "show", query_name, "--json"])
+                    self.assertEqual(rc, 0, f"{query_name}: {err}")
+                    payload = json.loads(out)
+                    self.assertTrue(payload["found"])
+                    self.assertEqual(payload["xmlId"], "T:GFramework.Gameplay.Grid.UniformSpatialHashGrid`1")
+                    self.assertEqual(len(payload["members"]), 1)
+                    self.assertTrue(any(c["id"] == "gameplay-grid" for c in payload["capabilities"]))
+
 
 class AiSyncAndBudgetTests(unittest.TestCase):
     def test_ai_sync_idempotency_preserves_user_content_and_check_detects_drift(self) -> None:

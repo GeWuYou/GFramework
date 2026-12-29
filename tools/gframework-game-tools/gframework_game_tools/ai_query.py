@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .ai_discovery import CapabilityEntry, PackageGraph, XmlDocMember
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_.+-]+")
+_BACKTICK_ARITY_RE = re.compile(r"`{1,2}\d+")
 _MEMBER_KIND_ORDER: dict[str, int] = {
     "constructor": 0,
     "property": 1,
@@ -29,6 +30,56 @@ def _strip_cref_prefix(cref: str) -> str:
     if len(cref) > 2 and cref[1] == ":" and cref[0] in "TMPFE!":
         return cref[2:]
     return cref
+
+
+def _split_generic_args(inner: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    buf: list[str] = []
+    for ch in inner:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf).strip())
+    return parts
+
+
+def _angle_to_backtick(name: str) -> str:
+    """Convert C# generic angle-bracket syntax (``Foo<T, U>``) to CLR arity notation (``Foo`2``)."""
+    out: list[str] = []
+    idx = 0
+    length = len(name)
+    while idx < length:
+        ch = name[idx]
+        if ch == "<":
+            depth = 1
+            end = idx + 1
+            while end < length and depth > 0:
+                if name[end] == "<":
+                    depth += 1
+                elif name[end] == ">":
+                    depth -= 1
+                end += 1
+            if depth == 0:
+                inner = name[idx + 1 : end - 1]
+                arity = max(1, len(_split_generic_args(inner)))
+                out.append(f"`{arity}")
+                idx = end
+                continue
+        out.append(ch)
+        idx += 1
+    return "".join(out)
+
+
+def _strip_generic_suffix(name: str) -> str:
+    """Strip both ``<...>`` and CLR `` `N `` / `` ``N `` generic arity suffixes for bare-name lookup."""
+    return _BACKTICK_ARITY_RE.sub("", _angle_to_backtick(name))
 
 
 def _install_status_for_package(
@@ -104,7 +155,13 @@ def search_api(
             cap.id, cap.domain, cap.intent, cap.package_id, " ".join(cap.entry_types),
             cap.headless_escape_hatch, " ".join(cap.never_hand_roll), cap.when_not_to_use, cap.skill,
         ))
-        score = _score_match(query_lower, tokens, (cap.id, cap.domain, cap.package_id, *cap.entry_types), haystack)
+        entry_variants: list[str] = []
+        for et in cap.entry_types:
+            entry_variants.append(et)
+            bare_et = _strip_generic_suffix(et)
+            if bare_et != et:
+                entry_variants.append(bare_et)
+        score = _score_match(query_lower, tokens, (cap.id, cap.domain, cap.package_id, *entry_variants), haystack)
         if score <= 0:
             continue
         if installed:
@@ -139,10 +196,16 @@ def search_api(
             member.full_name, member.short_name, member.declaring_type, member.signature,
             member.summary, member.remarks, member.package_id, member.assembly_name,
         ))
+        decl_short = member.declaring_type.rsplit(".", 1)[-1]
+        bare_full = _strip_generic_suffix(member.full_name)
+        bare_short = _strip_generic_suffix(member.short_name)
         primary = (
             member.full_name,
             member.short_name,
-            f"{member.declaring_type.rsplit('.', 1)[-1]}.{member.short_name}",
+            bare_full,
+            bare_short,
+            f"{decl_short}.{member.short_name}",
+            f"{_strip_generic_suffix(decl_short)}.{bare_short}",
         )
         score = _score_match(query_lower, tokens, primary, haystack)
         if score <= 0:
@@ -258,12 +321,24 @@ def _find_matching_xml_member(members: list[XmlDocMember], target: str) -> XmlDo
     stripped = _strip_cref_prefix(raw)
     has_parens = "(" in stripped
     no_parens = stripped.split("(", 1)[0]
+    clr_name = _angle_to_backtick(no_parens)
+    clr_lower = clr_name.lower()
+    bare_name = _strip_generic_suffix(no_parens)
+    bare_lower = bare_name.lower()
     lowered = no_parens.lower()
 
     def pick(candidates: list[XmlDocMember]) -> XmlDocMember | None:
         if not candidates:
             return None
-        candidates.sort(key=lambda m: (0 if m.kind == "type" else 1, len(m.full_name), m.full_name, m.xml_id))
+        candidates.sort(
+            key=lambda m: (
+                0 if m.kind == "type" else 1,
+                0 if "`" not in m.full_name else 1,
+                len(m.full_name),
+                m.full_name,
+                m.xml_id,
+            )
+        )
         return candidates[0]
 
     predicates = [
@@ -276,11 +351,28 @@ def _find_matching_xml_member(members: list[XmlDocMember], target: str) -> XmlDo
             lambda m: _strip_cref_prefix(m.xml_id).lower() == stripped.lower(),
         ])
     predicates.extend([
-        lambda m: m.full_name == no_parens,
-        lambda m: m.full_name.lower() == lowered,
-        lambda m: m.short_name == no_parens or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}" == no_parens,
-        lambda m: m.short_name.lower() == lowered or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}".lower() == lowered,
-        lambda m: m.full_name.lower().endswith("." + lowered),
+        lambda m: m.full_name == no_parens or m.full_name == clr_name,
+        lambda m: m.full_name.lower() == lowered or m.full_name.lower() == clr_lower,
+        lambda m: (
+            m.short_name in (no_parens, clr_name)
+            or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}" in (no_parens, clr_name)
+        ),
+        lambda m: (
+            m.short_name.lower() in (lowered, clr_lower)
+            or f"{m.declaring_type.rsplit('.', 1)[-1]}.{m.short_name}".lower() in (lowered, clr_lower)
+        ),
+        lambda m: m.full_name.lower().endswith("." + lowered) or m.full_name.lower().endswith("." + clr_lower),
+        lambda m: _strip_generic_suffix(m.full_name) == bare_name,
+        lambda m: _strip_generic_suffix(m.full_name).lower() == bare_lower,
+        lambda m: (
+            _strip_generic_suffix(m.short_name) == bare_name
+            or f"{_strip_generic_suffix(m.declaring_type.rsplit('.', 1)[-1])}.{_strip_generic_suffix(m.short_name)}" == bare_name
+        ),
+        lambda m: (
+            _strip_generic_suffix(m.short_name).lower() == bare_lower
+            or f"{_strip_generic_suffix(m.declaring_type.rsplit('.', 1)[-1])}.{_strip_generic_suffix(m.short_name)}".lower() == bare_lower
+        ),
+        lambda m: _strip_generic_suffix(m.full_name).lower().endswith("." + bare_lower),
     ])
     for predicate in predicates:
         match = pick([m for m in members if predicate(m)])
@@ -289,24 +381,39 @@ def _find_matching_xml_member(members: list[XmlDocMember], target: str) -> XmlDo
     return None
 
 
+def _expand_name_variants(name: str) -> set[str]:
+    clean = name.strip()
+    if not clean:
+        return set()
+    variants = {clean, _angle_to_backtick(clean), _strip_generic_suffix(clean)}
+    expanded: set[str] = set()
+    for item in variants:
+        low = item.lower()
+        expanded.add(low)
+        expanded.add(low.rsplit(".", 1)[-1])
+    return expanded
+
+
 def _match_capabilities_for_target(
     capabilities: list[CapabilityEntry], target: str, matched_member: XmlDocMember | None
 ) -> list[CapabilityEntry]:
-    lowered = _strip_cref_prefix(target.strip()).split("(", 1)[0].lower()
-    type_names = {lowered}
+    base_target = _strip_cref_prefix(target.strip()).split("(", 1)[0]
+    lowered = base_target.lower()
+    type_names = _expand_name_variants(base_target)
     if matched_member is not None:
-        type_names.add(matched_member.full_name.lower())
-        type_names.add(matched_member.short_name.lower())
+        type_names.update(_expand_name_variants(matched_member.full_name))
+        type_names.update(_expand_name_variants(matched_member.short_name))
         if matched_member.declaring_type:
-            type_names.add(matched_member.declaring_type.lower())
-            type_names.add(matched_member.declaring_type.rsplit(".", 1)[-1].lower())
+            type_names.update(_expand_name_variants(matched_member.declaring_type))
 
     hits: list[CapabilityEntry] = []
     for cap in capabilities:
         if cap.id.lower() == lowered:
             hits.append(cap)
             continue
-        entry_lowers = {et.lower() for et in cap.entry_types} | {et.lower().rsplit(".", 1)[-1] for et in cap.entry_types}
+        entry_lowers: set[str] = set()
+        for et in cap.entry_types:
+            entry_lowers.update(_expand_name_variants(et))
         if type_names & entry_lowers:
             hits.append(cap)
             continue
