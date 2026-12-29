@@ -1,6 +1,6 @@
 ---
 title: "Object Pools"
-description: "Reuse high-churn reference objects with v4.0 generic ObjectPool<T> and zero-allocation PooledObject<T> scopes, thread-safe vs single-threaded modes, duplicate-return protection, StringBuilderPool.RentScoped, and keyed pools—while avoiding over-pooling pitfalls."
+description: "Reuse high-churn reference objects with generic ObjectPool<T> and zero-allocation PooledObject<T> scopes, thread-safe vs single-threaded modes, duplicate-return protection, StringBuilderPool.RentScoped, and keyed pools—while avoiding over-pooling pitfalls."
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: "any-dotnet"
@@ -12,7 +12,7 @@ difficulty: "beginner"
 
 In bullet-hell shooters, action RPG damage popups, or dense particle bursts, allocating and discarding thousands of buffer-backed reference objects every second eventually pushes Gen0/Gen1 GC into visible frame hitches. Yet pooling everything blindly backfires just as fast: over-pooling tiny short-lived objects rarely speeds anything up, and invites nasty bugs like stale fields leaking between enemies or returning the same instance twice and handing it to two callers at once.
 
-`GFramework.Core.Pool` provides three focused pooling primitives: the v4.0 generic **`ObjectPool<T>`** (paired with zero-allocation **`PooledObject<T>`** `using` scopes), **`StringBuilderPool`** for hot-path string formatting, and **`AbstractObjectPoolSystem<TKey, TObject>`** for keyed pools. Every pool tracks active rentals strictly by reference identity so duplicate returns and foreign instances fail fast during development.
+`GFramework.Core.Pool` provides three focused pooling primitives: the generic **`ObjectPool<T>`** (paired with zero-allocation **`PooledObject<T>`** `using` scopes), **`StringBuilderPool`** for hot-path string formatting, and **`AbstractObjectPoolSystem<TKey, TObject>`** for keyed pools. Every pool tracks active rentals strictly by reference identity so duplicate returns and foreign instances fail fast during development.
 
 ## When to Use vs When Not to Use {#when-to-use}
 
@@ -35,7 +35,7 @@ Always profile before adding a pool:
 
 ## Installation {#install}
 
-Install `GeWuYou.GFramework.Core` (`net8.0`, `net9.0`, `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
@@ -43,7 +43,7 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## Generic Pooling: `ObjectPool<T>` and `PooledObject<T>` {#generic-pool}
 
-New in v4.0, `ObjectPool<T>` pools any reference type (`List<int>`, `HashSet<Entity>`, scratch buffers) without requiring base classes or interface implementations.
+`ObjectPool<T>` pools any reference type (`List<int>`, `HashSet<Entity>`, scratch buffers) without requiring base classes or interface implementations.
 
 Pairing it with the readonly value-type scope `PooledObject<T>` (via `GetScoped()` or `Get(out var value)`) keeps the borrow–return cycle **zero-allocation on the managed heap** and guarantees `onRelease` cleanup runs automatically when exiting the `using` block:
 

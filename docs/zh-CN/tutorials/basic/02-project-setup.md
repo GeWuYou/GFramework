@@ -2,7 +2,7 @@
 title: "2. 理解启动入口"
 description: "通过 Program.cs 与 Greeter.cs 对比纯标准 Microsoft.Extensions.DependencyInjection 与 GFramework Architecture 编排路径。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["ServiceCollection", "ILogger", "Architecture", "InitializeAsync", "DestroyAsync"]
 difficulty: "beginner"
 ---

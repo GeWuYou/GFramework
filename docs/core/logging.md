@@ -2,7 +2,7 @@
 title: "Application Logging"
 description: "Use standard Microsoft.Extensions.Logging (ILogger<T> and ILoggerFactory) with optional GFramework file, rolling, async, and JSON appender pipelines."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ILogger<T>", "ILoggerFactory", "AppenderLoggerProvider", "LoggingConfiguration", "LoggingConfigurationLoader", "ILogAppender"]
 difficulty: "beginner"
 ---
@@ -19,7 +19,7 @@ GFramework standardizes application logging on `Microsoft.Extensions.Logging`. S
 
 ## Setup
 
-`GeWuYou.GFramework.Core` references `Microsoft.Extensions.Logging` (targeting `net8.0`, `net9.0`, and `net10.0`), but does **not** pull `Microsoft.Extensions.Logging.Console` transitively. Standalone apps that use `AddConsole()` or `AddSimpleConsole()` should install `Microsoft.Extensions.Logging.Console` explicitly:
+`GeWuYou.GFramework.Core` references `Microsoft.Extensions.Logging` (`net10.0`), but does **not** pull `Microsoft.Extensions.Logging.Console` transitively. Standalone apps that use `AddConsole()` or `AddSimpleConsole()` should install `Microsoft.Extensions.Logging.Console` explicitly:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

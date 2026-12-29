@@ -6,8 +6,8 @@
 
 为 C# 与游戏项目提供建立在标准 .NET DI 之上的轻量核心运行时，解决生命周期协调、解耦事件通信、层级状态切换、本地化热切、对象池复用、协程调度与运行期性能诊断问题，且全面兼容 NativeAOT（`IsAotCompatible`）。
 
-- **架构与生命周期**：`Architecture` 与 `AddComponent` 统一管理初始化与逆序停机（v4.0 起不再传递引用 `Microsoft.Extensions.Logging.Console`，控制台项目按需显式安装）。
-- **事件与响应式状态**：同步 `IEventBus` / `EventBus`、实例级 `EasyEvents`（v4.0 已移除静态全局总线）、`BindableProperty<T>`、`PriorityEvent<T>`、`FilterableEvent<T>` 与 `WeakEvent<T>`。
+- **架构与生命周期**：`Architecture` 与 `AddComponent` 统一管理初始化与逆序停机（不传递引用 `Microsoft.Extensions.Logging.Console`，控制台项目按需显式安装）。
+- **事件与响应式状态**：同步 `IEventBus` / `EventBus`、实例级 `EasyEvents`、`BindableProperty<T>`、`PriorityEvent<T>`、`FilterableEvent<T>` 与 `WeakEvent<T>`。
 - **层级状态机（HFSM）**：`StateMachine` 支持 `IHierarchicalState` 父子状态、类型化载荷（`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`）、安全重入 `QueueTransition`、显式自转换与可取消 `StopAsync(CancellationToken)`。
 - **本地化运行时**：`LocalizationManager` 支持可插拔 `ILocalizationTableSource`（文件/内存/JSON）、BCP-47 回退链、CLDR 复数规则与无锁不可变快照热重载。
 - **对象池与协程**：通用泛型 `ObjectPool<T>` / `PooledObject<T>`、`StringBuilderPool.RentScoped`，以及池化 `ValueTask` 等待与分组时间倍率协程调度器（确定性模拟步长与动作手感原语请按需安装 `GeWuYou.GFramework.Gameplay.Timing`）。
@@ -21,8 +21,8 @@
 
 A lightweight, NativeAOT-compatible (`IsAotCompatible`) game runtime built on standard .NET DI for lifecycle orchestration, decoupled events, hierarchical state machines, localization, object pooling, coroutines, and runtime diagnostics.
 
-- **Architecture & lifecycle**: `Architecture` and `AddComponent` coordinate startup and reverse-order teardown (starting in v4.0, `Microsoft.Extensions.Logging.Console` is no longer pulled transitively—install it explicitly in console apps).
-- **Events & reactive state**: synchronous `IEventBus` / `EventBus`, instance-scoped `EasyEvents` (static global events removed in v4.0), `BindableProperty<T>`, `PriorityEvent<T>`, `FilterableEvent<T>`, and `WeakEvent<T>`.
+- **Architecture & lifecycle**: `Architecture` and `AddComponent` coordinate startup and reverse-order teardown (`Microsoft.Extensions.Logging.Console` is not pulled transitively—install it explicitly in console apps).
+- **Events & reactive state**: synchronous `IEventBus` / `EventBus`, instance-scoped `EasyEvents`, `BindableProperty<T>`, `PriorityEvent<T>`, `FilterableEvent<T>`, and `WeakEvent<T>`.
 - **Hierarchical state machine (HFSM)**: `StateMachine` with `IHierarchicalState`, typed payloads (`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`), re-entrant `QueueTransition`, opt-in self-transitions, and cancellable `StopAsync(CancellationToken)`.
 - **Localization**: `LocalizationManager` with pluggable `ILocalizationTableSource` (file/memory/JSON), BCP-47 fallback chains, CLDR pluralization, and lock-free immutable snapshot reloads.
 - **Object pools & coroutines**: generic `ObjectPool<T>` / `PooledObject<T>`, `StringBuilderPool.RentScoped`, and pooled `ValueTask` coroutine waits with per-group time scales (for deterministic step clocks and action-feel primitives, add `GeWuYou.GFramework.Gameplay.Timing`).

@@ -2,7 +2,7 @@
 title: "集中状态"
 description: "通过单向 action、纯函数 reducer、中间件、批处理、选择器与可选撤销/重做历史管理不可变状态树。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["Store<TState>", "IStore<TState>", "IReadonlyStore<TState>", "StoreBuilder<TState>", "IReducer<TState, TAction>", "IStoreMiddleware<TState>", "StoreSelection<TState, TSelected>"]
 difficulty: "intermediate"
 ---
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

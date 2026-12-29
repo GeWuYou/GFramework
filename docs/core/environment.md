@@ -2,7 +2,7 @@
 title: "Host Environment"
 description: "Resolve runtime paths, environment names, platform details, and wall clocks in the composition root and pass explicit contracts to services."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IHostEnvironment", "ITimeProvider", "SystemTimeProvider", "Environment", "OperatingSystem"]
 difficulty: "beginner"
 ---

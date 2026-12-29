@@ -2,7 +2,7 @@
 title: "Standalone Gameplay Packages"
 description: "Use GFramework.Gameplay.Common, Stats, Timing, and Grid in pure C# domain libraries, authoritative servers, or headless combat simulations with zero engine or DI dependencies."
 packages: ["GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "EventBuffer", "EmbeddedRules", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry", "StatContainer", "StatEvaluator", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace"]
 difficulty: "beginner"
 ---
@@ -11,7 +11,7 @@ difficulty: "beginner"
 
 The hardest part of prototyping or scaling gameplay systems is rarely the algorithm itself—it's that core mechanics get tangled into engine nodes. Input buffering and coyote time end up glued inside `CharacterBody2D`, making pure C# unit tests impossible; RPG stats and status flags sprawl across a dozen scripts until adding "immune to burn" breaks five `if` statements; spatial hashing, fog of war, and RNG seeds drift across platforms and ruin deterministic replays.
 
-The four `GFramework.Gameplay.*` packages extract these everyday gameplay building blocks into pure `.NET 8/9/10` libraries with **zero engine, zero DI container, and zero serialization dependencies**, fully compatible with NativeAOT. Drop them straight into a domain library, an authoritative multiplayer server, a test project, or any C# game—even if you never use `Architecture`.
+The four `GFramework.Gameplay.*` packages extract these everyday gameplay building blocks into pure `.NET 10` libraries with **zero engine, zero DI container, and zero serialization dependencies**, fully compatible with NativeAOT. Drop them straight into a domain library, an authoritative multiplayer server, a test project, or any C# game—even if you never use `Architecture`.
 
 ## When to use (and when not to use) {#when-to-use}
 
@@ -28,18 +28,18 @@ The four `GFramework.Gameplay.*` packages extract these everyday gameplay buildi
 | --- | --- | --- |
 | `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | Hierarchical tags (`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`), stable seeds & snapshot-capable PRNG (`DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>`), event draining, embedded rules, frame budgets, bounded formulas, and slash commands |
 | `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | Stateful bucketed stat container (`StatContainer`) and zero-allocation evaluation (`StatEvaluator`) with source-based bulk removal and breakdown traces (see [Gameplay Stat Evaluation](./gameplay-stats.md)) |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | Fixed-timestep clock (`FixedTimestepClock`), action-feel windows (`InputBuffer` / `CoyoteTime`), skill cooldowns (`CooldownSet<TKey>`), timed effects (`TimedEffectTracker<TKey>`), and turn/ATB clocks (`ActionClock<TActorId>`) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Gameplay.Timing` | Fixed-timestep clock (`FixedTimestepClock`), action-feel windows (`InputBuffer` / `CoyoteTime`), skill cooldowns (`CooldownSet<TKey>`), timed effects (`TimedEffectTracker<TKey>`), and turn/ATB clocks (`ActionClock<TActorId>`) |
 | `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | Orthogonal coordinates & continuous footprints, zero-steady-state-allocation spatial hashing (`UniformSpatialHashGrid<TItem>`), tri-state fog of war (`GridVisibilityMask`), LOS/FOV, multi-goal A*, and incremental flow fields |
 
-::: tip Why `Gameplay.Timing` uses the `GFramework.Core.Time` namespace
-`GeWuYou.GFramework.Gameplay.Timing` intentionally keeps `GFramework.Core.Time` as its public namespace so core layers and standalone consumers share timing primitives seamlessly.
+::: tip Clean package-to-namespace alignment
+All four `GeWuYou.GFramework.Gameplay.*` packages align their public namespace directly with the package name (`GFramework.Gameplay.Common`, `GFramework.Gameplay.Stats`, `GFramework.Gameplay.Timing`, `GFramework.Gameplay.Grid`), with zero reverse dependency from `GFramework.Core`.
 :::
 
 ## Common gameplay utilities & hierarchical tags (`GFramework.Gameplay.Common`) {#common}
 
 ### Hierarchical gameplay tags: `GameplayTag` / `GameplayTagSet` / `GameplayTagQuery` {#gameplay-tags}
 
-Once character states grow beyond two booleans into categories like "crowd-control debuffs", "elemental DoTs", and "immune to all debuffs", flat enums turn brittle fast. v4.0 introduces dot-separated hierarchical tags (such as `Status.Debuff.Burn`):
+Once character states grow beyond two booleans into categories like "crowd-control debuffs", "elemental DoTs", and "immune to all debuffs", flat enums turn brittle fast. Dot-separated hierarchical tags (such as `Status.Debuff.Burn`) keep complex state predicates composable:
 
 - **`GameplayTag`**: immutable value type with case-sensitive ordinal comparison (ASCII letters, digits, `_`, `-`) and zero-allocation `IsValid(ReadOnlySpan<char>)` / `TryParse`.
 - **`GameplayTagSet`**: **reference-counted** container with `O(1)` exact (`HasExactTag`) and hierarchical (`HasTag`) lookups. Adding `Status.Debuff.Burn` automatically satisfies `HasTag("Status.Debuff")`; removing one of two burn stacks keeps the tag active until its reference count reaches zero.
@@ -115,7 +115,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 When a character wears equipment, receives percentage auras, and hits min/max clamps or overrides simultaneously, hand-written stat formulas quickly go out of order—and unequipping an item becomes a hunt for every modifier it added.
 
-v4.0's **`StatContainer`** builds on the zero-allocation `StatEvaluator` to give every entity a clean, deterministic stat sheet:
+**`StatContainer`** builds on the zero-allocation `StatEvaluator` to give every entity a clean, deterministic stat sheet:
 
 - **Default bucketed phases**: orders modifiers deterministically as `Add (100)` → `PercentAdd (200)` → `Multiply (300)` → `Maximum (400)` → `Minimum (500)` → `Override (600)`, with insertion-order tie-breaking inside each bucket.
 - **Per-stat dirty caching**: only stats whose base value or modifiers changed are re-evaluated.
@@ -153,13 +153,13 @@ See [Gameplay Stat Evaluation](./gameplay-stats.md) for the complete rule guide 
 
 ### Input buffering & coyote time: `InputBuffer` and `CoyoteTime` {#input-buffer-coyote}
 
-Whether an action or platformer game feels crisp or frustrating usually comes down to a 100-millisecond window: pressing jump 3 frames before touching the ground (**input buffering**), or pressing jump 2 frames after walking off a ledge (**coyote time**). v4.0 ships both as pure C# timers:
+Whether an action or platformer game feels crisp or frustrating usually comes down to a 100-millisecond window: pressing jump 3 frames before touching the ground (**input buffering**), or pressing jump 2 frames after walking off a ledge (**coyote time**). Both ship as pure C# timers:
 
 - **`InputBuffer` / `InputBuffer<TAction>`**: remembers buffered actions across a configurable expiration window (`Buffer`, `TryConsume`, `HasBuffered`, `GetRemaining`, `Advance`, `Clear`).
 - **`CoyoteTime`**: tracks grounded/ledge grace windows (`MarkGrounded`, `LeaveGround`, `Advance`, `TryConsume`, `Reset`). Calling `LeaveGround()` while already airborne never resets the timer, and consuming the window closes it until `MarkGrounded()` is called again—preventing accidental mid-air double jumps.
 
 ```csharp
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 var inputBuffer = new InputBuffer(defaultDurationSeconds: 0.12);
 var coyote = new CoyoteTime(duration: 0.10, initiallyGrounded: true);
@@ -184,7 +184,7 @@ if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
 - **`ActionClock<TActorId>`**: deterministic turn-based / ATB gauge scheduler accumulating energy by actor speed toward `ActionThreshold`, with deterministic tie-breaking and `PeekTurnOrder`.
 
 ```csharp
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 var clock = new FixedTimestepClock(new FixedTimestepOptions
 {

@@ -80,7 +80,7 @@ The repository root ships a verified [Context7 configuration](https://github.com
 
 - Keep DI container access strictly inside composition roots (`Architecture`, `IArchitectureModule`, `IAsyncArchitectureHost`, or `IServiceCollection` extensions); never inject `IServiceProvider` into domain services.
 - Register ordinary services with standard `Microsoft.Extensions.DependencyInjection`; reserve `AddComponent<T>()` for ordered `Initialize`/`Destroy` lifecycle participants.
-- Respect TFM boundaries (`net8.0;net9.0;net10.0` for non-Godot runtimes; `net10.0` for `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking` on Godot 4.8 `.NET`).
+- Respect TFM boundaries (`net10.0` for all runtime and `*.Abstractions` packages including Godot 4.8 `.NET`; `netstandard2.0` for build-time source generators and analyzers).
 - Install `*.SourceGenerators` only in consumer projects.
 - Dispatch Godot scene-tree and `Control` mutations to the owning main thread via `IGameDispatcher` and dispose `IResourceHandle<T>`, `IEventBus` subscriptions, and pause scopes deterministically.
 - Use `VersionedDocumentStore<T>`, `SaveCatalogStore<TEntry, TPayload>`, or `GuardedSaveWorkflow` with `IStorage` snapshot methods for atomic, fingerprint-guarded persistence.

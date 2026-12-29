@@ -14,6 +14,46 @@ const VALID_DOC_TYPES = new Set(['landing', 'tutorial', 'manual', 'migration', '
 const MAX_PROSE_PARAGRAPH_CHARS = 1600
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'])
 const EXCLUDED_PUBLIC_IMAGE_PREFIXES = /^(?:favicon|logo|og-|social-)/i
+const HISTORICAL_TFMS = ['net6.0', 'net7.0', 'net8.0', 'net9.0', 'netstandard2.1']
+
+const RETIRED_API_PATTERNS = [
+  { label: 'AbstractArchitecture', regex: /\bAbstractArchitecture\b/ },
+  { label: 'DataRepository', regex: /\bDataRepository\b/ },
+  { label: 'SaveRepository', regex: /\bSaveRepository\b/ },
+  { label: 'IStorageBackup', regex: /\bIStorageBackup\b/ },
+  { label: 'GodotSettingsRuntime', regex: /\bGodotSettingsRuntime\b/ },
+  { label: 'wireInputBridge', regex: /\bwireInputBridge\b/ },
+  { label: 'QueueFreeX', regex: /\bQueueFreeX\b/ },
+  { label: 'FindChildX', regex: /\bFindChildX\b/ },
+  { label: 'AddChildXAsync', regex: /\bAddChildXAsync\b/ }
+]
+
+const RETIRED_DIAGNOSTIC_PATTERNS = [
+  { label: 'GF_Common_Class_*', regex: /\bGF_Common_Class_\d+\b/ },
+  { label: 'GF_Common_Trace_*', regex: /\bGF_Common_Trace_\d+\b/ },
+  { label: 'GF_Priority_Usage_*', regex: /\bGF_Priority_Usage_\d+\b/ },
+  { label: 'GF_AutoBehavior_*', regex: /\bGF_AutoBehavior_\d+\b/ },
+  { label: 'GF_AutoExport_*', regex: /\bGF_AutoExport_\d+\b/ },
+  { label: 'GF_Godot_GetNode_*', regex: /\bGF_Godot_GetNode_\d+\b/ },
+  { label: 'GF_Godot_BindNodeSignal_*', regex: /\bGF_Godot_BindNodeSignal_\d+\b/ },
+  { label: 'GF_Godot_Project_*', regex: /\bGF_Godot_Project_\d+\b/ },
+  { label: 'GF_Godot_SceneTree_*', regex: /\bGF_Godot_SceneTree_\d+\b/ },
+  { label: 'GF_Godot_L10n_*', regex: /\bGF_Godot_L10n_\d+\b/ }
+]
+
+const RETIRED_SOURCE_GEN_ABS_STRICT = [
+  {
+    label: 'GeWuYou.GFramework.(Core|Godot).SourceGenerators.Abstractions',
+    regex: /\bGeWuYou\.GFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions\b/
+  },
+  {
+    label: 'GFramework.(Core|Godot).SourceGenerators.Abstractions.(dll|csproj)',
+    regex: /\bGFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions\.(?:dll|csproj)\b/
+  }
+]
+
+const ALLOWED_SOURCE_GEN_ABS_LINE =
+  /^\s*using\s+GFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions(?:\.[A-Za-z0-9_]+)*\s*;|\bNamespace:\s*`GFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions(?:\.[A-Za-z0-9_]+)*`|命名空间：`GFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions(?:\.[A-Za-z0-9_]+)*`|`GFramework\.(?:Core|Godot)\.SourceGenerators\.Abstractions\.(?:Bases|Enums|UI)\.[A-Za-z0-9_]+Attribute`/
 
 const DEFAULT_REQUIRED_ANCHORS = [
   ['core/architecture.md', 'core-only'],
@@ -370,6 +410,191 @@ export function extractPublicImageRefs(
   return refs
 }
 
+export function discoverActiveRuntimeTfms(repoRoot) {
+  const tfms = new Set()
+  const csprojPaths = [
+    resolve(repoRoot, 'GFramework.Core/GFramework.Core.csproj'),
+    resolve(repoRoot, 'GFramework.Core.Abstractions/GFramework.Core.Abstractions.csproj')
+  ]
+  for (const csprojPath of csprojPaths) {
+    if (!existsSync(csprojPath)) continue
+    const xml = readFileSync(csprojPath, 'utf8')
+    for (const m of xml.matchAll(/<TargetFrameworks?>\s*([^<]+?)\s*<\/TargetFrameworks?>/gi)) {
+      for (const token of m[1].split(';')) {
+        const trimmed = token.trim()
+        if (trimmed) tfms.add(trimmed)
+      }
+    }
+  }
+  return [...tfms].sort()
+}
+
+export function discoverCurrentMajorVersion(docsRoot) {
+  const guidesDir = resolve(docsRoot, 'guides')
+  if (!existsSync(guidesDir)) return null
+  let highest = null
+  for (const entry of readdirSync(guidesDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const m = entry.name.match(/^migration-v(\d+)\.md$/i)
+    if (!m) continue
+    const major = Number.parseInt(m[1], 10)
+    if (Number.isFinite(major) && (highest === null || major > highest)) {
+      highest = major
+    }
+  }
+  return highest
+}
+
+export function collectFreshnessCheckFiles(repoRoot, docsRoot, allMd) {
+  const targets = []
+  const seen = new Set()
+  const addIfExists = (abs, displayPath) => {
+    const resolved = resolve(abs)
+    if (seen.has(resolved) || !existsSync(resolved)) return
+    seen.add(resolved)
+    targets.push({ abs: resolved, displayPath })
+  }
+
+  addIfExists(resolve(repoRoot, 'README.md'), 'README.md')
+  addIfExists(resolve(repoRoot, 'README.zh-CN.md'), 'README.zh-CN.md')
+  addIfExists(resolve(repoRoot, 'CLAUDE.md'), 'CLAUDE.md')
+
+  if (existsSync(repoRoot)) {
+    for (const entry of readdirSync(repoRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || !entry.name.startsWith('GFramework.')) continue
+      addIfExists(resolve(repoRoot, entry.name, 'README.md'), `${entry.name}/README.md`)
+    }
+  }
+
+  addIfExists(resolve(docsRoot, '.vitepress/theme/DocsHome.vue'), 'docs/.vitepress/theme/DocsHome.vue')
+
+  for (const rel of allMd) {
+    if (rel === '404.md') continue
+    if (/^migration-v\d+\.md$/i.test(basename(rel))) continue
+    addIfExists(resolve(docsRoot, rel), `docs/${rel}`)
+  }
+
+  return targets
+}
+
+function findRetiredSourceGenAbstractionsLine(content) {
+  for (const rule of RETIRED_SOURCE_GEN_ABS_STRICT) {
+    const m = content.match(rule.regex)
+    if (m) return m[0]
+  }
+  const lines = content.replace(/\r\n/g, '\n').split('\n')
+  for (const line of lines) {
+    const m = line.match(/\b(?:GFramework\.)?(?:Core|Godot)\.SourceGenerators\.Abstractions\b/)
+    if (!m) continue
+    if (ALLOWED_SOURCE_GEN_ABS_LINE.test(line)) continue
+    return m[0]
+  }
+  return null
+}
+
+export function validateDocsFreshness({ repoRoot, docsRoot, allMd }) {
+  const errors = []
+  const targets = collectFreshnessCheckFiles(repoRoot, docsRoot, allMd)
+  const fileCache = new Map()
+  const readCached = abs => {
+    if (!fileCache.has(abs)) fileCache.set(abs, readFileSync(abs, 'utf8'))
+    return fileCache.get(abs)
+  }
+
+  // 1. Runtime & Abstractions TFM SSOT
+  const activeTfms = new Set(discoverActiveRuntimeTfms(repoRoot))
+  if (activeTfms.size > 0) {
+    const retiredTfms = HISTORICAL_TFMS.filter(tfm => !activeTfms.has(tfm))
+    const retiredTfmRegexes = retiredTfms.map(tfm => ({
+      tfm,
+      regex: new RegExp(`\\b${escapeRegex(tfm)}\\b`)
+    }))
+    for (const target of targets) {
+      const content = readCached(target.abs)
+      for (const { tfm, regex } of retiredTfmRegexes) {
+        if (regex.test(content)) {
+          errors.push(
+            `TFM freshness violation in ${target.displayPath}: references retired TFM "${tfm}" (active Core/Abstractions TFMs: ${[...activeTfms].join(', ')})`
+          )
+        }
+      }
+    }
+  }
+
+  // 2. Current major version headline alignment
+  const currentMajor = discoverCurrentMajorVersion(docsRoot)
+  if (currentMajor !== null && currentMajor >= 2) {
+    const currentVersionRegex = new RegExp(`\\bv${currentMajor}\\.`)
+    const supersededVersionRegex = new RegExp(`\\bv${currentMajor - 1}\\.0(?:\\.\\d+)?\\b`)
+    const currentMigrationLink = `migration-v${currentMajor}.html`
+    const supersededMigrationLink = `migration-v${currentMajor - 1}.html`
+
+    const headlineFiles = [
+      { abs: resolve(repoRoot, 'README.md'), displayPath: 'README.md', requireLinkAlways: true },
+      { abs: resolve(repoRoot, 'README.zh-CN.md'), displayPath: 'README.zh-CN.md', requireLinkAlways: true },
+      { abs: resolve(docsRoot, 'index.md'), displayPath: 'docs/index.md', requireLinkAlways: false },
+      { abs: resolve(docsRoot, 'zh-CN/index.md'), displayPath: 'docs/zh-CN/index.md', requireLinkAlways: false },
+      {
+        abs: resolve(docsRoot, '.vitepress/theme/DocsHome.vue'),
+        displayPath: 'docs/.vitepress/theme/DocsHome.vue',
+        requireLinkAlways: true
+      }
+    ]
+
+    for (const entry of headlineFiles) {
+      if (!existsSync(entry.abs)) continue
+      const content = readCached(entry.abs)
+      if (!currentVersionRegex.test(content)) {
+        errors.push(
+          `Version headline freshness violation in ${entry.displayPath}: must advertise current major version "v${currentMajor}."`
+        )
+      }
+      const delegatesToDocsHome = !entry.requireLinkAlways && content.includes('<DocsHome')
+      if (!delegatesToDocsHome && !content.includes(currentMigrationLink)) {
+        errors.push(
+          `Version headline freshness violation in ${entry.displayPath}: must link to "${currentMigrationLink}"`
+        )
+      }
+      if (supersededVersionRegex.test(content)) {
+        errors.push(
+          `Version headline freshness violation in ${entry.displayPath}: still advertises superseded major version "v${currentMajor - 1}.0"`
+        )
+      }
+      if (content.includes(supersededMigrationLink)) {
+        errors.push(
+          `Version headline freshness violation in ${entry.displayPath}: still links to superseded "${supersededMigrationLink}"`
+        )
+      }
+    }
+  }
+
+  // 3. Retired packages, removed APIs, and renamed v4 diagnostic IDs
+  for (const target of targets) {
+    const content = readCached(target.abs)
+    const retiredPkgMatch = findRetiredSourceGenAbstractionsLine(content)
+    if (retiredPkgMatch) {
+      errors.push(
+        `Retired package reference in ${target.displayPath}: "${retiredPkgMatch}" (source generators emit internal attributes via RegisterPostInitializationOutput with zero runtime DLLs)`
+      )
+    }
+    for (const { label, regex } of RETIRED_API_PATTERNS) {
+      if (regex.test(content)) {
+        errors.push(`Retired API reference in ${target.displayPath}: "${label}" was removed`)
+      }
+    }
+    for (const { label, regex } of RETIRED_DIAGNOSTIC_PATTERNS) {
+      const m = content.match(regex)
+      if (m) {
+        errors.push(
+          `Retired diagnostic ID in ${target.displayPath}: "${m[0]}" (${label}) was renamed in v5.0.0`
+        )
+      }
+    }
+  }
+
+  return errors
+}
+
 export function validateDocs({
   docsRoot = DEFAULT_DOCS_ROOT,
   repoRoot = DEFAULT_REPO_ROOT,
@@ -650,6 +875,15 @@ export function validateDocs({
         fail(`Broken relative link in ${rel}: ${href}`)
       }
     }
+  }
+
+  // 2b. Version, TFM SSOT & retired-symbol freshness gate
+  for (const freshnessError of validateDocsFreshness({
+    repoRoot: resolvedRepoRoot,
+    docsRoot: resolvedDocsRoot,
+    allMd
+  })) {
+    fail(freshnessError)
   }
 
   // 3. Built dist/ AI artifacts checks

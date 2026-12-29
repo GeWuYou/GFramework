@@ -4,7 +4,7 @@ description: "Reference map for GeWuYou.GFramework.Ecs.Arch.Abstractions runtime
 packages:
   - "GeWuYou.GFramework.Ecs.Arch.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchRuntime"
   - "IArchSystemAdapter<T>"
@@ -16,7 +16,7 @@ difficulty: "intermediate"
 
 # Arch ECS contracts {#overview}
 
-`GeWuYou.GFramework.Ecs.Arch.Abstractions` (`netstandard2.1`) defines the host-facing ECS runtime contract, update phase model, configuration options, and diagnostic snapshots shared between application hosts and `GeWuYou.GFramework.Ecs.Arch`.
+`GeWuYou.GFramework.Ecs.Arch.Abstractions` (`net10.0`) defines the host-facing ECS runtime contract, update phase model, configuration options, and diagnostic snapshots shared between application hosts and `GeWuYou.GFramework.Ecs.Arch`.
 
 Reference it directly when host modules or diagnostics tools need to trigger ECS ticks, inspect runtime metrics, or register system adapters without taking a direct compile-time dependency on the concrete `Arch` ECS implementation package.
 

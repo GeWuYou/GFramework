@@ -2,7 +2,7 @@
 title: "Compose Fallible Computations"
 description: "Model absent values with Option<T> and expected failures with Result / Result<T> to build readable, explicit application pipelines."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10 (Host-agnostic)"
+host: ".NET 10 (Host-agnostic)"
 key_apis: ["Option<T>", "Result", "Result<T>", "Result.Try", "Result.TryAsync"]
 difficulty: "beginner"
 ---

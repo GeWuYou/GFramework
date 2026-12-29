@@ -2,7 +2,7 @@
 title: "场景路由"
 description: "通过宿主适配器管理场景栈、路由守卫、生命周期切换以及跨 UI/音频/场景的原子转场帷幕。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["SceneRouter", "ISceneRouter", "ISceneFactory", "ISceneRoot", "SceneTransitionCoordinator", "ISceneTransitionCoordinator", "ISceneTransitionCurtain", "GameServiceCollectionExtensions"]
 difficulty: "intermediate"
 ---

@@ -2,7 +2,7 @@
 title: "Arch ECS"
 description: "在独立宿主、标准 DI 容器或 Godot 主循环中确定性地驱动 Arch.Core.World 与原生 Arch.System 系统。"
 packages: ["GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Ecs.Arch.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IArchRuntime", "ArchRuntime", "ArchOptions", "ArchEcsModule", "ArchExtensions", "ArchStatisticsSnapshot", "IArchSystemAdapter<T>"]
 difficulty: "intermediate"
 ---
@@ -15,8 +15,8 @@ GFramework 的 Arch ECS 集成围绕 [Arch](https://github.com/genaray/Arch)（`
 
 | NuGet 包 | 目标框架 | 依赖项 | 职责 |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `netstandard2.1` | `Core.Abstractions` | 供共享领域库引用的契约（`IArchRuntime`、`ArchOptions`、`ArchUpdatePhase`、`ArchStatisticsSnapshot`、`ArchSystemStatistics`、`IArchSystemAdapter<T>`） |
-| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`、`Ecs.Arch.Abstractions`、`Arch`、`Arch.System` | `ArchRuntime`、`ArchEcsModule`、`AddArch` DI 扩展、`ArchSystemAdapter` 以及基础组件与系统 |
+| `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `net10.0` | `Core.Abstractions` | 供共享领域库引用的契约（`IArchRuntime`、`ArchOptions`、`ArchUpdatePhase`、`ArchStatisticsSnapshot`、`ArchSystemStatistics`、`IArchSystemAdapter<T>`） |
+| `GeWuYou.GFramework.Ecs.Arch` | `net10.0` | `Core`、`Ecs.Arch.Abstractions`、`Arch`、`Arch.System` | `ArchRuntime`、`ArchEcsModule`、`AddArch` DI 扩展、`ArchSystemAdapter`、`ArchCommandBuffer` 与 `IArchWorldRegistry` |
 
 ## 两种接入模式
 

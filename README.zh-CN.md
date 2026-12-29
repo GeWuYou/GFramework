@@ -11,9 +11,9 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v4.0.0`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.0.0`）。**
 
-把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 NativeAOT 核心、独立测试替身与 5 项 Roslyn 自动修复之上。
+把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身及 7 项 Roslyn 自动修复之上。
 
 [![NuGet](https://img.shields.io/nuget/v/GeWuYou.GFramework?style=flat-square&label=NuGet&logo=nuget)](https://www.nuget.org/packages/GeWuYou.GFramework)
 [![Downloads](https://img.shields.io/nuget/dt/GeWuYou.GFramework.Core?style=flat-square&label=downloads)](https://www.nuget.org/packages/GeWuYou.GFramework.Core)
@@ -21,7 +21,7 @@
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/GeWuYou/GFramework/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/GeWuYou/GFramework/actions/workflows/codeql.yml)
 [![Docs](https://img.shields.io/github/actions/workflow/status/GeWuYou/GFramework/publish-docs.yml?branch=main&style=flat-square&label=docs)](https://gewuyou.github.io/GFramework/zh-CN/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](https://github.com/GeWuYou/GFramework/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010%20%7C%20NativeAOT-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-10%20%7C%20NativeAOT-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/)
 [![Godot](https://img.shields.io/badge/Godot-4.8%20.NET-478CBF?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org/)
 
 [English](https://github.com/GeWuYou/GFramework/blob/main/README.md) · **简体中文**
@@ -30,21 +30,21 @@
 [教程](https://gewuyou.github.io/GFramework/zh-CN/tutorials/) ·
 [手册](https://gewuyou.github.io/GFramework/zh-CN/guides/) ·
 [参考](https://gewuyou.github.io/GFramework/zh-CN/api-reference/) ·
-[v4.0.0 迁移](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v4.html)
+[v5.0.0 迁移](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html)
 
 </div>
 
 ---
 
-## v4.0.0 核心升级
+## v5.0.0 核心升级
 
-- **Godot 4.8 一行接入（`GeWuYou.GFramework.Godot.All`）**：一个包聚合 `Godot`、`Godot.Vfx`、`Godot.Yaml`、`Godot.Networking`、`Godot.SourceGenerators` 与 `Analyzers`，快速开箱；纯 C# 玩法核心库仍可按需细分引用。
-- **核心栈全面支持 NativeAOT 与裁剪**：`Core`、`Cqrs`、`Game`、`Ecs.Arch` 标注 `IsAotCompatible` / `IsTrimmable`，HFSM 分层状态机负载分发、CQRS 注册表与 Arch ECS 多阶段调度全链路零反射。
-- **不启动引擎也能测游戏（`GeWuYou.GFramework.Testing`）**：与测试框架无关、兼容 NativeAOT 的测试替身包，提供 `TestArchitectureHarness`、`ManualTimeSource`、可注错 `InMemoryStorage`、`EventRecorder<TEvent>` 与 `InMemorySettingsRepository`。
-- **5 项 Roslyn 自动修复与一键预设**：在项目文件中配置 `<GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>` 或 `CoreAot`，自动修复控件锚点、硬编码输入动作名、丢弃订阅句柄、Godot 主线程 `ConfigureAwait(false)` 与遗漏的 `partial` 修饰符。
-- **玩法、Godot 4 与 Steam 生产级能力**：新增 `GameplayTag`、`StatContainer`、`InputBuffer` 与 `CoyoteTime`；Godot 侧新增 `GodotThreadedResourceLoader`、`GodotUiInputBridge` 焦点恢复与手柄字形、`GodotSafeAreaContainer`、`GodotLocalizedControlBinder` 与 UI 焦点音效；Steam 侧新增 `SteamCloudStorage`、SDR 中继就绪检测、私有大厅与实时成员/聊天事件。
+- **`.NET 10` 单一基线与彻底零反射 NativeAOT**：全部运行时与 `*.Abstractions` 包统一收敛为 `net10.0`（源码生成器与分析器保持 `netstandard2.0`），彻底清除 CQRS、JSON 序列化与网络层的运行时反射回退，并通过 `RegisterPostInitializationOutput` 实现零运行时 DLL 的编译期特性注入。
+- **全异步 `IStorage` 与一体化设置生命周期**：一等 `StorageSnapshot` 成为全异步 `IStorage` 原生能力；单层 UTF-8 `UnifiedSettingsDataRepository` 与实现 `IAsyncDisposable` 的 `SettingsModel<UnifiedSettingsDataRepository>` 统一收口合并写盘与关闭流程，Godot 宿主同步引入 `GodotRuntimeOptions`。
+- **清晰模块拆分（`Godot.Acceptance` 与 `Game.Modding`）**：验收驱动与 UI 可读性探针独立为 `GeWuYou.GFramework.Godot.Acceptance`（已随 `GeWuYou.GFramework.Godot.All` 提供），代码模组宿主独立为 `GeWuYou.GFramework.Game.Modding`，确保纯 AOT 核心洁净。
+- **7 项 Roslyn 自动修复、97 条统一 `GF_*` 诊断与 `GodotGameStrict` 预设**：一键启用 `<GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>`（与 `GodotStrict` / `CoreAot` 并列），新增资源租约（`GF_Life_001`）与确定性时钟/随机（`GF_Det_001`）自动修复，覆盖锚点、硬编码输入动作、句柄丢弃、`ConfigureAwait(false)` 与 `partial` 补齐。
+- **可安装 `gframework-game-tools 2.0.0`（`gft` CLI）**：以声明式 `game_tools.toml` 统一驱动固定版本 `.NET`/Godot 工具链、Linux Xvfb 验收与截图审计、导出版本盖章及 `.po` 本地化卫生门禁。
 
-从 `v3.x` 升级？请直接对照 [v4.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v4.html) 逐步完成迁移。
+从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 
 ## 为什么选择 GFramework
 
@@ -59,11 +59,11 @@
 | 分层 | 包 |
 | --- | --- |
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
-| **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（YAML/Schema 配置、内容包、代码模组、版本化存档、作用域存储、场景与 UI 路由）· `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
-| **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators` · `GeWuYou.GFramework.Analyzers`（含 5 项自动修复与 `GodotStrict` / `CoreAot` 预设）· VS Code 配置扩展 · `gframework-game-tools` |
+| **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
+| **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 7 项自动修复与 `GodotGameStrict` / `GodotStrict` / `CoreAot` 预设）· VS Code 配置扩展 · `gframework-game-tools 2.0.0`（`gft` CLI） |
 
-Core、Cqrs、Game、Testing、Gameplay.*、Ecs.Arch 等运行时包面向 `net8.0`、`net9.0` 与 `net10.0`；Godot 4.8 适配包面向 `net10.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
+所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 
 ## 快速起步
 
@@ -73,10 +73,11 @@ Core、Cqrs、Game、Testing、Gameplay.*、Ecs.Arch 等运行时包面向 `net8
 dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
-如果你想先用纯 C# 跑通游戏逻辑、规则模拟或控制台原型（v4.0 起控制台宿主需显式安装 `Microsoft.Extensions.Logging.Console`）：
+如果你想先用纯 C# 跑通游戏逻辑、规则模拟或控制台原型（控制台宿主按需显式安装 `Microsoft.Extensions.Logging.Console`，使用 `InputBuffer` 时安装 `GeWuYou.GFramework.Gameplay.Timing`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package GeWuYou.GFramework.Gameplay.Timing
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
@@ -88,7 +89,7 @@ using GFramework.Core.Abstractions.State;
 using GFramework.Core.Architectures;
 using GFramework.Core.Events;
 using GFramework.Core.State;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -148,7 +149,7 @@ dotnet run --project Samples/MinimalGameLoop -c Release
 
 文档站参照 Godot 官方文档组织为四大支柱：
 
-- **[入门](https://gewuyou.github.io/GFramework/zh-CN/getting-started/)**：入门总览、架构与核心概念、安装选包（`Godot.All`）、5 分钟快速开始与 [v4.0.0 升级迁移](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v4.html)
+- **[入门](https://gewuyou.github.io/GFramework/zh-CN/getting-started/)**：入门总览、架构与核心概念、安装选包（`Godot.All`）、5 分钟快速开始与 [v5.0.0 升级迁移](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html)
 - **[教程](https://gewuyou.github.io/GFramework/zh-CN/tutorials/)**：Godot 实战项目、游戏系统专题教程与 7 步纯 C# 进阶教程
 - **[手册](https://gewuyou.github.io/GFramework/zh-CN/guides/)**：按游戏开发工作流组织的专题手册——[Core 核心](https://gewuyou.github.io/GFramework/zh-CN/core/) · [Game 与玩法](https://gewuyou.github.io/GFramework/zh-CN/game/) · [Godot 4.8 集成](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [Arch ECS](https://gewuyou.github.io/GFramework/zh-CN/ecs/) · [联机网络（ENet / Steam）](https://gewuyou.github.io/GFramework/zh-CN/networking/) · [项目实践](https://gewuyou.github.io/GFramework/zh-CN/best-practices/)
 - **[参考](https://gewuyou.github.io/GFramework/zh-CN/api-reference/)**：[API 入口地图](https://gewuyou.github.io/GFramework/zh-CN/api-reference/) · [抽象契约包](https://gewuyou.github.io/GFramework/zh-CN/abstractions/) · [源码生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/) · [分析器与自动修复](https://gewuyou.github.io/GFramework/zh-CN/analyzers/) · [开发工具集](https://gewuyou.github.io/GFramework/zh-CN/tools/) · [FAQ](https://gewuyou.github.io/GFramework/zh-CN/faq.html) · [故障排查](https://gewuyou.github.io/GFramework/zh-CN/troubleshooting.html)

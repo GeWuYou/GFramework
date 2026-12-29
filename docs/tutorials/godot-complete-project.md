@@ -1,6 +1,6 @@
 ---
 title: "Build a Godot Game"
-description: "Walk through a production-ready Godot 4.8 .NET project skeleton combining Samples/DodgeTheCreeps with GFramework v4.0: Godot.All, threaded scene loading, gamepad input bridging, safe area, settings reset, backup-aware saves, and engine-free unit tests."
+description: "Walk through a production-ready Godot 4.8 .NET project skeleton combining Samples/DodgeTheCreeps with GFramework v5.0: Godot.All, GodotGameStrict, threaded scene loading, gamepad input bridging, safe area, settings reset, snapshot saves, and engine-free unit tests."
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Testing"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
@@ -9,7 +9,7 @@ difficulty: "intermediate"
 
 # Build a Godot Game {#overview}
 
-In the spirit of Godot's own *"Your first 2D game"* walkthrough, this tutorial guides you step by step through a **shippable** Godot 4.8 `.NET` project skeleton. We use the complete playable arcade sample `Samples/DodgeTheCreeps` as our concrete backbone, while weaving in **GFramework v4.0** production capabilities—one-line `GeWuYou.GFramework.Godot.All` setup with the `GodotStrict` analyzer preset, threaded async scene loading, gamepad focus recovery and dynamic glyphs, notch-safe HUD layout, fine-grained settings reset, LSP-safe backup saves, and millisecond engine-free unit tests.
+In the spirit of Godot's own *"Your first 2D game"* walkthrough, this tutorial guides you step by step through a **shippable** Godot 4.8 `.NET` project skeleton. We use the complete playable arcade sample `Samples/DodgeTheCreeps` as our concrete backbone, while weaving in **GFramework v5.0** production capabilities—one-line `GeWuYou.GFramework.Godot.All` setup with the `GodotGameStrict` / `GodotStrict` analyzer presets, threaded async scene loading, gamepad focus recovery and dynamic glyphs, notch-safe HUD layout, fine-grained settings reset, async snapshot saves, and millisecond engine-free unit tests.
 
 ## Rule #1: What Godot Owns vs. What GFramework Owns {#boundary}
 
@@ -49,7 +49,7 @@ flowchart TD
     Tests -.->|"Verifies logic in ms without Godot"| DataAndTest
 ```
 
-## Step 1: Project Setup & v4.0 Guardrails {#prepare}
+## Step 1: Project Setup & Compile-Time Guardrails {#prepare}
 
 When starting your own Godot 4.8 `.NET` game project, installation is a single command (see [Installation & Packages](../getting-started/installation.md#requirements) for SDK and Godot prerequisites):
 
@@ -57,22 +57,22 @@ When starting your own Godot 4.8 `.NET` game project, installation is a single c
 dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
-Then turn on the **`GodotStrict`** analyzer preset in your `.csproj`:
+Then turn on the **`GodotGameStrict`** (or `GodotStrict`) analyzer preset in your `.csproj`:
 
 ```xml
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+    <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
   </ItemGroup>
 </Project>
 ```
 
-**Why turn on `GodotStrict` on day one?** Because the compiler immediately flags the four bugs that bite Godot C# games hardest in production: discarding `IDisposable` event/pause handles (`GF_Life_002`), calling `.ConfigureAwait(false)` inside a Godot node (`GF_Life_003`), leaking `IServiceProvider` as a service locator (`GF_Arch_002`), and allocating LINQ/collections inside `_Process` hot paths (`GF_Godot_004`). Five common rules even ship with one-click IDE CodeFixes.
+**Why turn on `GodotGameStrict` / `GodotStrict` on day one?** Because the compiler immediately flags the bugs that bite Godot C# games hardest in production: discarding `IDisposable` event/pause handles (`GF_Life_002`), uncaptured resource leases (`GF_Life_001`), calling `.ConfigureAwait(false)` inside a Godot node (`GF_Life_003`), leaking `IServiceProvider` as a service locator (`GF_Arch_002`), runtime reflection (`GF_Reflect_001`), non-deterministic clocks/RNG (`GF_Det_001`), and allocating LINQ/collections inside `_Process` hot paths (`GF_Godot_004`). Seven common rules even ship with one-click IDE CodeFixes.
 
 ## Step 2: Run the Complete Playable Sample First {#project}
 
@@ -132,7 +132,7 @@ Menu buttons never call `ChangeSceneToFile` directly. They call application use 
 
 Once your levels grow beyond a single arcade screen into large tilemaps, textures, and audio banks, synchronous `ResourceLoader.Load` freezes the frame for noticeable seconds.
 
-In GFramework v4.0, **`GodotThreadedResourceLoader`** wraps Godot's `ResourceLoader.LoadThreaded*` APIs with **monotonically increasing** `GodotThreadedLoadProgress` reporting, `CancellationToken` cancellation, and **preserved main-thread synchronization context** so `AddChild` never accidentally runs on a worker thread:
+In GFramework, **`GodotThreadedResourceLoader`** wraps Godot's `ResourceLoader.LoadThreaded*` APIs with **monotonically increasing** `GodotThreadedLoadProgress` reporting, `CancellationToken` cancellation, and **preserved main-thread synchronization context** so `AddChild` never accidentally runs on a worker thread:
 
 ```csharp
 using GFramework.Godot.Data;
@@ -167,7 +167,7 @@ Two details immediately separate a prototype from a polished multi-platform rele
 
 ### `GodotUiInputBridge`: Cancel, Focus Recovery, Glyphs & Stick Deadzones {#input-bridge}
 
-In v4.0, `GodotUiInputBridge` goes well beyond dispatching `ui_cancel`. Adding one bridge node gives you:
+`GodotUiInputBridge` goes well beyond dispatching `ui_cancel`. Adding one bridge node (or letting `AddGodotGameRuntime(..., GodotRuntimeOptions)` wire it automatically) gives you:
 
 - **Automatic focus recovery**: If the player clicks empty space with the mouse and then picks up a gamepad, the next navigation press restores focus to the last valid control or `FocusRecoveryFallback`—no more "stuck controller in menus".
 - **Live controller-family detection & glyph keys**: Automatically identifies `KeyboardMouse`, `Xbox`, `PlayStation`, `Nintendo`, `SteamDeck`, and `GenericGamepad` so button prompts update on the fly.
@@ -237,13 +237,13 @@ In `DodgeApp.Settings.cs`, edits happen on a draft copy with live preview; savin
 
 <<< ../../Samples/DodgeTheCreeps/DodgeApp.Settings.cs#tutorial-save-settings{csharp}
 
-When using the standard `ISettingsSystem` (separating pure `ISettingsData` models from Godot applicators such as `GodotAudioSettings`), **v4.0** simplifies the generic constraint on `ResetAsync<T>` to `where T : class, ISettingsData, new()`. That means a *"Reset Audio to Defaults"* button can reset **only audio** and automatically re-apply every matching applicator without touching graphics or keybindings:
+When using the standard `ISettingsSystem` (separating pure `ISettingsData` models from Godot applicators such as `GodotAudioSettings`), `ResetAsync<T>` requires only `where T : class, ISettingsData, new()`. That means a *"Reset Audio to Defaults"* button can reset **only audio** and automatically re-apply every matching applicator without touching graphics or keybindings:
 
 ```csharp
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 
-// v4.0: reset a single pure settings data type; registered applicators (e.g. GodotAudioSettings) reapply automatically
+// Reset a single pure settings data type; registered applicators (e.g. GodotAudioSettings) reapply automatically
 await settingsSystem.ResetAsync<AudioSettings>(ct).ConfigureAwait(true);
 await settingsSystem.SaveAllAsync(ct).ConfigureAwait(true);
 ```
@@ -301,7 +301,7 @@ Check stdout for `DODGE_SMOKE_RESULT PASS`, then pass the printed run ID to `--s
 
 ## Step 10: Test Game Logic in Milliseconds Without Godot {#unit-testing}
 
-We promised you could test your gameplay rules and persistence edge cases without launching Godot. In GFramework v4.0, install **`GeWuYou.GFramework.Testing`** in a standard test project (NUnit, xUnit, MSTest, or TUnit):
+We promised you could test your gameplay rules and persistence edge cases without launching Godot. Install **`GeWuYou.GFramework.Testing`** in a standard test project (NUnit, xUnit, MSTest, or TUnit):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Testing
@@ -314,8 +314,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Storage;
-using GFramework.Core.Time;
-using GFramework.Game.Serializer;
+using GFramework.Gameplay.Timing;
 using GFramework.Testing.Architectures;
 using GFramework.Testing.Storage;
 using GFramework.Testing.Time;
@@ -333,7 +332,7 @@ public sealed class GameplayRuleTests
     {
         // 1. Create a deterministic clock and a fault-injectable in-memory storage double
         var clock = new ManualTimeSource();
-        var storage = new InMemoryStorage(new JsonSerializer());
+        var storage = new InMemoryStorage();
 
         // 2. Start a silent, isolated Architecture in one line with automatic async cleanup
         await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
@@ -368,7 +367,7 @@ public sealed class GameplayRuleTests
         });
 
         Assert.That(hasUnsavedProgress, Is.True);
-        Assert.That(storage.Exists("slot_1.json"), Is.False);
+        Assert.That(await storage.ExistsAsync("slot_1.json"), Is.False);
     }
 }
 ```

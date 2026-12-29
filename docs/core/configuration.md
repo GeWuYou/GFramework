@@ -2,7 +2,7 @@
 title: "Application Configuration"
 description: "Load, validate, and inject startup settings with standard Microsoft.Extensions.Configuration and strongly typed Options at the composition root."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IConfiguration", "ConfigurationBuilder", "IOptions<T>"]
 difficulty: "beginner"
 ---

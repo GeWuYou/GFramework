@@ -126,8 +126,8 @@ onWaveStarted.Trigger(1);
 public sealed class WaveStartedEvent : Event<int>;
 ```
 
-::: warning v4.0 变更：移除了全局静态 `MGlobalEvents`
-v4.0 已彻底移除隐藏的全局静态 `EasyEvents` 单例（`MGlobalEvents`），避免多局重开或并行单元测试之间相互污染状态。现在请统一通过 DI 注入实例级 `IEventBus`，或在你的会话对象上显式持有 `new EasyEvents()`。
+::: warning 仅限实例作用域（无全局静态总线）
+`EasyEvents` 不提供隐藏的进程级全局静态单例，避免多局重开或并行单元测试之间相互污染状态。请统一通过 DI 注入实例级 `IEventBus`，或在你的会话对象上显式持有 `new EasyEvents()`。
 :::
 
 ## 桥接集中状态 `Store<TState>` {#store-bridge}
@@ -203,7 +203,7 @@ _ = events.Subscribe<int>(score => Console.WriteLine(score));
 | `IEventBus.Subscribe<T>` / `SubscribeWithContext<T>` | `GFramework.Core.Abstractions.Events` | 注册 `Action<T>` 或带 `MarkAsHandled()` 的 `Action<EventContext<T>>` | 返回幂等 `IDisposable` 令牌，受 `GF_Life_002` 检查 |
 | `SubscriptionScope` / `EventListenerScope<TEvent>` | `GFramework.Core.Events` | 逆序批量退订作用域与单事件断言监听作用域 | `SubscriptionScope` 线程安全；已释放后再 `Add` 会立即释放传入令牌 |
 | `Event<T>` / `PriorityEvent<T>` / `FilterableEvent<T>` / `WeakEvent<T>` | `GFramework.Core.Events` | 本地强类型、优先级、可过滤与弱引用同步事件 | 均返回 `IDisposable` 订阅句柄；`PriorityEvent`/`FilterableEvent`/`WeakEvent` 线程安全 |
-| `EasyEvents` | `GFramework.Core.Events` | 实例级强类型 `IEvent` 容器 | 线程安全；v4.0 已移除静态 `MGlobalEvents` |
+| `EasyEvents` | `GFramework.Core.Events` | 实例级强类型 `IEvent` 容器 | 线程安全；仅限实例作用域 |
 | `StoreEventBusExtensions` | `GFramework.Core.Extensions` | `BridgeToEventBus`、`BridgeDispatchesToEventBus`、`BridgeStateChangesToEventBus` | 返回 `IDisposable` 桥接句柄；严格在 Store 释放锁后发布 |
 
 ## 常见踩坑 {#pitfalls}

@@ -25,7 +25,7 @@ flowchart TD
     ROOT["Composition Root (Godot Bootstrap / Program.cs)"] --> APP["Application Layer (CQRS Handlers, Systems, Orchestration)"]
     ROOT --> HOST["Host Adapters (Godot UI, Scenes, Storage, Transports)"]
     APP --> DOMAIN["Domain Layer (Models, Rules, Gameplay.* — Pure C#)"]
-    HOST --> ABS["Abstractions (*.Abstractions, netstandard2.1)"]
+    HOST --> ABS["Abstractions (*.Abstractions, net10.0)"]
     APP --> ABS
     DOMAIN --> ABS
 ```
@@ -95,7 +95,7 @@ public sealed class EconomyModule : IArchitectureModule
 ```
 
 For medium-to-large Godot games, split the repository into at least two C# projects (following `Samples/DodgeTheCreeps.Advanced.Core` + `Samples/DodgeTheCreeps.Advanced`):
-1. `MyGame.Core` (`net8.0`/`net10.0`, zero Godot references) — domain models, rules, CQRS handlers, and `IArchitectureModule` definitions.
+1. `MyGame.Core` (`net10.0`, zero Godot references) — domain models, rules, CQRS handlers, and `IArchitectureModule` definitions.
 2. `MyGame.Godot` (`net10.0`, `Godot.NET.Sdk`) — scenes, UI views, input/storage adapters, and the composition root.
 3. `MyGame.Tests` — fast NUnit tests targeting `MyGame.Core` directly.
 

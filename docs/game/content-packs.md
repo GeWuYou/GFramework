@@ -2,7 +2,7 @@
 title: "DLC and data mods"
 description: "Discover, dependency-sort, patch-merge, and validate game content packs with save-snapshot reconciliation."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest", "PeerContentPackLedger", "PeerContentPackEntry", "PeerContentCompatibilityReport"]
 difficulty: "intermediate"
 ---
@@ -139,7 +139,7 @@ if (!report.IsCompatible)
 ```
 
 - **Load-order and deferred-fingerprint safety**: `RecordPeer` preserves the peer's advertised load order so independent packs loaded in opposite order populate `OrderMismatches` and set `IsCompatible = false`. When `requireExactFingerprint: true`, host packs with uncomputed/deferred fingerprints are also rejected rather than treated as verified matches.
-- **Compatibility**: `new ContentPackDiscovery(null)` remains unambiguously bound to `ContentPackDiscovery(ContentPackDiscoveryOptions?)` (use `ContentPackDiscoveryOptions.EntitlementPredicate` or `ContentPackDiscovery.WithEntitlementFilter`), and the existing 3-argument `ContentPackResolver.Resolve` overload remains 100% source- and binary-compatible with `v4.0.0`.
+- **Overload clarity**: `new ContentPackDiscovery(null)` binds unambiguously to `ContentPackDiscovery(ContentPackDiscoveryOptions?)` (use `ContentPackDiscoveryOptions.EntitlementPredicate` or `ContentPackDiscovery.WithEntitlementFilter`), alongside the 3-argument `ContentPackResolver.Resolve` overload when entitlement filtering is not needed.
 
 ## Key APIs and contracts
 

@@ -2,7 +2,7 @@
 title: "Steam networking, lobbies, and platform services"
 description: "Integrate engine-independent Steamworks SDR peer transport, lobby member events and chat, Steam Cloud storage, stats and achievements, SDR readiness checks, and non-destructive Rich Presence."
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
-host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+host: ".NET 10; Godot 4.8 (.NET 10)"
 key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
@@ -11,7 +11,7 @@ difficulty: "advanced"
 
 Shipping a multiplayer game on Steam brings a long list of non-gameplay blockers: players sit behind layered home NATs and will never configure port forwarding; friends expect "Join Game" in their Steam overlay to work out of the box; a misplaced `steam_api` native binary on Windows, Linux, or macOS crashes during static initialization; and CI runners do not have a logged-in Steam client, making automated multiplayer testing feel impossible.
 
-`GeWuYou.GFramework.Networking.Steam` packages the entire Steam stack into a **zero-`GodotSharp`**, pure .NET library (`net8.0;net9.0;net10.0`). It drives real Steamworks SDK features (Valve SDR relays, lobbies, lobby chat, Steam Cloud, stats/achievements, and Rich Presence) behind `ISteamPlatform`, alongside a matching `LoopbackSteamPlatform` that runs the exact same transport and lobby flows over local TCP without a Steam client.
+`GeWuYou.GFramework.Networking.Steam` packages the entire Steam stack into a **zero-`GodotSharp`**, pure .NET library (`net10.0`). It drives real Steamworks SDK features (Valve SDR relays, lobbies, lobby chat, Steam Cloud, stats/achievements, and Rich Presence) behind `ISteamPlatform`, alongside a matching `LoopbackSteamPlatform` that runs the exact same transport and lobby flows over local TCP without a Steam client.
 
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Steam
@@ -359,7 +359,7 @@ var entries = await platform.Leaderboards.QueryEntriesAsync(
     new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardQueryScope.Global, RangeStart: 1, RangeEnd: 10));
 ```
 
-- **Compatibility**: `ISteamPlatform.Leaderboards` ships with a default interface implementation returning `NullSteamLeaderboardClient.Instance`, keeping custom `v4.0.0` `ISteamPlatform` implementations source- and binary-compatible.
+- **Default implementation**: `ISteamPlatform.Leaderboards` ships with a default interface implementation returning `NullSteamLeaderboardClient.Instance` so custom `ISteamPlatform` implementations do not have to implement leaderboards unless needed.
 
 ## Zero-GC Pooled Binary Codec {#binary-codec}
 

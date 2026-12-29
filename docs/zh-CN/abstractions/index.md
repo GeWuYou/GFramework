@@ -1,13 +1,13 @@
 ---
 title: "抽象契约包"
-description: "面向引擎无关领域层、模组 API、宿主适配器与测试替身的 netstandard2.1 接口契约包。"
+description: "面向引擎无关领域层、模组 API、宿主适配器与测试替身的 net10.0 接口契约包。"
 packages:
   - "GeWuYou.GFramework.Core.Abstractions"
   - "GeWuYou.GFramework.Cqrs.Abstractions"
   - "GeWuYou.GFramework.Game.Abstractions"
   - "GeWuYou.GFramework.Ecs.Arch.Abstractions"
   - "GeWuYou.GFramework.Networking.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchitecture"
   - "IEventBus"
@@ -20,30 +20,30 @@ difficulty: "intermediate"
 
 # 抽象接口 {#overview}
 
-GFramework 将公开接口契约（`GeWuYou.GFramework.*.Abstractions`）与具体运行时实现（`GeWuYou.GFramework.*`）彻底分离。所有抽象包均面向 `netstandard2.1` 且依赖极简，使共享领域库、模组 SDK、宿主适配器与测试替身可以仅依赖接口，而无需引入游戏引擎 SDK 或具体运行时实现。
+GFramework 将公开接口契约（`GeWuYou.GFramework.*.Abstractions`）与具体运行时实现（`GeWuYou.GFramework.*`）彻底分离。所有抽象包均面向 `net10.0` 且依赖极简，使共享领域库、模组 SDK、宿主适配器与测试替身可以仅依赖接口，而无需引入游戏引擎 SDK 或具体运行时实现。
 
 ## 依赖边界 {#dependency-boundary}
 
 ```mermaid
 flowchart TD
-    CORE_ABS["Core.Abstractions (netstandard2.1)"]
-    CQRS_ABS["Cqrs.Abstractions (netstandard2.1，零外部依赖)"]
-    GAME_ABS["Game.Abstractions (netstandard2.1)"] --> CORE_ABS
-    ECS_ABS["Ecs.Arch.Abstractions (netstandard2.1)"] --> CORE_ABS
-    NET_ABS["Networking.Abstractions (netstandard2.1)"] --> CORE_ABS
+    CORE_ABS["Core.Abstractions (net10.0)"]
+    CQRS_ABS["Cqrs.Abstractions (net10.0，零外部依赖)"]
+    GAME_ABS["Game.Abstractions (net10.0)"] --> CORE_ABS
+    ECS_ABS["Ecs.Arch.Abstractions (net10.0)"] --> CORE_ABS
+    NET_ABS["Networking.Abstractions (net10.0)"] --> CORE_ABS
 
     DOMAIN["共享领域库 / 模组 API / 协议契约"] --> CORE_ABS
     DOMAIN --> CQRS_ABS
     DOMAIN --> GAME_ABS
-    HOST["宿主组合根 (Godot / 控制台 / 服务端)"] --> RUNTIME["具体运行时包 (net8.0–net10.0)"]
+    HOST["宿主组合根 (Godot / 控制台 / 服务端)"] --> RUNTIME["具体运行时包 (net10.0)"]
     RUNTIME --> CORE_ABS
     RUNTIME --> GAME_ABS
     RUNTIME --> NET_ABS
 ```
 
-## 为何目标框架为 `netstandard2.1`？ {#netstandard-rationale}
+## 为何统一面向 `net10.0`？ {#netstandard-rationale}
 
-- **广泛的类库兼容性**：共享契约库、模组 SDK（例如 `Samples/DodgeTheCreeps.ModApi`）以及客户端/服务端共用程序集可以目标 `netstandard2.1` 或任意现代 `.NET` 框架（`net8.0`、`net9.0`、`net10.0`）。
+- **现代 `.NET 10` 能力与零垫片**：共享契约库、模组 SDK（例如 `Samples/DodgeTheCreeps.ModApi`）以及客户端/服务端共用程序集直接面向 `net10.0`，原生获得 `TimeProvider`、`Span<T>` 与完整的 NativeAOT 注解，无需维护历史条件编译垫片。
 - **彻底隔离引擎依赖**：纯领域规则无需引用 `GodotSharp`、`Arch`、`Steamworks` 或 `YamlDotNet` 即可编译与运行。
 - **易于编写单元测试**：测试代码可以直接围绕小而清晰的接口（如 `ITimeProvider`、`IStorage`、`IPeerTransport<TEnvelope>`）构造轻量假对象，无需启动完整宿主。
 

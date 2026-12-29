@@ -1,6 +1,6 @@
 ---
 title: "CQRS 请求、通知与流"
-description: "掌握 Command/Query/Notification/Stream 边界与适用范围，使用 ICqrsTypedRuntime 零反射 AOT 分发、v4.0 可配置 PerformanceBehavior、原生 ActivitySource/Meter 可观测性与容错通知发布器。"
+description: "掌握 Command/Query/Notification/Stream 边界与适用范围，使用 ICqrsTypedRuntime 零反射 AOT 分发、可配置 PerformanceBehavior、原生 ActivitySource/Meter 可观测性与容错通知发布器。"
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Cqrs.Abstractions", "GeWuYou.GFramework.Cqrs.SourceGenerators"]
 host: "any-dotnet"
@@ -12,7 +12,7 @@ difficulty: "intermediate"
 
 当你的游戏开始出现“商店购买道具”“合成装备”“保存进度到槽位”“校验联机房间指令”“分页拉取排行榜”这类离散业务动作时，问题很快就不只是“把方法调通”那么简单：每个动作前面都要做参数校验、耗时监控、日志追踪、异常观测，有的还要包裹独立的 DI 作用域或事务。把这些横切逻辑直接复制粘贴进每一个按钮点击回调里，既难维护，又会把 UI 层和领域服务死死绑在一起。
 
-`GeWuYou.GFramework.Cqrs`（`net8.0;net9.0;net10.0`）是直接建在 `Microsoft.Extensions.DependencyInjection` 与 `Microsoft.Extensions.Logging` 上的进程内 CQRS 运行时。它**不依赖 `Architecture`**——无论是纯 .NET 控制台、权威联机服务器还是 Godot 宿主都能直接使用，而且通过源码生成器提供完整的 **NativeAOT 零反射**分发体验。
+`GeWuYou.GFramework.Cqrs`（`net10.0`）是直接建在 `Microsoft.Extensions.DependencyInjection` 与 `Microsoft.Extensions.Logging` 上的进程内 CQRS 运行时。它**不依赖 `Architecture`**——无论是纯 .NET 控制台、权威联机服务器还是 Godot 宿主都能直接使用，而且通过源码生成器提供完整的 **NativeAOT 零反射**分发体验。
 
 ## 何时使用与何时不用 {#when-to-use}
 
@@ -116,7 +116,7 @@ services.UseSequentialContinueOnExceptionNotificationPublisher();
 
 ## 管道、可观测性与作用域 {#pipeline}
 
-使用 `AddCqrsPipelineBehavior` 与 `AddCqrsStreamPipelineBehavior` 按**外层到内层**的顺序组装横切中间件。v4.0 内置了三个开箱即用的请求行为（位于 `GFramework.Cqrs.Cqrs.Behaviors`）：
+使用 `AddCqrsPipelineBehavior` 与 `AddCqrsStreamPipelineBehavior` 按**外层到内层**的顺序组装横切中间件。框架内置了三个开箱即用的请求行为（位于 `GFramework.Cqrs.Cqrs.Behaviors`）：
 
 ### 1. 日志与可配置慢请求监控（`PerformanceBehavior`）
 

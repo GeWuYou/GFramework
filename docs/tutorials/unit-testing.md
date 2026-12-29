@@ -1,8 +1,8 @@
 ---
 title: "Test Game Rules and Use Cases"
 description: "Combine fast engine-free NUnit tests with explicit test doubles and headless Godot smoke tests to verify both business rules and native wiring."
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
-host: ".NET 8 / 9 / 10 (Unit Tests) & Godot 4.8 .NET (Smoke Tests)"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
+host: ".NET 10 (Unit Tests) & Godot 4.8 .NET (Smoke Tests)"
 key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "HeadlessSceneHarness", "GodotInputSimulator"]
 difficulty: "intermediate"
 ---
@@ -82,7 +82,7 @@ dotnet add package GeWuYou.GFramework.Godot.Testing
 
 - **Seeded fuzzing (`MonkeyFuzzRunner<TState, TAction>`)**: Drives deterministic action streams with `FuzzRandom`, evaluates `IInvariantOracle<TState>` after every step, and emits a reproducible `FuzzReproLog<TAction>` capturing the seed and action history on failure.
 - **Monte-Carlo simulation matrix (`SimulationMatrixRunner<TScenario, TResult>`)**: Executes seeded scenario cohorts in parallel and reports win-rate bands (`SimulationWinBand`) alongside `PercentileSummary` statistics (Min/Mean/P50/P90/P95/P99/Max).
-- **Headless scene stepping & input simulation (`HeadlessSceneHarness` + `GodotInputSimulator`)**: Use `DeterministicSceneDriver` + `RecordingInputEventSink` in engine-free unit tests, or swap in `GodotSceneTreeDriver` + `GodotNativeInputEventSink` under `godot --headless`. All existing `GodotAcceptance` symbols in `GeWuYou.GFramework.Godot` remain source- and binary-compatible with `v4.0.0`.
+- **Headless scene stepping & input simulation (`HeadlessSceneHarness` + `GodotInputSimulator`)**: Use `DeterministicSceneDriver` + `RecordingInputEventSink` in engine-free unit tests, or swap in `GodotSceneTreeDriver` + `GodotNativeInputEventSink` under `godot --headless`. Note the clean split in v5.0: `GeWuYou.GFramework.Godot.Testing` provides unit-test scene/input drivers, while runtime acceptance isolation, dev scripts, debug console, and UI readability probes live in `GeWuYou.GFramework.Godot.Acceptance` (included in `GeWuYou.GFramework.Godot.All`).
 
 ```csharp
 using GFramework.Godot.Testing;

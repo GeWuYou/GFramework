@@ -11,7 +11,7 @@ difficulty: "intermediate"
 
 Godot 宿主负责把引擎的 `SceneTree` 生命周期与 GFramework 的依赖注入容器及异步服务桥接起来。核心原则是：在场景树就绪的主线程上建立 `IGameDispatcher`，在 `ConfigureServices` / `InstallModules` 配置阶段只做声明式登记（不访问场景树），在服务启动前挂载宿主所需的原生根节点，并在退出时等待所有已注册组件停止后再释放节点或退出场景树。
 
-如果架构需要自动绑定到场景树并挂载 `IGodotModule` 节点，可继承 `GFramework.Godot.Architectures.AbstractArchitecture`，在 `InstallModules` 中通过 `InstallGodotModule` 登记原生模块（或用 `services.AddModule` 登记普通模块）。直接基于 `Architecture` 与 `IAsyncArchitectureHost` 装配的最小示例见下方代码：
+直接继承 `Architecture`（需要异步宿主启动时实现 `IAsyncArchitectureHost`）并在 `GodotGameHost` 中完成装配，通过 `services.AddModule(...)` 登记功能模块、通过 `services.AddGodotGameRuntime(...)` 注册 Godot 运行时服务。基于 `Architecture` 与 `IAsyncArchitectureHost` 的最小装配示例见下方代码：
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
@@ -135,7 +135,7 @@ using GFramework.Godot.Acceptance;
 using Godot;
 
 var acceptance = new GodotAcceptance(OS.GetCmdlineUserArgs(), "--my-custom-smoke");
-var serializer = new JsonSerializer();
+var serializer = new JsonSerializer(MyAppJsonContext.Default);
 using var storage = acceptance.CreateStorage(serializer);
 acceptance.ConfigureAudio(audioService); // 当 acceptance.IsIsolated 为 true 时静音
 

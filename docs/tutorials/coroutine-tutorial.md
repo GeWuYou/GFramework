@@ -2,7 +2,7 @@
 title: "Compose Frame-Based Gameplay"
 description: "Drive CoroutineScheduler across Update, FixedUpdate, and Deferred phases, spawn structured child flows, and observe completion or cancellation."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot"]
-host: ".NET 8 / 9 / 10 (Host-agnostic) & Godot 4.8 .NET"
+host: ".NET 10 (Host-agnostic) & Godot 4.8 .NET"
 key_apis: ["CoroutineScheduler", "CoroutineExecutionStage", "CoroutineContext", "CoroutineHandle", "SwitchTo", "Delay", "WaitOneFrame", "WaitForResultAsync"]
 difficulty: "intermediate"
 ---

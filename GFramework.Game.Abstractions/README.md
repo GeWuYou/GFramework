@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-为共享游戏逻辑类库提供引擎无关的存档、存储、设置、输入、音频提示、场景、UI 与模组宿主契约，面向 `netstandard2.1` 且依赖 `GeWuYou.GFramework.Core.Abstractions`。
+为共享游戏逻辑类库提供引擎无关的存档、存储、设置、输入、音频提示、场景、UI 与模组宿主契约，面向 `net10.0` 且依赖 `GeWuYou.GFramework.Core.Abstractions`。
 
 - **存储与存档**：`DocumentLoadResult<T>`、`DocumentSaveResult`、`IGuardedDocumentSlot<T>`、`ISettingsDataRepository`（全异步 `IStorage` 与 `StorageSnapshot` 位于 `GeWuYou.GFramework.Core.Abstractions`）。
 - **设置与输入**：`ISettingsModel`（`IAsyncDisposable`，含 `RequestSaveAsync` / `FlushAsync` / `StopAsync` / `DiscardPending`）、`ISettingsSystem`（含 `ApplyAllAsync` / `ResetAsync<T>`）、`IInputBindingStore`。
@@ -16,7 +16,7 @@
 
 ## English
 
-Engine-independent `netstandard2.1` contracts for saves, storage, settings, input bindings, audio cues, scenes, UI, and mod hosts, built on `GeWuYou.GFramework.Core.Abstractions`.
+Engine-independent `net10.0` contracts for saves, storage, settings, input bindings, audio cues, scenes, UI, and mod hosts, built on `GeWuYou.GFramework.Core.Abstractions`.
 
 - **Storage & saves**: `DocumentLoadResult<T>`, `DocumentSaveResult`, `IGuardedDocumentSlot<T>`, `ISettingsDataRepository` (async-only `IStorage` and `StorageSnapshot` live in `GeWuYou.GFramework.Core.Abstractions`).
 - **Settings & input**: `ISettingsModel` (`IAsyncDisposable`, `RequestSaveAsync` / `FlushAsync` / `StopAsync` / `DiscardPending`), `ISettingsSystem` (`ApplyAllAsync` / `ResetAsync<T>`), `IInputBindingStore`.

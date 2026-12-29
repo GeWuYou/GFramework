@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-提供测试框架无关、兼容 NativeAOT 的游戏逻辑测试替身与宿主（`net8.0`/`net9.0`/`net10.0`），零 NUnit/xUnit/Moq 依赖，帮你稳定复现时间推进、存档写坏与事件顺序问题。
+提供测试框架无关、兼容 NativeAOT 的游戏逻辑测试替身与宿主（`net10.0`），零 NUnit/xUnit/Moq 依赖，帮你稳定复现时间推进、存档写坏与事件顺序问题。
 
 - **架构测试宿主（`Architectures`）**：`TestArchitectureHarness` 封装测试 `IArchitecture` 的注册、启停、服务解析与幂等释放，默认静默日志。
 - **确定性时间源（`Time`）**：`ManualTimeSource` 继承 `TimeProvider` 并实现 `ITimeSource` / `ITimeProvider`，用 `Advance` 与 `StepFrames` 精确步进帧与计时器。
@@ -17,7 +17,7 @@
 
 ## English
 
-Test-framework-agnostic, NativeAOT-compatible test doubles and harnesses for GFramework (`net8.0`/`net9.0`/`net10.0`) with zero NUnit, xUnit, or Moq dependencies—making time stepping, save corruption recovery, and event ordering deterministic to test.
+Test-framework-agnostic, NativeAOT-compatible test doubles and harnesses for GFramework (`net10.0`) with zero NUnit, xUnit, or Moq dependencies—making time stepping, save corruption recovery, and event ordering deterministic to test.
 
 - **Architecture harness (`Architectures`)**: `TestArchitectureHarness` builds, starts, queries, and idempotently tears down a test `IArchitecture` with silent logging.
 - **Deterministic clock (`Time`)**: `ManualTimeSource` inherits `TimeProvider` and implements `ITimeSource` / `ITimeProvider`, with `Advance`, `StepFrames`, and deterministic timers.

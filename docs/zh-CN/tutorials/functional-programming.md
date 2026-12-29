@@ -2,7 +2,7 @@
 title: "组合可失败的计算"
 description: "用 Option<T> 表达可能缺失的值，用 Result / Result<T> 组合预期可失败的业务流水线。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10（宿主无关）"
+host: ".NET 10（宿主无关）"
 key_apis: ["Option<T>", "Result", "Result<T>", "Result.Try", "Result.TryAsync"]
 difficulty: "beginner"
 ---

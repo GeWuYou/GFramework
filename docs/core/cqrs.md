@@ -1,6 +1,6 @@
 ---
 title: "CQRS Requests, Notifications, and Streams"
-description: "Separate Commands, Queries, Notifications, and Streams cleanly, use zero-reflection AOT dispatch with ICqrsTypedRuntime, configure v4.0 PerformanceBehavior, enable native ActivitySource/Meter observability, and handle multi-handler failures cleanly."
+description: "Separate Commands, Queries, Notifications, and Streams cleanly, use zero-reflection AOT dispatch with ICqrsTypedRuntime, configure PerformanceBehavior, enable native ActivitySource/Meter observability, and handle multi-handler failures cleanly."
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Cqrs.Abstractions", "GeWuYou.GFramework.Cqrs.SourceGenerators"]
 host: "any-dotnet"
@@ -12,7 +12,7 @@ difficulty: "intermediate"
 
 Once your game grows discrete gameplay actions—buying an item from a shop, crafting gear, saving a campaign slot, validating an authoritative multiplayer command, or streaming lobby search results—calling a method directly is only half the story. Every action also needs validation, timing checks, logging, tracing, error telemetry, and sometimes its own DI scope or unit of work. Copy-pasting that cross-cutting boilerplate into every UI button handler couples your presentation layer directly to domain services and turns maintenance into a slog.
 
-`GeWuYou.GFramework.Cqrs` (`net8.0;net9.0;net10.0`) is an in-process CQRS runtime built directly on `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Logging`. It has **zero dependency on `Architecture`**—use it in plain .NET consoles, authoritative game servers, or Godot hosts—and pairs with source generation for full **NativeAOT, zero-reflection** dispatch.
+`GeWuYou.GFramework.Cqrs` (`net10.0`) is an in-process CQRS runtime built directly on `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Logging`. It has **zero dependency on `Architecture`**—use it in plain .NET consoles, authoritative game servers, or Godot hosts—and pairs with source generation for full **NativeAOT, zero-reflection** dispatch.
 
 ## When to Use vs When Not to Use {#when-to-use}
 
@@ -116,7 +116,7 @@ Only one `INotificationPublisher` may be registered per container; duplicate reg
 
 ## Pipelines, Observability, and Scopes {#pipeline}
 
-Register request and stream behaviors from **outermost to innermost** with `AddCqrsPipelineBehavior` and `AddCqrsStreamPipelineBehavior`. v4.0 includes three built-in request behaviors in `GFramework.Cqrs.Cqrs.Behaviors`:
+Register request and stream behaviors from **outermost to innermost** with `AddCqrsPipelineBehavior` and `AddCqrsStreamPipelineBehavior`. Three built-in request behaviors ship in `GFramework.Cqrs.Cqrs.Behaviors`:
 
 ### 1. Logging and Configurable Slow-Request Monitoring (`PerformanceBehavior`)
 

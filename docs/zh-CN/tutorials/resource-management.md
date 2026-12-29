@@ -2,7 +2,7 @@
 title: "在场景间管理资源"
 description: "按场景使用方获取强类型资源租约，切换前通过 Retain() 移交所有权，并验证确定性的资源卸载。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot"]
-host: ".NET 8 / 9 / 10（宿主无关）与 Godot 4.8 .NET"
+host: ".NET 10（宿主无关）与 Godot 4.8 .NET"
 key_apis: ["ResourceManager", "IResourceManager", "IResourceHandle<T>", "IResourceLoader<T>", "AutoReleaseStrategy", "ManualReleaseStrategy"]
 difficulty: "intermediate"
 ---

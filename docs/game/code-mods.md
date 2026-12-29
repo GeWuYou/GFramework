@@ -2,7 +2,7 @@
 title: "Code mods and Harmony"
 description: "Load trusted .NET code mods into desktop games with explicit player approval, isolated load contexts, and opt-in Harmony patching."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Harmony"]
-host: ".NET 8/9/10 (Desktop)"
+host: ".NET 10 (Desktop)"
 key_apis: ["IGameMod", "IGameModContext", "GameModHost", "GameModHostOptions", "CodeModAdmission", "HarmonyModExtension", "IModPatchService"]
 difficulty: "advanced"
 ---

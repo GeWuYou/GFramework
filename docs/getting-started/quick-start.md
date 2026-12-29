@@ -2,7 +2,7 @@
 title: "5-Minute Quickstart"
 description: "Run Samples/MinimalGameLoop in 5 minutes and walk step by step through reactive HP and wave state, IDisposable combat event subscriptions, InputBuffer dodge windows, StateMachine transitions, and deterministic teardown."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["Architecture", "AddComponent", "BindableProperty<T>", "IEventBus", "IStateMachine", "StateMachine", "InputBuffer", "InitializeAsync", "DestroyAsync"]
 difficulty: "beginner"
 ---
@@ -100,7 +100,7 @@ Open `Samples/MinimalGameLoop/GameArchitecture.cs`. `GameArchitecture` is your g
 Three details here capture most of GFramework's philosophy:
 
 1. **Zero forced base classes for ordinary game logic**: `PlayerState`, `InputBuffer`, and `CombatService` are plain C# types wired with standard constructor injection and registered with `AddSingleton`.
-2. **Explicit console logging (v4.0 habit)**: starting in v4.0, `GeWuYou.GFramework.Core` no longer bundles console logging transitively, so standalone console hosts explicitly call `services.AddLogging(builder => builder.AddSimpleConsole())`. When you move this logic into Godot, you swap in `GodotLoggerProvider` without touching a line of gameplay code.
+2. **Explicit console logging**: `GeWuYou.GFramework.Core` does not bundle console logging transitively, so standalone console hosts explicitly call `services.AddLogging(builder => builder.AddSimpleConsole())`. When you move this logic into Godot, you swap in `GodotLoggerProvider` without touching a line of gameplay code.
 3. **When to use `AddComponent<T>`**: use `AddComponent<T>` only for lifecycle participants like `IStateMachine` that need ordered startup and reverse-order teardown; keep passive services on plain `AddSingleton`. See [Core-only lifecycle example](../core/architecture.md#core-only).
 
 ## Step 3: React to State & Combat Events Safely {#events}
@@ -158,12 +158,13 @@ sequenceDiagram
 
 ## Step 6: Replicate in Your Own Project {#new-project}
 
-Ready to build this same skeleton in a fresh `.NET` 8/9/10 project outside this repository?
+Ready to build this same skeleton in a fresh `.NET 10` project outside this repository?
 
 ```bash
 dotnet new console -n MyDungeonLoop
 cd MyDungeonLoop
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package GeWuYou.GFramework.Gameplay.Timing
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
@@ -171,7 +172,7 @@ Create your own `GameArchitecture`, `PlayerState`, `CombatService`, and state cl
 
 ## Common Pitfalls {#pitfalls}
 
-- **Forgetting `Microsoft.Extensions.Logging.Console` in a standalone console app**: in v4.0, `GFramework.Core` no longer brings in the console logging package transitively. Install it explicitly and call `builder.AddSimpleConsole()` inside `ConfigureServices`.
+- **Forgetting `Microsoft.Extensions.Logging.Console` in a standalone console app**: `GFramework.Core` does not bring in the console logging package transitively. Install it explicitly and call `builder.AddSimpleConsole()` inside `ConfigureServices`.
 - **Discarding the `IDisposable` returned by `eventBus.Subscribe(...)` or `Hp.RegisterWithInitValue(...)`**: leaked subscriptions keep destroyed UI alive and throw on future events. Installing `GeWuYou.GFramework.Analyzers` catches bare discards via `GF_Life_002` with a one-click CodeFix.
 - **Bypassing state guards with ad-hoc booleans instead of `CanTransitionTo`**: let each `StateBase` enforce its own legal exits (notice how `VictoryState` and `GameOverState` return `false` from `CanTransitionTo`), keeping illegal phase jumps impossible.
 - **Copy-pasting `.ConfigureAwait(false)` from `Program.cs` into a Godot node**: console apps have no main-thread synchronization context, so `.ConfigureAwait(false)` is fine here; inside Godot nodes or UI views, omit it or use `.ConfigureAwait(true)` so you never touch scene nodes from a thread-pool thread.

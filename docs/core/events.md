@@ -126,8 +126,8 @@ onWaveStarted.Trigger(1);
 public sealed class WaveStartedEvent : Event<int>;
 ```
 
-::: warning v4.0 Breaking Change: Static `MGlobalEvents` Removed
-v4.0 removed the hidden static `EasyEvents` singleton (`MGlobalEvents`) so run restarts and parallel unit tests can never leak state into each other. Inject an instance-scoped `IEventBus` via DI, or hold an explicit `new EasyEvents()` on your session object.
+::: warning Instance-Scoped Only (No Static Global Bus)
+`EasyEvents` has no hidden process-wide static singleton so run restarts and parallel unit tests can never leak state into each other. Inject an instance-scoped `IEventBus` via DI, or hold an explicit `new EasyEvents()` on your session object.
 :::
 
 ## Bridging Centralized `Store<TState>` to `IEventBus` {#store-bridge}
@@ -203,7 +203,7 @@ Channel locks protect only subscription list mutations. `EventBus` does **not** 
 | `IEventBus.Subscribe<T>` / `SubscribeWithContext<T>` | `GFramework.Core.Abstractions.Events` | Registers `Action<T>` or `Action<EventContext<T>>` with `MarkAsHandled()` | Returns an idempotent `IDisposable` token checked by `GF_Life_002` |
 | `SubscriptionScope` / `EventListenerScope<TEvent>` | `GFramework.Core.Events` | Reverse-order batch unsubscription and single-event test probe | `SubscriptionScope` is thread-safe; late `Add` after `Dispose` immediately disposes the token |
 | `Event<T>` / `PriorityEvent<T>` / `FilterableEvent<T>` / `WeakEvent<T>` | `GFramework.Core.Events` | Local strongly typed, prioritized, filterable, and weak-reference events | All return `IDisposable` tokens; `PriorityEvent`, `FilterableEvent`, and `WeakEvent` are thread-safe |
-| `EasyEvents` | `GFramework.Core.Events` | Instance-scoped strongly typed `IEvent` container | Thread-safe; v4.0 removed static `MGlobalEvents` |
+| `EasyEvents` | `GFramework.Core.Events` | Instance-scoped strongly typed `IEvent` container | Thread-safe; instance-scoped only |
 | `StoreEventBusExtensions` | `GFramework.Core.Extensions` | `BridgeToEventBus`, `BridgeDispatchesToEventBus`, `BridgeStateChangesToEventBus` | Returns `IDisposable` bridge handle; publishes strictly after Store unlocks |
 
 ## Common Pitfalls {#pitfalls}

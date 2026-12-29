@@ -10,7 +10,7 @@ namespace GFramework.Cqrs.Abstractions.Cqrs;
 ///     描述一次 CQRS 请求执行在观测生命周期中的轻量级元数据快照。
 /// </summary>
 /// <remarks>
-///     该值类型避免在观测回调热路径上产生额外堆分配，并可在 <c>netstandard2.1</c> 抽象层与运行时实现之间安全传递。
+///     该值类型避免在观测回调热路径上产生额外堆分配，并可在 <c>net10.0</c> 抽象层与运行时实现之间安全传递。
 /// </remarks>
 /// <remarks>
 ///     初始化一次 CQRS 请求执行的观测上下文。

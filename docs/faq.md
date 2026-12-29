@@ -23,16 +23,14 @@ difficulty: "beginner"
 ### Which NuGet packages do I need?
 
 Pick the minimal set for your host from [Installation & packages](./getting-started/installation.md):
-- **Pure C# console/server/library**: `GeWuYou.GFramework.Core` (or `GeWuYou.GFramework` meta-package for Core + CQRS + Game + Game.Yaml; install `GeWuYou.GFramework.Game.Yaml` explicitly when adding YAML config loading to `Game`).
-- **Godot 4.8 game**: `GeWuYou.GFramework.Godot` (brings in `Game` and `Core` transitively), plus optional `GeWuYou.GFramework.Godot.Yaml` (for `res://` YAML configs), `GeWuYou.GFramework.Godot.Vfx` (for VFX, choreography, shaders, and layered portraits), and `GeWuYou.GFramework.Godot.SourceGenerators` if you want `[GetNode]`, `[BindNodeSignal]`, `[SceneTree]`, `PoLocalizationGenerator`, or `AutoLoads`/`InputActions`.
-- **Shared domain or mod API library**: reference `GeWuYou.GFramework.*.Abstractions` (`netstandard2.1`) only.
+- **Pure C# console/server/library**: `GeWuYou.GFramework.Core` (or `GeWuYou.GFramework` meta-package for Core + CQRS + Game; install `GeWuYou.GFramework.Game.Yaml` or `GeWuYou.GFramework.Game.Modding` explicitly when needed).
+- **Godot 4.8 game**: `GeWuYou.GFramework.Godot.All` (all-in-one bundle including `Godot`, `Godot.Acceptance`, `Godot.Vfx`, `Godot.Networking`, `Game.SourceGenerators`, `Godot.SourceGenerators`, and `Analyzers`), or install `GeWuYou.GFramework.Godot` individually plus optional `GeWuYou.GFramework.Godot.Yaml` (for `res://` YAML configs), `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.SourceGenerators`.
+- **Shared domain or mod API library**: reference `GeWuYou.GFramework.*.Abstractions` (`net10.0`) only.
 
 ### What target frameworks (TFMs) are supported?
 
-- All non-Godot runtime packages (`Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Ecs.Arch`, `Gameplay.*`, `Networking`, `Networking.Steam`, meta-package `GFramework`) multi-target **`net8.0;net9.0;net10.0`**.
-- All `*.Abstractions` packages target **`netstandard2.1`**.
-- `GeWuYou.GFramework.Godot`, `GeWuYou.GFramework.Godot.Yaml`, `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.Networking` target **`net10.0`** (matching Godot 4.8 .NET).
-- All `*.SourceGenerators` and `GeWuYou.GFramework.Analyzers` packages target **`netstandard2.0`** as build-time Roslyn analyzers.
+- All runtime and `*.Abstractions` packages (`Core`, `Cqrs`, `Game`, `Game.Modding`, `Game.Yaml`, `Game.Harmony`, `Ecs.Arch`, `Gameplay.*`, `Networking`, `Networking.Steam`, `Testing`, `Godot.*`, meta-packages `GFramework` & `Godot.All`, and all `*.Abstractions`) target **`net10.0`** (Godot packages match Godot 4.8 .NET).
+- All `*.SourceGenerators` and `GeWuYou.GFramework.Analyzers` packages target **`netstandard2.0`** as build-time Roslyn analyzers (with zero runtime DLLs via `RegisterPostInitializationOutput`).
 
 ### Do runtime packages include source generators automatically?
 
@@ -64,7 +62,7 @@ Everything outside the Godot integration packages (`GFramework.Godot`, `GFramewo
 
 ### Why is `GFramework.Cqrs` no longer pulled in by `GFramework.Core`?
 
-Separating `GFramework.Cqrs` lets `Core`-only consumers avoid CQRS abstractions and runtime overhead unless they opt in. The all-in-one `GeWuYou.GFramework` meta-package still aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, `Game`, and `Game.Yaml`.
+Separating `GFramework.Cqrs` lets `Core`-only consumers avoid CQRS abstractions and runtime overhead unless they opt in. The all-in-one `GeWuYou.GFramework` meta-package aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, and `Game` (keeping `Game.Yaml` opt-in for AOT cleanliness).
 
 ## Saves, Config & Mods {#saves-config}
 
@@ -78,7 +76,7 @@ GFramework enforces one shared JSON Schema subset across `YamlConfigLoader`, `Sc
 
 ### How do I share contracts with third-party code mods safely?
 
-Create a dedicated `ModApi` class library (targeting `netstandard2.1` or `net8.0`) referencing `GeWuYou.GFramework.Game.Abstractions` and your game's public mod interfaces. Keep `GodotSharp` and internal game assemblies out of the Mod API. See [Code mods & Harmony](./game/code-mods.md).
+Create a dedicated `ModApi` class library (targeting `net10.0`) referencing `GeWuYou.GFramework.Game.Abstractions` and your game's public mod interfaces. Keep `GodotSharp` and internal game assemblies out of the Mod API. See [Code mods & Harmony](./game/code-mods.md).
 
 ## Godot 4.8, Threading & UI {#godot-threading}
 

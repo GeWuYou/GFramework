@@ -1,6 +1,6 @@
 ---
 title: "Asynchronous State Machines (HFSM)"
-description: "Orchestrate serialized sync and async mode transitions with StateMachine, including v4.0 hierarchical states (HFSM), zero-reflection typed payloads, re-entrant QueueTransition, opt-in self-transitions, and cancellable StopAsync."
+description: "Orchestrate serialized sync and async mode transitions with StateMachine, including hierarchical states (HFSM), zero-reflection typed payloads, re-entrant QueueTransition, opt-in self-transitions, and cancellable StopAsync."
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: "any-dotnet"
@@ -12,7 +12,7 @@ difficulty: "intermediate"
 
 Almost every game past prototype size eventually hits mode-transition chaos: a player clicks "Return to Menu" twice while a level is half-loaded and two async transition coroutines interleave, scrambling scenes and audio; or a state checks a condition inside `OnEnter` and calls `ChangeToAsync` directly, deadlocking on its own lock; or splitting combat into "Prep → Action → Resolution" sub-states forces you to tear down and rebuild the shared combat HUD and BGM on every switch.
 
-`StateMachine` (`GFramework.Core.State.StateMachine`) serializes every transition through a single deterministic lane and ships four essential v4.0 capabilities for real games: **Lowest Common Ancestor (LCA) hierarchical states (HFSM)**, **zero-reflection typed transition payloads**, **re-entrant-safe `QueueTransition`**, plus **opt-in self-transitions and cancellable terminal shutdown**.
+`StateMachine` (`GFramework.Core.State.StateMachine`) serializes every transition through a single deterministic lane and ships four essential capabilities for real games: **Lowest Common Ancestor (LCA) hierarchical states (HFSM)**, **zero-reflection typed transition payloads**, **re-entrant-safe `QueueTransition`**, plus **opt-in self-transitions and cancellable terminal shutdown**.
 
 ## When to Use vs When Not to Use {#when-to-use}
 
@@ -37,7 +37,7 @@ Make sure your problem is actually mutually exclusive lifecycle modes:
 
 ## Installation {#install}
 
-Install `GeWuYou.GFramework.Core` (`net8.0`, `net9.0`, `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

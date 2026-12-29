@@ -2,7 +2,7 @@
 title: "Coordinate Game State Transitions"
 description: "Model Menu, Playing, and guarded back navigation with GFramework's serialized async StateMachine and AsyncStateBase."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10 (Host-agnostic)"
+host: ".NET 10 (Host-agnostic)"
 key_apis: ["StateMachine", "IStateMachine", "AsyncStateBase", "IAsyncState", "StateChangedEvent"]
 difficulty: "beginner"
 ---

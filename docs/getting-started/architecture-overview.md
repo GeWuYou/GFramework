@@ -2,7 +2,7 @@
 title: "Architecture & Concepts"
 description: "Understand GFramework's design principles, 4-layer package hierarchy, role-based adoption roadmaps, and core selection matrices."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking.Steam"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "VersionedDocumentStore", "SaveCatalogStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
@@ -32,26 +32,26 @@ flowchart TB
         AZ["GeWuYou.GFramework.Analyzers (GF_* Rules)"]
     end
 
-    subgraph L4["Layer 4: Host, ECS & Transport Adapters"]
-        Godot["GFramework.Godot (net10.0)"]
-        GodotNet["GFramework.Godot.Networking (net10.0)"]
-        Steam["GFramework.Networking.Steam (net8/9/10)"]
-        Arch["GFramework.Ecs.Arch (net8/9/10)"]
+    subgraph L4["Layer 4: Host, ECS & Transport Adapters (net10.0)"]
+        Godot["GFramework.Godot & Godot.Acceptance"]
+        GodotNet["GFramework.Godot.Networking"]
+        Steam["GFramework.Networking.Steam"]
+        Arch["GFramework.Ecs.Arch"]
     end
 
-    subgraph L3["Layer 3: Game Systems & Standalone Rules"]
-        Game["GFramework.Game (net8/9/10)"]
-        Harmony["GFramework.Game.Harmony (net8/9/10)"]
-        Net["GFramework.Networking (net8/9/10)"]
-        Gameplay["Gameplay.Stats / Timing / Grid / Common (net8/9/10)"]
+    subgraph L3["Layer 3: Game Systems & Standalone Rules (net10.0)"]
+        Game["GFramework.Game & Game.Modding"]
+        Harmony["GFramework.Game.Harmony"]
+        Net["GFramework.Networking"]
+        Gameplay["Gameplay.Stats / Timing / Grid / Common"]
     end
 
-    subgraph L2["Layer 2: Core Foundation & Messaging"]
-        Core["GFramework.Core (net8/9/10)"]
-        Cqrs["GFramework.Cqrs (net8/9/10)"]
+    subgraph L2["Layer 2: Core Foundation & Messaging (net10.0)"]
+        Core["GFramework.Core"]
+        Cqrs["GFramework.Cqrs"]
     end
 
-    subgraph L1["Layer 1: Stable Contracts (netstandard2.1)"]
+    subgraph L1["Layer 1: Stable Contracts (net10.0)"]
         CoreAbs["Core.Abstractions"]
         CqrsAbs["Cqrs.Abstractions"]
         GameAbs["Game.Abstractions"]
@@ -69,7 +69,6 @@ flowchart TB
     Game --> GameAbs
     Harmony --> Game
     Net --> NetAbs
-    Core --> Gameplay
     Core --> CoreAbs
     Cqrs --> CqrsAbs
     Cqrs --> CoreAbs
@@ -78,8 +77,8 @@ flowchart TB
     NetAbs --> CoreAbs
 ```
 
-::: info Why `GFramework.Core` points to `Gameplay.Timing`
-`GFramework.Core` forwards compatible simulation clock types from `GFramework.Gameplay.Timing` so existing Core consumers stay compatible, while `Gameplay.Timing`, `Gameplay.Stats`, `Gameplay.Grid`, and `Gameplay.Common` can each be referenced standalone with zero Core, DI, or engine dependencies.
+::: info Standalone `Gameplay.*` packages
+`Gameplay.Timing`, `Gameplay.Stats`, `Gameplay.Grid`, and `Gameplay.Common` are completely standalone `net10.0` libraries with zero Core, DI, or engine dependencies—and `GFramework.Core` keeps no reverse reference to any `Gameplay.*` package.
 :::
 
 ## Lifecycle & Ownership Sequence {#lifecycle}

@@ -2,7 +2,7 @@
 title: "Coroutine Scheduling"
 description: "Drive deterministic, frame-based gameplay flows with explicit host execution stages, yield instructions, structured scopes, and completion tracking."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["CoroutineScheduler", "CoroutineScope", "CoroutineContext", "CoroutineHandle", "CoroutineExecutionStage", "IYieldInstruction"]
 difficulty: "intermediate"
 ---
@@ -24,7 +24,7 @@ Use coroutines for multi-frame gameplay sequences—such as skill wind-ups, dial
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

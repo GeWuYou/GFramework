@@ -2,7 +2,7 @@
 title: "Extend an Existing Game"
 description: "Choose CQRS pipelines, centralized immutable state stores, or content packs and code mods when evolving an existing GFramework game."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game"]
-host: ".NET 8 / 9 / 10 (Host-agnostic) & Godot 4.8 .NET"
+host: ".NET 10 (Host-agnostic) & Godot 4.8 .NET"
 key_apis: ["ICqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsPipelineBehavior", "StoreBuilder", "IStore", "SaveMigrationGraph"]
 difficulty: "advanced"
 ---

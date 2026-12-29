@@ -7,8 +7,8 @@
 为 GFramework 提供引擎无关的 Steamworks 对等传输、大厅与云存档平台以及纯 .NET 无头回环测试运行时，让你无需在共享逻辑层引入 `GodotSharp`，即可在 CI 中验证 Steam 联机与云存行为。
 
 - **Steam 传输与 SDR（`Transport/`）**：`SteamPeerTransport<TEnvelope>` 支持 `IPeerBroadcastReport<TEnvelope>`、`TryGetPeerSteamId`、重连陈旧句柄先驱逐（`1004` / `superseded_by_reconnect`），以及 SDR 中继就绪等待助手 `SteamRelayNetworkHelper`。
-- **大厅、统计成就与 Rich Presence（`Lobby/`，v4.0）**：`ISteamPlatform` / `SteamworksPlatform` 覆盖 `FriendsOnly`/`Public`/`Private` 大厅、`LobbyMemberStateChanged`、实时大厅聊天 `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`、读写双侧统计成就（`TryGetStat` / `GetAchievement` / `ClearAchievement` / `IndicateAchievementProgress`）与非破坏性 `steam_display` 助手 `SteamRichPresenceHelper`。
-- **Steam 云存档（`Storage/`，v4.0）**：`ISteamRemoteStorage`、`SteamworksRemoteStorage`、`SteamCloudStorage`（实现 `IStorage`）与测试用 `InMemorySteamRemoteStorage`。
+- **大厅、统计成就与 Rich Presence（`Lobby/`）**：`ISteamPlatform` / `SteamworksPlatform` 覆盖 `FriendsOnly`/`Public`/`Private` 大厅、`LobbyMemberStateChanged`、实时大厅聊天 `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`、读写双侧统计成就（`TryGetStat` / `GetAchievement` / `ClearAchievement` / `IndicateAchievementProgress`）与非破坏性 `steam_display` 助手 `SteamRichPresenceHelper`。
+- **Steam 云存档（`Storage/`）**：`ISteamRemoteStorage`、`SteamworksRemoteStorage`、`SteamCloudStorage`（实现全异步 `IStorage`）与测试用 `InMemorySteamRemoteStorage`。
 - **原生自检与回环验收（`Native/`、`Loopback/`）**：`SteamworksNativeResolver.VerifyNativeBindingsLoadable()` 与 `LoopbackSteamPlatform` / `LoopbackSteamSocketsBackend`。
 
 仅依赖 `GeWuYou.GFramework.Networking.Abstractions` 与 `Steamworks.NET.AnyCPU`（发行最终产物请遵守 Valve Steamworks SDK 许可，切勿提交开发用 `steam_appid.txt`）。
@@ -20,8 +20,8 @@
 Engine-independent Steamworks peer transport, lobby/achievements/Rich Presence platform, Steam Cloud storage, and pure-.NET loopback test runtime—keeping `GodotSharp` out of networking code while enabling headless CI multiplayer tests.
 
 - **Steam transport & SDR (`Transport/`)**: `SteamPeerTransport<TEnvelope>` with `IPeerBroadcastReport<TEnvelope>`, `TryGetPeerSteamId`, stale-handle eviction on reconnect (`1004` / `superseded_by_reconnect`), and `SteamRelayNetworkHelper` SDR readiness helpers.
-- **Lobbies, stats & Rich Presence (`Lobby/`, v4.0)**: `ISteamPlatform` / `SteamworksPlatform` covering `FriendsOnly`/`Public`/`Private` lobbies, `LobbyMemberStateChanged`, `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`, read/write stats & achievements (`TryGetStat`, `GetAchievement`, `ClearAchievement`, `IndicateAchievementProgress`), and non-destructive `steam_display` via `SteamRichPresenceHelper`.
-- **Steam Cloud storage (`Storage/`, v4.0)**: `ISteamRemoteStorage`, `SteamworksRemoteStorage`, `SteamCloudStorage` (implementing `IStorage`), and `InMemorySteamRemoteStorage`.
+- **Lobbies, stats & Rich Presence (`Lobby/`)**: `ISteamPlatform` / `SteamworksPlatform` covering `FriendsOnly`/`Public`/`Private` lobbies, `LobbyMemberStateChanged`, `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`, read/write stats & achievements (`TryGetStat`, `GetAchievement`, `ClearAchievement`, `IndicateAchievementProgress`), and non-destructive `steam_display` via `SteamRichPresenceHelper`.
+- **Steam Cloud storage (`Storage/`)**: `ISteamRemoteStorage`, `SteamworksRemoteStorage`, `SteamCloudStorage` (implementing async-only `IStorage`), and `InMemorySteamRemoteStorage`.
 - **Native self-check & loopback (`Native/`, `Loopback/`)**: `SteamworksNativeResolver.VerifyNativeBindingsLoadable()` plus `LoopbackSteamPlatform` / `LoopbackSteamSocketsBackend`.
 
 Depends only on `GeWuYou.GFramework.Networking.Abstractions` and `Steamworks.NET.AnyCPU` (comply with Valve Steamworks SDK redistribution terms when shipping, and never commit `steam_appid.txt`).
@@ -41,6 +41,6 @@ using GFramework.Networking.Steam.Storage;
 
 var remote = new InMemorySteamRemoteStorage(); // Replace with SteamworksRemoteStorage in production.
 var storage = new SteamCloudStorage(remote, keyPrefix: "saves");
-storage.Write("slot1.json", "{\"level\":1}");
-string payload = storage.Read<string>("slot1.json");
+await storage.WriteAsync("slot1.json", "{\"level\":1}");
+string payload = await storage.ReadAsync<string>("slot1.json");
 ```

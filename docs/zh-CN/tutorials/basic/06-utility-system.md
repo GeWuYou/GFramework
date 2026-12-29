@@ -2,7 +2,7 @@
 title: "6. 装配依赖与组合根"
 description: "对照阅读 OrderArchitecture.cs 与 CoreOnlyLifecycle.cs，掌握组合根、ConfigureServices 与 AddComponent<T> 有序生命周期管理。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["Architecture", "ConfigureServices", "OnStarted", "Services", "AddComponent", "IInitializable", "IDestroyable", "DestroyAsync"]
 difficulty: "beginner"
 ---

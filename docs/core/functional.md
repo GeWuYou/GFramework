@@ -2,7 +2,7 @@
 title: "Option and Result"
 description: "Compose explicit presence/absence (Option<T>) and success/failure (Result<T>, Result) pipelines with clear exception and cancellation semantics."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["Option<T>", "Result<T>", "Result", "ResultExtensions", "AsyncFunctionalExtensions"]
 difficulty: "intermediate"
 ---
@@ -22,7 +22,7 @@ difficulty: "intermediate"
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

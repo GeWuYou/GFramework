@@ -2,7 +2,7 @@
 title: "数据与版本化存档"
 description: "用 SHA-256 指纹守卫 UTF-8 文档、SaveMigrationGraph、事务型 SaveCatalogStore、多槽位 GuardedSaveWorkflow 与零反射 JsonSaveDocumentCodec 保护玩家进度。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
@@ -28,7 +28,7 @@ GFramework 的数据层把“底层文件读写”（见[文件存储与快照](
 
 ## 文档优先的版本迁移：`JsonSaveDocumentCodec` 与 `SaveMigrationGraph` {#repository}
 
-当你的游戏要正式发售并长期更新时，**不要让当前版本的游戏 DTO 背负历史版本的旧字段**。GFramework v5.0 将持久化统一收口至零反射 `JsonSaveDocumentCodec`（强制显式 `IJsonTypeInfoResolver` / `JsonTypeInfo<T>`）、`SaveMigrationGraph` 与 UTF-8 `VersionedDocumentStore<T>`，并移除旧的反射式 `DataRepository` 与 `SaveRepository<T>`。
+当你的游戏要正式发售并长期更新时，**不要让当前版本的游戏 DTO 背负历史版本的旧字段**。GFramework v5.0 将持久化统一收口至零反射 `JsonSaveDocumentCodec`（强制显式 `IJsonTypeInfoResolver` / `JsonTypeInfo<T>`）、`SaveMigrationGraph`、`VersionedDocumentStore<T>`、`SaveCatalogStore<TEntry, TPayload>` 与 `GuardedSaveWorkflow`（从旧版本升级请对照 [v5.0.0 迁移指南](../guides/migration-v5.md)）。
 
 ```csharp
 using System.Text.Json.Nodes;

@@ -2,7 +2,7 @@
 title: "可绑定属性"
 description: "通过线程安全的订阅与确定性的 IDisposable 清理机制观察单字段值变化。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["BindableProperty<T>", "IBindableProperty<T>", "IReadonlyBindableProperty<T>", "BindablePropertyUnRegister<T>"]
 difficulty: "beginner"
 ---
@@ -25,7 +25,7 @@ difficulty: "beginner"
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（会传递引用 `GeWuYou.GFramework.Core.Abstractions`，支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（会传递引用 `GeWuYou.GFramework.Core.Abstractions`，面向 `net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

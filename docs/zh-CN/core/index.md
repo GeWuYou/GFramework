@@ -9,7 +9,7 @@ difficulty: "beginner"
 
 # Core {#overview}
 
-`GeWuYou.GFramework.Core` 为 .NET 8、.NET 9 和 .NET 10 应用与游戏提供引擎无关的基础设施（`net8.0;net9.0;net10.0`）。它直接构建在标准 `Microsoft.Extensions.DependencyInjection` 和 `Microsoft.Extensions.Logging` 之上，不要求业务类继承框架基类，也不依赖进程级全局单例，可按需逐步引入。
+`GeWuYou.GFramework.Core` 为 `.NET 10` 应用与游戏提供引擎无关的基础设施（`net10.0`）。它直接构建在标准 `Microsoft.Extensions.DependencyInjection` 和 `Microsoft.Extensions.Logging` 之上，不要求业务类继承框架基类，也不依赖进程级全局单例，可按需逐步引入。
 
 ## 适用场景 {#when-to-use}
 

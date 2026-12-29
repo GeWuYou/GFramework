@@ -1,6 +1,6 @@
 ---
 title: "Running Arch ECS Systems"
-description: "Compose pure Arch ECS worlds with v4.0 five-phase EcsUpdatePhase scheduling, zero-reflection ArchCommandBuffer deferred mutations, pause gating, IArchWorldRegistry multi-world management, and cancellable ContextRuntimeLifetime."
+description: "Compose pure Arch ECS worlds with five-phase EcsUpdatePhase scheduling, zero-reflection ArchCommandBuffer deferred mutations, pause gating, IArchWorldRegistry multi-world management, and cancellable ContextRuntimeLifetime."
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Ecs.Arch.Abstractions"]
 host: "any-dotnet"
@@ -12,10 +12,10 @@ difficulty: "intermediate"
 
 When your game has a few dozen characters on screen, giving each one a standard C# object or a Godot scene-tree node works great. Once your design scales up to 5,000 bullets, 2,000 flocking enemies, and dense collision sweeps every frame, traditional object graphs quickly hit CPU cache misses and scene-tree overhead. Even after adopting Arch ECS directly, four real-world integration headaches show up right away: mutating entities during query iteration corrupts chunks, input/simulation/presentation systems need deterministic phase ordering, opening a pause menu should freeze simulation while keeping camera and presentation systems alive, and async startup hosts must marshal ECS lifecycle calls back to the owning thread.
 
-`GeWuYou.GFramework.Ecs.Arch` is a thin, high-performance host layer over native **Arch ECS**. Instead of hiding Arch behind a competing wrapper, it drives native `Arch.Core.World` and `Arch.System.ISystem<float>` directly while adding v4.0 **five-phase scheduling (`EcsUpdatePhase`)**, **zero-reflection deferred structural changes (`ArchCommandBuffer`)**, **granular pause gating**, **multi-world management (`IArchWorldRegistry`)**, and **cancellable host-context lifecycles (`ContextRuntimeLifetime`)**.
+`GeWuYou.GFramework.Ecs.Arch` is a thin, high-performance host layer over native **Arch ECS**. Instead of hiding Arch behind a competing wrapper, it drives native `Arch.Core.World` and `Arch.System.ISystem<float>` directly while adding **five-phase scheduling (`EcsUpdatePhase`)**, **zero-reflection deferred structural changes (`ArchCommandBuffer`)**, **granular pause gating**, **multi-world management (`IArchWorldRegistry`)**, and **cancellable host-context lifecycles (`ContextRuntimeLifetime`)**.
 
-::: info v4.0 Breaking Change: Built-In Demo Components and Systems Removed
-v4.0 removed the legacy sample types `Position`, `Velocity`, and `MovementSystem` so `GeWuYou.GFramework.Ecs.Arch` stays a pure Arch runtime integration package. Define your own domain component structs (such as `Transform2D`, `Velocity2D`, `Health`) and systems directly in your gameplay assemblies.
+::: info Pure Runtime Integration Package
+`GeWuYou.GFramework.Ecs.Arch` contains no built-in demo components or sample systems—define your own domain component structs (such as `Transform2D`, `Velocity2D`, `Health`) and systems directly in your gameplay assemblies.
 :::
 
 ## When to Use vs When Not to Use {#when-to-use}

@@ -2,7 +2,7 @@
 title: "Bindable Properties"
 description: "Observe single-field value changes with thread-safe subscriptions and deterministic IDisposable cleanup."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["BindableProperty<T>", "IBindableProperty<T>", "IReadonlyBindableProperty<T>", "BindablePropertyUnRegister<T>"]
 difficulty: "beginner"
 ---
@@ -25,7 +25,7 @@ Choose `BindableProperty<T>` for independent values that change directly (such a
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (which transitively references `GeWuYou.GFramework.Core.Abstractions` and targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (which transitively references `GeWuYou.GFramework.Core.Abstractions` and targets `net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

@@ -2,7 +2,7 @@
 title: "Steam 联机、大厅与平台能力"
 description: "通过引擎无关的 GeWuYou.GFramework.Networking.Steam 接入 Steamworks SDR 对等传输、大厅成员事件与聊天、Steam Cloud、统计成就、SDR 就绪检测与非破坏性 Rich Presence。"
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
-host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+host: ".NET 10; Godot 4.8 (.NET 10)"
 key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
@@ -11,7 +11,7 @@ difficulty: "advanced"
 
 一旦游戏准备走 Steam 发行，你会马上撞上一连串和玩法本身无关、但每一项都能卡住发售的工程问题：玩家都在多层家庭 NAT 后面，不可能要求他们手动映射端口；好友想直接在 Steam 列表里点「加入游戏」；Windows/Linux/macOS 打包后 `steam_api` 原生库路径一不对就在静态构造阶段直接炸崩；更麻烦的是，CI 流水线里没有登录好的 Steam 客户端，难道联机功能每次只能靠人工双开测吗？
 
-`GeWuYou.GFramework.Networking.Steam` 把这些问题整合成一套**零 `GodotSharp` 依赖**（支持 `net8.0;net9.0;net10.0`）的纯 .NET 方案：它一边对接真实的 Steamworks SDK（Valve SDR 中继、大厅、聊天、Cloud、统计成就与 Rich Presence），一边提供与生产行为一致的 `LoopbackSteamPlatform` 本机回环运行时，让你在无 Steam 客户端的 CI 和本地终端里也能跑通端到端联机回归。
+`GeWuYou.GFramework.Networking.Steam` 把这些问题整合成一套**零 `GodotSharp` 依赖**（`net10.0`）的纯 .NET 方案：它一边对接真实的 Steamworks SDK（Valve SDR 中继、大厅、聊天、Cloud、统计成就与 Rich Presence），一边提供与生产行为一致的 `LoopbackSteamPlatform` 本机回环运行时，让你在无 Steam 客户端的 CI 和本地终端里也能跑通端到端联机回归。
 
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Steam
@@ -359,7 +359,7 @@ var entries = await platform.Leaderboards.QueryEntriesAsync(
     new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardQueryScope.Global, RangeStart: 1, RangeEnd: 10));
 ```
 
-- **兼容性说明**：`ISteamPlatform.Leaderboards` 提供默认接口实现（返回 `NullSteamLeaderboardClient.Instance`），确保既有 `v4.0.0` 自定义 `ISteamPlatform` 实现保持源码与二进制兼容。
+- **默认实现**：`ISteamPlatform.Leaderboards` 提供默认接口实现（返回 `NullSteamLeaderboardClient.Instance`），自定义 `ISteamPlatform` 实现可按需覆写。
 
 ## 零 GC 池化二进制编解码器 {#binary-codec}
 

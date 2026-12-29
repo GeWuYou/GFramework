@@ -2,7 +2,7 @@
 title: "编排游戏状态切换"
 description: "使用 GFramework 的串行异步 StateMachine 与 AsyncStateBase 组织菜单、游玩、退出守卫与返回导航。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10（宿主无关）"
+host: ".NET 10（宿主无关）"
 key_apis: ["StateMachine", "IStateMachine", "AsyncStateBase", "IAsyncState", "StateChangedEvent"]
 difficulty: "beginner"
 ---

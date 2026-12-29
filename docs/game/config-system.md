@@ -2,7 +2,7 @@
 title: "Typed game configuration"
 description: "Define, generate, validate, load, and hot-reload static game content with YAML files and JSON Schema."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Yaml"]
-host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+host: ".NET 10; Godot 4.8 (.NET 10)"
 key_apis: ["ConfigRegistry", "IConfigRegistry", "YamlConfigLoader", "GameConfigBootstrap", "GameConfigBootstrapOptions", "ConfigLoadException", "GodotYamlConfigLoader"]
 difficulty: "beginner"
 ---

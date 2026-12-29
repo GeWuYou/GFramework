@@ -4,7 +4,7 @@ description: "GeWuYou.GFramework.Ecs.Arch.Abstractions 运行时、系统适配�
 packages:
   - "GeWuYou.GFramework.Ecs.Arch.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchRuntime"
   - "IArchSystemAdapter<T>"
@@ -16,7 +16,7 @@ difficulty: "intermediate"
 
 # Arch ECS 接口 {#overview}
 
-`GeWuYou.GFramework.Ecs.Arch.Abstractions`（`netstandard2.1`）定义了宿主与 `GeWuYou.GFramework.Ecs.Arch` 之间共享的 ECS 运行时契约、更新阶段模型、配置选项与诊断统计快照。
+`GeWuYou.GFramework.Ecs.Arch.Abstractions`（`net10.0`）定义了宿主与 `GeWuYou.GFramework.Ecs.Arch` 之间共享的 ECS 运行时契约、更新阶段模型、配置选项与诊断统计快照。
 
 当宿主模块或诊断工具需要驱动 ECS 更新、读取统计信息或注册系统适配器，但不想直接耦合具体的 `Arch` 实现包时，可直接引用此契约包。
 

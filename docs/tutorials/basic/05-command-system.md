@@ -2,7 +2,7 @@
 title: "5. Run an Application Use Case"
 description: "Walk through OrderProcessor.cs to see how constructor-injected application services coordinate domain state and structured logging."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["OrderProcessor", "OrderService", "ILogger", "ICqrsRuntime"]
 difficulty: "beginner"
 ---

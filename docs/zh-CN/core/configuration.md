@@ -2,7 +2,7 @@
 title: "应用配置"
 description: "在组合根使用标准 Microsoft.Extensions.Configuration 与强类型 Options 加载、校验并注入启动参数。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IConfiguration", "ConfigurationBuilder", "IOptions<T>"]
 difficulty: "beginner"
 ---

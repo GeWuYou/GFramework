@@ -2,7 +2,7 @@
 title: "UI 路由与对话框"
 description: "以强类型路由参数管理分层页面、模态窗口与对话框，并协同暂停栈与语义 UI 输入分发。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["UiService", "IUiService", "UiRegistry", "UiRoute", "UiRoute<TArgs>", "UiDialogRoute<TResult>", "UiDialogRoute<TArgs, TResult>", "UiRouteOptions", "UiViewContext", "UiSnapshot"]
 difficulty: "intermediate"
 ---

@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-为纯领域与共享类库提供面向 `netstandard2.1` 的核心契约，让业务模块无需耦合具体运行时即可声明生命周期、事件、层级状态机、资源与本地化依赖。
+为纯领域与共享类库提供面向 `net10.0` 的核心契约，让业务模块无需耦合具体运行时即可声明生命周期、事件、层级状态机、资源与本地化依赖。
 
 - **生命周期与事件**：`IArchitecture`、`IEventBus`、`IReadonlyBindableProperty<T>`、`IPauseStackManager`、`IResourceManager`。
 - **层级与载荷状态机**：`IStateMachine`、`IHierarchicalState`、`IPayloadState<TPayload>`、`IAsyncPayloadState<TPayload>`。
@@ -16,7 +16,7 @@
 
 ## English
 
-Engine-agnostic `netstandard2.1` core contracts for shared and domain libraries to declare lifecycle, event, state-machine, resource, and localization dependencies without coupling to runtime implementations.
+Engine-agnostic `net10.0` core contracts for shared and domain libraries to declare lifecycle, event, state-machine, resource, and localization dependencies without coupling to runtime implementations.
 
 - **Lifecycle & events**: `IArchitecture`, `IEventBus`, `IReadonlyBindableProperty<T>`, `IPauseStackManager`, `IResourceManager`.
 - **Hierarchical & payload state machines**: `IStateMachine`, `IHierarchicalState`, `IPayloadState<TPayload>`, `IAsyncPayloadState<TPayload>`.

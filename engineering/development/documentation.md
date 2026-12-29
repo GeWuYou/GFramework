@@ -67,6 +67,18 @@ GFRAMEWORK_DOCS_SOURCE_SHA='<commit-sha>' bun run build
 
 长期有效的约束继续由相应规则与设计负责：生成器与运行时隔离、标准资源所有权、发布版本语义和公开文档读者边界等。清理只涉及明确归属本任务的文件；保留其他任务、私人笔记、未跟踪文件和租约，不递归删除已停用目录。
 
+## 版本演进与发版前文档同步门禁
+
+文档必须与每一次主/次版本、目标框架（TFM）、公开 API、包拆分、分析器预设/自动修复或开发工具链变更**同步演进**，禁止把全仓文档同步拖延到打标发布之后再补修。
+
+每次发布 `minor` 或 `major` 版本打标前，必须完成以下清单同步并通过自动化新鲜度门禁：
+
+1. **仓库与 AI 入口同步**：同步根目录 `README.md`、`README.zh-CN.md`、`CLAUDE.md` 与 `context7.json` 的主版本徽章、目标框架说明、核心特性、最小可编译示例与当前迁移指南链接。
+2. **文档站首页与导航同步**：同步 `docs/index.md`、`docs/zh-CN/index.md`、`docs/.vitepress/theme/DocsHome.vue` 与 `docs/.vitepress/navigation.mts` 的主版本文案、架构分层、分析器/CodeFix 计数、独立包与工具链入口。
+3. **正文、模块包卡片与工程文档同步**：检查 `docs/{,zh-CN/}getting-started/**`、`docs/{,zh-CN/}tools/**`、受影响的 `docs/{,zh-CN/}**` 手册与教程、所有受影响的 `GFramework.*/README.md`，重新运行 `python3 scripts/generate-api-docs.py` 生成包级 API 文档，并同步 `engineering/**` 中的构建目标框架与源码引用。
+4. **历史记录边界**：`docs/{,zh-CN/}guides/migration-v*.md` 与 `CHANGELOG.md` 保留为历史升级记录；其余非历史文档只展示当前活跃主版本、当前 `.csproj` 声明的目标框架以及仍在维护的包、API 与诊断 ID。
+5. **自动化新鲜度门禁**：通过 `docs/scripts/validate-docs.mjs`（`cd docs && bun run test && bun run build && bun run check`）强制校验三项红线——运行时与抽象层 TFM 与 `.csproj` 单一事实源一致、入口文档主版本与最新 `migration-v<M>.md` 对齐、非历史文档零残留已退役包/API/旧诊断 ID。
+
 ## 验证
 
 提交准备时核对文档索引可达性、相对链接、标题、代码围栏及删除目标的入链。公开页面运行仓库已有文档校验器并构建 VitePress。工程文档链接源码时检查文件和引用符号真实存在，不套用站点 frontmatter 检查。

@@ -2,7 +2,7 @@
 title: "Arch ECS"
 description: "Run Arch.Core.World and native Arch.System systems inside standalone hosts, standard DI containers, or Godot main loops."
 packages: ["GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Ecs.Arch.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IArchRuntime", "ArchRuntime", "ArchOptions", "ArchEcsModule", "ArchExtensions", "ArchStatisticsSnapshot", "IArchSystemAdapter<T>"]
 difficulty: "intermediate"
 ---
@@ -15,8 +15,8 @@ GFramework's Arch ECS integration wraps [Arch](https://github.com/genaray/Arch) 
 
 | Package | Target | Dependencies | Purpose |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `netstandard2.1` | `Core.Abstractions` | Contracts (`IArchRuntime`, `ArchOptions`, `ArchUpdatePhase`, `ArchStatisticsSnapshot`, `ArchSystemStatistics`, `IArchSystemAdapter<T>`) for shared domain libraries |
-| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`, `Ecs.Arch.Abstractions`, `Arch`, `Arch.System` | `ArchRuntime`, `ArchEcsModule`, `AddArch` DI extension, `ArchSystemAdapter`, and sample components/systems |
+| `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `net10.0` | `Core.Abstractions` | Contracts (`IArchRuntime`, `ArchOptions`, `ArchUpdatePhase`, `ArchStatisticsSnapshot`, `ArchSystemStatistics`, `IArchSystemAdapter<T>`) for shared domain libraries |
+| `GeWuYou.GFramework.Ecs.Arch` | `net10.0` | `Core`, `Ecs.Arch.Abstractions`, `Arch`, `Arch.System` | `ArchRuntime`, `ArchEcsModule`, `AddArch` DI extension, `ArchSystemAdapter`, `ArchCommandBuffer`, and `IArchWorldRegistry` |
 
 ## Adoption modes
 

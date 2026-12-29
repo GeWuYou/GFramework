@@ -23,16 +23,14 @@ difficulty: "beginner"
 ### 项目需要哪些包？
 
 按宿主类型从[安装与选包](./getting-started/installation.md)选取最小集合：
-- **纯 C# 控制台 / 服务端 / 领域库**：`GeWuYou.GFramework.Core`（如需一次引入 Core + CQRS + Game + Game.Yaml，可直接安装聚合包 `GeWuYou.GFramework`；仅在需要 YAML 配置加载时按需安装 `GeWuYou.GFramework.Game.Yaml`）。
-- **Godot 4.8 游戏**：`GeWuYou.GFramework.Godot`（自动传递 `Game` 与 `Core`），并按需选装 `GeWuYou.GFramework.Godot.Yaml`（`res://` YAML 配置加载）、`GeWuYou.GFramework.Godot.Vfx`（视觉特效、打击感编排、着色器与分层立绘）；若需要 `[GetNode]`、`[BindNodeSignal]`、`[SceneTree]`、`PoLocalizationGenerator` 或 `AutoLoads`/`InputActions`，再安装 `GeWuYou.GFramework.Godot.SourceGenerators`。
-- **共享领域或模组 API 类库**：仅引用 `GeWuYou.GFramework.*.Abstractions`（`netstandard2.1`）。
+- **纯 C# 控制台 / 服务端 / 领域库**：`GeWuYou.GFramework.Core`（如需一次引入 Core + CQRS + Game，可直接安装聚合包 `GeWuYou.GFramework`；按需显式安装 `GeWuYou.GFramework.Game.Yaml` 或 `GeWuYou.GFramework.Game.Modding`）。
+- **Godot 4.8 游戏**：`GeWuYou.GFramework.Godot.All`（一站式包含 `Godot`、`Godot.Acceptance`、`Godot.Vfx`、`Godot.Networking`、`Game.SourceGenerators`、`Godot.SourceGenerators` 与 `Analyzers`），或按需单独安装 `GeWuYou.GFramework.Godot` 及 `Godot.Yaml`、`Godot.Vfx`、`Godot.SourceGenerators`。
+- **共享领域或模组 API 类库**：仅引用 `GeWuYou.GFramework.*.Abstractions`（`net10.0`）。
 
 ### 支持哪些目标框架（TFM）？
 
-- 全部非 Godot 运行时包（`Core`、`Cqrs`、`Game`、`Game.Yaml`、`Game.Harmony`、`Ecs.Arch`、`Gameplay.*`、`Networking`、`Networking.Steam` 与元包 `GFramework`）均多目标支持 **`net8.0;net9.0;net10.0`**。
-- 全部 `*.Abstractions` 契约包面向 **`netstandard2.1`**。
-- `GeWuYou.GFramework.Godot`、`GeWuYou.GFramework.Godot.Yaml`、`GeWuYou.GFramework.Godot.Vfx` 与 `GeWuYou.GFramework.Godot.Networking` 面向 **`net10.0`**（匹配 Godot 4.8 .NET）。
-- 全部 `*.SourceGenerators` 与 `GeWuYou.GFramework.Analyzers` 包作为编译期 Roslyn 分析器面向 **`netstandard2.0`**。
+- 全部运行时包与 `*.Abstractions` 契约包（`Core`、`Cqrs`、`Game`、`Game.Modding`、`Game.Yaml`、`Game.Harmony`、`Ecs.Arch`、`Gameplay.*`、`Networking`、`Networking.Steam`、`Testing`、`Godot.*`、元包 `GFramework` 与 `Godot.All`，以及全部 `*.Abstractions`）统一面向 **`net10.0`**（Godot 适配包匹配 Godot 4.8 .NET）。
+- 全部 `*.SourceGenerators` 与 `GeWuYou.GFramework.Analyzers` 包作为编译期 Roslyn 分析器面向 **`netstandard2.0`**（通过 `RegisterPostInitializationOutput` 零运行时 DLL 注入特性）。
 
 ### 运行时包会自动带入源码生成器吗？
 
@@ -64,7 +62,7 @@ difficulty: "beginner"
 
 ### 为什么 `GFramework.Core` 不再自动传递 `GFramework.Cqrs`？
 
-拆分后，仅需要基础生命周期与事件总线的 `Core` 用户无需引入 CQRS 抽象与运行时开销；需要开箱即用全家桶的项目仍可直接安装 `GeWuYou.GFramework` 聚合包（包含 `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game` 与 `Game.Yaml`）。
+拆分后，仅需要基础生命周期与事件总线的 `Core` 用户无需引入 CQRS 抽象与运行时开销；需要开箱即用组合的项目仍可直接安装 `GeWuYou.GFramework` 聚合包（包含 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game`，保持 `Game.Yaml` 按需引入）。
 
 ## 存档、配置与模组 {#saves-config}
 
@@ -78,7 +76,7 @@ difficulty: "beginner"
 
 ### 如何安全地向第三方代码模组开放契约？
 
-建立独立的 `ModApi` 类库（目标 `netstandard2.1` 或 `net8.0`），仅引用 `GeWuYou.GFramework.Game.Abstractions` 与你的游戏公开扩展接口，避免向模组开发者暴露 `GodotSharp` 或游戏内部程序集。详见[代码模组与 Harmony](./game/code-mods.md)。
+建立独立的 `ModApi` 类库（目标 `net10.0`），仅引用 `GeWuYou.GFramework.Game.Abstractions` 与你的游戏公开扩展接口，避免向模组开发者暴露 `GodotSharp` 或游戏内部程序集。详见[代码模组与 Harmony](./game/code-mods.md)。
 
 ## Godot 4.8、线程与 UI {#godot-threading}
 

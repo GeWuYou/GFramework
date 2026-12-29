@@ -2,7 +2,7 @@
 title: "暂停请求"
 description: "通过独立令牌、暂停分组与 RAII 作用域安全组合菜单、过场与子系统的重叠暂停请求。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["PauseStackManager", "IPauseStackManager", "PauseToken", "PauseScope", "PauseGroup", "IPauseHandler", "PauseStateChangedEventArgs"]
 difficulty: "beginner"
 ---
@@ -29,7 +29,7 @@ flowchart TD
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

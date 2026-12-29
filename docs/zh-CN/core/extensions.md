@@ -2,7 +2,7 @@
 title: "通用扩展方法"
 description: "GFramework.Core.Extensions 速查：集合、二维数组、ArrayPool、Span、数值显示格式化、异步超时/回退、Store 选择器与参数守卫扩展。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["CollectionExtensions", "ArrayExtensions", "ArrayPoolExtensions", "SpanExtensions", "NumericDisplayExtensions", "NumericExtensions", "AsyncExtensions", "StoreExtensions", "StoreEventBusExtensions", "GuardExtensions", "StringExtensions", "ObjectExtensions"]
 difficulty: "reference"
 ---
@@ -13,7 +13,7 @@ difficulty: "reference"
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`），并引入 `GFramework.Core.Extensions`：
+安装 `GeWuYou.GFramework.Core`（`net10.0`），并引入 `GFramework.Core.Extensions`：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

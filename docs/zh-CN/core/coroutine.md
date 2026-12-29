@@ -2,7 +2,7 @@
 title: "协程调度"
 description: "在宿主循环中以确定性方式推进跨帧游戏流程，支持显式执行阶段、等待指令、结构化作用域与完成态观察。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["CoroutineScheduler", "CoroutineScope", "CoroutineContext", "CoroutineHandle", "CoroutineExecutionStage", "IYieldInstruction"]
 difficulty: "intermediate"
 ---
@@ -24,7 +24,7 @@ difficulty: "intermediate"
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

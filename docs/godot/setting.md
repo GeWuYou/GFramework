@@ -150,17 +150,17 @@ Add a declarative routing manifest at `scripts/localization/domains.json`:
 }
 ```
 
-With `gframework-game-tools` `1.6.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
+With `gframework-game-tools 2.0.0` installed (see [Developer Tools](../tools/index.md)), use the `gft` CLI for validation, formatting, or flat-catalog migration:
 
 ```bash
 # Validate domain routing, cross-file uniqueness, parity, UTF-16 Ordinal order, and project.godot sync
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
+gft check-localization --json
+
+# Check canonical formatting in CI/local scripts (or run format-localization to write in place)
+gft format-localization --check
 
 # Migrate legacy flat game/localization/<locale>.po catalogs into split domain files and sync project.godot
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
-
-# Check or apply canonical formatting in CI/local scripts
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
+python3 -m gframework_game_tools.localization format --migrate-flat
 ```
 
 ### `GodotAudioService`, `GodotUiAudioBinder`, and `ProceduralAudio`
@@ -172,9 +172,9 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 
 ## Compose Settings & Coordinate Shutdown (`GodotSettings` & `SettingsModel`) {#settings-runtime}
 
-Use `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` to register only the selected native applicators (`audio`, `localization`, `input`, `graphics`), append any game-specific applicators, and construct `SettingsSystem`. When you already hold `AudioSettings`, you can also call `GodotAudioSettings.Apply(data, map)` directly; a non-empty `AudioBusMap.BgmTargets` replaces the single `Bgm` target so music and ambient buses can carry independent base gains.
+Use `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` to register only the selected native applicators (`audio`, `localization`, `input`, `graphics`), append any game-specific applicators, and construct `SettingsSystem`. When `AudioBusMap.BgmTargets` is non-empty, it replaces the single `Bgm` target so music and ambient buses can carry independent base gains via the registered `GodotAudioSettings` applicator.
 
-Starting in **v5.0**, the coalescing save/stop/discard/dispose lifecycle previously in `GodotSettingsRuntime` is merged directly into `SettingsModel<TRepository>` (implementing `IAsyncDisposable`, with `IsAcceptingChanges`, `RequestSaveAsync`, `FlushAsync`, `StopAsync`, and `DiscardPending`), and `GodotSettings.CreateModel(...)` transfers ownership of its internally created `UnifiedSettingsDataRepository` to the model so `await model.DisposeAsync()` drains pending writes and releases the repository cleanly:
+`SettingsModel<TRepository>` directly owns the coalescing save, stop, discard, and `IAsyncDisposable` lifecycle (`IsAcceptingChanges`, `RequestSaveAsync`, `FlushAsync`, `StopAsync`, and `DiscardPending`), and `GodotSettings.CreateModel(...)` transfers ownership of its internally created `UnifiedSettingsDataRepository` to the model so `await model.DisposeAsync()` drains pending writes and releases the repository cleanly:
 
 ```csharp
 using GFramework.Game.Setting;
@@ -222,7 +222,7 @@ public sealed partial class GameplayProfileSettings : ISettingsData
 ```
 
 - **Recursive deep-copy safety**: The generator recursively deep-clones `List<T>`, `HashSet<T>`, `Dictionary<TKey, TValue>`, single-dimensional arrays, and nested types exposing a typed `Clone()`. Unsupported mutable reference properties are rejected at compile time with diagnostic `GF_SettingsData_005` (mark them `[SettingsIgnore]` or add a public typed `Clone()`) so save snapshots never alias live drafts.
-- **Import fidelity and compatibility**: Generated `Reset()` restores defaults from a fresh default-constructed instance, preserving file-local `using` aliases and base-class initializers. Generation is strictly opt-in and coexists cleanly with hand-written `v4.0.0` `ISettingsData` types.
+- **Import fidelity and compatibility**: Generated `Reset()` restores defaults from a fresh default-constructed instance, preserving file-local `using` aliases and base-class initializers. Generation is strictly opt-in and coexists cleanly with hand-written `ISettingsData` types.
 
 ## Tabbed Settings Shell, Cross-Section Drafts, Rebind Rows, and Sanitized Export {#settings-shell}
 

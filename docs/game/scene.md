@@ -2,7 +2,7 @@
 title: "Scene routing"
 description: "Manage scene stacks, route guards, lifecycle transitions, and atomic cross-layer curtain coordination."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["SceneRouter", "ISceneRouter", "ISceneFactory", "ISceneRoot", "SceneTransitionCoordinator", "ISceneTransitionCoordinator", "ISceneTransitionCurtain", "GameServiceCollectionExtensions"]
 difficulty: "intermediate"
 ---

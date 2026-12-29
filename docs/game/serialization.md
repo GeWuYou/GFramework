@@ -2,7 +2,7 @@
 title: "JSON serialization"
 description: "Configure GFramework's default System.Text.Json serializer and understand when to use ISerializer, IRuntimeTypeSerializer, or explicit source-generated delegates."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ISerializer", "IRuntimeTypeSerializer", "JsonSerializer"]
 difficulty: "beginner"
 ---

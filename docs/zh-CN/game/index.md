@@ -1,8 +1,8 @@
 ---
 title: "Game"
 description: "接入静态游戏配置、内容包、代码模组、版本化存档、玩家设置、场景路由、UI、输入与独立玩法规则包。"
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
-host: ".NET 8/9/10"
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Modding", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
+host: ".NET 10"
 key_apis: ["ConfigRegistry", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "SaveCatalogStore<TEntry, TPayload>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
 difficulty: "beginner"
 ---
@@ -11,7 +11,7 @@ difficulty: "beginner"
 
 Game 层提供引擎无关的数据驱动游戏运行时能力：类型化 YAML 配置表、DLC 与模组加载、版本化持久化、玩家设置、场景栈路由、分层 UI 导航、可重绑输入以及独立玩法规则库。
 
-安装 `GeWuYou.GFramework.Game`（目标框架 `net8.0;net9.0;net10.0`），并在组合根中接入宿主适配（例如文件系统路径、场景挂载根、UI 宿主或主线程调度器）。Godot 4.8 .NET 项目可配合[Godot 集成](../godot/index.md)使用。
+安装 `GeWuYou.GFramework.Game`（目标框架 `net10.0`），并在组合根中接入宿主适配（例如文件系统路径、场景挂载根、UI 宿主或主线程调度器）。Godot 4.8 .NET 项目可配合[Godot 集成](../godot/index.md)使用。
 
 ## 包架构
 
@@ -19,12 +19,13 @@ GFramework 将 Game 层拆分为核心运行时包、可选扩展包以及零依
 
 ```mermaid
 flowchart TD
-    CoreAbs["GeWuYou.GFramework.Core.Abstractions (netstandard2.1)"]
-    GameAbs["GeWuYou.GFramework.Game.Abstractions (netstandard2.1)"]
-    Core["GeWuYou.GFramework.Core (net8.0/9.0/10.0)"]
-    Game["GeWuYou.GFramework.Game (net8.0/9.0/10.0)"]
+    CoreAbs["GeWuYou.GFramework.Core.Abstractions (net10.0)"]
+    GameAbs["GeWuYou.GFramework.Game.Abstractions (net10.0)"]
+    Core["GeWuYou.GFramework.Core (net10.0)"]
+    Game["GeWuYou.GFramework.Game (net10.0)"]
+    Modding["GeWuYou.GFramework.Game.Modding (net10.0)"]
     Gen["GeWuYou.GFramework.Game.SourceGenerators (Analyzer)"]
-    Harmony["GeWuYou.GFramework.Game.Harmony (net8.0/9.0/10.0)"]
+    Harmony["GeWuYou.GFramework.Game.Harmony (net10.0)"]
     Godot["GeWuYou.GFramework.Godot (net10.0)"]
     GP["GeWuYou.GFramework.Gameplay.* (Stats / Timing / Grid / Common)"]
 
@@ -32,22 +33,24 @@ flowchart TD
     CoreAbs --> Core
     GameAbs --> Game
     Core --> Game
-    Game --> Harmony
+    Game --> Modding
+    Modding --> Harmony
     Game --> Godot
     Gen -. "编译期代码生成" .-> Game
 ```
 
 | NuGet 包 | 目标框架 | 依赖项 | 职责 |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Game.Abstractions` | `netstandard2.1` | `Core.Abstractions` | 领域库与模组契约共享的接口、DTO、路由定义与事件类型 |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions`（内置 `System.Text.Json`，零第三方 JSON/YAML 依赖） | 代码模组宿主、存储、存档、设置、场景、UI 与输入 |
-| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`、`YamlDotNet` | 按需安装的 Schema 校验 YAML 配置加载器与内容包目录加载器 |
-| `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn 分析器 | 仅编译期 | 根据 `schemas/*.schema.json` 生成强类型配置记录、配置表与一键注册辅助 |
-| `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game`、`Lib.Harmony` | 桌面代码模组可选的 Harmony 补丁扩展（`HarmonyModExtension`） |
-| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | 无 | 零堆分配的有序属性修饰求值与可选明细追踪 |
-| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | 无 | 确定性固定步长时钟累加器 `FixedTimestepClock` |
-| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | 无 | 整数坐标 `GridPoint`、距离度量与四邻域遍历 |
-| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | 无 | `EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom` 与 `ShuffleBag<T>` |
+| `GeWuYou.GFramework.Game.Abstractions` | `net10.0` | `Core.Abstractions` | 领域库与模组契约共享的接口、DTO、路由定义与事件类型 |
+| `GeWuYou.GFramework.Game` | `net10.0` | `Core`、`Game.Abstractions`（内置 `System.Text.Json`，零第三方 JSON/YAML 依赖） | 内容包、全异步存储、存档、设置、场景、UI 与输入 |
+| `GeWuYou.GFramework.Game.Modding` | `net10.0` | `Game`、`Game.Abstractions` | 隔离桌面代码模组宿主（`GameModHost`、`CodeModAdmission`、`GameModLoadContext`） |
+| `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `Game`、`YamlDotNet` | 按需安装的 Schema 校验 YAML 配置加载器与内容包目录加载器 |
+| `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn 分析器（`netstandard2.0`） | 仅编译期 | 根据 `schemas/*.schema.json` 生成强类型配置记录、配置表与 `[GenerateSettingsData]` |
+| `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `Game.Modding`、`Lib.Harmony` | 桌面代码模组可选的 Harmony 补丁扩展（`HarmonyModExtension`） |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | 无 | 零堆分配的有序属性修饰求值与 `StatContainer` |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | 无 | 确定性 `FixedTimestepClock`、`InputBuffer<T>` 与 `CoyoteTime` |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | 无 | 整数坐标 `GridPoint`、距离度量与四邻域遍历 |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | 无 | `GameplayTag`、`EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom` 与 `ShuffleBag<T>` |
 
 ::: tip 渐进式按需接入
 无需一次性接入全部子系统。所有 Game 运行时服务（`ConfigRegistry`、`VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`、`SettingsSystem`、`SceneRouter`、`UiService`、`InputBindingStore`）均通过构造函数显式接收依赖，既可直接实例化，也可接入标准 DI 或 `Architecture`。

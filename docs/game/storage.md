@@ -2,7 +2,7 @@
 title: "File Storage & Snapshots"
 description: "Safely map logical keys to disk or memory using async-only IStorage, path-traversal-safe FileStorage, prefix-isolated ScopedStorage, first-class lossless StorageSnapshot I/O, and zero-disk InMemoryStorage."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["FileStorage", "ScopedStorage", "InMemoryStorage", "IStorage", "StorageSnapshot", "DocumentStorageExtensions"]
 difficulty: "beginner"
 ---
@@ -33,7 +33,7 @@ GFramework's storage layer maps logical keys (like `"profile/score"`) to files o
 
 ## Async-only `IStorage` & `ScopedStorage` {#scoped-storage}
 
-Starting in **v5.0**, `IStorage` is strictly asynchronous (`CancellationToken` on every method) and promotes lossless byte snapshot operations (`ReadSnapshotAsync`, `WriteSnapshotAsync`, `TryCreateSnapshotAsync`) directly onto `IStorage` alongside `StorageSnapshot` in `GFramework.Core.Abstractions.Storage`. Synchronous wrapper methods and the separate `IStorageBackup` / `IExclusiveSnapshotStorage` / `BackupScopedStorage` / `ExclusiveBackupScopedStorage` hierarchy are removed, eliminating `.GetAwaiter().GetResult()` deadlock risks and runtime capability mismatches.
+Starting in **v5.0**, `IStorage` is strictly asynchronous (`CancellationToken` on every method) and promotes lossless byte snapshot operations (`ReadSnapshotAsync`, `WriteSnapshotAsync`, `TryCreateSnapshotAsync`) directly onto `IStorage` alongside `StorageSnapshot` in `GFramework.Core.Abstractions.Storage`. Eliminating synchronous wrappers and split capability interfaces removes `.GetAwaiter().GetResult()` deadlock risks and runtime capability mismatches across every storage backend (see the [v5.0.0 Migration Guide](../guides/migration-v5.md) when upgrading from earlier releases).
 
 ```csharp
 using GFramework.Core.Abstractions.Storage;

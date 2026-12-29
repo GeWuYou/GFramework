@@ -2,7 +2,7 @@
 title: "Tutorials & Runnable Examples"
 description: "Hands-on tutorials and runnable repository samples covering pure C# Core apps, CQRS, Arch ECS, Godot 4.8 projects, saves, and coroutines."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---

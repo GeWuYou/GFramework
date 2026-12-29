@@ -1,9 +1,9 @@
 ---
 title: "Godot Integration"
-description: "Connect scenes, UI, input, audio, resources, rendering, camera, and saves to Godot 4.8 .NET (net10.0) using GeWuYou.GFramework.Godot.All and the GodotStrict analyzer preset."
+description: "Connect scenes, UI, input, audio, resources, rendering, camera, and saves to Godot 4.8 .NET (net10.0) using GeWuYou.GFramework.Godot.All and the GodotGameStrict analyzer preset."
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
+key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
 difficulty: "beginner"
 ---
 
@@ -15,7 +15,7 @@ The `GeWuYou.GFramework.Godot` package family bridges GFramework's engine-free C
 
 ## One-line install & compiler guardrails {#quick-install}
 
-If you are building a full **Godot 4.8 `.NET` (`net10.0`)** game project, the fastest starting point is the all-in-one meta-package **`GeWuYou.GFramework.Godot.All`** paired with the **`GodotStrict`** Roslyn analyzer preset from day one:
+If you are building a full **Godot 4.8 `.NET` (`net10.0`)** game project, the fastest starting point is the all-in-one meta-package **`GeWuYou.GFramework.Godot.All`** paired with the **`GodotGameStrict`** (or `GodotStrict`) Roslyn analyzer preset from day one:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.All
@@ -25,12 +25,12 @@ dotnet add package GeWuYou.GFramework.Godot.All
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Enable GodotStrict to catch leaked handles, main-thread ConfigureAwait(false), and _Process allocations at compile time -->
-    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+    <!-- Enable GodotGameStrict to enforce reflection, determinism, lifecycle, and Godot guardrails at compile time -->
+    <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
   </ItemGroup>
 </Project>
 ```
@@ -61,7 +61,7 @@ Before integrating any subsystem, keep these three native invariants in mind—a
 | Invariant | Why it matters | Recommended pattern |
 | --- | --- | --- |
 | **Godot main-thread affinity** | `Node`, `Control`, `SceneTree`, `InputMap`, `AudioServer`, and `DisplayServer` are not thread-safe. | Capture the main-thread `SynchronizationContext` in `_Ready()` (or derive from `GodotGameHost`), pass that single `IGameDispatcher` to UI, scene, and settings services, and never write `.ConfigureAwait(false)` in node async code. |
-| **Stop services before freeing roots** | Open views, scene behaviors, pause scopes, and in-flight saves depend on live host roots and the main-thread dispatcher. | Always `await` `UiService.StopAsync()`, `SceneRouter.StopAsync()`, `GodotSettingsRuntime.StopAsync()`, or `Architecture.DestroyAsync()` before `QueueFree()` or `GetTree().Quit()`. |
+| **Stop services before freeing roots** | Open views, scene behaviors, pause scopes, and in-flight saves depend on live host roots and the main-thread dispatcher. | Always `await` `UiService.StopAsync()`, `SceneRouter.StopAsync()`, `SettingsSystem.StopAsync()` / `SettingsModel.StopAsync()`, or `Architecture.DestroyAsync()` before `QueueFree()` or `GetTree().Quit()`. |
 | **Borrowed roots, transferred leaves** | Host containers in the scene tree belong to Godot; routed view/scene instances belong to GFramework services. | Add `GodotUiRoot` and your scene mount root to the tree before starting services; return unparented `Control`/`Node` instances from factories so services own mounting and `QueueFree()`. |
 
 ```mermaid
@@ -106,6 +106,6 @@ flowchart LR
 <NextStepCards :columns="2" :items='[
   { "title": "Compose a Godot Host", "description": "Learn main-thread dispatch, GodotGameHost lifecycle, and clean shutdown ordering.", "href": "/godot/architecture", "badge": "Start Here" },
   { "title": "Mount Godot UI", "description": "Register typed Control PackedScene pages, dialogs, and view-lifetime subscriptions.", "href": "/godot/ui", "badge": "UI Architecture" },
-  { "title": "UI Input & Components", "description": "Wire focus recovery, controller-family glyphs, safe-area containers, live localization, and built-in widgets.", "href": "/godot/ui-components", "badge": "New in v4.0" },
+  { "title": "UI Input & Components", "description": "Wire focus recovery, controller-family glyphs, safe-area containers, live localization, and built-in widgets.", "href": "/godot/ui-components", "badge": "UI & Input" },
   { "title": "Load Godot Resources", "description": "Choose between keyed catalogs, hot-path asset caching, and threaded async loading.", "href": "/godot/resource", "badge": "Resources" }
 ]' />
