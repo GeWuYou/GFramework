@@ -60,7 +60,7 @@ You do not need to adopt every subsystem at once. All Game runtime services (`Co
 
 | Task | Guide | Primary APIs |
 | --- | --- | --- |
-| Define and load typed YAML tables | [Typed configuration](./config-system.md) · [VS Code configuration tool](./config-tool.md) | `YamlConfigLoader`, `ConfigRegistry`, `GameConfigBootstrap` |
+| Define and load typed YAML tables | [Typed configuration](./config-system.md) | `YamlConfigLoader`, `ConfigRegistry`, `GameConfigBootstrap` |
 | Extend content with DLC and data mods | [DLC and data mods](./content-packs.md) | `ContentPackDiscovery`, `ContentPackResolver`, `ContentCatalogLoader` |
 | Load trusted desktop DLL code mods | [Code mods and Harmony](./code-mods.md) | `IGameMod`, `GameModHost`, `HarmonyModExtension` |
 | Persist versioned documents and save slots | [Data and versioned saves](./data.md) | `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>` |

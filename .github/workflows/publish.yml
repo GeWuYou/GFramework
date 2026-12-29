@@ -5,7 +5,7 @@
 #
 # 功能：当推送标签时自动构建、打包，并将相同产物并发发布到 NuGet.org 与 GitHub Packages，
 #       最后创建 GitHub Release。
-# 触发条件：框架版本标签；配置工具有独立发布入口。
+# 触发条件：框架版本标签。
 # 权限：允许写入内容、包和使用 OIDC 身份验证
 name: Publish (NuGet + GitHub Packages + GitHub Release)
 

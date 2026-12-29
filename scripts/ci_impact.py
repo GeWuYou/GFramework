@@ -17,7 +17,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
-FLAGS = ("dotnet", "tool", "docs", "lint", "codeql")
+FLAGS = ("dotnet", "docs", "lint", "codeql")
 GLOBAL_INPUTS = {
     "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
     "GFramework.sln", "global.json", "nuget.config", "NuGet.Config", ".editorconfig",
@@ -220,9 +220,6 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if name.startswith("docs/"):
                 report["docs"] = True
                 continue
-            if name.startswith("tools/gframework-config-tool/"):
-                report["tool"] = True
-                continue
             compiled, packages = set(), set()
             for snapshot in (old, current, tested):
                 c, p = owners(snapshot, name)
@@ -240,8 +237,6 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
                 if name in {".github/workflows/publish.yml", ".github/workflows/license-compliance.yml"}:
                     seeds.update(graph)
                     report["codeql"] = True
-                elif name == ".github/workflows/publish-vscode-extension.yml":
-                    report["tool"] = True
                 elif name == ".github/workflows/publish-docs.yml":
                     report["docs"] = True
                 elif name == ".github/workflows/benchmark.yml":

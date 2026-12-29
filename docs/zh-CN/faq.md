@@ -72,7 +72,7 @@ difficulty: "beginner"
 
 ### 为什么 Schema 配置生成器拒绝 `oneOf`、`anyOf` 和开放 `additionalProperties`？
 
-`YamlConfigLoader`、`SchemaConfigGenerator` 与 VS Code 配置工具共用同一套受控 JSON Schema 子集。禁用开放/多态对象形状可以确保生成确定、强类型且无反射依赖的 C# 配置类。需要变体约束时，请使用显式对象属性配合 `if` / `then` / `else`。
+`YamlConfigLoader` 与 `SchemaConfigGenerator` 共用同一套受控 JSON Schema 子集。禁用开放/多态对象形状可以确保生成确定、强类型且无反射依赖的 C# 配置类。需要变体约束时，请使用显式对象属性配合 `if` / `then` / `else`。
 
 ### 如何安全地向第三方代码模组开放契约？
 

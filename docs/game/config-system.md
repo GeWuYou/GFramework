@@ -128,7 +128,6 @@ In Godot 4.8 projects, exported builds pack files inside `res://` PCK archives r
 ## Next steps
 
 <NextStepCards :columns="2" :items='[
-  {"title": "VS Code configuration tool", "description": "Browse domains, edit records with schema-backed forms, and batch-edit scalars.", "href": "/game/config-tool", "badge": "Tooling"},
   {"title": "DLC and data mods", "description": "Layer base tables with patch-based content packs and save snapshots.", "href": "/game/content-packs", "badge": "Extensibility"},
   {"title": "Schema config generator reference", "description": "Check supported JSON Schema keywords, types, and Roslyn diagnostics.", "href": "/source-generators/schema-config-generator", "badge": "Reference"},
   {"title": "Gameplay stat evaluation", "description": "See TurnBasedStats combine generated potion tables with StatEvaluator.", "href": "/game/gameplay-stats", "badge": "Sample"}

@@ -72,7 +72,7 @@ Two-phase loading lets your game inspect schema version differences, run migrati
 
 ### Why are `oneOf`, `anyOf`, and open `additionalProperties` rejected by the Schema Config Generator?
 
-GFramework enforces one shared JSON Schema subset across `YamlConfigLoader`, `SchemaConfigGenerator`, and the VS Code Config Tool. Disallowing open/polymorphic schema shapes guarantees deterministic, strongly typed C# config classes without runtime reflection. Model variants using explicit object properties and `if` / `then` / `else` constraints.
+GFramework enforces one shared JSON Schema subset across `YamlConfigLoader` and `SchemaConfigGenerator`. Disallowing open/polymorphic schema shapes guarantees deterministic, strongly typed C# config classes without runtime reflection. Model variants using explicit object properties and `if` / `then` / `else` constraints.
 
 ### How do I share contracts with third-party code mods safely?
 

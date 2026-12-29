@@ -59,26 +59,22 @@ class ImpactTests(unittest.TestCase):
 
     def test_governance_skips_heavy_jobs(self):
         plan = self.change("engineering/README.md")
-        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "tool", "docs", "lint", "codeql")))
+        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "docs", "lint", "codeql")))
 
     def test_personal_skill_configuration_is_governance(self):
         plan = self.change(".agents/skills/example/config.yaml")
         self.assertFalse(plan["dotnet"] or plan["lint"])
 
-    def test_docs_and_tool_are_independent(self):
-        for name, flag in (("docs/.vitepress/config.mts", "docs"),
-                           ("tools/gframework-config-tool/src/configValidation.js", "tool")):
-            with self.subTest(name=name):
-                plan = self.change(name)
-                self.assertTrue(plan[flag])
-                self.assertFalse(plan["dotnet"] or plan["codeql"] or plan["lint"])
-                self.git("reset", "--hard", self.base)
+    def test_docs_are_independent(self):
+        plan = self.change("docs/.vitepress/config.mts")
+        self.assertTrue(plan["docs"])
+        self.assertFalse(plan["dotnet"] or plan["codeql"] or plan["lint"])
 
     def test_ecs_runs_its_own_tests_without_game_or_godot(self):
         plan = self.change("GFramework.Ecs.Arch/Example.cs")
         self.assertEqual(plan["test_projects"], ["GFramework.Ecs.Arch.Tests/GFramework.Ecs.Arch.Tests.csproj"])
         self.assertEqual(plan["package_ids"], ["GeWuYou.GFramework.Ecs.Arch"])
-        self.assertFalse(plan["tool"] or plan["docs"] or plan["full"])
+        self.assertFalse(plan["docs"] or plan["full"])
 
     def test_godot_includes_declared_cross_module_test_consumer(self):
         plan = self.change("GFramework.Godot/Example.cs")
@@ -121,7 +117,7 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(plan["pack_projects"], ["GFramework.csproj"])
         self.assertEqual(plan["build_projects"], ["GFramework.csproj"])
         self.assertEqual(plan["test_projects"], [])
-        self.assertFalse(plan["full"] or plan["docs"] or plan["tool"])
+        self.assertFalse(plan["full"] or plan["docs"])
 
     def test_test_only_and_benchmark_only_changes_skip_pr_codeql(self):
         for name in (
@@ -213,7 +209,7 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(plan["package_ids"], ["GeWuYou.GFramework.Ecs.Arch"])
         self.assertEqual(plan["build_projects"], [])
         self.assertEqual(plan["test_projects"], [])
-        self.assertFalse(plan["full"] or plan["codeql"] or plan["docs"] or plan["tool"])
+        self.assertFalse(plan["full"] or plan["codeql"] or plan["docs"])
 
     def test_analyzer_releases_markdown_is_compile_input(self):
         plan = self.change("GFramework.SourceGenerators.Common/AnalyzerReleases.Unshipped.md")
@@ -227,8 +223,8 @@ class ImpactTests(unittest.TestCase):
 
     def test_multiple_commits_keep_earlier_module_changes(self):
         self.change("GFramework.Ecs.Arch/Example.cs")
-        plan = self.change("tools/gframework-config-tool/src/configValidation.js")
-        self.assertTrue(plan["dotnet"] and plan["tool"])
+        plan = self.change("docs/.vitepress/config.mts")
+        self.assertTrue(plan["dotnet"] and plan["docs"])
         self.assertIn("GFramework.Ecs.Arch/Example.cs", plan["files"])
 
     def test_deletion_and_cross_module_rename_select_both_sides(self):
@@ -271,15 +267,15 @@ class ImpactTests(unittest.TestCase):
         self.assertTrue(plan["full"] and plan["dotnet"])
         self.assertIn("Unresolved", json.dumps(plan["reasons"]))
 
-    def test_codeql_configuration_does_not_trigger_tool_or_docs(self):
+    def test_codeql_configuration_does_not_trigger_docs(self):
         plan = self.change(".github/workflows/codeql.yml")
         self.assertTrue(plan["codeql"] and plan["lint"])
-        self.assertFalse(plan["tool"] or plan["docs"] or plan["dotnet"])
+        self.assertFalse(plan["docs"] or plan["dotnet"])
 
     def test_megalinter_configuration_only_selects_lint(self):
         plan = self.change(".github/workflows/megalinter.yml")
         self.assertTrue(plan["lint"])
-        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "tool", "docs", "codeql")))
+        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "docs", "codeql")))
 
     def test_unknown_workflow_or_engineering_program_fails_broad(self):
         for name in (".github/workflows/new-workflow.yml", "engineering/new-build.py"):

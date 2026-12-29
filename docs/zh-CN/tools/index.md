@@ -1,11 +1,10 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 2.0.0（零强制外部依赖的 Python 3.11+ 标准安装 wheel 与声明式 gft CLI）、MSBuild 构建版本注入与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 2.0.0（零强制外部依赖的 Python 3.11+ 标准安装 wheel 与声明式 gft CLI）与 MSBuild 构建版本注入。"
 packages:
   - "gframework-game-tools"
-  - "gframework-config-tool"
   - "GeWuYou.GFramework.Godot"
-host: "VS Code 与 Python 3.11+"
+host: "Python 3.11+ 与 .NET 10"
 key_apis:
   - "gft"
   - "game_tools.toml"
@@ -25,10 +24,9 @@ difficulty: "intermediate"
 
 # 开发工具集 {#overview}
 
-GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
+GFramework 提供与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`2.0.0`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、自定义导出预设版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁、发行版裁剪与 Conventional Commits 自动打标。
-2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
+- **`tools/gframework-game-tools`（`2.0.0`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、自定义导出预设版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁、发行版裁剪与 Conventional Commits 自动打标。
 
 ## GFramework 游戏开发工具箱（`2.0.0`） {#game-tools}
 
@@ -227,25 +225,10 @@ using GFramework.Godot.Versioning;
 var label = GameVersionFormatter.FormatDisplay(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
 ```
 
-## VS Code 配置工具（`gframework-config-tool`） {#config-tool}
-
-`tools/gframework-config-tool` 是专为 GFramework YAML + JSON Schema 配置体系打造的 VS Code 扩展。
-
-### 安装与使用流程 {#config-tool-setup}
-
-1. 从 Visual Studio Marketplace 安装：[GFramework Config Tool](https://marketplace.visualstudio.com/items?itemName=GeWuYou.gframework-config-tool)。
-2. 在 VS Code 中打开同时包含 `config/`（YAML 数据目录）和 `schemas/`（`*.schema.json` 定义目录）的项目根目录。
-3. 通过侧边栏的 **GFramework Config** 配置树浏览配置域、记录与 Schema 定义：
-   - 使用自动生成的表单界面编辑受支持字段，或直接打开原始 YAML 文件。
-   - 使用**批量标量编辑**一次性修改同一配置域下的顶层标量或标量数组字段。
-   - 在运行 `dotnet build` 之前即时发现数值约束、字符串格式、枚举值与 `x-gframework-ref-table` 跨表外键错误。
-
-完整的 Schema 契约、目录布局与热重载流程请参考[VS Code 配置工具](../game/config-tool.md)与[Schema 配置生成器](../source-generators/schema-config-generator.md)。
-
 ## 延伸阅读 {#related}
 
 <NextStepCards :columns="2" :items='[
-  {"title":"VS Code 配置工具","description":"深入了解表单编辑、Schema 校验与同域批量编辑工作流。","href":"/zh-CN/game/config-tool","badge":"Game"},
+  {"title":"类型化游戏配置","description":"通过 JSON Schema 与编译期源码生成管理强类型 YAML 配置表。","href":"/zh-CN/game/config-system","badge":"Game"},
   {"title":"Schema 配置生成器","description":"在编译期将 JSON Schema 生成为强类型 C# 配置表与目录。","href":"/zh-CN/source-generators/schema-config-generator","badge":"生成器"},
   {"title":"静态分析器","description":"在编译期强制约束文件规模、分层依赖与生命周期安全。","href":"/zh-CN/analyzers/","badge":"分析器"},
   {"title":"开发环境配置","description":"准备本地 .NET 10、Godot 4.8、Python 3.11+ 与 Bun 开发环境。","href":"/zh-CN/contributor/development-environment","badge":"贡献"}

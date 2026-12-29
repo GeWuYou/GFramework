@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from ci_impact import ROOT, FLAGS, Snapshot, normalize, revision
 import coverage_report
 
-JOBS = {"dotnet": "build-and-test", "tool": "config-tool", "docs": "docs", "lint": "megalinter", "codeql": "codeql"}
+JOBS = {"dotnet": "build-and-test", "docs": "docs", "lint": "megalinter", "codeql": "codeql"}
 
 
 def load_plan(path: Path, root: Path = ROOT) -> dict:
