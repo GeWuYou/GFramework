@@ -43,6 +43,7 @@ class PathsConfig:
     logs_dir: str = "artifacts/logs"
     locale_dir: str = "game/localization"
     localization_manifest: str = "scripts/localization/domains.json"
+    localization_manifest_explicit: bool = False
     ui_theme_path: str = ""
     ui_scenes: tuple[str, ...] = ("game",)
     ui_chrome_dir: str = ""

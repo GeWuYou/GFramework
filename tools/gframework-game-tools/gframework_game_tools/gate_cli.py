@@ -223,12 +223,24 @@ def run_check_l10n_hygiene(
     """Run static C# UI hardcoded text and PO whitespace hygiene checks."""
     hyg = cfg.gates.l10n_hygiene
     source_dirs = hyg.source_dirs or (cfg.project.godot_project_dir,)
-    manifest_str = hyg.manifest or cfg.paths.localization_manifest
+    manifest_str = hyg.manifest or cfg.gates.localization.manifest or cfg.paths.localization_manifest
+    explicit_manifest = (
+        manifest is not None
+        or bool(hyg.manifest)
+        or bool(cfg.gates.localization.manifest)
+        or cfg.paths.localization_manifest_explicit
+    )
     manifest_path = (
         (manifest if manifest.is_absolute() else cfg.root / manifest).resolve()
         if manifest is not None
         else (cfg.resolve_path(manifest_str) if manifest_str else None)
     )
+    if manifest_path is not None and not manifest_path.is_file():
+        if explicit_manifest:
+            raise ToolError(f"Localization manifest not found: {manifest_path}")
+        effective_manifest: Path | None = None
+    else:
+        effective_manifest = manifest_path
     kwargs: dict[str, Any] = {
         "source_dirs": source_dirs,
         "check_ascii_words": not (han_only or hyg.han_only),
@@ -237,7 +249,7 @@ def run_check_l10n_hygiene(
         kwargs["allow_key_prefixes"] = hyg.allow_key_prefixes
     diags, stats = localization_hygiene.check_localization_hygiene(
         cfg.root,
-        manifest_path if (manifest_path is not None and manifest_path.is_file()) else None,
+        effective_manifest,
         localization_hygiene.LocalizationHygieneConfig(**kwargs),
     )
     if as_json:

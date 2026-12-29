@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 from urllib.error import HTTPError
 
-from gframework_game_tools import auto_tag_cli, cli, config, dev_cli, export as export_mod, runtime
+from gframework_game_tools import auto_tag_cli, cli, config, dev_cli, export as export_mod, gate_cli, runtime, toolchain
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:
@@ -475,6 +475,61 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
             fake_job2.terminate.assert_not_called()
             fake_job2.close.assert_called_once()
 
+    @unittest.skipIf(os.name == "nt", "POSIX process-tree test")
+    def test_execute_timeout_stops_grandchild_tree_and_writes_partial_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            pid_file = root / "exec_gc.pid"
+            script = (
+                "import pathlib, subprocess, sys, time\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "gc = subprocess.Popen([sys.executable, '-c', "
+                "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'])\n"
+                "pid_file.write_text(str(gc.pid), encoding='utf-8')\n"
+                "print('partial-before-timeout', flush=True)\n"
+                "time.sleep(30)\n"
+            )
+            real_stop = dev_cli._stop_owned_process
+            with mock.patch.object(
+                dev_cli,
+                "_stop_owned_process",
+                side_effect=lambda proc, **kw: real_stop(proc, grace_timeout=0.3, **kw),
+            ):
+                with self.assertRaises(toolchain.ToolError) as ctx:
+                    dev_cli.execute(cfg, [sys.executable, "-c", script], {}, "timeout-tree", 1)
+            self.assertIn("timed out", str(ctx.exception))
+            log_text = (root / "artifacts" / "logs" / "timeout-tree.log").read_text(encoding="utf-8")
+            self.assertIn("partial-before-timeout", log_text)
+            gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while runtime.process_identity(gc_pid) is not None and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertIsNone(runtime.process_identity(gc_pid), f"Grandchild {gc_pid} survived execute() timeout")
+
+    @unittest.skipIf(os.name == "nt", "POSIX process-tree test")
+    def test_execute_normal_exit_stops_pipe_holding_surviving_child_without_hanging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            pid_file = root / "exec_pipe_child.pid"
+            script = (
+                "import pathlib, subprocess, sys\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
+                "print('exec-parent-done', flush=True)\n"
+            )
+            started_at = time.monotonic()
+            out = dev_cli.execute(cfg, [sys.executable, "-c", script], {}, "exec-pipe", 15)
+            self.assertIn("exec-parent-done", out)
+            self.assertLess(time.monotonic() - started_at, 8.0, "execute() hung on surviving pipe-holding child")
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while runtime.process_identity(child_pid) is not None and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertIsNone(runtime.process_identity(child_pid), f"Child {child_pid} survived execute() normal exit")
+
 
 class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
     def test_custom_configured_export_preset_name_exports_with_pe_version_and_rid(self) -> None:
@@ -647,6 +702,45 @@ class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
                     },
                     root=root,
                 )
+
+    def test_l10n_hygiene_rejects_missing_explicit_manifest_and_allows_missing_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "game").mkdir()
+            (root / "game" / "Clean.cs").write_text("public class Clean {}\n", encoding="utf-8")
+
+            # 1. No manifest explicitly configured and default path absent -> passes C#-only check cleanly.
+            cfg_default = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            self.assertFalse(cfg_default.paths.localization_manifest_explicit)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_ok = gate_cli.run_check_l10n_hygiene(cfg_default, as_json=True)
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(json.loads(buf.getvalue())["verdict"], "pass")
+
+            # 2. Explicit CLI --manifest missing -> raises ToolError.
+            with self.assertRaises(toolchain.ToolError) as ctx_cli:
+                gate_cli.run_check_l10n_hygiene(cfg_default, manifest=Path("missing/domains.json"))
+            self.assertIn("Localization manifest not found", str(ctx_cli.exception))
+
+            # 3. Explicit [gates.l10n_hygiene].manifest missing -> raises ToolError.
+            cfg_gate = config.parse_config_dict(
+                {"project": {"name": "Sample"}, "gates": {"l10n_hygiene": {"manifest": "missing/hygiene.json"}}},
+                root=root,
+            )
+            with self.assertRaises(toolchain.ToolError) as ctx_gate:
+                gate_cli.run_check_l10n_hygiene(cfg_gate)
+            self.assertIn("Localization manifest not found", str(ctx_gate.exception))
+
+            # 4. Explicit [paths].localization_manifest missing -> raises ToolError.
+            cfg_path = config.parse_config_dict(
+                {"project": {"name": "Sample"}, "paths": {"localization_manifest": "missing/paths.json"}},
+                root=root,
+            )
+            self.assertTrue(cfg_path.paths.localization_manifest_explicit)
+            with self.assertRaises(toolchain.ToolError) as ctx_path:
+                gate_cli.run_check_l10n_hygiene(cfg_path)
+            self.assertIn("Localization manifest not found", str(ctx_path.exception))
 
 
 class ReleaseConfigAndRemoteAutoTagTests(unittest.TestCase):

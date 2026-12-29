@@ -69,12 +69,13 @@ def execute(
     mode: str | None = None,
     ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
 ) -> str:
-    """Run a child command, tee output to logs_dir, and enforce exit/error/marker contracts."""
+    """Run a child command with full process-tree cleanup, tee output to logs_dir, and enforce contracts."""
     _ = mode
     logs = cfg.resolve_path(cfg.paths.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / f"{label}.log"
-    proc = subprocess.run(
+    chunks: list[str] = []
+    proc = subprocess.Popen(
         argv,
         cwd=cfg.root,
         env=env,
@@ -83,21 +84,77 @@ def execute(
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=timeout if timeout > 0 else None,
-        check=False,
+        start_new_session=(os.name != "nt"),
     )
-    log_path.write_text(proc.stdout, encoding="utf-8")
-    print(proc.stdout, end="", flush=True)
+    windows_job = _WindowsProcessJob.attach(proc)
+    pseudo_receipt: dict[str, Any] | None = None
+    try:
+        proc_identity = runtime.process_identity(proc.pid, include_exited=True)
+        if proc_identity:
+            pseudo_receipt = {"pid": proc.pid, "process_identity": proc_identity}
+    except (runtime.OwnershipError, OSError):
+        pseudo_receipt = None
+    reader: threading.Thread | None = None
+    deadline = (time.monotonic() + timeout) if timeout > 0 else None
+    timed_out = False
+    needs_tree_stop = True
+    try:
+        def pump() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                chunks.append(line)
+
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        while not _has_exited_without_reap(proc):
+            if deadline is not None and time.monotonic() >= deadline:
+                timed_out = True
+                break
+            time.sleep(0.05)
+        if not timed_out:
+            reader.join(timeout=1.0)
+            if not reader.is_alive() and not _has_surviving_owned_children(
+                proc, pseudo_receipt, windows_job=windows_job
+            ):
+                proc.wait(timeout=10)
+                if proc.poll() is not None:
+                    needs_tree_stop = False
+    finally:
+        try:
+            if needs_tree_stop or proc.poll() is None:
+                _stop_owned_process(proc, receipt=pseudo_receipt, windows_job=windows_job)
+            if reader is not None:
+                try:
+                    reader.join(timeout=5)
+                except KeyboardInterrupt:
+                    _force_kill_owned(proc, receipt=pseudo_receipt, windows_job=windows_job)
+                    raise
+        finally:
+            try:
+                if proc.stdout is not None and (reader is None or not reader.is_alive()):
+                    try:
+                        proc.stdout.close()
+                    except (OSError, ValueError):
+                        pass
+            finally:
+                if windows_job is not None:
+                    windows_job.close()
+
+    output = "".join(chunks)
+    log_path.write_text(output, encoding="utf-8")
+    print(output, end="", flush=True)
+    if timed_out:
+        raise ToolError(f"{label} timed out after {timeout}s. See {log_path}")
     if proc.returncode != 0:
         msg = f"{label} failed with exit {proc.returncode}. See {log_path}"
         if native:
-            raise development.NativeProcessError(msg, proc.returncode, proc.stdout)
+            raise development.NativeProcessError(msg, proc.returncode, output)
         raise ToolError(msg)
-    if native and _has_unexpected_native_error(proc.stdout, ignore_error_patterns):
+    if native and _has_unexpected_native_error(output, ignore_error_patterns):
         raise ToolError(f"{label} logged native errors. See {log_path}")
     if require_marker and cfg.project.smoke_marker:
-        development.check_marker(proc.stdout, cfg.project.smoke_marker, label)
-    return proc.stdout
+        development.check_marker(output, cfg.project.smoke_marker, label)
+    return output
 
 
 def execute_owned(

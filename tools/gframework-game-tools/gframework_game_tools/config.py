@@ -211,6 +211,7 @@ def _parse_paths(raw: Mapping[str, Any], project: ProjectConfig) -> PathsConfig:
         logs_dir=_expect_str(raw.get("logs_dir", f"{artifacts_dir}/logs"), "paths.logs_dir"),
         locale_dir=_expect_str(raw.get("locale_dir", f"{project.godot_project_dir}/localization"), "paths.locale_dir"),
         localization_manifest=_expect_str(raw.get("localization_manifest", "scripts/localization/domains.json"), "paths.localization_manifest"),
+        localization_manifest_explicit=("localization_manifest" in raw),
         ui_theme_path=_expect_str(raw.get("ui_theme_path", ""), "paths.ui_theme_path", allow_empty=True),
         ui_scenes=(
             _expect_str_tuple(raw["ui_scenes"], "paths.ui_scenes", allow_single_str=True)
