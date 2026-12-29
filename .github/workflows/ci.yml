@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       dotnet: ${{ steps.select.outputs.dotnet }}
-      tool: ${{ steps.select.outputs.tool }}
       docs: ${{ steps.select.outputs.docs }}
       lint: ${{ steps.select.outputs.lint }}
       codeql: ${{ steps.select.outputs.codeql }}
@@ -184,31 +183,6 @@ jobs:
           name: dotnet-test-diagnostics
           path: TestResults/
 
-  config-tool:
-    name: Config tool tests
-    needs: impact
-    if: needs.impact.outputs.tool == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-      - name: Install Bun
-        run: npm install --global bun@1.4.4 --no-audit --no-fund
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-config-tool-${{ runner.os }}-${{ hashFiles('tools/gframework-config-tool/bun.lock') }}
-          restore-keys: |
-            bun-config-tool-${{ runner.os }}-
-      - name: Install and test config tool
-        working-directory: tools/gframework-config-tool
-        run: |
-          bun install --frozen-lockfile
-          bun run test
-
   docs:
     name: Documentation build
     needs: impact
@@ -249,7 +223,7 @@ jobs:
   required-checks:
     name: CI Result
     if: always()
-    needs: [impact, governance, megalinter, build-and-test, config-tool, docs, codeql]
+    needs: [impact, governance, megalinter, build-and-test, docs, codeql]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

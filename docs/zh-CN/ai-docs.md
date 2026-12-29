@@ -38,7 +38,7 @@ GFramework 文档站在每次构建时，直接从 Markdown 源码与可编译�
 | `core` | `/GFramework/zh-CN/llms-core.txt` | `/GFramework/llms-core.txt` | `Architecture`、DI、生命周期、`ICqrsRuntime`、`IEventBus`、状态机、协程、资源租约、暂停栈及 `Core.Abstractions` |
 | `game` | `/GFramework/zh-CN/llms-game.txt` | `/GFramework/llms-game.txt` | 类型化 YAML/Schema 配置、内容包、代码模组、版本化存档、`StorageSnapshot`、UI/场景/输入路由、`Gameplay.*` 及 `Game.Abstractions` |
 | `godot` | `/GFramework/zh-CN/llms-godot.txt` | `/GFramework/llms-godot.txt` | `GodotGameHost`、主线程 `IGameDispatcher`、原生 UI/场景/开屏、InputMap、信号、设置及全部三个 Godot 实战教程 |
-| `tooling` | `/GFramework/zh-CN/llms-tooling.txt` | `/GFramework/llms-tooling.txt` | 全部 Roslyn 源码生成器、`GeWuYou.GFramework.Analyzers`（`GF_*` 规则）、`gframework-game-tools`、VS Code 配置工具、API 入口、FAQ 与故障排查 |
+| `tooling` | `/GFramework/zh-CN/llms-tooling.txt` | `/GFramework/llms-tooling.txt` | 全部 Roslyn 源码生成器、`GeWuYou.GFramework.Analyzers`（`GF_*` 规则）、`gframework-game-tools`、API 入口、FAQ 与故障排查 |
 | `networking-ecs` | `/GFramework/zh-CN/llms-networking-ecs.txt` | `/GFramework/llms-networking-ecs.txt` | 主机席位权威、零反射编解码、Godot ENet、Steamworks 传输与大厅、Arch ECS 系统及联机同步实践 |
 
 ## 单页 Markdown 镜像与 HTML 自动发现 {#mirrors}
