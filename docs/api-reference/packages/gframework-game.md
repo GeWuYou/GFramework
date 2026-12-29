@@ -346,8 +346,10 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `bool IsAutoSaveDirty { get; }` | — |
 | Property | `bool ProfileRequiresRecovery { get; }` | — |
 | Property | `Func<bool>? CanSavePredicate { get; set; }` | — |
-| Property | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
-| Property | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
+| Property | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
+| Property | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
+| Property | `IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot { get; }` | — |
+| Property | `IGuardedDocumentSlot<TProfile> ProfileDocumentSlot { get; }` | — |
 | Property | `long CheckpointGeneration { get; }` | — |
 | Property | `long LastFlushedAutoSaveRevision { get; }` | — |
 | Property | `Task PendingAutoSaveTask { get; }` | — |

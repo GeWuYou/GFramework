@@ -527,6 +527,40 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
+    /// <summary>验证 GuardedSaveWorkflow 保持 v4.0.0 具体 GuardedDocumentSlot 属性兼容，并通过 ProfileDocumentSlot/CheckpointDocumentSlot 暴露抽象接口槽。</summary>
+    [Test]
+    public void GuardedSaveWorkflow_SlotProperties_Should_PreserveConcreteCompatibilityAndExposeInterfaceSlots()
+    {
+        var storage = new InMemoryStorage();
+        using var concreteProfile = new GuardedDocumentSlot<VersionedDoc>(storage, "p.json", SerializeUtf8, ParseUtf8);
+        using var concreteCheckpoint = new GuardedDocumentSlot<VersionedDoc>(storage, "c.json", SerializeUtf8, ParseUtf8);
+        using var concreteWorkflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(
+            concreteProfile,
+            concreteCheckpoint,
+            ownsSlots: false);
+
+        GuardedDocumentSlot<VersionedDoc> legacyProfileSlot = concreteWorkflow.ProfileSlot;
+        GuardedDocumentSlot<VersionedDoc> legacyCheckpointSlot = concreteWorkflow.CheckpointSlot;
+        Assert.Multiple(() =>
+        {
+            Assert.That(legacyProfileSlot, Is.SameAs(concreteProfile));
+            Assert.That(legacyCheckpointSlot, Is.SameAs(concreteCheckpoint));
+            Assert.That(concreteWorkflow.ProfileDocumentSlot, Is.SameAs(concreteProfile));
+            Assert.That(concreteWorkflow.CheckpointDocumentSlot, Is.SameAs(concreteCheckpoint));
+        });
+
+        var customProfile = new FakeGuardedSlot<VersionedDoc>();
+        var customCheckpoint = new FakeGuardedSlot<VersionedDoc>();
+        using var customWorkflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(customProfile, customCheckpoint);
+        Assert.Multiple(() =>
+        {
+            Assert.That(customWorkflow.ProfileDocumentSlot, Is.SameAs(customProfile));
+            Assert.That(customWorkflow.CheckpointDocumentSlot, Is.SameAs(customCheckpoint));
+            Assert.That(() => customWorkflow.ProfileSlot, Throws.InvalidOperationException);
+            Assert.That(() => customWorkflow.CheckpointSlot, Throws.InvalidOperationException);
+        });
+    }
+
     private static ReadOnlyMemory<byte> SerializeUtf8(VersionedDoc doc)
     {
         var json = string.Create(CultureInfo.InvariantCulture, $$"""{"version":{{doc.Version}},"name":"{{doc.Name}}","score":{{doc.Score}}}""");

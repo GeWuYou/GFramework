@@ -78,14 +78,38 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     /// <summary>
-    ///     获取底层主档案守卫槽。
+    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的主档案守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
     /// </summary>
-    public IGuardedDocumentSlot<TProfile> ProfileSlot => _profileSlot;
+    /// <remarks>
+    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="ProfileDocumentSlot" />。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">当前主档案槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
+    public GuardedDocumentSlot<TProfile> ProfileSlot =>
+        _profileSlot as GuardedDocumentSlot<TProfile>
+        ?? throw new InvalidOperationException(
+            "ProfileSlot is only available when constructed with GuardedDocumentSlot<TProfile>; use ProfileDocumentSlot for custom IGuardedDocumentSlot<TProfile> implementations.");
 
     /// <summary>
-    ///     获取底层局内断点守卫槽。
+    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的局内断点守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
     /// </summary>
-    public IGuardedDocumentSlot<TCheckpoint> CheckpointSlot => _checkpointSlot;
+    /// <remarks>
+    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="CheckpointDocumentSlot" />。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">当前局内断点槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
+    public GuardedDocumentSlot<TCheckpoint> CheckpointSlot =>
+        _checkpointSlot as GuardedDocumentSlot<TCheckpoint>
+        ?? throw new InvalidOperationException(
+            "CheckpointSlot is only available when constructed with GuardedDocumentSlot<TCheckpoint>; use CheckpointDocumentSlot for custom IGuardedDocumentSlot<TCheckpoint> implementations.");
+
+    /// <summary>
+    ///     获取底层抽象接口类型的主档案守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
+    /// </summary>
+    public IGuardedDocumentSlot<TProfile> ProfileDocumentSlot => _profileSlot;
+
+    /// <summary>
+    ///     获取底层抽象接口类型的局内断点守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
+    /// </summary>
+    public IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot => _checkpointSlot;
 
     /// <summary>
     ///     获取最近一次有效加载或保存的主档案实例。

@@ -348,8 +348,10 @@ generated: true
 | 属性 | `bool IsAutoSaveDirty { get; }` | 获取当前是否存在尚未刷盘的自动存档脏标记。 |
 | 属性 | `bool ProfileRequiresRecovery { get; }` | 获取主档案槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
 | 属性 | `Func<bool>? CanSavePredicate { get; set; }` | 获取或设置可选的保存允许谓词；返回 `false` 时阻止自动存档刷盘并保留脏标记等待条件恢复。 |
-| 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层局内断点守卫槽。 |
-| 属性 | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层主档案守卫槽。 |
+| 属性 | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的局内断点守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
+| 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的主档案守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
+| 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot { get; }` | 获取底层抽象接口类型的局内断点守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
+| 属性 | `IGuardedDocumentSlot<TProfile> ProfileDocumentSlot { get; }` | 获取底层抽象接口类型的主档案守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
 | 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
 | 属性 | `long LastFlushedAutoSaveRevision { get; }` | 获取最近一次已成功落盘的自动存档修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |

@@ -238,7 +238,7 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 - **`SaveCatalogStore<TEntry, TPayload>`**：把“槽位目录索引文档”和“多份独立槽位载荷”组合成事务语义。它强制要求每个 `slotId` 对应唯一的 `payloadKey`；如果写目录失败或被取消，会自动回滚内存目录项和旧载荷快照。支持设置 `OffloadSerialization = true`，将后台序列化透传至目录槽与全部独立载荷槽。
 - **UTF-8 零中转编解码与单文件自动迁移**：`VersionedDocumentStore<T>` 与 `GuardedDocumentSlot<T>` 除了文本委托外，还提供直接接受 `IStorageBackup` 与 `Func<T, ReadOnlyMemory<byte>>` / `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` 的构造重载，避免 UTF-16 与 `byte[]` 二次分配；同时可直接挂载可选 `SaveMigrationGraph`（与 `TargetVersion`、`VersionPropertyName`），在加载旧版本 JSON 文档时自动执行多跳迁移，并保留原磁盘指纹以支持受保护写回。
-- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`（接口注入与防抖重试）**：接受 `IGuardedDocumentSlot<T>` 抽象接口（并保留具体 `GuardedDocumentSlot<T>` 构造重载以兼容 `v4.0.0`），专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。配置 `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` 与 `CanSavePredicate` 后，每帧推进 `TryStepAutoSave` 即可实现空闲合并、最小写入间隔限流、最大脏龄防饥饿、修订号短路与失败自动恢复脏态重试；关键节点可通过 `TryFlushAutoSaveImmediate` 绕过防抖窗口立即落盘。
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`（接口注入与防抖重试）**：接受 `IGuardedDocumentSlot<T>` 抽象接口（同时保留具体 `GuardedDocumentSlot<T>` 构造重载与 `ProfileSlot`/`CheckpointSlot` 属性签名以完全兼容 `v4.0.0`，并额外提供 `ProfileDocumentSlot`/`CheckpointDocumentSlot` 访问自定义接口槽），专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。配置 `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` 与 `CanSavePredicate` 后，每帧推进 `TryStepAutoSave` 即可实现空闲合并、最小写入间隔限流、最大脏龄防饥饿、修订号短路与失败自动恢复脏态重试；关键节点可通过 `TryFlushAutoSaveImmediate` 绕过防抖窗口立即落盘。
 
 ```csharp
 using GFramework.Game.Abstractions.Data;
