@@ -15,7 +15,7 @@ Fixed timing and deterministic simulation steps.
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Timing` |
 | Assembly | `GFramework.Gameplay.Timing` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 1 |
 | Documented Types | 14 |
 
@@ -27,11 +27,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Core.Time`](#ns-gframework-core-time) | 14 |
+| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 14 |
 
-## `GFramework.Core.Time` {#ns-gframework-core-time}
+## `GFramework.Gameplay.Timing` {#ns-gframework-gameplay-timing}
 
-### `ActionClock<TActorId>` {#type-gframework-core-time-actionclock-1}
+### `ActionClock<TActorId>` {#type-gframework-gameplay-timing-actionclock-1}
 
 `public sealed class ActionClock<TActorId>`
 
@@ -50,7 +50,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void Register(TActorId actorId, double speed, double initialEnergy)` | — |
 | Method | `void RestoreState(ReadOnlySpan<ActionClockActorState<TActorId>> states)` | — |
 
-### `ActionClockActorState<TActorId>` {#type-gframework-core-time-actionclockactorstate-1}
+### `ActionClockActorState<TActorId>` {#type-gframework-gameplay-timing-actionclockactorstate-1}
 
 `public readonly struct ActionClockActorState<TActorId>`
 
@@ -62,7 +62,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `long Order { get; init; }` | — |
 | Property | `TActorId ActorId { get; init; }` | — |
 
-### `CooldownSet<TKey>` {#type-gframework-core-time-cooldownset-1}
+### `CooldownSet<TKey>` {#type-gframework-gameplay-timing-cooldownset-1}
 
 `public sealed class CooldownSet<TKey>`
 
@@ -82,7 +82,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void Start(TKey key, double durationSeconds)` | — |
 | Method | `void StartOrExtend(TKey key, double durationSeconds)` | — |
 
-### `CooldownSnapshot<TKey>` {#type-gframework-core-time-cooldownsnapshot-1}
+### `CooldownSnapshot<TKey>` {#type-gframework-gameplay-timing-cooldownsnapshot-1}
 
 `public readonly struct CooldownSnapshot<TKey>`
 
@@ -93,7 +93,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `double TotalSeconds { get; init; }` | — |
 | Property | `TKey Key { get; init; }` | — |
 
-### `CoyoteTime` {#type-gframework-core-time-coyotetime}
+### `CoyoteTime` {#type-gframework-gameplay-timing-coyotetime}
 
 `public sealed class CoyoteTime`
 
@@ -114,7 +114,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Method | `void MarkGrounded()` | Marks the actor as grounded, re-arming the trigger state and refilling `CoyoteTime.RemainingTime`. |
 | Method | `void Reset()` | Resets all state to ungrounded with zero remaining grace time. |
 
-### `FixedTimestepClock` {#type-gframework-core-time-fixedtimestepclock}
+### `FixedTimestepClock` {#type-gframework-gameplay-timing-fixedtimestepclock}
 
 `public sealed class FixedTimestepClock`
 
@@ -140,7 +140,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Method | `void Reset(long totalSteps, double accumulator)` | — |
 | Method | `void RestoreState(FixedTimestepState state)` | — |
 
-### `FixedTimestepOptions` {#type-gframework-core-time-fixedtimestepoptions}
+### `FixedTimestepOptions` {#type-gframework-gameplay-timing-fixedtimestepoptions}
 
 `public sealed class FixedTimestepOptions`
 
@@ -154,7 +154,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Property | `FixedTimestepOverflow Overflow { get; init; }` | — |
 | Property | `int MaxStepsPerAdvance { get; init; }` | — |
 
-### `FixedTimestepOverflow` {#type-gframework-core-time-fixedtimestepoverflow}
+### `FixedTimestepOverflow` {#type-gframework-gameplay-timing-fixedtimestepoverflow}
 
 `public enum FixedTimestepOverflow`
 
@@ -164,7 +164,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Field | `DropOverflow` | — |
 | Field | `KeepOneStep` | — |
 
-### `FixedTimestepState` {#type-gframework-core-time-fixedtimestepstate}
+### `FixedTimestepState` {#type-gframework-gameplay-timing-fixedtimestepstate}
 
 `public readonly struct FixedTimestepState`
 
@@ -177,20 +177,30 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Property | `double TimeScale { get; init; }` | — |
 | Property | `long TotalSteps { get; init; }` | — |
 
-### `InputBuffer` {#type-gframework-core-time-inputbuffer}
+### `InputBuffer` {#type-gframework-gameplay-timing-inputbuffer}
 
 `public sealed class InputBuffer`
 
-String-keyed convenience `InputBuffer<T>` defaulting to `StringComparer.Ordinal`.
+String-keyed convenience wrapper over `InputBuffer<T>` defaulting to `StringComparer.Ordinal`.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` with a positive default expiration window. |
 | Constructor | `InputBuffer(IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` without a default expiration window. |
+| Property | `double DefaultDurationSeconds { get; }` | Gets the configured default buffer duration in seconds, or `0` if none was specified. |
+| Property | `int BufferedCount { get; }` | Gets the number of actions currently buffered and unexpired. |
+| Method | `bool Clear(string action)` | Inherited documentation. |
+| Method | `bool HasBuffered(string action)` | Inherited documentation. |
+| Method | `bool TryConsume(string action)` | Inherited documentation. |
+| Method | `double GetRemaining(string action)` | Inherited documentation. |
+| Method | `int Advance(double deltaSeconds)` | Inherited documentation. |
+| Method | `void Buffer(string action)` | Inherited documentation. |
+| Method | `void Buffer(string action, double durationSeconds)` | Inherited documentation. |
+| Method | `void Clear()` | Inherited documentation. |
 
-### `InputBuffer<TAction>` {#type-gframework-core-time-inputbuffer-1}
+### `InputBuffer<TAction>` {#type-gframework-gameplay-timing-inputbuffer-1}
 
-`public class InputBuffer<TAction>`
+`public sealed class InputBuffer<TAction>`
 
 Deterministic, zero-steady-state-allocation action input buffer that retains recent action presses for a configurable expiration window until consumed or expired.
 
@@ -211,7 +221,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `void Buffer(TAction action, double durationSeconds)` | Buffers `action` for `durationSeconds` seconds. If the action is already buffered with a longer remaining window, the longer remaining window is preserved. |
 | Method | `void Clear()` | Clears all currently buffered actions. |
 
-### `TimedEffectSnapshot<TKey>` {#type-gframework-core-time-timedeffectsnapshot-1}
+### `TimedEffectSnapshot<TKey>` {#type-gframework-gameplay-timing-timedeffectsnapshot-1}
 
 `public readonly struct TimedEffectSnapshot<TKey>`
 
@@ -226,7 +236,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Property | `int Stacks { get; init; }` | — |
 | Property | `TKey Key { get; init; }` | — |
 
-### `TimedEffectStackPolicy` {#type-gframework-core-time-timedeffectstackpolicy}
+### `TimedEffectStackPolicy` {#type-gframework-gameplay-timing-timedeffectstackpolicy}
 
 `public enum TimedEffectStackPolicy`
 
@@ -238,7 +248,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Field | `RefreshDuration` | — |
 | Field | `Replace` | — |
 
-### `TimedEffectTracker<TKey>` {#type-gframework-core-time-timedeffecttracker-1}
+### `TimedEffectTracker<TKey>` {#type-gframework-gameplay-timing-timedeffecttracker-1}
 
 `public sealed class TimedEffectTracker<TKey>`
 

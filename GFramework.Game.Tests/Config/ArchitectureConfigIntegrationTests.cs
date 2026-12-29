@@ -7,6 +7,7 @@ using GFramework.Core.Architectures;
 using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Config.Generated;
 using Microsoft.Extensions.DependencyInjection;
 

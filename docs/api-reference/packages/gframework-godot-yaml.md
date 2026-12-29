@@ -25,11 +25,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Config`](#ns-gframework-godot-config) | 3 |
+| [`GFramework.Godot.Yaml.Config`](#ns-gframework-godot-yaml-config) | 3 |
 
-## `GFramework.Godot.Config` {#ns-gframework-godot-config}
+## `GFramework.Godot.Yaml.Config` {#ns-gframework-godot-yaml-config}
 
-### `GodotYamlConfigLoader` {#type-gframework-godot-config-godotyamlconfigloader}
+### `GodotYamlConfigLoader` {#type-gframework-godot-yaml-config-godotyamlconfigloader}
 
 `public sealed class GodotYamlConfigLoader`
 
@@ -44,7 +44,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | — |
 | Method | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | — |
 
-### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-config-godotyamlconfigloaderoptions}
+### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-yaml-config-godotyamlconfigloaderoptions}
 
 `public sealed class GodotYamlConfigLoaderOptions`
 
@@ -56,7 +56,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string RuntimeCacheRootPath { get; init; }` | — |
 | Property | `string SourceRootPath { get; init; }` | — |
 
-### `GodotYamlConfigTableSource` {#type-gframework-godot-config-godotyamlconfigtablesource}
+### `GodotYamlConfigTableSource` {#type-gframework-godot-yaml-config-godotyamlconfigtablesource}
 
 `public sealed class GodotYamlConfigTableSource`
 

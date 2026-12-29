@@ -499,11 +499,7 @@ public sealed partial class SteamworksPlatform
     /// </summary>
     internal sealed class LobbyOwnershipCoordinator
     {
-#if NET9_0_OR_GREATER
         private readonly Lock _syncRoot = new();
-#else
-        private readonly object _syncRoot = new();
-#endif
         private ulong _activeLobbyId;
         private long _generation;
 

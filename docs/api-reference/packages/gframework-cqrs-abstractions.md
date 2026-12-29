@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Cqrs.Abstractions` |
 | Assembly | `GFramework.Cqrs.Abstractions` |
-| Target Frameworks | `netstandard2.1` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 3 |
 | Documented Types | 25 |
 

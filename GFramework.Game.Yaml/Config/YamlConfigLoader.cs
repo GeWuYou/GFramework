@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Config;
 using YamlDotNet.Serialization.NamingConventions;
 using YamlDotNet.Serialization;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     基于文件目录的 YAML 配置加载器。

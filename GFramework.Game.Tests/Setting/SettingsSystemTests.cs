@@ -33,9 +33,9 @@ public sealed class SettingsSystemTests
 
         successful.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Once);
         failing.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Once);
-        Assert.That(events.OfType<SettingsApplyingEvent<ISettingsSection>>().Count(), Is.EqualTo(2));
-        Assert.That(events.OfType<SettingsAppliedEvent<ISettingsSection>>().Count(value => value.Success), Is.EqualTo(1));
-        Assert.That(events.OfType<SettingsAppliedEvent<ISettingsSection>>().Count(value => !value.Success), Is.EqualTo(1));
+        Assert.That(events.OfType<SettingsApplyingEvent<IApplyAbleSettings>>().Count(), Is.EqualTo(2));
+        Assert.That(events.OfType<SettingsAppliedEvent<IApplyAbleSettings>>().Count(value => value.Success), Is.EqualTo(1));
+        Assert.That(events.OfType<SettingsAppliedEvent<IApplyAbleSettings>>().Count(value => !value.Success), Is.EqualTo(1));
     }
 
     /// <summary>Persistence receives the caller token rather than a separate context-based lifetime.</summary>

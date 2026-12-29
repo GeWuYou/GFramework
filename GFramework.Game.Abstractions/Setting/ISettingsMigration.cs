@@ -47,5 +47,5 @@ public interface ISettingsMigration
     /// </summary>
     /// <param name="oldData">需要迁移的旧版设置数据</param>
     /// <returns>迁移后的新版设置数据</returns>
-    ISettingsSection Migrate(ISettingsSection oldData);
+    ISettingsData Migrate(ISettingsData oldData);
 }

@@ -15,7 +15,7 @@ Test-framework-agnostic, AOT-compatible test doubles and harnesses for GFramewor
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Testing` |
 | Assembly | `GFramework.Testing` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 7 |
 | Documented Types | 24 |
 

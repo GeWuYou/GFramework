@@ -27,11 +27,7 @@ public sealed partial class RuntimePerformanceMonitor : IRuntimePerformanceMonit
 
     private sealed class ThreadScopeStack
     {
-#if NET9_0_OR_GREATER
         public readonly Lock Sync = new();
-#else
-        public readonly object Sync = new();
-#endif
         public readonly ScopeStackFrame[] Frames = new ScopeStackFrame[MaxScopeStackDepth];
         public int Depth;
         public readonly WeakReference<RuntimePerformanceMonitor> RegisteredMonitor = new(null!);
@@ -65,11 +61,7 @@ public sealed partial class RuntimePerformanceMonitor : IRuntimePerformanceMonit
         public double Value;
     }
 
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly ILogger? _logger;
     private double[] _frameMsRing;
     private double[] _sortedScratch;

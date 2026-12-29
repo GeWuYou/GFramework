@@ -43,11 +43,7 @@ public sealed class DiagnosticSessionJournal : IDisposable
     private const int DefaultArtifactReadLimitBytes = 256 * 1024;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
 
     private DiagnosticSessionMetadata? _metadata;
     private DiagnosticSessionMetadata? _previousUncleanSession;

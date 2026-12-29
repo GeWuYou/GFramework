@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     表示单个 YAML 文件中提取出的跨表引用。

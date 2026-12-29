@@ -21,11 +21,7 @@ public sealed class ArchWorldRegistry(World defaultWorld, bool ownsDefaultWorld 
 {
     private readonly World _defaultWorld = defaultWorld ?? throw new ArgumentNullException(nameof(defaultWorld));
     private readonly bool _ownsDefaultWorld = ownsDefaultWorld;
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly Dictionary<string, WorldEntry> _worlds = new(StringComparer.Ordinal);
     private bool _disposed;
 

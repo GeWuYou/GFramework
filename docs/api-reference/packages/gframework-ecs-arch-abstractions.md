@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Ecs.Arch.Abstractions` |
 | Assembly | `GFramework.Ecs.Arch.Abstractions` |
-| Target Frameworks | `netstandard2.1` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 1 |
 | Documented Types | 6 |
 

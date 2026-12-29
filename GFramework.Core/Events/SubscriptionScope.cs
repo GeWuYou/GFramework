@@ -7,11 +7,7 @@ namespace GFramework.Core.Events;
 /// <remarks>Adding after disposal immediately disposes the token. Cleanup executes outside the lock.</remarks>
 public sealed class SubscriptionScope : IDisposable
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private List<IDisposable>? _subscriptions = [];
 
     /// <summary>Transfer a token into this scope.</summary>

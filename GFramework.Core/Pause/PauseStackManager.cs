@@ -21,13 +21,8 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 {
     private readonly List<IPauseHandler> _handlers = [];
     private IPauseHandler[] _handlersSnapshot = [];
-#if NET9_0_OR_GREATER
     // 使用无需 Dispose 的专用锁，消除并发读与 DestroyAsync 之间的 ReaderWriterLockSlim 释放竞态。
     private readonly System.Threading.Lock _lock = new();
-#else
-    // net8.0 目标回退到无需 Dispose 的 object 锁，保持多目标兼容性。
-    private readonly object _lock = new();
-#endif
     private readonly ILogger _logger = logger ?? NullLogger<PauseStackManager>.Instance;
     private readonly Dictionary<PauseGroup, List<PauseEntry>> _pauseStacks = [];
     private readonly Dictionary<PauseGroup, bool> _notifiedPausedStates = [];

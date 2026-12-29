@@ -31,11 +31,7 @@ public sealed class FrameTimeHistogram
 
     private static readonly double[] _bucketUpperBoundsMs = [8.0, 12.0, 16.7, 25.0, 33.3, 50.0, 100.0];
 
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly long[] _bucketCounts = new long[8];
     private readonly double[] _windowRing;
     private readonly double[] _sortScratch;

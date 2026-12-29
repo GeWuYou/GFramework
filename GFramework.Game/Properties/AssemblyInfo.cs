@@ -4,5 +4,6 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("GFramework.Game.Tests")]
+[assembly: InternalsVisibleTo("GFramework.Game.Modding")]
 [assembly: InternalsVisibleTo("GFramework.Game.Yaml")]
 [assembly: InternalsVisibleTo("GFramework.Godot")]

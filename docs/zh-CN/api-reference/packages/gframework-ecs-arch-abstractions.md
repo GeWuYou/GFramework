@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Ecs.Arch.Abstractions` |
 | 程序集 | `GFramework.Ecs.Arch.Abstractions` |
-| 目标框架 | `netstandard2.1` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
 | 已记录类型数 | 6 |
 

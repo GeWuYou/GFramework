@@ -5,7 +5,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
-using GFramework.Godot.Config;
+using GFramework.Game.Yaml.Config;
+using GFramework.Godot.Yaml.Config;
 
 namespace GFramework.Godot.Tests.Config;
 

@@ -11,9 +11,12 @@
     -->
     <PropertyGroup>
         <PackageId>GeWuYou.$(AssemblyName)</PackageId>
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <MeziantouPolyfill_IncludedPolyfills>T:System.Diagnostics.CodeAnalysis.NotNullWhenAttribute</MeziantouPolyfill_IncludedPolyfills>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <IsAotCompatible>true</IsAotCompatible>
+        <IsTrimmable>true</IsTrimmable>
         <EnableGFrameworkPackageTransitiveGlobalUsings>true</EnableGFrameworkPackageTransitiveGlobalUsings>
         <PackageReadmeFile>README.md</PackageReadmeFile>
     </PropertyGroup>
@@ -25,17 +28,6 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions"/>
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"/>
-    </ItemGroup>
-    <!-- Declare trim/AOT metadata for netstandard2.1 abstractions without triggering NETSDK1210/NETSDK1212. -->
-    <ItemGroup>
-        <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-            <_Parameter1>IsTrimmable</_Parameter1>
-            <_Parameter2>True</_Parameter2>
-        </AssemblyAttribute>
-        <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-            <_Parameter1>IsAotCompatible</_Parameter1>
-            <_Parameter2>True</_Parameter2>
-        </AssemblyAttribute>
     </ItemGroup>
 
     <!-- Package the module guide named by PackageReadmeFile. -->

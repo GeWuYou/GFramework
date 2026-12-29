@@ -10,11 +10,7 @@ namespace GFramework.Core.Resource;
 internal sealed class ResourceHandle<T>(T resource, string path, Func<IResourceHandle<T>> retain, Action release)
     : IResourceHandle<T> where T : class
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private bool _disposed;
 
     /// <inheritdoc />

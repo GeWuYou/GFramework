@@ -21,7 +21,7 @@ def main() -> None:
         name = "DodgeTheCreeps." + suffix
         project = root / "Samples" / name / (name + ".csproj")
         subprocess.run(["dotnet", "build", str(project), "-c", args.configuration], cwd=root, check=True)
-        output = project.parent / "bin" / args.configuration / "net8.0"
+        output = project.parent / "bin" / args.configuration / "net10.0"
         destination = root / "Samples" / "DodgeTheCreeps" / "content_sources" / pack_id
         destination.mkdir(parents=True, exist_ok=True)
         # Shared contracts and Harmony are supplied by the host, never bundled as private mod copies.

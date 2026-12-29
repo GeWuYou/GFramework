@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Config;
 using YamlDotNet.Serialization.NamingConventions;
 using YamlDotNet.Serialization;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载 YAML 配置跨表引用完整性校验实现。

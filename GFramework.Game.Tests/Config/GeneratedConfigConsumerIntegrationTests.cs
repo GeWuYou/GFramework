@@ -4,6 +4,7 @@
 using System.IO;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Config.Generated;
 
 namespace GFramework.Game.Tests.Config;

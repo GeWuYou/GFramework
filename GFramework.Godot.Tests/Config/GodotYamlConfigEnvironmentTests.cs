@@ -3,7 +3,7 @@
 
 using System.IO;
 using System.Text;
-using GFramework.Godot.Config;
+using GFramework.Godot.Yaml.Config;
 
 namespace GFramework.Godot.Tests.Config;
 

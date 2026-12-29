@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Game.Harmony` |
 | 程序集 | `GFramework.Game.Harmony` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
 | 已记录类型数 | 4 |
 

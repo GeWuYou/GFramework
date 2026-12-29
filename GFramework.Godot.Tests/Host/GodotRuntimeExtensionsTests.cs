@@ -15,7 +15,7 @@ using GFramework.Game.UI;
 using GFramework.Godot.Host;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 

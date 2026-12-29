@@ -32,11 +32,7 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     private readonly GameInMemoryStorage _inner = new(serializer);
     private readonly List<FaultRule> _faultRules = [];
     private readonly List<StorageOperationRecord> _operations = [];
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private Func<StorageFaultContext, Exception?>? _faultInjector;
 
     /// <summary>

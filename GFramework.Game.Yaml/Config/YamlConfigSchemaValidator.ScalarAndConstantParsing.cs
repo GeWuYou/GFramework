@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载数组/标量校验入口、枚举值与常量结构解析逻辑。

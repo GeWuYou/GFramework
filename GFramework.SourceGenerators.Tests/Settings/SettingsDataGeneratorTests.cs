@@ -36,8 +36,7 @@ public sealed class SettingsDataGeneratorTests
         }
         namespace GFramework.Game.Abstractions.Setting
         {
-            public interface ISettingsSection { }
-            public interface IResettable : ISettingsSection { void Reset(); }
+            public interface IResettable { void Reset(); }
             public interface ISettingsData : IResettable, GFramework.Game.Abstractions.Data.IVersionedData, GFramework.Core.Abstractions.Data.ILoadableFrom<ISettingsData> { }
         }
         """;

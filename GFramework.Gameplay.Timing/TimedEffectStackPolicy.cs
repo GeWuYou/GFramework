@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     定义同名定时状态效果（Buff / Debuff / DoT）重复施加时的叠加与续期策略。

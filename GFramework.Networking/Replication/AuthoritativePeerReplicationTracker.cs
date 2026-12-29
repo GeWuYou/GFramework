@@ -4,9 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if NET9_0_OR_GREATER
 using System.Threading;
-#endif
 
 namespace GFramework.Networking.Replication;
 
@@ -20,11 +18,7 @@ namespace GFramework.Networking.Replication;
 /// </remarks>
 public sealed class AuthoritativePeerReplicationTracker
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
 
     private readonly Dictionary<int, MutablePeerState> _peers = [];
 

@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Networking.Steam` |
 | 程序集 | `GFramework.Networking.Steam` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 6 |
 | 已记录类型数 | 56 |
 

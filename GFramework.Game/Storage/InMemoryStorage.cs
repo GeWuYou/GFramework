@@ -25,11 +25,7 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     private readonly ISerializer? _serializer = serializer;
     private readonly Dictionary<string, byte[]> _entries = new(StringComparer.Ordinal);
     private readonly HashSet<string> _directories = new(StringComparer.Ordinal);
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
 
     /// <summary>
     ///     获取当前存储中的条目数量。

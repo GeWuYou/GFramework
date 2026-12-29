@@ -3,7 +3,7 @@
 
 using GFramework.Godot.Audio;
 using GFramework.Godot.Host;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using GFramework.Godot.Setting.Data;
 
 namespace GFramework.Godot.Tests.Host;

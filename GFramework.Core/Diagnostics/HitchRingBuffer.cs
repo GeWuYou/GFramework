@@ -15,11 +15,7 @@ public sealed class HitchRingBuffer<TSample>
 {
     private readonly record struct Entry(long Sequence, TSample Sample);
 
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly Entry[] _ring;
     private int _head;
     private int _count;

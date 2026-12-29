@@ -14,17 +14,6 @@ namespace GFramework.Core.Tests.Property;
 public class BindablePropertyTests
 {
     /// <summary>
-    ///     测试清理方法，在每个测试方法执行后重置比较器
-    /// </summary>
-    [TearDown]
-    public void TearDown()
-    {
-#pragma warning disable CS0618 // 测试旧版静态默认比较器兼容性后的状态清理
-        BindableProperty<string>.Comparer = (a, b) => a?.Equals(b, StringComparison.Ordinal) ?? b == null;
-#pragma warning restore CS0618
-    }
-
-    /// <summary>
     ///     测试获取值时应返回默认值
     /// </summary>
     [Test]
@@ -130,21 +119,17 @@ public class BindablePropertyTests
         var comparerWasCalled = false;
         var comparisonResult = false;
 
-        // 设置自定义比较器（验证旧版静态默认比较器向后兼容性）
-#pragma warning disable CS0618
-        BindableProperty<string>.Comparer = (a, b) =>
-        {
-            comparerWasCalled = true;
-            comparisonResult = a.Length == b.Length;
-            return comparisonResult;
-        };
-#pragma warning restore CS0618
-
-        var property = new BindableProperty<string>("test");
+        var property = new BindableProperty<string>("test")
+            .WithComparer((a, b) =>
+            {
+                comparerWasCalled = true;
+                comparisonResult = a.Length == b.Length;
+                return comparisonResult;
+            });
         var count = 0;
 
         property.Register(_ => { count++; });
-        property.Value = "test";
+        property.Value = "abcd";
 
         Assert.That(comparerWasCalled, Is.True, "自定义比较器应该被调用");
         Assert.That(comparisonResult, Is.True, "比较结果应该是true（相同长度）");

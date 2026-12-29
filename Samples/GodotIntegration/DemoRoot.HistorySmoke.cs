@@ -1,29 +1,33 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Architectures;
 using GFramework.Core.Architectures;
+using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.UI;
-using GFramework.Godot.Architectures;
+using GFramework.Game.Runtime;
 using GFramework.Godot.UI;
 using Godot;
-
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GodotIntegration;
 
 public partial class DemoRoot
 {
-    /// <summary>Checks inherited startup hooks and native pause inheritance through the actual Godot host.</summary>
+    /// <summary>Checks async architecture host startup hooks and native pause inheritance through the actual Godot host.</summary>
     private async Task VerifyHistoricalHostContractsAsync()
     {
-        var architecture = new StartupHookArchitecture();
+        var context = SynchronizationContext.Current
+            ?? throw new InvalidOperationException("Godot startup requires the native synchronization context.");
+        var architecture = new StartupHookArchitecture(this, new SynchronizationContextGameDispatcher(context));
         await using (architecture.ConfigureAwait(true))
         {
-            await architecture.InitializeAsync(cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
-            Require(architecture.StartCount == 1 && architecture.HostReady && architecture.ModuleAttached,
-                "Godot startup skipped the inherited synchronous hook or ran it before native attachment");
+            await architecture.InitializeAsync(cancellationToken: CancellationToken.None).ConfigureAwait(true);
+            Require(architecture.StartCount == 1 && architecture.HostReady,
+                "Godot async host startup skipped the startup hook or ran it off the main thread");
         }
         var mount = new Control { Name = "PausedUiMountProbe", ProcessMode = ProcessModeEnum.Always };
         var control = new Control();
@@ -33,7 +37,7 @@ public partial class DemoRoot
         var wasPaused = GetTree().Paused;
         try
         {
-            await view.OpenAsync(cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
+            await view.OpenAsync(cancellationToken: CancellationToken.None).ConfigureAwait(true);
             GetTree().Paused = true;
             Require(!control.CanProcess(), "A normal inherited UI view continued processing below an Always mount");
         }
@@ -46,54 +50,41 @@ public partial class DemoRoot
         GD.Print("GFRAMEWORK_SMOKE_CHECKS history-startup-hook,ui-pause-policy: PASS");
     }
 
-    /// <summary>Observes the exact ordering of native module attachment and the inherited startup extension point.</summary>
-    private sealed class StartupHookArchitecture : AbstractArchitecture
+    /// <summary>Observes main-thread host startup through <see cref="Architecture" /> and <see cref="IAsyncArchitectureHost" />.</summary>
+    private sealed class StartupHookArchitecture(Node hostRoot, IGameDispatcher dispatcher) : Architecture, IAsyncArchitectureHost
     {
-        private readonly StartupHookModule _module = new();
         private readonly int _hostThread = System.Environment.CurrentManagedThreadId;
-        /// <summary>Number of synchronous startup hook calls.</summary>
+
+        /// <summary>Number of startup hook calls.</summary>
         public int StartCount
         {
             get; private set;
         }
-        /// <summary>Whether the hook observed its ready native root on the original Godot thread.</summary>
+
+        /// <summary>Whether the hook observed the live host node on the original Godot thread.</summary>
         public bool HostReady
         {
             get; private set;
         }
-        /// <summary>Whether the hook saw module attachment already completed.</summary>
-        public bool ModuleAttached
-        {
-            get; private set;
-        }
+
         /// <inheritdoc />
-        protected override void InstallModules(IServiceCollection services) => InstallGodotModule(services, _module);
+        protected override void ConfigureServices(IServiceCollection services)
+        {
+        }
+
+        /// <inheritdoc />
+        ValueTask IAsyncArchitectureHost.StartHostAsync(CancellationToken cancellationToken) =>
+            new(dispatcher.InvokeAsync(() =>
+            {
+                OnStarted();
+                return Task.CompletedTask;
+            }, cancellationToken));
+
         /// <inheritdoc />
         protected override void OnStarted()
         {
             StartCount++;
-            HostReady = ArchitectureRoot.IsInsideTree() && System.Environment.CurrentManagedThreadId == _hostThread;
-            ModuleAttached = _module.Attached;
+            HostReady = hostRoot.IsInsideTree() && System.Environment.CurrentManagedThreadId == _hostThread;
         }
-    }
-
-    /// <summary>Supplies a real native child whose attachment must precede inherited host setup.</summary>
-    private sealed class StartupHookModule : IGodotModule
-    {
-        /// <inheritdoc />
-        public Node Node { get; } = new();
-        /// <summary>Whether the production OnAttach callback has run.</summary>
-        public bool Attached
-        {
-            get; private set;
-        }
-        /// <inheritdoc />
-        public void ConfigureServices(IServiceCollection services)
-        {
-        }
-        /// <inheritdoc />
-        public void OnAttach(Architecture architecture) => Attached = true;
-        /// <inheritdoc />
-        public void OnDetach() => Attached = false;
     }
 }

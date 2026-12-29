@@ -7,6 +7,7 @@ using GFramework.Core.Coroutine;
 using GFramework.Core.Events;
 using GFramework.Core.Pool;
 using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 namespace GFramework.Core.Tests.Performance;
 
@@ -317,11 +318,7 @@ public sealed class CoreAllocationContractTests
             Assert.Multiple(() =>
             {
                 Assert.That(notifications, Is.EqualTo(10_020));
-#if NET9_0_OR_GREATER
                 Assert.That(allocated, Is.Zero, "BindableProperty changed notification must allocate 0 bytes on .NET 9+.");
-#else
-                Assert.That(allocated, Is.GreaterThanOrEqualTo(0));
-#endif
             });
         }
         finally

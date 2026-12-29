@@ -54,7 +54,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="GeWuYou.GFramework.Game.SourceGenerators.targets" Pack="true" PackagePath="build" Visible="false"/>
+        <None Include="GeWuYou.GFramework.Game.SourceGenerators.targets" Pack="true" PackagePath="buildTransitive" Visible="false"/>
     </ItemGroup>
 
     <!-- Package the module guide named by PackageReadmeFile. -->

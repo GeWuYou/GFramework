@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Game` |
 | 程序集 | `GFramework.Game` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
-| 命名空间数 | 14 |
-| 已记录类型数 | 86 |
+| 目标框架 | `net10.0` |
+| 命名空间数 | 13 |
+| 已记录类型数 | 82 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -30,7 +30,6 @@ generated: true
 | [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
-| [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
@@ -392,7 +391,6 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 使用具体 `GuardedDocumentSlot<T>` 实例初始化单文件守卫存档工作流（保留 `v4.0.0` 二进制与源码签名兼容）。 |
 | 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, AutoSaveDebounceOptions? debounceOptions, Func<bool>? canSavePredicate, bool ownsSlots)` | 使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。 |
 | 构造函数 | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 协调主档案（Profile）与局内断点（Checkpoint）两个 `IGuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、防抖节流与高优先级直通刷盘、双阶段结算与断点清理， 避免游戏侧重复编排双槽状态机。 |
 | 属性 | `AutoSaveDebounceOptions? AutoSaveDebounce { get; set; }` | 获取或设置可选的自动存档防抖与节流参数；为 `null` 时禁用防抖延迟。 |
@@ -403,10 +401,8 @@ generated: true
 | 属性 | `bool IsAutoSaveDirty { get; }` | 获取当前是否存在尚未刷盘的自动存档脏标记。 |
 | 属性 | `bool ProfileRequiresRecovery { get; }` | 获取主档案槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
 | 属性 | `Func<bool>? CanSavePredicate { get; set; }` | 获取或设置可选的保存允许谓词；返回 `false` 时阻止自动存档刷盘并保留脏标记等待条件恢复。 |
-| 属性 | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的局内断点守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
-| 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层具体 `GuardedDocumentSlot<T>` 类型的主档案守卫槽（保留 `v4.0.0` 源码与二进制属性签名兼容）。 |
-| 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot { get; }` | 获取底层抽象接口类型的局内断点守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
-| 属性 | `IGuardedDocumentSlot<TProfile> ProfileDocumentSlot { get; }` | 获取底层抽象接口类型的主档案守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
+| 属性 | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层抽象接口类型的局内断点守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
+| 属性 | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层抽象接口类型的主档案守卫槽，支持任意 `IGuardedDocumentSlot<T>` 实现。 |
 | 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
 | 属性 | `long LastFlushedAutoSaveRevision { get; }` | 获取最近一次已成功落盘的自动存档修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
@@ -843,53 +839,6 @@ generated: true
 | 构造函数 | `UiInputDispatcher(IUiInputActionMap actionMap, IUiService service)` | — |
 | 方法 | `Task<bool> DispatchAsync(string actionName, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
-## `GFramework.Game.Modding` {#ns-gframework-game-modding}
-
-### `CodeModAdmission` {#type-gframework-game-modding-codemodadmission}
-
-`public sealed class CodeModAdmission`
-
-### `GameModException` {#type-gframework-game-modding-gamemodexception}
-
-`public sealed class GameModException`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GameModException(string packId, string phase, Exception innerException)` | — |
-| 属性 | `string PackId { get; }` | — |
-| 属性 | `string Phase { get; }` | — |
-
-### `GameModHost` {#type-gframework-game-modding-gamemodhost}
-
-`public sealed class GameModHost`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `bool IsStarted { get; }` | — |
-| 属性 | `CodeModAdmission Admission { get; }` | — |
-| 属性 | `IReadOnlyList<ContentPackStamp> Packages { get; }` | — |
-| 方法 | `Task StartAsync(CancellationToken cancellationToken)` | — |
-| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | — |
-| 方法 | `Task<GameModHost> PrepareAsync(ContentLoadPlan plan, GameModHostOptions options, CancellationToken cancellationToken)` | — |
-| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
-
-### `GameModHostOptions` {#type-gframework-game-modding-gamemodhostoptions}
-
-`public sealed class GameModHostOptions`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GameModHostOptions()` | — |
-| 属性 | `Func<ContentPackStamp, bool>? TrustPolicy { get; init; }` | — |
-| 属性 | `Func<IGameModContext, IServiceProvider>? CreateServices { get; init; }` | — |
-| 属性 | `IGameDispatcher Dispatcher { get; init; }` | — |
-| 属性 | `ILoggerFactory LoggerFactory { get; init; }` | — |
-| 属性 | `IReadOnlyList<Assembly> SharedAssemblies { get; init; }` | — |
-| 属性 | `IReadOnlyList<IGameModExtension> Extensions { get; init; }` | — |
-| 属性 | `IServiceProvider Services { get; init; }` | — |
-| 属性 | `string CodeApiVersion { get; init; }` | — |
-| 属性 | `string GameId { get; init; }` | — |
-
 ## `GFramework.Game.Runtime` {#ns-gframework-game-runtime}
 
 ### `GameRuntimeModule` {#type-gframework-game-runtime-gameruntimemodule}
@@ -1143,8 +1092,8 @@ generated: true
 | 属性 | `bool Success { get; }` | 获取设置应用是否成功的状态 |
 | 属性 | `DateTime ChangedAt { get; }` | 获取设置变更的时间戳（UTC时间） |
 | 属性 | `Exception? Error { get; }` | 获取设置应用过程中发生的错误异常（如果有的话） |
-| 属性 | `ISettingsSection Settings { get; }` | 获取应用的设置节实例 |
-| 属性 | `T TypedSettings { get; }` | 获取类型化的设置节实例 |
+| 属性 | `object? Settings { get; }` | 获取应用的设置实例 |
+| 属性 | `T TypedSettings { get; }` | 获取类型化的设置应用器实例 |
 | 属性 | `Type SettingsType { get; }` | 获取设置类型的Type信息 |
 
 ### `SettingsApplyingEvent<T>` {#type-gframework-game-setting-events-settingsapplyingevent-1}
@@ -1157,7 +1106,7 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `SettingsApplyingEvent(T settings)` | 表示设置应用事件的泛型类 |
 | 属性 | `DateTime ChangedAt { get; }` | 获取设置变更的时间戳 |
-| 属性 | `ISettingsSection Settings { get; }` | 获取设置节基接口实例 |
+| 属性 | `object? Settings { get; }` | 获取设置实例 |
 | 属性 | `T TypedSettings { get; }` | 获取类型化的设置对象 |
 | 属性 | `Type SettingsType { get; }` | 获取设置类型的Type信息 |
 
@@ -1179,11 +1128,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsResetAllEvent(IEnumerable<ISettingsSection> newSettings)` | 表示所有设置重置完成事件 |
+| 构造函数 | `SettingsResetAllEvent(IEnumerable<ISettingsData> newSettings)` | 表示所有设置重置完成事件 |
 | 属性 | `DateTime ChangedAt { get; }` | 获取重置时间 |
-| 属性 | `IReadOnlyCollection<ISettingsSection> NewSettings { get; }` | 获取重置后的所有设置 |
-| 属性 | `ISettingsSection Settings { get; }` | 获取设置实例，批量事件中返回 null |
-| 属性 | `Type SettingsType { get; }` | 获取设置类型，固定返回 ISettingsSection |
+| 属性 | `IReadOnlyCollection<ISettingsData> NewSettings { get; }` | 获取重置后的所有设置 |
+| 属性 | `object? Settings { get; }` | 获取设置实例，批量事件中返回 `null` |
+| 属性 | `Type SettingsType { get; }` | 获取设置类型，固定返回 `ISettingsData` |
 
 ### `SettingsResetEvent<T>` {#type-gframework-game-setting-events-settingsresetevent-1}
 
@@ -1195,7 +1144,7 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `SettingsResetEvent(T newSettings)` | 表示设置重置事件 |
 | 属性 | `DateTime ChangedAt { get; }` | 获取重置时间 |
-| 属性 | `ISettingsSection Settings { get; }` | 获取设置实例 |
+| 属性 | `object? Settings { get; }` | 获取设置实例 |
 | 属性 | `T NewSettings { get; }` | 获取重置后的新设置 |
 | 属性 | `T TypedSettings { get; }` | 获取类型化的设置实例（返回新设置） |
 | 属性 | `Type SettingsType { get; }` | 获取设置类型 |

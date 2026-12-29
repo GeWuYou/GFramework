@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Godot.Host;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Godot.Tests;

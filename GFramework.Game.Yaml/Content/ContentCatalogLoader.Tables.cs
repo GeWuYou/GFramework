@@ -8,10 +8,11 @@ using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
-namespace GFramework.Game.Content;
+namespace GFramework.Game.Yaml.Content;
 
 public sealed partial class ContentCatalogLoader
 {

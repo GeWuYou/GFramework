@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Game.Yaml` |
 | 程序集 | `GFramework.Game.Yaml` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 2 |
 | 已记录类型数 | 9 |
 
@@ -25,12 +25,12 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Game.Config`](#ns-gframework-game-config) | 8 |
-| [`GFramework.Game.Content`](#ns-gframework-game-content) | 1 |
+| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 8 |
+| [`GFramework.Game.Yaml.Content`](#ns-gframework-game-yaml-content) | 1 |
 
-## `GFramework.Game.Config` {#ns-gframework-game-config}
+## `GFramework.Game.Yaml.Config` {#ns-gframework-game-yaml-config}
 
-### `GameConfigBootstrap` {#type-gframework-game-config-gameconfigbootstrap}
+### `GameConfigBootstrap` {#type-gframework-game-yaml-config-gameconfigbootstrap}
 
 `public sealed class GameConfigBootstrap`
 
@@ -51,7 +51,7 @@ generated: true
 | 方法 | `void StartHotReload(YamlConfigHotReloadOptions? options)` | 启用开发期热重载。 该入口让调用方可以先完成一次确定性的初始加载，再按环境决定是否追加文件监听。 |
 | 方法 | `void StopHotReload()` | 停止开发期热重载并释放监听资源。 该方法是幂等的，允许启动层在销毁阶段无条件调用。 |
 
-### `GameConfigBootstrapOptions` {#type-gframework-game-config-gameconfigbootstrapoptions}
+### `GameConfigBootstrapOptions` {#type-gframework-game-yaml-config-gameconfigbootstrapoptions}
 
 `public sealed class GameConfigBootstrapOptions`
 
@@ -66,7 +66,7 @@ generated: true
 | 属性 | `string RootPath { get; init; }` | 获取或设置配置根目录。 该路径会直接传给 `YamlConfigLoader` 作为 YAML 与 schema 的共同根目录。 |
 | 属性 | `YamlConfigHotReloadOptions? HotReloadOptions { get; init; }` | 获取或设置初始化阶段启用热重载时使用的选项。 当 `GameConfigBootstrapOptions.EnableHotReload` 为 `false` 时，该值会被忽略。 |
 
-### `GameConfigModule` {#type-gframework-game-config-gameconfigmodule}
+### `GameConfigModule` {#type-gframework-game-yaml-config-gameconfigmodule}
 
 `public sealed class GameConfigModule`
 
@@ -81,7 +81,7 @@ generated: true
 | 方法 | `void StartHotReload(YamlConfigHotReloadOptions? options)` | — |
 | 方法 | `void StopHotReload()` | — |
 
-### `YamlConfigHotReloadOptions` {#type-gframework-game-config-yamlconfighotreloadoptions}
+### `YamlConfigHotReloadOptions` {#type-gframework-game-yaml-config-yamlconfighotreloadoptions}
 
 `public sealed class YamlConfigHotReloadOptions`
 
@@ -94,7 +94,7 @@ generated: true
 | 属性 | `Action<string>? OnTableReloaded { get; init; }` | 获取或设置单个配置表重载成功后的可选回调。 |
 | 属性 | `TimeSpan DebounceDelay { get; init; }` | 获取或设置文件系统事件的防抖延迟。 默认值为 200 毫秒，用于吸收编辑器保存时的短时间重复触发。 |
 
-### `YamlConfigLoader` {#type-gframework-game-config-yamlconfigloader}
+### `YamlConfigLoader` {#type-gframework-game-yaml-config-yamlconfigloader}
 
 `public sealed class YamlConfigLoader`
 
@@ -112,7 +112,7 @@ generated: true
 | 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | 注册一个带 schema 校验的 YAML 配置表定义。 该重载会在 YAML 反序列化之前使用指定 schema 拒绝未知字段、缺失必填字段和基础类型错误， 以避免错误配置以默认值形式悄悄进入运行时。 返回：当前加载器实例，以便链式注册。 |
 | 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(YamlConfigTableRegistrationOptions<TKey, TValue> options)` | 使用选项对象注册一个 YAML 配置表定义。 该入口集中承载配置目录、schema 路径、主键提取器和比较器， 以避免未来继续为新增开关叠加更多重载。 返回：当前加载器实例，以便链式注册。 |
 
-### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-config-yamlconfigtableregistrationoptions-2}
+### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-yaml-config-yamlconfigtableregistrationoptions-2}
 
 `public sealed class YamlConfigTableRegistrationOptions<TKey, TValue>`
 
@@ -127,7 +127,7 @@ generated: true
 | 属性 | `string TableName { get; }` | 获取运行时配置表名称。 |
 | 属性 | `string? SchemaRelativePath { get; init; }` | 获取相对配置根目录的 schema 文件路径。 当该值为空时，当前注册项不会启用 schema 校验。 |
 
-### `YamlConfigTextSerializer` {#type-gframework-game-config-yamlconfigtextserializer}
+### `YamlConfigTextSerializer` {#type-gframework-game-yaml-config-yamlconfigtextserializer}
 
 `public static class YamlConfigTextSerializer`
 
@@ -137,7 +137,7 @@ generated: true
 | --- | --- | --- |
 | 方法 | `string Serialize<TValue>(TValue value)` | 将配置对象序列化为 YAML 文本，并统一以 LF 作为尾随换行。 该约定与底层 YamlDotNet 输出保持一致，避免不同操作系统的宿主行尾约定影响生成结果。 返回：带尾随 LF 换行的 YAML 文本。 |
 
-### `YamlConfigTextValidator` {#type-gframework-game-config-yamlconfigtextvalidator}
+### `YamlConfigTextValidator` {#type-gframework-game-yaml-config-yamlconfigtextvalidator}
 
 `public static class YamlConfigTextValidator`
 
@@ -148,9 +148,9 @@ generated: true
 | 方法 | `Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, CancellationToken cancellationToken)` | 使用指定 schema 文件异步校验 YAML 文本。 返回：表示异步校验操作的任务。 |
 | 方法 | `void Validate(string tableName, string schemaPath, string yamlPath, string yamlText)` | 使用指定 schema 文件同步校验 YAML 文本。 |
 
-## `GFramework.Game.Content` {#ns-gframework-game-content}
+## `GFramework.Game.Yaml.Content` {#ns-gframework-game-yaml-content}
 
-### `ContentCatalogLoader` {#type-gframework-game-content-contentcatalogloader}
+### `ContentCatalogLoader` {#type-gframework-game-yaml-content-contentcatalogloader}
 
 `public sealed class ContentCatalogLoader`
 

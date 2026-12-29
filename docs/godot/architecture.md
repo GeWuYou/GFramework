@@ -3,7 +3,7 @@ title: "Compose a Godot Host"
 description: "Start GFramework services on the Godot main thread, manage graceful shutdown with GodotGameHost, and run isolated acceptance tests."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "AbstractArchitecture", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotThemeSync", "GodotAcceptance"]
 difficulty: "intermediate"
 ---
 
@@ -111,13 +111,13 @@ If code running inside `OnHostStartupAsync` or `RequestAction(...)` needs to exi
 
 ## Isolated Acceptance Testing (`GodotAcceptance`)
 
-`GFramework.Godot.Testing.GodotAcceptance` helps you run headless smoke tests and rendered screenshot checks inside your real Godot project without polluting player saves or blasting audio on CI machines.
+`GFramework.Godot.Acceptance.GodotAcceptance` (shipped in `GeWuYou.GFramework.Godot.Acceptance` and included in `GeWuYou.GFramework.Godot.All`) helps you run headless smoke tests and rendered screenshot checks inside your real Godot project without polluting player saves or blasting audio on CI machines.
 
 ```csharp
 using System;
 using System.Threading.Tasks;
 using GFramework.Game.Serializer;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using Godot;
 
 var acceptance = new GodotAcceptance(OS.GetCmdlineUserArgs(), "--my-custom-smoke");
@@ -145,7 +145,7 @@ var exitCode = await GodotAcceptance.RunAsync(
 
 ### Non-Interactive Dev Script Probes (`GodotDevScriptRunner`)
 
-Use `GFramework.Godot.Testing.GodotDevScriptRunner` when CI, virtual framebuffers (such as Xvfb), or automated agent workflows need to chain "jump to state → wait frames → capture PNG → UI readability audit → dump runtime JSON state" in a single run:
+Use `GFramework.Godot.Acceptance.GodotDevScriptRunner` when CI, virtual framebuffers (such as Xvfb), or automated agent workflows need to chain "jump to state → wait frames → capture PNG → UI readability audit → dump runtime JSON state" in a single run:
 
 - Built-in verbs: `wait <N>f|<N>ms|<N>`, `capture <pngPath>`, `ui-audit <jsonPath> [pngPath] [--strict]`, `dump-state <jsonPath>`, and `quit`.
 - Any other verb delegates to `GodotDevScriptOptions.ExecuteCommandAsync`, state dumps delegate to `DumpStateJsonAsync`, and the runner outputs a zero-reflection JSON `GodotDevScriptReport`.
@@ -161,10 +161,9 @@ Continue with the [minimal Godot integration tutorial](../tutorials/godot-integr
 | `GodotGameHost` | `GFramework.Godot.Host` | Godot main thread | Inherits `Control`, implements `ISceneRoot`; owns `SceneMountRoot`, `UiRoot`, and `Lifecycle`. |
 | `GodotHostLifecycle` | `GFramework.Godot.Host` | Host `SynchronizationContext` (engine-free) | Pure managed coordinator; reusable in unit tests. |
 | `GodotRuntimeExtensions` | `GFramework.Godot.Host` | Composition root | Registers `GameRuntimeModule` for ordered UI/scene/curtain stop. |
-| `AbstractArchitecture` | `GFramework.Godot.Architectures` | Dispatches node attach/detach to main thread | Owns `ArchitectureAnchor` and attached `IGodotModule` instances. |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot main thread | Static helper; applies window theme and `ThemeDB` fallback font. |
-| `GodotAcceptance` | `GFramework.Godot.Testing` | Godot main thread | Caller disposes storage returned by `CreateStorage(...)`. |
-| `GodotDevScriptRunner` | `GFramework.Godot.Testing` | Godot main thread | Executes scripted dev probes, captures, UI audits, and state dumps into a `GodotDevScriptReport`. |
+| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot main thread | Caller disposes storage returned by `CreateStorage(...)`. |
+| `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot main thread | Executes scripted dev probes, captures, UI audits, and state dumps into a `GodotDevScriptReport`. |
 
 ## Next Steps
 

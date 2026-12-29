@@ -3,7 +3,7 @@
 
 using System.Text.RegularExpressions;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     表示标量节点上声明的字符串长度、模式与 format 约束。

@@ -39,7 +39,7 @@ public static class GeneratedConfigCatalog
         public string ConfigDomain { get; }
 
         /// <summary>
-        ///     Gets the runtime registration name used by <see cref="global::GFramework.Game.Config.YamlConfigLoader" />.
+        ///     Gets the runtime registration name used by <see cref="global::GFramework.Game.Yaml.Config.YamlConfigLoader" />.
         /// </summary>
         public string TableName { get; }
 
@@ -143,7 +143,7 @@ public static class GeneratedConfigCatalog
     ///     Resolves the generated table metadata entries that aggregate registration would currently include under the supplied filters.
     /// </summary>
     /// <param name="options">Optional aggregate registration filters and comparer overrides. When null, every generated table remains eligible.</param>
-    /// <returns>A deterministic metadata snapshot in the same order used by <see cref="GeneratedConfigRegistrationExtensions.RegisterAllGeneratedConfigTables(global::GFramework.Game.Config.YamlConfigLoader, GeneratedConfigRegistrationOptions?)" />.</returns>
+    /// <returns>A deterministic metadata snapshot in the same order used by <see cref="GeneratedConfigRegistrationExtensions.RegisterAllGeneratedConfigTables(global::GFramework.Game.Yaml.Config.YamlConfigLoader, GeneratedConfigRegistrationOptions?)" />.</returns>
     public static global::System.Collections.Generic.IReadOnlyList<TableMetadata> GetTablesForRegistration(GeneratedConfigRegistrationOptions? options = null)
     {
         var matchedTables = new global::System.Collections.Generic.List<TableMetadata>();
@@ -252,8 +252,8 @@ public static class GeneratedConfigRegistrationExtensions
     /// <param name="loader">Target YAML config loader.</param>
     /// <returns>The same loader instance after all generated table registrations have been applied.</returns>
     /// <exception cref="global::System.ArgumentNullException">When <paramref name="loader"/> is null.</exception>
-    public static global::GFramework.Game.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(
-        this global::GFramework.Game.Config.YamlConfigLoader loader)
+    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(
+        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader)
     {
         if (loader is null)
         {
@@ -270,8 +270,8 @@ public static class GeneratedConfigRegistrationExtensions
     /// <param name="options">Optional per-table overrides for aggregate registration; when null, all tables use their default comparer behavior.</param>
     /// <returns>The same loader instance after all generated table registrations have been applied.</returns>
     /// <exception cref="global::System.ArgumentNullException">When <paramref name="loader"/> is null.</exception>
-    public static global::GFramework.Game.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(
-        this global::GFramework.Game.Config.YamlConfigLoader loader,
+    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(
+        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader,
         GeneratedConfigRegistrationOptions? options)
     {
         if (loader is null)

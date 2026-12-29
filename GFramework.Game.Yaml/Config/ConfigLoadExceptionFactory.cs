@@ -3,7 +3,7 @@
 
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     负责在运行时配置系统内部构造结构化加载异常。

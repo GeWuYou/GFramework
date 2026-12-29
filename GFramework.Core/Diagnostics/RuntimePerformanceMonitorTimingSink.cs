@@ -4,7 +4,6 @@
 using System;
 using System.Diagnostics;
 using GFramework.Core.Abstractions.Diagnostics;
-using GFramework.Gameplay.Common.Diagnostics;
 
 namespace GFramework.Core.Diagnostics;
 

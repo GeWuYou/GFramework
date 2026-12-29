@@ -7,9 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-#if NET9_0_OR_GREATER
 using System.Threading;
-#endif
 using GFramework.Networking.Abstractions.Authority;
 using GFramework.Networking.Abstractions.Transport;
 
@@ -34,11 +32,7 @@ namespace GFramework.Networking.Authority;
 /// </remarks>
 public sealed partial class HostSeatAuthority : IHostSeatAuthority
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
 
     private readonly Dictionary<int, int> _peerToSeat = [];
     private readonly Dictionary<int, int> _seatToPeer = [];

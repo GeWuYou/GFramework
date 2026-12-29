@@ -6,9 +6,9 @@
 
 为 `GeWuYou.GFramework.Game` 提供可选的 YAML 配置表加载、JSON Schema 校验、开发期热重载与多内容包 YAML 补丁覆盖能力。
 
-- `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`（`GFramework.Game.Config`）
+- `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`（`GFramework.Game.Yaml.Config`）
 - `YamlConfigSchemaValidator` 与跨表引用完整性校验
-- `ContentCatalogLoader` 多内容包 YAML 补丁合并（`GFramework.Game.Content`）
+- `ContentCatalogLoader` 多内容包 YAML 补丁合并（`GFramework.Game.Yaml.Content`）
 
 仅当项目读取 YAML 配置或 YAML 内容包时安装本包；纯 JSON 项目可只依赖 `GeWuYou.GFramework.Game`，无需引入 `YamlDotNet`。Godot 项目可另装 `GeWuYou.GFramework.Godot.Yaml`。
 
@@ -18,9 +18,9 @@
 
 Optional YAML table loading, JSON Schema validation, hot reload, and multi-pack YAML content patching for `GeWuYou.GFramework.Game`.
 
-- `YamlConfigLoader`, `GameConfigBootstrap`, and `GameConfigModule` (`GFramework.Game.Config`)
+- `YamlConfigLoader`, `GameConfigBootstrap`, and `GameConfigModule` (`GFramework.Game.Yaml.Config`)
 - `YamlConfigSchemaValidator` with cross-table reference validation
-- `ContentCatalogLoader` for multi-pack YAML content patching (`GFramework.Game.Content`)
+- `ContentCatalogLoader` for multi-pack YAML content patching (`GFramework.Game.Yaml.Content`)
 
 Install only when your game loads YAML tables or YAML content packs; JSON-only projects can depend solely on `GeWuYou.GFramework.Game` without pulling `YamlDotNet`. For Godot `res://`/`user://` loading, add `GeWuYou.GFramework.Godot.Yaml`.
 
@@ -36,6 +36,7 @@ dotnet add package GeWuYou.GFramework.Game.Yaml
 
 ```csharp
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 
 var registry = new ConfigRegistry();
 var loader = new YamlConfigLoader("config")

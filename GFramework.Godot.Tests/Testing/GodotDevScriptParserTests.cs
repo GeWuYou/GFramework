@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 
 namespace GFramework.Godot.Tests.Testing;
 

@@ -41,7 +41,7 @@ public class ModLifecycleBenchmarks
     {
         var project = typeof(ModLifecycleBenchmarks).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(static item => item.Key is "GFrameworkBenchmarkProjectPath").Value!;
-        var fixture = Path.Combine(Path.GetDirectoryName(project)!, "../GFramework.Game.Tests/Modding/Fixtures/ModOne/bin/Release/net8.0");
+        var fixture = Path.Combine(Path.GetDirectoryName(project)!, "../GFramework.Game.Tests/Modding/Fixtures/ModOne/bin/Release/net10.0");
         // Code contexts are non-collectible. On Windows their images stay mapped
         // until this worker exits, so cleanup must be performed by its parent.
         var parent = Environment.GetEnvironmentVariable(InstallationRootVariable)

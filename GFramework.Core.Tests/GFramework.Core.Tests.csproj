@@ -6,8 +6,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TestTargetFrameworks Condition="'$(TestTargetFrameworks)' == ''">net10.0</TestTargetFrameworks>
-        <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
@@ -29,5 +28,6 @@
         <EmbeddedResource Include="Time/Rules.json" LogicalName="Tests.Rules.json" />
         <ProjectReference Include="../GFramework.Gameplay.Common/GFramework.Gameplay.Common.csproj"/>
         <ProjectReference Include="../GFramework.Gameplay.Grid/GFramework.Gameplay.Grid.csproj"/>
+        <ProjectReference Include="../GFramework.Gameplay.Timing/GFramework.Gameplay.Timing.csproj"/>
     </ItemGroup>
 </Project>

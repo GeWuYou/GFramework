@@ -76,10 +76,7 @@ public readonly record struct LocalizedMessageArg(
     /// <exception cref="ArgumentNullException"><paramref name="translate" /> 为 <see langword="null" /> 时抛出。</exception>
     public object? ToFormatValue(Func<LocalizedMessage, string> translate)
     {
-        if (translate is null)
-        {
-            throw new ArgumentNullException(nameof(translate));
-        }
+        ArgumentNullException.ThrowIfNull(translate);
 
         if (Message is not null)
         {

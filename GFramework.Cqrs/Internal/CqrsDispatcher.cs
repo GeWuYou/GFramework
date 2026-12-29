@@ -30,11 +30,7 @@ internal sealed partial class CqrsDispatcher(
     private readonly CqrsLifetimeRegistry? _lifetimeRegistry = provider.GetService<CqrsLifetimeRegistry>();
 
     // 实例级 dense slot 表：非 collectible 类型按静态分配的 SlotId 索引数组，实现无锁单次读取热路径。
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _slotSync = new();
-#else
-    private readonly object _slotSync = new();
-#endif
     private object?[] _requestSlots = [];
     private object?[] _notificationSlots = [];
     private object?[] _streamSlots = [];

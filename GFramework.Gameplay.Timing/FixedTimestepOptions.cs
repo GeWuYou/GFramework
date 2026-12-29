@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>固定步长模拟的不可变参数。</summary>
 public sealed record FixedTimestepOptions

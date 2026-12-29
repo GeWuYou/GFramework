@@ -18,6 +18,7 @@ namespace GFramework.Core.Abstractions.Registries;
 /// <param name="comparer">用于比较键的相等性的比较器，如果为null则使用默认比较器</param>
 public abstract class KeyValueRegistryBase<TKey, TValue>(IEqualityComparer<TKey>? comparer = null)
     : IRegistry<TKey, TValue>
+    where TKey : notnull
 {
     /// <summary>
     ///     存储键值对映射关系的字典

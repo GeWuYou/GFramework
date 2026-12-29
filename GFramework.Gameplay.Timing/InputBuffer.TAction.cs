@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     Deterministic, zero-steady-state-allocation action input buffer that retains recent action presses for a
@@ -16,7 +16,7 @@ namespace GFramework.Core.Time;
 ///     This type has no internal locks; drive it from the owning simulation thread. Steady-state
 ///     <see cref="Advance" /> and <see cref="TryConsume" /> reuse internal storage without managed heap allocations.
 /// </remarks>
-public class InputBuffer<TAction>
+public sealed class InputBuffer<TAction>
     where TAction : notnull
 {
     private readonly Dictionary<TAction, int> _indexByAction;

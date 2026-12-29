@@ -27,11 +27,7 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
     /// </summary>
     public static readonly DateTimeOffset DefaultStartUtc = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private readonly TimeZoneInfo _localTimeZone;
     private readonly List<ManualTimer> _timers = [];
     private DateTimeOffset _startUtc;

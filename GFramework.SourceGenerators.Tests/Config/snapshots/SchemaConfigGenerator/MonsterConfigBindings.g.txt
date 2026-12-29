@@ -108,7 +108,7 @@ public static class MonsterConfigBindings
     /// <exception cref="global::System.ArgumentNullException">Thrown when <paramref name="config"/> is <see langword="null"/>.</exception>
     public static string SerializeToYaml(MonsterConfig config)
     {
-        return global::GFramework.Game.Config.YamlConfigTextSerializer.Serialize(config);
+        return global::GFramework.Game.Yaml.Config.YamlConfigTextSerializer.Serialize(config);
     }
 
     /// <summary>
@@ -144,7 +144,7 @@ public static class MonsterConfigBindings
     /// <exception cref="global::GFramework.Game.Abstractions.Config.ConfigLoadException">Thrown when the generated schema file cannot be loaded or the YAML text fails schema validation.</exception>
     public static void ValidateYaml(string configRootPath, string yamlPath, string yamlText)
     {
-        global::GFramework.Game.Config.YamlConfigTextValidator.Validate(
+        global::GFramework.Game.Yaml.Config.YamlConfigTextValidator.Validate(
             Metadata.TableName,
             GetSchemaPath(configRootPath),
             yamlPath,
@@ -168,7 +168,7 @@ public static class MonsterConfigBindings
         string yamlText,
         global::System.Threading.CancellationToken cancellationToken = default)
     {
-        return global::GFramework.Game.Config.YamlConfigTextValidator.ValidateAsync(
+        return global::GFramework.Game.Yaml.Config.YamlConfigTextValidator.ValidateAsync(
             Metadata.TableName,
             GetSchemaPath(configRootPath),
             yamlPath,
@@ -243,8 +243,8 @@ public static class MonsterConfigBindings
     /// <param name="loader">The target YAML config loader.</param>
     /// <param name="comparer">Optional key comparer for the generated table registration.</param>
     /// <returns>The same loader instance so registration can keep chaining.</returns>
-    public static global::GFramework.Game.Config.YamlConfigLoader RegisterMonsterTable(
-        this global::GFramework.Game.Config.YamlConfigLoader loader,
+    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader RegisterMonsterTable(
+        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader,
         global::System.Collections.Generic.IEqualityComparer<int>? comparer = null)
     {
         if (loader is null)

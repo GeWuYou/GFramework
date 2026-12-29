@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using NUnit.Framework;
 
 namespace GFramework.Core.Tests.Time;

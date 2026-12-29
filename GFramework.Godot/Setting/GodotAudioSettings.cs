@@ -18,8 +18,6 @@ namespace GFramework.Godot.Setting;
 /// </remarks>
 public class GodotAudioSettings : IResetApplyAbleSettings
 {
-    private static readonly Lock StaticMuteLock = new();
-    private static readonly HashSet<int> StaticOwnedMutedBuses = [];
     private readonly ISettingsModel _model;
     private readonly AudioBusMap _audioBusMap;
     private readonly IGodotAudioBackend _backend;
@@ -106,30 +104,6 @@ public class GodotAudioSettings : IResetApplyAbleSettings
 
         _isWindowFocused = focused;
         ApplyMasterBus(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning, _isWindowFocused, _ownedMutedBuses);
-    }
-
-    /// <summary>在原生线程直接应用已有设置数据，无需创建设置模型。</summary>
-    /// <param name="data">待应用的音量。</param>
-    /// <param name="map">原生总线及增益映射。</param>
-    /// <exception cref="ArgumentNullException">音频数据或总线映射为空引用。</exception>
-    public static void Apply(AudioSettings data, AudioBusMap map)
-    {
-        Apply(data, map, isWindowFocused: true);
-    }
-
-    /// <summary>在原生线程直接应用已有设置数据与窗口焦点状态，无需创建设置模型。</summary>
-    /// <param name="data">待应用的音量与静音偏好。</param>
-    /// <param name="map">原生总线及增益映射。</param>
-    /// <param name="isWindowFocused">宿主窗口当前是否持有输入焦点。</param>
-    /// <exception cref="ArgumentNullException">音频数据或总线映射为空引用。</exception>
-    public static void Apply(AudioSettings data, AudioBusMap map, bool isWindowFocused)
-    {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentNullException.ThrowIfNull(map);
-        lock (StaticMuteLock)
-        {
-            ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning, isWindowFocused, StaticOwnedMutedBuses);
-        }
     }
 
     private static void ApplyCore(

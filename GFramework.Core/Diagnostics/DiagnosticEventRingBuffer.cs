@@ -14,11 +14,7 @@ namespace GFramework.Core.Diagnostics;
 /// </remarks>
 public sealed class DiagnosticEventRingBuffer
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly Queue<DiagnosticEventEntry> _events;
     private readonly int _capacity;
     private long _nextSequence;

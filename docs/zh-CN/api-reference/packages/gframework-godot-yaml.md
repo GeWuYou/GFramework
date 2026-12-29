@@ -21,11 +21,11 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Config`](#ns-gframework-godot-config) | 3 |
+| [`GFramework.Godot.Yaml.Config`](#ns-gframework-godot-yaml-config) | 3 |
 
-## `GFramework.Godot.Config` {#ns-gframework-godot-config}
+## `GFramework.Godot.Yaml.Config` {#ns-gframework-godot-yaml-config}
 
-### `GodotYamlConfigLoader` {#type-gframework-godot-config-godotyamlconfigloader}
+### `GodotYamlConfigLoader` {#type-gframework-godot-yaml-config-godotyamlconfigloader}
 
 `public sealed class GodotYamlConfigLoader`
 
@@ -42,7 +42,7 @@ generated: true
 | 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | 在当前环境允许的情况下启用底层 YAML 热重载。 返回：用于停止监听的注销句柄。 |
 | 方法 | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | 执行 Godot 场景下的配置加载。 当源目录无法直接作为普通文件系统目录访问时，加载器会先把显式声明的 YAML 与 schema 文本同步到运行时缓存， 再委托底层 `YamlConfigLoader` 完成解析与注册。 返回：表示加载流程的异步任务。 |
 
-### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-config-godotyamlconfigloaderoptions}
+### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-yaml-config-godotyamlconfigloaderoptions}
 
 `public sealed class GodotYamlConfigLoaderOptions`
 
@@ -56,7 +56,7 @@ generated: true
 | 属性 | `string RuntimeCacheRootPath { get; init; }` | 获取或设置运行时缓存根目录。 当 `GodotYamlConfigLoaderOptions.SourceRootPath` 在当前环境下无法直接映射为普通文件系统目录时， 加载器会先把所需文本资产复制到这里，再交给底层 `YamlConfigLoader`。 |
 | 属性 | `string SourceRootPath { get; init; }` | 获取或设置配置源根目录。 默认值为 `res://`，表示从项目资源路径读取 YAML 与 schema 文本。 |
 
-### `GodotYamlConfigTableSource` {#type-gframework-godot-config-godotyamlconfigtablesource}
+### `GodotYamlConfigTableSource` {#type-gframework-godot-yaml-config-godotyamlconfigtablesource}
 
 `public sealed class GodotYamlConfigTableSource`
 
