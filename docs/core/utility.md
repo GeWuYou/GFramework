@@ -69,7 +69,7 @@ Console.WriteLine($"{gold} | {dps} | {power}");
 `GFramework.Core.Time` provides two lightweight adapters that keep domain logic and coroutines decoupled from `DateTime.UtcNow` and engine main loops:
 
 - **`SystemTimeProvider`** (implements `GFramework.Core.Abstractions.Time.ITimeProvider`): Exposes `DateTime UtcNow`. Inject `ITimeProvider` in production with `SystemTimeProvider`, then swap in a fake clock in unit tests to verify daily resets, timed shops, or save timestamps instantaneously.
-- **`TimeProviderTimeSource`** (implements `GFramework.Core.Abstractions.Coroutine.ITimeSource`): Drives `CurrentTime` and `DeltaTime` from .NET 8+ `System.TimeProvider` monotonic timestamps so [Coroutines](./coroutine.md) run cleanly without any game engine. The first `Update()` anchors the baseline (`DeltaTime == 0`), and subsequent calls advance monotonically while clamping backward jumps to `0`.
+- **`TimeProviderTimeSource`** (implements `GFramework.Core.Abstractions.Coroutine.ITimeSource`): Drives `CurrentTime` and `DeltaTime` from standard .NET `System.TimeProvider` monotonic timestamps so [Coroutines](./coroutine.md) run cleanly without any game engine. The first `Update()` anchors the baseline (`DeltaTime == 0`), and subsequent calls advance monotonically while clamping backward jumps to `0`.
 
 ```csharp
 using System;

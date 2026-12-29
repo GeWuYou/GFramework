@@ -21,7 +21,7 @@ difficulty: "beginner"
 
 ## 前置条件与目标
 
-- **前置条件**：.NET 8 / 9 / 10 SDK 与 `GeWuYou.GFramework.Core`。
+- **前置条件**：.NET 10 SDK 与 `GeWuYou.GFramework.Core`。
 - **学习目标**：用 `Option<string>` 安全呈现可选昵称，用 `Result<T>.Bind` 串联校验与持久化步骤，并在服务边界显式收敛分支。
 
 ## 第一步：用 `Option<T>` 表达可选值

@@ -21,7 +21,7 @@ Returning `null` for "not found" or throwing exceptions for routine validation a
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK and `GeWuYou.GFramework.Core`.
+- **Prerequisites**: .NET 10 SDK and `GeWuYou.GFramework.Core`.
 - **Goal**: Display an optional nickname safely with `Option<string>`, chain a fallible validation + persistence flow with `Result<T>.Bind`, and handle outcomes explicitly at the service boundary.
 
 ## Step 1: Represent Optional Values with `Option<T>`

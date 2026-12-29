@@ -23,7 +23,7 @@ stateDiagram-v2
 
 ## 前置条件与目标
 
-- **前置条件**：.NET 8 / 9 / 10 SDK 与 `GeWuYou.GFramework.Core`。
+- **前置条件**：.NET 10 SDK 与 `GeWuYou.GFramework.Core`。
 - **学习目标**：通过构造函数注入定义继承 `AsyncStateBase` 的 `MenuState` 与 `PlayingState`，完成注册与 `StateChanged` 观察，验证退出被拒绝时保持原状态，并掌握 `GoBackAsync()` 与 `StopAsync()`。
 
 ## 分步实现

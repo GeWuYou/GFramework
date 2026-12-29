@@ -13,7 +13,7 @@ difficulty: "intermediate"
 
 ## 前置条件与目标
 
-- **前置条件**：.NET 8 / 9 / 10 SDK（用于编译 `Samples/CoroutinePerformance`）；接入 Godot 时搭配 Godot 4.8 .NET。
+- **前置条件**：.NET 10 SDK（用于编译 `Samples/CoroutinePerformance`）；接入 Godot 时搭配 Godot 4.8 .NET。
 - **学习目标**：在多阶段下驱动 `CoroutineScheduler`，通过 `CoroutineContext` 启动两个跨阶段切换（`SwitchTo`）的子任务，并确定性地取消和观测结果。
 
 ```mermaid

@@ -23,7 +23,7 @@ stateDiagram-v2
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK and `GeWuYou.GFramework.Core`.
+- **Prerequisites**: .NET 10 SDK and `GeWuYou.GFramework.Core`.
 - **Goal**: Define constructor-injected `MenuState` and `PlayingState` classes inheriting `AsyncStateBase`, register them, observe `StateChanged`, test a rejected exit guard, navigate back via `GoBackAsync()`, and stop cleanly with `StopAsync()`.
 
 ## Step-by-Step Implementation

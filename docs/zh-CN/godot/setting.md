@@ -160,7 +160,7 @@ gft check-localization --json
 gft format-localization --check
 
 # 首次将旧的扁平 game/localization/<locale>.po 无损拆分至多域目录并同步 project.godot
-python3 -m gframework_game_tools.localization format --migrate-flat
+gft format-localization --migrate-flat
 ```
 
 ### `GodotAudioService`、`GodotUiAudioBinder` 与 `ProceduralAudio`

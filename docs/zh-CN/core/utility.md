@@ -69,7 +69,7 @@ Console.WriteLine($"{gold} | {dps} | {power}");
 `GFramework.Core.Time` 提供两个轻量的时间适配器，帮你把业务代码与 `DateTime.UtcNow` 或引擎帧时钟解耦：
 
 - **`SystemTimeProvider`**（实现 `GFramework.Core.Abstractions.Time.ITimeProvider`）：对外只暴露 `DateTime UtcNow`。在生产环境通过 DI 注入 `SystemTimeProvider`，在单元测试中替换成自定义的假 `ITimeProvider`，就能零等待验证跨天签到、限时商店刷新或存档时间戳逻辑。
-- **`TimeProviderTimeSource`**（实现 `GFramework.Core.Abstractions.Coroutine.ITimeSource`）：基于 .NET 8+ 标准 `System.TimeProvider` 单调时间戳驱动 `CurrentTime` 与 `DeltaTime`，无需任何游戏引擎即可驱动 [协程调度](./coroutine.md)。首次 `Update()` 仅建立基准点（`DeltaTime == 0`），后续自动按单调经过时间累加，且底层时钟若出现回拨会将增量安全钳制为 `0`。
+- **`TimeProviderTimeSource`**（实现 `GFramework.Core.Abstractions.Coroutine.ITimeSource`）：基于标准 .NET `System.TimeProvider` 单调时间戳驱动 `CurrentTime` 与 `DeltaTime`，无需任何游戏引擎即可驱动 [协程调度](./coroutine.md)。首次 `Update()` 仅建立基准点（`DeltaTime == 0`），后续自动按单调经过时间累加，且底层时钟若出现回拨会将增量安全钳制为 `0`。
 
 ```csharp
 using System;

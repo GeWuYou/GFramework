@@ -492,6 +492,32 @@ function findRetiredSourceGenAbstractionsLine(content) {
   return null
 }
 
+function buildRetiredTfmRegexes(retiredTfms) {
+  const patterns = []
+  for (const tfm of retiredTfms) {
+    patterns.push({
+      tfm,
+      regex: new RegExp(`\\b${escapeRegex(tfm)}\\b`)
+    })
+    const netMajorMatch = tfm.match(/^net(\d+)\.0$/)
+    if (netMajorMatch) {
+      const major = netMajorMatch[1]
+      patterns.push({
+        tfm,
+        regex: new RegExp(
+          `\\.NET(?:\\s+|-)(?:\\d+(?:\\.\\d+)?(?:\\s*[\\/|]\\s*|%20%7C%20))*${major}(?:\\.0)?(?![\\d.])`
+        )
+      })
+    } else if (tfm === 'netstandard2.1') {
+      patterns.push({
+        tfm,
+        regex: /\b(?:any-dotnet-)?netstandard21\b/i
+      })
+    }
+  }
+  return patterns
+}
+
 export function validateDocsFreshness({ repoRoot, docsRoot, allMd }) {
   const errors = []
   const targets = collectFreshnessCheckFiles(repoRoot, docsRoot, allMd)
@@ -505,14 +531,14 @@ export function validateDocsFreshness({ repoRoot, docsRoot, allMd }) {
   const activeTfms = new Set(discoverActiveRuntimeTfms(repoRoot))
   if (activeTfms.size > 0) {
     const retiredTfms = HISTORICAL_TFMS.filter(tfm => !activeTfms.has(tfm))
-    const retiredTfmRegexes = retiredTfms.map(tfm => ({
-      tfm,
-      regex: new RegExp(`\\b${escapeRegex(tfm)}\\b`)
-    }))
+    const retiredTfmRegexes = buildRetiredTfmRegexes(retiredTfms)
     for (const target of targets) {
       const content = readCached(target.abs)
+      const reportedTfms = new Set()
       for (const { tfm, regex } of retiredTfmRegexes) {
+        if (reportedTfms.has(tfm)) continue
         if (regex.test(content)) {
+          reportedTfms.add(tfm)
           errors.push(
             `TFM freshness violation in ${target.displayPath}: references retired TFM "${tfm}" (active Core/Abstractions TFMs: ${[...activeTfms].join(', ')})`
           )

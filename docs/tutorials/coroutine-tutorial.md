@@ -13,7 +13,7 @@ Multi-step gameplay flows — casting an ability with windup, spawning an effect
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK (for `Samples/CoroutinePerformance`), or Godot 4.8 .NET when integrating with `Timing`.
+- **Prerequisites**: .NET 10 SDK (for `Samples/CoroutinePerformance`), or Godot 4.8 .NET when integrating with `Timing`.
 - **Goal**: Drive a multi-phase `CoroutineScheduler`, compose a parent flow with two owned concurrent children that switch phases via `SwitchTo`, and cancel/observe completion deterministically.
 
 ```mermaid

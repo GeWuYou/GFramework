@@ -458,6 +458,13 @@ test('8. Freshness gate: TFM SSOT catches retired TFMs in non-historical docs an
     writeText(join(repoRoot, 'GFramework.Core/README.md'), '```xml\n<TargetFramework>net8.0</TargetFramework>\n```\n')
     // Introducing netstandard2.1 in CLAUDE.md must also fail
     writeText(join(repoRoot, 'CLAUDE.md'), 'Abstractions target `netstandard2.1`.\n')
+    // Introducing prose/frontmatter forms (.NET 8/9/10 and any-dotnet-netstandard21) must also fail
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({
+        body: 'host: any-dotnet-netstandard21\n\n# API {#api}\n\nSupports .NET 8/9/10.\n\n- `GeWuYou.GFramework.Core`\n- `GeWuYou.GFramework.Core.Abstractions`\n'
+      })
+    )
 
     const failed = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
     assert.ok(
@@ -467,6 +474,18 @@ test('8. Freshness gate: TFM SSOT catches retired TFMs in non-historical docs an
     assert.ok(
       failed.errors.some(e => e.includes('CLAUDE.md') && e.includes('netstandard2.1')),
       `Expected netstandard2.1 TFM freshness failure in CLAUDE.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('net8.0')),
+      `Expected .NET 8/9/10 prose TFM freshness failure, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('net9.0')),
+      `Expected .NET 8/9/10 net9.0 TFM freshness failure, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('netstandard2.1')),
+      `Expected any-dotnet-netstandard21 TFM freshness failure, got: ${failed.errors.join('; ')}`
     )
   })
 })

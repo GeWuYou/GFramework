@@ -160,7 +160,7 @@ gft check-localization --json
 gft format-localization --check
 
 # Migrate legacy flat game/localization/<locale>.po catalogs into split domain files and sync project.godot
-python3 -m gframework_game_tools.localization format --migrate-flat
+gft format-localization --migrate-flat
 ```
 
 ### `GodotAudioService`, `GodotUiAudioBinder`, and `ProceduralAudio`

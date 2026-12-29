@@ -29,7 +29,7 @@ sequenceDiagram
 
 ## 前置条件与目标
 
-- **前置条件**：.NET 8 / 9 / 10 SDK 与 `GeWuYou.GFramework.Core`（若在 Godot 主线程包装 `ResourceLoader`，同时引入 `GeWuYou.GFramework.Godot`）。
+- **前置条件**：.NET 10 SDK 与 `GeWuYou.GFramework.Core`（若在 Godot 主线程包装 `ResourceLoader`，同时引入 `GeWuYou.GFramework.Godot`）。
 - **学习目标**：在场景 A 获取租约，通过 `Retain()` 移交给场景 B，释放场景 A 租约而不触发卸载，并验证场景 B 退出后加载器精确执行一次卸载。
 
 ## 分步演练：跨场景租约移交
