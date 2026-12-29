@@ -185,6 +185,63 @@ def _stop_owned_process(proc: subprocess.Popen[str], *, grace_timeout: float = 5
         _force_kill_owned(proc)
 
 
+def _has_exited_without_reap(proc: subprocess.Popen[str]) -> bool:
+    """Detect child exit without reaping on POSIX so its PID/session cannot be recycled early."""
+    if proc.returncode is not None:
+        return True
+    if (
+        os.name != "nt"
+        and hasattr(os, "waitid")
+        and hasattr(os, "P_PID")
+        and hasattr(os, "WEXITED")
+        and hasattr(os, "WNOWAIT")
+        and hasattr(os, "WNOHANG")
+    ):
+        try:
+            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
+        except (ChildProcessError, OSError):
+            return proc.poll() is not None
+    return proc.poll() is not None
+
+
+def _has_surviving_owned_children(
+    proc: subprocess.Popen[str],
+    receipt: dict[str, Any] | None,
+) -> bool:
+    """Return True if any non-leader process remains alive in the receipt or owned POSIX session/group."""
+    if receipt is not None:
+        try:
+            if any(pid != proc.pid for pid in runtime.live_processes(receipt)):
+                return True
+        except (runtime.OwnershipError, OSError):
+            pass
+    if os.name != "nt":
+        try:
+            table = runtime.process_table()
+        except (runtime.OwnershipError, OSError):
+            return False
+        for pid in table:
+            if pid == proc.pid:
+                continue
+            try:
+                if os.getsid(pid) == proc.pid or os.getpgid(pid) == proc.pid:
+                    return True
+            except (ProcessLookupError, PermissionError, OSError):
+                continue
+    return False
+
+
+def _stop_receipt_children(cfg: GameToolsConfig, receipt: dict[str, Any] | None) -> None:
+    """Stop any remaining receipt-tracked children (for example, detached sub-sessions)."""
+    if receipt is None or not isinstance(receipt.get("instance"), str):
+        return
+    try:
+        if runtime.live_processes(receipt):
+            runtime.stop(cfg.root, receipt["instance"])
+    except (runtime.OwnershipError, OSError):
+        pass
+
+
 def execute_owned(
     cfg: GameToolsConfig,
     argv: list[str],
@@ -231,29 +288,34 @@ def execute_owned(
 
             reader = threading.Thread(target=pump, daemon=True)
             reader.start()
-            while proc.poll() is None:
+            while not _has_exited_without_reap(proc):
                 receipt = runtime.refresh(cfg.root, receipt)
                 if deadline is not None and time.monotonic() >= deadline:
                     timed_out = True
                     break
                 time.sleep(0.2)
             if not timed_out:
-                proc.wait(timeout=10)
-                if proc.poll() is not None:
-                    needs_tree_stop = False
+                receipt = runtime.refresh(cfg.root, receipt)
+                reader.join(timeout=1.0)
+                if not reader.is_alive() and not _has_surviving_owned_children(proc, receipt):
+                    proc.wait(timeout=10)
+                    if proc.poll() is not None:
+                        needs_tree_stop = False
         finally:
             try:
                 if needs_tree_stop or proc.poll() is None:
                     _stop_owned_process(proc)
+                    _stop_receipt_children(cfg, receipt)
                 if reader is not None:
                     try:
                         reader.join(timeout=5)
                     except KeyboardInterrupt:
                         _force_kill_owned(proc)
+                        _stop_receipt_children(cfg, receipt)
                         raise
             finally:
                 try:
-                    if proc.stdout is not None:
+                    if proc.stdout is not None and (reader is None or not reader.is_alive()):
                         try:
                             proc.stdout.close()
                         except (OSError, ValueError):

@@ -297,6 +297,72 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
         self.assertEqual(calls2, [["taskkill", "/T", "/PID", "5151"]])
         proc2.kill.assert_not_called()
 
+    @unittest.skipIf(os.name == "nt", "POSIX surviving-child test")
+    def test_normal_exit_stops_surviving_child_holding_stdout_pipe_without_hanging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            pid_file = root / "pipe_child.pid"
+            # Parent spawns a child that inherits stdout pipe and sleeps 30s, then parent exits 0 immediately.
+            parent_script = (
+                "import pathlib, subprocess, sys\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
+                "print('parent-done', flush=True)\n"
+            )
+            started_at = time.monotonic()
+            out = dev_cli.execute_owned(
+                cfg,
+                [sys.executable, "-c", parent_script],
+                {},
+                "pipe-holder",
+                15,
+                kind="run",
+            )
+            elapsed = time.monotonic() - started_at
+            self.assertIn("parent-done", out)
+            self.assertLess(elapsed, 8.0, "execute_owned hung waiting for pipe-holding surviving child")
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while runtime.process_identity(child_pid) is not None and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertIsNone(runtime.process_identity(child_pid), f"Pipe-holding child {child_pid} survived exit")
+            self.assertEqual(runtime.status(root)["status"], "stopped")
+
+    @unittest.skipIf(os.name == "nt", "POSIX surviving-child test")
+    def test_normal_exit_stops_silent_surviving_child_with_closed_stdout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            pid_file = root / "silent_child.pid"
+            # Parent spawns a child with DEVNULL stdio (pipe closes immediately when parent exits), then exits 0.
+            parent_script = (
+                "import pathlib, subprocess, sys\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "child = subprocess.Popen(\n"
+                "    [sys.executable, '-c', 'import time; time.sleep(30)'],\n"
+                "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n"
+                ")\n"
+                "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
+                "print('parent-silent-done', flush=True)\n"
+            )
+            out = dev_cli.execute_owned(
+                cfg,
+                [sys.executable, "-c", parent_script],
+                {},
+                "silent-child",
+                15,
+                kind="run",
+            )
+            self.assertIn("parent-silent-done", out)
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while runtime.process_identity(child_pid) is not None and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertIsNone(runtime.process_identity(child_pid), f"Silent child {child_pid} survived exit")
+            self.assertEqual(runtime.status(root)["status"], "stopped")
+
 
 class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
     def test_custom_configured_export_preset_name_exports_with_pe_version_and_rid(self) -> None:
