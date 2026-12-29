@@ -342,7 +342,7 @@ generated: true
 | 方法 | `Task<DocumentLoadResult<T>> LoadSlotAsync<T>(string slotId, CancellationToken cancellationToken)` | 异步加载指定命名槽位并刷新其观察状态与指纹。 返回：完整的文档加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveSlotAsync<T>(string slotId, T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据指定命名槽位最近一次观察到的指纹执行受保护保存。 返回：保存结果。 |
 | 方法 | `Task<GuardedSlotSettlementResult> SettleAsync<TPrimary>(string primarySlotId, TPrimary primaryData, IReadOnlyList<string>? clearSlotIds, bool confirmRecovery, CancellationToken cancellationToken)` | 执行多槽位两阶段安全结算：先在写入主槽位前捕获待清理槽位的写入版本与观察指纹， 第一阶段受保护持久化主槽位；仅当主槽位保存成功后，第二阶段依次校验并清理 `clearSlotIds` 中版本与指纹仍未发生变化的临时/断点槽位。 若某槽位在主槽位写入期间已被更新，将返回冲突并保留较新进度； 若删除本身因 I/O 失败，将登记待重试清理记录供 `GuardedSaveWorkflow.RetryPendingCleanupsAsync(bool, CancellationToken)` 安全重试。 返回：包含主槽位保存结果与各清理槽位结果的两阶段结算结果。 |
-| 方法 | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当各待清理槽位的写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除； 若某槽位在失败后已被重新写入新进度，则返回冲突并保留新进度。 返回：各待清理槽位的重试删除结果映射。 |
+| 方法 | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当各待清理槽位的注册实例、写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除； 若某槽位已被注销或替换，将自动剪除过期记录；若已被重新写入新进度，则返回冲突并保留新进度。 返回：各待清理槽位的重试删除结果映射。 |
 | 方法 | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllAsync(CancellationToken cancellationToken)` | 按注册顺序加载全部已注册槽位，并返回各槽位的加载状态快照。 返回：槽位标识到加载状态的只读字典。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 

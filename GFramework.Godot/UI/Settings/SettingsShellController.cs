@@ -241,7 +241,7 @@ public sealed class SettingsShellController : IDisposable
             }
 
             var section = sections[i];
-            if (section is not IDraftSectionAdapter)
+            if (section is not IDraftSectionAdapter && _sections.Contains(section))
             {
                 section.RefreshFromSource();
             }
@@ -264,7 +264,11 @@ public sealed class SettingsShellController : IDisposable
                 break;
             }
 
-            sections[i].RefreshLocalizedTexts();
+            var section = sections[i];
+            if (_sections.Contains(section))
+            {
+                section.RefreshLocalizedTexts();
+            }
         }
 
         if (!_disposed)
@@ -326,7 +330,7 @@ public sealed class SettingsShellController : IDisposable
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var section = sections[i];
-                if (section is IDraftSectionAdapter || !section.IsDirty)
+                if (section is IDraftSectionAdapter || !section.IsDirty || !_sections.Contains(section))
                 {
                     continue;
                 }
@@ -377,7 +381,7 @@ public sealed class SettingsShellController : IDisposable
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var section = sections[i];
-                if (section is IDraftSectionAdapter)
+                if (section is IDraftSectionAdapter || !_sections.Contains(section))
                 {
                     continue;
                 }
@@ -447,7 +451,7 @@ public sealed class SettingsShellController : IDisposable
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var section = sections[i];
-                if (section is IDraftSectionAdapter)
+                if (section is IDraftSectionAdapter || !_sections.Contains(section))
                 {
                     continue;
                 }
@@ -766,7 +770,11 @@ public sealed class SettingsShellController : IDisposable
                     break;
                 }
 
-                sections[i].SyncFromDraft(current);
+                var section = sections[i];
+                if (_draftSections.Contains(section))
+                {
+                    section.SyncFromDraft(current);
+                }
             }
         }
 

@@ -312,6 +312,57 @@ public sealed class GuardedSaveWorkflowTests
         });
     }
 
+    /// <summary>验证同名槽位注销并重新注册后，旧高版本结算在注销后完成不会回填过期记录或阻断新注册低版本槽位的待清理重试。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_ReRegisteredSlot_ShouldRecordAndRetryPendingCleanupDespiteOlderHighVersionSettlement()
+    {
+        var inner = new InMemoryStorage();
+        var gatedStorage = new GatedCheckpointWriteStorage(inner, "profile.json");
+        using var workflow = CreateThreeSlotWorkflow(gatedStorage);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        for (var wave = 1; wave <= 3; wave++)
+        {
+            _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = wave }).ConfigureAwait(false);
+        }
+
+        gatedStorage.BlockNextWrite();
+        var oldSettlementTask = workflow.SettleAsync("profile", new ProfileDto { Rank = 30 }, ["checkpoint"]);
+        await gatedStorage.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.That(workflow.UnregisterSlot("checkpoint", disposeIfOwned: true), Is.True);
+        workflow.RegisterSlot(
+            "checkpoint",
+            new GuardedDocumentSlot<CheckpointDto>(
+                gatedStorage,
+                "checkpoint_v2.json",
+                static c => JsonSerializer.Serialize(c),
+                ParseDto<CheckpointDto>));
+        _ = await workflow.LoadSlotAsync<CheckpointDto>("checkpoint").ConfigureAwait(false);
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 100 }).ConfigureAwait(false);
+
+        gatedStorage.ReleaseWrite();
+        var oldSettlement = await oldSettlementTask.ConfigureAwait(false);
+        Assert.That(oldSettlement.PrimarySaved && oldSettlement.CleanupResults["checkpoint"].Conflict && !workflow.HasPendingCleanups, Is.True);
+
+        gatedStorage.FailDelete = true;
+        gatedStorage.FailDeleteKey = "checkpoint_v2.json";
+        var newSettlement = await workflow.SettleAsync("tempRun", new MetaDto { Seed = "replacement" }, ["checkpoint"])
+            .ConfigureAwait(false);
+        Assert.That(newSettlement.PrimarySaved && !newSettlement.CleanupResults["checkpoint"].Succeeded && workflow.HasPendingCleanups, Is.True);
+
+        gatedStorage.FailDelete = false;
+        var retry = await workflow.RetryPendingCleanupsAsync().ConfigureAwait(false);
+        var replacementExists = await inner.ExistsAsync("checkpoint_v2.json").ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry["checkpoint"].Succeeded, Is.True);
+            Assert.That(workflow.HasPendingCleanups, Is.False);
+            Assert.That(replacementExists, Is.False);
+        });
+    }
+
     private static GuardedSaveWorkflow CreateThreeSlotWorkflow(IStorage storage) =>
         new GuardedSaveWorkflow()
             .RegisterSlot("profile", new GuardedDocumentSlot<ProfileDto>(storage, "profile.json", static p => JsonSerializer.Serialize(p), ParseDto<ProfileDto>))

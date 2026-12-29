@@ -638,6 +638,37 @@ public sealed class SettingsShellAndRebindTests
         });
     }
 
+    /// <summary>验证在遍历快照期间若后续分组被中途注销，控制器不会再调用已注销分组的回调。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_UnregisterSectionMidLoop_ShouldSkipRemovedSection()
+    {
+        using var controller = new SettingsShellController();
+        var second = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        var first = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnApplyAsync = ct =>
+            {
+                _ = ct;
+                _ = controller.UnregisterSection("second");
+                return Task.CompletedTask;
+            },
+        };
+        controller.RegisterSection(first);
+        controller.RegisterSection(second);
+        first.MarkDirty(dirty: true);
+        second.MarkDirty(dirty: true);
+
+        var applied = await controller.ApplyAllAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(first.ApplyCalls, Is.EqualTo(1));
+            Assert.That(second.ApplyCalls, Is.Zero);
+        });
+    }
+
     private sealed record TestShellDraft(float Volume, bool Fullscreen);
 
     private sealed class StubDraftSection(

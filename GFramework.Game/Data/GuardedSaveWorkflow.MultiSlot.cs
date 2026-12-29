@@ -21,6 +21,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
     private readonly Dictionary<string, SlotRegistration> _slots = new(StringComparer.Ordinal);
     private readonly List<string> _slotOrder = [];
     private readonly Dictionary<string, PendingCleanupRecord> _pendingCleanups = new(StringComparer.Ordinal);
+    private long _nextRegistrationId;
     private volatile bool _disposed;
 
     /// <summary>获取按注册顺序排列的只读槽位标识列表。</summary>
@@ -127,7 +128,8 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 throw new ArgumentException($"Save slot '{slotId}' is already registered.", nameof(slotId));
             }
 
-            _slots.Add(slotId, new SlotRegistration(new GuardedSlotAdapter<T>(slot), ownsSlot));
+            var registrationId = Interlocked.Increment(ref _nextRegistrationId);
+            _slots.Add(slotId, new SlotRegistration(registrationId, new GuardedSlotAdapter<T>(slot), ownsSlot));
             _slotOrder.Add(slotId);
         }
 
@@ -337,7 +339,11 @@ public sealed class GuardedSaveWorkflow : IDisposable
         {
             lock (_syncRoot)
             {
-                _pendingCleanups.Remove(slotId);
+                if (_pendingCleanups.TryGetValue(slotId, out var existing) &&
+                    ReferenceEquals(existing.Registration, registration))
+                {
+                    _pendingCleanups.Remove(slotId);
+                }
             }
         }
 
@@ -382,15 +388,22 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 new Dictionary<string, DocumentDeleteResult>(StringComparer.Ordinal));
         }
 
-        // 主槽位提交成功后立即登记所有待清理槽位（仅在版本不低于既有记录时覆写），
-        // 防止后续取消丢弃待清理记录，或乱序完成的旧结算覆盖较新结算的待清理记录。
+        // 主槽位提交成功后立即为仍处于激活态的槽位登记待清理记录：
+        // - 若槽位已注销或已被新注册替代，绝不为旧注册回填过期记录；
+        // - 同一注册按 WriteVersion 比较，跨注册按单调递增的 RegistrationId 优先保留新注册记录。
         lock (_syncRoot)
         {
             for (var i = 0; i < capturedCleanups.Count; i++)
             {
-                var (cleanupId, _, expected) = capturedCleanups[i];
+                var (cleanupId, registration, expected) = capturedCleanups[i];
+                if (!_slots.TryGetValue(cleanupId, out var activeRegistration) ||
+                    !ReferenceEquals(activeRegistration, registration))
+                {
+                    continue;
+                }
+
                 if (!_pendingCleanups.TryGetValue(cleanupId, out var existing) ||
-                    expected.WriteVersion >= existing.WriteVersion)
+                    ShouldSupersedePendingCleanup(existing, expected))
                 {
                     _pendingCleanups[cleanupId] = expected;
                 }
@@ -412,6 +425,11 @@ public sealed class GuardedSaveWorkflow : IDisposable
         return new GuardedSlotSettlementResult(primaryResult, cleanupResults);
     }
 
+    private static bool ShouldSupersedePendingCleanup(PendingCleanupRecord existing, PendingCleanupRecord candidate) =>
+        ReferenceEquals(existing.Registration, candidate.Registration)
+            ? candidate.WriteVersion >= existing.WriteVersion
+            : candidate.Registration.RegistrationId > existing.Registration.RegistrationId;
+
     private async Task<List<(string SlotId, SlotRegistration Registration, PendingCleanupRecord Expected)>>
         CaptureCleanupSnapshotsAsync(IReadOnlyList<string> clearSlotIds, CancellationToken cancellationToken)
     {
@@ -430,7 +448,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
             captured.Add((
                 cleanupId,
                 registration,
-                new PendingCleanupRecord(registration.WriteVersion, registration.Adapter.ObservedFingerprint)));
+                new PendingCleanupRecord(registration, registration.WriteVersion, registration.Adapter.ObservedFingerprint)));
         }
 
         return captured;
@@ -443,8 +461,15 @@ public sealed class GuardedSaveWorkflow : IDisposable
         bool confirmRecovery,
         CancellationToken cancellationToken)
     {
+        if (!IsActiveRegistration(cleanupId, registration))
+        {
+            RemovePendingCleanupIfMatches(cleanupId, expected);
+            return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
+        }
+
         using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-        if (registration.WriteVersion != expected.WriteVersion ||
+        if (!IsActiveRegistration(cleanupId, registration) ||
+            registration.WriteVersion != expected.WriteVersion ||
             !string.Equals(registration.Adapter.ObservedFingerprint, expected.ExpectedFingerprint, StringComparison.Ordinal))
         {
             RemovePendingCleanupIfMatches(cleanupId, expected);
@@ -461,11 +486,22 @@ public sealed class GuardedSaveWorkflow : IDisposable
         return deleteResult;
     }
 
+    private bool IsActiveRegistration(string slotId, SlotRegistration registration)
+    {
+        lock (_syncRoot)
+        {
+            return _slots.TryGetValue(slotId, out var current) && ReferenceEquals(current, registration);
+        }
+    }
+
     private void RemovePendingCleanupIfMatches(string cleanupId, PendingCleanupRecord expected)
     {
         lock (_syncRoot)
         {
-            if (_pendingCleanups.TryGetValue(cleanupId, out var current) && current == expected)
+            if (_pendingCleanups.TryGetValue(cleanupId, out var current) &&
+                ReferenceEquals(current.Registration, expected.Registration) &&
+                current.WriteVersion == expected.WriteVersion &&
+                string.Equals(current.ExpectedFingerprint, expected.ExpectedFingerprint, StringComparison.Ordinal))
             {
                 _pendingCleanups.Remove(cleanupId);
             }
@@ -473,8 +509,8 @@ public sealed class GuardedSaveWorkflow : IDisposable
     }
 
     /// <summary>
-    ///     仅当各待清理槽位的写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除；
-    ///     若某槽位在失败后已被重新写入新进度，则返回冲突并保留新进度。
+    ///     仅当各待清理槽位的注册实例、写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除；
+    ///     若某槽位已被注销或替换，将自动剪除过期记录；若已被重新写入新进度，则返回冲突并保留新进度。
     /// </summary>
     /// <param name="confirmRecovery">已明确确认清理损坏或不兼容文档时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -494,13 +530,16 @@ public sealed class GuardedSaveWorkflow : IDisposable
         for (var i = 0; i < snapshot.Length; i++)
         {
             var (slotId, pending) = snapshot[i];
-            if (!TryGetRegistration(slotId, out var registration))
+            if (!TryGetRegistration(slotId, out var registration) ||
+                !ReferenceEquals(registration, pending.Registration))
             {
+                RemovePendingCleanupIfMatches(slotId, pending);
                 continue;
             }
 
             using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-            if (registration.WriteVersion != pending.WriteVersion ||
+            if (!IsActiveRegistration(slotId, registration) ||
+                registration.WriteVersion != pending.WriteVersion ||
                 !string.Equals(registration.Adapter.ObservedFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
             {
                 results[slotId] = new DocumentDeleteResult(Succeeded: false) { Conflict = true };
@@ -511,13 +550,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 .ConfigureAwait(false);
             if (result.Succeeded)
             {
-                lock (_syncRoot)
-                {
-                    if (_pendingCleanups.TryGetValue(slotId, out var current) && current == pending)
-                    {
-                        _pendingCleanups.Remove(slotId);
-                    }
-                }
+                RemovePendingCleanupIfMatches(slotId, pending);
             }
 
             results[slotId] = result;
@@ -594,7 +627,10 @@ public sealed class GuardedSaveWorkflow : IDisposable
         return registration.Adapter.DeleteObservedAsync(confirmRecovery, cancellationToken);
     }
 
-    private readonly record struct PendingCleanupRecord(long WriteVersion, string? ExpectedFingerprint);
+    private readonly record struct PendingCleanupRecord(
+        SlotRegistration Registration,
+        long WriteVersion,
+        string? ExpectedFingerprint);
 
     private interface IGuardedSlotAdapter : IDisposable
     {
@@ -647,7 +683,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
         public void Dispose() => Slot.Dispose();
     }
 
-    private sealed class SlotRegistration(IGuardedSlotAdapter adapter, bool ownsSlot)
+    private sealed class SlotRegistration(long registrationId, IGuardedSlotAdapter adapter, bool ownsSlot)
     {
         private readonly Lock _stateLock = new();
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -657,6 +693,8 @@ public sealed class GuardedSaveWorkflow : IDisposable
         private bool _gateDisposed;
         private bool _disposeAdapterOnDrain;
 
+        /// <summary>获取工作流范围内单调递增的槽位注册代际标识。</summary>
+        public long RegistrationId { get; } = registrationId;
         /// <summary>获取槽位类型擦除适配器。</summary>
         public IGuardedSlotAdapter Adapter { get; } = adapter;
         /// <summary>获取工作流释放时是否同时释放底层槽位。</summary>
