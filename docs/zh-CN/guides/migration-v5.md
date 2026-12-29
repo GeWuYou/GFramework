@@ -170,10 +170,10 @@ var scoped = new ScopedStorage(innerStorage, "profiles/p1");
 
 ### 3.1 Godot 宿主、UI、音频与扩展清理 {#godot-runtime-cleanup}
 
-- **`GodotRuntimeOptions` 统一宿主配置**：`AddGodotGameRuntime` 统一通过 `GodotRuntimeOptions` 传递宿主参数，替代历史多参数重载。
-- **`UiService` 与 Godot UI 释放收口**：明确 UI 页面及视图容器的异步关闭与资源释放时序，防止场景树退出后悬挂订阅或节点泄漏。
-- **`AudioBusMap` 静音阈值对齐 `-72f` dB**：将线性音量到分贝转换的静音下限统一收敛为 `-72f` dB，避免低音量区间的非线性跳变与不同平台音频驱动差异。
-- **`NodeExtensions` 精简清理**：移除重复与过时的节点扩展重载，保留与 Godot 4.8 C# 语义一致的精简扩展面。
+- **`GodotRuntimeOptions` 与 UI 输入桥接装配**：`AddGodotGameRuntime(..., GodotRuntimeOptions? options = null)` 新增 `GodotRuntimeOptions`（默认 `WireUiInputBridge = true`，通过 `GodotUiInputBridgeOptions UiInputBridge` 配置导航动作与选项）；同步提供 `IGodotUiInputBridgeAccessor`（`Current`、`IsAttached`）、`IGodotHostActionBoundary`、`GodotUiRoot.InputBridge`、`GodotGameHost.UiInputBridge`，以及 `GodotUiInputBridge.NavigationActions`、`ApplyOptions` 与 `_ExitTree()` 自动清理。
+- **保留态 UI（Retained UI）释放收口**：`UiRegistry.RegisterRetained(..., onDisposeUnused, onDisposeOnStop)` 支持登记未使用及停机时的释放回调，由 `UiService.StopAsync()` 统一回收归属的保留态实例；Godot 端 `RegisterGodotRetained(..., bool ownsControl = false)` 提供预创建实例重载与懒工厂重载（默认 `ownsControl = true`），并由 `GodotUiView.OwnsControl` 明确控件所有权，避免场景树退出后悬挂订阅或节点泄漏。
+- **`AudioBusMap` 与 `GodotAudioServiceOptions` 统一**：将 `AudioBusMap.DefaultSilentDb` 收敛为 `-72f` dB，开放可变属性 `ManageAmbientBus { get; set; }`，补齐 `UiTargets` / `AmbientTargets`、`GetEffective*`、`GetPrimary*BusName()`、`ToAudioServiceOptions()` 与完整 `Reset()`；`GodotAudioServiceOptions` 同步提供 `FromBusMap`、`ApplyBusMap` 与 `Reset()`。
+- **`NodeExtensions` 精简清理与取消支持**：移除 10 个过时或非安全扩展方法（`QueueFreeX`、`FreeX`、`FindChildX<T>`、`AddChildXAsync`、`GetParentX<T>`、`GetRootNodeX`、`PrintTreeX`、`LogNodePath`、`WaitUntilReady(Action)`、`Paused(bool)`），并为 `WaitUntilReadyAsync` 补充 `CancellationToken` 参数。
 
 ### 3.2 源码生成器统一切换为 `RegisterPostInitializationOutput` {#post-init-attributes}
 

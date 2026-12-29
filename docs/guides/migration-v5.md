@@ -170,10 +170,10 @@ var scoped = new ScopedStorage(innerStorage, "profiles/p1");
 
 ### 3.1 Godot Host, UI, Audio & Extensions Cleanup {#godot-runtime-cleanup}
 
-- **`GodotRuntimeOptions`**: `AddGodotGameRuntime` standardizes host configuration around `GodotRuntimeOptions` instead of wide positional overloads.
-- **`UiService` disposal hardening**: Tightens UI page/view disposal and teardown ordering to prevent dangling subscriptions or leaked nodes after scene tree exit.
-- **`AudioBusMap` `-72f` dB silence floor**: Standardizes linear-to-decibel silence clamping to `-72f` dB for consistent mute/low-volume behavior across audio backends.
-- **`NodeExtensions` cleanup**: Trims redundant and legacy node extension overloads to match Godot 4.8 C# conventions cleanly.
+- **`GodotRuntimeOptions` & UI input bridge wiring**: `AddGodotGameRuntime(..., GodotRuntimeOptions? options = null)` introduces `GodotRuntimeOptions` (`WireUiInputBridge = true` by default, with `GodotUiInputBridgeOptions UiInputBridge` for navigation actions and options), along with `IGodotUiInputBridgeAccessor` (`Current`, `IsAttached`), `IGodotHostActionBoundary`, `GodotUiRoot.InputBridge`, `GodotGameHost.UiInputBridge`, and `GodotUiInputBridge.NavigationActions` / `ApplyOptions` / `_ExitTree()` cleanup.
+- **Retained UI disposal hardening**: `UiRegistry.RegisterRetained(..., onDisposeUnused, onDisposeOnStop)` tracks cleanup hooks executed by `UiService.StopAsync()` for owned retained instances. On Godot, `RegisterGodotRetained(..., bool ownsControl = false)` provides pre-created overloads alongside lazy factory overloads (`ownsControl = true`), backed by `GodotUiView.OwnsControl` to prevent dangling subscriptions or leaked controls after scene tree exit.
+- **`AudioBusMap` & `GodotAudioServiceOptions` alignment**: Standardizes `AudioBusMap.DefaultSilentDb = -72f`, adds mutable `ManageAmbientBus { get; set; }`, `UiTargets` / `AmbientTargets`, `GetEffective*`, `GetPrimary*BusName()`, `ToAudioServiceOptions()`, and complete `Reset()`, paired with `GodotAudioServiceOptions.FromBusMap` / `ApplyBusMap` / `Reset()`.
+- **`NodeExtensions` cleanup & cancellation**: Removes 10 legacy/unsafe methods (`QueueFreeX`, `FreeX`, `FindChildX<T>`, `AddChildXAsync`, `GetParentX<T>`, `GetRootNodeX`, `PrintTreeX`, `LogNodePath`, `WaitUntilReady(Action)`, `Paused(bool)`) and adds `CancellationToken` support to `WaitUntilReadyAsync`.
 
 ### 3.2 Source Generators Standardized on `RegisterPostInitializationOutput` {#post-init-attributes}
 
