@@ -34,7 +34,6 @@ internal static class AdoptionCompilation
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Append(typeof(IGodotUiLifecycle).Assembly.Location)
             .Append(typeof(global::Godot.Node).Assembly.Location)
-            .Append(typeof(global::GFramework.Godot.SourceGenerators.Abstractions.GetNodeAttribute).Assembly.Location)
             .Distinct(StringComparer.Ordinal);
 
         return [.. assemblies.Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))];

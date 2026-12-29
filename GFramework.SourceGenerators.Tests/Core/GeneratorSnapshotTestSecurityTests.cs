@@ -66,18 +66,6 @@ public class GeneratorSnapshotTestSecurityTests
     private static string BuildSource()
     {
         return $$"""
-                 using System;
-
-                 namespace {{EnumAttributeNamespace}}
-                 {
-                     [AttributeUsage(AttributeTargets.Enum)]
-                     public sealed class GenerateEnumExtensionsAttribute : Attribute
-                     {
-                         public bool GenerateIsMethods { get; set; } = true;
-                         public bool GenerateIsInMethod { get; set; } = true;
-                     }
-                 }
-
                  namespace TestApp
                  {
                      using {{EnumAttributeNamespace}};

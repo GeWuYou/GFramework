@@ -84,7 +84,7 @@ Namespace: `GFramework.Godot.SourceGenerators.Abstractions.UI`
 ## Constraints and pitfalls {#pitfalls}
 
 ::: warning Reserved member names
-Do not declare manual members named `GetScene()`, `SceneKeyStr`, or `__autoSceneBehavior_Generated` on a class decorated with `[AutoScene]`. Any conflict produces `GF_Common_Class_002` and halts generation.
+Do not declare manual members named `GetScene()`, `SceneKeyStr`, or `__autoSceneBehavior_Generated` on a class decorated with `[AutoScene]`. Any conflict produces `GF_Common_002` and halts generation.
 :::
 
 ::: info SceneBehaviorFactory dependency
@@ -95,11 +95,11 @@ Generated code calls `GFramework.Godot.Scene.SceneBehaviorFactory.Create(this, S
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Class is not declared `partial` | Add `partial` to the class declaration |
-| `GF_Common_Class_002` | Error | Class already declares `GetScene()`, `SceneKeyStr`, or `__autoSceneBehavior_Generated` | Remove or rename the conflicting member |
-| `GF_AutoBehavior_001` | Error | `[AutoScene]` applied to a nested class | Move the scene class to top-level namespace scope |
-| `GF_AutoBehavior_002` | Error | Target class does not inherit from `Godot.Node` | Inherit from `Godot.Node` (or a `Node` subtype such as `Node2D` / `Control`) |
-| `GF_AutoBehavior_004` | Error | `[AutoScene]` argument is missing or not a single `string` constant | Pass a compile-time `string` key, for example `[AutoScene("gameplay")]` |
+| `GF_Common_001` | Error | Class is not declared `partial` | Add `partial` to the class declaration |
+| `GF_Common_002` | Error | Class already declares `GetScene()`, `SceneKeyStr`, or `__autoSceneBehavior_Generated` | Remove or rename the conflicting member |
+| `GF_GodotAutoScene_001` | Error | `[AutoScene]` applied to a nested class | Move the scene class to top-level namespace scope |
+| `GF_GodotAutoScene_002` | Error | Target class does not inherit from `Godot.Node` | Inherit from `Godot.Node` (or a `Node` subtype such as `Node2D` / `Control`) |
+| `GF_GodotAutoScene_003` | Error | `[AutoScene]` argument is missing or not a single `string` constant | Pass a compile-time `string` key, for example `[AutoScene("gameplay")]` |
 
 ## Related pages {#related}
 

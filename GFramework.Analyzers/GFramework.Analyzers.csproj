@@ -46,6 +46,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <AdditionalFiles Include="AnalyzerReleases.Shipped.md"/>
+        <AdditionalFiles Include="AnalyzerReleases.Unshipped.md"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <None Include="$(OutputPath)\$(AssemblyName).dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
@@ -63,6 +68,10 @@
               PackagePath="presets"
               Visible="false"/>
         <None Include="Presets\CoreAot.globalconfig"
+              Pack="true"
+              PackagePath="presets"
+              Visible="false"/>
+        <None Include="Presets\GodotGameStrict.globalconfig"
               Pack="true"
               PackagePath="presets"
               Visible="false"/>

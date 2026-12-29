@@ -179,22 +179,6 @@ public class GodotProjectMetadataGeneratorTests
     public void Run_Should_Report_Diagnostic_When_AutoLoad_Type_Does_Not_Derive_From_Node()
     {
         const string source = """
-                              using System;
-
-                              namespace GFramework.Godot.SourceGenerators.Abstractions
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoLoadAttribute : Attribute
-                                  {
-                                      public AutoLoadAttribute(string name)
-                                      {
-                                          Name = name;
-                                      }
-
-                                      public string Name { get; }
-                                  }
-                              }
-
                               namespace Godot
                               {
                                   public class Node
@@ -226,7 +210,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostic.Id, Is.EqualTo("GF_Godot_Project_001"));
+            Assert.That(diagnostic.Id, Is.EqualTo("GF_GodotProject_001"));
             Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Error));
             Assert.That(diagnostic.GetMessage(), Does.Contain("ConfigHub"));
         });
@@ -277,7 +261,7 @@ public class GodotProjectMetadataGeneratorTests
         var diagnostics = result.Results.Single().Diagnostics;
         var generatedSources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
 
-        Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_004"]));
+        Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_004"]));
         Assert.That(
             generatedSources["GFramework_Godot_Generated_InputActions.g.cs"],
             Does.Contain("public const string MoveUp = \"move_up\";"));
@@ -322,7 +306,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_002"]));
+            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_002"]));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("PrimaryAudioBus"));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("SecondaryAudioBus"));
             Assert.That(
@@ -368,7 +352,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_002"]));
+            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_002"]));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("Audio.AudioBus"));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("Debug.AudioBus"));
             Assert.That(
@@ -396,7 +380,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_003"]));
+            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_003"]));
             Assert.That(
                 generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"],
                 Does.Contain("public static global::Godot.Node AudioBus => GetRequiredNode<global::Godot.Node>(\"audio_bus\");"));
@@ -425,7 +409,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_005"]));
+            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_005"]));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("GameServices"));
             Assert.That(
                 generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"],
@@ -457,7 +441,7 @@ public class GodotProjectMetadataGeneratorTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_Godot_Project_006"]));
+            Assert.That(diagnostics.Select(static item => item.Id), Is.EqualTo(["GF_GodotProject_006"]));
             Assert.That(diagnostics.Single().GetMessage(), Does.Contain("move_up"));
             Assert.That(
                 generatedSources["GFramework_Godot_Generated_InputActions.g.cs"],
@@ -482,7 +466,9 @@ public class GodotProjectMetadataGeneratorTests
         Assert.Multiple(() =>
         {
             Assert.That(generatorResult.Diagnostics, Is.Empty);
-            Assert.That(generatorResult.GeneratedSources, Is.Empty);
+            Assert.That(
+                generatorResult.GeneratedSources.Where(static s => !string.Equals(s.HintName, "AutoLoadAttribute.g.cs", StringComparison.Ordinal)),
+                Is.Empty);
         });
     }
 
@@ -501,7 +487,9 @@ public class GodotProjectMetadataGeneratorTests
         Assert.Multiple(() =>
         {
             Assert.That(generatorResult.Diagnostics, Is.Empty);
-            Assert.That(generatorResult.GeneratedSources, Is.Empty);
+            Assert.That(
+                generatorResult.GeneratedSources.Where(static s => !string.Equals(s.HintName, "AutoLoadAttribute.g.cs", StringComparison.Ordinal)),
+                Is.Empty);
         });
     }
 
@@ -524,17 +512,13 @@ public class GodotProjectMetadataGeneratorTests
         Assert.Multiple(() =>
         {
             Assert.That(generatorResult.Diagnostics, Is.Empty);
-            Assert.That(generatorResult.GeneratedSources, Is.Empty);
+            Assert.That(
+                generatorResult.GeneratedSources.Where(static s => !string.Equals(s.HintName, "AutoLoadAttribute.g.cs", StringComparison.Ordinal)),
+                Is.Empty);
         });
     }
 
     private const string NodePathInternalAutoLoadSource = """
-        using System;
-        namespace GFramework.Godot.SourceGenerators.Abstractions
-        {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class AutoLoadAttribute : Attribute { public AutoLoadAttribute(string name) => Name = name; public string Name { get; } }
-        }
         namespace Godot
         {
             public sealed class NodePath { public NodePath(string path) => Path = path; public string Path { get; } }
@@ -637,27 +621,8 @@ public class GodotProjectMetadataGeneratorTests
         string applicationSource,
         bool includeAutoLoadAttribute = false)
     {
-        var autoLoadAttributeSource = includeAutoLoadAttribute
-            ? """
-              using System;
-
-              namespace GFramework.Godot.SourceGenerators.Abstractions
-              {
-                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                  public sealed class AutoLoadAttribute : Attribute
-                  {
-                      public AutoLoadAttribute(string name)
-                      {
-                          Name = name;
-                      }
-
-                      public string Name { get; }
-                  }
-              }
-              """
-            : string.Empty;
-
-        return autoLoadAttributeSource + """
+        _ = includeAutoLoadAttribute;
+        return """
                                          namespace Godot
                                          {
                                              public class MainLoop

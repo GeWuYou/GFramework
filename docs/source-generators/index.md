@@ -47,10 +47,10 @@ Generator packages target `netstandard2.0` as Roslyn analyzers, but the code the
 
 | Generator package | Target host | Generators & capabilities | Guide |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Enum test helpers (`IsXxx`, `IsIn`, plus opt-in zero-alloc `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`) | [Enum Extensions Generator](./enum-generator.md) |
-| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Attribute-driven `IPrioritized` implementation | [Priority Property Generator](./priority-generator.md) |
-| `GeWuYou.GFramework.Game.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Strongly typed config classes, tables, bindings, and `GeneratedConfigCatalog` from `*.schema.json` | [Schema Config Generator](./schema-config-generator.md) |
-| `GeWuYou.GFramework.Cqrs.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Assembly-level CQRS handler registry and zero-reflection invoker descriptors | [CQRS Handler Registry Generator](./cqrs-handler-registry-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net10.0`) | Enum test helpers (`IsXxx`, `IsIn`, plus opt-in zero-alloc `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`) | [Enum Extensions Generator](./enum-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net10.0`) | Attribute-driven `IPrioritized` implementation | [Priority Property Generator](./priority-generator.md) |
+| `GeWuYou.GFramework.Game.SourceGenerators` | Any .NET (`net10.0`) | Strongly typed config classes, tables, bindings, `GeneratedConfigCatalog` (`*.schema.json`), and `[GenerateSettingsData]` (`GF_SettingsData_001..006`) | [Schema Config Generator](./schema-config-generator.md) |
+| `GeWuYou.GFramework.Cqrs.SourceGenerators` | Any .NET (`net10.0`) | Assembly-level CQRS handler registry and zero-reflection invoker descriptors | [CQRS Handler Registry Generator](./cqrs-handler-registry-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `AutoLoads`, `InputActions`, `LayerNames`, and `AudioBuses` from `project.godot` & `AudioBusLayout` | [Godot Project Metadata Generator](./godot-project-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `LocalizationKeys` and arity-checked `TypedLocalizationAccessor` from `.po` catalogs | [PO Localization Generator](./po-localization-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed, lazily cached `Nodes` accessor from `.tscn` scenes (`[SceneTree]`) | [Scene Tree Generator](./scene-tree-generator.md) |
@@ -78,11 +78,11 @@ Shared structural rules apply across multiple generators:
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Target type is not declared `partial` | Add the `partial` modifier to all declarations of the type |
-| `GF_Common_Class_002` | Error | User code defines a zero-parameter method or member with a reserved generated name (such as `__InjectGetNodes_Generated` or `GetScene`) | Rename or remove the conflicting member |
+| `GF_Common_001` | Error | Target type is not declared `partial` | Add the `partial` modifier to all declarations of the type |
+| `GF_Common_002` | Error | User code defines a zero-parameter method or member with a reserved generated name (such as `__InjectGetNodes_Generated` or `GetScene`) | Rename or remove the conflicting member |
 
-::: tip Do not reference `*.SourceGenerators.Abstractions` separately
-The attribute assemblies are packed into the matching `GeWuYou.GFramework.*.SourceGenerators` NuGet package and are not published as standalone packages.
+::: tip Zero runtime attribute DLLs (`RegisterPostInitializationOutput`)
+As of v5.0, `GeWuYou.GFramework.Core.SourceGenerators`, `GeWuYou.GFramework.Game.SourceGenerators`, and `GeWuYou.GFramework.Godot.SourceGenerators` emit all compile-time attributes as `internal` source files via `RegisterPostInitializationOutput`. No `*.SourceGenerators.Abstractions` assemblies are shipped or copied to build output.
 :::
 
 ## Common pitfalls {#pitfalls}

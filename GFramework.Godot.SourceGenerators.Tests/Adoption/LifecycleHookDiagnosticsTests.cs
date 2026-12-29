@@ -85,9 +85,9 @@ public sealed class LifecycleHookDiagnosticsTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator.AsSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(AdoptionCompilation.Create(source), out var output, out _);
         var diagnostics = driver.GetRunResult().Diagnostics;
-        var readyId = signals ? "GF_Godot_BindNodeSignal_008" : "GF_Godot_GetNode_006";
+        var readyId = signals ? "GF_GodotBindNodeSignal_008" : "GF_GodotGetNode_006";
         Assert.That(diagnostics.Count(item => string.Equals(item.Id, readyId, StringComparison.Ordinal)), Is.EqualTo(warn ? 1 : 0));
-        Assert.That(diagnostics.Count(item => string.Equals(item.Id, "GF_Godot_BindNodeSignal_009", StringComparison.Ordinal)), Is.EqualTo(expectedExitWarning ? 1 : 0));
+        Assert.That(diagnostics.Count(item => string.Equals(item.Id, "GF_GodotBindNodeSignal_009", StringComparison.Ordinal)), Is.EqualTo(expectedExitWarning ? 1 : 0));
         Assert.That(output.GetDiagnostics().Where(item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 }

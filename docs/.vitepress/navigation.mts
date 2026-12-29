@@ -38,13 +38,13 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     domain: 'getting-started',
     zh: '入门',
     en: 'Getting Started',
-    routePrefixes: ['getting-started/', 'guides/migration-v4'],
+    routePrefixes: ['getting-started/', 'guides/migration-v5'],
     items: [
       ['入门总览', 'Introduction', 'getting-started/index'],
       ['架构与核心概念', 'Architecture & Concepts', 'getting-started/architecture-overview'],
       ['安装与选包', 'Installation & Packages', 'getting-started/installation'],
       ['5 分钟快速开始', '5-Minute Quickstart', 'getting-started/quick-start'],
-      ['v4.0.0 升级与迁移', 'Migrating to v4.0.0', 'guides/migration-v4']
+      ['v5.0.0 升级与迁移', 'Migrating to v5.0.0', 'guides/migration-v5']
     ]
   },
   {
@@ -113,6 +113,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     routePrefixes: ['guides/'],
     items: [
       ['任务速查与接入指南', 'Task Index & Guides', 'guides/index'],
+      ['v4.0.0 迁移指南', 'v4.0.0 Migration Guide', 'guides/migration-v4'],
       ['v3.0.0 迁移指南', 'v3.0.0 Migration Guide', 'guides/migration-v3']
     ]
   },
@@ -392,10 +393,10 @@ export const DOC_SECTIONS: readonly DocSection[] = [
 export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
   {
     id: 'getting-started',
-    zhTitle: '入门、架构认知、v4.0 迁移与基础教程',
-    enTitle: 'Getting Started, Architecture, v4.0 Migration & Basic Tutorial',
-    zhDescription: '框架定位、安装选包（含 Godot.All 与 Testing）、5 分钟游戏循环快速开始、v4.0 迁移指南、任务索引及 7 步 C# 教程。',
-    enDescription: 'Architecture overview, package selection (including Godot.All & Testing), 5-minute game-loop quickstart, v4.0 migration, task index, and the 7-step C# tutorial.',
+    zhTitle: '入门、架构认知、v5.0 迁移与基础教程',
+    enTitle: 'Getting Started, Architecture, v5.0 Migration & Basic Tutorial',
+    zhDescription: '框架定位、安装选包（含 Godot.All 与 Testing）、5 分钟游戏循环快速开始、v5.0 迁移指南、任务索引及 7 步 C# 教程。',
+    enDescription: 'Architecture overview, package selection (including Godot.All & Testing), 5-minute game-loop quickstart, v5.0 migration, task index, and the 7-step C# tutorial.',
     routePrefixes: ['getting-started/', 'guides/', 'tutorials/basic/'],
     exactRoutes: ['index', 'ai-docs', 'tutorials/index']
   },
@@ -439,8 +440,8 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
     id: 'tooling',
     zhTitle: '源码生成器、静态分析器、CodeFixes 与开发工具',
     enTitle: 'Source Generators, Analyzers, CodeFixes & Developer Tools',
-    zhDescription: '全部 Roslyn 源码生成器、静态分析规则与 5 个自动代码修复（GF_*）、GodotStrict/CoreAot 预设、开发工具集与 API 入口。',
-    enDescription: 'All Roslyn source generators, analyzer rules & 5 built-in CodeFixes (GF_*), GodotStrict/CoreAot presets, developer tools, and API reference.',
+    zhDescription: '全部 Roslyn 源码生成器、97 条统一 GF_* 诊断与 7 个内置代码修复、GodotStrict/CoreAot/GodotGameStrict 预设、开发工具集与 API 入口。',
+    enDescription: 'All Roslyn source generators, 97 normalized GF_* diagnostics & 7 built-in CodeFixes, GodotStrict/CoreAot/GodotGameStrict presets, developer tools, and API reference.',
     routePrefixes: ['source-generators/', 'analyzers/', 'tools/', 'api-reference/'],
     exactRoutes: ['abstractions/index', 'faq', 'troubleshooting']
   },
@@ -537,7 +538,7 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
 
   const sidebar: DefaultTheme.SidebarMulti = {
     [key('getting-started/')]: gettingStartedSidebar,
-    [key('guides/migration-v4')]: gettingStartedSidebar,
+    [key('guides/migration-v5')]: gettingStartedSidebar,
     [key('tutorials/')]: tutorialsSidebar,
     [key('guides/')]: makeManualSidebar('guides'),
     [key('core/')]: makeManualSidebar('core'),
@@ -562,7 +563,7 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
     {
       text: language === 0 ? '入门' : 'Getting Started',
       link: link('getting-started/index'),
-      activeMatch: `^${prefix}/(?:getting-started/|guides/migration-v4(?:\\.html)?$)`
+      activeMatch: `^${prefix}/(?:getting-started/|guides/migration-v5(?:\\.html)?$)`
     },
     {
       text: language === 0 ? '教程' : 'Tutorials',
@@ -571,7 +572,7 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
     },
     {
       text: language === 0 ? '手册' : 'Manual',
-      activeMatch: `^${prefix}/(?:core|game|godot|ecs|networking|best-practices)/|^${prefix}/guides/(?!migration-v4(?:\\.html)?$)`,
+      activeMatch: `^${prefix}/(?:core|game|godot|ecs|networking|best-practices)/|^${prefix}/guides/(?!migration-v5(?:\\.html)?$)`,
       items: [
         { text: language === 0 ? '任务速查与导览' : 'Task Index & Guides', link: link('guides/index') },
         { text: language === 0 ? 'Core 核心框架' : 'Core Framework', link: link('core/index') },

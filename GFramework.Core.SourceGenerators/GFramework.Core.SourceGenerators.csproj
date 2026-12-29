@@ -32,15 +32,19 @@
         </PackageReference>
     </ItemGroup>
 
-    <!-- Generator 编译期引用 SourceGenerators.Abstractions / Common / Core.Abstractions，但不打包 -->
+    <!-- Generator 编译期引用 Common，并通过 RegisterPostInitializationOutput 注入内部特性定义，零运行时 DLL -->
     <ItemGroup>
-        <ProjectReference Include="..\$(AssemblyName).Abstractions\$(AssemblyName).Abstractions.csproj" PrivateAssets="all"/>
         <ProjectReference Include="..\GFramework.SourceGenerators.Common\GFramework.SourceGenerators.Common.csproj" PrivateAssets="all"/>
     </ItemGroup>
 
     <ItemGroup>
         <Compile Include="..\GFramework.SourceGenerators.Common\Internals\IsExternalInit.cs"
                  Link="Internals\IsExternalInit.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <AdditionalFiles Include="AnalyzerReleases.Shipped.md"/>
+        <AdditionalFiles Include="AnalyzerReleases.Unshipped.md"/>
     </ItemGroup>
 
     <!-- ★关键：只把 Generator DLL 放进 analyzers -->
@@ -52,20 +56,12 @@
               Visible="false"/>
 
         <!-- ★ Generator 运行期依赖 -->
-        <None Include="$(OutputPath)\$(AssemblyName).Abstractions.dll"
-              Pack="true"
-              PackagePath="analyzers/dotnet/cs"
-              Visible="false"/>
-        <!-- ★ Generator 运行期依赖 -->
         <None Include="$(OutputPath)\GFramework.SourceGenerators.Common.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false"/>
-
     </ItemGroup>
     <ItemGroup>
-        <None Include="$(OutputPath)\$(AssemblyName).Abstractions.dll" Pack="true" PackagePath="lib/netstandard2.0" Visible="true"/>
-        <None Include="$(OutputPath)\$(AssemblyName).Abstractions.xml" Pack="true" PackagePath="lib/netstandard2.0" Visible="true"/>
         <None Include="GeWuYou.GFramework.Core.SourceGenerators.targets" Pack="true" PackagePath="build" Visible="false"/>
     </ItemGroup>
     <!-- Package the module guide named by PackageReadmeFile. -->

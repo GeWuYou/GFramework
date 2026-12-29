@@ -16,7 +16,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace GFramework.Analyzers.CodeFixes;
 
 /// <summary>
-///     Provides a Roslyn code fix for <c>GF_Common_Class_001</c> that adds the <see langword="partial" /> modifier to
+///     Provides a Roslyn code fix for <c>GF_Common_001</c> that adds the <see langword="partial" /> modifier to
 ///     source-generator target type declarations.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddPartialModifierCodeFixProvider))]
@@ -26,7 +26,7 @@ public sealed class AddPartialModifierCodeFixProvider : CodeFixProvider
     /// <summary>
     ///     Diagnostic identifier emitted by <c>GFramework.SourceGenerators.Common</c> when a target type is not partial.
     /// </summary>
-    public const string ClassMustBePartialDiagnosticId = "GF_Common_Class_001";
+    public const string ClassMustBePartialDiagnosticId = "GF_Common_001";
 
     private const string Title = "Add 'partial' modifier";
 

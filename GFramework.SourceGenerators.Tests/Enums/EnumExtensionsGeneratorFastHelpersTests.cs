@@ -18,24 +18,6 @@ namespace GFramework.SourceGenerators.Tests.Enums;
 [Category("Generator")]
 public sealed class EnumExtensionsGeneratorFastHelpersTests
 {
-    private const string AttributeStubSource = """
-        using System;
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Enums
-        {
-            [AttributeUsage(AttributeTargets.Enum)]
-            public sealed class GenerateEnumExtensionsAttribute : Attribute
-            {
-                public bool GenerateIsMethods { get; set; } = true;
-                public bool GenerateIsInMethod { get; set; } = true;
-                public bool GenerateFastHelpers { get; set; }
-                public bool GenerateToStringFast { get; set; }
-                public bool GenerateTryParseFast { get; set; }
-                public bool GenerateIsDefinedFast { get; set; }
-                public bool GenerateDefinedValues { get; set; }
-            }
-        }
-        """;
     /// <summary>
     ///     验证启用 <c>GenerateFastHelpers</c> 后，包含别名枚举值的枚举可零错误编译并正确执行全部生成方法。
     /// </summary>
@@ -463,12 +445,11 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         out Compilation outputCompilation,
         out ImmutableArray<Diagnostic> diagnostics)
     {
-        var stubTree = CSharpSyntaxTree.ParseText(AttributeStubSource, path: "AttributeStub.cs");
         var syntaxTree = CSharpSyntaxTree.ParseText(source, path: "Consumer.cs");
         var references = CreateReferences();
         var compilation = CSharpCompilation.Create(
             "EnumFastHelpersTestAssembly",
-            [stubTree, syntaxTree],
+            [syntaxTree],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 

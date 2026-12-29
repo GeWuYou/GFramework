@@ -19,40 +19,6 @@ public class GodotSourceGeneratorBenchmarks
     private const string GodotStubsSource = """
         using System;
 
-        namespace GFramework.Godot.SourceGenerators.Abstractions
-        {
-            [AttributeUsage(AttributeTargets.Field, Inherited = false, AllowMultiple = false)]
-            public sealed class GetNodeAttribute : Attribute
-            {
-                public GetNodeAttribute() { }
-                public GetNodeAttribute(string path) { Path = path; }
-                public string? Path { get; set; }
-                public bool Required { get; set; } = true;
-                public NodeLookupMode Lookup { get; set; } = NodeLookupMode.Auto;
-            }
-
-            public enum NodeLookupMode
-            {
-                Auto = 0,
-                UniqueName = 1,
-                RelativePath = 2,
-                AbsolutePath = 3
-            }
-
-            [AttributeUsage(AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
-            public sealed class BindNodeSignalAttribute : Attribute
-            {
-                public BindNodeSignalAttribute(string nodeFieldName, string signalName)
-                {
-                    NodeFieldName = nodeFieldName;
-                    SignalName = signalName;
-                }
-
-                public string NodeFieldName { get; }
-                public string SignalName { get; }
-            }
-        }
-
         namespace Godot
         {
             public class Node

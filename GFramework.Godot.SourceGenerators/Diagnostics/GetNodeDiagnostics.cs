@@ -16,7 +16,7 @@ public static class GetNodeDiagnostics
     /// </summary>
     public static readonly DiagnosticDescriptor NestedClassNotSupported =
         new(
-            "GF_Godot_GetNode_001",
+            "GF_GodotGetNode_001",
             "Nested classes are not supported",
             "Class '{0}' cannot use [GetNode] inside a nested type",
             PathContests.GodotNamespace,
@@ -28,7 +28,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor StaticFieldNotSupported =
         new(
-            "GF_Godot_GetNode_002",
+            "GF_GodotGetNode_002",
             "Static fields are not supported",
             "Field '{0}' cannot be static when using [GetNode]",
             PathContests.GodotNamespace,
@@ -40,7 +40,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor ReadOnlyFieldNotSupported =
         new(
-            "GF_Godot_GetNode_003",
+            "GF_GodotGetNode_003",
             "Readonly fields are not supported",
             "Field '{0}' cannot be readonly when using [GetNode]",
             PathContests.GodotNamespace,
@@ -52,7 +52,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor FieldTypeMustDeriveFromNode =
         new(
-            "GF_Godot_GetNode_004",
+            "GF_GodotGetNode_004",
             "Field type must derive from Godot.Node",
             "Field '{0}' must be a Godot.Node type to use [GetNode]",
             PathContests.GodotNamespace,
@@ -64,7 +64,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor CannotInferNodePath =
         new(
-            "GF_Godot_GetNode_005",
+            "GF_GodotGetNode_005",
             "Cannot infer node path",
             "Field '{0}' does not provide a path and its name cannot be converted to a node path",
             PathContests.GodotNamespace,
@@ -76,7 +76,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor ManualReadyHookRequired =
         new(
-            "GF_Godot_GetNode_006",
+            "GF_GodotGetNode_006",
             "Call generated injection from _Ready",
             "Class '{0}' defines _Ready(); call __InjectGetNodes_Generated() there or remove _Ready() to use the generated hook",
             PathContests.GodotNamespace,
@@ -88,7 +88,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor SceneNodeNotFound =
         new(
-            "GF_Godot_GetNode_007",
+            "GF_GodotGetNode_007",
             "Node path not found in associated .tscn scene",
             "Field '{0}' targets node '{1}', which was not found in scene '{2}'",
             PathContests.GodotNamespace,
@@ -100,7 +100,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor SceneNodeTypeMismatch =
         new(
-            "GF_Godot_GetNode_008",
+            "GF_GodotGetNode_008",
             "Field type does not match node type in associated .tscn scene",
             "Field '{0}' expects '{1}', but node '{2}' in scene '{3}' has type '{4}'",
             PathContests.GodotNamespace,

@@ -12,8 +12,8 @@
 - **架构与组合根边界**：`GF_Arch_001`–`GF_Arch_002` 拦截跨层命名空间引用与组合根外的 `IArchitecture.Services` 访问。
 - **生命周期与同步上下文**：`GF_Life_001`–`GF_Life_003` 守卫资源租约（`IResourceManager.Acquire*`）、事件/属性/暂停句柄丢弃与 Godot 主线程 `ConfigureAwait(false)`。
 - **Godot 4、AOT 与确定性**：`GF_Godot_001`–`GF_Godot_004`（锚点预设、硬编码 `InputActions`、内联主题、帧循环热路径分配）、`GF_Reflect_001` 与 `GF_Det_001`。
-- **5 个内置 Roslyn CodeFix**：一键修复 `GF_Godot_001`、`GF_Godot_002`、`GF_Life_002`、`GF_Life_003` 与 `GF_Common_Class_001`（补齐 `partial`）。
-- **两套按需 `.globalconfig` 预设**：通过 `<GFrameworkAnalyzerPreset>` 按需开启 `GodotStrict` 或 `CoreAot`，未配置时零侵入。
+- **7 个内置 Roslyn CodeFix**：一键修复 `GF_Godot_001`、`GF_Godot_002`、`GF_Life_001`、`GF_Life_002`、`GF_Life_003`、`GF_Det_001` 与 `GF_Common_001`（补齐 `partial`）。
+- **三套按需 `.globalconfig` 预设**：通过 `<GFrameworkAnalyzerPreset>` 按需开启 `GodotStrict`、`CoreAot` 或 `GodotGameStrict`，未配置时零侵入。
 
 [静态分析器完整手册](https://gewuyou.github.io/GFramework/zh-CN/analyzers/)
 
@@ -27,8 +27,8 @@ Catch architectural drift and subtle runtime bugs at compile time across C# and 
 - **Layer & composition-root boundaries**: `GF_Arch_001`–`GF_Arch_002` block forbidden namespaces and `IArchitecture.Services` access outside composition roots.
 - **Lifecycle & sync-context safety**: `GF_Life_001`–`GF_Life_003` guard `IResourceManager.Acquire*` leases, dropped subscription/pause handles, and Godot main-thread `ConfigureAwait(false)`.
 - **Godot 4, AOT & determinism**: `GF_Godot_001`–`GF_Godot_004` (anchors, hardcoded `InputActions`, inline theme overrides, frame-loop allocations), `GF_Reflect_001`, and `GF_Det_001`.
-- **5 built-in Roslyn CodeFixes**: one-click fixes for `GF_Godot_001`, `GF_Godot_002`, `GF_Life_002`, `GF_Life_003`, and `GF_Common_Class_001` (missing `partial`).
-- **Opt-in `.globalconfig` presets**: enable `GodotStrict` or `CoreAot` (or both) via `<GFrameworkAnalyzerPreset>` with zero impact on default builds.
+- **7 built-in Roslyn CodeFixes**: one-click fixes for `GF_Godot_001`, `GF_Godot_002`, `GF_Life_001`, `GF_Life_002`, `GF_Life_003`, `GF_Det_001`, and `GF_Common_001` (missing `partial`).
+- **Opt-in `.globalconfig` presets**: enable `GodotStrict`, `CoreAot`, or `GodotGameStrict` via `<GFrameworkAnalyzerPreset>` with zero impact on default builds.
 
 [Roslyn Analyzers Manual](https://gewuyou.github.io/GFramework/analyzers/)
 
@@ -40,7 +40,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 
 ```xml
 <PropertyGroup>
-  <!-- Optional: GodotStrict, CoreAot, or GodotStrict;CoreAot -->
-  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  <!-- Optional: GodotStrict, CoreAot, GodotGameStrict, or semicolon-separated combinations -->
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
 </PropertyGroup>
 ```

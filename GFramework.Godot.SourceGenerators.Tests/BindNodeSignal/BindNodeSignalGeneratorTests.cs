@@ -261,7 +261,7 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Godot_BindNodeSignal_006", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotBindNodeSignal_006", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("_startButton", "Released")).ConfigureAwait(false);
     }
@@ -287,7 +287,7 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Godot_BindNodeSignal_007", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotBindNodeSignal_007", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("OnStartOreValueChanged", "ValueChanged", "_startOreSpinBox")).ConfigureAwait(false);
     }
@@ -313,7 +313,7 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Godot_BindNodeSignal_010", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotBindNodeSignal_010", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("OnStartButtonPressed", "signalName")).ConfigureAwait(false);
     }
@@ -347,10 +347,10 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Common_Class_002", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_Common_002", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("Hud", "__BindNodeSignals_Generated"),
-            new DiagnosticResult("GF_Common_Class_002", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_Common_002", DiagnosticSeverity.Error)
                 .WithLocation(1)
                 .WithArguments("Hud", "__UnbindNodeSignals_Generated")).ConfigureAwait(false);
     }
@@ -384,10 +384,10 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Godot_BindNodeSignal_008", DiagnosticSeverity.Warning)
+            new DiagnosticResult("GF_GodotBindNodeSignal_008", DiagnosticSeverity.Warning)
                 .WithLocation(0)
                 .WithArguments("Hud"),
-            new DiagnosticResult("GF_Godot_BindNodeSignal_009", DiagnosticSeverity.Warning)
+            new DiagnosticResult("GF_GodotBindNodeSignal_009", DiagnosticSeverity.Warning)
                 .WithLocation(1)
                 .WithArguments("Hud")).ConfigureAwait(false);
     }
@@ -462,14 +462,22 @@ public class BindNodeSignalGeneratorTests
 
         await VerifyDiagnosticsAsync(
             source,
-            new DiagnosticResult("GF_Godot_BindNodeSignal_003", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotBindNodeSignal_003", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("OnBasePressed", "_baseButton", "Hud")).ConfigureAwait(false);
     }
 
     private static string CreateAbstractionsSource(params string[] attributeDeclarations)
     {
-        string declarations = string.Join($"{Environment.NewLine}{Environment.NewLine}", attributeDeclarations);
+        var nonPostInit = attributeDeclarations
+            .Where(static d => !d.Contains("class BindNodeSignalAttribute", StringComparison.Ordinal))
+            .ToArray();
+        if (nonPostInit.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        string declarations = string.Join($"{Environment.NewLine}{Environment.NewLine}", nonPostInit);
 
         return $$"""
                  namespace GFramework.Godot.SourceGenerators.Abstractions
@@ -516,7 +524,7 @@ public class BindNodeSignalGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 

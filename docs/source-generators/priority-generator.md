@@ -90,13 +90,13 @@ The consumer that queries or sorts `IPrioritized` instances defines how the valu
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Class decorated with `[Priority]` is missing `partial` | Add `partial` to the class declaration |
+| `GF_Common_001` | Error | Class decorated with `[Priority]` is missing `partial` | Add `partial` to the class declaration |
 | `GF_Priority_001` | Error | `[Priority]` applied to a non-class declaration | Apply `[Priority]` only to classes |
 | `GF_Priority_002` | Warning | Type already implements `IPrioritized` | Remove either `[Priority]` or the manual `IPrioritized` implementation |
 | `GF_Priority_003` | Error | Class must be declared `partial` (descriptor reserved) | Ensure all declarations of the class are `partial` |
 | `GF_Priority_004` | Error | Constructor argument is missing or not a valid `int` constant | Pass a compile-time `int` literal or constant expression |
 | `GF_Priority_005` | Error | Target class is a nested type | Move the class to namespace (top-level) scope |
-| `GF_Priority_Usage_001` | Info | Calling `GetAll<T>()` on an `IPrioritized` service type | Prefer `GetAllByPriority<T>()` so returned instances respect priority order |
+| `GF_Priority_006` | Info | Calling `GetAll<T>()` on an `IPrioritized` service type | Prefer `GetAllByPriority<T>()` so returned instances respect priority order |
 
 ## Related pages {#related}
 

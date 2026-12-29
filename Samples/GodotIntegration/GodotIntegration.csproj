@@ -29,7 +29,6 @@
         <ProjectReference Include="..\..\GFramework.Ecs.Arch\GFramework.Ecs.Arch.csproj"/>
         <ProjectReference Include="..\..\GFramework.Game.Abstractions\GFramework.Game.Abstractions.csproj"/>
         <ProjectReference Include="..\..\GFramework.Core.Abstractions\GFramework.Core.Abstractions.csproj"/>
-        <ProjectReference Include="..\..\GFramework.Godot.SourceGenerators.Abstractions\GFramework.Godot.SourceGenerators.Abstractions.csproj"/>
         <ProjectReference Include="..\..\GFramework.SourceGenerators.Common\GFramework.SourceGenerators.Common.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
         <ProjectReference Include="..\..\GFramework.Game.SourceGenerators\GFramework.Game.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
         <ProjectReference Include="..\..\GFramework.Godot.SourceGenerators\GFramework.Godot.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>

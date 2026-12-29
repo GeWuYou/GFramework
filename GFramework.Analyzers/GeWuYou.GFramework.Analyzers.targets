@@ -6,9 +6,9 @@
 
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <!--
-    Opt-in global analyzer presets (GodotStrict, CoreAot).
+    Opt-in global analyzer presets (GodotStrict, CoreAot, GodotGameStrict).
     When GFrameworkAnalyzerPreset is unset or empty, zero preset files are injected so existing defaults stay untouched.
-    Consumers may specify a single preset (e.g. GodotStrict) or a semicolon-delimited list (e.g. GodotStrict;CoreAot).
+    Consumers may specify a single preset (e.g. GodotGameStrict) or a semicolon-delimited list (e.g. GodotStrict;CoreAot).
     -->
     <PropertyGroup>
         <_GFrameworkNormalizedPresets Condition="'$(GFrameworkAnalyzerPreset)' != ''">;$([System.String]::Copy('$(GFrameworkAnalyzerPreset)').Replace(' ', ''));</_GFrameworkNormalizedPresets>
@@ -19,5 +19,7 @@
                            Condition="$(_GFrameworkNormalizedPresets.IndexOf(';GodotStrict;', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0"/>
         <EditorConfigFiles Include="$(MSBuildThisFileDirectory)../presets/CoreAot.globalconfig"
                            Condition="$(_GFrameworkNormalizedPresets.IndexOf(';CoreAot;', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0"/>
+        <EditorConfigFiles Include="$(MSBuildThisFileDirectory)../presets/GodotGameStrict.globalconfig"
+                           Condition="$(_GFrameworkNormalizedPresets.IndexOf(';GodotGameStrict;', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0"/>
     </ItemGroup>
 </Project>

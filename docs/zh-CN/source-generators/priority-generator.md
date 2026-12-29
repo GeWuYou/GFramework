@@ -90,13 +90,13 @@ partial class InputSamplingStep : global::GFramework.Core.Abstractions.Bases.IPr
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 标注了 `[Priority]` 的类缺少 `partial` 修饰符 | 为该类声明添加 `partial` |
+| `GF_Common_001` | Error | 标注了 `[Priority]` 的类缺少 `partial` 修饰符 | 为该类声明添加 `partial` |
 | `GF_Priority_001` | Error | `[Priority]` 被应用于非类声明 | 仅将 `[Priority]` 应用于 `class` |
 | `GF_Priority_002` | Warning | 类型已实现 `IPrioritized` 接口 | 移除 `[Priority]` 或移除手动接口实现 |
 | `GF_Priority_003` | Error | 类必须声明为 `partial`（保留描述符） | 确保类的所有声明均包含 `partial` |
 | `GF_Priority_004` | Error | 构造参数缺失或不是有效 `int` 常量 | 传入编译期整型字面量或常量表达式 |
 | `GF_Priority_005` | Error | 目标类为嵌套类 | 将类移至命名空间顶层 |
-| `GF_Priority_Usage_001` | Info | 对实现 `IPrioritized` 的服务调用了 `GetAll<T>()` | 改用 `GetAllByPriority<T>()` 以保证按优先级排序 |
+| `GF_Priority_006` | Info | 对实现 `IPrioritized` 的服务调用了 `GetAll<T>()` | 改用 `GetAllByPriority<T>()` 以保证按优先级排序 |
 
 ## 相关文档 {#related}
 

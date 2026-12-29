@@ -108,10 +108,14 @@ public class AutoSceneGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
+        GeneratorTest<AutoSceneGenerator>.AddPostInitSources(test.TestState.GeneratedSources);
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoBehavior_004", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(DiagnosticResult.CompilerError("CS7036")
+            .WithLocation(0)
+            .WithArguments("key", "GFramework.Godot.SourceGenerators.Abstractions.UI.AutoSceneAttribute.AutoSceneAttribute(string)"));
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoScene_003", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("AutoSceneAttribute", "GameplayRoot", "a single string scene key argument"));
 
@@ -240,11 +244,6 @@ public class AutoSceneGeneratorTests
                        using GFramework.Godot.SourceGenerators.Abstractions.UI;
                        using Godot;
 
-                       namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                       {
-                       {{AutoSceneAttributeWithKeyDeclaration}}
-                       }
-
                        namespace Godot
                        {
                        {{NodeTypes}}
@@ -316,15 +315,6 @@ public class AutoSceneGeneratorTests
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
                               using Godot;
 
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoSceneAttribute : Attribute
-                                  {
-                                      public AutoSceneAttribute(string key) { }
-                                  }
-                              }
-
                               namespace Godot
                               {
                                   public class Node { }
@@ -347,11 +337,11 @@ public class AutoSceneGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_Class_002", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_002", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("GameplayRoot", "SceneKeyStr"));
 
@@ -369,15 +359,6 @@ public class AutoSceneGeneratorTests
                               using GFramework.Game.Abstractions.Scene;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
                               using Godot;
-
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoSceneAttribute : Attribute
-                                  {
-                                      public AutoSceneAttribute(string key) { }
-                                  }
-                              }
 
                               namespace Godot
                               {
@@ -406,11 +387,11 @@ public class AutoSceneGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_Class_002", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_002", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("GameplayRoot", "__autoSceneBehavior_Generated"));
 
@@ -423,6 +404,7 @@ public class AutoSceneGeneratorTests
         bool includeBehaviorInfrastructure = false,
         bool nullableEnabled = false)
     {
+        _ = attributeDeclaration;
         string nullableDirective = nullableEnabled ? "#nullable enable\n" : string.Empty;
         string infrastructure = includeBehaviorInfrastructure
             ? $"{Environment.NewLine}{Environment.NewLine}{SceneBehaviorInfrastructure}"
@@ -432,11 +414,6 @@ public class AutoSceneGeneratorTests
                  {{nullableDirective}}using System;
                  using GFramework.Godot.SourceGenerators.Abstractions.UI;
                  using Godot;
-
-                 namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                 {
-                 {{attributeDeclaration}}
-                 }
 
                  namespace Godot
                  {

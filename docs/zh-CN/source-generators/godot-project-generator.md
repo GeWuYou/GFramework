@@ -173,14 +173,14 @@ public static partial class AudioBuses
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Godot_Project_001` | Error | 标注了 `[AutoLoad]` 的类未继承自 `Godot.Node` | 让目标类型继承 `Godot.Node` 或其子类 |
-| `GF_Godot_Project_002` | Warning | 多个 C# 类型映射到同一个 AutoLoad 名称，生成的访问器退化为 `Godot.Node` | 确保每个 AutoLoad 键至多映射到一个 `[AutoLoad("...")]` 类型 |
-| `GF_Godot_Project_003` | Warning | 多个 AutoLoad 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 如需更清晰的标识符，可重命名其中一个 AutoLoad 键 |
-| `GF_Godot_Project_004` | Warning | 多个 Input Action 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 重命名冲突的动作键以消除歧义 |
-| `GF_Godot_Project_005` | Warning | `project.godot` 中存在重复的 `[autoload]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
-| `GF_Godot_Project_006` | Warning | `project.godot` 中存在重复的 `[input]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
-| `GF_Godot_Project_007` | Warning | 同一 `[layer_names]` 分类下多个图层名称归一化为同一标识符，已追加稳定数字后缀 | 重命名图层以消除歧义 |
-| `GF_Godot_Project_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
+| `GF_GodotProject_001` | Error | 标注了 `[AutoLoad]` 的类未继承自 `Godot.Node` | 让目标类型继承 `Godot.Node` 或其子类 |
+| `GF_GodotProject_002` | Warning | 多个 C# 类型映射到同一个 AutoLoad 名称，生成的访问器退化为 `Godot.Node` | 确保每个 AutoLoad 键至多映射到一个 `[AutoLoad("...")]` 类型 |
+| `GF_GodotProject_003` | Warning | 多个 AutoLoad 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 如需更清晰的标识符，可重命名其中一个 AutoLoad 键 |
+| `GF_GodotProject_004` | Warning | 多个 Input Action 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 重命名冲突的动作键以消除歧义 |
+| `GF_GodotProject_005` | Warning | `project.godot` 中存在重复的 `[autoload]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
+| `GF_GodotProject_006` | Warning | `project.godot` 中存在重复的 `[input]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
+| `GF_GodotProject_007` | Warning | 同一 `[layer_names]` 分类下多个图层名称归一化为同一标识符，已追加稳定数字后缀 | 重命名图层以消除歧义 |
+| `GF_GodotProject_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
 
 ## 相关文档 {#related}
 

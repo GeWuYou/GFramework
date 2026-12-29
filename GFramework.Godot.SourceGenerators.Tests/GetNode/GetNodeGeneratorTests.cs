@@ -220,25 +220,6 @@ public class GetNodeGeneratorTests
                               using GFramework.Godot.SourceGenerators.Abstractions;
                               using Godot;
 
-                              namespace GFramework.Godot.SourceGenerators.Abstractions
-                              {
-                                  [AttributeUsage(AttributeTargets.Field, Inherited = false, AllowMultiple = false)]
-                                  public sealed class GetNodeAttribute : Attribute
-                                  {
-                                      public string? Path { get; set; }
-                                      public bool Required { get; set; } = true;
-                                      public NodeLookupMode Lookup { get; set; } = NodeLookupMode.Auto;
-                                  }
-
-                                  public enum NodeLookupMode
-                                  {
-                                      Auto = 0,
-                                      UniqueName = 1,
-                                      RelativePath = 2,
-                                      AbsolutePath = 3
-                                  }
-                              }
-
                               namespace Godot
                               {
                                   public class Node
@@ -254,7 +235,7 @@ public class GetNodeGeneratorTests
                                   public partial class TopBar : Node
                                   {
                                       [GetNode]
-                                      private string _leftContainer = string.Empty;
+                                      private string {|#0:_leftContainer|} = string.Empty;
                                   }
                               }
                               """;
@@ -265,11 +246,12 @@ public class GetNodeGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
+        GeneratorTest<GetNodeGenerator>.AddPostInitSources(test.TestState.GeneratedSources);
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Godot_GetNode_004", DiagnosticSeverity.Error)
-            .WithSpan(39, 24, 39, 38)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotGetNode_004", DiagnosticSeverity.Error)
+            .WithLocation(0)
             .WithArguments("_leftContainer"));
 
         await test.RunAsync().ConfigureAwait(false);
@@ -299,11 +281,11 @@ public class GetNodeGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_Class_002", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_Common_002", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("TopBar", "__InjectGetNodes_Generated"));
 
@@ -315,6 +297,7 @@ public class GetNodeGeneratorTests
         string testAppSource,
         params string[] godotTypes)
     {
+        _ = attributeDeclaration;
         string[] allGodotTypes = new string[godotTypes.Length + 1];
         allGodotTypes[0] = NodeWithReadyAndLookupMethods;
         Array.Copy(godotTypes, 0, allGodotTypes, 1, godotTypes.Length);
@@ -325,11 +308,6 @@ public class GetNodeGeneratorTests
                  using System;
                  using GFramework.Godot.SourceGenerators.Abstractions;
                  using Godot;
-
-                 namespace GFramework.Godot.SourceGenerators.Abstractions
-                 {
-                 {{attributeDeclaration}}
-                 }
 
                  namespace Godot
                  {
