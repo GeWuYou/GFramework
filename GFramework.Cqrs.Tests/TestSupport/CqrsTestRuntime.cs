@@ -6,13 +6,8 @@ using GFramework.Cqrs;
 namespace GFramework.Cqrs.Tests.TestSupport;
 
 /// <summary>
-///     为测试项目提供与生产一致的 CQRS 接线入口。
+///     为测试项目提供与生产一致的 AOT 安全 CQRS 接线入口。
 /// </summary>
-/// <remarks>
-///     该测试基础设施直接复用生产组合根扩展，避免测试复制注册实现细节。
-///     runtime 以标准单例工厂注册：容器冻结并构建根 provider 后首次解析时创建；
-///     handler 注册发生在冻结前的服务集合阶段。
-/// </remarks>
 public static class CqrsTestRuntime
 {
     /// <summary>
@@ -20,16 +15,11 @@ public static class CqrsTestRuntime
     /// </summary>
     /// <param name="container">目标测试容器。</param>
     /// <exception cref="ArgumentNullException"><paramref name="container" /> 为 <see langword="null" />。</exception>
-    /// <remarks>
-    ///     该入口只写入服务描述，不在容器冻结前解析任何服务；
-    ///     冻结后通过容器公开的 <see cref="IServiceProvider.GetService" /> 解析
-    ///     <see cref="GFramework.Cqrs.Abstractions.Cqrs.ICqrsRuntime" /> 单例。
-    /// </remarks>
     public static void RegisterInfrastructure(ServiceTestHost container)
     {
         ArgumentNullException.ThrowIfNull(container);
 
-        // 幂等包装：测试 SetUp 与 RegisterHandlers 可能各自触发一次安装。
+        // 幂等包装：测试 SetUp 与 RegisterRegistry 可能各自触发一次安装。
         var services = container.Services;
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(GFramework.Cqrs.Abstractions.Cqrs.ICqrsRuntime)))
         {
@@ -41,23 +31,19 @@ public static class CqrsTestRuntime
     }
 
     /// <summary>
-    ///     通过与生产一致的注册入口扫描并注册指定程序集中的 CQRS 处理器。
+    ///     通过与生产一致的无反射注册入口接入指定的 <see cref="ICqrsHandlerRegistry" />。
     /// </summary>
     /// <param name="container">承载处理器映射的测试容器。</param>
-    /// <param name="assemblies">要扫描的程序集集合。</param>
+    /// <param name="registry">显式提供的 handler registry 实例。</param>
     /// <exception cref="ArgumentNullException">
-    ///     <paramref name="container" /> 或 <paramref name="assemblies" /> 为 <see langword="null" />。
+    ///     <paramref name="container" /> 或 <paramref name="registry" /> 为 <see langword="null" />。
     /// </exception>
-    /// <remarks>
-    ///     该入口会自动调用 <see cref="RegisterInfrastructure" />，测试通常无需预先手动接线。
-    ///     程序集去重与空元素过滤由生产注册入口统一处理。
-    /// </remarks>
-    public static void RegisterHandlers(ServiceTestHost container, params Assembly[] assemblies)
+    public static void RegisterRegistry(ServiceTestHost container, ICqrsHandlerRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(container);
-        ArgumentNullException.ThrowIfNull(assemblies);
+        ArgumentNullException.ThrowIfNull(registry);
 
         RegisterInfrastructure(container);
-        container.Services.AddCqrsHandlersFromAssemblies(assemblies);
+        container.Services.AddCqrsHandlers(registry);
     }
 }

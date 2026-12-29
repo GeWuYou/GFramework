@@ -132,6 +132,46 @@ public sealed class GodotLoggerSettingsLoaderTests
     }
 
     /// <summary>
+    ///     Verifies that comments, trailing commas, camelCase enums, and numeric log levels round-trip through the
+    ///     source-generated JSON context.
+    /// </summary>
+    [Test]
+    public void LoadFromJsonString_Should_Support_Comments_TrailingCommas_And_NumericEnumValues()
+    {
+        const string json = """
+                            {
+                              // comment line
+                              "logging": {
+                                "logLevel": {
+                                  "default": 3,
+                                  "Game.Combat": "Warn",
+                                },
+                                "godotLogger": {
+                                  "mode": "release",
+                                  "debugMinLevel": "fatal",
+                                  "releaseMinLevel": "info",
+                                  "colors": {
+                                    "Warning": "yellow",
+                                  },
+                                },
+                              },
+                            }
+                            """;
+
+        var settings = GodotLoggerSettingsLoader.LoadFromJsonString(json);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(settings.Options.Mode, Is.EqualTo(GodotLoggerMode.Release));
+            Assert.That(settings.Options.DebugMinLevel, Is.EqualTo(LogLevel.Critical));
+            Assert.That(settings.Options.ReleaseMinLevel, Is.EqualTo(LogLevel.Information));
+            Assert.That(settings.Options.GetColor(LogLevel.Warning), Is.EqualTo("yellow"));
+            Assert.That(settings.GetEffectiveMinLevel("Game.Combat.Ai", LogLevel.Trace), Is.EqualTo(LogLevel.Warning));
+            Assert.That(settings.GetEffectiveMinLevel("Game.Other", LogLevel.Trace), Is.EqualTo(LogLevel.Warning));
+        });
+    }
+
+    /// <summary>
     ///     Verifies that numeric JSON log levels must map to defined <see cref="LogLevel"/> values.
     /// </summary>
     [Test]

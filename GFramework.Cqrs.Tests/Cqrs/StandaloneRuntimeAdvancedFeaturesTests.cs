@@ -32,9 +32,19 @@ internal sealed class StandaloneRuntimeAdvancedFeaturesTests
         loggerField?.SetValue(_container,
             new TestLogger(nameof(StandaloneRuntimeAdvancedFeaturesTests)));
 
-        CqrsTestRuntime.RegisterHandlers(
-            _container,
-            typeof(StandaloneRuntimeAdvancedFeaturesTests).Assembly);
+        CqrsTestRuntime.RegisterInfrastructure(_container);
+        _container.Services
+            .AddCqrsRequestHandler<TestRetryRequest, string, TestRetryRequestHandler>()
+            .AddCqrsRequestHandler<TestTransientErrorRequest, string, TestTransientErrorRequestHandler>()
+            .AddCqrsRequestHandler<TestCircuitBreakerRequest, string, TestCircuitBreakerRequestHandler>()
+            .AddCqrsRequestHandler<TestSagaStepRequest, string, TestSagaStepRequestHandler>()
+            .AddCqrsRequestHandler<TestChainStartRequest, string, TestChainStartRequestHandler>()
+            .AddCqrsRequestHandler<TestExternalServiceRequest, string, TestExternalServiceRequestHandler>()
+            .AddCqrsRequestHandler<TestDatabaseRequest, string, TestDatabaseRequestHandler>()
+            .AddCqrsRequestHandler<TestBehaviorRequest, string, TestBehaviorRequestHandler>()
+            .AddCqrsRequestHandler<TestValidatedRequest, string, TestValidatedRequestHandler>()
+            .AddCqrsRequestHandler<TestPerformanceRequest, int, TestPerformanceRequestHandler>()
+            .AddCqrsRequestHandler<TestMemoryRequest, string, TestMemoryRequestHandler>();
 
         _container.Freeze();
         _context = new CqrsTestHost(_container);

@@ -52,12 +52,12 @@ internal static class BenchmarkHostFactory
     ///     因此这里直接复用 runtime 内部的单 registry 激活入口，而不触发整程序集扫描。
     /// </remarks>
     internal static void RegisterGeneratedBenchmarkRegistry<TRegistry>(BenchmarkServiceHost container)
-        where TRegistry : class, GFramework.Cqrs.ICqrsHandlerRegistry
+        where TRegistry : class, GFramework.Cqrs.ICqrsHandlerRegistry, new()
     {
         ArgumentNullException.ThrowIfNull(container);
 
         var registrarLogger = BenchmarkLogging.CreateLogger("DefaultCqrsHandlerRegistrar");
-        CqrsHandlerRegistrar.RegisterGeneratedRegistry(container.Services, typeof(TRegistry), registrarLogger);
+        CqrsHandlerRegistrar.RegisterGeneratedRegistry(container.Services, new TRegistry(), registrarLogger);
     }
 
     /// <summary>

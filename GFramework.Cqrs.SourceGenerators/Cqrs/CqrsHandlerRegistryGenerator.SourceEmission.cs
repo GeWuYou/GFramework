@@ -13,53 +13,37 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <summary>
     ///     生成程序集级 CQRS handler 注册器源码。
     /// </summary>
+    /// <param name="generationEnvironment">当前编译环境的运行时能力信息。</param>
     /// <param name="registrations">
-    ///     已整理并排序的 handler 注册描述。方法会据此生成 <c>CqrsHandlerRegistry.g.cs</c>，其中包含直接注册、实现类型反射注册、精确运行时类型查找等分支。
-    /// </param>
-    /// <param name="reflectionFallbackEmission">
-    ///     当前轮次选定的程序集级 reflection fallback 元数据发射策略。
-    ///     调用方必须先确保：若该策略包含 fallback handlers，则当前 runtime 已声明支持对应的 fallback attribute 契约；
-    ///     否则应在进入本方法前报告诊断并放弃生成，而不是输出会静默漏注册的半成品注册器。
+    ///     已整理并排序的 handler 注册描述。方法会据此生成 <c>CqrsHandlerRegistry.g.cs</c>，其中包含强类型直接注册与零反射调用描述符。
     /// </param>
     /// <returns>完整的注册器源代码文本。</returns>
     /// <remarks>
-    ///     当 <paramref name="reflectionFallbackEmission" /> 不包含任何 fallback handlers 时，
-    ///     输出只包含程序集级 <c>CqrsHandlerRegistryAttribute</c> 和注册器实现。
-    ///     当其包含 fallback handlers 且 runtime 合同可用时，输出还会附带一个或多个程序集级
-    ///     <c>CqrsReflectionFallbackAttribute</c>，让运行时补齐生成阶段无法精确表达的剩余 handler。
-    ///     该方法本身不报告诊断；“fallback 必需但 runtime 契约缺失”的错误由调用方在进入本方法前处理。
+    ///     输出包含程序集级 <c>CqrsHandlerRegistryAttribute</c>、生成的注册器实现与 <c>CqrsRegistration.CreateRegistry()</c> 入口。
+    ///     无法静态表示的 handler 会在进入本方法前通过 <c>GF_Cqrs_001</c> 报告诊断并放弃生成。
     /// </remarks>
     private static string GenerateSource(
         GenerationEnvironment generationEnvironment,
-        IReadOnlyList<ImplementationRegistrationSpec> registrations,
-        ReflectionFallbackEmissionSpec reflectionFallbackEmission)
+        IReadOnlyList<ImplementationRegistrationSpec> registrations)
     {
         var sourceShape = CreateGeneratedRegistrySourceShape(generationEnvironment, registrations);
         var builder = new StringBuilder();
-        AppendGeneratedSourcePreamble(builder, reflectionFallbackEmission);
+        AppendGeneratedSourcePreamble(builder);
         AppendGeneratedRegistryType(builder, generationEnvironment, registrations, sourceShape);
-        AppendDirectRegistryFactory(builder, reflectionFallbackEmission.HasFallbackHandlers);
+        AppendDirectRegistryFactory(builder);
         return builder.ToString();
     }
 
     /// <summary>
     ///     预先计算生成注册器需要的辅助分支，让主源码发射流程保持线性且避免重复扫描注册集合。
     /// </summary>
+    /// <param name="generationEnvironment">当前编译环境的运行时能力信息。</param>
     /// <param name="registrations">已整理并排序的 handler 注册描述。</param>
     /// <returns>当前生成输出需要启用的结构分支。</returns>
     private static GeneratedRegistrySourceShape CreateGeneratedRegistrySourceShape(
         GenerationEnvironment generationEnvironment,
         IReadOnlyList<ImplementationRegistrationSpec> registrations)
     {
-        var hasReflectedImplementationRegistrations = registrations.Any(static registration =>
-            !registration.ReflectedImplementationRegistrations.IsDefaultOrEmpty);
-        var hasPreciseReflectedRegistrations = registrations.Any(static registration =>
-            !registration.PreciseReflectedRegistrations.IsDefaultOrEmpty);
-        var hasReflectionTypeLookups = registrations.Any(static registration =>
-            !string.IsNullOrWhiteSpace(registration.ReflectionTypeMetadataName));
-        var hasExternalAssemblyTypeLookups = registrations.Any(static registration =>
-            registration.PreciseReflectedRegistrations.Any(static preciseRegistration =>
-                preciseRegistration.ServiceTypeArguments.Any(ContainsExternalAssemblyTypeLookup)));
         var requestInvokerEmissions = CreateRequestInvokerEmissions(
             generationEnvironment.SupportsRequestInvokerProvider,
             registrations);
@@ -71,10 +55,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
             registrations);
 
         return new GeneratedRegistrySourceShape(
-            hasReflectedImplementationRegistrations,
-            hasPreciseReflectedRegistrations,
-            hasReflectionTypeLookups,
-            hasExternalAssemblyTypeLookups,
             generationEnvironment.SupportsRequestInvokerProvider,
             requestInvokerEmissions,
             generationEnvironment.SupportsStreamInvokerProvider,
@@ -124,18 +104,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     directRegistration.HandlerInterfaceDisplayName,
                     methodIndex++));
             }
-
-            foreach (var reflectedRegistration in registration.ReflectedImplementationRegistrations)
-            {
-                if (reflectedRegistration.RequestInvokerRegistration is not { } requestInvokerRegistration)
-                    continue;
-
-                builder.Add(new RequestInvokerEmissionSpec(
-                    requestInvokerRegistration.RequestTypeDisplayName,
-                    requestInvokerRegistration.ResponseTypeDisplayName,
-                    reflectedRegistration.HandlerInterfaceDisplayName,
-                    methodIndex++));
-            }
         }
 
         return builder.ToImmutable();
@@ -177,18 +145,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     directRegistration.HandlerInterfaceDisplayName,
                     methodIndex++));
             }
-
-            foreach (var reflectedRegistration in registration.ReflectedImplementationRegistrations)
-            {
-                if (reflectedRegistration.StreamInvokerRegistration is not { } streamInvokerRegistration)
-                    continue;
-
-                builder.Add(new StreamInvokerEmissionSpec(
-                    streamInvokerRegistration.RequestTypeDisplayName,
-                    streamInvokerRegistration.ResponseTypeDisplayName,
-                    reflectedRegistration.HandlerInterfaceDisplayName,
-                    methodIndex++));
-            }
         }
 
         return builder.ToImmutable();
@@ -198,19 +154,11 @@ public sealed partial class CqrsHandlerRegistryGenerator
     ///     发射生成文件头、nullable 指令以及注册器所需的程序集级元数据特性。
     /// </summary>
     /// <param name="builder">生成源码构造器。</param>
-    /// <param name="reflectionFallbackEmission">需要写入程序集级 reflection fallback 特性的元数据策略。</param>
-    private static void AppendGeneratedSourcePreamble(
-        StringBuilder builder,
-        ReflectionFallbackEmissionSpec reflectionFallbackEmission)
+    private static void AppendGeneratedSourcePreamble(StringBuilder builder)
     {
         builder.AppendLine("// <auto-generated />");
         builder.AppendLine("#nullable enable");
         builder.AppendLine();
-        if (reflectionFallbackEmission.HasFallbackHandlers)
-        {
-            AppendReflectionFallbackAttributes(builder, reflectionFallbackEmission);
-            builder.AppendLine();
-        }
 
         builder.Append("[assembly: global::");
         builder.Append(CqrsRuntimeNamespace);
@@ -219,59 +167,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
         builder.Append('.');
         builder.Append(GeneratedTypeName);
         builder.AppendLine("))]");
-    }
-
-    /// <summary>
-    ///     发射程序集级 reflection fallback 元数据特性，供运行时补齐生成阶段无法精确表达的 handler。
-    /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="reflectionFallbackEmission">需要写入特性的 fallback 元数据策略。</param>
-    private static void AppendReflectionFallbackAttributes(
-        StringBuilder builder,
-        ReflectionFallbackEmissionSpec reflectionFallbackEmission)
-    {
-        for (var index = 0; index < reflectionFallbackEmission.Attributes.Length; index++)
-        {
-            if (index > 0)
-            {
-                builder.AppendLine();
-            }
-
-            AppendReflectionFallbackAttribute(builder, reflectionFallbackEmission.Attributes[index]);
-        }
-    }
-
-    /// <summary>
-    ///     发射单个程序集级 reflection fallback 元数据特性实例。
-    /// </summary>
-    private static void AppendReflectionFallbackAttribute(
-        StringBuilder builder,
-        ReflectionFallbackAttributeEmissionSpec attributeEmission)
-    {
-        builder.Append("[assembly: global::");
-        builder.Append(CqrsRuntimeNamespace);
-        builder.Append(".CqrsReflectionFallbackAttribute(");
-
-        for (var index = 0; index < attributeEmission.Values.Length; index++)
-        {
-            if (index > 0)
-                builder.Append(", ");
-
-            if (attributeEmission.EmitDirectTypeReferences)
-            {
-                builder.Append("typeof(");
-                builder.Append(attributeEmission.Values[index]);
-                builder.Append(')');
-            }
-            else
-            {
-                builder.Append('"');
-                builder.Append(EscapeStringLiteral(attributeEmission.Values[index]));
-                builder.Append('"');
-            }
-        }
-
-        builder.Append(")]");
     }
 
     /// <summary>
@@ -309,12 +204,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 builder,
                 sourceShape.NotificationInvokerEmissions,
                 sourceShape.SupportsDirectNotificationInvokerFactory);
-        }
-
-        if (sourceShape.HasExternalAssemblyTypeLookups)
-        {
-            builder.AppendLine();
-            AppendReflectionHelpers(builder);
         }
 
         builder.AppendLine("}");
@@ -363,7 +252,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
     }
 
     /// <summary>
-    ///     发射注册器的 <c>Register</c> 方法，保持直接注册和反射注册之间的原始稳定排序。
+    ///     发射注册器的 <c>Register</c> 方法。
     /// </summary>
     private static void AppendRegisterMethod(
         StringBuilder builder,
@@ -371,6 +260,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         IReadOnlyList<ImplementationRegistrationSpec> registrations,
         GeneratedRegistrySourceShape sourceShape)
     {
+        _ = sourceShape;
         builder.Append(
             "    public void Register(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::");
         builder.Append(LoggingNamespace);
@@ -380,15 +270,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
         builder.AppendLine("            throw new global::System.ArgumentNullException(nameof(services));");
         builder.AppendLine("        if (logger is null)");
         builder.AppendLine("            throw new global::System.ArgumentNullException(nameof(logger));");
-        if (sourceShape.RequiresRegistryAssemblyVariable)
-        {
-            builder.AppendLine();
-            builder.Append("        var registryAssembly = typeof(global::");
-            builder.Append(GeneratedNamespace);
-            builder.Append('.');
-            builder.Append(GeneratedTypeName);
-            builder.AppendLine(").Assembly;");
-        }
 
         if (registrations.Count > 0)
             builder.AppendLine();
@@ -396,16 +277,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         for (var registrationIndex = 0; registrationIndex < registrations.Count; registrationIndex++)
         {
             var registration = registrations[registrationIndex];
-            if (!registration.ReflectedImplementationRegistrations.IsDefaultOrEmpty ||
-                !registration.PreciseReflectedRegistrations.IsDefaultOrEmpty)
-            {
-                AppendOrderedImplementationRegistrations(
-                    builder,
-                    registration,
-                    registrationIndex,
-                    generationEnvironment.AssemblyHandlerLifetime);
-            }
-            else if (!registration.DirectRegistrations.IsDefaultOrEmpty)
+            if (!registration.DirectRegistrations.IsDefaultOrEmpty)
             {
                 AppendDirectRegistrations(
                     builder,
@@ -466,6 +338,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
             builder.Append("), typeof(");
             builder.Append(emission.ResponseTypeDisplayName);
             builder.Append("), global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<");
+            builder.Append(emission.RequestTypeDisplayName);
+            builder.Append(", ");
             builder.Append(emission.ResponseTypeDisplayName);
             builder.Append(">(typeof(");
             builder.Append(emission.HandlerInterfaceDisplayName);
@@ -584,6 +458,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
             builder.Append("), typeof(");
             builder.Append(emission.ResponseTypeDisplayName);
             builder.Append("), global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<");
+            builder.Append(emission.RequestTypeDisplayName);
+            builder.Append(", ");
             builder.Append(emission.ResponseTypeDisplayName);
             builder.Append(">(typeof(");
             builder.Append(emission.HandlerInterfaceDisplayName);

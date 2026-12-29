@@ -24,9 +24,9 @@ public sealed class CqrsScopedRuntimeTests
         var services = new ServiceCollection();
         services.AddScopedCqrsRuntime();
         services.AddScoped<ScopeState>();
-        services.AddScoped<IRequestHandler<ScopeRequest, Guid>, ScopeRequestHandler<object>>();
-        services.AddScoped<INotificationHandler<ScopeNotice>, ScopeNoticeHandler<object>>();
-        services.AddScoped<IStreamRequestHandler<ScopeStream, Guid>, ScopeStreamHandler<object>>();
+        services.AddCqrsRequestHandler<ScopeRequest, Guid, ScopeRequestHandler<object>>(ServiceLifetime.Scoped);
+        services.AddCqrsNotificationHandler<ScopeNotice, ScopeNoticeHandler<object>>(ServiceLifetime.Scoped);
+        services.AddCqrsStreamRequestHandler<ScopeStream, Guid, ScopeStreamHandler<object>>(ServiceLifetime.Scoped);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = true,
@@ -97,7 +97,7 @@ public sealed class CqrsScopedRuntimeTests
                 var services = new ServiceCollection();
                 services.AddScopedCqrsRuntime();
                 services.AddScoped<ScopeState>();
-                services.AddScoped<IRequestHandler<ColdRequest, Guid>, ColdHandler<object>>();
+                services.AddCqrsRequestHandler<ColdRequest, Guid, ColdHandler<object>>(ServiceLifetime.Scoped);
                 var root = services.BuildServiceProvider();
                 await using var lifetime = root.ConfigureAwait(false);
                 var scope = root.CreateAsyncScope();
@@ -109,31 +109,6 @@ public sealed class CqrsScopedRuntimeTests
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
         }
         await Task.WhenAll(tasks).ConfigureAwait(false);
-    }
-
-    /// <summary>Keep the assembly strongly referenced by its own cached type, but nowhere outside the weak cache.</summary>
-    [Test]
-    [NonParallelizable]
-    public void RegistrarReleasesCollectibleAssembly()
-    {
-        var probe = ScanAndUnload();
-        for (var i = 0; i < 10 && probe.IsAlive; i++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-        Assert.That(probe.IsAlive, Is.False);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference ScanAndUnload()
-    {
-        var context = new System.Runtime.Loader.AssemblyLoadContext("cqrs-test", isCollectible: true);
-        var assembly = context.LoadFromAssemblyPath(typeof(ScopeRequest).Assembly.Location);
-        new ServiceCollection().AddCqrsHandlersFromAssembly(assembly);
-        var reference = new WeakReference(context);
-        context.Unload();
-        return reference;
     }
 
     private sealed record ColdRequest : IRequest<Guid>;

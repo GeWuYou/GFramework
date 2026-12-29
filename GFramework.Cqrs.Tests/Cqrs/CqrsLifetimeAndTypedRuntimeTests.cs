@@ -43,11 +43,13 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
         // Register strictly AFTER AddCqrsRuntime to prove lazy post-build snapshotting.
-        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            requestInstances++;
-            return new CachedRequestHandler(order);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                requestInstances++;
+                return new CachedRequestHandler(order);
+            },
+            ServiceLifetime.Singleton);
         services.AddSingleton<IPipelineBehavior<CachedRequest, int>>(_ =>
         {
             behavior1Instances++;
@@ -58,16 +60,20 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             behavior2Instances++;
             return new OrderBehavior("B2", order);
         });
-        services.AddSingleton<INotificationHandler<CachedNotification>>(_ =>
-        {
-            notificationInstances++;
-            return new CachedNotificationHandler(order);
-        });
-        services.AddSingleton<IStreamRequestHandler<CachedStreamRequest, int>>(_ =>
-        {
-            streamInstances++;
-            return new CachedStreamHandler();
-        });
+        services.AddCqrsNotificationHandler<CachedNotification>(
+            _ =>
+            {
+                notificationInstances++;
+                return new CachedNotificationHandler(order);
+            },
+            ServiceLifetime.Singleton);
+        services.AddCqrsStreamRequestHandler<CachedStreamRequest, int>(
+            _ =>
+            {
+                streamInstances++;
+                return new CachedStreamHandler();
+            },
+            ServiceLifetime.Singleton);
 
         await using var provider = services.BuildServiceProvider();
         await AssertSingletonDispatchReuseAsync(provider, order).ConfigureAwait(false);
@@ -121,26 +127,32 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            handlerInstances++;
-            return new CachedRequestHandler([]);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                handlerInstances++;
+                return new CachedRequestHandler([]);
+            },
+            ServiceLifetime.Transient);
         services.AddTransient<IPipelineBehavior<CachedRequest, int>>(_ =>
         {
             behaviorInstances++;
             return new OrderBehavior("T", []);
         });
-        services.AddTransient<INotificationHandler<CachedNotification>>(_ =>
-        {
-            notificationInstances++;
-            return new CachedNotificationHandler([]);
-        });
-        services.AddTransient<IStreamRequestHandler<CachedStreamRequest, int>>(_ =>
-        {
-            streamInstances++;
-            return new CachedStreamHandler();
-        });
+        services.AddCqrsNotificationHandler<CachedNotification>(
+            _ =>
+            {
+                notificationInstances++;
+                return new CachedNotificationHandler([]);
+            },
+            ServiceLifetime.Transient);
+        services.AddCqrsStreamRequestHandler<CachedStreamRequest, int>(
+            _ =>
+            {
+                streamInstances++;
+                return new CachedStreamHandler();
+            },
+            ServiceLifetime.Transient);
 
         await using var provider = services.BuildServiceProvider();
         var runtime = provider.GetRequiredService<ICqrsTypedRuntime>();
@@ -167,17 +179,21 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     {
         var handlerInstances = 0;
         var services = new ServiceCollection();
-        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            handlerInstances++;
-            return new CachedRequestHandler([]);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                handlerInstances++;
+                return new CachedRequestHandler([]);
+            },
+            ServiceLifetime.Singleton);
         // Even if registered Singleton, override with Transient factory to verify CreateRuntime resolves each time.
-        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            handlerInstances++;
-            return new CachedRequestHandler([]);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                handlerInstances++;
+                return new CachedRequestHandler([]);
+            },
+            ServiceLifetime.Transient);
 
         await using var provider = services.BuildServiceProvider();
         var runtime = CqrsRuntimeFactory.CreateRuntime(provider, NullLogger.Instance);
@@ -251,7 +267,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IRequestHandler<SyncCancelRequest, int>, SyncCancelRequestHandler>();
+        services.AddCqrsRequestHandler<SyncCancelRequest, int, SyncCancelRequestHandler>(ServiceLifetime.Singleton);
 
         var provider = services.BuildServiceProvider();
         await using var providerLease = provider.ConfigureAwait(false);
@@ -278,16 +294,20 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IRequestHandler<DualResponseRequest, int>>(_ =>
-        {
-            intInstances++;
-            return new DualResponseIntHandler();
-        });
-        services.AddSingleton<IRequestHandler<DualResponseRequest, string>>(_ =>
-        {
-            stringInstances++;
-            return new DualResponseStringHandler();
-        });
+        services.AddCqrsRequestHandler<DualResponseRequest, int>(
+            _ =>
+            {
+                intInstances++;
+                return new DualResponseIntHandler();
+            },
+            ServiceLifetime.Singleton);
+        services.AddCqrsRequestHandler<DualResponseRequest, string>(
+            _ =>
+            {
+                stringInstances++;
+                return new DualResponseStringHandler();
+            },
+            ServiceLifetime.Singleton);
 
         await using var provider = services.BuildServiceProvider();
         var runtime = provider.GetRequiredService<ICqrsRuntime>();
@@ -325,13 +345,23 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     {
         var context = new AssemblyLoadContext("cqrs-slot-unload-test", isCollectible: true);
         var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
+        var requestType = assembly.GetType(typeof(CollectibleProbeRequest).FullName!, throwOnError: true)!;
+        var requestHandlerType = assembly.GetType(typeof(CollectibleProbeRequestHandler).FullName!, throwOnError: true)!;
+        var notificationType = assembly.GetType(typeof(CollectibleProbeNotification).FullName!, throwOnError: true)!;
+        var notificationHandlerType = assembly.GetType(typeof(CollectibleProbeNotificationHandler).FullName!, throwOnError: true)!;
+        var streamType = assembly.GetType(typeof(CollectibleProbeStreamRequest).FullName!, throwOnError: true)!;
+        var streamHandlerType = assembly.GetType(typeof(CollectibleProbeStreamHandler).FullName!, throwOnError: true)!;
+
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddCqrsHandlersFromAssembly(assembly);
+        services.AddSingleton(typeof(IRequestHandler<,>).MakeGenericType(requestType, typeof(int)), requestHandlerType);
+        services.AddSingleton(typeof(INotificationHandler<>).MakeGenericType(notificationType), notificationHandlerType);
+        services.AddSingleton(typeof(IStreamRequestHandler<,>).MakeGenericType(streamType, typeof(int)), streamHandlerType);
+
         using (var provider = services.BuildServiceProvider())
         {
-            var runtime = provider.GetRequiredService<ICqrsRuntime>();
-            DispatchCollectibleMessagesAsync(runtime, assembly).GetAwaiter().GetResult();
+            var runtime = provider.GetRequiredService<ICqrsTypedRuntime>();
+            DispatchCollectibleMessagesAsync(runtime, requestType, notificationType, streamType).GetAwaiter().GetResult();
         }
 
         var reference = new WeakReference(context);
@@ -340,14 +370,17 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task DispatchCollectibleMessagesAsync(ICqrsRuntime runtime, Assembly collectibleAssembly)
+    private static async Task DispatchCollectibleMessagesAsync(
+        ICqrsTypedRuntime runtime,
+        Type requestType,
+        Type notificationType,
+        Type streamType)
     {
-        var requestType = collectibleAssembly.GetType(typeof(CollectibleProbeRequest).FullName!, throwOnError: true)!;
-        var notificationType = collectibleAssembly.GetType(typeof(CollectibleProbeNotification).FullName!, throwOnError: true)!;
-        var streamType = collectibleAssembly.GetType(typeof(CollectibleProbeStreamRequest).FullName!, throwOnError: true)!;
-
-        var request = (IRequest<int>)Activator.CreateInstance(requestType, 19)!;
-        var result = await runtime.SendAsync(request).ConfigureAwait(false);
+        var request = Activator.CreateInstance(requestType, 19)!;
+        var sendMethod = typeof(ICqrsTypedRuntime)
+            .GetMethod(nameof(ICqrsTypedRuntime.SendAsync))!
+            .MakeGenericMethod(requestType, typeof(int));
+        var result = await ((ValueTask<int>)sendMethod.Invoke(runtime, [request, CancellationToken.None])!).ConfigureAwait(false);
         Assert.That(result, Is.EqualTo(19));
 
         var notification = Activator.CreateInstance(notificationType, "ping")!;
@@ -356,9 +389,114 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             .MakeGenericMethod(notificationType);
         await ((ValueTask)publishMethod.Invoke(runtime, [notification, CancellationToken.None])!).ConfigureAwait(false);
 
-        var streamRequest = (IStreamRequest<int>)Activator.CreateInstance(streamType, 2)!;
-        var items = await DrainAsync(runtime.CreateStream(streamRequest)).ConfigureAwait(false);
+        var streamRequest = Activator.CreateInstance(streamType, 2)!;
+        var streamMethod = typeof(ICqrsTypedRuntime)
+            .GetMethod(nameof(ICqrsTypedRuntime.CreateStream))!
+            .MakeGenericMethod(streamType, typeof(int));
+        var items = await DrainAsync((IAsyncEnumerable<int>)streamMethod.Invoke(runtime, [streamRequest, CancellationToken.None])!).ConfigureAwait(false);
         Assert.That(items, Is.EqualTo([1, 2]));
+    }
+
+    /// <summary>
+    ///     Collectible assembly handlers registered via explicit typed helpers dispatch polymorphically
+    ///     (requests, notifications via <see cref="INotification" />, and streams) and still unload cleanly.
+    /// </summary>
+    [Test]
+    [NonParallelizable]
+    public void TypedRegistrationHelpers_CollectibleAssembly_DispatchesPolymorphicallyAndUnloadsCleanly()
+    {
+        var observed = new List<string>();
+        var probe = RegisterTypedCollectibleAndDispatchPolymorphically(observed);
+        Assert.That(observed, Is.EqualTo(["poly-ping"]));
+
+        for (var i = 0; i < 20 && probe.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(probe.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RegisterTypedCollectibleAndDispatchPolymorphically(List<string> observed)
+    {
+        var context = new AssemblyLoadContext("cqrs-typed-collectible-test", isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
+        var requestType = assembly.GetType(typeof(CollectibleProbeRequest).FullName!, throwOnError: true)!;
+        var requestHandlerType = assembly.GetType(typeof(CollectibleProbeRequestHandler).FullName!, throwOnError: true)!;
+        var notificationType = assembly.GetType(typeof(CollectibleObservedNotification).FullName!, throwOnError: true)!;
+        var notificationHandlerType =
+            assembly.GetType(typeof(CollectibleObservedNotificationHandler).FullName!, throwOnError: true)!;
+        var streamType = assembly.GetType(typeof(CollectibleProbeStreamRequest).FullName!, throwOnError: true)!;
+        var streamHandlerType = assembly.GetType(typeof(CollectibleProbeStreamHandler).FullName!, throwOnError: true)!;
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        InvokeAddCqrsRequestHandler(services, requestType, typeof(int), requestHandlerType);
+        InvokeAddCqrsNotificationHandler(services, notificationType, notificationHandlerType);
+        InvokeAddCqrsStreamRequestHandler(services, streamType, typeof(int), streamHandlerType);
+
+        using (var provider = services.BuildServiceProvider())
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            var request = (IRequest<int>)Activator.CreateInstance(requestType, 23)!;
+            var result = runtime.SendAsync(request, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            Assert.That(result, Is.EqualTo(23));
+
+            Action<string> callback = observed.Add;
+            var notification = (INotification)Activator.CreateInstance(notificationType, "poly-ping", callback)!;
+            runtime.PublishAsync(notification, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+
+            var streamRequest = (IStreamRequest<int>)Activator.CreateInstance(streamType, 3)!;
+            var items = DrainAsync(runtime.CreateStream(streamRequest, CancellationToken.None)).GetAwaiter().GetResult();
+            Assert.That(items, Is.EqualTo([1, 2, 3]));
+        }
+
+        var reference = new WeakReference(context);
+        context.Unload();
+        return reference;
+    }
+
+    private static void InvokeAddCqrsRequestHandler(
+        IServiceCollection services,
+        Type requestType,
+        Type responseType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsRequestHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 3);
+        _ = method.MakeGenericMethod(requestType, responseType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
+    }
+
+    private static void InvokeAddCqrsNotificationHandler(
+        IServiceCollection services,
+        Type notificationType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsNotificationHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 2);
+        _ = method.MakeGenericMethod(notificationType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
+    }
+
+    private static void InvokeAddCqrsStreamRequestHandler(
+        IServiceCollection services,
+        Type requestType,
+        Type responseType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsStreamRequestHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 3);
+        _ = method.MakeGenericMethod(requestType, responseType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
     }
 
     /// <summary>Collectible plugin registering a notification invoker for a shared non-collectible notification unloads cleanly.</summary>
@@ -392,7 +530,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         Assert.That(typeof(SharedCrossAlcNotification).Assembly.IsCollectible, Is.False);
 
         var invokerDelegate = invokerMethod.CreateDelegate<Func<object, object, CancellationToken, ValueTask>>();
-        var descriptor = CqrsNotificationInvokerDescriptor.Create(
+        var descriptor = CqrsNotificationInvokerDescriptor.Create<SharedCrossAlcNotification>(
             typeof(INotificationHandler<SharedCrossAlcNotification>),
             invokerDelegate);
         var registry = new CollectibleSharedNotificationRegistry(handlerType, descriptor);
@@ -484,18 +622,20 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            firstInstances++;
-            return new ConstantRequestHandler(1);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                firstInstances++;
+                return new ConstantRequestHandler(1);
+            },
+            ServiceLifetime.Singleton);
 
         var firstProvider = services.BuildServiceProvider();
         await using (firstProvider.ConfigureAwait(false))
         {
-            var firstRuntime = firstProvider.GetRequiredService<ICqrsRuntime>();
-            Assert.That(await firstRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
-            Assert.That(await firstRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+            var firstRuntime = firstProvider.GetRequiredService<ICqrsTypedRuntime>();
+            Assert.That(await firstRuntime.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+            Assert.That(await firstRuntime.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
             Assert.That(firstInstances, Is.EqualTo(1));
         }
 
@@ -506,18 +646,20 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
                 services.RemoveAt(i);
         }
 
-        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
-        {
-            secondInstances++;
-            return new ConstantRequestHandler(2);
-        });
+        services.AddCqrsRequestHandler<CachedRequest, int>(
+            _ =>
+            {
+                secondInstances++;
+                return new ConstantRequestHandler(2);
+            },
+            ServiceLifetime.Transient);
 
         var secondProvider = services.BuildServiceProvider();
         await using (secondProvider.ConfigureAwait(false))
         {
-            var secondRuntime = secondProvider.GetRequiredService<ICqrsRuntime>();
-            Assert.That(await secondRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
-            Assert.That(await secondRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+            var secondRuntime = secondProvider.GetRequiredService<ICqrsTypedRuntime>();
+            Assert.That(await secondRuntime.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+            Assert.That(await secondRuntime.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
             Assert.That(secondInstances, Is.EqualTo(2));
         }
     }
@@ -531,11 +673,13 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IRequestHandler<FactoryCancelRequest, int>>(_ =>
-        {
-            cts.Token.ThrowIfCancellationRequested();
-            return new FactoryCancelRequestHandler();
-        });
+        services.AddCqrsRequestHandler<FactoryCancelRequest, int>(
+            _ =>
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                return new FactoryCancelRequestHandler();
+            },
+            ServiceLifetime.Singleton);
 
         var provider = services.BuildServiceProvider();
         await using var providerLease = provider.ConfigureAwait(false);
@@ -705,7 +849,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     }
 
     /// <summary>
-    ///     Verifies <see cref="CqrsDispatcher.Dispose" /> clears polymorphic slot caches, behavior presence caches,
+    ///     Verifies <see cref="CqrsDispatcher.Dispose" /> clears dense slot arrays, behavior presence caches,
     ///     and the cached resolved notification publisher.
     /// </summary>
     [Test]
@@ -713,25 +857,19 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     {
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ => new CachedRequestHandler([]));
-        services.AddSingleton<IStreamRequestHandler<CachedStreamRequest, int>>(_ => new CachedStreamHandler());
-        services.AddSingleton<INotificationHandler<CachedNotification>>(_ => new CachedNotificationHandler([]));
+        services.AddCqrsRequestHandler<CachedRequest, int>(_ => new CachedRequestHandler([]), ServiceLifetime.Singleton);
+        services.AddCqrsStreamRequestHandler<CachedStreamRequest, int>(_ => new CachedStreamHandler(), ServiceLifetime.Singleton);
+        services.AddCqrsNotificationHandler<CachedNotification>(_ => new CachedNotificationHandler([]), ServiceLifetime.Singleton);
         services.AddSingleton<INotificationPublisher>(_ => new CountingNotificationPublisher(1));
 
         var provider = services.BuildServiceProvider();
-        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+        var runtime = provider.GetRequiredService<ICqrsTypedRuntime>();
 
-        _ = await runtime.SendAsync<int>(new CachedRequest(3)).ConfigureAwait(false);
-        _ = await DrainAsync(runtime.CreateStream<int>(new CachedStreamRequest(1))).ConfigureAwait(false);
+        _ = await runtime.SendAsync<CachedRequest, int>(new CachedRequest(3)).ConfigureAwait(false);
+        _ = await DrainAsync(runtime.CreateStream<CachedStreamRequest, int>(new CachedStreamRequest(1))).ConfigureAwait(false);
         await runtime.PublishAsync(new CachedNotification("n")).ConfigureAwait(false);
 
         var dispatcherType = runtime.GetType();
-        var polymorphicRequestSlots = (IDictionary)dispatcherType
-            .GetField("_polymorphicRequestSlots", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(runtime)!;
-        var polymorphicStreamSlots = (IDictionary)dispatcherType
-            .GetField("_polymorphicStreamSlots", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(runtime)!;
         var requestPresenceCache = (IDictionary)dispatcherType
             .GetField("_requestBehaviorPresenceCache", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(runtime)!;
@@ -740,11 +878,12 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             .GetValue(runtime)!;
         var resolvedPublisherField = dispatcherType
             .GetField("_resolvedNotificationPublisher", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var requestSlotsField = dispatcherType
+            .GetField("_requestSlots", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         Assert.Multiple(() =>
         {
-            Assert.That(polymorphicRequestSlots.Count, Is.GreaterThan(0));
-            Assert.That(polymorphicStreamSlots.Count, Is.GreaterThan(0));
+            Assert.That(((Array)requestSlotsField.GetValue(runtime)!).Length, Is.GreaterThan(0));
             Assert.That(requestPresenceCache.Count, Is.GreaterThan(0));
             Assert.That(streamPresenceCache.Count, Is.GreaterThan(0));
             Assert.That(resolvedPublisherField.GetValue(runtime), Is.Not.Null);
@@ -754,8 +893,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(polymorphicRequestSlots.Count, Is.Zero);
-            Assert.That(polymorphicStreamSlots.Count, Is.Zero);
+            Assert.That(((Array)requestSlotsField.GetValue(runtime)!).Length, Is.Zero);
             Assert.That(requestPresenceCache.Count, Is.Zero);
             Assert.That(streamPresenceCache.Count, Is.Zero);
             Assert.That(resolvedPublisherField.GetValue(runtime), Is.Null);
@@ -956,19 +1094,19 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         }
 
         private static readonly CqrsRequestInvokerDescriptor RequestDescriptor =
-            CqrsRequestInvokerDescriptor.Create(typeof(IRequestHandler<CustomInvokerRequest, string>), InvokeRequest);
+            CqrsRequestInvokerDescriptor.Create<CustomInvokerRequest, string>(typeof(IRequestHandler<CustomInvokerRequest, string>), InvokeRequest);
 
         private static readonly CqrsRequestInvokerDescriptor PipelineRequestDescriptor =
-            CqrsRequestInvokerDescriptor.Create(typeof(IRequestHandler<CustomInvokerPipelineRequest, string>), InvokePipelineRequest);
+            CqrsRequestInvokerDescriptor.Create<CustomInvokerPipelineRequest, string>(typeof(IRequestHandler<CustomInvokerPipelineRequest, string>), InvokePipelineRequest);
 
         private static readonly CqrsStreamInvokerDescriptor StreamDescriptor =
-            CqrsStreamInvokerDescriptor.Create(typeof(IStreamRequestHandler<CustomInvokerStreamRequest, string>), InvokeStream);
+            CqrsStreamInvokerDescriptor.Create<CustomInvokerStreamRequest, string>(typeof(IStreamRequestHandler<CustomInvokerStreamRequest, string>), InvokeStream);
 
         private static readonly CqrsStreamInvokerDescriptor PipelineStreamDescriptor =
-            CqrsStreamInvokerDescriptor.Create(typeof(IStreamRequestHandler<CustomInvokerPipelineStreamRequest, string>), InvokePipelineStream);
+            CqrsStreamInvokerDescriptor.Create<CustomInvokerPipelineStreamRequest, string>(typeof(IStreamRequestHandler<CustomInvokerPipelineStreamRequest, string>), InvokePipelineStream);
 
         private static readonly CqrsNotificationInvokerDescriptor NotificationDescriptor =
-            CqrsNotificationInvokerDescriptor.Create(typeof(INotificationHandler<CustomInvokerNotification>), InvokeNotification);
+            CqrsNotificationInvokerDescriptor.Create<CustomInvokerNotification>(typeof(INotificationHandler<CustomInvokerNotification>), InvokeNotification);
 
         private static readonly CqrsRequestInvokerDescriptorEntry[] RequestEntries =
         [
@@ -1153,6 +1291,9 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     /// <summary>Public notification used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeNotification(string Tag) : INotification;
 
+    /// <summary>Public notification with observation callback used to verify polymorphic collectible ALC delivery.</summary>
+    public sealed record CollectibleObservedNotification(string Tag, Action<string> OnHandled) : INotification;
+
     /// <summary>Public stream request used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeStreamRequest(int Count) : IStreamRequest<int>;
 
@@ -1172,6 +1313,18 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         /// <inheritdoc />
         public ValueTask Handle(CollectibleProbeNotification notification, CancellationToken cancellationToken) =>
             ValueTask.CompletedTask;
+    }
+
+    /// <summary>Public notification handler that records handled tags to verify polymorphic collectible delivery.</summary>
+    [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
+    public sealed class CollectibleObservedNotificationHandler : INotificationHandler<CollectibleObservedNotification>
+    {
+        /// <inheritdoc />
+        public ValueTask Handle(CollectibleObservedNotification notification, CancellationToken cancellationToken)
+        {
+            notification.OnHandled(notification.Tag);
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>Public stream handler used to exercise collectible ALC dispatch and unload safety.</summary>
@@ -1314,7 +1467,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         }
 
         private static readonly CqrsNotificationInvokerDescriptor Descriptor =
-            CqrsNotificationInvokerDescriptor.Create(
+            CqrsNotificationInvokerDescriptor.Create<InvokerTestNotification>(
                 typeof(INotificationHandler<InvokerTestNotification>),
                 InvokeNotification);
 

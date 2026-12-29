@@ -4,7 +4,7 @@ description: "Separate Commands, Queries, Notifications, and Streams cleanly, us
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Cqrs.Abstractions", "GeWuYou.GFramework.Cqrs.SourceGenerators"]
 host: "any-dotnet"
-key_apis: ["ICqrsRuntime", "ICqrsTypedRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsHandlersFromAssembly", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "AddCqrsPerformanceBehavior", "PerformanceBehaviorOptions", "AddCqrsObservability", "AddCqrsObserver", "ICqrsObserver", "CqrsDiagnostics", "SequentialContinueOnExceptionNotificationPublisher", "CqrsRuntimeModule"]
+key_apis: ["ICqrsRuntime", "ICqrsTypedRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsRequestHandler", "AddCqrsNotificationHandler", "AddCqrsStreamRequestHandler", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "AddCqrsPerformanceBehavior", "PerformanceBehaviorOptions", "AddCqrsObservability", "AddCqrsObserver", "ICqrsObserver", "CqrsDiagnostics", "SequentialContinueOnExceptionNotificationPublisher", "CqrsRuntimeModule"]
 difficulty: "intermediate"
 ---
 
@@ -72,7 +72,7 @@ Pick **one** runtime mode before building your `ServiceProvider` (calling both o
 
 - `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)`: Registers a **Singleton** `ICqrsRuntime` (and forwards `ICqrsTypedRuntime`). Ideal for game clients and hosts whose handlers depend only on `Singleton` or `Transient` services.
 - `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)`: Registers a **Scoped** `ICqrsRuntime` (and forwards `ICqrsTypedRuntime`). Required whenever handlers or behaviors depend on `Scoped` services (such as a per-request unit of work or database context). Always resolve it from a caller scope—never from the root provider.
-- Inside `Architecture`, call these extensions directly in `ConfigureServices`, or install the default singleton runtime via `services.AddModule(new CqrsRuntimeModule(assemblies))`.
+- Inside `Architecture`, call these extensions directly in `ConfigureServices`, or install the default singleton runtime via `services.AddModule(new CqrsRuntimeModule(CqrsRegistration.CreateRegistry()))`.
 
 Both modes install an immutable lifetime snapshot (`CqrsLifetimeRegistry`) on first dispatch: the `Singleton` dispatcher caches only `Singleton` instances, the `Scoped` dispatcher caches `Singleton` and `Scoped` instances, and `Transient` handlers/behaviors are always resolved fresh.
 
@@ -80,7 +80,7 @@ Both modes install an immutable lifetime snapshot (`CqrsLifetimeRegistry`) on fi
 
 `GeWuYou.GFramework.Cqrs` ships with `<IsAotCompatible>true</IsAotCompatible>`. For trimmed and NativeAOT builds, eliminate reflection in two steps:
 
-1. **Register handlers with the source-generated registry**: Call `services.AddCqrsHandlers(GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry())` to register every handler without assembly scanning and pre-warm typed invoker descriptors. Reserve `AddCqrsHandlersFromAssembly(...)` (marked `[RequiresUnreferencedCode]`) for dynamically loaded mod or plugin assemblies.
+1. **Register handlers with the source-generated registry or explicit typed APIs**: Call `services.AddCqrsHandlers(GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry())` to register every handler without assembly scanning and pre-warm typed invoker descriptors. For dynamic or manually composed handlers (such as third-party plugins or tests), call the explicit AOT-safe registration extensions `AddCqrsRequestHandler<TRequest, TResponse, THandler>()`, `AddCqrsNotificationHandler<TNotification, THandler>()`, and `AddCqrsStreamRequestHandler<TRequest, TResponse, THandler>()` (or their factory overloads).
 2. **Prefer `ICqrsTypedRuntime` at call sites**: When the concrete message type is known at compile time, inject `ICqrsTypedRuntime` (or call `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`) to skip runtime `GetType()` and dictionary lookups and hit static generic dispatch slots directly.
 
 You can also opt into two compile-time attributes:
@@ -90,7 +90,7 @@ You can also opt into two compile-time attributes:
 
 #### Registration Rollback Guarantee
 
-Before executing a generated registry, `CqrsHandlerRegistrar` snapshots `IServiceCollection` and stages process-level invoker descriptors: if registration throws partway through, every appended descriptor is cleanly rolled back. When invoked through `AddCqrsHandlersFromAssembly`, rollback logs a warning and falls back to reflection scanning automatically.
+Before executing a generated registry, `CqrsHandlerRegistrar` snapshots `IServiceCollection` and stages process-level invoker descriptors: if registration throws partway through, every appended descriptor is cleanly rolled back so partial registrations never leak into the container.
 
 ### Notification Publishers and Fault-Tolerant Sequential Delivery
 
@@ -188,7 +188,7 @@ Seeing `CQRS_PIPELINE_PASS` confirms the generated handler returned `5`, `ScopeB
 | `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | Dispatches `SendAsync`, `PublishAsync`, `CreateStream`, plus static-generic zero-lookup overloads | Safe for concurrent calls when handlers/behaviors avoid shared mutable state or use isolated scopes |
 | `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | Registers Singleton or Scoped runtime plus immutable lifetime snapshot | Mutually exclusive; duplicate registration throws `InvalidOperationException` |
 | `AddCqrsHandlers(ICqrsHandlerRegistry)` | `GFramework.Cqrs` | Zero-reflection registration of source-generated handler registries (NativeAOT default) | Idempotent per registry type on the same `IServiceCollection`; rolls back on error |
-| `AddCqrsHandlersFromAssembly(Assembly)` | `GFramework.Cqrs` | Uses generated registry when present, falling back to reflection scan | Marked `[RequiresUnreferencedCode]`; deduplicated per assembly |
+| `AddCqrsRequestHandler` / `AddCqrsNotificationHandler` / `AddCqrsStreamRequestHandler` | `GFramework.Cqrs` | Explicit AOT-safe typed handler registration (type or factory overload) | Registers DI service and pre-warms typed invoker binding without reflection |
 | `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` | `GFramework.Cqrs` | Registers closed or open-generic pipeline behaviors | Executes outermost-to-innermost; defaults to `Transient` |
 | `AddCqrsPerformanceBehavior` / `PerformanceBehaviorOptions` | `GFramework.Cqrs` / `GFramework.Cqrs.Cqrs.Behaviors` | Configures slow-request threshold, toggle, and `OnSlowRequest` callback | Options registered as Singleton; `Enabled = false` bypasses timing completely |
 | `AddCqrsObservability` / `AddCqrsObserver` / `CqrsDiagnostics` | `GFramework.Cqrs` / `GFramework.Cqrs.Diagnostics` | Zero-dependency `ActivitySource`, `Meter`, and `ICqrsObserver` telemetry pipeline | Zero allocation when unmonitored; observer exceptions are isolated |

@@ -12,6 +12,8 @@
         <Nullable>enable</Nullable>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+        <IsAotCompatible>true</IsAotCompatible>
+        <IsTrimmable>true</IsTrimmable>
         <EnableGFrameworkPackageTransitiveGlobalUsings>true</EnableGFrameworkPackageTransitiveGlobalUsings>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Description>Engine-independent host seat authority, packet framing codecs, and loopback transport utilities for GFramework.</Description>

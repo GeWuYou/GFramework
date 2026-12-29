@@ -16,11 +16,10 @@ internal sealed class GeneratedRequestInvokerProviderRegistry :
     ICqrsRequestInvokerProvider,
     IEnumeratesCqrsRequestInvokerDescriptors
 {
-    private static readonly CqrsRequestInvokerDescriptor Descriptor = new(
-        typeof(IRequestHandler<GeneratedRequestInvokerRequest, string>),
-        typeof(GeneratedRequestInvokerProviderRegistry).GetMethod(
-            nameof(InvokeGenerated),
-            BindingFlags.NonPublic | BindingFlags.Static)!);
+    private static readonly CqrsRequestInvokerDescriptor Descriptor =
+        CqrsRequestInvokerDescriptor.Create<GeneratedRequestInvokerRequest, string>(
+            typeof(IRequestHandler<GeneratedRequestInvokerRequest, string>),
+            InvokeGenerated);
 
     private static readonly CqrsRequestInvokerDescriptorEntry DescriptorEntry = new(
         typeof(GeneratedRequestInvokerRequest),

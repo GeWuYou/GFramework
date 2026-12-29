@@ -33,7 +33,7 @@ public sealed class CqrsObservabilityIntegrationTests
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
         services.AddSingleton(typedObserverState);
-        services.AddTransient<IRequestHandler<EchoRequest, string>, EchoRequestHandler>();
+        services.AddCqrsRequestHandler<EchoRequest, string, EchoRequestHandler>();
         services.AddCqrsPerformanceBehavior(options =>
         {
             options.WarningThreshold = TimeSpan.Zero;
@@ -76,7 +76,7 @@ public sealed class CqrsObservabilityIntegrationTests
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
         services.AddSingleton(existingOptions);
-        services.AddTransient<IRequestHandler<EchoRequest, string>, EchoRequestHandler>();
+        services.AddCqrsRequestHandler<EchoRequest, string, EchoRequestHandler>();
         services.AddCqrsPerformanceBehavior();
 
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -102,7 +102,7 @@ public sealed class CqrsObservabilityIntegrationTests
         var services = new ServiceCollection();
         services.AddScopedCqrsRuntime();
         services.AddScoped<ScopedObserverRecorder>();
-        services.AddTransient<IRequestHandler<EchoRequest, string>, EchoRequestHandler>();
+        services.AddCqrsRequestHandler<EchoRequest, string, EchoRequestHandler>();
         services.AddCqrsObservability(ServiceLifetime.Scoped);
         services.AddCqrsObserver<ScopedObserver>(ServiceLifetime.Scoped);
 

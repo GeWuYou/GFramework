@@ -113,8 +113,9 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         }
 
         CloseAll();
-        var route = LoopbackSteamPlatform.ReadJson<LoopbackHostRouteRecord>(
-            LoopbackSteamPlatform.HostRoutePath(_mockDir, remoteSteamId));
+        var route = LoopbackSteamPlatform.ReadJson(
+            LoopbackSteamPlatform.HostRoutePath(_mockDir, remoteSteamId),
+            LoopbackSteamJsonContext.Default.LoopbackHostRouteRecord);
         if (route is null || route.Port <= 0)
         {
             return 0;
@@ -590,7 +591,8 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
             {
                 LoopbackSteamPlatform.WriteJsonAtomic(
                     routePath,
-                    new LoopbackHostRouteRecord(_localSteamId, port, ownerToken));
+                    new LoopbackHostRouteRecord(_localSteamId, port, ownerToken),
+                    LoopbackSteamJsonContext.Default.LoopbackHostRouteRecord);
             });
     }
 
@@ -610,7 +612,9 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
                 routePath + ".lock",
                 () =>
                 {
-                    var current = LoopbackSteamPlatform.ReadJson<LoopbackHostRouteRecord>(routePath);
+                    var current = LoopbackSteamPlatform.ReadJson(
+                        routePath,
+                        LoopbackSteamJsonContext.Default.LoopbackHostRouteRecord);
                     if (current is not null && string.Equals(current.OwnerToken, ownerToken, StringComparison.Ordinal))
                     {
                         LoopbackSteamPlatform.TryDeleteFile(routePath);
@@ -622,7 +626,13 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         }
     }
 
-    private sealed record LoopbackHostRouteRecord(ulong HostSteamId, int Port, string OwnerToken);
+    /// <summary>
+    ///     本机回环房主路由协调记录。
+    /// </summary>
+    /// <param name="HostSteamId">房主 64 位模拟 SteamID。</param>
+    /// <param name="Port">房主本地监听端口。</param>
+    /// <param name="OwnerToken">用于安全清理归属路由的唯一令牌。</param>
+    internal sealed record LoopbackHostRouteRecord(ulong HostSteamId, int Port, string OwnerToken);
 
     /// <summary>
     ///     封装单个本机回环 TCP 连接及其可变接收缓冲区，负责维护未消费字节窗口并按需压缩或扩容。

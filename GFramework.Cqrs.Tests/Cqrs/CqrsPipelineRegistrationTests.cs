@@ -43,8 +43,8 @@ public sealed class CqrsPipelineRegistrationTests
         var services = new ServiceCollection();
         services.AddScopedCqrsRuntime();
         services.AddScoped<ScopeState>();
-        services.AddTransient<IRequestHandler<Ping, int>, Handler>();
-        services.AddTransient<IStreamRequestHandler<StreamPing, int>, StreamHandler>();
+        services.AddCqrsRequestHandler<Ping, int, Handler>();
+        services.AddCqrsStreamRequestHandler<StreamPing, int, StreamHandler>();
         services.AddCqrsPipelineBehavior<Outer>(ServiceLifetime.Scoped);
         services.AddCqrsPipelineBehavior<Inner>(ServiceLifetime.Scoped);
         services.AddCqrsStreamPipelineBehavior<ScopedStream>(ServiceLifetime.Scoped);
@@ -88,7 +88,7 @@ public sealed class CqrsPipelineRegistrationTests
         services.AddCqrsRuntime();
         services.AddSingleton<ScopeState>();
         services.AddSingleton<ActivationCount>();
-        services.AddTransient<IRequestHandler<Ping, int>, Handler>();
+        services.AddCqrsRequestHandler<Ping, int, Handler>();
         services.AddCqrsPipelineBehavior<CountingBehavior>();
         await using var provider = services.BuildServiceProvider();
         var count = provider.GetRequiredService<ActivationCount>();
