@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
@@ -45,6 +46,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     private readonly Dictionary<string, SteamAchievementProgress> _achievementProgress = new(StringComparer.Ordinal);
     private readonly HashSet<ulong> _observedLobbyMembers = [];
     private readonly InMemorySteamRemoteStorage _remoteStorage;
+    private readonly InMemorySteamLeaderboardClient _leaderboards;
     private readonly SteamRelayNetworkAvailability _initialRelayAvailability;
     private readonly ConcurrentDictionary<IDisposable, byte> _activeTransports = new();
     private readonly string? _simulatedGameLanguage;
@@ -86,6 +88,10 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             ? null
             : resolved.SimulatedGameLanguage.Trim();
         _remoteStorage = new InMemorySteamRemoteStorage(resolved.CloudQuotaBytes, () => IsAvailable);
+        _leaderboards = new InMemorySteamLeaderboardClient(
+            () => IsAvailable,
+            () => LocalSteamId,
+            () => LocalPersonaName);
         _initialRelayAvailability = resolved.SimulatedRelayAvailability;
         if (resolved.SubscribedAppIds is not null)
         {
@@ -139,6 +145,12 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public ISteamRemoteStorage RemoteStorage => _remoteStorage;
+
+    /// <inheritdoc />
+    public ISteamLeaderboardClient Leaderboards => _leaderboards;
+
+    /// <summary>获取可预置条目与好友集合的内存排行榜模拟实例，供自动化测试断言。</summary>
+    public InMemorySteamLeaderboardClient MockLeaderboards => _leaderboards;
 
     /// <summary>获取回环模拟协调目录的绝对路径。</summary>
     public string MockDirectory => _mockDir;

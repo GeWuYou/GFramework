@@ -17,7 +17,7 @@ Engine-independent host seat authority, packet framing codecs, and loopback tran
 | Assembly | `GFramework.Networking` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 4 |
-| Documented Types | 16 |
+| Documented Types | 18 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking) or IDE IntelliSense for those XML notes.
@@ -28,7 +28,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Networking.Authority`](#ns-gframework-networking-authority) | 6 |
-| [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 4 |
+| [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 6 |
 | [`GFramework.Networking.Replication`](#ns-gframework-networking-replication) | 2 |
 | [`GFramework.Networking.Transport`](#ns-gframework-networking-transport) | 4 |
 
@@ -144,6 +144,38 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 ## `GFramework.Networking.Codec` {#ns-gframework-networking-codec}
 
+### `BinarySpanReader` {#type-gframework-networking-codec-binaryspanreader}
+
+`public ref struct BinarySpanReader`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `BinarySpanReader(ReadOnlySpan<byte> buffer)` | — |
+| Property | `bool IsAtEnd { get; }` | — |
+| Property | `int Length { get; }` | — |
+| Property | `int Position { get; }` | — |
+| Property | `int Remaining { get; }` | — |
+| Method | `bool ReadBool()` | — |
+| Method | `byte ReadByte()` | — |
+| Method | `double ReadDouble()` | — |
+| Method | `float ReadFixed16(float min, float max)` | — |
+| Method | `float ReadFixed16(float scale)` | — |
+| Method | `float ReadSingle()` | — |
+| Method | `int ReadInt32()` | — |
+| Method | `int ReadZigZag()` | — |
+| Method | `long ReadInt64()` | — |
+| Method | `long ReadZigZag64()` | — |
+| Method | `ReadOnlySpan<byte> ReadBytes(int count)` | — |
+| Method | `ReadOnlySpan<byte> ReadLengthPrefixedBytes(int maxLength)` | — |
+| Method | `short ReadInt16()` | — |
+| Method | `string ReadString(int maxByteLength)` | — |
+| Method | `uint ReadUInt32()` | — |
+| Method | `uint ReadVarUInt()` | — |
+| Method | `ulong ReadUInt64()` | — |
+| Method | `ulong ReadVarUInt64()` | — |
+| Method | `ushort ReadUInt16()` | — |
+| Method | `void Skip(int count)` | — |
+
 ### `CompressedPacketCodec<TEnvelope>` {#type-gframework-networking-codec-compressedpacketcodec-1}
 
 `public sealed class CompressedPacketCodec<TEnvelope>`
@@ -186,6 +218,41 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 ### `PacketDecodeDelegate<TEnvelope>` {#type-gframework-networking-codec-packetdecodedelegate-1}
 
 `public delegate bool PacketDecodeDelegate<TEnvelope>(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)`
+
+### `PooledBinaryWriter` {#type-gframework-networking-codec-pooledbinarywriter}
+
+`public sealed class PooledBinaryWriter`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PooledBinaryWriter(int initialCapacity, int maxCapacity, ArrayPool<byte>? pool)` | — |
+| Property | `int WrittenCount { get; }` | — |
+| Property | `ReadOnlyMemory<byte> WrittenMemory { get; }` | — |
+| Property | `ReadOnlySpan<byte> WrittenSpan { get; }` | — |
+| Method | `byte[] ToArray()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Reset()` | — |
+| Method | `void WriteBool(bool value)` | — |
+| Method | `void WriteByte(byte value)` | — |
+| Method | `void WriteBytes(ReadOnlySpan<byte> bytes)` | — |
+| Method | `void WriteDouble(double value)` | — |
+| Method | `void WriteFixed16(float value, float min, float max)` | — |
+| Method | `void WriteFixed16(float value, float scale)` | — |
+| Method | `void WriteInt16(short value)` | — |
+| Method | `void WriteInt32(int value)` | — |
+| Method | `void WriteInt64(long value)` | — |
+| Method | `void WriteLengthPrefixedBytes(ReadOnlySpan<byte> bytes)` | — |
+| Method | `void WriteSingle(float value)` | — |
+| Method | `void WriteString(string value)` | — |
+| Method | `void WriteUInt16(ushort value)` | — |
+| Method | `void WriteUInt32(uint value)` | — |
+| Method | `void WriteUInt64(ulong value)` | — |
+| Method | `void WriteVarUInt(uint value)` | — |
+| Method | `void WriteVarUInt64(ulong value)` | — |
+| Method | `void WriteZigZag(int value)` | — |
+| Method | `void WriteZigZag64(long value)` | — |
+| Field | `const int DefaultInitialCapacity` | — |
+| Field | `const int DefaultMaxCapacity` | — |
 
 ## `GFramework.Networking.Replication` {#ns-gframework-networking-replication}
 

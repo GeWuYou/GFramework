@@ -37,8 +37,12 @@
         <ProjectReference Include="..\GFramework.Core.Abstractions\GFramework.Core.Abstractions.csproj" PrivateAssets="all"/>
     </ItemGroup>
 
-    <!-- Package the module guide named by PackageReadmeFile. -->
+    <!-- Package the module guide named by PackageReadmeFile and optional BuildVersionInfo MSBuild targets. -->
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>
+        <None Include="buildTransitive\GeWuYou.GFramework.Godot.targets"
+              Pack="true"
+              PackagePath="buildTransitive"
+              Visible="false"/>
     </ItemGroup>
 </Project>

@@ -1,0 +1,268 @@
+// Copyright (c) 2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+namespace GFramework.Godot.UI.Settings;
+
+/// <summary>
+///     统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂，
+///     保持不同设置分组之间的对齐规范与主题一致性。
+/// </summary>
+/// <remarks>
+///     使用可选布局配置初始化设置行工厂。
+/// </remarks>
+/// <param name="options">可选的尺寸与主题变体配置。</param>
+public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null)
+{
+    private readonly SettingsRowFactoryOptions _options = options ?? new SettingsRowFactoryOptions();
+
+    /// <summary>获取当前工厂生效的布局配置。</summary>
+    public SettingsRowFactoryOptions Options => _options;
+
+    /// <summary>将浮点比例（例如 <c>0.0..1.0</c>）格式化为整数百分比文本（如 <c>"80%"</c>）。</summary>
+    /// <param name="ratio">原始比例值。</param>
+    /// <returns>格式化后的百分比字符串。</returns>
+    public static string FormatPercentage(double ratio)
+    {
+        var safe = double.IsFinite(ratio) ? ratio : 0d;
+        var percent = (int)Math.Round(safe * 100d, MidpointRounding.AwayFromZero);
+        return string.Create(CultureInfo.InvariantCulture, $"{percent}%");
+    }
+
+    /// <summary>将数值格式化为固定小数位文本。</summary>
+    /// <param name="value">原始数值。</param>
+    /// <param name="decimals">保留小数位数（夹取至 <c>[0, 4]</c>）。</param>
+    /// <returns>不变区域格式化的数值字符串。</returns>
+    public static string FormatDecimal(double value, int decimals = 2)
+    {
+        var safe = double.IsFinite(value) ? value : 0d;
+        var clamped = Math.Clamp(decimals, 0, 4);
+        return safe.ToString(string.Create(CultureInfo.InvariantCulture, $"F{clamped}"), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>将滑条输入值夹取并对齐到合法范围 <c>[min, max]</c>。</summary>
+    /// <param name="value">待夹取数值。</param>
+    /// <param name="min">最小值。</param>
+    /// <param name="max">最大值。</param>
+    /// <returns>处于 <c>[min, max]</c> 内的有限数值。</returns>
+    /// <exception cref="ArgumentException">当 <paramref name="min" /> 大于 <paramref name="max" /> 或包含非有限值时抛出。</exception>
+    public static double ClampSliderValue(double value, double min, double max)
+    {
+        if (!double.IsFinite(min) || !double.IsFinite(max) || min > max)
+        {
+            throw new ArgumentException("Slider range must be finite with min <= max.", nameof(min));
+        }
+
+        if (!double.IsFinite(value))
+        {
+            return min;
+        }
+
+        return Math.Clamp(value, min, max);
+    }
+
+    /// <summary>创建用于分隔设置子组的标题标签。</summary>
+    /// <param name="title">分组标题文本。</param>
+    /// <returns>配置好的 <see cref="Label" /> 控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public Label CreateSectionHeader(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var label = new Label
+        {
+            Text = title,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        if (!string.IsNullOrWhiteSpace(_options.SectionHeaderVariation))
+        {
+            label.ThemeTypeVariation = _options.SectionHeaderVariation;
+        }
+
+        return label;
+    }
+
+    /// <summary>创建带布尔开关（<see cref="CheckButton" />）的设置行。</summary>
+    /// <param name="label">设置项展示标签。</param>
+    /// <param name="initialValue">初始开关状态。</param>
+    /// <param name="onChanged">状态切换时的回调。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>行容器与内部 <see cref="CheckButton" /> 控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (HBoxContainer Row, CheckButton Toggle) CreateToggleRow(
+        string label,
+        bool initialValue,
+        Action<bool> onChanged,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(onChanged);
+        var toggle = new CheckButton
+        {
+            ButtonPressed = initialValue,
+            TooltipText = tooltip ?? string.Empty,
+        };
+        toggle.Toggled += pressed => onChanged(pressed);
+        var row = CreateCustomRow(label, toggle, tooltip);
+        return (row, toggle);
+    }
+
+    /// <summary>创建带水平滑条（<see cref="HSlider" />）与实时数值读数的设置行。</summary>
+    /// <param name="spec">滑条规格配置。</param>
+    /// <returns>行容器、滑条与数值读数标签。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (HBoxContainer Row, HSlider Slider, Label ValueLabel) CreateSliderRow(SettingsSliderRowSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        if (spec.OnChanged is null)
+        {
+            throw new ArgumentException("SettingsSliderRowSpec.OnChanged cannot be null.", nameof(spec));
+        }
+        if (!double.IsFinite(spec.Step) || spec.Step <= 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(spec), "Slider step must be a positive finite number.");
+        }
+
+        var clampedInitial = ClampSliderValue(spec.InitialValue, spec.Min, spec.Max);
+        var formatter = spec.ValueFormatter ?? (static v => FormatDecimal(v));
+
+        var editorBox = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+        };
+        editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
+
+        var slider = new HSlider
+        {
+            MinValue = spec.Min,
+            MaxValue = spec.Max,
+            Step = spec.Step,
+            Value = clampedInitial,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            TooltipText = spec.Tooltip ?? string.Empty,
+        };
+
+        var valueLabel = new Label
+        {
+            Text = formatter(clampedInitial),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            CustomMinimumSize = new Vector2(_options.SliderValueMinWidth, 0f),
+        };
+
+        slider.ValueChanged += newValue =>
+        {
+            valueLabel.Text = formatter(newValue);
+            spec.OnChanged(newValue);
+        };
+
+        editorBox.AddChild(slider);
+        editorBox.AddChild(valueLabel);
+
+        var row = CreateCustomRow(spec.Label, editorBox, spec.Tooltip);
+        return (row, slider, valueLabel);
+    }
+
+    /// <summary>创建带下拉选项列表（<see cref="OptionButton" />）的设置行。</summary>
+    /// <param name="label">设置项展示标签。</param>
+    /// <param name="items">选项展示文本列表。</param>
+    /// <param name="selectedIndex">初始选中索引。</param>
+    /// <param name="onSelected">选择变更时的回调。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>行容器与内部 <see cref="OptionButton" /> 控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (HBoxContainer Row, OptionButton Option) CreateOptionRow(
+        string label,
+        IReadOnlyList<string> items,
+        int selectedIndex,
+        Action<int> onSelected,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(onSelected);
+
+        var option = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = tooltip ?? string.Empty,
+        };
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            option.AddItem(items[i] ?? string.Empty, i);
+        }
+
+        if (items.Count > 0)
+        {
+            option.Selected = Math.Clamp(selectedIndex, 0, items.Count - 1);
+        }
+
+        option.ItemSelected += index => onSelected((int)index);
+        var row = CreateCustomRow(label, option, tooltip);
+        return (row, option);
+    }
+
+    /// <summary>创建带单个动作按钮（<see cref="Button" />）的设置行。</summary>
+    /// <param name="label">设置项展示标签。</param>
+    /// <param name="buttonText">按钮展示文本。</param>
+    /// <param name="onPressed">按钮点击回调。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>行容器与内部 <see cref="Button" /> 控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (HBoxContainer Row, Button Button) CreateActionRow(
+        string label,
+        string buttonText,
+        Action onPressed,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(onPressed);
+        var button = new Button
+        {
+            Text = buttonText ?? string.Empty,
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+            TooltipText = tooltip ?? string.Empty,
+        };
+        button.Pressed += onPressed;
+        var row = CreateCustomRow(label, button, tooltip);
+        return (row, button);
+    }
+
+    /// <summary>创建左标签、右自定义编辑控件的标准两列设置行。</summary>
+    /// <param name="label">设置项展示标签。</param>
+    /// <param name="editorControl">右侧交互控件。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>装配完成的 <see cref="HBoxContainer" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(editorControl);
+
+        var row = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0f, _options.RowMinHeight),
+            TooltipText = tooltip ?? string.Empty,
+        };
+        row.AddThemeConstantOverride("separation", _options.RowSeparation);
+
+        var titleLabel = new Label
+        {
+            Text = label,
+            CustomMinimumSize = new Vector2(_options.LabelMinWidth, 0f),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            VerticalAlignment = VerticalAlignment.Center,
+            TooltipText = tooltip ?? string.Empty,
+        };
+        if (!string.IsNullOrWhiteSpace(_options.RowLabelVariation))
+        {
+            titleLabel.ThemeTypeVariation = _options.RowLabelVariation;
+        }
+
+        row.AddChild(titleLabel);
+        row.AddChild(editorControl);
+        return row;
+    }
+}

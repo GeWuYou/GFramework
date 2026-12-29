@@ -1,9 +1,10 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 1.6.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 1.7.0（Python 3.11+ 标准库工具箱）、MSBuild 构建版本注入与 VS Code 游戏配置扩展。"
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
+  - "GeWuYou.GFramework.Godot"
 host: "VS Code 与 Python 3.11+"
 key_apis:
   - "vendor.py"
@@ -11,6 +12,10 @@ key_apis:
   - "gframework_game_tools.audit"
   - "gframework_game_tools.localization"
   - "gframework_game_tools.snapshot"
+  - "gframework_game_tools.bake_ui_chrome"
+  - "gframework_game_tools.audio_gate"
+  - "gframework_game_tools.edition_strip"
+  - "GameVersionFormatter"
 difficulty: "intermediate"
 ---
 
@@ -18,10 +23,10 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`1.6.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式（附带 Apache-2.0 `LICENSE` 与 `SHA256SUMS`）引入游戏仓库，覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写以及 UI 主题与边框安全门禁。
+1. **`tools/gframework-game-tools`（`1.7.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式（附带 Apache-2.0 `LICENSE` 与 `SHA256SUMS`）引入游戏仓库，覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁与发行版裁剪工具。
 2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
 
-## GFramework 游戏开发工具箱（`1.6.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`1.7.0`） {#game-tools}
 
 `tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
 
@@ -29,7 +34,7 @@ GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.6.0)"] -->|"vendor.py /path/to/game/scripts --version 1.6.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
+    UP["tools/gframework-game-tools (v1.7.0)"] -->|"vendor.py /path/to/game/scripts --version 1.7.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
     GAME -->|"SHA-256 清单 + LICENSE"| CHK["vendor.py ... --check (漂移校验)"]
     GAME --> DEV["游戏自有 dev.py 入口"]
 ```
@@ -38,10 +43,10 @@ flowchart LR
 
 ```bash
 # 安装或升级到指定版本的 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 1.6.0
+python3 vendor.py /path/to/game/scripts --version 1.7.0
 
 # 对比已引入文件、LICENSE 与上游源码及 SHA-256 清单
-python3 vendor.py /path/to/game/scripts --version 1.6.0 --check
+python3 vendor.py /path/to/game/scripts --version 1.7.0 --check
 ```
 
 在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
@@ -55,7 +60,7 @@ python3 -m unittest discover
 不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的 19 组模块（`1.6.0`） {#modules}
+### 包含的 23 组模块（`1.7.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
@@ -74,10 +79,30 @@ python3 -m unittest discover
 | `font_glyph_check` | 纯 Python TrueType/OpenType `cmap`（Format 4 & 12）读取器、Emoji 禁用守卫与内嵌字体栈字形覆盖校验 | 无需外部字体库即可在 CI 中拦截 `.po` 及规则文案缺字或非法 Emoji。 |
 | `dev_probe` | Linux 隔离 Xvfb 开发探测脚本运行器（`--dev-script` / `--dev-script-file`）与 `GodotDevScriptReport` v1 校验 | 以非交互方式确定性执行调试命令、视口截图、UI 审计与状态导出。 |
 | `localization_ref_check` | 配置驱动的 C#/JSON 本地化键静态引用、格式参数数量、插值模板、枚举族、可选未引用键检查（`L10N106`）、UI 探针前缀同步门禁与 `cli_main` | 在编译与 CI 阶段提前拦截未定义键名、占位符数量不匹配与过期的原始键检测正则。 |
-| `localization_hygiene` | C# UI 硬编码文案（`L10N201`）与 `.po` 首尾空白对等性（`L10N202`）静态门禁 | 拦截 `.Text`/`.TooltipText`/`.Title` 等漏本地化字面量与跨语种空白漂移，支持 `l10n-hygiene:ignore` 行级豁免与 `cli_main`。 |
+| `localization_hygiene` | C# UI 硬编码文案（`L10N201`）与 `.po` 首尾空白对等性（`L10N202`）静态门禁 | 支持 `l10n-hygiene:ignore` 豁免、`register_rule` / `extra_rules` 自定义规则插件与 `cli_main`。 |
 | `png_io` | 仅依赖标准库的 8 位 PNG 编解码器（`read_png`/`write_png`/`PngImage`） | 支持 RGB/RGBA/灰度/索引色（含 `PLTE`/`tRNS`）零外部依赖像素读取，服务于边框与视觉门禁。 |
-| `ui_theme_gate` | 静态 `.tscn`/`.tres` 主题纪律门禁（`THEME001` 内联覆写、`THEME002` 未声明 `theme_type_variation`、`THEME003` 最小字号） | 防止 UI 场景散落内联样式覆写或引用失效的主题变体，提供 `check_ui_theme_gate` 与 `cli_main`。 |
-| `ui_chrome_gate` | 静态与基于 `png_io` 的 UI 边框/九宫格安全门禁（`UIB001`–`UIB005`） | 检查九宫格边距越界、外缘透明边距防渗色、`StyleBox` 边框/内容边距重叠、`ScrollContainer` 裁切标志与必需材质存在性。 |
+| `ui_theme_gate` | 静态 `.tscn`/`.tres` 主题纪律门禁（`THEME001` 内联覆写、`THEME002` 未声明 `theme_type_variation`、`THEME003` 最小字号） | 支持 `register_rule` / `extra_rules` 扩展自定义主题规则，`check_ui_theme_gate` 与 `cli_main`。 |
+| `ui_chrome_gate` | 静态与基于 `png_io` 的 UI 边框/九宫格安全门禁（`UIB001`–`UIB005`） | 支持 `register_rule` / `extra_rules` 自定义规则扩展，检查九宫格边距、透明外缘与 `ScrollContainer` 裁切。 |
+| `bake_ui_chrome` | 确定性 4× 超采样程序化九宫格 UI 边框 PNG 烘焙器 | 仅用标准库生成抗锯齿圆角九宫格边框与边距清单 JSON，产物直接通过 `ui_chrome_gate` 校验。 |
+| `ui_layout_guards` | 静态 `.tscn`/C# UI 布局回归门禁（`UIL001`–`UIL004`） | 拦截超大固定最小尺寸、未换行长标签、嵌套 `ScrollContainer` 与 C# 布局抖动写入，支持 `ui-layout:ignore`。 |
+| `audio_gate` | 纯标准库 WAV/OGG/MP3 声学与音效清单质量门禁（`AUD001`–`AUD006`） | 校验采样率、声道、时长、削波、静音底噪、直流偏移、预算体积（超限文件直接跳过全量解码）及清单引用一致性，支持 `register_rule`。 |
+| `edition_strip` | 策略无关的构建期白名单裁剪器（JSON、纯 `msgid`/`msgstr` `.po` 与 Godot 4 GDPC v2/v3/v4 `.pck`） | 严格校验相对路径防越界与防覆盖源文件，对含 `msgctxt`/`msgid_plural` 或被保留的 `fuzzy` 条目显式报错拒绝静默丢翻。 |
+
+## MSBuild 构建版本信息注入（`BuildVersionInfo`） {#build-version-info}
+
+`GeWuYou.GFramework.Godot` 内置了传递式 MSBuild 目标 `GeWuYou.GFramework.Godot.targets`。为保持与已有自定义 `BuildVersionInfo` 类型的项目完全兼容，该功能默认关闭（`false`），在游戏 `.csproj` 中显式开启即可自动生成 `BuildVersionInfo`（含 `Version`、`GitCommitShort` 与 `InformationalVersion`）并配合 `GameVersionFormatter` 格式化显示：
+
+```xml
+<PropertyGroup>
+  <GFrameworkGenerateBuildVersionInfo>true</GFrameworkGenerateBuildVersionInfo>
+</PropertyGroup>
+```
+
+```csharp
+using GFramework.Godot.Versioning;
+
+var label = GameVersionFormatter.FormatDisplay(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
+```
 
 ## VS Code 配置工具（`gframework-config-tool`） {#config-tool}
 

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 
@@ -62,6 +63,9 @@ public sealed class NullSteamPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public ISteamRemoteStorage RemoteStorage => NullSteamRemoteStorage.Instance;
+
+    /// <inheritdoc />
+    public ISteamLeaderboardClient Leaderboards => NullSteamLeaderboardClient.Instance;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested

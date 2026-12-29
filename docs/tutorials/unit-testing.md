@@ -1,9 +1,9 @@
 ---
 title: "Test Game Rules and Use Cases"
 description: "Combine fast engine-free NUnit tests with explicit test doubles and headless Godot smoke tests to verify both business rules and native wiring."
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot"]
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
 host: ".NET 8 / 9 / 10 (Unit Tests) & Godot 4.8 .NET (Smoke Tests)"
-key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases"]
+key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "HeadlessSceneHarness", "GodotInputSimulator"]
 difficulty: "intermediate"
 ---
 
@@ -69,6 +69,30 @@ public void CoreHasNoEngineOrFrameworkReferences()
 
     Assert.That(forbidden, Is.Empty);
 }
+```
+
+## Fuzz Testing, Monte-Carlo Simulation Matrix, and Headless Scene Harness {#fuzzing-simulation-headless}
+
+Complement deterministic unit tests with `GeWuYou.GFramework.Testing` and the dedicated `GeWuYou.GFramework.Godot.Testing` package for seeded fuzzing, balance matrix simulations, and headless Godot scene stepping (reference these packages only from test or acceptance projects):
+
+```bash
+dotnet add package GeWuYou.GFramework.Testing
+dotnet add package GeWuYou.GFramework.Godot.Testing
+```
+
+- **Seeded fuzzing (`MonkeyFuzzRunner<TState, TAction>`)**: Drives deterministic action streams with `FuzzRandom`, evaluates `IInvariantOracle<TState>` after every step, and emits a reproducible `FuzzReproLog<TAction>` capturing the seed and action history on failure.
+- **Monte-Carlo simulation matrix (`SimulationMatrixRunner<TScenario, TResult>`)**: Executes seeded scenario cohorts in parallel and reports win-rate bands (`SimulationWinBand`) alongside `PercentileSummary` statistics (Min/Mean/P50/P90/P95/P99/Max).
+- **Headless scene stepping & input simulation (`HeadlessSceneHarness` + `GodotInputSimulator`)**: Use `DeterministicSceneDriver` + `RecordingInputEventSink` in engine-free unit tests, or swap in `GodotSceneTreeDriver` + `GodotNativeInputEventSink` under `godot --headless`. All existing `GodotAcceptance` symbols in `GeWuYou.GFramework.Godot` remain source- and binary-compatible with `v4.0.0`.
+
+```csharp
+using GFramework.Godot.Testing;
+
+var driver = new DeterministicSceneDriver();
+var inputSink = new RecordingInputEventSink();
+using var harness = new HeadlessSceneHarness(driver, inputSink);
+
+await harness.Input.TapActionAsync("ui_accept", holdFrames: 2);
+var wait = await harness.StepUntilAsync(() => driver.ProcessFrameCount >= 5, maxFrames: 10);
 ```
 
 ## Verification

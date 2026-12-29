@@ -20,6 +20,7 @@ packages:
   - "GeWuYou.GFramework.Gameplay.Stats"
   - "GeWuYou.GFramework.Gameplay.Timing"
   - "GeWuYou.GFramework.Testing"
+  - "GeWuYou.GFramework.Godot.Testing"
   - "GeWuYou.GFramework.Analyzers"
 host: "any-dotnet-or-godot"
 key_apis:
@@ -52,7 +53,8 @@ Use this reference map to locate the NuGet package, primary namespaces, public e
 | `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`, `.Content` | `YamlConfigLoader`, `GameConfigBootstrap`, `GameConfigModule`, `ContentCatalogLoader` | [Typed game configuration](../game/config-system.md) |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`, `IModPatchService`, `ModPatchDiagnostic`, `ModPatchMethod` | [Code mods & Harmony](../game/code-mods.md) |
 | `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`, `IArchRuntime`, `IArchSystemAdapter<T>`, `ArchOptions` | [Arch ECS](../ecs/arch.md) |
-| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `GFramework.Testing.Architectures`, `.Events`, `.Settings`, `.Storage`, `.Time` | `TestArchitectureHarness`, `ManualTimeSource`, `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository` | [Unit testing tutorial](../tutorials/unit-testing.md) |
+| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `GFramework.Testing.Architectures`, `.Events`, `.Fuzzing`, `.Settings`, `.Simulation`, `.Storage`, `.Time` | `TestArchitectureHarness`, `ManualTimeSource`, `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository`, `MonkeyFuzzRunner<TState, TAction>`, `SimulationMatrixRunner<TScenario, TResult>` | [Unit testing tutorial](../tutorials/unit-testing.md) |
+| `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `GFramework.Godot.Testing` | `HeadlessSceneHarness`, `DeterministicSceneDriver`, `GodotSceneTreeDriver`, `GodotInputSimulator`, `RecordingInputEventSink`, `GodotNativeInputEventSink` | [Unit testing tutorial](../tutorials/unit-testing.md) |
 
 ## Standalone Gameplay packages {#gameplay-packages}
 

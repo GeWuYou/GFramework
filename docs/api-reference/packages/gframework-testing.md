@@ -16,8 +16,12 @@ Test-framework-agnostic, AOT-compatible test doubles and harnesses for GFramewor
 | NuGet Package | `GeWuYou.GFramework.Testing` |
 | Assembly | `GFramework.Testing` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
-| Namespaces | 5 |
-| Documented Types | 8 |
+| Namespaces | 7 |
+| Documented Types | 24 |
+
+::: info Source XML documentation language
+Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-testing) or IDE IntelliSense for those XML notes.
+:::
 
 ## Namespaces {#namespaces}
 
@@ -25,7 +29,9 @@ Test-framework-agnostic, AOT-compatible test doubles and harnesses for GFramewor
 | --- | --- |
 | [`GFramework.Testing.Architectures`](#ns-gframework-testing-architectures) | 1 |
 | [`GFramework.Testing.Events`](#ns-gframework-testing-events) | 1 |
+| [`GFramework.Testing.Fuzzing`](#ns-gframework-testing-fuzzing) | 9 |
 | [`GFramework.Testing.Settings`](#ns-gframework-testing-settings) | 1 |
+| [`GFramework.Testing.Simulation`](#ns-gframework-testing-simulation) | 7 |
 | [`GFramework.Testing.Storage`](#ns-gframework-testing-storage) | 4 |
 | [`GFramework.Testing.Time`](#ns-gframework-testing-time) | 1 |
 
@@ -94,6 +100,122 @@ Records published events of type `TEvent` in publication order for deterministic
 | Method | `void Clear()` | Clears all recorded events while keeping the underlying subscription active. |
 | Method | `void Dispose()` | Unsubscribes from the event source idempotently. Previously recorded events remain readable. |
 
+## `GFramework.Testing.Fuzzing` {#ns-gframework-testing-fuzzing}
+
+### `DelegateInvariantOracle<TState>` {#type-gframework-testing-fuzzing-delegateinvariantoracle-1}
+
+`public sealed class DelegateInvariantOracle<TState>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DelegateInvariantOracle(string name, Func<TState, bool> predicate, string failureMessage)` | — |
+| Constructor | `DelegateInvariantOracle(string name, Func<TState, int, string?> evaluator)` | — |
+| Property | `string Name { get; }` | Inherited documentation. |
+| Method | `InvariantViolation? Evaluate(TState state, int stepIndex)` | Inherited documentation. |
+
+### `FuzzRandom` {#type-gframework-testing-fuzzing-fuzzrandom}
+
+`public sealed class FuzzRandom`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FuzzRandom(ulong seed)` | — |
+| Property | `ulong Seed { get; }` | — |
+| Method | `bool NextBool(double probability)` | — |
+| Method | `double NextDouble()` | — |
+| Method | `int NextInt(int maxExclusive)` | — |
+| Method | `int NextInt(int minInclusive, int maxExclusive)` | — |
+| Method | `T Pick<T>(IReadOnlyList<T> items)` | — |
+| Method | `ulong NextUInt64()` | — |
+
+### `FuzzReproLog<TAction>` {#type-gframework-testing-fuzzing-fuzzreprolog-1}
+
+`public sealed class FuzzReproLog<TAction>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FuzzReproLog(ulong seed, IReadOnlyList<FuzzStepRecord<TAction>> steps, IReadOnlyList<InvariantViolation> violations, Exception? unhandledException, DateTimeOffset startedAtUtc, TimeSpan elapsed)` | — |
+| Property | `bool Passed { get; }` | — |
+| Property | `DateTimeOffset StartedAtUtc { get; }` | — |
+| Property | `Exception? UnhandledException { get; }` | — |
+| Property | `IReadOnlyList<FuzzStepRecord<TAction>> Steps { get; }` | — |
+| Property | `IReadOnlyList<InvariantViolation> Violations { get; }` | — |
+| Property | `TimeSpan Elapsed { get; }` | — |
+| Property | `ulong Seed { get; }` | — |
+| Method | `string ToJson(bool indented)` | — |
+| Method | `string ToSummaryString(int tailSteps)` | — |
+
+### `FuzzStepRecord<TAction>` {#type-gframework-testing-fuzzing-fuzzsteprecord-1}
+
+`public sealed class FuzzStepRecord<TAction>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FuzzStepRecord(int StepIndex, TAction Action, string Description)` | — |
+| Property | `int StepIndex { get; init; }` | — |
+| Property | `string Description { get; init; }` | — |
+| Property | `TAction Action { get; init; }` | — |
+
+### `IInvariantOracle<TState>` {#type-gframework-testing-fuzzing-iinvariantoracle-1}
+
+`public interface IInvariantOracle<TState>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `string Name { get; }` | — |
+| Method | `InvariantViolation? Evaluate(TState state, int stepIndex)` | — |
+
+### `InvariantViolation` {#type-gframework-testing-fuzzing-invariantviolation}
+
+`public sealed class InvariantViolation`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InvariantViolation(string OracleName, int StepIndex, string Message, string? Detail)` | — |
+| Property | `int StepIndex { get; init; }` | — |
+| Property | `string Message { get; init; }` | — |
+| Property | `string OracleName { get; init; }` | — |
+| Property | `string? Detail { get; init; }` | — |
+
+### `MonkeyFuzzOptions` {#type-gframework-testing-fuzzing-monkeyfuzzoptions}
+
+`public sealed class MonkeyFuzzOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MonkeyFuzzOptions()` | — |
+| Property | `bool CatchActionExceptions { get; init; }` | — |
+| Property | `bool CheckInvariantsBeforeFirstStep { get; init; }` | — |
+| Property | `bool StopOnFirstViolation { get; init; }` | — |
+| Property | `int MaxSteps { get; init; }` | — |
+| Property | `ulong Seed { get; init; }` | — |
+
+### `MonkeyFuzzResult<TState, TAction>` {#type-gframework-testing-fuzzing-monkeyfuzzresult-2}
+
+`public sealed class MonkeyFuzzResult<TState, TAction>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MonkeyFuzzResult(ulong Seed, int ExecutedSteps, TState FinalState, FuzzReproLog<TAction> ReproLog)` | — |
+| Property | `bool Passed { get; }` | — |
+| Property | `Exception? UnhandledException { get; }` | — |
+| Property | `FuzzReproLog<TAction> ReproLog { get; init; }` | — |
+| Property | `int ExecutedSteps { get; init; }` | — |
+| Property | `IReadOnlyList<InvariantViolation> Violations { get; }` | — |
+| Property | `TState FinalState { get; init; }` | — |
+| Property | `ulong Seed { get; init; }` | — |
+
+### `MonkeyFuzzRunner<TState, TAction>` {#type-gframework-testing-fuzzing-monkeyfuzzrunner-2}
+
+`public sealed class MonkeyFuzzRunner<TState, TAction>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MonkeyFuzzRunner(Func<ulong, TState> stateFactory, Func<TState, FuzzRandom, TAction> actionSelector, Action<TState, TAction> applyAction, IEnumerable<IInvariantOracle<TState>>? oracles, Func<TAction, string>? actionFormatter)` | — |
+| Constructor | `MonkeyFuzzRunner(Func<ulong, TState> stateFactory, Func<TState, FuzzRandom, ValueTuple<bool, TAction>> actionSelector, Action<TState, TAction> applyAction, IEnumerable<IInvariantOracle<TState>>? oracles, Func<TAction, string>? actionFormatter)` | — |
+| Method | `IReadOnlyList<MonkeyFuzzResult<TState, TAction>> RunSeeds(IEnumerable<ulong> seeds, MonkeyFuzzOptions? baseOptions, CancellationToken cancellationToken)` | — |
+| Method | `MonkeyFuzzResult<TState, TAction> Run(MonkeyFuzzOptions? options, CancellationToken cancellationToken)` | — |
+
 ## `GFramework.Testing.Settings` {#ns-gframework-testing-settings}
 
 ### `InMemorySettingsRepository` {#type-gframework-testing-settings-inmemorysettingsrepository}
@@ -127,6 +249,108 @@ Fast, thread-safe in-memory implementation of `ISettingsDataRepository` for sett
 | Method | `void RegisterDataType(IDataLocation location, Type type)` | Inherited documentation. |
 | Method | `void Reset()` | Clears all stored entries, registered types, counters, and fault hooks. |
 | Method | `void Seed(IDataLocation location, IData data)` | Seeds an entry directly into memory without incrementing `InMemorySettingsRepository.SaveCount` or triggering `InMemorySettingsRepository.FaultOnSave`. |
+
+## `GFramework.Testing.Simulation` {#ns-gframework-testing-simulation}
+
+### `PercentileSummary` {#type-gframework-testing-simulation-percentilesummary}
+
+`public sealed class PercentileSummary`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PercentileSummary(int Count, double Min, double P10, double P25, double P50, double P75, double P90, double P95, double P99, double Max, double Mean, double StandardDeviation)` | — |
+| Property | `double Max { get; init; }` | — |
+| Property | `double Mean { get; init; }` | — |
+| Property | `double Min { get; init; }` | — |
+| Property | `double P10 { get; init; }` | — |
+| Property | `double P25 { get; init; }` | — |
+| Property | `double P50 { get; init; }` | — |
+| Property | `double P75 { get; init; }` | — |
+| Property | `double P90 { get; init; }` | — |
+| Property | `double P95 { get; init; }` | — |
+| Property | `double P99 { get; init; }` | — |
+| Property | `double StandardDeviation { get; init; }` | — |
+| Property | `int Count { get; init; }` | — |
+| Property | `PercentileSummary Empty { get; }` | — |
+| Method | `double InterpolatePercentile(double[] sortedValues, double percentile)` | — |
+| Method | `PercentileSummary Compute(IEnumerable<double> samples)` | — |
+
+### `SimulationCohortReport<TScenario, TResult>` {#type-gframework-testing-simulation-simulationcohortreport-2}
+
+`public sealed class SimulationCohortReport<TScenario, TResult>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationCohortReport(TScenario Scenario, string ScenarioName, int TotalRuns, int WinCount, double WinRate, SimulationWinBand? WinBand, bool IsWithinWinBand, PercentileSummary ScorePercentiles, PercentileSummary DurationPercentiles, IReadOnlyList<TResult> Results)` | — |
+| Property | `bool IsWithinWinBand { get; init; }` | — |
+| Property | `double WinRate { get; init; }` | — |
+| Property | `int TotalRuns { get; init; }` | — |
+| Property | `int WinCount { get; init; }` | — |
+| Property | `IReadOnlyList<TResult> Results { get; init; }` | — |
+| Property | `PercentileSummary DurationPercentiles { get; init; }` | — |
+| Property | `PercentileSummary ScorePercentiles { get; init; }` | — |
+| Property | `SimulationWinBand? WinBand { get; init; }` | — |
+| Property | `string ScenarioName { get; init; }` | — |
+| Property | `TScenario Scenario { get; init; }` | — |
+
+### `SimulationMatrixOptions` {#type-gframework-testing-simulation-simulationmatrixoptions}
+
+`public sealed class SimulationMatrixOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationMatrixOptions()` | — |
+| Property | `int MaxDegreeOfParallelism { get; init; }` | — |
+| Property | `int RunsPerScenario { get; init; }` | — |
+| Property | `SimulationWinBand? DefaultWinBand { get; init; }` | — |
+| Property | `ulong BaseSeed { get; init; }` | — |
+| Method | `ulong DeriveSeed(ulong baseSeed, int scenarioIndex, int runIndex)` | — |
+
+### `SimulationMatrixReport<TScenario, TResult>` {#type-gframework-testing-simulation-simulationmatrixreport-2}
+
+`public sealed class SimulationMatrixReport<TScenario, TResult>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationMatrixReport(IReadOnlyList<SimulationCohortReport<TScenario, TResult>> cohorts, ulong baseSeed, TimeSpan elapsed)` | — |
+| Property | `bool AllWithinWinBand { get; }` | — |
+| Property | `IReadOnlyList<SimulationCohortReport<TScenario, TResult>> Cohorts { get; }` | — |
+| Property | `TimeSpan Elapsed { get; }` | — |
+| Property | `ulong BaseSeed { get; }` | — |
+| Method | `string ToJson(bool indented)` | — |
+| Method | `string ToMarkdownSummary()` | — |
+
+### `SimulationMatrixRunner<TScenario, TResult>` {#type-gframework-testing-simulation-simulationmatrixrunner-2}
+
+`public sealed class SimulationMatrixRunner<TScenario, TResult>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationMatrixRunner(Func<TScenario, ulong, CancellationToken, TResult> executor, Func<TResult, SimulationRunMetrics> metricsExtractor, Func<TScenario, string>? scenarioNameSelector, Func<TScenario, SimulationWinBand?>? winBandSelector)` | — |
+| Method | `SimulationMatrixReport<TScenario, TResult> Run(IEnumerable<TScenario> scenarios, SimulationMatrixOptions? options, CancellationToken cancellationToken)` | — |
+
+### `SimulationRunMetrics` {#type-gframework-testing-simulation-simulationrunmetrics}
+
+`public readonly struct SimulationRunMetrics`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationRunMetrics(bool IsWin, double Score, double Duration)` | — |
+| Property | `bool IsWin { get; init; }` | — |
+| Property | `double Duration { get; init; }` | — |
+| Property | `double Score { get; init; }` | — |
+
+### `SimulationWinBand` {#type-gframework-testing-simulation-simulationwinband}
+
+`public sealed class SimulationWinBand`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationWinBand(double? MinWinRate, double? MaxWinRate)` | — |
+| Property | `double? MaxWinRate { get; init; }` | — |
+| Property | `double? MinWinRate { get; init; }` | — |
+| Method | `bool Contains(double winRate)` | — |
+| Method | `void Validate()` | — |
 
 ## `GFramework.Testing.Storage` {#ns-gframework-testing-storage}
 

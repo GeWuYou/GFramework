@@ -3,11 +3,11 @@
 Python 3.11+, standard library only. The game owns `dev.py`, export presets, process permissions,
 smoke scenarios, success markers, and pinned lockfiles. Use the standalone snapshot without a network
 or source checkout at run time. From this directory, install in a clean game task branch with
-`python3 vendor.py /path/to/game/scripts --version 1.6.0` and repeat with `--check` to compare the
+`python3 vendor.py /path/to/game/scripts --version 1.7.0` and repeat with `--check` to compare the
 versioned source, `LICENSE`, and SHA-256 manifest. Review the diff before committing. Change shared code here
 and update the version for subsequent distributions.
 
-## Included Modules (`1.6.0`)
+## Included Modules (`1.7.0`)
 
 - `toolchain`: Pinned .NET/Godot binary & export template resolution with SHA-512 verification. Set
   `toolchain.CACHE_NAMESPACE` at the game entrypoint before resolving tools.
@@ -28,10 +28,14 @@ and update the version for subsequent distributions.
 - `font_glyph_check`: Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and `.po` + extra-text glyph coverage validation against bundled font stacks.
 - `dev_probe`: Isolated Linux Xvfb scripted development probe runner (`--dev-script` / `--dev-script-file`) and `GodotDevScriptReport` v1 JSON verification.
 - `localization_ref_check`: Config-driven static C#/JSON localization key reference, format-arity, interpolated-template, enum-family, opt-in unused-key (`L10N106`), UI readability probe prefix-sync checker, and `cli_main`.
-- `localization_hygiene`: Static C# UI hardcoded text literal (`L10N201`) and `.po` leading/trailing whitespace parity (`L10N202`) checker with `cli_main`.
+- `localization_hygiene`: Static C# UI hardcoded text literal (`L10N201`), `.po` leading/trailing whitespace parity (`L10N202`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
 - `png_io`: Stdlib-only 8-bit PNG reader (`read_png`, RGB/RGBA/Grayscale/Grayscale+Alpha/Indexed) and writer (`write_png`, `PngImage`).
-- `ui_theme_gate`: Static `.tscn`/`.tres` theme discipline checker (`THEME001` inline overrides, `THEME002` unknown `theme_type_variation`, `THEME003` minimum font size) with `cli_main`.
-- `ui_chrome_gate`: Static and `png_io`-backed UI border/chrome safety gate (`UIB001`–`UIB005`: 9-slice margin bounds, outer-border alpha bleed, StyleBox border/content overlap, ScrollContainer `clip_contents`, required chrome assets) with `cli_main`.
+- `ui_theme_gate`: Static `.tscn`/`.tres` theme discipline checker (`THEME001`–`THEME003`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
+- `ui_chrome_gate`: Static and `png_io`-backed UI border/chrome safety gate (`UIB001`–`UIB005`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
+- `bake_ui_chrome`: Deterministic 4× supersampled procedural 9-slice PNG chrome baker (`bake_nine_slice`, `bake_chrome_batch`, `cli_main`) emitting transparent-border assets compatible with `ui_chrome_gate`.
+- `ui_layout_guards`: Static Godot `.tscn`/`.cs` layout safety gate (`UIL001`–`UIL004`: oversized/negative `custom_minimum_size`, unwrapped labels, C# Frame-0 measure anti-patterns, nested scroll containers), plug-in rules, and `cli_main`.
+- `audio_gate`: Pure-stdlib WAV PCM acoustic & asset gate (`AUD001`–`AUD006`: sample rate, channels, duration, clipping/silence/DC offset, file size, cue manifest consistency), plug-in rules, and `cli_main`.
+- `edition_strip`: Policy-free build-time allowlist filter for JSON documents, GNU gettext `.po` catalogs, and Godot `GDPC` `.pck` archives (`strip_json_document`, `strip_po_file`, `strip_pck_archive`, `apply_edition_strip`, `cli_main`).
 
 Run `python3 -m unittest discover` locally to verify all modules and vendoring integrity.
 

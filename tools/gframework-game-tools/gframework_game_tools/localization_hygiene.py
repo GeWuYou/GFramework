@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from bisect import bisect_right
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -34,6 +35,47 @@ class LocalizationHygieneConfig:
     allow_key_prefixes: tuple[str, ...] = ("l10n.", "ui.", "common.", "settings.")
     check_ascii_words: bool = True
     check_po_whitespace_parity: bool = True
+
+
+LocalizationHygieneRuleFn = Callable[
+    [Path, Path | None, LocalizationHygieneConfig],
+    Iterable[LocalizationDiagnostic],
+]
+_REGISTERED_RULES: dict[str, LocalizationHygieneRuleFn] = {}
+
+
+def register_rule(rule_id: str, fn: LocalizationHygieneRuleFn) -> LocalizationHygieneRuleFn:
+    """Register a custom localization hygiene rule callback under ``rule_id``."""
+    if not isinstance(rule_id, str) or not rule_id.strip():
+        raise ValueError("rule_id must be a non-empty string.")
+    if not callable(fn):
+        raise TypeError("Rule callback must be callable.")
+    _REGISTERED_RULES[rule_id.strip()] = fn
+    return fn
+
+
+def unregister_rule(rule_id: str) -> bool:
+    """Remove a previously registered localization hygiene rule callback."""
+    return _REGISTERED_RULES.pop(rule_id.strip(), None) is not None
+
+
+def get_registered_rules() -> dict[str, LocalizationHygieneRuleFn]:
+    """Return a shallow copy of globally registered localization hygiene rule callbacks."""
+    return dict(_REGISTERED_RULES)
+
+
+def _iter_custom_rules(
+    extra_rules: Mapping[str, LocalizationHygieneRuleFn] | Sequence[LocalizationHygieneRuleFn] | None,
+) -> list[LocalizationHygieneRuleFn]:
+    rules: list[LocalizationHygieneRuleFn] = [fn for _, fn in sorted(_REGISTERED_RULES.items())]
+    if extra_rules is None:
+        return rules
+    if isinstance(extra_rules, Mapping):
+        for _, fn in sorted(extra_rules.items()):
+            rules.append(fn)
+    else:
+        rules.extend(extra_rules)
+    return rules
 
 
 def _is_ignored_literal(value: str, prefixes: tuple[str, ...]) -> bool:
@@ -368,13 +410,22 @@ def check_localization_hygiene(
     root: Path,
     manifest_path: Path | None = None,
     config: LocalizationHygieneConfig | None = None,
+    *,
+    extra_rules: Mapping[str, LocalizationHygieneRuleFn] | Sequence[LocalizationHygieneRuleFn] | None = None,
 ) -> tuple[list[LocalizationDiagnostic], dict[str, int]]:
-    """Run static UI hardcoded-text (L10N201) and .po whitespace-parity (L10N202) checks."""
+    """Run static UI hardcoded-text (L10N201), .po whitespace-parity (L10N202), and custom plug-in checks."""
     cfg = config or LocalizationHygieneConfig()
     diags: list[LocalizationDiagnostic] = []
     cs_files = _check_cs_ui_literals(root, cfg, diags)
     po_entries = _check_po_hygiene(root, manifest_path, diags) if cfg.check_po_whitespace_parity else 0
-    stats = {"csFiles": cs_files, "poEntries": po_entries}
+    custom_rules = _iter_custom_rules(extra_rules)
+    for rule_fn in custom_rules:
+        diags.extend(rule_fn(root, manifest_path, cfg))
+    stats = {
+        "csFiles": cs_files,
+        "poEntries": po_entries,
+        "customRulesExecuted": len(custom_rules),
+    }
     return sorted(set(diags)), stats
 
 

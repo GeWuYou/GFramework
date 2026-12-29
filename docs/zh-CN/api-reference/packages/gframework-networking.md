@@ -15,14 +15,14 @@ generated: true
 | 程序集 | `GFramework.Networking` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
 | 命名空间数 | 4 |
-| 已记录类型数 | 16 |
+| 已记录类型数 | 18 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Networking.Authority`](#ns-gframework-networking-authority) | 6 |
-| [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 4 |
+| [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 6 |
 | [`GFramework.Networking.Replication`](#ns-gframework-networking-replication) | 2 |
 | [`GFramework.Networking.Transport`](#ns-gframework-networking-transport) | 4 |
 
@@ -157,6 +157,40 @@ generated: true
 
 ## `GFramework.Networking.Codec` {#ns-gframework-networking-codec}
 
+### `BinarySpanReader` {#type-gframework-networking-codec-binaryspanreader}
+
+`public ref struct BinarySpanReader`
+
+零堆分配的 `ReadOnlySpan<T>` 网络二进制读取器： 与 `PooledBinaryWriter` 严格对称，对所有定长原语、LEB128 变长整数、ZigZag 有符号整数、 16 位定点数与长度前缀载荷执行完整边界与溢出校验，防止畸形网络报文引发越界读取或 DoS 分配。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `BinarySpanReader(ReadOnlySpan<byte> buffer)` | 使用指定只读字节切片初始化二进制读取器。 |
+| 属性 | `bool IsAtEnd { get; }` | 获取是否已读取至切片末尾。 |
+| 属性 | `int Length { get; }` | 获取底层切片总字节数。 |
+| 属性 | `int Position { get; }` | 获取当前已读取字节偏移。 |
+| 属性 | `int Remaining { get; }` | 获取尚未读取的剩余字节数。 |
+| 方法 | `bool ReadBool()` | 读取布尔值字节（仅接受 `0` 或 `1`）。 返回：解码后的布尔值。 |
+| 方法 | `byte ReadByte()` | 读取单个无符号字节。 返回：字节值。 |
+| 方法 | `double ReadDouble()` | 按 IEEE-754 小端序读取双精度浮点数。 返回：双精度浮点数。 |
+| 方法 | `float ReadFixed16(float min, float max)` | 按范围 `[min, max]` 读取并反量化无符号 16 位定点数。 返回：还原后的单精度浮点数（严格落于 `[min, max]` 内）。 |
+| 方法 | `float ReadFixed16(float scale)` | 按比例因子 `scale` 读取并反量化有符号 16 位定点数。 返回：还原后的单精度浮点数。 |
+| 方法 | `float ReadSingle()` | 按 IEEE-754 小端序读取单精度浮点数。 返回：单精度浮点数。 |
+| 方法 | `int ReadInt32()` | 按小端序读取 32 位有符号整数。 返回：32 位有符号整数。 |
+| 方法 | `int ReadZigZag()` | 读取 ZigZag + LEB128 编码的 32 位有符号整数。 返回：解码后的 32 位有符号整数。 |
+| 方法 | `long ReadInt64()` | 按小端序读取 64 位有符号整数。 返回：64 位有符号整数。 |
+| 方法 | `long ReadZigZag64()` | 读取 ZigZag + LEB128 编码的 64 位有符号整数。 返回：解码后的 64 位有符号整数。 |
+| 方法 | `ReadOnlySpan<byte> ReadBytes(int count)` | 零拷贝切出指定长度的字节视图并推进游标。 返回：长度为 `count` 的只读切片。 |
+| 方法 | `ReadOnlySpan<byte> ReadLengthPrefixedBytes(int maxLength)` | 读取带 LEB128 长度前缀的字节切片，并强制校验最大允许长度与剩余缓冲区边界。 返回：零拷贝只读字节切片。 |
+| 方法 | `short ReadInt16()` | 按小端序读取 16 位有符号整数。 返回：16 位有符号整数。 |
+| 方法 | `string ReadString(int maxByteLength)` | 读取带 LEB128 字节长度前缀的 UTF-8 字符串。 返回：解码后的字符串。 |
+| 方法 | `uint ReadUInt32()` | 按小端序读取 32 位无符号整数。 返回：32 位无符号整数。 |
+| 方法 | `uint ReadVarUInt()` | 读取无符号 LEB128 变长编码的 32 位无符号整数（严格拒绝超过 5 字节或第 5 字节高位溢出的编码）。 返回：解码后的 32 位无符号整数。 |
+| 方法 | `ulong ReadUInt64()` | 按小端序读取 64 位无符号整数。 返回：64 位无符号整数。 |
+| 方法 | `ulong ReadVarUInt64()` | 读取无符号 LEB128 变长编码的 64 位无符号整数（严格拒绝超过 10 字节或第 10 字节高位溢出的编码）。 返回：解码后的 64 位无符号整数。 |
+| 方法 | `ushort ReadUInt16()` | 按小端序读取 16 位无符号整数。 返回：16 位无符号整数。 |
+| 方法 | `void Skip(int count)` | 跳过指定数量的字节并校验边界。 |
+
 ### `CompressedPacketCodec<TEnvelope>` {#type-gframework-networking-codec-compressedpacketcodec-1}
 
 `public sealed class CompressedPacketCodec<TEnvelope>`
@@ -212,6 +246,45 @@ generated: true
 `public delegate bool PacketDecodeDelegate<TEnvelope>(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)`
 
 表示将原始字节载荷安全解码为强类型协议信封的委托签名。
+
+### `PooledBinaryWriter` {#type-gframework-networking-codec-pooledbinarywriter}
+
+`public sealed class PooledBinaryWriter`
+
+基于 `ArrayPool<T>` 的零 GC 压力网络二进制写入器： 支持定长小端序原语、无符号 LEB128 变长整数（`PooledBinaryWriter.WriteVarUInt(uint)`）、 ZigZag 有符号变长整数（`PooledBinaryWriter.WriteZigZag(int)`）、带严格越界校验的 16 位定点数（`PooledBinaryWriter.WriteFixed16(float, float, float)`） 以及长度前缀字节/UTF-8 字符串。
+
+> 调用方必须通过 `using` 或显式调用 `PooledBinaryWriter.Dispose()` 归还池化缓冲区； 此类型非线程安全，应在单条序列化管线上独占使用。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PooledBinaryWriter(int initialCapacity, int maxCapacity, ArrayPool<byte>? pool)` | 使用指定初始容量、上限与数组池创建池化二进制写入器。 |
+| 属性 | `int WrittenCount { get; }` | 获取当前已写入的总字节数。 |
+| 属性 | `ReadOnlyMemory<byte> WrittenMemory { get; }` | 获取指向当前已写入字节区间的只读内存视图。 |
+| 属性 | `ReadOnlySpan<byte> WrittenSpan { get; }` | 获取指向当前已写入字节区间的只读切片。 |
+| 方法 | `byte[] ToArray()` | 将当前已写入内容复制为一个独立字节数组。 返回：长度为 `PooledBinaryWriter.WrittenCount` 的新数组。 |
+| 方法 | `void Dispose()` | 归还底层池化数组并标记写入器已释放。 |
+| 方法 | `void Reset()` | 将写入游标归零以复用当前池化缓冲区。 |
+| 方法 | `void WriteBool(bool value)` | 将布尔值编码为单字节（`1` 或 `0`）写入。 |
+| 方法 | `void WriteByte(byte value)` | 写入单个无符号字节。 |
+| 方法 | `void WriteBytes(ReadOnlySpan<byte> bytes)` | 直接写入一段原始字节切片。 |
+| 方法 | `void WriteDouble(double value)` | 按 IEEE-754 小端序写入双精度浮点数。 |
+| 方法 | `void WriteFixed16(float value, float min, float max)` | 将处于闭区间 `[min, max]` 内的有限浮点数线性量化为无符号 16 位定点数（`0..65535`）， 并在范围非法或值越界时抛出异常。 |
+| 方法 | `void WriteFixed16(float value, float scale)` | 将有限浮点数按比例因子 `scale` 量化为有符号 16 位定点数（`short`）并执行严格上下界检查。 |
+| 方法 | `void WriteInt16(short value)` | 按小端序写入 16 位有符号整数。 |
+| 方法 | `void WriteInt32(int value)` | 按小端序写入 32 位有符号整数。 |
+| 方法 | `void WriteInt64(long value)` | 按小端序写入 64 位有符号整数。 |
+| 方法 | `void WriteLengthPrefixedBytes(ReadOnlySpan<byte> bytes)` | 写入以 LEB128 长度前缀开头的字节块。 |
+| 方法 | `void WriteSingle(float value)` | 按 IEEE-754 小端序写入单精度浮点数。 |
+| 方法 | `void WriteString(string value)` | 将字符串按 LEB128 字节长度前缀 + UTF-8 字节序列写入。 |
+| 方法 | `void WriteUInt16(ushort value)` | 按小端序写入 16 位无符号整数。 |
+| 方法 | `void WriteUInt32(uint value)` | 按小端序写入 32 位无符号整数。 |
+| 方法 | `void WriteUInt64(ulong value)` | 按小端序写入 64 位无符号整数。 |
+| 方法 | `void WriteVarUInt(uint value)` | 按无符号 LEB128 变长编码写入 32 位无符号整数（占 1..5 字节）。 |
+| 方法 | `void WriteVarUInt64(ulong value)` | 按无符号 LEB128 变长编码写入 64 位无符号整数（占 1..10 字节）。 |
+| 方法 | `void WriteZigZag(int value)` | 对 32 位有符号整数执行 ZigZag 映射后以 LEB128 变长编码写入，使小绝对值负数仅占 1 字节。 |
+| 方法 | `void WriteZigZag64(long value)` | 对 64 位有符号整数执行 ZigZag 映射后以 LEB128 变长编码写入。 |
+| 字段 | `const int DefaultInitialCapacity` | 默认初始池化缓冲区字节容量。 |
+| 字段 | `const int DefaultMaxCapacity` | 默认单报文最大允许写入字节上限（4 MiB），防止异常载荷导致内存耗尽。 |
 
 ## `GFramework.Networking.Replication` {#ns-gframework-networking-replication}
 

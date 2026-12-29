@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -52,6 +53,44 @@ class UiChromeGateConfig:
     required_assets: tuple[str, ...] = ()
     alpha_bleed_threshold: int = 16
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
+
+
+UiChromeRuleFn = Callable[[Path, UiChromeGateConfig], Iterable[UiChromeDiagnostic]]
+_REGISTERED_RULES: dict[str, UiChromeRuleFn] = {}
+
+
+def register_rule(rule_id: str, fn: UiChromeRuleFn) -> UiChromeRuleFn:
+    """Register a custom UI chrome rule callback under ``rule_id``."""
+    if not isinstance(rule_id, str) or not rule_id.strip():
+        raise ValueError("rule_id must be a non-empty string.")
+    if not callable(fn):
+        raise TypeError("Rule callback must be callable.")
+    _REGISTERED_RULES[rule_id.strip()] = fn
+    return fn
+
+
+def unregister_rule(rule_id: str) -> bool:
+    """Remove a previously registered UI chrome rule callback."""
+    return _REGISTERED_RULES.pop(rule_id.strip(), None) is not None
+
+
+def get_registered_rules() -> dict[str, UiChromeRuleFn]:
+    """Return a shallow copy of globally registered UI chrome rule callbacks."""
+    return dict(_REGISTERED_RULES)
+
+
+def _iter_custom_rules(
+    extra_rules: Mapping[str, UiChromeRuleFn] | Sequence[UiChromeRuleFn] | None,
+) -> list[UiChromeRuleFn]:
+    rules: list[UiChromeRuleFn] = [fn for _, fn in sorted(_REGISTERED_RULES.items())]
+    if extra_rules is None:
+        return rules
+    if isinstance(extra_rules, Mapping):
+        for _, fn in sorted(extra_rules.items()):
+            rules.append(fn)
+    else:
+        rules.extend(extra_rules)
+    return rules
 
 
 def _has_opaque_outer_edge(image_pixels: bytes, width: int, height: int, threshold: int) -> bool:
@@ -216,8 +255,10 @@ def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) ->
 def check_ui_chrome_gate(
     root: Path,
     config: UiChromeGateConfig | None = None,
+    *,
+    extra_rules: Mapping[str, UiChromeRuleFn] | Sequence[UiChromeRuleFn] | None = None,
 ) -> tuple[list[UiChromeDiagnostic], dict[str, int]]:
-    """Run UIB001..UIB005 border, 9-slice, StyleBox margin, ScrollContainer clipping, and asset presence checks."""
+    """Run UIB001..UIB005 checks plus any registered or per-call custom rules."""
     cfg = config or UiChromeGateConfig()
     diags: list[UiChromeDiagnostic] = []
     assets_checked = _check_nine_slice_assets(root, cfg, diags)
@@ -240,8 +281,16 @@ def check_ui_chrome_gate(
                 rel = path.relative_to(root).as_posix()
                 _scan_resource_file(rel, path.read_text(encoding="utf-8", errors="replace"), diags)
 
-    diags.sort(key=lambda d: (d.path, d.line, d.code, d.message))
-    stats = {"resourcesScanned": resources_scanned, "nineSliceAssetsChecked": assets_checked}
+    custom_rules = _iter_custom_rules(extra_rules)
+    for rule_fn in custom_rules:
+        diags.extend(rule_fn(root, cfg))
+
+    diags = sorted(set(diags), key=lambda d: (d.path, d.line, d.code, d.message))
+    stats = {
+        "resourcesScanned": resources_scanned,
+        "nineSliceAssetsChecked": assets_checked,
+        "customRulesExecuted": len(custom_rules),
+    }
     return diags, stats
 
 

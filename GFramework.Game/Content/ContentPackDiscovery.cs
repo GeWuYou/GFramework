@@ -26,6 +26,7 @@ public sealed class ContentPackDiscovery : IContentPackSource
 
     private readonly HashSet<string>? _enabledPackIds;
     private readonly long _maxFullHashResourcePackBytes;
+    private readonly Func<string, bool>? _entitlementPredicate;
 
     /// <summary>
     ///     使用默认策略创建内容包发现器（对全部已发现内容包计算指纹，并对超过默认阈值的 <c>.pck</c> 归档启用有界采样）。
@@ -38,7 +39,7 @@ public sealed class ContentPackDiscovery : IContentPackSource
     /// <summary>
     ///     使用指定发现策略创建内容包发现器。
     /// </summary>
-    /// <param name="options">可选的发现阶段哈希策略配置；为空时使用默认值。</param>
+    /// <param name="options">可选的发现阶段哈希与权益策略配置；为空时使用默认值。</param>
     public ContentPackDiscovery(ContentPackDiscoveryOptions? options)
     {
         var resolvedOptions = options ?? new ContentPackDiscoveryOptions();
@@ -46,6 +47,20 @@ public sealed class ContentPackDiscovery : IContentPackSource
             ? null
             : new HashSet<string>(resolvedOptions.EnabledPackIds, StringComparer.Ordinal);
         _maxFullHashResourcePackBytes = resolvedOptions.MaxFullHashResourcePackBytes;
+        _entitlementPredicate = resolvedOptions.EntitlementPredicate;
+    }
+
+    /// <summary>
+    ///     使用权益判定谓词创建内容包发现器（未获授权的内容包将在发现阶段被过滤并跳过文件哈希）。
+    /// </summary>
+    /// <param name="entitlementPredicate">可选内容包权益谓词；为空时允许全部内容包。</param>
+    /// <returns>配置了权益过滤策略的内容包发现器实例。</returns>
+    public static ContentPackDiscovery WithEntitlementFilter(Func<string, bool>? entitlementPredicate)
+    {
+        return new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            EntitlementPredicate = entitlementPredicate,
+        });
     }
 
     /// <inheritdoc />
@@ -75,7 +90,9 @@ public sealed class ContentPackDiscovery : IContentPackSource
                     ContentPack.RejectLink(inspectedPath);
                     if (!visited.Add(inspectedPath) || !File.Exists(Path.Combine(inspectedPath, "content-pack.json")))
                         continue;
-                    packages.Add(await ReadPackageAsync(inspectedPath, cancellationToken).ConfigureAwait(false));
+                    var discovered = await ReadPackageAsync(inspectedPath, cancellationToken).ConfigureAwait(false);
+                    if (discovered is not null)
+                        packages.Add(discovered);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -91,7 +108,7 @@ public sealed class ContentPackDiscovery : IContentPackSource
         return packages.AsReadOnly();
     }
 
-    private async Task<ContentPack> ReadPackageAsync(string root, CancellationToken cancellationToken)
+    private async Task<ContentPack?> ReadPackageAsync(string root, CancellationToken cancellationToken)
     {
         var manifestPath = Path.Combine(root, "content-pack.json");
         ContentPackManifest? manifest = null;
@@ -104,6 +121,8 @@ public sealed class ContentPackDiscovery : IContentPackSource
             manifest = JsonSerializer.Deserialize(text, ManifestJsonContext.ContentPackManifest)
                 ?? throw new InvalidOperationException("A content manifest cannot be null.");
             ValidateManifest(manifest);
+            if (_entitlementPredicate is not null && !_entitlementPredicate(manifest.Id))
+                return null;
             var shouldHash = _enabledPackIds is null || _enabledPackIds.Contains(manifest.Id);
             var fingerprint = shouldHash
                 ? await ComputeFingerprintAsync(root, _maxFullHashResourcePackBytes, cancellationToken)

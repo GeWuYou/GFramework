@@ -16,8 +16,8 @@ Engine-independent Steamworks peer transport, lobby platform, native library res
 | NuGet Package | `GeWuYou.GFramework.Networking.Steam` |
 | Assembly | `GFramework.Networking.Steam` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
-| Namespaces | 5 |
-| Documented Types | 43 |
+| Namespaces | 6 |
+| Documented Types | 56 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking-steam) or IDE IntelliSense for those XML notes.
@@ -27,11 +27,172 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
+| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 13 |
 | [`GFramework.Networking.Steam.Lobby`](#ns-gframework-networking-steam-lobby) | 20 |
 | [`GFramework.Networking.Steam.Loopback`](#ns-gframework-networking-steam-loopback) | 4 |
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
 | [`GFramework.Networking.Steam.Storage`](#ns-gframework-networking-steam-storage) | 7 |
 | [`GFramework.Networking.Steam.Transport`](#ns-gframework-networking-steam-transport) | 11 |
+
+## `GFramework.Networking.Steam.Leaderboards` {#ns-gframework-networking-steam-leaderboards}
+
+### `InMemorySteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-inmemorysteamleaderboardclient}
+
+`public sealed class InMemorySteamLeaderboardClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InMemorySteamLeaderboardClient(Func<bool>? availabilityProbe, Func<ulong>? localSteamIdProvider, Func<string>? localPersonaNameProvider)` | — |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Method | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `void Clear()` | — |
+| Method | `void EnsureLeaderboard(string leaderboardName, SteamLeaderboardSortMethod sortMethod, SteamLeaderboardDisplayType displayType)` | — |
+| Method | `void SeedEntry(string leaderboardName, ulong steamId, string personaName, int score, IReadOnlyList<int>? details, SteamLeaderboardSortMethod sortMethod)` | — |
+| Method | `void SetFriendSteamIds(IEnumerable<ulong> friendSteamIds)` | — |
+
+### `ISteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-isteamleaderboardclient}
+
+`public interface ISteamLeaderboardClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsAvailable { get; }` | — |
+| Method | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | — |
+
+### `NullSteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-nullsteamleaderboardclient}
+
+`public sealed class NullSteamLeaderboardClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Property | `NullSteamLeaderboardClient Instance { get; }` | — |
+| Method | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+
+### `SteamLeaderboardDisplayType` {#type-gframework-networking-steam-leaderboards-steamleaderboarddisplaytype}
+
+`public enum SteamLeaderboardDisplayType`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Numeric` | — |
+| Field | `TimeMilliseconds` | — |
+| Field | `TimeSeconds` | — |
+
+### `SteamLeaderboardEntry` {#type-gframework-networking-steam-leaderboards-steamleaderboardentry}
+
+`public sealed class SteamLeaderboardEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamLeaderboardEntry(ulong SteamId, string PersonaName, int GlobalRank, int Score, IReadOnlyList<int> Details)` | — |
+| Property | `int GlobalRank { get; init; }` | — |
+| Property | `int Score { get; init; }` | — |
+| Property | `IReadOnlyList<int> Details { get; init; }` | — |
+| Property | `string PersonaName { get; init; }` | — |
+| Property | `ulong SteamId { get; init; }` | — |
+
+### `SteamLeaderboardQueryRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryrequest}
+
+`public sealed class SteamLeaderboardQueryRequest`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamLeaderboardQueryRequest(string LeaderboardName, SteamLeaderboardQueryScope Scope, int RangeStart, int RangeEnd, int MaxDetailCount)` | — |
+| Property | `int MaxDetailCount { get; init; }` | — |
+| Property | `int RangeEnd { get; init; }` | — |
+| Property | `int RangeStart { get; init; }` | — |
+| Property | `SteamLeaderboardQueryScope Scope { get; init; }` | — |
+| Property | `string LeaderboardName { get; init; }` | — |
+| Method | `void Validate()` | — |
+
+### `SteamLeaderboardQueryResult` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryresult}
+
+`public sealed class SteamLeaderboardQueryResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamLeaderboardQueryResult(bool Success, string LeaderboardName, IReadOnlyList<SteamLeaderboardEntry> Entries, int TotalEntryCount, string? ErrorMessage)` | — |
+| Property | `bool Success { get; init; }` | — |
+| Property | `int TotalEntryCount { get; init; }` | — |
+| Property | `IReadOnlyList<SteamLeaderboardEntry> Entries { get; init; }` | — |
+| Property | `string LeaderboardName { get; init; }` | — |
+| Property | `string? ErrorMessage { get; init; }` | — |
+
+### `SteamLeaderboardQueryScope` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryscope}
+
+`public enum SteamLeaderboardQueryScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Friends` | — |
+| Field | `Global` | — |
+| Field | `GlobalAroundUser` | — |
+
+### `SteamLeaderboardSortMethod` {#type-gframework-networking-steam-leaderboards-steamleaderboardsortmethod}
+
+`public enum SteamLeaderboardSortMethod`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Ascending` | — |
+| Field | `Descending` | — |
+
+### `SteamLeaderboardUploadMethod` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadmethod}
+
+`public enum SteamLeaderboardUploadMethod`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `ForceUpdate` | — |
+| Field | `KeepBest` | — |
+
+### `SteamLeaderboardUploadRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadrequest}
+
+`public sealed class SteamLeaderboardUploadRequest`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamLeaderboardUploadRequest(string LeaderboardName, int Score, SteamLeaderboardUploadMethod UploadMethod, IReadOnlyList<int>? Details, SteamLeaderboardSortMethod SortMethod, SteamLeaderboardDisplayType DisplayType, bool CreateIfMissing)` | — |
+| Property | `bool CreateIfMissing { get; init; }` | — |
+| Property | `int Score { get; init; }` | — |
+| Property | `IReadOnlyList<int>? Details { get; init; }` | — |
+| Property | `SteamLeaderboardDisplayType DisplayType { get; init; }` | — |
+| Property | `SteamLeaderboardSortMethod SortMethod { get; init; }` | — |
+| Property | `SteamLeaderboardUploadMethod UploadMethod { get; init; }` | — |
+| Property | `string LeaderboardName { get; init; }` | — |
+| Method | `void Validate()` | — |
+| Field | `const int MaxDetailCount` | — |
+
+### `SteamLeaderboardUploadResult` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadresult}
+
+`public sealed class SteamLeaderboardUploadResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamLeaderboardUploadResult(bool Success, string LeaderboardName, int Score, bool ScoreChanged, int NewGlobalRank, int PreviousGlobalRank, string? ErrorMessage)` | — |
+| Property | `bool ScoreChanged { get; init; }` | — |
+| Property | `bool Success { get; init; }` | — |
+| Property | `int NewGlobalRank { get; init; }` | — |
+| Property | `int PreviousGlobalRank { get; init; }` | — |
+| Property | `int Score { get; init; }` | — |
+| Property | `string LeaderboardName { get; init; }` | — |
+| Property | `string? ErrorMessage { get; init; }` | — |
+
+### `SteamworksLeaderboardClient` {#type-gframework-networking-steam-leaderboards-steamworksleaderboardclient}
+
+`public sealed class SteamworksLeaderboardClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamworksLeaderboardClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | — |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Method | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `void ClearCache()` | — |
 
 ## `GFramework.Networking.Steam.Lobby` {#ns-gframework-networking-steam-lobby}
 
@@ -43,6 +204,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Property | `bool IsAvailable { get; }` | — |
 | Property | `bool IsMockMode { get; }` | — |
+| Property | `ISteamLeaderboardClient Leaderboards { get; }` | — |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | — |
 | Property | `LocalizedMessage StatusNotice { get; }` | — |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | — |
@@ -99,6 +261,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `NullSteamPlatform(SteamPlatformOptions? options)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
+| Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |
@@ -376,6 +539,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `SteamworksPlatform(SteamPlatformOptions? options)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
+| Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |
@@ -453,12 +617,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `bool RelayAccessRequested { get; }` | — |
+| Property | `InMemorySteamLeaderboardClient MockLeaderboards { get; }` | — |
 | Property | `IReadOnlyDictionary<string, float> FloatStats { get; }` | — |
 | Property | `IReadOnlyDictionary<string, int> IntStats { get; }` | — |
 | Property | `IReadOnlyDictionary<string, SteamAchievementProgress> AchievementProgress { get; }` | — |
 | Property | `IReadOnlyDictionary<string, string> RichPresence { get; }` | — |
 | Property | `IReadOnlyList<uint> OpenedStoreAppIds { get; }` | — |
 | Property | `IReadOnlySet<string> SyncedAchievements { get; }` | — |
+| Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |

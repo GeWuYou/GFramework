@@ -37,6 +37,7 @@ RUNTIME_PROJECTS = (
     "GFramework.Networking.Abstractions",
     "GFramework.Networking.Steam",
     "GFramework.Godot.Networking",
+    "GFramework.Godot.Testing",
     "GFramework.Godot.Vfx",
     "GFramework.Testing",
 )

@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
 | 命名空间数 | 14 |
-| 已记录类型数 | 83 |
+| 已记录类型数 | 86 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -26,7 +26,7 @@ generated: true
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
-| [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
+| [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
 | [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
@@ -127,6 +127,7 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `ContentPackDiscovery()` | 使用默认策略创建内容包发现器（对全部已发现内容包计算指纹，并对超过默认阈值的 `.pck` 归档启用有界采样）。 |
 | 构造函数 | `ContentPackDiscovery(ContentPackDiscoveryOptions? options)` | 使用指定发现策略创建内容包发现器。 |
+| 方法 | `ContentPackDiscovery WithEntitlementFilter(Func<string, bool>? entitlementPredicate)` | 使用权益判定谓词创建内容包发现器（未获授权的内容包将在发现阶段被过滤并跳过文件哈希）。 返回：配置了权益过滤策略的内容包发现器实例。 |
 | 方法 | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `ContentPackDiscoveryOptions` {#type-gframework-game-content-contentpackdiscoveryoptions}
@@ -138,6 +139,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentPackDiscoveryOptions()` | — |
+| 属性 | `Func<string, bool>? EntitlementPredicate { get; init; }` | 获取或设置可选的内容包权益判定谓词（输入规范化内容包 ID，返回当前宿主/账号是否拥有加载权益）。 当谓词返回 `false` 时，发现阶段将跳过该内容包的文件哈希与结果收录。 |
 | 属性 | `IReadOnlyCollection<string>? EnabledPackIds { get; init; }` | 获取或设置需要在发现阶段计算指纹的已启用内容包 ID 集合； 为 `null` 时对所有发现到的内容包计算指纹。 指定该集合后，未包含在内的禁用包仍会验证清单结构，但跳过文件哈希并标记为延迟指纹（`ContentPack.DeferredFingerprint`）。 |
 | 属性 | `long MaxFullHashResourcePackBytes { get; init; }` | 获取或设置不透明 `.pck` 资源归档在发现阶段执行全量字节哈希的大小上限（字节）。 超过该阈值的 `.pck` 文件改为计算确定性的头部/中部/尾部有界采样指纹，避免重复读取超大资源归档； 非 `.pck` 文件（如清单、YAML 配置与托管程序集 DLL）始终执行 100% 全量字节哈希。 设为 `long.MaxValue` 可强制全量哈希所有 `.pck` 文件。 |
 | 字段 | `const long DefaultMaxFullHashResourcePackBytes` | 默认对不透明 `.pck` 资源归档执行全量字节哈希的最大文件字节数（16 MiB）。 |
@@ -149,6 +151,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host)` | — |
+| 方法 | `ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host, Func<string, bool>? entitlementPredicate)` | — |
 
 ### `ContentVersionRules` {#type-gframework-game-content-contentversionrules}
 
@@ -167,6 +170,57 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | — |
+
+### `PeerContentCompatibilityReport` {#type-gframework-game-content-peercontentcompatibilityreport}
+
+`public sealed class PeerContentCompatibilityReport`
+
+描述单个远端对等端相对房主内容加载计划（`ContentLoadPlan`）的兼容性诊断报告。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerContentCompatibilityReport(string PeerId, bool IsCompatible, IReadOnlyList<string> MissingPackIds, IReadOnlyList<string> UnexpectedPackIds, IReadOnlyList<string> VersionMismatches, IReadOnlyList<string> FingerprintMismatches, IReadOnlyList<string> OrderMismatches)` | 描述单个远端对等端相对房主内容加载计划（`ContentLoadPlan`）的兼容性诊断报告。 |
+| 属性 | `bool IsCompatible { get; init; }` | 是否与房主内容计划在集合、顺序、版本与指纹上完全兼容。 |
+| 属性 | `IReadOnlyList<string> FingerprintMismatches { get; init; }` | 指纹不一致或未完成指纹校验的内容包 ID 列表。 |
+| 属性 | `IReadOnlyList<string> MissingPackIds { get; init; }` | 对等端缺失的必需内容包 ID 列表。 |
+| 属性 | `IReadOnlyList<string> OrderMismatches { get; init; }` | 相对房主加载顺序存在次序偏差的内容包 ID 列表。 |
+| 属性 | `IReadOnlyList<string> UnexpectedPackIds { get; init; }` | 对等端额外声明但房主未启用的内容包 ID 列表。 |
+| 属性 | `IReadOnlyList<string> VersionMismatches { get; init; }` | 版本号不匹配的内容包 ID 列表。 |
+| 属性 | `string PeerId { get; init; }` | 远端对等端标识。 |
+
+### `PeerContentPackEntry` {#type-gframework-game-content-peercontentpackentry}
+
+`public sealed class PeerContentPackEntry`
+
+描述远端对等端声明的单个内容包条目（包 ID、版本号与文件指纹），供联机握手期一致性核验。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerContentPackEntry(string PackId, string Version, string Fingerprint)` | 描述远端对等端声明的单个内容包条目（包 ID、版本号与文件指纹），供联机握手期一致性核验。 |
+| 属性 | `string Fingerprint { get; init; }` | 内容包文件快照指纹（可为空串表示未提供）。 |
+| 属性 | `string PackId { get; init; }` | 规范化内容包标识。 |
+| 属性 | `string Version { get; init; }` | 内容包语义版本号。 |
+
+### `PeerContentPackLedger` {#type-gframework-game-content-peercontentpackledger}
+
+`public sealed class PeerContentPackLedger`
+
+联机房主/对等端内容包账本： 跟踪各已连接对等端声明的已启用内容包集合，对比房主权威 `ContentLoadPlan` 输出结构化差异报告， 并可计算全员共同拥有的内容包交集，辅助联机大厅内容同步与入房校验。
+
+> 本类型使用内部互斥锁保障并发读写安全；各对等端登记条目严格保留其声明加载顺序以检测加载次序漂移， 差异诊断列表按 `StringComparer.Ordinal` 稳定排序。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerContentPackLedger()` | — |
+| 属性 | `int PeerCount { get; }` | 获取当前已登记的对等端数量。 |
+| 方法 | `bool RemovePeer(string peerId)` | 移除指定对等端的内容包记录（例如断线或退房时）。 返回：存在并移除返回 `true`。 |
+| 方法 | `bool TryGetPeerPacks(string peerId, out IReadOnlyList<PeerContentPackEntry> entries)` | 尝试获取指定对等端已登记的内容包列表。 返回：存在记录返回 `true`。 |
+| 方法 | `IReadOnlyList<PeerContentCompatibilityReport> EvaluateAllPeers(ContentLoadPlan hostPlan, bool requireExactFingerprint)` | 批量评估当前账本内全部对等端与房主加载计划的兼容性（按对等端 ID 升序排列）。 返回：各对等端兼容性报告列表。 |
+| 方法 | `IReadOnlyList<PeerContentPackEntry> FromLoadPlan(ContentLoadPlan plan)` | 从已解析的 `ContentLoadPlan` 构造可供联机握手广播的条目列表。 返回：按加载顺序排列的内容包条目只读列表。 |
+| 方法 | `IReadOnlyList<string> ComputeSharedPackIds()` | 计算账本中全部已登记对等端共同声明的内容包 ID 交集（无对等端时返回空列表）。 返回：按字典序升序排列的共享内容包 ID 列表。 |
+| 方法 | `PeerContentCompatibilityReport EvaluatePeerCompatibility(string peerId, ContentLoadPlan hostPlan, bool requireExactFingerprint)` | 评估指定对等端与房主权威 `ContentLoadPlan` 的兼容性。 返回：结构化兼容性诊断报告。 |
+| 方法 | `void Clear()` | 清空全部对等端记录。 |
+| 方法 | `void RecordPeer(string peerId, IEnumerable<PeerContentPackEntry> entries)` | 登记或覆盖指定对等端声明的内容包清单。 |
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 

@@ -3,7 +3,7 @@ title: "DLC 与资料型模组"
 description: "发现、依赖排序、补丁合并并校验游戏内容包，配合存档快照实现安全降级与恢复。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest"]
+key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest", "PeerContentPackLedger", "PeerContentPackEntry", "PeerContentCompatibilityReport"]
 difficulty: "intermediate"
 ---
 
@@ -114,6 +114,32 @@ var catalog = await loader.LoadAsync(plan).ConfigureAwait(false);
 4. 在玩家明确批准后，调用 `CommitPreparedAsync(slot, prepared)` 先无损备份原文件，再原子提交修复后的存档。
 
 完整准备与提交流程见[数据与版本化存档](./data.md#load)；Godot 端到端集成见[游戏内容扩展示例](../tutorials/godot-complete-project.md#content-extension)。
+
+## 权益过滤与联机对等端内容包校验 {#entitlements-and-peer-ledger}
+
+面向包含付费 DLC 或扩展内容的多人会话，可在发现与解析阶段接入权益谓词，并在房主侧使用 `PeerContentPackLedger` 校验各远端对等端的包集合、加载顺序、版本与精确 SHA-256 指纹：
+
+```csharp
+using GFramework.Game.Content;
+
+// 1. 按平台权益谓词过滤未授权扩展包（未授权包在发现阶段跳过文件哈希，解析阶段抛出 MissingEntitlement）
+Func<string, bool> isEntitled = packId => packId == "base" || platform.IsSubscribedApp(MapPackToAppId(packId));
+var discovery = ContentPackDiscovery.WithEntitlementFilter(isEntitled);
+var discovered = await discovery.DiscoverAsync([baseRoot, dlcRoot]).ConfigureAwait(false);
+var plan = ContentPackResolver.Resolve(discovered, playerProfile, compatibility, isEntitled);
+
+// 2. 房主维护联机内容包账本，对比对等端握手上报的有序条目
+var ledger = new PeerContentPackLedger();
+ledger.RecordPeer("peer-2", peerAdvertisedEntries);
+var report = ledger.EvaluatePeerCompatibility("peer-2", plan, requireExactFingerprint: true);
+if (!report.IsCompatible)
+{
+    // 按 MissingPackIds / UnexpectedPackIds / VersionMismatches / FingerprintMismatches / OrderMismatches 拒绝入房
+}
+```
+
+- **加载顺序与延迟指纹保护**：`PeerContentPackLedger.RecordPeer` 保留对等端声明的原始加载顺序，相同包但次序不同会记入 `OrderMismatches` 并返回 `IsCompatible == false`；当 `requireExactFingerprint: true` 且房主内容包尚未计算指纹（`ContentPack.DeferredFingerprint`）时，同样判定为未通过校验而非静默放行。
+- **兼容性说明**：`ContentPackDiscovery(ContentPackDiscoveryOptions?)` 保留原单参重载（`new ContentPackDiscovery(null)` 无二义性），原有 3 参数 `ContentPackResolver.Resolve` 签名保持与 `v4.0.0` 二进制与源码完全兼容。
 
 ## 核心 API 与契约
 

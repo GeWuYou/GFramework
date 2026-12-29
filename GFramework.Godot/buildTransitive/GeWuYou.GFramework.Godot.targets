@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 GeWuYou
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <!--
+    可选编译期 BuildVersionInfo 生成管道。
+    默认关闭（false），确保已有手写 BuildVersionInfo 类型的消费者工程不会触发 CS0101 重复定义错误。
+    在消费者 .csproj 中设置 <GFrameworkGenerateBuildVersionInfo>true</GFrameworkGenerateBuildVersionInfo> 即可启用。
+    -->
+    <PropertyGroup>
+        <GFrameworkGenerateBuildVersionInfo Condition="'$(GFrameworkGenerateBuildVersionInfo)' == ''">false</GFrameworkGenerateBuildVersionInfo>
+        <GFrameworkBuildVersionInfoNamespace Condition="'$(GFrameworkBuildVersionInfoNamespace)' == ''">$(RootNamespace)</GFrameworkBuildVersionInfoNamespace>
+        <GFrameworkBuildVersionInfoNamespace Condition="'$(GFrameworkBuildVersionInfoNamespace)' == ''">GFramework.Generated</GFrameworkBuildVersionInfoNamespace>
+        <GFrameworkBuildVersionInfoAccessibility Condition="'$(GFrameworkBuildVersionInfoAccessibility)' == ''">internal</GFrameworkBuildVersionInfoAccessibility>
+        <GFrameworkBuildVersionInfoResolveGitCommit Condition="'$(GFrameworkBuildVersionInfoResolveGitCommit)' == ''">true</GFrameworkBuildVersionInfoResolveGitCommit>
+    </PropertyGroup>
+
+    <Target Name="GenerateGFrameworkBuildVersionInfo"
+            BeforeTargets="BeforeCompile;CoreCompile"
+            Condition="'$(GFrameworkGenerateBuildVersionInfo)' == 'true'">
+
+        <PropertyGroup>
+            <_GFBuildVersion Condition="'$(GFrameworkBuildVersion)' != ''">$(GFrameworkBuildVersion)</_GFBuildVersion>
+            <_GFBuildVersion Condition="'$(_GFBuildVersion)' == '' and '$(Version)' != ''">$(Version)</_GFBuildVersion>
+            <_GFBuildVersion Condition="'$(_GFBuildVersion)' == '' and '$(VersionPrefix)' != ''">$(VersionPrefix)</_GFBuildVersion>
+            <_GFBuildVersion Condition="'$(_GFBuildVersion)' == ''">0.0.0-dev</_GFBuildVersion>
+
+            <_GFGitCommitShort Condition="'$(GFrameworkGitCommitShort)' != ''">$(GFrameworkGitCommitShort)</_GFGitCommitShort>
+            <_GFGitCommitShort Condition="'$(_GFGitCommitShort)' == '' and '$(SourceRevisionId)' != ''">$(SourceRevisionId)</_GFGitCommitShort>
+        </PropertyGroup>
+
+        <Exec Command="git rev-parse --short HEAD"
+              WorkingDirectory="$(MSBuildProjectDirectory)"
+              ConsoleToMSBuild="true"
+              IgnoreExitCode="true"
+              IgnoreStandardErrorWarningFormat="true"
+              StandardOutputImportance="low"
+              StandardErrorImportance="low"
+              Condition="'$(_GFGitCommitShort)' == '' and '$(GFrameworkBuildVersionInfoResolveGitCommit)' == 'true'">
+            <Output TaskParameter="ConsoleOutput" PropertyName="_GFGitCommitFromCli"/>
+        </Exec>
+
+        <PropertyGroup>
+            <_GFGitCommitShort Condition="'$(_GFGitCommitShort)' == '' and '$(_GFGitCommitFromCli)' != ''">$(_GFGitCommitFromCli)</_GFGitCommitShort>
+            <_GFGitCommitShort Condition="'$(_GFGitCommitShort)' == ''">unknown</_GFGitCommitShort>
+            <_GFGitCommitShort>$([System.String]::Copy('$(_GFGitCommitShort)').Trim())</_GFGitCommitShort>
+            <_GFGitCommitShort Condition="$(_GFGitCommitShort.Length) &gt; 12">$(_GFGitCommitShort.Substring(0, 7))</_GFGitCommitShort>
+
+            <_GFInformationalVersion Condition="'$(GFrameworkInformationalVersion)' != ''">$(GFrameworkInformationalVersion)</_GFInformationalVersion>
+            <_GFInformationalVersion Condition="'$(_GFInformationalVersion)' == '' and '$(InformationalVersion)' != ''">$(InformationalVersion)</_GFInformationalVersion>
+            <_GFInformationalVersion Condition="'$(_GFInformationalVersion)' == '' and '$(_GFGitCommitShort)' != 'unknown'">$(_GFBuildVersion)+$(_GFGitCommitShort)</_GFInformationalVersion>
+            <_GFInformationalVersion Condition="'$(_GFInformationalVersion)' == ''">$(_GFBuildVersion)</_GFInformationalVersion>
+
+            <_GFBuildVersionEscaped>$([System.String]::Copy('$(_GFBuildVersion)').Replace('\', '\\').Replace('&quot;', '\&quot;'))</_GFBuildVersionEscaped>
+            <_GFGitCommitShortEscaped>$([System.String]::Copy('$(_GFGitCommitShort)').Replace('\', '\\').Replace('&quot;', '\&quot;'))</_GFGitCommitShortEscaped>
+            <_GFInformationalVersionEscaped>$([System.String]::Copy('$(_GFInformationalVersion)').Replace('\', '\\').Replace('&quot;', '\&quot;'))</_GFInformationalVersionEscaped>
+
+            <_GFBuildVersionInfoFile>$(IntermediateOutputPath)GFramework.BuildVersionInfo.g.cs</_GFBuildVersionInfoFile>
+        </PropertyGroup>
+
+        <ItemGroup>
+            <_GFBuildVersionInfoLine Include="// &lt;auto-generated/&gt;"/>
+            <_GFBuildVersionInfoLine Include="#nullable enable"/>
+            <_GFBuildVersionInfoLine Include="namespace $(GFrameworkBuildVersionInfoNamespace)%3B"/>
+            <_GFBuildVersionInfoLine Include="/// &lt;summary&gt;Compile-time build version metadata generated by GeWuYou.GFramework.Godot.&lt;/summary&gt;"/>
+            <_GFBuildVersionInfoLine Include="$(GFrameworkBuildVersionInfoAccessibility) static partial class BuildVersionInfo"/>
+            <_GFBuildVersionInfoLine Include="{"/>
+            <_GFBuildVersionInfoLine Include="    /// &lt;summary&gt;Semantic build version.&lt;/summary&gt;"/>
+            <_GFBuildVersionInfoLine Include="    public const string Version = &quot;$(_GFBuildVersionEscaped)&quot;%3B"/>
+            <_GFBuildVersionInfoLine Include="    /// &lt;summary&gt;Short Git commit hash or 'unknown' when unavailable.&lt;/summary&gt;"/>
+            <_GFBuildVersionInfoLine Include="    public const string GitCommitShort = &quot;$(_GFGitCommitShortEscaped)&quot;%3B"/>
+            <_GFBuildVersionInfoLine Include="    /// &lt;summary&gt;Full informational version string.&lt;/summary&gt;"/>
+            <_GFBuildVersionInfoLine Include="    public const string InformationalVersion = &quot;$(_GFInformationalVersionEscaped)&quot;%3B"/>
+            <_GFBuildVersionInfoLine Include="}"/>
+        </ItemGroup>
+
+        <WriteLinesToFile File="$(_GFBuildVersionInfoFile)"
+                          Lines="@(_GFBuildVersionInfoLine)"
+                          Overwrite="true"
+                          WriteOnlyWhenDifferent="true"
+                          Encoding="UTF-8"/>
+
+        <ItemGroup>
+            <Compile Include="$(_GFBuildVersionInfoFile)" Condition="!@(Compile->AnyHaveMetadataValue('FullPath', '$([System.IO.Path]::GetFullPath('$(_GFBuildVersionInfoFile)'))'))"/>
+            <FileWrites Include="$(_GFBuildVersionInfoFile)"/>
+        </ItemGroup>
+    </Target>
+</Project>

@@ -3,7 +3,7 @@ title: "Steam networking, lobbies, and platform services"
 description: "Integrate engine-independent Steamworks SDR peer transport, lobby member events and chat, Steam Cloud storage, stats and achievements, SDR readiness checks, and non-destructive Rich Presence."
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper"]
+key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
 
@@ -344,6 +344,42 @@ public sealed class SteamProfileService
     }
 }
 ```
+
+## Steam Leaderboards (`ISteamLeaderboardClient`) {#leaderboards}
+
+Access Steam leaderboards uniformly through `ISteamPlatform.Leaderboards` (`SteamworksLeaderboardClient` in production, `InMemorySteamLeaderboardClient` in `LoopbackSteamPlatform`, and `NullSteamLeaderboardClient` in `NullSteamPlatform`):
+
+```csharp
+using GFramework.Networking.Steam.Leaderboards;
+
+var upload = await platform.Leaderboards.UploadScoreAsync(
+    new SteamLeaderboardUploadRequest("daily_challenge", Score: 12500, SteamLeaderboardUploadMethod.KeepBest));
+
+var entries = await platform.Leaderboards.QueryEntriesAsync(
+    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardQueryScope.Global, RangeStart: 1, RangeEnd: 10));
+```
+
+- **Compatibility**: `ISteamPlatform.Leaderboards` ships with a default interface implementation returning `NullSteamLeaderboardClient.Instance`, keeping custom `v4.0.0` `ISteamPlatform` implementations source- and binary-compatible.
+
+## Zero-GC Pooled Binary Codec {#binary-codec}
+
+For high-frequency state sync packets or deterministic replay streams, pair `PooledBinaryWriter` (`ArrayPool<byte>`-backed) with `BinarySpanReader` (`ref struct`) from `GeWuYou.GFramework.Networking`:
+
+```csharp
+using GFramework.Networking.Codec;
+
+using var writer = new PooledBinaryWriter(initialCapacity: 64, maxCapacity: 4096);
+writer.WriteVarUInt(42U);
+writer.WriteZigZag(-12);
+writer.WriteFixed16(0.75f, min: -1.0f, max: 1.0f);
+
+var reader = new BinarySpanReader(writer.WrittenSpan);
+var entityId = reader.ReadVarUInt();
+var delta = reader.ReadZigZag();
+var normalized = reader.ReadFixed16(min: -1.0f, max: 1.0f);
+```
+
+- `WriteVarUInt` / `WriteVarUInt64` reserve the exact LEB128 byte length, and all fixed-point and varint readers enforce strict bounds and truncation checks.
 
 ## Common pitfalls {#common-pitfalls}
 

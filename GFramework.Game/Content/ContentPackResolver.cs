@@ -19,6 +19,26 @@ public static class ContentPackResolver
     public static ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile,
         ContentHostCompatibility host)
     {
+        return Resolve(packages, profile, host, entitlementPredicate: null);
+    }
+
+    /// <summary>
+    ///     Validates activation, optional entitlement grants, and compatibility before constructing an effective load plan.
+    /// </summary>
+    /// <param name="packages">Discovered installed packages.</param>
+    /// <param name="profile">Player choices to apply for the next session.</param>
+    /// <param name="host">Game-owned compatibility contract.</param>
+    /// <param name="entitlementPredicate">
+    ///     Optional predicate returning <see langword="true" /> when the current account/host is entitled to load the given pack ID.
+    ///     When provided and returning <see langword="false" /> for an enabled package, resolution fails with <c>MissingEntitlement</c>.
+    /// </param>
+    /// <returns>A complete ordered plan; no package is silently omitted to make it succeed.</returns>
+    public static ContentLoadPlan Resolve(
+        IEnumerable<ContentPack> packages,
+        ContentPackProfile profile,
+        ContentHostCompatibility host,
+        Func<string, bool>? entitlementPredicate)
+    {
         ArgumentNullException.ThrowIfNull(packages);
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(host);
@@ -39,7 +59,7 @@ public static class ContentPackResolver
         var selected = installed.Where(pair => enabled.Contains(pair.Key))
             .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
         foreach (var pack in selected.Values)
-            ValidateSelectedPackage(pack, selected, host);
+            ValidateSelectedPackage(pack, selected, host, entitlementPredicate);
         return new ContentLoadPlan(Sort(selected, profile.LoadOrder, host.BasePackId));
     }
 
@@ -70,10 +90,15 @@ public static class ContentPackResolver
         return installed;
     }
 
-    private static void ValidateSelectedPackage(ContentPack pack, Dictionary<string, ContentPack> selected,
-        ContentHostCompatibility host)
+    private static void ValidateSelectedPackage(
+        ContentPack pack,
+        Dictionary<string, ContentPack> selected,
+        ContentHostCompatibility host,
+        Func<string, bool>? entitlementPredicate)
     {
         var manifest = pack.Manifest;
+        if (entitlementPredicate is not null && !entitlementPredicate(manifest.Id))
+            throw Failure("MissingEntitlement", manifest.Id, $"Package '{manifest.Id}' requires an entitlement that is not granted.");
         if (!string.Equals(manifest.GameId, host.GameId, StringComparison.Ordinal) ||
             !ContentVersionRules.Contains(host.GameVersion, manifest.GameVersions) ||
             !ContentVersionRules.Contains(host.ContentApiVersion, manifest.ContentApiVersions))
