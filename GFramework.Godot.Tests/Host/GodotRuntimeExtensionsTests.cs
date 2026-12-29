@@ -15,6 +15,7 @@ using GFramework.Game.UI;
 using GFramework.Godot.Host;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
+using GFramework.Godot.UI;
 using GFramework.Godot.Acceptance;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -45,7 +46,7 @@ public sealed class GodotRuntimeExtensionsTests
         Assert.That(provider.GetService<ISceneTransitionCoordinator>(), Is.Null);
     }
 
-    /// <summary>验证 AddGodotGameRuntime 支持显式关闭 wireInputBridge 并自动装配 IPauseStackManager。</summary>
+    /// <summary>验证 AddGodotGameRuntime 支持通过 GodotRuntimeOptions 关闭 WireUiInputBridge 并自动装配 IPauseStackManager 与 IGodotUiInputBridgeAccessor。</summary>
     /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task RegistersRuntimeWithWireInputBridgeDisabled()
@@ -57,11 +58,133 @@ public sealed class GodotRuntimeExtensionsTests
             Mock.Of<IUiHost>(),
             Mock.Of<ISceneFactory>(),
             Mock.Of<ISceneRoot>(),
-            wireInputBridge: false);
+            options: new GodotRuntimeOptions
+            {
+                WireUiInputBridge = false,
+            });
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);
-        Assert.That(provider.GetService<IPauseStackManager>(), Is.Not.Null);
-        Assert.That(provider.GetRequiredService<IUiService>(), Is.Not.Null);
+        var accessor = provider.GetRequiredService<IGodotUiInputBridgeAccessor>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(provider.GetService<IPauseStackManager>(), Is.Not.Null);
+            Assert.That(provider.GetRequiredService<IUiService>(), Is.Not.Null);
+            Assert.That(accessor.Current, Is.Null);
+            Assert.That(accessor.IsAttached, Is.False);
+        });
+    }
+
+    /// <summary>验证 GodotRuntimeOptions 默认值、空值守卫与快照隔离。</summary>
+    [Test]
+    public void GodotRuntimeOptions_Should_HonorDefaultsAndIsolateClones()
+    {
+        var options = new GodotRuntimeOptions();
+        Assert.Multiple(() =>
+        {
+            Assert.That(options.WireUiInputBridge, Is.True);
+            Assert.That(options.UiInputBridge.CancelAction, Is.EqualTo("ui_cancel"));
+            Assert.That(options.UiInputBridge.ConfirmAction, Is.EqualTo("ui_accept"));
+            Assert.That(options.UiInputBridge.NavigationActions, Is.Null);
+            Assert.That(options.UiInputBridge.DispatchInInputPhase, Is.True);
+            Assert.That(options.UiInputBridge.GateWorldInput, Is.True);
+            Assert.That(options.UiInputBridge.EnableFocusRecovery, Is.True);
+            Assert.Throws<ArgumentNullException>(() => options.UiInputBridge = null!);
+        });
+
+        options.UiInputBridge.CancelAction = "pause_toggle";
+        options.UiInputBridge.ConfirmAction = "confirm_action";
+        options.UiInputBridge.NavigationActions = ["nav_up", "nav_down"];
+        options.UiInputBridge.EnableFocusRecovery = false;
+        var clone = options.Clone();
+        options.WireUiInputBridge = false;
+        options.UiInputBridge.CancelAction = "mutated_after_clone";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clone.WireUiInputBridge, Is.True);
+            Assert.That(clone.UiInputBridge.CancelAction, Is.EqualTo("pause_toggle"));
+            Assert.That(clone.UiInputBridge.ConfirmAction, Is.EqualTo("confirm_action"));
+            Assert.That(clone.UiInputBridge.NavigationActions, Is.EqualTo((string[])["nav_up", "nav_down"]));
+            Assert.That(clone.UiInputBridge.EnableFocusRecovery, Is.False);
+        });
+    }
+
+    /// <summary>验证输入桥接动作边界解析优先级（显式覆盖 &gt; GodotGameHost 边界 &gt; 回退执行器）与导航动作规范化。</summary>
+    [Test]
+    public void ResolveBridgeRunAction_And_NavigationActions_Should_FollowPrecedence()
+    {
+        var explicitCalls = 0;
+        var hostBoundaryCalls = 0;
+        var fallbackCalls = 0;
+        var hostRoot = new StubHostActionSceneRoot(() => hostBoundaryCalls++);
+        var plainRoot = Mock.Of<ISceneRoot>();
+
+        var explicitRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
+            new GodotUiInputBridgeOptions { RunAction = _ => explicitCalls++ },
+            hostRoot,
+            _ => fallbackCalls++);
+        explicitRunner(static () => Task.CompletedTask);
+
+        var hostRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
+            new GodotUiInputBridgeOptions(),
+            hostRoot,
+            _ => fallbackCalls++);
+        hostRunner(static () => Task.CompletedTask);
+
+        var fallbackRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
+            new GodotUiInputBridgeOptions(),
+            plainRoot,
+            _ => fallbackCalls++);
+        fallbackRunner(static () => Task.CompletedTask);
+
+        var navDefault = GodotUiInputBridge.ResolveNavigationActionNames(configuredActions: null);
+        var navEmpty = GodotUiInputBridge.ResolveNavigationActionNames([]);
+        var navCustom = GodotUiInputBridge.ResolveNavigationActionNames([" move_up ", " ", "move_down", "move_up"]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(explicitCalls, Is.EqualTo(1));
+            Assert.That(hostBoundaryCalls, Is.EqualTo(1));
+            Assert.That(fallbackCalls, Is.EqualTo(1));
+            Assert.That(navDefault, Has.Count.EqualTo(7));
+            Assert.That(navEmpty, Is.Empty);
+            Assert.That(navCustom, Is.EqualTo((string[])["move_up", "move_down"]));
+        });
+    }
+
+    /// <summary>验证在销毁已发生后迟到的 InitializeAsync 不会再注册暂停处理器或挂载输入桥接。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task GodotRuntimeBridgeLifecycle_Should_IgnoreInitializeAfterDestroy()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var pauseManager = new Mock<IPauseStackManager>();
+        var resolvedPause = 0;
+        var attachedBridge = 0;
+
+        var lifecycle = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle(
+            dispatcher,
+            pauseManager.Object,
+            () =>
+            {
+                resolvedPause++;
+                return Mock.Of<IPauseHandler>();
+            },
+            () =>
+            {
+                attachedBridge++;
+                return static () => { };
+            });
+
+        await lifecycle.DestroyAsync().ConfigureAwait(false);
+        await lifecycle.InitializeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolvedPause, Is.Zero);
+            Assert.That(attachedBridge, Is.Zero);
+            pauseManager.Verify(m => m.RegisterHandler(It.IsAny<IPauseHandler>()), Times.Never);
+        });
     }
 
     /// <summary>可选转场由同一容器管理，验收模式只跳过动画。</summary>
@@ -372,6 +495,27 @@ public sealed class GodotRuntimeExtensionsTests
             {
                 work();
             }
+        }
+    }
+
+    private sealed class StubHostActionSceneRoot(Action onAction) : ISceneRoot, IGodotHostActionBoundary
+    {
+        /// <inheritdoc />
+        public void AddScene(ISceneBehavior scene)
+        {
+        }
+
+        /// <inheritdoc />
+        public void RemoveScene(ISceneBehavior scene)
+        {
+        }
+
+        /// <inheritdoc />
+        public bool TryRequestHostAction(Func<Task> action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            onAction();
+            return true;
         }
     }
 

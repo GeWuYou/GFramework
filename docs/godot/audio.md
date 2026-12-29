@@ -209,16 +209,17 @@ If a button script already triggers a custom sound on click, call `GodotUiAudioB
 
 ### Syncing volumes with `GodotAudioSettings` & `AudioBusMap` {#bus-settings}
 
-Route player volume sliders and mute-when-unfocused preferences through `GodotAudioSettings` so `AudioServer` stays aligned with the same bus names configured in `GodotAudioServiceOptions` (`Master`, `Music`, `SFX`, `UI`, `Ambient`):
+Route player volume sliders and mute-when-unfocused preferences through `GodotAudioSettings` so `AudioServer` stays aligned with `GodotAudioServiceOptions` (`Master`, `Music`, `SFX`, `UI`, `Ambient`, and unified `SilentDb = -72f`). Declare your bus routes once in `AudioBusMap` and derive `GodotAudioServiceOptions` directly via `GodotAudioServiceOptions.FromBusMap(busMap)` (or `busMap.ToAudioServiceOptions()`):
 
 ```csharp
 using GFramework.Game.Abstractions.Setting;
+using GFramework.Godot.Audio;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
 
 public static class AudioSettingsSetup
 {
-    public static GodotAudioSettings CreateAudioSettings(ISettingsModel settingsModel)
+    public static (GodotAudioSettings Settings, GodotAudioServiceOptions ServiceOptions) CreateAudioSetup(ISettingsModel settingsModel)
     {
         var busMap = new AudioBusMap
         {
@@ -227,11 +228,12 @@ public static class AudioSettingsSetup
             Sfx = "SFX",
             Ui = "UI",
             Ambient = "Ambient",
-            SilentDb = -80f,
+            ManageAmbientBus = true,
+            SilentDb = -72f,
         };
 
-        // Forward window focus notifications to audioSettings.SetWindowFocused(focused)
-        return new GodotAudioSettings(settingsModel, busMap);
+        // Forward window focus notifications to settings.SetWindowFocused(focused)
+        return (new GodotAudioSettings(settingsModel, busMap), busMap.ToAudioServiceOptions());
     }
 }
 ```

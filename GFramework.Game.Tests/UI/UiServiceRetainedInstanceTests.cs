@@ -189,6 +189,69 @@ public sealed class UiServiceRetainedInstanceTests
         });
     }
 
+    /// <summary>验证配置了 onDisposeUnused 的托管保留路由在从未打开时于 StopAsync 自动释放，已打开过的路由不会重复触发未使用释放。</summary>
+    [Test]
+    public async Task RegisterRetained_WithDisposeUnused_Should_DisposeNeverOpenedAndSkipAlreadyOpenedOnStop()
+    {
+        var neverOpenedOwnedRoute = new UiRoute("never_opened_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var openedOwnedRoute = new UiRoute("opened_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var callerOwnedRoute = new UiRoute("caller_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+        var failedCreateOwnedRoute = new UiRoute("failed_create_owned", new UiRouteOptions { Kind = UiRouteKind.Window });
+
+        var neverOpenedDisposed = 0;
+        var openedUnusedDisposed = 0;
+        var failedCreateUnusedDisposed = 0;
+        var openedView = new TrackingView();
+        var callerOwnedView = new TrackingView();
+        var host = new TrackingUiHost();
+
+        var registry = new UiRegistry()
+            .RegisterRetained(
+                neverOpenedOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(new TrackingView()),
+                onDisposeUnused: _ =>
+                {
+                    neverOpenedDisposed++;
+                    return ValueTask.CompletedTask;
+                })
+            .RegisterRetained(
+                openedOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(openedView),
+                onDisposeUnused: _ =>
+                {
+                    openedUnusedDisposed++;
+                    return ValueTask.CompletedTask;
+                })
+            .RegisterRetained(
+                callerOwnedRoute,
+                (_, _) => Task.FromResult<IUiView>(callerOwnedView))
+            .RegisterRetained(
+                failedCreateOwnedRoute,
+                (_, _) => throw new InvalidOperationException("create failed"),
+                onDisposeUnused: _ =>
+                {
+                    failedCreateUnusedDisposed++;
+                    return ValueTask.CompletedTask;
+                });
+
+        var service = new UiService(registry, host, new InlineGameDispatcher());
+        await service.ShowAsync(openedOwnedRoute).ConfigureAwait(false);
+        await service.BackAsync().ConfigureAwait(false);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ShowAsync(failedCreateOwnedRoute)).ConfigureAwait(false);
+
+        await service.StopAsync().ConfigureAwait(false);
+        await service.StopAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(neverOpenedDisposed, Is.EqualTo(1));
+            Assert.That(openedUnusedDisposed, Is.Zero);
+            Assert.That(openedView.DisposeCount, Is.EqualTo(1));
+            Assert.That(callerOwnedView.DisposeCount, Is.Zero);
+            Assert.That(failedCreateUnusedDisposed, Is.EqualTo(1));
+        });
+    }
+
     private sealed class FailingCloseView : IUiView
     {
         public bool IsAlive => true;

@@ -349,14 +349,19 @@ public static class GodotUiRegistrationExtensions
     /// </summary>
     /// <param name="registry">UI 路由注册表。</param>
     /// <param name="routeKey">稳定路由键。</param>
-    /// <param name="instance">由调用方持有生命周期的现成 <see cref="Control" /> 实例。</param>
+    /// <param name="instance">预创建的 <see cref="Control" /> 实例。</param>
     /// <param name="options">可选路由策略配置（将自动启用 <see cref="UiRouteOptions.RetainInstance" />）。</param>
+    /// <param name="ownsControl">
+    ///     为 <see langword="true" /> 时将控件释放权移交给框架，在 <see cref="UiService.StopAsync" /> 时自动安全释放（即使从未打开）；
+    ///     默认 <see langword="false" /> 保留调用方所有权，停机时仅卸载、恢复输入属性并隐藏。
+    /// </param>
     /// <returns>已注册的无参 <see cref="UiRoute" /> 定义，可直接传入 <see cref="IUiService" /> 打开。</returns>
     public static UiRoute RegisterGodotRetained(
         this UiRegistry registry,
         string routeKey,
         Control instance,
-        UiRouteOptions? options = null)
+        UiRouteOptions? options = null,
+        bool ownsControl = false)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
@@ -368,7 +373,7 @@ public static class GodotUiRegistrationExtensions
             AllowMultiple = false,
         };
         var route = new UiRoute(routeKey, retainedOptions);
-        registry.RegisterGodotRetained(route, instance);
+        registry.RegisterGodotRetained(route, instance, onBind: null, ownsControl);
         return route;
     }
 
@@ -377,13 +382,18 @@ public static class GodotUiRegistrationExtensions
     /// </summary>
     /// <param name="registry">UI 路由注册表。</param>
     /// <param name="route">路由定义（注册时强制启用 <see cref="UiRouteOptions.RetainInstance" /> 并禁用 <see cref="UiRouteOptions.AllowMultiple" />）。</param>
-    /// <param name="instance">由调用方持有生命周期的 <see cref="Control" /> 实例。</param>
+    /// <param name="instance">预创建的 <see cref="Control" /> 实例。</param>
     /// <param name="onBind">可选的每次打开及重开前绑定回调，接收当次打开的新 <see cref="UiViewContext" />。</param>
+    /// <param name="ownsControl">
+    ///     为 <see langword="true" /> 时由框架在 <see cref="UiService.StopAsync" /> 期间释放该控件（含从未打开的情况）；
+    ///     默认 <see langword="false" /> 由调用方保有释放权。
+    /// </param>
     public static void RegisterGodotRetained(
         this UiRegistry registry,
         UiRoute route,
         Control instance,
-        Action<UiViewContext>? onBind = null)
+        Action<UiViewContext>? onBind = null,
+        bool ownsControl = false)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(route);
@@ -400,7 +410,7 @@ public static class GodotUiRegistrationExtensions
             {
                 token.ThrowIfCancellationRequested();
                 onBind?.Invoke(context);
-                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl, route.Key));
             },
             onBind is null
                 ? null
@@ -409,7 +419,8 @@ public static class GodotUiRegistrationExtensions
                     token.ThrowIfCancellationRequested();
                     onBind(context);
                     return Task.CompletedTask;
-                });
+                },
+            onDisposeUnused: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
     }
 
     /// <summary>
@@ -418,13 +429,18 @@ public static class GodotUiRegistrationExtensions
     /// <typeparam name="TArgs">路由参数类型。</typeparam>
     /// <param name="registry">UI 路由注册表。</param>
     /// <param name="route">带参路由定义。</param>
-    /// <param name="instance">由调用方持有生命周期的 <see cref="Control" /> 实例。</param>
+    /// <param name="instance">预创建的 <see cref="Control" /> 实例。</param>
     /// <param name="onBind">可选的每次打开前绑定回调。</param>
+    /// <param name="ownsControl">
+    ///     为 <see langword="true" /> 时由框架在 <see cref="UiService.StopAsync" /> 期间释放该控件（含从未打开的情况）；
+    ///     默认 <see langword="false" /> 由调用方保有释放权。
+    /// </param>
     public static void RegisterGodotRetained<TArgs>(
         this UiRegistry registry,
         UiRoute<TArgs> route,
         Control instance,
-        Action<TArgs, UiViewContext>? onBind = null)
+        Action<TArgs, UiViewContext>? onBind = null,
+        bool ownsControl = false)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(route);
@@ -441,7 +457,7 @@ public static class GodotUiRegistrationExtensions
             {
                 token.ThrowIfCancellationRequested();
                 onBind?.Invoke(args, context);
-                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl, route.Key));
             },
             onBind is null
                 ? null
@@ -450,7 +466,102 @@ public static class GodotUiRegistrationExtensions
                     token.ThrowIfCancellationRequested();
                     onBind(args, context);
                     return Task.CompletedTask;
+                },
+            onDisposeUnused: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
+    }
+
+    /// <summary>
+    ///     注册一个按需创建并保留实例的无参 Godot 控件路由：首次打开时调用工厂创建控件，关闭/弹出时隐藏保留，
+    ///     停机时按 <paramref name="ownsControl" /> 决定是否释放该控件（默认由框架拥有并释放）。
+    /// </summary>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">无参路由定义。</param>
+    /// <param name="create">首次打开时创建游离 <see cref="Control" /> 的工厂委托。</param>
+    /// <param name="onRebind">后续重开时刷新保留控件与最新 <see cref="UiViewContext" /> 的可选回调。</param>
+    /// <param name="ownsControl">为 <see langword="true" />（默认）时在 <see cref="UiService.StopAsync" /> 期间释放创建的控件。</param>
+    public static void RegisterGodotRetained(
+        this UiRegistry registry,
+        UiRoute route,
+        Func<UiViewContext, Control> create,
+        Action<Control, UiViewContext>? onRebind = null,
+        bool ownsControl = true)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(create);
+
+        var retainedOptions = route.Options with
+        {
+            RetainInstance = true,
+            AllowMultiple = false,
+        };
+        registry.RegisterRetained(
+            route,
+            (context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult<IUiView>(new GodotUiView(create(context), retainedOptions, ownsControl, route.Key));
+            },
+            onRebind is null
+                ? null
+                : (view, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onRebind(((GodotUiView)view).Control, context);
+                    return Task.CompletedTask;
                 });
+    }
+
+    /// <summary>
+    ///     注册一个按需创建并保留实例的强类型参数 Godot 控件路由：首次打开时调用工厂创建控件，关闭/弹出时隐藏保留，
+    ///     停机时按 <paramref name="ownsControl" /> 决定是否释放该控件（默认由框架拥有并释放）。
+    /// </summary>
+    /// <typeparam name="TArgs">路由参数类型。</typeparam>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">带参路由定义。</param>
+    /// <param name="create">首次打开时创建游离 <see cref="Control" /> 的工厂委托。</param>
+    /// <param name="onRebind">后续重开时刷新保留控件、最新参数与 <see cref="UiViewContext" /> 的可选回调。</param>
+    /// <param name="ownsControl">为 <see langword="true" />（默认）时在 <see cref="UiService.StopAsync" /> 期间释放创建的控件。</param>
+    public static void RegisterGodotRetained<TArgs>(
+        this UiRegistry registry,
+        UiRoute<TArgs> route,
+        Func<TArgs, UiViewContext, Control> create,
+        Action<Control, TArgs, UiViewContext>? onRebind = null,
+        bool ownsControl = true)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(create);
+
+        var retainedOptions = route.Options with
+        {
+            RetainInstance = true,
+            AllowMultiple = false,
+        };
+        registry.RegisterRetained(
+            route,
+            (args, context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult<IUiView>(new GodotUiView(create(args, context), retainedOptions, ownsControl, route.Key));
+            },
+            onRebind is null
+                ? null
+                : (view, args, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onRebind(((GodotUiView)view).Control, args, context);
+                    return Task.CompletedTask;
+                });
+    }
+
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    private static ValueTask DisposeUnusedRetainedControl(Control instance)
+    {
+        var isValid = GodotObject.IsInstanceValid(instance);
+        var isQueuedForDeletion = isValid && instance.IsQueuedForDeletion();
+        _ = GodotUiView.TryDisposeUnusedControl(isValid, isQueuedForDeletion, instance.QueueFree);
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>

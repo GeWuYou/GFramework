@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 344 |
+| Documented Types | 347 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -33,7 +33,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 11 |
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
-| [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 11 |
+| [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
 | [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 6 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
@@ -47,7 +47,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 78 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 79 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -514,6 +514,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotAudioServiceOptions()` | — |
+| Constructor | `GodotAudioServiceOptions(AudioBusMap busMap)` | — |
 | Property | `bool EnableAmbientChannel { get; set; }` | — |
 | Property | `bool EnableSpatial2DPool { get; set; }` | — |
 | Property | `float AmbientFadeInRate { get; set; }` | — |
@@ -531,6 +532,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string MusicBusName { get; set; }` | — |
 | Property | `string Spatial2DBusName { get; set; }` | — |
 | Property | `uint PitchRngSeed { get; set; }` | — |
+| Method | `GodotAudioServiceOptions ApplyBusMap(AudioBusMap busMap)` | — |
+| Method | `GodotAudioServiceOptions FromBusMap(AudioBusMap busMap)` | — |
+| Method | `void Reset()` | — |
+| Field | `const float DefaultAmbientFadeInRate` | — |
+| Field | `const float DefaultAmbientFadeOutRate` | — |
+| Field | `const float DefaultCrossfadeDurationSeconds` | — |
+| Field | `const float DefaultSpatial2DMaxDistance` | — |
+| Field | `const float DefaultSpatial2DPanningStrength` | — |
+| Field | `const float DefaultStopFadeDurationSeconds` | — |
+| Field | `const int DefaultSpatial2DPoolSize` | — |
+| Field | `const uint DefaultPitchRngSeed` | — |
 
 ### `GodotSynchronizedMusicController` {#type-gframework-godot-audio-godotsynchronizedmusiccontroller}
 
@@ -1507,24 +1519,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `bool IsInvalidNode(Node? node)` | — |
 | Method | `bool IsValidNode(Node? node)` | — |
-| Method | `Node GetRootNodeX(Node node)` | — |
 | Method | `T GetOrCreateNode<T>(Node node, string path)` | — |
 | Method | `T OfType<T>(Node? node)` | — |
-| Method | `T? FindChildX<T>(Node node, string name, bool recursive)` | — |
-| Method | `T? GetParentX<T>(Node node)` | — |
-| Method | `Task AddChildXAsync(Node parent, Node child)` | — |
-| Method | `Task WaitUntilReadyAsync(Node node)` | — |
+| Method | `Task WaitUntilReadyAsync(Node node, CancellationToken cancellationToken)` | — |
 | Method | `void DisableInput(Node node)` | — |
 | Method | `void EnableInput(Node node)` | — |
 | Method | `void ForEachChild<T>(Node node, Action<T> action)` | — |
-| Method | `void FreeX(Node? node)` | — |
-| Method | `void LogNodePath(Node node)` | — |
-| Method | `void Paused(Node node, bool paused)` | — |
-| Method | `void PrintTreeX(Node node, string indent)` | — |
-| Method | `void QueueFreeX(Node? node)` | — |
 | Method | `void SafeCallDeferred(Node? node, string method)` | — |
 | Method | `void SetInputAsHandled(Node node)` | — |
-| Method | `void WaitUntilReady(Node node, Action callback)` | — |
 
 ### `SubscriptionExtensions` {#type-gframework-godot-extensions-subscriptionextensions}
 
@@ -1571,6 +1573,7 @@ Explicitly attach a subscription lifetime to a Godot node's current tree members
 | Property | `bool SyncDefaultThemeFallback { get; }` | — |
 | Property | `double ReconcileFocusIntervalSeconds { get; set; }` | — |
 | Property | `GodotHostLifecycle Lifecycle { get; }` | — |
+| Property | `GodotUiInputBridge? UiInputBridge { get; }` | — |
 | Property | `GodotUiRoot UiRoot { get; }` | — |
 | Property | `IGameDispatcher Dispatcher { get; }` | — |
 | Property | `IReadOnlyCollection<StringName> HeldActionsToReleaseOnFocusLoss { get; set; }` | — |
@@ -1658,6 +1661,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName ReconcileFocusIntervalSeconds` | Cached name for the 'ReconcileFocusIntervalSeconds' property. |
 | Field | `static readonly StringName SceneMountRoot` | Cached name for the 'SceneMountRoot' property. |
 | Field | `static readonly StringName SyncDefaultThemeFallback` | Cached name for the 'SyncDefaultThemeFallback' property. |
+| Field | `static readonly StringName UiInputBridge` | Cached name for the 'UiInputBridge' property. |
 | Field | `static readonly StringName UiRoot` | Cached name for the 'UiRoot' property. |
 
 ### `GodotGameHost.SignalName` {#type-gframework-godot-host-godotgamehost-signalname}
@@ -1707,7 +1711,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, bool wireInputBridge)` | — |
+| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, GodotRuntimeOptions? options)` | — |
+
+### `GodotRuntimeOptions` {#type-gframework-godot-host-godotruntimeoptions}
+
+`public sealed class GodotRuntimeOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotRuntimeOptions()` | — |
+| Property | `bool WireUiInputBridge { get; set; }` | — |
+| Property | `GodotUiInputBridgeOptions UiInputBridge { get; set; }` | — |
 
 ### `GodotThemeSync` {#type-gframework-godot-host-godotthemesync}
 
@@ -1744,6 +1758,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `HostShutdownEventArgs(int exitCode)` | — |
 | Property | `int ExitCode { get; }` | — |
+
+### `IGodotUiInputBridgeAccessor` {#type-gframework-godot-host-igodotuiinputbridgeaccessor}
+
+`public interface IGodotUiInputBridgeAccessor`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsAttached { get; }` | — |
+| Property | `GodotUiInputBridge? Current { get; }` | — |
 
 ## `GFramework.Godot.Input` {#ns-gframework-godot-input}
 
@@ -2685,7 +2708,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `AudioBusMap()` | — |
-| Property | `bool ManageAmbientBus { get; init; }` | — |
+| Property | `bool ManageAmbientBus { get; set; }` | — |
 | Property | `bool MuteBusWhenSilent { get; set; }` | — |
 | Property | `float AmbientBaseDb { get; set; }` | — |
 | Property | `float BgmBaseDb { get; set; }` | — |
@@ -2694,16 +2717,34 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float SilenceLinearThreshold { get; set; }` | — |
 | Property | `float SilentDb { get; set; }` | — |
 | Property | `float UiBaseDb { get; set; }` | — |
+| Property | `IList<AudioBusTarget> AmbientTargets { get; set; }` | — |
 | Property | `IList<AudioBusTarget> BgmTargets { get; set; }` | — |
 | Property | `IList<AudioBusTarget> SfxTargets { get; set; }` | — |
+| Property | `IList<AudioBusTarget> UiTargets { get; set; }` | — |
 | Property | `string Ambient { get; set; }` | — |
 | Property | `string Bgm { get; set; }` | — |
 | Property | `string Master { get; set; }` | — |
 | Property | `string Sfx { get; set; }` | — |
 | Property | `string Ui { get; set; }` | — |
+| Method | `AudioBusTarget GetEffectiveMasterTarget()` | — |
+| Method | `GodotAudioServiceOptions ToAudioServiceOptions()` | — |
+| Method | `IReadOnlyList<AudioBusTarget> GetEffectiveAmbientTargets()` | — |
 | Method | `IReadOnlyList<AudioBusTarget> GetEffectiveBgmTargets()` | — |
 | Method | `IReadOnlyList<AudioBusTarget> GetEffectiveSfxTargets()` | — |
+| Method | `IReadOnlyList<AudioBusTarget> GetEffectiveUiTargets()` | — |
+| Method | `string GetPrimaryAmbientBusName()` | — |
+| Method | `string GetPrimaryBgmBusName()` | — |
+| Method | `string GetPrimaryMasterBusName()` | — |
+| Method | `string GetPrimarySfxBusName()` | — |
+| Method | `string GetPrimaryUiBusName()` | — |
 | Method | `void Reset()` | — |
+| Field | `const float DefaultSilenceLinearThreshold` | — |
+| Field | `const float DefaultSilentDb` | — |
+| Field | `const string DefaultAmbientBus` | — |
+| Field | `const string DefaultBgmBus` | — |
+| Field | `const string DefaultMasterBus` | — |
+| Field | `const string DefaultSfxBus` | — |
+| Field | `const string DefaultUiBus` | — |
 
 ### `AudioBusTarget` {#type-gframework-godot-setting-data-audiobustarget}
 
@@ -4425,6 +4466,7 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Property | `GodotUiInputBridgeController Controller { get; }` | Gets the underlying pure controller owning device state, glyph resolution, and action hooks. |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
 | Property | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | Gets or sets optional action names forwarded to `GodotUiInputBridge.RecordBufferedInput` on non-echo press. |
+| Property | `IReadOnlyList<string>? NavigationActions { get; set; }` | Gets or sets the native navigation action names that trigger automatic focus recovery when no control owns focus. When `null`, defaults to `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_focus_next`, `ui_focus_prev`, and `ui_accept`. |
 | Property | `IUiService Service { get; set; }` | Gets or sets the service belonging to this scene tree. |
 | Property | `string CancelAction { get; set; }` | Gets or sets the native action name used for Back/Cancel. |
 | Property | `string ConfirmAction { get; set; }` | Gets or sets the native action name used for semantic UI Confirm dispatch (default `"ui_accept"`). |
@@ -4435,9 +4477,11 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Method | `float ShapeAxis(float rawValue)` | Applies the configured deadzone and response curve to a single stick axis. Returns: Shaped axis value. |
 | Method | `string ResolveGlyphKey(string actionName)` | Resolves the glyph key for `actionName` using the currently active controller family. Returns: Resolved glyph key. |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | Applies the configured radial deadzone and response curve to a 2D stick vector. Returns: Shaped 2D stick vector. |
+| Method | `void _ExitTree()` | Clears cached weak focus references when leaving the scene tree. |
 | Method | `void _Input(InputEvent inputEvent)` | Tracks active input device family, remembers focus ownership, and forwards buffered/recovery/priority UI input. |
 | Method | `void _Ready()` | Keeps UI navigation available while gameplay is paused. |
 | Method | `void _UnhandledInput(InputEvent inputEvent)` | Dispatches non-repeated Cancel/Confirm after native GUI controls have had their turn, and gates blocked world input. |
+| Method | `void ApplyOptions(GodotUiInputBridgeOptions options)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | Occurs when the active controller family transitions between input devices. |
@@ -4462,11 +4506,13 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName _UnhandledInput` | Cached name for the '_UnhandledInput' method. |
 | Field | `static readonly StringName CaptureCurrentFocusOwner` | Cached name for the 'CaptureCurrentFocusOwner' method. |
 | Field | `static readonly StringName ForwardBufferedActions` | Cached name for the 'ForwardBufferedActions' method. |
+| Field | `static readonly StringName GetEffectiveNavigationActions` | Cached name for the 'GetEffectiveNavigationActions' method. |
 | Field | `static readonly StringName IsFocusableControl` | Cached name for the 'IsFocusableControl' method. |
 | Field | `static readonly StringName IsFocusRecoveryTrigger` | Cached name for the 'IsFocusRecoveryTrigger' method. |
 | Field | `static readonly StringName ResolveGlyphKey` | Cached name for the 'ResolveGlyphKey' method. |
@@ -4493,6 +4539,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _cachedCancelActionName` | Cached name for the '_cachedCancelActionName' field. |
 | Field | `static readonly StringName _cachedConfirmAction` | Cached name for the '_cachedConfirmAction' field. |
 | Field | `static readonly StringName _cachedConfirmActionName` | Cached name for the '_cachedConfirmActionName' field. |
+| Field | `static readonly StringName _cachedNavigationActions` | Cached name for the '_cachedNavigationActions' field. |
 | Field | `static readonly StringName CancelAction` | Cached name for the 'CancelAction' property. |
 | Field | `static readonly StringName ConfirmAction` | Cached name for the 'ConfirmAction' property. |
 | Field | `static readonly StringName CurrentControllerFamily` | Cached name for the 'CurrentControllerFamily' property. |
@@ -4539,6 +4586,30 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `string ResolveGlyphKey(string actionName)` | — |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | — |
 | Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
+
+### `GodotUiInputBridgeOptions` {#type-gframework-godot-ui-godotuiinputbridgeoptions}
+
+`public sealed class GodotUiInputBridgeOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotUiInputBridgeOptions()` | — |
+| Property | `Action<Func<Task>>? RunAction { get; set; }` | — |
+| Property | `Action<GodotUiInputBridge>? Configure { get; set; }` | — |
+| Property | `Action<string, double>? RecordBufferedInput { get; set; }` | — |
+| Property | `bool DispatchInInputPhase { get; set; }` | — |
+| Property | `bool EnableFocusRecovery { get; set; }` | — |
+| Property | `bool GateWorldInput { get; set; }` | — |
+| Property | `float? StickInnerDeadzone { get; set; }` | — |
+| Property | `float? StickOuterThreshold { get; set; }` | — |
+| Property | `float? StickResponseExponent { get; set; }` | — |
+| Property | `Func<Control?>? FocusRecoveryFallback { get; set; }` | — |
+| Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | — |
+| Property | `Func<Task>? UnhandledCancelAsync { get; set; }` | — |
+| Property | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | — |
+| Property | `IReadOnlyList<string>? NavigationActions { get; set; }` | — |
+| Property | `string CancelAction { get; set; }` | — |
+| Property | `string ConfirmAction { get; set; }` | — |
 
 ### `GodotUiLayoutMeasure` {#type-gframework-godot-ui-godotuilayoutmeasure}
 
@@ -4606,7 +4677,7 @@ Registers ordinary Control factories and PackedScene resources without generated
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `UiRoute RegisterGodotRetained(UiRegistry registry, string routeKey, Control instance, UiRouteOptions? options)` | — |
+| Method | `UiRoute RegisterGodotRetained(UiRegistry registry, string routeKey, Control instance, UiRouteOptions? options, bool ownsControl)` | — |
 | Method | `void RegisterGodot(UiRegistry registry, UiRoute route, Func<UiViewContext, Control> create)` | Registers a parameterless native view factory without placeholder route arguments. |
 | Method | `void RegisterGodot(UiRegistry registry, UiRoute route, IServiceProvider services, Func<IServiceProvider, UiViewContext, Control> create)` | Registers a DI-backed parameterless native view factory. |
 | Method | `void RegisterGodot<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Func<TArgs, UiViewContext, Control> create)` | Registers a native view factory with strongly typed route arguments and instance actions. |
@@ -4621,8 +4692,10 @@ Registers ordinary Control factories and PackedScene resources without generated
 | Method | `void RegisterGodotDialogScene<TControl, TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, IServiceProvider services, Action<TControl, IServiceProvider, TArgs, UiDialogContext<TResult>> bind)` | Registers a DI-backed dialog scene with a typed `Control` root. |
 | Method | `void RegisterGodotDialogScene<TControl, TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<TControl, UiDialogContext<TResult>> bind)` | Registers a parameterless dialog scene with a typed `Control` root and required binding. |
 | Method | `void RegisterGodotDialogScene<TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<Control, UiDialogContext<TResult>>? bind)` | Registers a parameterless dialog scene with a `Control` root and optional binding. |
-| Method | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Control instance, Action<UiViewContext>? onBind)` | — |
-| Method | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Control instance, Action<TArgs, UiViewContext>? onBind)` | — |
+| Method | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Control instance, Action<UiViewContext>? onBind, bool ownsControl)` | — |
+| Method | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Func<UiViewContext, Control> create, Action<Control, UiViewContext>? onRebind, bool ownsControl)` | — |
+| Method | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Control instance, Action<TArgs, UiViewContext>? onBind, bool ownsControl)` | — |
+| Method | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Func<TArgs, UiViewContext, Control> create, Action<Control, TArgs, UiViewContext>? onRebind, bool ownsControl)` | — |
 | Method | `void RegisterGodotScene(UiRegistry registry, UiRoute route, PackedScene scene, Action<Control, UiViewContext>? bind)` | Registers a parameterless scene with a `Control` root and optional binding. |
 | Method | `void RegisterGodotScene<TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<Control, TArgs, UiViewContext>? bind)` | Registers a scene with a `Control` root and optional binding. |
 | Method | `void RegisterGodotScene<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<TControl, TArgs, UiViewContext> bind)` | Registers a scene with a typed `Control` root and required binding. |
@@ -4642,6 +4715,7 @@ Default native UI host. Visual layers, modal shields and focus are mounted benea
 | --- | --- | --- |
 | Constructor | `GodotUiRoot()` | — |
 | Property | `bool EnableModalFocusTrap { get; set; }` | — |
+| Property | `GodotUiInputBridge? InputBridge { get; set; }` | — |
 | Property | `GodotUiRootOptions Options { get; set; }` | — |
 | Property | `IUiService? UiService { get; set; }` | — |
 | Property | `Node? SceneMountRoot { get; set; }` | — |
@@ -4681,6 +4755,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ClearOwnedInputBridge` | Cached name for the 'ClearOwnedInputBridge' method. |
 | Field | `static readonly StringName ClearRouteScrim` | Cached name for the 'ClearRouteScrim' method. |
 | Field | `static readonly StringName FindTopVisibleControl` | Cached name for the 'FindTopVisibleControl' method. |
 | Field | `static readonly StringName FindTopVisibleModalControl` | Cached name for the 'FindTopVisibleModalControl' method. |
@@ -4696,6 +4771,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName EnableModalFocusTrap` | Cached name for the 'EnableModalFocusTrap' property. |
+| Field | `static readonly StringName InputBridge` | Cached name for the 'InputBridge' property. |
 | Field | `static readonly StringName SceneMountRoot` | Cached name for the 'SceneMountRoot' property. |
 
 ### `GodotUiRoot.SignalName` {#type-gframework-godot-ui-godotuiroot-signalname}
@@ -4744,6 +4820,7 @@ Owns a Godot Control instance and preserves its authored input settings across a
 | Constructor | `GodotUiView(Control control, UiRouteOptions options)` | Creates an owned lease around a detached scene. |
 | Constructor | `GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey)` | Creates a native view wrapper with explicit ownership and route key metadata. |
 | Property | `bool IsAlive { get; }` | Inherited documentation. |
+| Property | `bool OwnsControl { get; }` | Gets whether this view owns the underlying `GodotUiView.Control` and frees it via `Node.QueueFree()` when disposed (including during `UiService.StopAsync()` for retained views). |
 | Property | `bool RetainInstance { get; }` | Gets whether this view retains its Control instance instead of freeing it on close. |
 | Property | `Control Control { get; }` | Gets the owned native view for mounting and native focus handling. |
 | Property | `string? RouteKey { get; }` | Gets the optional route key associated with this native view. |

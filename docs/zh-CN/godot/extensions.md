@@ -16,7 +16,7 @@ difficulty: "beginner"
 | 任务 | 入口类型 | 核心方法 |
 | --- | --- | --- |
 | 识别 Godot 虚拟路径 | `GodotPathExtensions` | `IsResPath()`、`IsUserPath()`、`IsGodotPath()` |
-| 安全节点清理与树查询 | `NodeExtensions` | `QueueFreeX()`、`FreeX()`、`IsValidNode()`、`IsInvalidNode()`、`WaitUntilReadyAsync()`、`AddChildXAsync()`、`FindChildX<T>()`、`GetOrCreateNode<T>()`、`GetParentX<T>()`、`ForEachChild<T>()`、`SafeCallDeferred()`、`OfType<T>()` |
+| 安全节点检查与树查询 | `NodeExtensions` | `IsValidNode()`、`IsInvalidNode()`、`WaitUntilReadyAsync()`、`GetOrCreateNode<T>()`、`ForEachChild<T>()`、`SetInputAsHandled()`、`DisableInput()`、`EnableInput()`、`SafeCallDeferred()`、`OfType<T>()` |
 | 让 `IDisposable` 订阅跟随节点寿命 | `SubscriptionExtensions` | `DisposeWhenNodeExits(Node)` |
 | 链式配置原生信号连接 | [SignalFluentExtensions](./signal.md) | `Signal(StringName)`、`WithFlags(...)`、`To(...)`、`ToAndCall(...)` |
 
@@ -46,7 +46,7 @@ public partial class ScoreHud : Label
 }
 ```
 
-### 安全节点清理、异步挂载与路径检查
+### 安全节点检查、异步挂载与路径检查
 
 ```csharp
 using GFramework.Godot.Extensions;
@@ -58,14 +58,18 @@ if ("user://saves/slot1.json".IsUserPath())
 }
 
 var hud = this.GetOrCreateNode<Control>("HudRoot");
-await this.AddChildXAsync(new Label { Name = "Title", Text = "Ready" });
+var title = new Label { Name = "Title", Text = "Ready" };
+hud.AddChild(title);
+await title.WaitUntilReadyAsync();
 
-// 自动跳过 null、已释放或已入删除队列的节点
-oldPanel.QueueFreeX();
+if (oldPanel.IsValidNode())
+{
+    oldPanel.QueueFree();
+}
 ```
 
-::: warning 多菜单暂停请优先使用 `PauseStackManager`
-`NodeExtensions` 提供的 `node.Paused(bool)` 只是 `GetTree().Paused` 的薄封装。当多个菜单或玩法系统可能同时请求暂停时，请使用 [`PauseStackManager` 与 `GodotPauseHandler`](./pause.md)，避免关闭一个弹窗时误恢复游戏。
+::: tip 统一通过 `PauseStackManager` 管理暂停
+请始终通过 [`PauseStackManager` 与 `GodotPauseHandler`](./pause.md) 协调全局或分组暂停，不要直接写入 `GetTree().Paused`，避免关闭一个弹窗时误恢复其他暂停持有者的状态。
 :::
 
 编译期节点字段注入（`[GetNode]`）与静态信号绑定（`[BindNodeSignal]`）见[Godot 源码生成器](../source-generators/index.md)。
@@ -75,7 +79,7 @@ oldPanel.QueueFreeX();
 | 类型 | 命名空间 | 线程要求 | 说明 |
 | --- | --- | --- | --- |
 | `GodotPathExtensions` | `GFramework.Godot.Extensions` | 线程安全纯字符串工具 | 基于 `StringComparison.Ordinal` 识别 `res://` 与 `user://`。 |
-| `NodeExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | `QueueFreeX` / `FreeX` / `IsValidNode` 自动防御空引用与已释放实例；节点已在树中时 `WaitUntilReadyAsync` 立即返回。 |
+| `NodeExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | `IsValidNode` / `IsInvalidNode` / `SafeCallDeferred` 自动防御空引用、已释放与已入删除队列实例；`WaitUntilReadyAsync` 支持取消并在节点已就绪时立即返回。 |
 | `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | 保证 `node.TreeExiting` 钩子与被包装的 `IDisposable` 仅精确解绑一次。 |
 
 ## 下一步

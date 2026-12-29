@@ -209,16 +209,17 @@ public partial class PauseMenuView : Control
 
 ### 联动 `GodotAudioSettings` 与 `AudioBusMap` {#bus-settings}
 
-玩家的音量滑块与“窗口失焦自动静音”应交给 `GodotAudioSettings` 统一写到 Godot `AudioServer`，让 `GodotAudioService` 的总线名与 `AudioBusMap` 保持对齐（默认 `Master`、`Music`、`SFX`、`UI`、`Ambient`）：
+玩家的音量滑块与“窗口失焦自动静音”应交给 `GodotAudioSettings` 统一写到 Godot `AudioServer`，让 `GodotAudioService` 的总线名与 `AudioBusMap` 保持完全对齐（默认 `Master`、`Music`、`SFX`、`UI`、`Ambient`，静音底噪统一为 `SilentDb = -72f`）。只需在 `AudioBusMap` 中声明一次总线路由，即可通过 `GodotAudioServiceOptions.FromBusMap(busMap)`（或 `busMap.ToAudioServiceOptions()`）直接生成对应的音频服务选项：
 
 ```csharp
 using GFramework.Game.Abstractions.Setting;
+using GFramework.Godot.Audio;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
 
 public static class AudioSettingsSetup
 {
-    public static GodotAudioSettings CreateAudioSettings(ISettingsModel settingsModel)
+    public static (GodotAudioSettings Settings, GodotAudioServiceOptions ServiceOptions) CreateAudioSetup(ISettingsModel settingsModel)
     {
         var busMap = new AudioBusMap
         {
@@ -227,11 +228,12 @@ public static class AudioSettingsSetup
             Sfx = "SFX",
             Ui = "UI",
             Ambient = "Ambient",
-            SilentDb = -80f,
+            ManageAmbientBus = true,
+            SilentDb = -72f,
         };
 
-        // 窗口焦点变化时在宿主 _Notification 中调用 audioSettings.SetWindowFocused(focused)
-        return new GodotAudioSettings(settingsModel, busMap);
+        // 窗口焦点变化时在宿主 _Notification 中调用 settings.SetWindowFocused(focused)
+        return (new GodotAudioSettings(settingsModel, busMap), busMap.ToAudioServiceOptions());
     }
 }
 ```

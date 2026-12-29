@@ -12,8 +12,10 @@ namespace GFramework.Game.UI;
 /// <param name="Create">Typed factory adapter.</param>
 /// <param name="CreateDialog">Optional typed dialog completion factory.</param>
 /// <param name="Rebind">Optional per-open rebind callback invoked when reusing a retained view instance with fresh arguments and context.</param>
+/// <param name="DisposeUnused">Optional shutdown cleanup callback invoked on the host dispatcher when a retained route with owned resources was never opened before <see cref="UiService.StopAsync" />.</param>
 internal sealed record UiRegistration(string Key, object Definition, UiRouteOptions Options,
     Func<object?, UiInstanceHandle, UiService, Func<object?, CancellationToken, Task<UiOperationResult>>,
         CancellationToken, Task<IUiView>> Create,
     Func<IUiDialogCompletion>? CreateDialog = null,
-    Func<IUiView, object?, UiInstanceHandle, UiService, CancellationToken, Task>? Rebind = null);
+    Func<IUiView, object?, UiInstanceHandle, UiService, CancellationToken, Task>? Rebind = null,
+    Func<CancellationToken, ValueTask>? DisposeUnused = null);

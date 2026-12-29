@@ -3,7 +3,7 @@ title: "Compose a Godot Host"
 description: "Start GFramework services on the Godot main thread, manage graceful shutdown with GodotGameHost, and run isolated acceptance tests."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotAcceptance"]
 difficulty: "intermediate"
 ---
 
@@ -72,14 +72,17 @@ public partial class MyGameHost : GodotGameHost
 
 ### Register Runtime Services with `AddGodotGameRuntime`
 
-In your single composition root, call `services.AddGodotGameRuntime(dispatcher, routes, uiRoot, factory, sceneRoot, curtain, skipAnimation)` instead of registering the dispatcher, `AddGameUi`, `AddGameScenes`, and `AddSceneTransitionCoordinator` separately.
+In your single composition root, call `services.AddGodotGameRuntime(dispatcher, routes, uiRoot, factory, sceneRoot, curtain, skipAnimation, options)` instead of registering the dispatcher, `AddGameUi`, `AddGameScenes`, and `AddSceneTransitionCoordinator` separately.
 
-- `AddGodotGameRuntime` wraps registrations inside `GameRuntimeModule` so UI, scenes, and optional transition curtains stop in deterministic lifecycle order.
+- `AddGodotGameRuntime` wraps registrations inside `GameRuntimeModule` so UI, scenes, pause handlers, input bridge, and optional transition curtains stop in deterministic lifecycle order.
+- Pass `GodotRuntimeOptions` to toggle automatic bridge wiring (`WireUiInputBridge`, `true` by default) and declaratively configure `GodotUiInputBridgeOptions` (`CancelAction`, `ConfirmAction`, `NavigationActions`, `EnableFocusRecovery`, `UnhandledCancelAsync`, `RunAction`, and `Configure`).
+- When `UiInputBridge.RunAction` is omitted and `sceneRoot` derives from `GodotGameHost`, UI actions automatically route through `GodotGameHost.RequestAction`. Access the attached bridge with typed properties (`GodotGameHost.UiInputBridge`, `GodotUiRoot.InputBridge`) or DI (`IGodotUiInputBridgeAccessor`) instead of looking up nodes by string name.
 - Remove any prior standalone dispatcher, `AddGameUi`, `AddGameScenes`, or transition registrations before adopting it; duplicate UI or scene service registrations throw `InvalidOperationException` without leaving partial services in the container.
 - Business services, settings, saves, and domain models remain explicitly registered by your application.
 
 ```csharp
 using GFramework.Godot.Host;
+using GFramework.Godot.UI;
 using Microsoft.Extensions.DependencyInjection;
 
 services.AddGodotGameRuntime(
@@ -89,7 +92,18 @@ services.AddGodotGameRuntime(
     sceneFactory,
     sceneRoot,
     curtain: transitionCurtain,
-    skipAnimation: isHeadless);
+    skipAnimation: isHeadless,
+    options: new GodotRuntimeOptions
+    {
+        WireUiInputBridge = true,
+        UiInputBridge = new GodotUiInputBridgeOptions
+        {
+            CancelAction = "ui_cancel",
+            ConfirmAction = "ui_accept",
+            EnableFocusRecovery = true,
+            UnhandledCancelAsync = openPauseMenuAsync,
+        },
+    });
 ```
 
 ### Observe Readiness, Quit Confirmation, and Fatal Failures
@@ -160,7 +174,9 @@ Continue with the [minimal Godot integration tutorial](../tutorials/godot-integr
 | --- | --- | --- | --- |
 | `GodotGameHost` | `GFramework.Godot.Host` | Godot main thread | Inherits `Control`, implements `ISceneRoot`; owns `SceneMountRoot`, `UiRoot`, and `Lifecycle`. |
 | `GodotHostLifecycle` | `GFramework.Godot.Host` | Host `SynchronizationContext` (engine-free) | Pure managed coordinator; reusable in unit tests. |
-| `GodotRuntimeExtensions` | `GFramework.Godot.Host` | Composition root | Registers `GameRuntimeModule` for ordered UI/scene/curtain stop. |
+| `GodotRuntimeExtensions` | `GFramework.Godot.Host` | Composition root | Registers `GameRuntimeModule`, `IGodotUiInputBridgeAccessor`, and ordered UI/scene/curtain/bridge stop. |
+| `GodotRuntimeOptions` | `GFramework.Godot.Host` | Composition root | Declaratively toggles and configures `GodotUiInputBridge` (`WireUiInputBridge`, `UiInputBridge`). |
+| `IGodotUiInputBridgeAccessor` | `GFramework.Godot.Host` | Thread-safe read | Provides typed DI access (`Current`, `IsAttached`) to the runtime-attached `GodotUiInputBridge`. |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot main thread | Static helper; applies window theme and `ThemeDB` fallback font. |
 | `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot main thread | Caller disposes storage returned by `CreateStorage(...)`. |
 | `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot main thread | Executes scripted dev probes, captures, UI audits, and state dumps into a `GodotDevScriptReport`. |

@@ -49,6 +49,12 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <summary>Gets whether this view retains its Control instance instead of freeing it on close.</summary>
     public bool RetainInstance => Options.RetainInstance || !_ownsControl;
 
+    /// <summary>
+    ///     Gets whether this view owns the underlying <see cref="Control" /> and frees it via <see cref="Node.QueueFree" />
+    ///     when disposed (including during <see cref="GFramework.Game.UI.UiService.StopAsync" /> for retained views).
+    /// </summary>
+    public bool OwnsControl => _ownsControl;
+
     /// <summary>Gets the owned native view for mounting and native focus handling.</summary>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public Control Control
@@ -166,21 +172,87 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         if (_disposed)
             return ValueTask.CompletedTask;
         _disposed = true;
-        if (!_ownsControl)
-        {
-            RestoreAuthoredInput();
-            if (GodotObject.IsInstanceValid(Control) && !Control.IsQueuedForDeletion())
+        var isValid = GodotObject.IsInstanceValid(Control);
+        var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
+        _ = TryDisposeControl(
+            _ownsControl,
+            isValid,
+            isQueuedForDeletion,
+            restoreAuthoredInput: RestoreAuthoredInput,
+            hideControl: () => Control.Visible = false,
+            queueFreeControl: () =>
             {
-                Control.Visible = false;
-            }
-
-            return ValueTask.CompletedTask;
+                _input.Clear();
+                Control.QueueFree();
+            });
+        if (_ownsControl)
+        {
+            _input.Clear();
         }
 
-        _input.Clear();
-        if (GodotObject.IsInstanceValid(Control) && !Control.IsQueuedForDeletion())
-            Control.QueueFree();
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    ///     根据所有权与节点存活状态执行视图释放决策（纯托管可测试辅助）：
+    ///     非托管控件恢复原始输入属性并隐藏且不释放；托管控件仅在实例有效且未入删除队列时执行 <c>QueueFree</c>，避免重复释放。
+    /// </summary>
+    /// <param name="ownsControl">视图是否拥有底层控件释放权。</param>
+    /// <param name="isValid">底层原生实例当前是否有效。</param>
+    /// <param name="isQueuedForDeletion">底层原生实例是否已加入删除队列。</param>
+    /// <param name="restoreAuthoredInput">恢复非托管控件原始输入属性（<c>MouseFilter</c>/<c>FocusMode</c>）的回调。</param>
+    /// <param name="hideControl">隐藏非托管控件的回调。</param>
+    /// <param name="queueFreeControl">将托管控件加入删除队列的回调。</param>
+    /// <returns>实际触发了原生控件释放时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    internal static bool TryDisposeControl(
+        bool ownsControl,
+        bool isValid,
+        bool isQueuedForDeletion,
+        Action restoreAuthoredInput,
+        Action hideControl,
+        Action queueFreeControl)
+    {
+        ArgumentNullException.ThrowIfNull(restoreAuthoredInput);
+        ArgumentNullException.ThrowIfNull(hideControl);
+        ArgumentNullException.ThrowIfNull(queueFreeControl);
+
+        if (!ownsControl)
+        {
+            restoreAuthoredInput();
+            if (isValid && !isQueuedForDeletion)
+            {
+                hideControl();
+            }
+
+            return false;
+        }
+
+        if (isValid && !isQueuedForDeletion)
+        {
+            queueFreeControl();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     安全释放从未打开但由框架托管的预创建保留控件（纯托管可测试辅助），避免对已释放或已入删除队列的节点重复释放。
+    /// </summary>
+    /// <param name="isValid">控件实例是否有效。</param>
+    /// <param name="isQueuedForDeletion">控件是否已加入删除队列。</param>
+    /// <param name="queueFreeControl">执行延迟释放的回调。</param>
+    /// <returns>实际触发释放返回 <see langword="true" />。</returns>
+    internal static bool TryDisposeUnusedControl(bool isValid, bool isQueuedForDeletion, Action queueFreeControl)
+    {
+        ArgumentNullException.ThrowIfNull(queueFreeControl);
+        if (!isValid || isQueuedForDeletion)
+        {
+            return false;
+        }
+
+        queueFreeControl();
+        return true;
     }
 
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]

@@ -60,6 +60,10 @@ public sealed class UiRegistry
     /// <param name="route">Definition reused at call sites.</param>
     /// <param name="factory">Factory invoked once on first open (or after native invalidation).</param>
     /// <param name="onRebind">Optional callback invoked on every subsequent reopen with fresh arguments and instance context.</param>
+    /// <param name="onDisposeUnused">
+    ///     Optional cleanup callback invoked on the host dispatcher during <see cref="UiService.StopAsync" /> when this retained route
+    ///     was never opened, allowing framework-owned pre-created controls to be disposed without leaking.
+    /// </param>
     /// <returns>This registry for composition.</returns>
     /// <exception cref="ArgumentException">
     ///     <paramref name="route" /> enables <see cref="UiRouteOptions.AllowMultiple" />, which is incompatible with
@@ -68,7 +72,8 @@ public sealed class UiRegistry
     public UiRegistry RegisterRetained<TArgs>(
         UiRoute<TArgs> route,
         Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory,
-        Func<IUiView, TArgs, UiViewContext, CancellationToken, Task>? onRebind = null)
+        Func<IUiView, TArgs, UiViewContext, CancellationToken, Task>? onRebind = null,
+        Func<CancellationToken, ValueTask>? onDisposeUnused = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
@@ -94,7 +99,8 @@ public sealed class UiRegistry
             Rebind: onRebind is null
                 ? null
                 : (view, args, handle, service, token) =>
-                    onRebind(view, (TArgs)args!, service.CreateRetainedViewContext(route.Key, handle), token)));
+                    onRebind(view, (TArgs)args!, service.CreateRetainedViewContext(route.Key, handle), token),
+            DisposeUnused: onDisposeUnused));
         return this;
     }
 
@@ -104,18 +110,24 @@ public sealed class UiRegistry
     /// <param name="route">Parameterless route definition reused at call sites.</param>
     /// <param name="factory">Factory invoked once on first open.</param>
     /// <param name="onRebind">Optional callback invoked on every subsequent reopen with a fresh instance context.</param>
+    /// <param name="onDisposeUnused">
+    ///     Optional cleanup callback invoked on the host dispatcher during <see cref="UiService.StopAsync" /> when this retained route
+    ///     was never opened.
+    /// </param>
     /// <returns>This registry for composition.</returns>
     public UiRegistry RegisterRetained(
         UiRoute route,
         Func<UiViewContext, CancellationToken, Task<IUiView>> factory,
-        Func<IUiView, UiViewContext, CancellationToken, Task>? onRebind = null)
+        Func<IUiView, UiViewContext, CancellationToken, Task>? onRebind = null,
+        Func<CancellationToken, ValueTask>? onDisposeUnused = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
         return RegisterRetained<UiNoArgs>(
             route,
             (_, context, token) => factory(context, token),
-            onRebind is null ? null : (view, _, context, token) => onRebind(view, context, token));
+            onRebind is null ? null : (view, _, context, token) => onRebind(view, context, token),
+            onDisposeUnused);
     }
 
     /// <summary>Registers a dialog whose view submits a typed result through its explicit context.</summary>

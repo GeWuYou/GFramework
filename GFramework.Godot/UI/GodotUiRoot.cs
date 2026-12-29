@@ -32,6 +32,28 @@ public partial class GodotUiRoot : Node, IUiHost
     }
 
     /// <summary>
+    ///     获取或设置关联到当前 UI 根节点的 <see cref="GodotUiInputBridge" /> 实例（由 <see cref="Host.GodotRuntimeExtensions.AddGodotGameRuntime" /> 自动写入，
+    ///     也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。
+    /// </summary>
+    public GodotUiInputBridge? InputBridge
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     仅当 <see cref="InputBridge" /> 仍指向指定托管桥接实例时将其清空。
+    /// </summary>
+    /// <param name="bridge">即将卸载的托管桥接实例。</param>
+    internal void ClearOwnedInputBridge(GodotUiInputBridge bridge)
+    {
+        if (ReferenceEquals(InputBridge, bridge))
+        {
+            InputBridge = null;
+        }
+    }
+
+    /// <summary>
     ///     获取或设置可选的场景挂载根节点（例如 <see cref="Host.GodotGameHost" /> 的 <c>SceneMountRoot</c>），
     ///     用于在所有模态关闭且原焦点失效时安全回退恢复玩法 HUD 焦点。
     /// </summary>

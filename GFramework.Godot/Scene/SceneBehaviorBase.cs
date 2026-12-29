@@ -237,7 +237,10 @@ public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
             _isActive = false;
             _isTransitioning = false;
             _pausedProcessing = null;
-            Owner.QueueFreeX();
+            if (Owner is not null && GodotObject.IsInstanceValid(Owner) && !Owner.IsQueuedForDeletion())
+            {
+                Owner.CallDeferred(Node.MethodName.QueueFree);
+            }
         }
     }
 

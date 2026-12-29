@@ -29,17 +29,20 @@ public static class GodotRuntimeExtensions
     /// <param name="sceneRoot">借用的场景根。</param>
     /// <param name="curtain">非空时登记转场协调器。</param>
     /// <param name="skipAnimation">是否默认跳过动画。</param>
-    /// <param name="wireInputBridge">为 <see langword="true" /> 时自动在 <see cref="GodotUiRoot" /> 下装配启用 <c>_Input</c> 优先级、Confirm/Cancel 与世界输入门控的 <see cref="GodotUiInputBridge" />。</param>
+    /// <param name="options">可选运行时选项；为空时启用默认配置（自动装配 <see cref="GodotUiInputBridge" /> 并接入宿主动作边界）。</param>
     /// <returns>包含运行时模块的原集合。</returns>
     /// <exception cref="InvalidOperationException">UI 或场景等服务已单独注册。</exception>
     /// <exception cref="ArgumentNullException">服务集合、调度器、路由、场景工厂或原生根节点为空引用。</exception>
     /// <remarks>在唯一组合根中配置一次。不得同时单独登记 UI 或场景服务，注册冲突不会留下部分服务。注册后由 GameRuntimeModule 按生命周期顺序停止各项服务。</remarks>
     public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
-        ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, bool wireInputBridge = true)
+        ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, GodotRuntimeOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dispatcher);
+        var runtimeOptions = options?.Clone() ?? new GodotRuntimeOptions();
+        var bridgeAccessor = new GodotUiInputBridgeAccessor();
+
         // 先在描述符副本上执行模块自身的校验。任一登记被拒绝时，调用方可继续使用原集合。
         IServiceCollection pending = new ServiceCollection();
         foreach (var descriptor in services)
@@ -48,6 +51,7 @@ public static class GodotRuntimeExtensions
         }
 
         pending.AddSingleton(dispatcher);
+        pending.AddSingleton<IGodotUiInputBridgeAccessor>(bridgeAccessor);
         pending.AddModule(new GameRuntimeModule(dispatcher, runtime =>
         {
             runtime.AddGamePause();
@@ -63,7 +67,8 @@ public static class GodotRuntimeExtensions
                 uiRoot,
                 sceneRoot,
                 uiService: provider.GetRequiredService<IUiService>(),
-                wireInputBridge,
+                runtimeOptions,
+                bridgeAccessor,
                 provider), order: 25);
         }));
 
@@ -73,6 +78,59 @@ public static class GodotRuntimeExtensions
         }
 
         return services;
+    }
+
+    /// <summary>
+    ///     为运行时自动装配的 <see cref="GodotUiInputBridge" /> 提供线程安全、强类型的存活状态访问器。
+    /// </summary>
+    internal sealed class GodotUiInputBridgeAccessor : IGodotUiInputBridgeAccessor
+    {
+        private GodotUiInputBridge? _current;
+
+        /// <inheritdoc />
+        public GodotUiInputBridge? Current => Volatile.Read(ref _current);
+
+        /// <inheritdoc />
+        public bool IsAttached => Current is not null;
+
+        /// <summary>更新当前挂载的输入桥接引用。</summary>
+        /// <param name="bridge">已挂载的桥接实例或 <see langword="null" />。</param>
+        public void SetCurrent(GodotUiInputBridge? bridge) => Volatile.Write(ref _current, bridge);
+
+        /// <summary>仅当当前引用与指定实例相同时将其清空。</summary>
+        /// <param name="bridge">待清除的桥接实例。</param>
+        public void ClearIfSame(GodotUiInputBridge bridge) =>
+            Interlocked.CompareExchange(ref _current, value: null, comparand: bridge);
+    }
+
+    /// <summary>
+    ///     解析输入桥接的异步动作执行边界（纯托管可测试辅助）：
+    ///     优先级为显式 <see cref="GodotUiInputBridgeOptions.RunAction" /> &gt; 宿主受控动作边界（<see cref="GodotGameHost.RequestAction" />）&gt; 默认观测执行器。
+    /// </summary>
+    /// <param name="bridgeOptions">输入桥接选项。</param>
+    /// <param name="sceneRoot">注册时传入的场景根实例。</param>
+    /// <param name="fallbackRunAction">未配置显式执行边界且场景根非 <see cref="GodotGameHost" /> 时的默认观测执行器。</param>
+    /// <returns>生效的动作执行边界委托。</returns>
+    internal static Action<Func<Task>> ResolveBridgeRunAction(
+        GodotUiInputBridgeOptions bridgeOptions,
+        ISceneRoot sceneRoot,
+        Action<Func<Task>> fallbackRunAction)
+    {
+        ArgumentNullException.ThrowIfNull(bridgeOptions);
+        ArgumentNullException.ThrowIfNull(sceneRoot);
+        ArgumentNullException.ThrowIfNull(fallbackRunAction);
+
+        if (bridgeOptions.RunAction is { } configured)
+        {
+            return configured;
+        }
+
+        if (sceneRoot is IGodotHostActionBoundary hostBoundary)
+        {
+            return action => _ = hostBoundary.TryRequestHostAction(action);
+        }
+
+        return fallbackRunAction;
     }
 
     /// <summary>
@@ -96,16 +154,18 @@ public static class GodotRuntimeExtensions
         private readonly Func<Action?> _attachInputBridge = attachInputBridge ?? throw new ArgumentNullException(nameof(attachInputBridge));
         private IPauseHandler? _registeredPauseHandler;
         private Action? _detachOwnedBridge;
+        private int _destroyed;
 
         /// <summary>
-        ///     为 <see cref="AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain?, bool, bool)" />
+        ///     为 <see cref="AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain?, bool, GodotRuntimeOptions?)" />
         ///     构造绑定宿主节点的运行时桥接生命周期组件。
         /// </summary>
         /// <param name="dispatcher">绑定到 Godot 宿主线程的框架调度器。</param>
         /// <param name="uiRoot">借用的 UI 宿主。</param>
         /// <param name="sceneRoot">借用的场景根。</param>
         /// <param name="uiService">运行时 UI 服务。</param>
-        /// <param name="wireInputBridge">为 <see langword="true" /> 时自动在 <see cref="GodotUiRoot" /> 下创建并挂载 <see cref="GodotUiInputBridge" />。</param>
+        /// <param name="runtimeOptions">隔离后的运行时选项快照。</param>
+        /// <param name="bridgeAccessor">用于发布托管桥接实例的类型化访问器。</param>
         /// <param name="provider">用于解析可选暂停服务与日志器的服务提供者。</param>
         /// <returns>配置完成的生命周期组件实例。</returns>
         public static GodotRuntimeBridgeLifecycle CreateForRuntime(
@@ -113,10 +173,13 @@ public static class GodotRuntimeExtensions
             IUiHost uiRoot,
             ISceneRoot sceneRoot,
             IUiService uiService,
-            bool wireInputBridge,
+            GodotRuntimeOptions runtimeOptions,
+            GodotUiInputBridgeAccessor bridgeAccessor,
             IServiceProvider provider)
         {
             ArgumentNullException.ThrowIfNull(dispatcher);
+            ArgumentNullException.ThrowIfNull(runtimeOptions);
+            ArgumentNullException.ThrowIfNull(bridgeAccessor);
             ArgumentNullException.ThrowIfNull(provider);
             var pauseManager = provider.GetService<IPauseStackManager>();
             var existingPauseHandler = provider.GetService<GodotPauseHandler>();
@@ -125,7 +188,7 @@ public static class GodotRuntimeExtensions
                 dispatcher,
                 pauseManager,
                 resolvePauseHandler: () => ResolvePauseHandlerIfLive(uiRoot, sceneRoot, existingPauseHandler, pauseLogger),
-                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, uiService, wireInputBridge));
+                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, sceneRoot, uiService, runtimeOptions, bridgeAccessor));
         }
 
         /// <inheritdoc />
@@ -135,14 +198,19 @@ public static class GodotRuntimeExtensions
             return _dispatcher.InvokeAsync(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (Volatile.Read(ref _destroyed) != 0)
+                {
+                    return Task.CompletedTask;
+                }
+
                 // 先记录已注册的暂停处理器再挂载输入桥接，确保挂载抛错时后续 DestroyAsync 仍能回滚注销。
                 if (_pauseManager is not null && _resolvePauseHandler() is { } handler)
                 {
                     _pauseManager.RegisterHandler(handler);
-                    _registeredPauseHandler = handler;
+                    Volatile.Write(ref _registeredPauseHandler, handler);
                 }
 
-                _detachOwnedBridge = _attachInputBridge();
+                Volatile.Write(ref _detachOwnedBridge, _attachInputBridge());
                 return Task.CompletedTask;
             }, cancellationToken);
         }
@@ -150,6 +218,7 @@ public static class GodotRuntimeExtensions
         /// <inheritdoc />
         public async ValueTask DestroyAsync()
         {
+            Interlocked.Exchange(ref _destroyed, 1);
             var handler = Interlocked.Exchange(ref _registeredPauseHandler, value: null);
             var detachBridge = Interlocked.Exchange(ref _detachOwnedBridge, value: null);
             if (handler is null && detachBridge is null)
@@ -205,7 +274,12 @@ public static class GodotRuntimeExtensions
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
-        private static Action? WireInputBridgeIfLive(IUiHost uiRoot, IUiService uiService, bool wireInputBridge)
+        private static Action? WireInputBridgeIfLive(
+            IUiHost uiRoot,
+            ISceneRoot sceneRoot,
+            IUiService uiService,
+            GodotRuntimeOptions runtimeOptions,
+            GodotUiInputBridgeAccessor bridgeAccessor)
         {
             if (uiRoot is not GodotUiRoot godotUiRoot || !GodotObject.IsInstanceValid(godotUiRoot))
             {
@@ -213,21 +287,33 @@ public static class GodotRuntimeExtensions
             }
 
             godotUiRoot.UiService ??= uiService;
-            if (!wireInputBridge)
+            if (!runtimeOptions.WireUiInputBridge)
             {
+                bridgeAccessor.SetCurrent(bridge: null);
                 return null;
             }
 
+            var bridgeOptions = runtimeOptions.UiInputBridge;
             var bridge = new GodotUiInputBridge
             {
                 Name = "GodotUiInputBridge",
-                Service = uiService,
-                DispatchInInputPhase = true,
-                GateWorldInput = true,
-                RunAction = RunObservedUiAction,
             };
-            godotUiRoot.AddChild(bridge);
-            return () => DetachOwnedInputBridge(bridge);
+            try
+            {
+                bridge.ApplyOptions(bridgeOptions);
+                bridge.Service = uiService;
+                bridge.RunAction = ResolveBridgeRunAction(bridgeOptions, sceneRoot, RunObservedUiAction);
+                bridgeOptions.Configure?.Invoke(bridge);
+                godotUiRoot.AddChild(bridge);
+                godotUiRoot.InputBridge = bridge;
+                bridgeAccessor.SetCurrent(bridge);
+                return () => DetachOwnedInputBridge(godotUiRoot, bridgeAccessor, bridge);
+            }
+            catch
+            {
+                DetachOwnedInputBridge(godotUiRoot, bridgeAccessor, bridge);
+                throw;
+            }
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
@@ -242,8 +328,17 @@ public static class GodotRuntimeExtensions
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
-        private static void DetachOwnedInputBridge(GodotUiInputBridge bridge)
+        private static void DetachOwnedInputBridge(
+            GodotUiRoot godotUiRoot,
+            GodotUiInputBridgeAccessor bridgeAccessor,
+            GodotUiInputBridge bridge)
         {
+            bridgeAccessor.ClearIfSame(bridge);
+            if (GodotObject.IsInstanceValid(godotUiRoot))
+            {
+                godotUiRoot.ClearOwnedInputBridge(bridge);
+            }
+
             if (!GodotObject.IsInstanceValid(bridge))
             {
                 return;
@@ -251,6 +346,9 @@ public static class GodotRuntimeExtensions
 
             // 在离树与延迟释放前切断回调与服务引用，避免停机尾帧触发残留悬空调用。
             bridge.UnhandledCancelAsync = null;
+            bridge.FocusRecoveryFallback = null;
+            bridge.RecordBufferedInput = null;
+            bridge.ShouldAllowCoyoteAction = null;
             bridge.Service = null!;
             bridge.RunAction = null!;
             bridge.GetParent()?.RemoveChild(bridge);

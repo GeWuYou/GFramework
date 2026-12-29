@@ -16,7 +16,7 @@ difficulty: "beginner"
 | Task | Entry Point | Key Methods |
 | --- | --- | --- |
 | Classify Godot virtual paths | `GodotPathExtensions` | `IsResPath()`, `IsUserPath()`, `IsGodotPath()` |
-| Safe node lifecycle & queries | `NodeExtensions` | `QueueFreeX()`, `FreeX()`, `IsValidNode()`, `IsInvalidNode()`, `WaitUntilReadyAsync()`, `AddChildXAsync()`, `FindChildX<T>()`, `GetOrCreateNode<T>()`, `GetParentX<T>()`, `ForEachChild<T>()`, `SafeCallDeferred()`, `OfType<T>()` |
+| Safe node lifecycle & queries | `NodeExtensions` | `IsValidNode()`, `IsInvalidNode()`, `WaitUntilReadyAsync()`, `GetOrCreateNode<T>()`, `ForEachChild<T>()`, `SetInputAsHandled()`, `DisableInput()`, `EnableInput()`, `SafeCallDeferred()`, `OfType<T>()` |
 | Bind `IDisposable` subscriptions to a node | `SubscriptionExtensions` | `DisposeWhenNodeExits(Node)` |
 | Configure native signals fluently | [SignalFluentExtensions](./signal.md) | `Signal(StringName)`, `WithFlags(...)`, `To(...)`, `ToAndCall(...)` |
 
@@ -46,7 +46,7 @@ public partial class ScoreHud : Label
 }
 ```
 
-### Safe Node Cleanup, Async Mounting, and Path Checks
+### Safe Node Checks, Async Mounting, and Path Checks
 
 ```csharp
 using GFramework.Godot.Extensions;
@@ -58,14 +58,18 @@ if ("user://saves/slot1.json".IsUserPath())
 }
 
 var hud = this.GetOrCreateNode<Control>("HudRoot");
-await this.AddChildXAsync(new Label { Name = "Title", Text = "Ready" });
+var title = new Label { Name = "Title", Text = "Ready" };
+hud.AddChild(title);
+await title.WaitUntilReadyAsync();
 
-// Safely skips null, already-freed, or already-queued nodes
-oldPanel.QueueFreeX();
+if (oldPanel.IsValidNode())
+{
+    oldPanel.QueueFree();
+}
 ```
 
-::: warning Prefer `PauseStackManager` Over Direct `NodeExtensions.Paused`
-`NodeExtensions` includes `node.Paused(bool)` as a thin convenience wrapper over `GetTree().Paused`. Whenever multiple menus or gameplay systems can pause concurrently, use [`PauseStackManager` + `GodotPauseHandler`](./pause.md) instead so closing one menu never unpauses another.
+::: tip Manage Pausing Through `PauseStackManager`
+Always coordinate pausing through [`PauseStackManager` + `GodotPauseHandler`](./pause.md) rather than toggling `GetTree().Paused` directly, so closing one menu never unpauses another active pause owner.
 :::
 
 For compile-time node field injection (`[GetNode]`) and static signal wiring (`[BindNodeSignal]`), see [Godot source generators](../source-generators/index.md).
@@ -75,7 +79,7 @@ For compile-time node field injection (`[GetNode]`) and static signal wiring (`[
 | Type | Namespace | Threading | Notes |
 | --- | --- | --- | --- |
 | `GodotPathExtensions` | `GFramework.Godot.Extensions` | Thread-safe pure string helpers | Uses `StringComparison.Ordinal` checks for `res://` and `user://`. |
-| `NodeExtensions` | `GFramework.Godot.Extensions` | Godot main thread | `QueueFreeX` / `FreeX` / `IsValidNode` guard against null and disposed instances; `WaitUntilReadyAsync` resolves immediately if already in tree. |
+| `NodeExtensions` | `GFramework.Godot.Extensions` | Godot main thread | `IsValidNode` / `IsInvalidNode` / `SafeCallDeferred` guard against null, freed, and queued nodes; `WaitUntilReadyAsync` supports cancellation and resolves immediately if already ready. |
 | `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot main thread | Detaches both `node.TreeExiting` and the wrapped `IDisposable` exactly once. |
 
 ## Next Steps
