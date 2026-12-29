@@ -607,6 +607,44 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
+    /// <summary>验证慢速旧修订快照在更新修订已进入在途状态后返回时会被拒绝，不会覆盖新修订或令已落盘修订号回退。</summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_SlowOlderSnapshotFactory_Should_NotOverwriteNewerInFlightRevisionAsync()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkpointSlot = new FakeGuardedSlot<VersionedDoc>
+        {
+            PauseCurrentSave = gate,
+        };
+        using var workflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(new FakeGuardedSlot<VersionedDoc>(), checkpointSlot);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        workflow.MarkAutoSaveDirty(revision: 1, highPriority: true);
+        Task newerTask = Task.CompletedTask;
+        var olderAccepted = workflow.TryStepAutoSave(
+            0.1,
+            () =>
+            {
+                // 在旧修订 1 构造快照期间，新修订 2 已先入队并在途（尚未落盘完成）。
+                Assert.That(
+                    workflow.TryEnqueueAutoSave(new VersionedDoc(3, "Rev2", 2), revision: 2, out newerTask, highPriority: true),
+                    Is.True);
+                return new VersionedDoc(3, "StaleRev1", 1);
+            },
+            out _);
+
+        gate.TrySetResult();
+        await newerTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(olderAccepted, Is.False);
+            Assert.That(workflow.LastFlushedAutoSaveRevision, Is.EqualTo(2));
+            Assert.That(checkpointSlot.Value?.Name, Is.EqualTo("Rev2"));
+            Assert.That(checkpointSlot.SaveCallCount, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>验证有损迁移默认受阻于 IncompatibleVersion 需显式启用，且带注释与尾随逗号的旧版 JSON 可正常迁移。</summary>
     [Test]
     public async Task VersionedDocumentStore_LossyMigrationAndRelaxedJson_Should_RespectPolicyAsync()

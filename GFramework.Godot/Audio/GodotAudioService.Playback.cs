@@ -306,7 +306,7 @@ public partial class GodotAudioService
         if (!IsPlaybackSuppressed)
         {
             player.Play();
-            player.StreamPaused = IsPlaybackSuspended;
+            ApplyInitialSuspensionState(player);
         }
     }
 

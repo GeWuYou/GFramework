@@ -406,6 +406,13 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
+        if ((_hasInFlightRevision && targetRevision < _inFlightRevision) ||
+            (_isAutoSaveDirty && targetRevision < _dirtyRevision))
+        {
+            dispatchId = 0;
+            return false;
+        }
+
         // 仅清除当前修订号的待派发脏标记，真正的“已成功落盘修订号”延迟到 SaveAsync 返回 Saved 时再提交，
         // 以确保 WriteFailed、Conflict 或异常结果可自动恢复脏态并允许后续安全重试。
         if (_dirtyRevision == targetRevision)
@@ -442,7 +449,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
 
                     if (result.Status == DocumentSaveStatus.Saved)
                     {
-                        if (dispatchId >= _lastFlushedDispatchId)
+                        if (dispatchId >= _lastFlushedDispatchId &&
+                            (!_hasFlushedRevision || targetRevision >= _lastFlushedRevision))
                         {
                             _lastFlushedDispatchId = dispatchId;
                             _lastFlushedRevision = targetRevision;
