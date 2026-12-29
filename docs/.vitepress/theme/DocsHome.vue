@@ -99,7 +99,7 @@ const copy = computed(() =>
             nodes: [
               ['Source Generators', '零运行时 DLL · 配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
               ['Analyzers & CodeFixes', '8 项自动修复 · 99 条 GF_* 规则 · GodotGameStrict 预设', '/analyzers/'],
-              ['Developer Tools', 'gframework-game-tools 2.1.0 (gft) · 离线 NuGet AI 技能', '/tools/']
+              ['Developer Tools', 'gframework-game-tools 2.1.1 (gft) · 离线 NuGet AI 技能', '/tools/']
             ]
           }
         ],
@@ -234,7 +234,7 @@ const copy = computed(() =>
             nodes: [
               ['Source Generators', 'Zero Runtime DLLs · Config · CQRS · Godot Bindings', '/source-generators/'],
               ['Analyzers & CodeFixes', '8 CodeFixes · 99 GF_* Rules · GodotGameStrict Preset', '/analyzers/'],
-              ['Developer Tools', 'gframework-game-tools 2.1.0 (gft) · Offline NuGet AI Skills', '/tools/']
+              ['Developer Tools', 'gframework-game-tools 2.1.1 (gft) · Offline NuGet AI Skills', '/tools/']
             ]
           }
         ],
