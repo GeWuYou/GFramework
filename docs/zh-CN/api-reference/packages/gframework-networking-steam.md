@@ -897,6 +897,8 @@ Steam 联机大厅的可见性策略。
 
 基于 `ISteamRemoteStorage` 的全异步 `IStorage` 实现： 将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 `ISerializer`。
 
+> `SteamCloudStorage.TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` 的排他建档原子性在进程内按底层 `ISteamRemoteStorage` 实例串行协调， 即使多个 `SteamCloudStorage` 包装共享同一后端实例也不会并发互相覆写； 跨进程 Steam Cloud 同步一致性仍受 Steam 后端能力边界约束。
+
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | 基于 `ISteamRemoteStorage` 的全异步 `IStorage` 实现： 将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 `ISerializer`。 |

@@ -5223,6 +5223,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除设置分组并销毁其缓存视图。 返回：成功移除返回 `true`。 |
 | 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 异步回滚所有未保存草稿。 返回：表示回滚完成的异步任务。 |
 | 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交共享草稿与所有脏分组变更。 返回：实际提交的单元数量。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | 为设置外壳绑定跨分组共享的 `SettingsDraftController<T>`。 |
@@ -5252,6 +5253,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName BuildVisualTree` | — |
@@ -5268,6 +5270,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName ResolveApplyButtonText` | — |
 | 字段 | `static readonly StringName ResolveResetButtonText` | — |
 | 字段 | `static readonly StringName ResolveRevertButtonText` | — |
+| 字段 | `static readonly StringName SyncVisualState` | — |
 | 字段 | `static readonly StringName UnregisterSection` | — |
 | 字段 | `static readonly StringName UnwireSignalsAndEvents` | — |
 | 字段 | `static readonly StringName UpdateControlStates` | — |
@@ -5282,12 +5285,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _applyButton` | — |
 | 字段 | `static readonly StringName _contentHost` | — |
-| 字段 | `static readonly StringName _controllerWired` | — |
 | 字段 | `static readonly StringName _resetButton` | — |
 | 字段 | `static readonly StringName _revertButton` | — |
 | 字段 | `static readonly StringName _scrollContainer` | — |
 | 字段 | `static readonly StringName _tabBar` | — |
-| 字段 | `static readonly StringName _treeBuilt` | — |
 
 ### `GodotSettingsShell.SignalName` {#type-gframework-godot-ui-settings-godotsettingsshell-signalname}
 

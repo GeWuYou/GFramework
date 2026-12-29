@@ -5001,6 +5001,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool UnregisterSection(string sectionId)` | — |
 | Method | `Task RevertAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | — |
@@ -5032,6 +5033,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
@@ -5048,6 +5050,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ResolveApplyButtonText` | Cached name for the 'ResolveApplyButtonText' method. |
 | Field | `static readonly StringName ResolveResetButtonText` | Cached name for the 'ResolveResetButtonText' method. |
 | Field | `static readonly StringName ResolveRevertButtonText` | Cached name for the 'ResolveRevertButtonText' method. |
+| Field | `static readonly StringName SyncVisualState` | Cached name for the 'SyncVisualState' method. |
 | Field | `static readonly StringName UnregisterSection` | Cached name for the 'UnregisterSection' method. |
 | Field | `static readonly StringName UnwireSignalsAndEvents` | Cached name for the 'UnwireSignalsAndEvents' method. |
 | Field | `static readonly StringName UpdateControlStates` | Cached name for the 'UpdateControlStates' method. |
@@ -5064,12 +5067,10 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
 | Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
-| Field | `static readonly StringName _controllerWired` | Cached name for the '_controllerWired' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
 | Field | `static readonly StringName _scrollContainer` | Cached name for the '_scrollContainer' field. |
 | Field | `static readonly StringName _tabBar` | Cached name for the '_tabBar' field. |
-| Field | `static readonly StringName _treeBuilt` | Cached name for the '_treeBuilt' field. |
 
 ### `GodotSettingsShell.SignalName` {#type-gframework-godot-ui-settings-godotsettingsshell-signalname}
 
