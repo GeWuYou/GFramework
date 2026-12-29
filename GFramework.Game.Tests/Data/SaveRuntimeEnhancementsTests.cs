@@ -93,6 +93,12 @@ public sealed class SaveRuntimeEnhancementsTests
             set;
         }
 
+        public bool ThrowOnNextSave
+        {
+            get;
+            set;
+        }
+
         public DocumentSaveStatus NextSaveStatus { get; set; } = DocumentSaveStatus.Saved;
 
         public async Task<DocumentSaveResult> SaveAsync(
@@ -104,6 +110,12 @@ public sealed class SaveRuntimeEnhancementsTests
             {
                 PauseCurrentSave = null;
                 await gate.Task.ConfigureAwait(false);
+            }
+
+            if (ThrowOnNextSave)
+            {
+                ThrowOnNextSave = false;
+                throw new InvalidOperationException("Simulated serializer failure.");
             }
 
             SaveCallCount++;
@@ -558,6 +570,84 @@ public sealed class SaveRuntimeEnhancementsTests
             Assert.That(customWorkflow.CheckpointDocumentSlot, Is.SameAs(customCheckpoint));
             Assert.That(() => customWorkflow.ProfileSlot, Throws.InvalidOperationException);
             Assert.That(() => customWorkflow.CheckpointSlot, Throws.InvalidOperationException);
+        });
+    }
+
+    /// <summary>验证自动递增修订号不与显式修订碰撞、旧修订短路不清除新修订脏标记以及保存抛出异常后正确恢复脏态。</summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_AutoRevisionFloorStaleFlushAndExceptionRecovery_Should_WorkAsync()
+    {
+        var checkpointSlot = new FakeGuardedSlot<VersionedDoc>();
+        using var workflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(new FakeGuardedSlot<VersionedDoc>(), checkpointSlot);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        // 显式修订 1 落盘后，无参 MarkAutoSaveDirty() 必须生成 > 1 的新修订，不与 1 碰撞。
+        Assert.That(workflow.TryEnqueueAutoSave(new VersionedDoc(3, "Explicit1", 1), revision: 1, out var firstTask, highPriority: true), Is.True);
+        await firstTask.ConfigureAwait(false);
+        workflow.MarkAutoSaveDirty();
+        Assert.That(workflow.IsAutoSaveDirty, Is.True);
+
+        // 对旧修订 1 调用立即刷盘短路，不得清除更高修订的脏标记。
+        Assert.That(workflow.TryFlushAutoSaveImmediate(() => new VersionedDoc(3, "Stale1", 1), out _, revision: 1), Is.False);
+        Assert.That(workflow.IsAutoSaveDirty, Is.True);
+
+        // 保存抛出异常时仍向调用方传播异常，同时恢复脏态并清除在途占位以便后续重试成功。
+        checkpointSlot.ThrowOnNextSave = true;
+        Assert.That(workflow.TryFlushAutoSaveImmediate(() => new VersionedDoc(3, "Throws", 2), out var throwTask), Is.True);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => throwTask).ConfigureAwait(false);
+        Assert.That(workflow.IsAutoSaveDirty, Is.True);
+
+        Assert.That(workflow.TryFlushAutoSaveImmediate(() => new VersionedDoc(3, "Recovered", 2), out var retryTask), Is.True);
+        await retryTask.ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow.IsAutoSaveDirty, Is.False);
+            Assert.That(workflow.LastFlushedAutoSaveRevision, Is.GreaterThan(1));
+            Assert.That(checkpointSlot.Value?.Name, Is.EqualTo("Recovered"));
+        });
+    }
+
+    /// <summary>验证有损迁移默认受阻于 IncompatibleVersion 需显式启用，且带注释与尾随逗号的旧版 JSON 可正常迁移。</summary>
+    [Test]
+    public async Task VersionedDocumentStore_LossyMigrationAndRelaxedJson_Should_RespectPolicyAsync()
+    {
+        var storage = new InMemoryStorage();
+        var lossyGraph = new SaveMigrationGraph(
+        [
+            new SaveMigrationStep(
+                1,
+                3,
+                "Drop legacy fields",
+                static (block, _) =>
+                {
+                    var migrated = block.Clone();
+                    migrated.Version = 3;
+                    migrated.Data["score"] = 10;
+                    return Task.FromResult(migrated);
+                },
+                isLossy: true),
+        ]);
+
+        var relaxedV1 = new StorageSnapshot(Encoding.UTF8.GetBytes("""{"version":1,"name":"Relaxed",/*c*/}"""));
+        await storage.WriteSnapshotAsync("lossy.json", relaxedV1).ConfigureAwait(false);
+
+        using var guardedSlot = new GuardedDocumentSlot<VersionedDoc>(
+            storage,
+            "lossy.json",
+            SerializeUtf8,
+            ParseUtf8StrictV3,
+            migrationGraph: lossyGraph);
+
+        var blocked = await guardedSlot.LoadAsync().ConfigureAwait(false);
+        guardedSlot.AllowLossyAutoMigration = true;
+        var allowed = await guardedSlot.LoadAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(blocked.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
+            Assert.That(blocked.Fingerprint, Is.EqualTo(relaxedV1.Fingerprint));
+            Assert.That(allowed.IsValid, Is.True);
+            Assert.That(allowed.Value, Is.EqualTo(new VersionedDoc(3, "Relaxed", 10)));
         });
     }
 

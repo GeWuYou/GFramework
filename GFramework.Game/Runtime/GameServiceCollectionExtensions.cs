@@ -116,9 +116,44 @@ public static class GameServiceCollectionExtensions
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddSceneTransitionCoordinator(
         this IServiceCollection services,
+        ISceneTransitionCurtain? curtain,
+        bool defaultSkipAnimation,
+        IGameDispatcher? dispatcher)
+    {
+        return services.AddSceneTransitionCoordinator(
+            curtain,
+            defaultSkipAnimation,
+            dispatcher,
+            pauseDuringTransition: false,
+            pauseGroup: PauseGroup.Global);
+    }
+
+    /// <summary>
+    ///     Registers one cross-layer scene transition coordinator with optional pause-stack integration during transitions,
+    ///     respecting an explicitly registered implementation.
+    /// </summary>
+    /// <param name="services">Service collection.</param>
+    /// <param name="curtain">Optional presentation curtain (e.g., fade or shader wipe) owned by the caller.</param>
+    /// <param name="defaultSkipAnimation">
+    ///     When <see langword="true" />, transitions bypass curtain animations by default (for headless or smoke runs).
+    /// </param>
+    /// <param name="dispatcher">
+    ///     Optional host dispatcher ensuring curtain and transition callbacks execute on the owning thread.
+    ///     When omitted, the coordinator resolves an optional <see cref="IGameDispatcher" /> from DI or preserves caller context.
+    /// </param>
+    /// <param name="pauseDuringTransition">
+    ///     When <see langword="true" />, resolves an optional <see cref="IPauseStackManager" /> from DI and pauses
+    ///     <paramref name="pauseGroup" /> across the full transition window.
+    /// </param>
+    /// <param name="pauseGroup">Target pause group used when <paramref name="pauseDuringTransition" /> is enabled.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddSceneTransitionCoordinator(
+        this IServiceCollection services,
         ISceneTransitionCurtain? curtain = null,
         bool defaultSkipAnimation = false,
-        IGameDispatcher? dispatcher = null)
+        IGameDispatcher? dispatcher = null,
+        bool pauseDuringTransition = false,
+        PauseGroup pauseGroup = PauseGroup.Global)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<ISceneTransitionCoordinator>(provider =>
@@ -126,7 +161,9 @@ public static class GameServiceCollectionExtensions
                 curtain,
                 defaultSkipAnimation,
                 provider.GetService<ILogger<SceneTransitionCoordinator>>(),
-                dispatcher ?? provider.GetService<IGameDispatcher>()));
+                dispatcher ?? provider.GetService<IGameDispatcher>(),
+                pauseDuringTransition ? provider.GetService<IPauseStackManager>() : null,
+                pauseGroup));
         return services;
     }
 }

@@ -101,6 +101,156 @@ public static class GodotUiLayoutMeasure
     }
 
     /// <summary>
+    ///     解析控件所在视口的逻辑 UI 尺寸（自动考虑 <see cref="Window.ContentScaleFactor" />，避免物理像素与逻辑像素混用）。
+    /// </summary>
+    /// <param name="control">场景树中的参考控件。</param>
+    /// <returns>逻辑视口尺寸；未入树或不可用时返回 <see cref="Vector2.Zero" />。</returns>
+    public static Vector2 ResolveLogicalViewportSize(Control control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (!GodotObject.IsInstanceValid(control) || !control.IsInsideTree())
+        {
+            return Vector2.Zero;
+        }
+
+        var viewport = control.GetViewport();
+        var visibleRectSize = viewport?.GetVisibleRect().Size ?? Vector2.Zero;
+        var window = viewport as Window ?? control.GetWindow();
+        var windowSize = window is not null && GodotObject.IsInstanceValid(window) ? window.Size : Vector2I.Zero;
+        var scaleFactor = window is not null && GodotObject.IsInstanceValid(window) ? window.ContentScaleFactor : 1f;
+        return ComputeLogicalViewportSize(visibleRectSize, windowSize, scaleFactor);
+    }
+
+    /// <summary>
+    ///     根据视口可见矩形、窗口物理尺寸与内容缩放因子计算逻辑 UI 视口尺寸（纯托管数学函数）。
+    /// </summary>
+    /// <param name="visibleRectSize"><c>Viewport.GetVisibleRect().Size</c>。</param>
+    /// <param name="windowSize">窗口像素尺寸。</param>
+    /// <param name="contentScaleFactor">窗口 <c>ContentScaleFactor</c>。</param>
+    /// <returns>逻辑 UI 视口尺寸。</returns>
+    public static Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor)
+    {
+        var safeScale = float.IsFinite(contentScaleFactor) && contentScaleFactor > 0.01f ? contentScaleFactor : 1f;
+        if (visibleRectSize.X > 0.5f && visibleRectSize.Y > 0.5f &&
+            float.IsFinite(visibleRectSize.X) && float.IsFinite(visibleRectSize.Y))
+        {
+            if (MathF.Abs(safeScale - 1f) > 0.001f &&
+                windowSize.X > 0 && windowSize.Y > 0 &&
+                MathF.Abs(visibleRectSize.X - windowSize.X) <= 1.5f &&
+                MathF.Abs(visibleRectSize.Y - windowSize.Y) <= 1.5f)
+            {
+                return new Vector2(visibleRectSize.X / safeScale, visibleRectSize.Y / safeScale);
+            }
+
+            return visibleRectSize;
+        }
+
+        if (windowSize.X > 0 && windowSize.Y > 0)
+        {
+            return new Vector2(windowSize.X / safeScale, windowSize.Y / safeScale);
+        }
+
+        return Vector2.Zero;
+    }
+
+    /// <summary>
+    ///     将模态面板夹取至当前逻辑视口安全区内，复位缩放/枢轴，并同步重排内部自动换行标签与父容器布局。
+    /// </summary>
+    /// <param name="modal">待夹取与复位的模态面板控件。</param>
+    /// <param name="preferredSize">期望模态尺寸；某维度不大于 0 时回退使用控件当前最小尺寸或现有尺寸。</param>
+    /// <param name="margin">距视口四边的安全留白（像素，默认 <c>24f</c>）。</param>
+    /// <param name="center">为 <see langword="true" /> 时在视口内居中；否则保持当前位置并仅夹取防越界。</param>
+    /// <returns>应用后的逻辑模态矩形；控件未入树或视口无效时返回空矩形。</returns>
+    public static Rect2 ClampAndResetModal(
+        Control modal,
+        Vector2 preferredSize,
+        float margin = 24f,
+        bool center = true)
+    {
+        ArgumentNullException.ThrowIfNull(modal);
+        if (!GodotObject.IsInstanceValid(modal) || !modal.IsInsideTree())
+        {
+            return default;
+        }
+
+        var viewportSize = ResolveLogicalViewportSize(modal);
+        if (viewportSize.X <= 1f || viewportSize.Y <= 1f)
+        {
+            return default;
+        }
+
+        var fallbackSize = modal.GetCombinedMinimumSize();
+        var effectivePreferred = new Vector2(
+            preferredSize.X > 0.5f ? preferredSize.X : MathF.Max(modal.Size.X, fallbackSize.X),
+            preferredSize.Y > 0.5f ? preferredSize.Y : MathF.Max(modal.Size.Y, fallbackSize.Y));
+
+        var clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
+        modal.Scale = Vector2.One;
+        modal.PivotOffset = Vector2.Zero;
+        if (modal.CustomMinimumSize.X > clamped.Size.X || modal.CustomMinimumSize.Y > clamped.Size.Y)
+        {
+            modal.CustomMinimumSize = new Vector2(
+                MathF.Min(modal.CustomMinimumSize.X, clamped.Size.X),
+                MathF.Min(modal.CustomMinimumSize.Y, clamped.Size.Y));
+        }
+
+        if (modal.TopLevel || modal.GetParent() is not Container)
+        {
+            modal.Position = clamped.Position;
+            modal.Size = clamped.Size;
+        }
+        else
+        {
+            modal.CustomMinimumSize = clamped.Size;
+        }
+
+        SyncWrappedLabelWidths(modal, clamped.Size.X);
+        modal.UpdateMinimumSize();
+        PropagateQueueSortToAncestors(modal);
+        return clamped;
+    }
+
+    /// <summary>
+    ///     使用控件当前组合最小尺寸/现有尺寸将模态面板夹取至逻辑视口安全区并复位变换。
+    /// </summary>
+    /// <param name="modal">待夹取与复位的模态面板控件。</param>
+    /// <param name="margin">距视口四边的安全留白（像素，默认 <c>24f</c>）。</param>
+    /// <param name="center">是否居中定位（默认 <see langword="true" />）。</param>
+    /// <returns>应用后的逻辑模态矩形。</returns>
+    public static Rect2 ClampAndResetModal(Control modal, float margin = 24f, bool center = true) =>
+        ClampAndResetModal(modal, Vector2.Zero, margin, center);
+
+    /// <summary>
+    ///     计算受逻辑视口安全区约束的模态矩形（支持居中或保持当前位置夹取，纯托管数学函数）。
+    /// </summary>
+    /// <param name="viewportSize">逻辑视口尺寸。</param>
+    /// <param name="preferredSize">期望模态尺寸。</param>
+    /// <param name="currentPosition">当前位置（仅在 <paramref name="center" /> 为 <see langword="false" /> 时使用）。</param>
+    /// <param name="margin">四边最小留白（像素）。</param>
+    /// <param name="center">是否居中定位。</param>
+    /// <returns>夹取后的模态矩形。</returns>
+    public static Rect2 ComputeClampedModalRect(
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        Vector2 currentPosition,
+        float margin = 24f,
+        bool center = true)
+    {
+        var centered = ComputeCenteredModalRect(viewportSize, preferredSize, margin);
+        if (center)
+        {
+            return centered;
+        }
+
+        var safeMargin = MathF.Max(0f, margin);
+        var maxX = MathF.Max(safeMargin, viewportSize.X - safeMargin - centered.Size.X);
+        var maxY = MathF.Max(safeMargin, viewportSize.Y - safeMargin - centered.Size.Y);
+        var x = Math.Clamp(float.IsFinite(currentPosition.X) ? currentPosition.X : centered.Position.X, safeMargin, maxX);
+        var y = Math.Clamp(float.IsFinite(currentPosition.Y) ? currentPosition.Y : centered.Position.Y, safeMargin, maxY);
+        return new Rect2(x, y, centered.Size.X, centered.Size.Y);
+    }
+
+    /// <summary>
     ///     按目标面板总宽度同步预热面板子树内自动换行标签，并返回不小于 <paramref name="minHeight" /> 的精确容器高度。
     /// </summary>
     /// <param name="panel">待测量的面板容器。</param>
@@ -141,13 +291,28 @@ public static class GodotUiLayoutMeasure
                 var style = panel.GetThemeStylebox("panel");
                 var panelInnerW = MathF.Max(1f, availableWidth - (style?.GetMinimumSize().X ?? 0f));
                 SyncChildrenWidth(panel, panelInnerW);
+                panel.QueueSort();
                 return;
             case MarginContainer margin:
                 var padX = margin.GetThemeConstant("margin_left") + margin.GetThemeConstant("margin_right");
                 SyncChildrenWidth(margin, MathF.Max(1f, availableWidth - padX));
+                margin.QueueSort();
+                return;
+            case GridContainer grid:
+                SyncGridChildrenWidths(grid, availableWidth);
+                grid.QueueSort();
+                return;
+            case ScrollContainer scroll:
+                SyncScrollChildrenWidths(scroll, availableWidth);
+                scroll.QueueSort();
                 return;
             case HBoxContainer hbox:
                 SyncHBoxChildrenWidths(hbox, availableWidth);
+                hbox.QueueSort();
+                return;
+            case Container container:
+                SyncChildrenWidth(container, availableWidth);
+                container.QueueSort();
                 return;
             default:
                 SyncChildrenWidth(root, availableWidth);
@@ -156,7 +321,8 @@ public static class GodotUiLayoutMeasure
     }
 
     /// <summary>
-    ///     将单个启用自动换行的 <see cref="Label" /> 同步重排至目标宽度，避免因旧宽度（常见为 0/1px）导致按单字符折行撑爆高度。
+    ///     将单个启用自动换行的 <see cref="Label" /> 同步重排至目标宽度，同时保留有效高度且不清空文本，
+    ///     避免首帧 Y 轴坍缩与抖动；更新后调用 <see cref="Control.UpdateMinimumSize" /> 并向上游祖先容器传播 <see cref="Container.QueueSort" />。
     /// </summary>
     /// <param name="label">目标标签控件。</param>
     /// <param name="targetWidth">目标宽度（像素）。</param>
@@ -168,19 +334,84 @@ public static class GodotUiLayoutMeasure
             return;
         }
 
-        var width = MathF.Max(1f, MathF.Max(targetWidth, label.CustomMinimumSize.X));
+        var width = ComputeWrappedWidth(targetWidth, label.CustomMinimumSize.X, label.Scale.X);
         if (MathF.Abs(label.Size.X - width) <= 0.5f)
         {
             return;
         }
 
-        var savedWrap = label.AutowrapMode;
-        var savedText = label.Text;
-        label.AutowrapMode = TextServer.AutowrapMode.Off;
-        label.Text = string.Empty;
-        label.Size = new Vector2(width, 0f);
-        label.AutowrapMode = savedWrap;
-        label.Text = savedText;
+        // 绝不将 Size.Y 置零或清空 Text，保留当前有效高度以防止首帧高度坍缩/布局抖动。
+        var preservedY = ComputePreservedHeight(
+            label.Size.Y,
+            label.CustomMinimumSize.Y,
+            label.GetCombinedMinimumSize().Y);
+        label.Size = new Vector2(width, preservedY);
+        label.UpdateMinimumSize();
+        PropagateQueueSortToAncestors(label);
+    }
+
+    /// <summary>
+    ///     根据目标可用宽度、自定义最小宽度与局部水平缩放计算安全的自动换行标签局部宽度（纯托管数学函数）。
+    /// </summary>
+    /// <param name="targetWidth">父容器可用宽度（像素）。</param>
+    /// <param name="customMinWidth">标签自定义最小宽度（像素）。</param>
+    /// <param name="scaleX">标签局部水平缩放（默认 <c>1f</c>）。</param>
+    /// <returns>不小于 <c>1f</c> 的目标局部宽度。</returns>
+    public static float ComputeWrappedWidth(float targetWidth, float customMinWidth, float scaleX = 1f)
+    {
+        var safeTarget = float.IsFinite(targetWidth) ? MathF.Max(0f, targetWidth) : 0f;
+        var safeScale = float.IsFinite(scaleX) && scaleX > 0.01f ? scaleX : 1f;
+        var scaledTarget = MathF.Abs(safeScale - 1f) > 0.001f ? safeTarget / safeScale : safeTarget;
+        var safeMin = float.IsFinite(customMinWidth) ? MathF.Max(0f, customMinWidth) : 0f;
+        return MathF.Max(1f, MathF.Max(scaledTarget, safeMin));
+    }
+
+    /// <summary>
+    ///     计算在宽度同步重排期间应保留的有效非零高度，避免设置 <c>Size.Y = 0</c> 导致首帧坍缩（纯托管数学函数）。
+    /// </summary>
+    /// <param name="currentHeight">控件当前高度。</param>
+    /// <param name="customMinHeight">控件自定义最小高度。</param>
+    /// <param name="combinedMinHeight">控件当前组合最小高度。</param>
+    /// <returns>不小于 <c>1f</c> 的安全保留高度。</returns>
+    public static float ComputePreservedHeight(float currentHeight, float customMinHeight, float combinedMinHeight)
+    {
+        var safeCurrent = float.IsFinite(currentHeight) ? MathF.Max(0f, currentHeight) : 0f;
+        var safeCustomMin = float.IsFinite(customMinHeight) ? MathF.Max(0f, customMinHeight) : 0f;
+        var safeCombinedMin = float.IsFinite(combinedMinHeight) ? MathF.Max(0f, combinedMinHeight) : 0f;
+        return MathF.Max(1f, MathF.Max(safeCurrent, MathF.Max(safeCustomMin, safeCombinedMin)));
+    }
+
+    /// <summary>沿父链向上为所有祖先 <see cref="Container" />（含 <see cref="GridContainer" /> 与 <see cref="ScrollContainer" />）触发 <see cref="Container.QueueSort" />。</summary>
+    /// <param name="node">起始节点。</param>
+    private static void PropagateQueueSortToAncestors(Node node)
+    {
+        var current = node.GetParent();
+        while (current is not null && GodotObject.IsInstanceValid(current))
+        {
+            if (current is Container container)
+            {
+                container.QueueSort();
+            }
+
+            current = current.GetParent();
+        }
+    }
+
+    private static void SyncGridChildrenWidths(GridContainer grid, float availableWidth)
+    {
+        var columns = Math.Max(1, grid.Columns);
+        var hSep = Math.Max(0, grid.GetThemeConstant("h_separation"));
+        var cellWidth = MathF.Max(1f, (availableWidth - ((columns - 1) * hSep)) / columns);
+        SyncChildrenWidth(grid, cellWidth);
+    }
+
+    private static void SyncScrollChildrenWidths(ScrollContainer scroll, float availableWidth)
+    {
+        var vBar = scroll.GetVScrollBar();
+        var barWidth = vBar is not null && GodotObject.IsInstanceValid(vBar) && vBar.Visible
+            ? MathF.Max(0f, vBar.Size.X > 0.5f ? vBar.Size.X : vBar.GetCombinedMinimumSize().X)
+            : 0f;
+        SyncChildrenWidth(scroll, MathF.Max(1f, availableWidth - barWidth));
     }
 
     private static void SyncChildrenWidth(Control container, float innerWidth)

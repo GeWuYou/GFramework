@@ -24,6 +24,9 @@ public sealed class GodotAudioBusEffectsController
     private AudioEffectAmplify? _amplify;
     private int _eq6EffectIndex = -1;
     private AudioEffectEQ6? _eq6;
+    private bool _filterPendingSync;
+    private bool _duckingPendingSync;
+    private bool _eq6PendingSync;
 
     /// <summary>初始化指定音频总线的效果控制器。</summary>
     /// <param name="busName">目标音频总线名称（如 <c>"Music"</c> 或 <c>"SFX"</c>）。</param>
@@ -135,17 +138,17 @@ public sealed class GodotAudioBusEffectsController
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
     public void Update(float deltaSeconds)
     {
-        if (_state.Update(deltaSeconds))
+        if (_state.Update(deltaSeconds) || _filterPendingSync)
         {
             ApplyFilterToAudioServer();
         }
 
-        if (_duckingState.Update(deltaSeconds))
+        if (_duckingState.Update(deltaSeconds) || _duckingPendingSync)
         {
             ApplyDuckingToAudioServer();
         }
 
-        if (_eq6State.Update(deltaSeconds))
+        if (_eq6State.Update(deltaSeconds) || _eq6PendingSync)
         {
             ApplyEq6ToAudioServer();
         }
@@ -155,28 +158,33 @@ public sealed class GodotAudioBusEffectsController
     {
         if (!EnsureFilterBound())
         {
+            _filterPendingSync = true;
             return;
         }
 
         _filter!.CutoffHz = _state.CurrentCutoffHz;
         AudioServer.SetBusEffectEnabled(_busIndex, _filterEffectIndex, _state.ShouldEnableEffect);
+        _filterPendingSync = false;
     }
 
     private void ApplyDuckingToAudioServer()
     {
         if (!EnsureAmplifyBound())
         {
+            _duckingPendingSync = true;
             return;
         }
 
         _amplify!.VolumeDb = _duckingState.CurrentGainDb;
         AudioServer.SetBusEffectEnabled(_busIndex, _amplifyEffectIndex, _duckingState.ShouldEnableEffect);
+        _duckingPendingSync = false;
     }
 
     private void ApplyEq6ToAudioServer()
     {
         if (!EnsureEq6Bound())
         {
+            _eq6PendingSync = true;
             return;
         }
 
@@ -186,6 +194,7 @@ public sealed class GodotAudioBusEffectsController
         }
 
         AudioServer.SetBusEffectEnabled(_busIndex, _eq6EffectIndex, _eq6State.ShouldEnableEffect);
+        _eq6PendingSync = false;
     }
 
     private bool EnsureBusResolved()

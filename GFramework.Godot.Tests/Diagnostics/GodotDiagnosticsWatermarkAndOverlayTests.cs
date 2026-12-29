@@ -138,4 +138,60 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
             Assert.That(withCustom, Is.EqualTo("Frame 60\nExtra: OK"));
         });
     }
+
+    /// <summary>验证预算丢弃增量条目时不推进对应水位游标，且带空白的等价条目路径不会导致重复条目失败。</summary>
+    [Test]
+    public void ExportBundleWithWatermark_BudgetDroppedDeltaAndPaddedEntryPath_Should_HoldWatermarkAndNormalize()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gf-diag-budget-" + Guid.NewGuid().ToString("N"));
+        var logsDir = Path.Combine(tempDir, "logs");
+        Directory.CreateDirectory(logsDir);
+        try
+        {
+            using var coordinator = new GodotDiagnosticsCoordinator(
+                tempDir,
+                "1.0.0",
+                skipEngineLogCollection: true,
+                sessionId: "20260401_100000_0002");
+
+            // 写入多条不可压缩伪随机事件，确保触发 MaxBundleBytes 预算丢弃 diagnostic_events.log。
+            var rng = new Random(42);
+            var noise = new byte[48];
+            for (var i = 0; i < 10; i++)
+            {
+                rng.NextBytes(noise);
+                coordinator.RecordEvent("Net", "Warning", Convert.ToHexString(noise));
+            }
+
+            var budget = new DiagnosticBundleBudgetOptions
+            {
+                MaxBundleBytes = 360,
+                DroppablePrefixes = ["diagnostic_events.log"],
+            };
+
+            var droppedExport = coordinator.ExportBundleWithWatermark(
+                "diag_budget",
+                extraEntries: [new DiagnosticBundleEntry("keep.txt", "ok")],
+                logsDirectoryOverride: logsDir,
+                budgetOptions: budget);
+            var watermarkAfterDrop = coordinator.Watermark.Capture();
+
+            var normalizedExport = coordinator.ExportBundleWithWatermark(
+                "diag_norm",
+                extraEntries: [new DiagnosticBundleEntry(" diagnostic_events.log ", "custom-events")],
+                logsDirectoryOverride: logsDir);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(droppedExport.Succeeded, Is.True);
+                Assert.That(watermarkAfterDrop.LastExportedEventSequence, Is.Zero);
+                Assert.That(normalizedExport.Succeeded, Is.True);
+                Assert.That(coordinator.Watermark.Capture().LastExportedEventSequence, Is.EqualTo(10));
+            });
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

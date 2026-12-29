@@ -125,11 +125,12 @@ public sealed class GameplayPrimitivesEnhancementsTests
             StringFunctionResolver = StringFunc,
         };
 
-        var evalOk = BoundedExpressionEvaluator.TryEvaluate(
+        var evalOk = BoundedExpressionEvaluator.TryEvaluateWithResolvers(
             "hasAllTags('fire', \"elite\") ? pow2(atk) + sum3(1, 2, 3) : 0",
             out var result,
             out var evalErr,
             resolvers);
+        var defaultOk = BoundedExpressionEvaluator.TryEvaluate("1 + 2", out var defaultResult, out _, default);
 
         var callsBeforeShortCircuit = stringCalls;
         var shortCircuit = BoundedExpressionEvaluator.Evaluate(
@@ -143,6 +144,8 @@ public sealed class GameplayPrimitivesEnhancementsTests
             Assert.That(evalOk, Is.True);
             Assert.That(evalErr, Is.Null);
             Assert.That(result, Is.EqualTo(31.0).Within(1e-9));
+            Assert.That(defaultOk, Is.True);
+            Assert.That(defaultResult, Is.EqualTo(3.0).Within(1e-9));
             Assert.That(shortCircuit, Is.EqualTo(0.0));
             Assert.That(stringCalls, Is.EqualTo(callsBeforeShortCircuit));
         });
@@ -303,6 +306,63 @@ public sealed class GameplayPrimitivesEnhancementsTests
             Assert.That(ticks, Is.EqualTo([3, 2, 1]));
             Assert.That(expired, Is.EqualTo(["bleed"]));
             Assert.That(restored.HasEffect("bleed"), Is.False);
+        });
+    }
+
+    /// <summary>验证超大有限浮点半径在 FOV 与圆形揭示中不会触发整数转换溢出。</summary>
+    [Test]
+    public void GridVisibilityMask_LargeFiniteRadius_Should_RevealEntireSmallGridWithoutOverflow()
+    {
+        var normalFov = new GridVisibilityMask(3, 3);
+        var hugeFov = new GridVisibilityMask(3, 3);
+        normalFov.RevealFieldOfView(new GridPoint(1, 1), 1024f, static (_, _) => false);
+        hugeFov.RevealFieldOfView(new GridPoint(1, 1), 2147483648f, static (_, _) => false);
+
+        var normalCircle = new GridVisibilityMask(3, 3);
+        var hugeCircle = new GridVisibilityMask(3, 3);
+        normalCircle.RevealCircle(1f, 1f, 1024f);
+        hugeCircle.RevealCircle(1f, 1f, 2147483648f);
+
+        Assert.Multiple(() =>
+        {
+            for (var y = 0; y < 3; y++)
+            {
+                for (var x = 0; x < 3; x++)
+                {
+                    Assert.That(hugeFov.IsVisible(x, y), Is.EqualTo(normalFov.IsVisible(x, y)));
+                    Assert.That(hugeFov.IsVisible(x, y), Is.True);
+                    Assert.That(hugeCircle.IsVisible(x, y), Is.EqualTo(normalCircle.IsVisible(x, y)));
+                    Assert.That(hugeCircle.IsVisible(x, y), Is.True);
+                }
+            }
+        });
+    }
+
+    /// <summary>验证超大层数叠加不发生整数溢出，且周期回调中重建同键效果不会被旧周期衰减误移除。</summary>
+    [Test]
+    public void TimedEffectTracker_LargeStackAdditionAndCallbackReapply_Should_StayConsistent()
+    {
+        var tracker = new TimedEffectTracker<string>(StringComparer.Ordinal);
+        tracker.Apply("burn", durationSeconds: 5.0, TimedEffectStackPolicy.DecayStacksOnTick, stacks: 1, maxStacks: 3, intervalSeconds: 1.0);
+        tracker.Apply("burn", durationSeconds: 5.0, TimedEffectStackPolicy.DecayStacksOnTick, stacks: int.MaxValue, maxStacks: 3, intervalSeconds: 1.0);
+        Assert.That(tracker.GetStacks("burn"), Is.EqualTo(3));
+
+        var expiredKeys = new List<string>();
+        var expiredCount = tracker.Tick(
+            1.1,
+            onPeriodicTick: (key, _) =>
+            {
+                tracker.Remove(key);
+                tracker.Apply(key, durationSeconds: 5.0, TimedEffectStackPolicy.DecayStacksOnTick, stacks: 1, maxStacks: 3, intervalSeconds: 1.0);
+            },
+            onExpired: expiredKeys.Add);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(expiredCount, Is.Zero);
+            Assert.That(expiredKeys, Is.Empty);
+            Assert.That(tracker.HasEffect("burn"), Is.True);
+            Assert.That(tracker.GetStacks("burn"), Is.EqualTo(1));
         });
     }
 }

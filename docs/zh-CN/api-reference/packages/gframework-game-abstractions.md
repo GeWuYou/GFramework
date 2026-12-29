@@ -784,7 +784,7 @@ generated: true
 
 ### `InputRebindOptions` {#type-gframework-game-abstractions-input-inputrebindoptions}
 
-`public sealed class InputRebindOptions`
+`public class InputRebindOptions`
 
 配置输入重绑作用域与保留键过滤策略，避免误修改或误交换引擎内置动作与保留快捷键。
 
@@ -793,6 +793,7 @@ generated: true
 | 构造函数 | `InputRebindOptions()` | — |
 | 属性 | `bool SingleBindingPerAction { get; init; }` | 重绑和应用覆盖时仅保留一个主绑定。默认保留次绑定；不修改原始快照或未参与的动作。 |
 | 属性 | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | 获取用于判定绑定是否属于保留键（如 Escape 或单独修饰键）的谓词。 当谓词返回 `true` 时，重绑与差量导入将拒绝该绑定且不修改当前状态。 |
+| 属性 | `Func<string, string, bool>? AreActionsMutuallyExclusive { get; init; }` | 获取用于判定两个动作是否互斥的谓词；返回 `true` 时两者不可共享同一绑定（触发冲突互换或拒绝）， 返回 `false` 时允许处于不同输入上下文的两个动作共享相同按键。 为 `null` 时默认所有允许重绑的动作两两互斥。 |
 | 属性 | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | 获取静态禁止重绑或覆盖的保留按键绑定集合（如系统返回键或调试热键）。 与 `InputRebindOptions.IsReserved` 共同生效，命中任一条件即拒绝修改。 |
 | 属性 | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | 获取允许参与重绑的输入设备类型白名单；为 `null` 或空时允许所有设备类型。 |
 | 属性 | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | 获取允许被重绑、参与冲突互换以及导出/应用差量覆盖的动作白名单。 为 `null` 时表示存储中的所有动作均可参与重绑。 |
@@ -1058,6 +1059,7 @@ generated: true
 | 方法 | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | 在可选的闭幕/开幕帷幕包裹下串行执行一次跨层切换动作。 返回：切换与开幕全部完成后的异步任务。 |
 | 方法 | `Task StopAsync()` | 立即关闭新转场准入，向当前进行中的转场发送停机取消信号并等待其完整收尾（包含已闭幕帷幕的开幕恢复）。 返回：所有停止调用共享的同一完成任务。 |
 | 方法 | `Task<TResult> RunAsync<TResult>(Func<CancellationToken, Task<TResult>> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | 在可选的闭幕/开幕帷幕包裹下串行执行一次带返回值的跨层切换动作。 返回：核心切换动作的返回值。 |
+| 事件 | `event Action<bool>? TransitioningChanged` | 当转场活动状态发生变化时触发（进入转场时为 `true`，退出转场时为 `false`）， 即使本次调用跳过帷幕动画（`skipAnimation == true`）也会成对触发。 |
 
 ### `ISceneTransitionCurtain` {#type-gframework-game-abstractions-scene-iscenetransitioncurtain}
 
@@ -1618,6 +1620,9 @@ generated: true
 | 属性 | `bool ContinueProcessingWhenPaused { get; init; }` | — |
 | 属性 | `bool Modal { get; init; }` | — |
 | 属性 | `bool PauseWhileVisible { get; init; }` | — |
+| 属性 | `bool RetainInstance { get; init; }` | — |
+| 属性 | `bool? DismissOnScrimClick { get; init; }` | — |
+| 属性 | `bool? ShowScrim { get; init; }` | — |
 | 属性 | `int Layer { get; init; }` | — |
 | 属性 | `PauseGroup PauseGroup { get; init; }` | — |
 | 属性 | `UiInputActionMask CapturedActions { get; init; }` | — |

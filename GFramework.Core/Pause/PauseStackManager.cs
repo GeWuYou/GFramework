@@ -38,6 +38,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     private DestroySnapshot? _pendingDestroySnapshot;
     private bool _isDrainingNotifications;
     private readonly Dictionary<Guid, PauseEntry> _tokenMap = [];
+    private readonly Dictionary<string, PauseToken> _keyedTokens = new(StringComparer.Ordinal);
     private volatile bool _disposed;
 
     /// <summary>
@@ -143,6 +144,95 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
         }
 
         var result = TryPopEntry(token, throwIfDisposed: true);
+        if (result.ShouldNotify)
+        {
+            NotifyHandlers(result.NotifyGroup);
+        }
+
+        return result.Found;
+    }
+
+    /// <summary>
+    /// 以幂等键方式获取指定暂停组的暂停请求；若同一键已处于活跃状态，则不重复叠加暂停深度并返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="key">唯一的暂停键标识（不能为空或空白）。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>新建暂停条目返回 <see langword="true" />；若该键已处于活跃状态返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentException"><paramref name="key" /> 为空或空白时抛出。</exception>
+    public bool Acquire(string key, PauseGroup group = PauseGroup.Global)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        bool shouldNotify;
+        lock (_lock)
+        {
+            ThrowIfDisposed();
+
+            if (_keyedTokens.TryGetValue(key, out var existingToken) && _tokenMap.ContainsKey(existingToken.Id))
+            {
+                return false;
+            }
+
+            var wasPaused = IsPausedInternal(group);
+            var entry = new PauseEntry
+            {
+                TokenId = Guid.NewGuid(),
+                Reason = key,
+                Group = group,
+                Timestamp = DateTime.UtcNow,
+            };
+
+            if (!_pauseStacks.TryGetValue(group, out var stack))
+            {
+                stack = [];
+                _pauseStacks[group] = stack;
+            }
+
+            stack.Add(entry);
+            _tokenMap[entry.TokenId] = entry;
+            _keyedTokens[key] = new PauseToken(entry.TokenId);
+
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.LogDebug("Keyed pause acquired: {Key} (Group: {Group}, Depth: {Depth})", key, group, stack.Count);
+            }
+
+            shouldNotify = !wasPaused;
+        }
+
+        if (shouldNotify)
+        {
+            NotifyHandlers(group);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 按键释放通过 <see cref="Acquire" /> 获取的暂停请求；重复释放或未知键安全返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="key">要释放的暂停键标识。</param>
+    /// <returns>成功释放返回 <see langword="true" />；未找到对应活跃键返回 <see langword="false" />。</returns>
+    public bool Release(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        PopResult result;
+        lock (_lock)
+        {
+            ThrowIfDisposed();
+
+            if (!_keyedTokens.Remove(key, out var token))
+            {
+                return false;
+            }
+
+            result = RemoveEntryLocked(token);
+        }
+
         if (result.ShouldNotify)
         {
             NotifyHandlers(result.NotifyGroup);
@@ -258,12 +348,13 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             var wasPaused = stack.Count > 0;
 
-            // 移除所有令牌
+            // 移除所有令牌及关联的按键暂停索引
             foreach (var entry in stack)
             {
                 _tokenMap.Remove(entry.TokenId);
             }
 
+            RemoveKeyedTokensForGroupLocked(group);
             stack.Clear();
 
             _logger.LogWarning("Cleared all pauses for group: {Group}", group);
@@ -296,6 +387,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             _pauseStacks.Clear();
             _tokenMap.Clear();
+            _keyedTokens.Clear();
 
             _logger.LogWarning("Cleared all pauses for all groups");
         }
@@ -390,6 +482,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _pauseStacks.Clear();
             _notifiedPausedStates.Clear();
             _tokenMap.Clear();
+            _keyedTokens.Clear();
             _handlers.Clear();
             _handlersSnapshot = [];
 
@@ -442,27 +535,86 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
                 return PopResult.NotFound;
             }
 
-            if (!_tokenMap.TryGetValue(token.Id, out var entry))
-            {
-                _logger.LogWarning("Attempted to pop invalid/expired token: {TokenId}", token.Id);
-                return PopResult.NotFound;
-            }
+            return RemoveEntryLocked(token);
+        }
+    }
 
-            var stack = _pauseStacks[entry.Group];
-            var wasPaused = stack.Count > 0;
-            var found = RemoveEntryFromStack(stack, token.Id);
-            if (!found)
-            {
-                return PopResult.NotFound;
-            }
+    private PopResult RemoveEntryLocked(PauseToken token)
+    {
+        if (!_tokenMap.TryGetValue(token.Id, out var entry))
+        {
+            _logger.LogWarning("Attempted to pop invalid/expired token: {TokenId}", token.Id);
+            return PopResult.NotFound;
+        }
 
-            _tokenMap.Remove(token.Id);
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug("Pause popped: {Reason} (Group: {Group}, Remaining: {Remaining})", entry.Reason, entry.Group, stack.Count);
-            }
+        var stack = _pauseStacks[entry.Group];
+        var wasPaused = stack.Count > 0;
+        var found = RemoveEntryFromStack(stack, token.Id);
+        if (!found)
+        {
+            return PopResult.NotFound;
+        }
 
-            return new PopResult(Found: true, wasPaused && stack.Count == 0, entry.Group);
+        _tokenMap.Remove(token.Id);
+        RemoveKeyedTokenByIdLocked(token.Id);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            _logger.LogDebug("Pause popped: {Reason} (Group: {Group}, Remaining: {Remaining})", entry.Reason, entry.Group, stack.Count);
+        }
+
+        return new PopResult(Found: true, wasPaused && stack.Count == 0, entry.Group);
+    }
+
+    private void RemoveKeyedTokensForGroupLocked(PauseGroup group)
+    {
+        if (_keyedTokens.Count == 0)
+        {
+            return;
+        }
+
+        List<string>? toRemove = null;
+        foreach (var kvp in _keyedTokens)
+        {
+            if (!_tokenMap.ContainsKey(kvp.Value.Id))
+            {
+                toRemove ??= [];
+                toRemove.Add(kvp.Key);
+            }
+        }
+
+        if (toRemove is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < toRemove.Count; i++)
+        {
+            _keyedTokens.Remove(toRemove[i]);
+        }
+
+        _ = group;
+    }
+
+    private void RemoveKeyedTokenByIdLocked(Guid tokenId)
+    {
+        if (_keyedTokens.Count == 0)
+        {
+            return;
+        }
+
+        string? matchedKey = null;
+        foreach (var kvp in _keyedTokens)
+        {
+            if (kvp.Value.Id == tokenId)
+            {
+                matchedKey = kvp.Key;
+                break;
+            }
+        }
+
+        if (matchedKey is not null)
+        {
+            _keyedTokens.Remove(matchedKey);
         }
     }
 

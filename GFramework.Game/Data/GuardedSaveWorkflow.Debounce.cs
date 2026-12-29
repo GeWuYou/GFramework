@@ -101,7 +101,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_hasFlushedRevision && revision == _lastFlushedRevision)
+            AdvanceAutoRevisionFloorLocked(revision);
+            if (_hasFlushedRevision && revision <= _lastFlushedRevision)
             {
                 return;
             }
@@ -127,8 +128,24 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     /// <param name="highPriority">是否为高优先级立即刷盘请求。</param>
     public void MarkAutoSaveDirty(bool highPriority = false)
     {
-        var nextRevision = Interlocked.Increment(ref _autoRevisionCounter);
-        MarkAutoSaveDirty(nextRevision, highPriority);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_autoSaveSync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var nextRevision = NextAutoRevisionLocked();
+            if (!_isAutoSaveDirty)
+            {
+                _isAutoSaveDirty = true;
+                _dirtyAgeSeconds = 0.0;
+            }
+
+            _dirtyRevision = nextRevision;
+            _idleElapsedSeconds = 0.0;
+            if (highPriority)
+            {
+                _pendingHighPriorityFlush = true;
+            }
+        }
     }
 
     /// <summary>
@@ -229,7 +246,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_hasFlushedRevision && revision == _lastFlushedRevision)
+            AdvanceAutoRevisionFloorLocked(revision);
+            if (_hasFlushedRevision && revision <= _lastFlushedRevision)
             {
                 autoSaveTask = Task.CompletedTask;
                 return false;
@@ -282,11 +300,24 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            resolvedRevision = revision ?? (_isAutoSaveDirty ? _dirtyRevision : Interlocked.Increment(ref _autoRevisionCounter));
-            if (_hasFlushedRevision && resolvedRevision == _lastFlushedRevision)
+            if (revision is { } explicitRevision)
             {
-                _isAutoSaveDirty = false;
-                _pendingHighPriorityFlush = false;
+                AdvanceAutoRevisionFloorLocked(explicitRevision);
+                resolvedRevision = explicitRevision;
+            }
+            else
+            {
+                resolvedRevision = _isAutoSaveDirty ? _dirtyRevision : NextAutoRevisionLocked();
+            }
+
+            if (_hasFlushedRevision && resolvedRevision <= _lastFlushedRevision)
+            {
+                if (_isAutoSaveDirty && _dirtyRevision == resolvedRevision)
+                {
+                    _isAutoSaveDirty = false;
+                    _pendingHighPriorityFlush = false;
+                }
+
                 autoSaveTask = Task.CompletedTask;
                 return false;
             }
@@ -316,6 +347,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         long batchId;
         TaskCompletionSource? batchTcs;
         Action<DocumentSaveResult> trackedCallback;
+        Action trackedExceptionCallback;
         lock (_autoSaveSync)
         {
             if (!TryReserveTrackedDispatchLocked(capturedGeneration, targetRevision, out var dispatchId))
@@ -328,10 +360,12 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             // 保证排队槽位中的快照始终与最新 _autoSaveDispatchSequence 严格对应，
             // 防止并发调用交错导致旧 dispatchId 覆盖新 dispatchId 后失败无法恢复脏标记。
             trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, dispatchId, onCompleted);
+            trackedExceptionCallback = CreateTrackedAutoSaveExceptionCallback(capturedGeneration, targetRevision, dispatchId);
             autoSaveTask = EnqueueAutoSaveLocked(
                 capturedGeneration,
                 checkpoint,
                 trackedCallback,
+                trackedExceptionCallback,
                 out shouldStartDrain,
                 out batchId,
                 out batchTcs);
@@ -339,7 +373,13 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
 
         if (shouldStartDrain && batchTcs is not null)
         {
-            _ = DrainAutoSaveAsync(batchId, batchTcs, capturedGeneration, checkpoint, trackedCallback);
+            _ = DrainAutoSaveAsync(
+                batchId,
+                batchTcs,
+                capturedGeneration,
+                checkpoint,
+                trackedCallback,
+                trackedExceptionCallback);
         }
 
         return true;
@@ -353,7 +393,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
-        if (_hasFlushedRevision && targetRevision == _lastFlushedRevision)
+        AdvanceAutoRevisionFloorLocked(targetRevision);
+        if (_hasFlushedRevision && targetRevision <= _lastFlushedRevision)
         {
             if (_dirtyRevision == targetRevision)
             {
@@ -366,7 +407,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         }
 
         // 仅清除当前修订号的待派发脏标记，真正的“已成功落盘修订号”延迟到 SaveAsync 返回 Saved 时再提交，
-        // 以确保 WriteFailed 或 Conflict 结果可自动恢复脏态并允许后续安全重试。
+        // 以确保 WriteFailed、Conflict 或异常结果可自动恢复脏态并允许后续安全重试。
         if (_dirtyRevision == targetRevision)
         {
             _isAutoSaveDirty = false;
@@ -406,22 +447,85 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
                             _lastFlushedDispatchId = dispatchId;
                             _lastFlushedRevision = targetRevision;
                             _hasFlushedRevision = true;
+                            AdvanceAutoRevisionFloorLocked(targetRevision);
                         }
                     }
-                    else if (!_isAutoSaveDirty &&
-                             dispatchId == _autoSaveDispatchSequence &&
-                             dispatchId > _lastFlushedDispatchId)
+                    else
                     {
-                        // 仅当没有更新的自动存档派发覆盖本次请求时恢复脏标记，防止旧修订失败回退或污染已入队的新修订。
-                        _isAutoSaveDirty = true;
-                        _dirtyRevision = targetRevision;
-                        _idleElapsedSeconds = 0.0;
+                        RestoreDirtyAfterFailedDispatchLocked(targetRevision, dispatchId);
                     }
                 }
             }
 
             userCallback?.Invoke(result);
         };
+    }
+
+    private Action CreateTrackedAutoSaveExceptionCallback(
+        long capturedGeneration,
+        long targetRevision,
+        long dispatchId)
+    {
+        return () =>
+        {
+            lock (_autoSaveSync)
+            {
+                if (_disposed || Volatile.Read(ref _checkpointGeneration) != capturedGeneration)
+                {
+                    return;
+                }
+
+                if (_hasInFlightRevision && _inFlightRevision == targetRevision && dispatchId == _autoSaveDispatchSequence)
+                {
+                    _hasInFlightRevision = false;
+                }
+
+                RestoreDirtyAfterFailedDispatchLocked(targetRevision, dispatchId);
+            }
+        };
+    }
+
+    private void RestoreDirtyAfterFailedDispatchLocked(long targetRevision, long dispatchId)
+    {
+        if (!_isAutoSaveDirty &&
+            dispatchId == _autoSaveDispatchSequence &&
+            dispatchId > _lastFlushedDispatchId)
+        {
+            // 仅当没有更新的自动存档派发覆盖本次请求时恢复脏标记，防止旧修订失败回退或污染已入队的新修订。
+            _isAutoSaveDirty = true;
+            _dirtyRevision = targetRevision;
+            _idleElapsedSeconds = 0.0;
+        }
+    }
+
+    private void OnUntrackedAutoSaveReplacedQueuedLocked()
+    {
+        _hasInFlightRevision = false;
+    }
+
+    private void AdvanceAutoRevisionFloorLocked(long revision)
+    {
+        if (revision > _autoRevisionCounter)
+        {
+            _autoRevisionCounter = revision;
+        }
+    }
+
+    private long NextAutoRevisionLocked()
+    {
+        var floor = _autoRevisionCounter;
+        if (_hasFlushedRevision && _lastFlushedRevision > floor)
+        {
+            floor = _lastFlushedRevision;
+        }
+
+        if (_isAutoSaveDirty && _dirtyRevision > floor)
+        {
+            floor = _dirtyRevision;
+        }
+
+        _autoRevisionCounter = floor + 1;
+        return _autoRevisionCounter;
     }
 
     private bool CanExecuteAutoSave()
@@ -456,7 +560,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
-        if (_hasFlushedRevision && _dirtyRevision == _lastFlushedRevision)
+        if (_hasFlushedRevision && _dirtyRevision <= _lastFlushedRevision)
         {
             _isAutoSaveDirty = false;
             _pendingHighPriorityFlush = false;

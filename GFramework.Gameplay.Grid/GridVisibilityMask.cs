@@ -128,8 +128,15 @@ public sealed class GridVisibilityMask
         var dcy = (double)cy;
         var r = (double)radius;
         var radiusSq = r * r;
-        var minY = Math.Max(0, (int)Math.Floor(dcy - r));
-        var maxY = Math.Min(Height - 1, (int)Math.Ceiling(dcy + r));
+        var minYDouble = Math.Max(0.0, Math.Floor(dcy - r));
+        var maxYDouble = Math.Min(Height - 1.0, Math.Ceiling(dcy + r));
+        if (minYDouble > maxYDouble)
+        {
+            return;
+        }
+
+        var minY = (int)minYDouble;
+        var maxY = (int)maxYDouble;
 
         for (var y = minY; y <= maxY; y++)
         {
@@ -141,8 +148,15 @@ public sealed class GridVisibilityMask
             }
 
             var halfWidth = Math.Sqrt(radiusSq - dySq);
-            var minX = Math.Max(0, (int)Math.Floor(dcx - halfWidth));
-            var maxX = Math.Min(Width - 1, (int)Math.Ceiling(dcx + halfWidth));
+            var minXDouble = Math.Max(0.0, Math.Floor(dcx - halfWidth));
+            var maxXDouble = Math.Min(Width - 1.0, Math.Ceiling(dcx + halfWidth));
+            if (minXDouble > maxXDouble)
+            {
+                continue;
+            }
+
+            var minX = (int)minXDouble;
+            var maxX = (int)maxXDouble;
             for (var x = minX; x <= maxX; x++)
             {
                 var dx = x - dcx;

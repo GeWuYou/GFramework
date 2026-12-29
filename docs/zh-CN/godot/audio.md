@@ -241,7 +241,7 @@ public static class AudioSettingsSetup
 ### 失焦挂起、流保活看门狗、总线效果与自适应反馈密度 {#effects-and-density}
 
 - **失焦挂起与活跃流保活（`GodotAudioService`）**：窗口失焦或后台挂起时调用 `audio.SetPlaybackSuspended(true)` 会统一暂停当前与新派发的全部播放器（`StreamPaused`）并保留音轨进度；音频设备切换导致循环 BGM/环境音意外停播时，可调用 `audio.EnsureActiveStreamsAlive()` 或在 `GodotAudioServiceOptions.StreamLivenessWatchdogIntervalSeconds` 配置自动巡检周期。派生子类还可直接读取受保护的 `AmbientPlayer` 与 `BgmPlayers`。
-- **低通闷音、增益闪避与 6 段均衡器（`GodotAudioBusEffectsController`）**：除 `SetMuffled(true)` 驱动 `AudioEffectLowPassFilter` 外，还支持 `SetDucking` / `SetDucked` 驱动 `AudioEffectAmplify`（如语音播报时平滑压低音乐），以及 `SetEqBandGainDb` / `SetEq6GainsDb` / `ResetEq6` 驱动 `AudioEffectEQ6`；全部效果器均按需惰性绑定并在回归平直态后自动旁路，零额外开销。
+- **低通闷音、增益闪避与 6 段均衡器（`GodotAudioBusEffectsController`）**：除 `SetMuffled(true)` 驱动 `AudioEffectLowPassFilter` 外，还支持 `SetDucking` / `SetDucked` 驱动 `AudioEffectAmplify`（如语音播报时平滑压低音乐），以及 `SetEqBandGainDb` / `SetEq6GainsDb` / `ResetEq6` 驱动 `AudioEffectEQ6`。非 `immediate: true` 模式下需在宿主 `_Process` 中每帧调用 `busEffects.Update((float)delta)` 推进平滑过渡；全部效果器均按需惰性绑定并在回归平直态后自动旁路，零额外开销。
 - **高密战斗自调节（`FeedbackDensityGovernor`）**：当屏幕里同时有大量受击事件时，结合 `GFramework.Gameplay.Common.Feedback.FeedbackDensityGovernor` 动态拉长冷却并压低非关键音效增益：
 
 ```csharp

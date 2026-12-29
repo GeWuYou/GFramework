@@ -171,6 +171,7 @@ public sealed class FloatingNumberAggregator
                         LifetimeSeconds = Math.Max(existing.LifetimeSeconds, safeLifetime),
                     };
                     _entries[i] = updated;
+                    EnforceSpatialClusterCap(mergedPos, excludeId: existing.Id, maxAllowedOther: _maxPerSpatialCluster - 1);
                     return updated;
                 }
             }
@@ -242,14 +243,14 @@ public sealed class FloatingNumberAggregator
         double lifetimeSeconds)
     {
         EnforceTargetCap(targetId);
-        EnforceSpatialClusterCap(worldPosition);
+        var nextId = ++_nextId;
+        var positioned = ApplyRadialSeparation(worldPosition, excludeIndex: -1, angleSlot: nextId);
+        EnforceSpatialClusterCap(positioned, excludeId: -1, maxAllowedOther: _maxPerSpatialCluster - 1);
         while (_entries.Count >= _maxEntries)
         {
             _entries.RemoveAt(0);
         }
 
-        var nextId = ++_nextId;
-        var positioned = ApplyRadialSeparation(worldPosition, excludeIndex: -1, angleSlot: nextId);
         var entry = new FloatingTextEntry(
             nextId,
             targetId,
@@ -303,15 +304,16 @@ public sealed class FloatingNumberAggregator
         }
     }
 
-    private void EnforceSpatialClusterCap(Vector2 worldPosition)
+    private void EnforceSpatialClusterCap(Vector2 worldPosition, long excludeId, int maxAllowedOther)
     {
         if (_maxPerSpatialCluster <= 0 || _spatialClusterRadiusPx <= 0f)
         {
             return;
         }
 
+        var limit = Math.Max(0, maxAllowedOther);
         var radiusSq = _spatialClusterRadiusPx * _spatialClusterRadiusPx;
-        while (CountEntriesWithinRadius(worldPosition, radiusSq, out var oldestIndex) >= _maxPerSpatialCluster &&
+        while (CountEntriesWithinRadiusExcludingId(worldPosition, radiusSq, excludeId, out var oldestIndex) > limit &&
                oldestIndex >= 0)
         {
             _entries.RemoveAt(oldestIndex);
@@ -332,13 +334,75 @@ public sealed class FloatingNumberAggregator
             return worldPosition;
         }
 
-        var angle = (angleSlot * GoldenAngleRadians) - (MathF.PI * 0.5f);
+        var baseAngle = (angleSlot * GoldenAngleRadians) - (MathF.PI * 0.5f);
         var dist = _radialSeparationPx * (0.65f + (0.25f * Math.Min(nearby - 1, 4)));
-        return worldPosition + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist * 0.65f);
+        var bestPosition = worldPosition;
+        var bestMinDistSq = ComputeMinimumDistanceSq(worldPosition, excludeIndex);
+        const int CandidateCount = 8;
+        const float AngleStep = (MathF.PI * 2f) / CandidateCount;
+        for (var c = 0; c < CandidateCount; c++)
+        {
+            var angle = baseAngle + (c * AngleStep);
+            var candidate = worldPosition + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist * 0.65f);
+            var candidateMinDistSq = ComputeMinimumDistanceSq(candidate, excludeIndex);
+            if (candidateMinDistSq > bestMinDistSq)
+            {
+                bestMinDistSq = candidateMinDistSq;
+                bestPosition = candidate;
+            }
+        }
+
+        return bestPosition;
     }
 
-    private int CountEntriesWithinRadius(Vector2 center, float radiusSq, out int oldestIndex) =>
-        CountEntriesWithinRadius(center, radiusSq, excludeIndex: -1, out oldestIndex);
+    private float ComputeMinimumDistanceSq(Vector2 position, int excludeIndex)
+    {
+        var minDistSq = float.PositiveInfinity;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (i == excludeIndex)
+            {
+                continue;
+            }
+
+            var dx = _entries[i].WorldPosition.X - position.X;
+            var dy = _entries[i].WorldPosition.Y - position.Y;
+            var distSq = (dx * dx) + (dy * dy);
+            if (distSq < minDistSq)
+            {
+                minDistSq = distSq;
+            }
+        }
+
+        return minDistSq;
+    }
+
+    private int CountEntriesWithinRadiusExcludingId(Vector2 center, float radiusSq, long excludeId, out int oldestIndex)
+    {
+        var count = 0;
+        oldestIndex = -1;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (excludeId >= 0 && _entries[i].Id == excludeId)
+            {
+                continue;
+            }
+
+            var dx = _entries[i].WorldPosition.X - center.X;
+            var dy = _entries[i].WorldPosition.Y - center.Y;
+            if (((dx * dx) + (dy * dy)) <= radiusSq)
+            {
+                if (oldestIndex < 0)
+                {
+                    oldestIndex = i;
+                }
+
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     private int CountEntriesWithinRadius(Vector2 center, float radiusSq, int excludeIndex, out int oldestIndex)
     {

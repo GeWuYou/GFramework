@@ -181,4 +181,52 @@ public sealed class VfxAndCameraEnhancementsTests
         coordinator.TriggerImpact(traumaAmount: 0.1f, hitstopSeconds: 0.05);
         Assert.That(coordinator.IsHitstopActive, Is.True);
     }
+
+    /// <summary>验证飘字合并与径向分离均遵守空间聚簇上限，且径向分离不会把条目推得比初始位置更接近已有文字。</summary>
+    [Test]
+    public void FloatingNumberAggregator_MergeClusterCapAndSafeRadialSeparation_Should_Hold()
+    {
+        var mergeAgg = new FloatingNumberAggregator(
+            maxEntries: 16,
+            mergeWindowSeconds: 0.5,
+            riseSpeedPxPerSecond: 40f,
+            maxPerTarget: 0,
+            maxPerSpatialCluster: 1,
+            spatialClusterRadiusPx: 40f,
+            radialSeparationPx: 0f);
+        mergeAgg.PushNumber(1L, "dmg", 10, new Vector2(0f, 0f), Colors.White);
+        mergeAgg.PushNumber(2L, "dmg", 20, new Vector2(100f, 0f), Colors.White);
+        mergeAgg.PushNumber(2L, "dmg", 5, new Vector2(0f, 0f), Colors.White);
+
+        var separationAgg = new FloatingNumberAggregator(
+            maxEntries: 16,
+            mergeWindowSeconds: 0.0,
+            riseSpeedPxPerSecond: 40f,
+            maxPerTarget: 0,
+            maxPerSpatialCluster: 0,
+            spatialClusterRadiusPx: 36f,
+            radialSeparationPx: 16f);
+        var p1 = separationAgg.PushText("A", new Vector2(0f, 0f), Colors.White);
+        var p2 = separationAgg.PushText("B", new Vector2(10f, 0f), Colors.White);
+
+        var postSepClusterAgg = new FloatingNumberAggregator(
+            maxEntries: 16,
+            mergeWindowSeconds: 0.0,
+            riseSpeedPxPerSecond: 40f,
+            maxPerTarget: 0,
+            maxPerSpatialCluster: 1,
+            spatialClusterRadiusPx: 1f,
+            radialSeparationPx: 16f);
+        postSepClusterAgg.PushText("First", new Vector2(0f, 0f), Colors.White);
+        postSepClusterAgg.PushText("Second", new Vector2(10f, 0f), Colors.White);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mergeAgg.Entries, Has.Count.EqualTo(1));
+            Assert.That(mergeAgg.Entries[0].TargetId, Is.EqualTo(2L));
+            Assert.That(mergeAgg.Entries[0].Amount, Is.EqualTo(25.0));
+            Assert.That(p2.WorldPosition.DistanceTo(p1.WorldPosition), Is.GreaterThanOrEqualTo(10f - 1e-4f));
+            Assert.That(postSepClusterAgg.Entries[0].WorldPosition.DistanceTo(postSepClusterAgg.Entries[^1].WorldPosition), Is.GreaterThan(1f));
+        });
+    }
 }

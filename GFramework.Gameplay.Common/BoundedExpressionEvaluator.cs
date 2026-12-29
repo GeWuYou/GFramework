@@ -151,7 +151,7 @@ public static class BoundedExpressionEvaluator
     /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
     /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
     /// <returns>求值成功返回 <see langword="true" />。</returns>
-    public static bool TryEvaluate(
+    public static bool TryEvaluateWithResolvers(
         string expression,
         out double value,
         out string? error,

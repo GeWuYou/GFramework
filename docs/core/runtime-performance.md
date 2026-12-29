@@ -157,8 +157,8 @@ using GFramework.Godot.UI;
 var result = await coordinator.ExportBundleWithWatermarkAsync(
     fileNamePrefix: "diag",
     entryFactory: prev => [new DiagnosticBundleEntry("summary.txt", $"PrevExport={prev.ExportIndex}")],
-    monitorNode: perfMonitorNode).ConfigureAwait(false);
+    monitorNode: perfMonitorNode);
 
-// Append live diagnostic lines beneath the FPS badge
+// Append live diagnostic lines beneath the FPS badge (back on the Godot main thread)
 fpsOverlay.ExtraLinesProvider = () => $"Entities: {activeEntities}\nActiveViewports: {activeViewports}";
 ```

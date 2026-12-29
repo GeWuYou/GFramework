@@ -148,16 +148,17 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InvalidConfigurationOption));
 
     /// <summary>
-    ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>.
+    ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>
+    ///     or <c>GodotControlAnchors.Pin*</c>.
     /// </summary>
     public static readonly DiagnosticDescriptor BareSetAnchorsPreset = new(
         id: AnalyzerDiagnosticIds.BareSetAnchorsPreset,
-        title: "Prefer SetAnchorsAndOffsetsPreset over SetAnchorsPreset",
-        messageFormat: "Avoid bare SetAnchorsPreset on '{0}'; call SetAnchorsAndOffsetsPreset instead so offsets are synchronized with the anchor preset",
+        title: "Prefer SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin* over SetAnchorsPreset",
+        messageFormat: "Avoid bare SetAnchorsPreset on '{0}'; call SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin* instead so offsets are synchronized with the anchor preset",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "SetAnchorsPreset retains stale offsets on programmatic controls and can collapse or misalign fullscreen overlays and modal containers.",
+        description: "SetAnchorsPreset retains stale offsets on programmatic controls and can collapse or misalign fullscreen overlays and modal containers. Prefer SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin*.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.BareSetAnchorsPreset));
 
     /// <summary>

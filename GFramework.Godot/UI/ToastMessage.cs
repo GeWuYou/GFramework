@@ -20,4 +20,15 @@ public sealed record ToastMessage(
     double DurationSeconds,
     double RemainingSeconds,
     string? DeduplicationKey = null,
-    int RepeatCount = 1);
+    int RepeatCount = 1)
+{
+    /// <summary>获取消息优先级（默认 <see cref="ToastPriority.Normal" />），用于满载时的淘汰判定。</summary>
+    public ToastPriority Priority { get; init; } = ToastPriority.Normal;
+
+    /// <summary>获取该消息当前是否暂停过期倒计时（例如鼠标悬停阅读时）。</summary>
+    public bool IsExpirationPaused
+    {
+        get;
+        init;
+    }
+}

@@ -27,6 +27,7 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly HashSet<InputDeviceKind>? _allowedDeviceKinds;
     private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
+    private readonly Func<string, string, bool>? _areActionsMutuallyExclusive;
     private readonly InputBindingDescriptor[]? _reservedBindings;
     private readonly InputRebindOptions? _options;
 
@@ -52,6 +53,7 @@ public sealed class InputBindingStore : IInputBindingStore
         _allowedActions = BuildAllowedActions(options?.AllowedActions);
         _allowedDeviceKinds = options?.AllowedDeviceKinds is { Count: > 0 } devices ? [.. devices] : null;
         _isReserved = options?.IsReserved;
+        _areActionsMutuallyExclusive = options?.AreActionsMutuallyExclusive;
         _reservedBindings = BuildReservedBindings(options?.ReservedBindings);
         _singleBinding = options?.SingleBindingPerAction == true;
     }
@@ -237,6 +239,7 @@ public sealed class InputBindingStore : IInputBindingStore
             {
                 if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
                     !IsActionAllowed(pair.Key) ||
+                    !AreActionsMutuallyExclusive(ownerAction, pair.Key) ||
                     (preservedActions is not null && preservedActions.Contains(pair.Key)) ||
                     pair.Value.Count <= 1)
                 {
@@ -408,20 +411,24 @@ public sealed class InputBindingStore : IInputBindingStore
             return new InputRebindResult(trim, actionName, SwappedActionName: null, previousPrimary, binding);
         }
 
-        var existingOwner = FindOwner(actionName, binding);
-        if (existingOwner is not null)
+        var conflictingOwners = FindConflictingOwners(actionName, binding);
+        string? swappedOwner = null;
+        if (conflictingOwners.Count > 0)
         {
-            if (!swapIfTaken)
+            // 启用上下文互斥谓词时，若多个互斥动作同时持有目标键，1 对 N 互换存在歧义，直接拒绝而不留下半冲突；
+            // 未配置互斥谓词时保持 v4.0.0 既有单持有者互换行为。
+            if (!swapIfTaken || (_areActionsMutuallyExclusive is not null && conflictingOwners.Count > 1))
             {
                 return new InputRebindResult(
                     Changed: false,
                     actionName,
-                    existingOwner,
+                    conflictingOwners[0],
                     previousPrimary,
                     binding);
             }
 
-            var ownerBindings = GetOrCreateBindings(existingOwner);
+            swappedOwner = conflictingOwners[0];
+            var ownerBindings = GetOrCreateBindings(swappedOwner);
             if (_singleBinding)
             {
                 ReplaceSingle(ownerBindings, previousPrimary);
@@ -436,7 +443,7 @@ public sealed class InputBindingStore : IInputBindingStore
         return new InputRebindResult(
             Changed: true,
             actionName,
-            existingOwner,
+            swappedOwner,
             previousPrimary,
             binding);
     }
@@ -711,22 +718,29 @@ public sealed class InputBindingStore : IInputBindingStore
         return bindings;
     }
 
-    private string? FindOwner(string excludedActionName, InputBindingDescriptor binding)
+    private bool AreActionsMutuallyExclusive(string firstAction, string secondAction)
     {
+        return _areActionsMutuallyExclusive is null || _areActionsMutuallyExclusive(firstAction, secondAction);
+    }
+
+    private List<string> FindConflictingOwners(string excludedActionName, InputBindingDescriptor binding)
+    {
+        var owners = new List<string>();
         foreach (var pair in _currentBindings)
         {
             if (string.Equals(pair.Key, excludedActionName, StringComparison.Ordinal) ||
-                !IsActionAllowed(pair.Key))
+                !IsActionAllowed(pair.Key) ||
+                !AreActionsMutuallyExclusive(excludedActionName, pair.Key))
             {
                 continue;
             }
 
             if (pair.Value.Exists(existing => AreEquivalent(existing, binding)))
             {
-                return pair.Key;
+                owners.Add(pair.Key);
             }
         }
 
-        return null;
+        return owners;
     }
 }

@@ -49,6 +49,18 @@ public sealed class AudioRuntimeEnhancementsTests
             Assert.That(
                 GodotAudioService.ShouldReviveStream(hasRequestedTrack: false, hasStream: true, isPlaying: false, isStreamPaused: false, isSuppressed: false, isSuspended: false, 0f, -72f),
                 Is.False);
+            Assert.That(
+                GodotAudioService.ShouldReviveStream(
+                    hasRequestedTrack: true,
+                    hasStream: true,
+                    isPlaying: false,
+                    isStreamPaused: false,
+                    isSuppressed: false,
+                    isSuspended: false,
+                    volumeDb: -6f,
+                    silentDb: -72f,
+                    isLooping: false),
+                Is.False);
         });
     }
 

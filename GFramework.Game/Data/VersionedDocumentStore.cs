@@ -31,6 +31,11 @@ public sealed class VersionedDocumentStore<T> : IDisposable
 {
     private const string DefaultVersionPropertyName = "version";
     private const string FallbackVersionPropertyName = "schemaVersion";
+    private static readonly JsonDocumentOptions s_migrationJsonOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
 
     private readonly IStorage? _storage;
     private readonly IStorageBackup _backup;
@@ -185,6 +190,19 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     ///     为 <see langword="null" /> 时自动推断迁移图中声明的最高目标版本。
     /// </summary>
     public int? TargetVersion
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置是否允许自动执行包含有损步骤（<see cref="SaveMigrationStep.IsLossy" />）或降级步骤的迁移路径（默认 <see langword="false" />）。
+    /// </summary>
+    /// <remarks>
+    ///     为 <see langword="false" /> 时，若规划出的迁移路径包含有损转换或版本降级，加载将返回 <see cref="DocumentLoadStatus.IncompatibleVersion" />
+    ///     并保留原盘指纹，避免调用方在未经玩家确认的情况下直接覆写旧存档。
+    /// </remarks>
+    public bool AllowLossyAutoMigration
     {
         get;
         set;
@@ -538,6 +556,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             targetVersion.Value,
             matchedPropertyName,
             fingerprint,
+            AllowLossyAutoMigration,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -548,9 +567,10 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         int targetVersion,
         string versionPropertyName,
         string fingerprint,
+        bool allowLossyAutoMigration,
         CancellationToken cancellationToken)
     {
-        if (!TryPlanMigration(graph, sourceVersion, targetVersion, fingerprint, out var path, out var planFailure))
+        if (!TryPlanMigration(graph, sourceVersion, targetVersion, fingerprint, allowLossyAutoMigration, out var path, out var planFailure))
         {
             return (utf8Payload, false, planFailure);
         }
@@ -585,12 +605,26 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         int sourceVersion,
         int targetVersion,
         string fingerprint,
+        bool allowLossyAutoMigration,
         out IReadOnlyList<SaveMigrationStep> path,
         out DocumentLoadResult<T>? failure)
     {
         try
         {
             path = graph.Plan(sourceVersion, targetVersion);
+            if (!allowLossyAutoMigration && PathRequiresConfirmation(path))
+            {
+                path = [];
+                failure = new DocumentLoadResult<T>(
+                    DocumentLoadStatus.IncompatibleVersion,
+                    default,
+                    Fingerprint: fingerprint,
+                    Message: string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Migration from version '{sourceVersion}' to '{targetVersion}' is lossy or a downgrade and requires explicit confirmation."));
+                return false;
+            }
+
             failure = null;
             return true;
         }
@@ -607,6 +641,20 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         }
     }
 
+    private static bool PathRequiresConfirmation(IReadOnlyList<SaveMigrationStep> path)
+    {
+        for (var i = 0; i < path.Count; i++)
+        {
+            var step = path[i];
+            if (step.IsLossy || step.ToVersion < step.FromVersion)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool TryParseRootJsonObject(
         ReadOnlySpan<byte> utf8Payload,
         string fingerprint,
@@ -615,7 +663,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
         try
         {
-            rootObject = JsonNode.Parse(utf8Payload) as JsonObject;
+            rootObject = JsonNode.Parse(utf8Payload, nodeOptions: null, documentOptions: s_migrationJsonOptions) as JsonObject;
             failure = null;
             return true;
         }

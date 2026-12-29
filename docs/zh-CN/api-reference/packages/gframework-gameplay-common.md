@@ -40,8 +40,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryEvaluate(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | 使用组合解析器尝试对表达式求值，捕获语法错误、未知变量/函数、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
 | 方法 | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | 尝试对表达式求值，捕获语法错误、未知变量、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
+| 方法 | `bool TryEvaluateWithResolvers(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | 使用组合解析器尝试对表达式求值，捕获语法错误、未知变量/函数、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
 | 方法 | `bool TryValidate(string expression, out string? error, int maxDepth, int maxTokens, bool allowCustomFunctions)` | 对表达式执行静态语法、词元预算与嵌套深度校验（不触发任何变量或自定义函数求值副作用）。 返回：表达式语法与预算合法返回 `true`。 |
 | 方法 | `double Evaluate(string expression, Func<string, double?>? variableResolver, BoundedExpressionFunctionResolver? functionResolver, BoundedExpressionStringFunctionResolver? stringFunctionResolver, int maxDepth, int maxTokens)` | 使用自定义变量、数值函数与字符串参数函数解析委托对表达式求值。 返回：求值结果。 |
 | 方法 | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | 使用自定义变量解析委托对表达式求值。 返回：求值结果。 |
@@ -418,10 +418,13 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SlashCommandRegistry()` | — |
+| 属性 | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | 获取或设置默认命令可见性过滤器；在 `SlashCommandRegistry.GetVisibleDefinitions()` 与 `SlashCommandRegistry.Complete(string)` 中生效。 返回 `false` 的命令将从帮助展示与自动补全中隐藏。 |
 | 属性 | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | 获取按注册顺序排列的全部主命令定义。 |
 | 方法 | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | 对命令行输入执行引号与转义感知分词（支持双引号与单引号包裹含空格参数）。 返回：分词成功返回 `true`。 |
-| 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | 获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。 返回：所有 `SlashCommandDefinition.IsHidden` 为 `false` 的命令定义列表。 |
+| 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | 获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。 返回：所有可见命令定义列表。 |
+| 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | 获取按注册顺序排列且通过可见性过滤器的主命令定义。 返回：符合可见性条件的主命令定义列表。 |
 | 方法 | `IReadOnlyList<string> Complete(string? prefix)` | 按给定输入前缀返回匹配的补全建议列表： 若输入处于命令名位置，返回非隐藏主命令列表（带前导 `/`）； 若命令名后已包含空格且目标命令注册了 `SlashCommandDefinition.ArgumentCompleter`，返回补全后的完整命令行建议。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
+| 方法 | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | 按给定输入前缀与可选可见性过滤器返回匹配的补全建议列表。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
 | 方法 | `IReadOnlyList<string> CompleteArguments(string? input)` | 当输入已包含命令名与空格时，返回当前参数位的原始候选参数列表（不含命令前缀）。 返回：按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。 |
 | 方法 | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | 注册一条斜杠命令及其别名。 返回：当前注册表实例（便于链式注册）。 |
 | 方法 | `SlashCommandResult Execute(string? input)` | 执行一行原始命令行输入（允许带或不带前导 `/`），完成引号分词、参数个数校验并调用已注册处理器。 返回：命令执行结果。 |

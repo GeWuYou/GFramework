@@ -157,8 +157,8 @@ using GFramework.Godot.UI;
 var result = await coordinator.ExportBundleWithWatermarkAsync(
     fileNamePrefix: "diag",
     entryFactory: prev => [new DiagnosticBundleEntry("summary.txt", $"PrevExport={prev.ExportIndex}")],
-    monitorNode: perfMonitorNode).ConfigureAwait(false);
+    monitorNode: perfMonitorNode);
 
-// 在 FPS 角标下方追加业务侧诊断行
+// 在 Godot 主线程恢复后于 FPS 角标下方追加业务侧诊断行
 fpsOverlay.ExtraLinesProvider = () => $"Entities: {activeEntities}\nActiveViewports: {activeViewports}";
 ```

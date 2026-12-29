@@ -40,8 +40,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryEvaluate(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | — |
 | Method | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | — |
+| Method | `bool TryEvaluateWithResolvers(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | — |
 | Method | `bool TryValidate(string expression, out string? error, int maxDepth, int maxTokens, bool allowCustomFunctions)` | — |
 | Method | `double Evaluate(string expression, Func<string, double?>? variableResolver, BoundedExpressionFunctionResolver? functionResolver, BoundedExpressionStringFunctionResolver? stringFunctionResolver, int maxDepth, int maxTokens)` | — |
 | Method | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | — |
@@ -390,10 +390,13 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SlashCommandRegistry()` | — |
+| Property | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | — |
 | Property | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | — |
 | Method | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | — |
+| Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> Complete(string? prefix)` | — |
+| Method | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> CompleteArguments(string? input)` | — |
 | Method | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | — |
 | Method | `SlashCommandResult Execute(string? input)` | — |

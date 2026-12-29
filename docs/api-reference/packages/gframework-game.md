@@ -307,6 +307,7 @@ Read-only source content differences supplied to pure document recovery during p
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Constructor | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
+| Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
 | Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
@@ -689,6 +690,7 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | --- | --- | --- |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Constructor | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
@@ -868,6 +870,7 @@ Composes game services through standard DI without requiring framework component
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service with a deferred route configuration callback that receives the built `IServiceProvider`. Returns: The same collection. |
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service; its native host and dispatcher remain owned by the caller. Returns: The same collection. |
 | Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher)` | Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation. Returns: The same collection. |
+| Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher, bool pauseDuringTransition, PauseGroup pauseGroup)` | Registers one cross-layer scene transition coordinator with optional pause-stack integration during transitions, respecting an explicitly registered implementation. Returns: The same collection. |
 
 ### `InlineGameDispatcher` {#type-gframework-game-runtime-inlinegamedispatcher}
 
@@ -944,11 +947,13 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher)` | — |
+| Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher, IPauseStackManager? pauseManager, PauseGroup pauseGroup)` | — |
 | Property | `bool IsTransitioning { get; }` | Inherited documentation. |
 | Method | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
 | Method | `Task<TResult> RunAsync<TResult>(Func<CancellationToken, Task<TResult>> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
+| Event | `event Action<bool>? TransitioningChanged` | Inherited documentation. |
 
 ### `SceneTransitionPipeline` {#type-gframework-game-scene-scenetransitionpipeline}
 
@@ -1262,6 +1267,8 @@ Registers typed view factories at the composition root. A service takes a stable
 | Method | `UiRegistry Register<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, Func<TArgs, UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a dialog whose view submits a typed result through its explicit context. Returns: This registry for composition. |
 | Method | `UiRegistry Register<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory)` | Registers a page or window with typed arguments and an instance-specific close context. Returns: This registry for composition. |
 | Method | `UiRegistry Register<TResult>(UiDialogRoute<TResult> route, Func<UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a parameterless dialog whose view submits a typed result through its explicit context. Returns: This registry for composition. |
+| Method | `UiRegistry RegisterRetained(UiRoute route, Func<UiViewContext, CancellationToken, Task<IUiView>> factory, Func<IUiView, UiViewContext, CancellationToken, Task>? onRebind)` | Registers a parameterless retained page or window whose single view instance is hidden on close and reused on subsequent opens. Returns: This registry for composition. |
+| Method | `UiRegistry RegisterRetained<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory, Func<IUiView, TArgs, UiViewContext, CancellationToken, Task>? onRebind)` | Registers a retained page or window whose single view instance is hidden on close and reused on subsequent opens, forcing `UiRouteOptions.RetainInstance` to `true` and `UiRouteOptions.AllowMultiple` to `false` in the stored route policy. Returns: This registry for composition. |
 
 ### `UiService` {#type-gframework-game-ui-uiservice}
 

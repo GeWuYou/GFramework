@@ -18,6 +18,24 @@ public interface ISceneTransitionCoordinator : IAsyncDisposable
     }
 
     /// <summary>
+    ///     当转场活动状态发生变化时触发（进入转场时为 <see langword="true" />，退出转场时为 <see langword="false" />），
+    ///     即使本次调用跳过帷幕动画（<c>skipAnimation == true</c>）也会成对触发。
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "MA0046:Use EventHandler<T> to declare events",
+        Justification = "Explicit boolean transition callback contract exposed for lightweight transition state observers.")]
+    event Action<bool>? TransitioningChanged
+    {
+        add
+        {
+        }
+        remove
+        {
+        }
+    }
+
+    /// <summary>
     ///     在可选的闭幕/开幕帷幕包裹下串行执行一次跨层切换动作。
     /// </summary>
     /// <param name="transitionAction">在闭幕后执行的核心切换逻辑。</param>

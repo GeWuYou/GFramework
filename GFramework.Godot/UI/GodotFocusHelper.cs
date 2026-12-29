@@ -1,0 +1,329 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace GFramework.Godot.UI;
+
+/// <summary>
+///     Godot 模态焦点陷阱与焦点保存/恢复辅助工具：
+///     支持在活动模态子树内循环 Tab / Shift+Tab 焦点、在打开前保存当前焦点控件，
+///     并在关闭时按“先前焦点 -> 下层活动 UI -> <c>SceneMountRoot</c> 下 HUD 控件”顺序安全恢复焦点。
+/// </summary>
+public static class GodotFocusHelper
+{
+    private static readonly StringName UiFocusNextAction = new("ui_focus_next");
+    private static readonly StringName UiFocusPrevAction = new("ui_focus_prev");
+
+    /// <summary>
+    ///     计算循环焦点列表中下一个焦点目标的索引（纯托管数学函数）。
+    /// </summary>
+    /// <param name="currentIndex">当前聚焦控件在候选列表中的索引；不在列表中时传 <c>-1</c>。</param>
+    /// <param name="count">候选可聚焦控件总数。</param>
+    /// <param name="backwards">为 <see langword="true" /> 时向后循环（Shift+Tab）；否则向前循环（Tab）。</param>
+    /// <returns>下一个焦点索引；候选列表为空时返回 <c>-1</c>。</returns>
+    public static int ComputeNextFocusIndex(int currentIndex, int count, bool backwards)
+    {
+        if (count <= 0)
+        {
+            return -1;
+        }
+
+        if (currentIndex < 0 || currentIndex >= count)
+        {
+            return backwards ? count - 1 : 0;
+        }
+
+        return (currentIndex + (backwards ? -1 : 1) + count) % count;
+    }
+
+    /// <summary>
+    ///     从一组候选焦点索引中选出首个仍可接收焦点的项，体现“先前焦点 -> 回退视图 -> SceneMountRoot HUD”的确定性优先级（纯托管辅助）。
+    /// </summary>
+    /// <typeparam name="TControl">控件或测试替身类型。</typeparam>
+    /// <param name="previousOwner">打开前保存的原焦点控件。</param>
+    /// <param name="fallbackControls">次选回退焦点控件序列（如当前最前活动视图内控件）。</param>
+    /// <param name="sceneHudControls">末选场景 HUD 控件序列（如 <c>SceneMountRoot</c> 子树内控件）。</param>
+    /// <param name="canFocus">判定控件当前是否有效且可聚焦的谓词。</param>
+    /// <returns>选中的焦点目标；无可用目标时返回 <see langword="null" />。</returns>
+    public static TControl? SelectRestorableFocusTarget<TControl>(
+        TControl? previousOwner,
+        IEnumerable<TControl>? fallbackControls,
+        IEnumerable<TControl>? sceneHudControls,
+        Func<TControl, bool> canFocus)
+        where TControl : class
+    {
+        ArgumentNullException.ThrowIfNull(canFocus);
+        if (previousOwner is not null && canFocus(previousOwner))
+        {
+            return previousOwner;
+        }
+
+        if (fallbackControls is not null)
+        {
+            foreach (var candidate in fallbackControls)
+            {
+                if (candidate is not null && canFocus(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        if (sceneHudControls is not null)
+        {
+            foreach (var candidate in sceneHudControls)
+            {
+                if (candidate is not null && canFocus(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     判断控件当前是否有效、在场景树内可见、未被禁用且允许接收焦点。
+    /// </summary>
+    /// <param name="control">待检查控件。</param>
+    /// <returns>可安全调用 <see cref="Control.GrabFocus()" /> 时返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control and SceneTree state.")]
+    public static bool CanReceiveFocus(Control? control) =>
+        control is not null &&
+        GodotObject.IsInstanceValid(control) &&
+        control.IsInsideTree() &&
+        control.IsVisibleInTree() &&
+        !control.IsQueuedForDeletion() &&
+        control.GetFocusModeWithOverride() != Control.FocusModeEnum.None &&
+        control is not BaseButton { Disabled: true };
+
+    /// <summary>
+    ///     按前序遍历收集子树内所有可键盘聚焦的控件列表。
+    /// </summary>
+    /// <param name="root">子树根节点。</param>
+    /// <param name="includeClickOnly">为 <see langword="true" /> 时同时包含 <see cref="Control.FocusModeEnum.Click" /> 控件；默认仅收集 <see cref="Control.FocusModeEnum.All" />。</param>
+    /// <returns>可聚焦控件只读列表。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Traverses live Godot Node hierarchy.")]
+    public static IReadOnlyList<Control> CollectFocusableControls(Node root, bool includeClickOnly = false)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (!GodotObject.IsInstanceValid(root))
+        {
+            return [];
+        }
+
+        var results = new List<Control>();
+        foreach (var control in GodotUiView.EnumerateControls(root))
+        {
+            if (!CanReceiveFocus(control))
+            {
+                continue;
+            }
+
+            var mode = control.GetFocusModeWithOverride();
+            if (mode == Control.FocusModeEnum.All || (includeClickOnly && mode != Control.FocusModeEnum.None))
+            {
+                results.Add(control);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    ///     在模态子树内将焦点向前（Tab）或向后（Shift+Tab）循环移动一个位置；若当前焦点落在子树外则强制拉回子树首/末控件。
+    /// </summary>
+    /// <param name="modalRoot">活动模态根节点。</param>
+    /// <param name="backwards">是否反向循环（Shift+Tab）。</param>
+    /// <returns>成功将焦点移动至子树内有效控件时返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot Viewport focus APIs.")]
+    public static bool TryCycleFocusInSubtree(Node modalRoot, bool backwards)
+    {
+        ArgumentNullException.ThrowIfNull(modalRoot);
+        if (!GodotObject.IsInstanceValid(modalRoot) || !modalRoot.IsInsideTree())
+        {
+            return false;
+        }
+
+        var focusables = CollectFocusableControls(modalRoot);
+        if (focusables.Count == 0)
+        {
+            focusables = CollectFocusableControls(modalRoot, includeClickOnly: true);
+        }
+
+        if (focusables.Count == 0)
+        {
+            return false;
+        }
+
+        var current = modalRoot.GetViewport()?.GuiGetFocusOwner();
+        var currentIndex = -1;
+        if (current is not null)
+        {
+            for (var i = 0; i < focusables.Count; i++)
+            {
+                if (ReferenceEquals(focusables[i], current))
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+        }
+
+        var nextIndex = ComputeNextFocusIndex(currentIndex, focusables.Count, backwards);
+        if (nextIndex < 0)
+        {
+            return false;
+        }
+
+        focusables[nextIndex].GrabFocus();
+        return true;
+    }
+
+    /// <summary>
+    ///     拦截模态子树内的 Tab / Shift+Tab（或 <c>ui_focus_next</c> / <c>ui_focus_prev</c>）输入事件并执行焦点陷阱循环。
+    /// </summary>
+    /// <param name="modalRoot">活动模态根节点。</param>
+    /// <param name="inputEvent">原生输入事件。</param>
+    /// <returns>已消费该事件并在模态内循环焦点时返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot InputEvent and Viewport APIs.")]
+    public static bool HandleFocusTrapInput(Node modalRoot, InputEvent inputEvent)
+    {
+        ArgumentNullException.ThrowIfNull(modalRoot);
+        ArgumentNullException.ThrowIfNull(inputEvent);
+        if (!GodotObject.IsInstanceValid(modalRoot) || !modalRoot.IsInsideTree() || inputEvent.IsEcho())
+        {
+            return false;
+        }
+
+        bool? backwards = null;
+        if (inputEvent is InputEventKey { Pressed: true, Keycode: Key.Tab } keyEvent)
+        {
+            backwards = keyEvent.ShiftPressed;
+        }
+        else if (inputEvent.IsActionPressed(UiFocusPrevAction))
+        {
+            backwards = true;
+        }
+        else if (inputEvent.IsActionPressed(UiFocusNextAction))
+        {
+            backwards = false;
+        }
+
+        if (backwards is null)
+        {
+            return false;
+        }
+
+        var cycled = TryCycleFocusInSubtree(modalRoot, backwards.Value);
+        if (cycled)
+        {
+            modalRoot.GetViewport()?.SetInputAsHandled();
+        }
+
+        return cycled;
+    }
+
+    /// <summary>
+    ///     捕获当前视口中有效的焦点持有控件，供模态打开前保存。
+    /// </summary>
+    /// <param name="contextNode">场景树中的参考节点。</param>
+    /// <returns>当前有效焦点控件；无焦点或未入树时返回 <see langword="null" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot Viewport focus APIs.")]
+    public static Control? CaptureFocusOwner(Node? contextNode)
+    {
+        if (contextNode is null || !GodotObject.IsInstanceValid(contextNode) || !contextNode.IsInsideTree())
+        {
+            return null;
+        }
+
+        var owner = contextNode.GetViewport()?.GuiGetFocusOwner();
+        return owner is not null && GodotObject.IsInstanceValid(owner) && !owner.IsQueuedForDeletion()
+            ? owner
+            : null;
+    }
+
+    /// <summary>
+    ///     将焦点聚焦到指定子树的首选初始控件或首个可聚焦控件。
+    /// </summary>
+    /// <param name="root">目标子树根节点。</param>
+    /// <returns>成功聚焦到某个控件返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot Control focus APIs.")]
+    public static bool FocusFirstControl(Node root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (!GodotObject.IsInstanceValid(root) || !root.IsInsideTree())
+        {
+            return false;
+        }
+
+        if (root is IGodotUiInitialFocus initialFocus &&
+            initialFocus.GetInitialFocusControl() is { } preferred &&
+            CanReceiveFocus(preferred))
+        {
+            preferred.GrabFocus();
+            return true;
+        }
+
+        var allControls = CollectFocusableControls(root);
+        if (allControls.Count > 0)
+        {
+            allControls[0].GrabFocus();
+            return true;
+        }
+
+        var clickControls = CollectFocusableControls(root, includeClickOnly: true);
+        if (clickControls.Count > 0)
+        {
+            clickControls[0].GrabFocus();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     在模态关闭后尝试恢复先前焦点；若原焦点已失效或不可见，依次回退至 <paramref name="fallbackRoot" /> 与
+    ///     <paramref name="sceneMountRoot" />（例如挂载于玩法场景根节点下的 HUD 控件），全部不可用时释放残留无效焦点。
+    /// </summary>
+    /// <param name="previousOwner">打开前保存的原焦点控件。</param>
+    /// <param name="fallbackRoot">可选下层活动 UI 子树根节点。</param>
+    /// <param name="sceneMountRoot">可选场景挂载根节点（用于恢复玩法 HUD 焦点）。</param>
+    /// <param name="viewportContext">用于释放无效焦点的场景树参考节点。</param>
+    /// <returns>成功恢复到有效焦点控件返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot Viewport and Control focus APIs.")]
+    public static bool RestoreFocusOrFallback(
+        Control? previousOwner,
+        Node? fallbackRoot = null,
+        Node? sceneMountRoot = null,
+        Node? viewportContext = null)
+    {
+        var fallbackList = fallbackRoot is not null && GodotObject.IsInstanceValid(fallbackRoot) && fallbackRoot.IsInsideTree()
+            ? CollectFocusableControls(fallbackRoot)
+            : null;
+        var sceneList = sceneMountRoot is not null && GodotObject.IsInstanceValid(sceneMountRoot) && sceneMountRoot.IsInsideTree()
+            ? CollectFocusableControls(sceneMountRoot)
+            : null;
+
+        var selected = SelectRestorableFocusTarget(previousOwner, fallbackList, sceneList, CanReceiveFocus);
+        if (selected is not null)
+        {
+            selected.GrabFocus();
+            return true;
+        }
+
+        var context = viewportContext ?? fallbackRoot ?? sceneMountRoot;
+        if (context is not null && GodotObject.IsInstanceValid(context) && context.IsInsideTree())
+        {
+            var currentOwner = context.GetViewport()?.GuiGetFocusOwner();
+            if (currentOwner is null || !CanReceiveFocus(currentOwner))
+            {
+                context.GetViewport()?.GuiReleaseFocus();
+            }
+        }
+
+        return false;
+    }
+}

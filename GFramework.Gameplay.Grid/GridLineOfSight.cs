@@ -300,7 +300,11 @@ public static class GridLineOfSight
         }
 
         markVisible(origin.X, origin.Y);
-        var maxRow = (int)MathF.Floor(radius);
+        var maxBoundSpan = Math.Max(
+            Math.Max((long)origin.X - bounds.X, (long)bounds.Right - 1 - origin.X),
+            Math.Max((long)origin.Y - bounds.Y, (long)bounds.Bottom - 1 - origin.Y));
+        var flooredRadius = Math.Floor((double)radius);
+        var maxRow = (int)Math.Min(flooredRadius, maxBoundSpan);
         if (maxRow <= 0)
         {
             return;

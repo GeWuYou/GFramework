@@ -37,7 +37,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private Task _pendingAutoSave = Task.CompletedTask;
     private TaskCompletionSource? _activeBatchTcs;
     private long _activeBatchId;
-    private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted)? _queuedAutoSave;
+    private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted, Action? OnException)? _queuedAutoSave;
     private (long Generation, long WriteVersion, string? ExpectedFingerprint)? _pendingCheckpointCleanup;
     private int _activeCheckpointOps;
     private bool _checkpointGateDisposed;
@@ -238,11 +238,18 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
                 return Task.CompletedTask;
             }
 
+            // 若原始 EnqueueAutoSave 覆盖了此前处于排队状态的带追踪请求，需同步解除失效的在途修订占位。
+            if (_queuedAutoSave is { OnException: not null })
+            {
+                OnUntrackedAutoSaveReplacedQueuedLocked();
+            }
+
             enqueued = true;
             batchTask = EnqueueAutoSaveLocked(
                 expectedGeneration,
                 checkpoint,
                 onCompleted,
+                onException: null,
                 out shouldStartDrain,
                 out batchId,
                 out batchTcs);
@@ -250,7 +257,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
 
         if (shouldStartDrain && batchTcs is not null)
         {
-            _ = DrainAutoSaveAsync(batchId, batchTcs, expectedGeneration, checkpoint, onCompleted);
+            _ = DrainAutoSaveAsync(batchId, batchTcs, expectedGeneration, checkpoint, onCompleted, initialException: null);
         }
 
         return batchTask;
@@ -260,13 +267,14 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         long expectedGeneration,
         TCheckpoint checkpoint,
         Action<DocumentSaveResult>? onCompleted,
+        Action? onException,
         out bool shouldStartDrain,
         out long batchId,
         out TaskCompletionSource? batchTcs)
     {
         if (_activeBatchTcs is not null)
         {
-            _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted);
+            _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted, onException);
             shouldStartDrain = false;
             batchId = 0;
             batchTcs = null;
@@ -541,9 +549,14 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         TaskCompletionSource batchTcs,
         long initialGeneration,
         TCheckpoint initialCheckpoint,
-        Action<DocumentSaveResult>? initialCompleted)
+        Action<DocumentSaveResult>? initialCompleted,
+        Action? initialException)
     {
-        var current = (Generation: initialGeneration, Checkpoint: initialCheckpoint, OnCompleted: initialCompleted);
+        var current = (
+            Generation: initialGeneration,
+            Checkpoint: initialCheckpoint,
+            OnCompleted: initialCompleted,
+            OnException: initialException);
         List<Exception>? batchExceptions = null;
         try
         {
@@ -591,7 +604,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     private async Task<(bool ShouldContinue, Exception? ItemException)> ExecuteAutoSaveItemAsync(
-        (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted) item)
+        (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted, Action? OnException) item)
     {
         if (_disposed || Volatile.Read(ref _checkpointGeneration) != item.Generation)
         {
@@ -623,6 +636,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         }
         catch (Exception ex)
         {
+            item.OnException?.Invoke();
             return (!_disposed, ex);
         }
         finally

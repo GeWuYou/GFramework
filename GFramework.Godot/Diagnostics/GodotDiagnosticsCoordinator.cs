@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
@@ -454,7 +455,17 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         var result = ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride);
         if (result.Succeeded)
         {
-            _ = Watermark.Commit(exportIndex, stampUtc, alertSequence, hitchSequence, eventSequence, currentLogByteLength);
+            CommitWatermarkForExportedEntries(
+                exportIndex,
+                stampUtc,
+                previousWatermark,
+                alertSequence,
+                hitchSequence,
+                eventSequence,
+                currentLogByteLength,
+                entries,
+                budgetOptions,
+                result.FilePath);
         }
 
         return result;
@@ -549,7 +560,17 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             cancellationToken).ConfigureAwait(false);
         if (result.Succeeded)
         {
-            _ = Watermark.Commit(exportIndex, stampUtc, alertSequence, hitchSequence, eventSequence, currentLogByteLength);
+            CommitWatermarkForExportedEntries(
+                exportIndex,
+                stampUtc,
+                previousWatermark,
+                alertSequence,
+                hitchSequence,
+                eventSequence,
+                currentLogByteLength,
+                entries,
+                budgetOptions,
+                result.FilePath);
         }
 
         return result;
@@ -617,17 +638,119 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         entries.Add(new DiagnosticBundleEntry("perf_warnings.log", string.Join('\n', lines)));
     }
 
+    private void CommitWatermarkForExportedEntries(
+        int exportIndex,
+        DateTime stampUtc,
+        DiagnosticExportWatermarkSnapshot previousWatermark,
+        long alertSequence,
+        long hitchSequence,
+        long eventSequence,
+        long currentLogByteLength,
+        List<DiagnosticBundleEntry> plannedEntries,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string archivePath)
+    {
+        var committedAlertSequence = alertSequence;
+        var committedEventSequence = eventSequence;
+        var committedLogOffset = currentLogByteLength;
+
+        if (budgetOptions is not null && !string.IsNullOrWhiteSpace(archivePath) && File.Exists(archivePath))
+        {
+            var exportedLengths = ReadArchiveEntryLengths(archivePath);
+            if (committedLogOffset > previousWatermark.LastEngineLogByteOffset &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "godot_engine_delta.log"))
+            {
+                committedLogOffset = previousWatermark.LastEngineLogByteOffset;
+            }
+
+            if (committedEventSequence > previousWatermark.LastExportedEventSequence &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "diagnostic_events.log"))
+            {
+                committedEventSequence = previousWatermark.LastExportedEventSequence;
+            }
+
+            if (committedAlertSequence > previousWatermark.LastExportedAlertSequence &&
+                HasEntryPath(plannedEntries, "perf_warnings.log") &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "perf_warnings.log"))
+            {
+                committedAlertSequence = previousWatermark.LastExportedAlertSequence;
+            }
+        }
+
+        _ = Watermark.Commit(
+            exportIndex,
+            stampUtc,
+            committedAlertSequence,
+            hitchSequence,
+            committedEventSequence,
+            committedLogOffset);
+    }
+
+    private static Dictionary<string, long> ReadArchiveEntryLengths(string archivePath)
+    {
+        var lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        using var archive = ZipFile.OpenRead(archivePath);
+        foreach (var entry in archive.Entries)
+        {
+            lengths[entry.FullName] = entry.Length;
+        }
+
+        return lengths;
+    }
+
+    private static bool WasEntryPreservedUntrimmed(
+        List<DiagnosticBundleEntry> plannedEntries,
+        Dictionary<string, long> exportedLengths,
+        string targetPath)
+    {
+        var normalizedTarget = ZipDiagnosticBundleWriter.NormalizeEntryPath(targetPath);
+        for (var i = 0; i < plannedEntries.Count; i++)
+        {
+            if (TryNormalizeEntryPath(plannedEntries[i].EntryPath, out var normalized) &&
+                string.Equals(normalized, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                var expectedBytes = Encoding.UTF8.GetByteCount(plannedEntries[i].Content ?? string.Empty);
+                return exportedLengths.TryGetValue(normalizedTarget, out var actualBytes) &&
+                       actualBytes >= expectedBytes;
+            }
+        }
+
+        return true;
+    }
+
     private static bool HasEntryPath(List<DiagnosticBundleEntry> entries, string targetPath)
     {
+        var normalizedTarget = ZipDiagnosticBundleWriter.NormalizeEntryPath(targetPath);
         foreach (var entry in entries)
         {
-            if (string.Equals(entry.EntryPath, targetPath, StringComparison.OrdinalIgnoreCase))
+            if (TryNormalizeEntryPath(entry.EntryPath, out var normalized) &&
+                string.Equals(normalized, normalizedTarget, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool TryNormalizeEntryPath(string? entryPath, out string normalized)
+    {
+        if (string.IsNullOrWhiteSpace(entryPath))
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        try
+        {
+            normalized = ZipDiagnosticBundleWriter.NormalizeEntryPath(entryPath);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            normalized = string.Empty;
+            return false;
+        }
     }
 
     /// <inheritdoc />

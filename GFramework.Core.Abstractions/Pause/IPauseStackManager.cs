@@ -26,6 +26,23 @@ public interface IPauseStackManager : IAsyncDisposable
     bool Pop(PauseToken token);
 
     /// <summary>
+    /// 以幂等键方式获取指定暂停组的暂停请求；若同一键已处于活跃状态，则不重复叠加暂停深度。
+    /// </summary>
+    /// <param name="key">唯一的暂停键标识（不能为空或空白）。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>新建暂停条目返回 <see langword="true" />；若该键已持有活跃暂停则返回 <see langword="false" />。</returns>
+    bool Acquire(string key, PauseGroup group = PauseGroup.Global) =>
+        throw new NotSupportedException("Keyed pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
+    /// 按键释放通过 <see cref="Acquire" /> 获取的暂停请求；若该键当前未持有暂停则安全返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="key">要释放的暂停键标识。</param>
+    /// <returns>成功释放返回 <see langword="true" />；未找到对应活跃键返回 <see langword="false" />。</returns>
+    bool Release(string key) =>
+        throw new NotSupportedException("Keyed pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
     /// 查询指定组是否暂停
     /// </summary>
     /// <param name="group">暂停组</param>

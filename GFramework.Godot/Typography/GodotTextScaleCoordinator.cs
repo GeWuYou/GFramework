@@ -34,6 +34,7 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     private readonly Func<TRole, Font?>? _roleFontResolver;
     private readonly Func<Font?>? _defaultFontResolver;
     private readonly TRole _defaultBodyRole;
+    private readonly TPreset _baselinePreset;
     private readonly IReadOnlyList<StringName> _regularFontThemeTypes;
     private readonly IReadOnlyList<(StringName ThemeType, TRole Role)> _scaledThemeTypes;
     private readonly ConditionalWeakTable<Control, TrackedControlEntry> _controlEntries = [];
@@ -67,7 +68,8 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         _defaultBodyRole = defaultBodyRole;
         _regularFontThemeTypes = regularFontThemeTypes ?? [];
         _scaledThemeTypes = scaledThemeTypes ?? [];
-        CurrentPreset = _presetNormalizer(initialPreset);
+        _baselinePreset = _presetNormalizer(initialPreset);
+        CurrentPreset = _baselinePreset;
     }
 
     /// <summary>获取当前生效的全局文字字号档位。</summary>
@@ -90,6 +92,21 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     /// <param name="preset">字号档位。</param>
     /// <returns>解析后的像素字号。</returns>
     public int ResolveSize(TRole role, TPreset preset) => Math.Max(8, _sizeResolver(role, _presetNormalizer(preset)));
+
+    /// <summary>
+    ///     根据当前档位相对于初始基准档位的正文缩放倍率，为画布绘制（如 <c>CanvasItem.DrawString</c>）解析并钳制像素字号。
+    /// </summary>
+    /// <param name="baseSize">基准像素字号。</param>
+    /// <param name="minSize">允许的最小像素字号。</param>
+    /// <param name="maxSize">允许的最大像素字号。</param>
+    /// <returns>按当前文字档位缩放并钳制至 <c>[minSize, maxSize]</c> 的像素字号。</returns>
+    public int ResolveCanvasSize(int baseSize, int minSize, int maxSize)
+    {
+        var baselineBody = Math.Max(1, ResolveSize(_defaultBodyRole, _baselinePreset));
+        var currentBody = Math.Max(1, ResolveSize(_defaultBodyRole, CurrentPreset));
+        var scale = currentBody / (float)baselineBody;
+        return GodotTextScaleCoordinator.ResolveCanvasSize(baseSize, scale, minSize, maxSize);
+    }
 
     /// <summary>
     ///     为单个控件应用语义字号与可选角色字体，并登记安全的 <see cref="Node.TreeExiting" /> 自动注销追踪。
@@ -303,5 +320,99 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
             get;
             set;
         }
+    }
+}
+
+/// <summary>
+///     非泛型静态入口与默认工厂，提供开箱即用的内置语义字号表以及画布绘制字号钳制工具。
+/// </summary>
+public static class GodotTextScaleCoordinator
+{
+    /// <summary>
+    ///     使用内置 <see cref="GodotFontRole" /> 与 <see cref="GodotTextScalePreset" /> 枚举创建默认文字缩放协调器。
+    /// </summary>
+    /// <param name="initialPreset">初始字号档位（默认 <see cref="GodotTextScalePreset.Standard" />）。</param>
+    /// <param name="roleFontResolver">可选的角色专属字体解析器。</param>
+    /// <param name="defaultFontResolver">可选的默认正文字体解析器。</param>
+    /// <param name="regularFontThemeTypes">需要同步应用默认字体的主题控件类型名称集合。</param>
+    /// <param name="scaledThemeTypes">需要同步应用语义字号的主题控件类型与角色映射集合。</param>
+    /// <returns>配置完成的默认协调器实例。</returns>
+    public static GodotTextScaleCoordinator<GodotFontRole, GodotTextScalePreset> CreateDefault(
+        GodotTextScalePreset initialPreset = GodotTextScalePreset.Standard,
+        Func<GodotFontRole, Font?>? roleFontResolver = null,
+        Func<Font?>? defaultFontResolver = null,
+        IReadOnlyList<StringName>? regularFontThemeTypes = null,
+        IReadOnlyList<(StringName ThemeType, GodotFontRole Role)>? scaledThemeTypes = null)
+    {
+        return new GodotTextScaleCoordinator<GodotFontRole, GodotTextScalePreset>(
+            initialPreset,
+            GodotFontRole.Body,
+            ResolveDefaultSize,
+            NormalizeDefaultPreset,
+            roleFontResolver,
+            defaultFontResolver,
+            regularFontThemeTypes,
+            scaledThemeTypes);
+    }
+
+    /// <summary>
+    ///     将画布绘制字号安全钳制到合法像素区间 <c>[minSize, maxSize]</c>（当区间反转时自动对齐上界）。
+    /// </summary>
+    /// <param name="baseSize">基准像素字号。</param>
+    /// <param name="minSize">最小像素字号下限。</param>
+    /// <param name="maxSize">最大像素字号上限。</param>
+    /// <returns>安全钳制后的像素字号。</returns>
+    public static int ResolveCanvasSize(int baseSize, int minSize, int maxSize) =>
+        ResolveCanvasSize(baseSize, scale: 1f, minSize, maxSize);
+
+    /// <summary>
+    ///     将画布绘制字号按指定倍率缩放后安全钳制到 <c>[minSize, maxSize]</c>。
+    /// </summary>
+    /// <param name="baseSize">基准像素字号。</param>
+    /// <param name="scale">文字缩放倍率（非有限或非正值回退为 <c>1f</c>）。</param>
+    /// <param name="minSize">最小像素字号下限。</param>
+    /// <param name="maxSize">最大像素字号上限。</param>
+    /// <returns>缩放并钳制后的像素字号。</returns>
+    public static int ResolveCanvasSize(int baseSize, float scale, int minSize, int maxSize)
+    {
+        var safeMin = Math.Max(1, minSize);
+        var safeMax = Math.Max(safeMin, maxSize);
+        var safeScale = float.IsFinite(scale) && scale > 0f ? scale : 1f;
+        var scaled = (int)MathF.Round(Math.Max(1, baseSize) * safeScale, MidpointRounding.AwayFromZero);
+        return Math.Clamp(scaled, safeMin, safeMax);
+    }
+
+    /// <summary>规范化默认字号档位枚举值，防止越界反序列化值。</summary>
+    /// <param name="preset">待规范化档位。</param>
+    /// <returns>合法档位枚举值。</returns>
+    public static GodotTextScalePreset NormalizeDefaultPreset(GodotTextScalePreset preset) =>
+        Enum.IsDefined(preset) ? preset : GodotTextScalePreset.Standard;
+
+    /// <summary>按内置默认语义阶梯解析指定角色与档位的像素字号。</summary>
+    /// <param name="role">内置语义字号角色。</param>
+    /// <param name="preset">内置文字缩放档位。</param>
+    /// <returns>像素字号。</returns>
+    public static int ResolveDefaultSize(GodotFontRole role, GodotTextScalePreset preset)
+    {
+        var baseSize = role switch
+        {
+            GodotFontRole.Caption => 13,
+            GodotFontRole.Body => 16,
+            GodotFontRole.Subtitle => 20,
+            GodotFontRole.Title => 26,
+            GodotFontRole.Display => 32,
+            GodotFontRole.NumericHud => 18,
+            _ => 16,
+        };
+
+        var scale = NormalizeDefaultPreset(preset) switch
+        {
+            GodotTextScalePreset.Compact => 0.90f,
+            GodotTextScalePreset.Large => 1.15f,
+            GodotTextScalePreset.ExtraLarge => 1.30f,
+            _ => 1.00f,
+        };
+
+        return ResolveCanvasSize(baseSize, scale, minSize: 10, maxSize: 96);
     }
 }

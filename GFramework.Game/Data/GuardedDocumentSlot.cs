@@ -99,6 +99,15 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     }
 
     /// <summary>
+    ///     获取或设置是否允许自动执行包含有损步骤（<see cref="SaveMigrationStep.IsLossy" />）或降级步骤的迁移路径（默认 <see langword="false" />）。
+    /// </summary>
+    public bool AllowLossyAutoMigration
+    {
+        get => _store.AllowLossyAutoMigration;
+        set => _store.AllowLossyAutoMigration = value;
+    }
+
+    /// <summary>
     ///     获取或设置读取 JSON 文档版本号时优先检查的根属性名。
     /// </summary>
     public string VersionPropertyName

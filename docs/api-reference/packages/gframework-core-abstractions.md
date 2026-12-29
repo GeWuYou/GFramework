@@ -923,8 +923,10 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `bool Acquire(string key, PauseGroup group)` | — |
 | Method | `bool IsPaused(PauseGroup group)` | — |
 | Method | `bool Pop(PauseToken token)` | — |
+| Method | `bool Release(string key)` | — |
 | Method | `IDisposable PauseScope(string reason, PauseGroup group)` | — |
 | Method | `int GetPauseDepth(PauseGroup group)` | — |
 | Method | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | — |

@@ -20,14 +20,31 @@ public sealed class SlashCommandRegistry
     /// <summary>获取按注册顺序排列的全部主命令定义。</summary>
     public IReadOnlyList<SlashCommandDefinition> Definitions => _definitions;
 
+    /// <summary>
+    ///     获取或设置默认命令可见性过滤器；在 <see cref="GetVisibleDefinitions()" /> 与 <see cref="Complete(string?)" /> 中生效。
+    ///     返回 <see langword="false" /> 的命令将从帮助展示与自动补全中隐藏。
+    /// </summary>
+    public Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。</summary>
-    /// <returns>所有 <see cref="SlashCommandDefinition.IsHidden" /> 为 <see langword="false" /> 的命令定义列表。</returns>
-    public IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()
+    /// <returns>所有可见命令定义列表。</returns>
+    public IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions() =>
+        GetVisibleDefinitions(visibilityFilter: null);
+
+    /// <summary>获取按注册顺序排列且通过可见性过滤器的主命令定义。</summary>
+    /// <param name="visibilityFilter">可选附加可见性过滤谓词；为空时仅应用 <see cref="SlashCommandDefinition.IsHidden" /> 与 <see cref="DefaultVisibilityFilter" />。</param>
+    /// <returns>符合可见性条件的主命令定义列表。</returns>
+    public IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(
+        Func<SlashCommandDefinition, bool>? visibilityFilter)
     {
         var visible = new List<SlashCommandDefinition>(_definitions.Count);
         for (var i = 0; i < _definitions.Count; i++)
         {
-            if (!_definitions[i].IsHidden)
+            if (IsDefinitionVisible(_definitions[i], visibilityFilter))
             {
                 visible.Add(_definitions[i]);
             }
@@ -144,10 +161,18 @@ public sealed class SlashCommandRegistry
     /// </summary>
     /// <param name="prefix">用户输入前缀（可含或不含前导 <c>/</c>）。</param>
     /// <returns>匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。</returns>
-    public IReadOnlyList<string> Complete(string? prefix)
+    public IReadOnlyList<string> Complete(string? prefix) => Complete(prefix, visibilityFilter: null);
+
+    /// <summary>
+    ///     按给定输入前缀与可选可见性过滤器返回匹配的补全建议列表。
+    /// </summary>
+    /// <param name="prefix">用户输入前缀（可含或不含前导 <c>/</c>）。</param>
+    /// <param name="visibilityFilter">可选附加可见性过滤谓词。</param>
+    /// <returns>匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。</returns>
+    public IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)
     {
         var raw = prefix ?? string.Empty;
-        if (TryBuildArgumentCompletions(raw, fullLine: true, out var argSuggestions))
+        if (TryBuildArgumentCompletions(raw, fullLine: true, visibilityFilter, out var argSuggestions))
         {
             return argSuggestions;
         }
@@ -156,7 +181,7 @@ public sealed class SlashCommandRegistry
         var matches = new List<string>();
         foreach (var def in _definitions)
         {
-            if (def.IsHidden)
+            if (!IsDefinitionVisible(def, visibilityFilter))
             {
                 continue;
             }
@@ -178,12 +203,33 @@ public sealed class SlashCommandRegistry
     /// <returns>按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。</returns>
     public IReadOnlyList<string> CompleteArguments(string? input)
     {
-        return TryBuildArgumentCompletions(input ?? string.Empty, fullLine: false, out var results)
+        return TryBuildArgumentCompletions(input ?? string.Empty, fullLine: false, visibilityFilter: null, out var results)
             ? results
             : [];
     }
 
-    private bool TryBuildArgumentCompletions(string raw, bool fullLine, out IReadOnlyList<string> suggestions)
+    private bool IsDefinitionVisible(
+        SlashCommandDefinition definition,
+        Func<SlashCommandDefinition, bool>? visibilityFilter)
+    {
+        if (definition.IsHidden)
+        {
+            return false;
+        }
+
+        if (DefaultVisibilityFilter is not null && !DefaultVisibilityFilter(definition))
+        {
+            return false;
+        }
+
+        return visibilityFilter is null || visibilityFilter(definition);
+    }
+
+    private bool TryBuildArgumentCompletions(
+        string raw,
+        bool fullLine,
+        Func<SlashCommandDefinition, bool>? visibilityFilter,
+        out IReadOnlyList<string> suggestions)
     {
         suggestions = [];
         var trimmedStart = raw.TrimStart();
@@ -199,7 +245,10 @@ public sealed class SlashCommandRegistry
         }
 
         var commandName = tokens[0].TrimStart('/');
-        if (commandName.Length == 0 || !_lookup.TryGetValue(commandName, out var definition) || definition.ArgumentCompleter is null)
+        if (commandName.Length == 0 ||
+            !_lookup.TryGetValue(commandName, out var definition) ||
+            !IsDefinitionVisible(definition, visibilityFilter) ||
+            definition.ArgumentCompleter is null)
         {
             return false;
         }

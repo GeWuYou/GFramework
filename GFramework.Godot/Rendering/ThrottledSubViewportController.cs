@@ -182,11 +182,9 @@ public sealed class ThrottledSubViewportController : IDisposable
         if (ToggleChildrenProcessModeWhenIdle)
         {
             var desiredMode = ResolveChildProcessMode(shouldRender, _isPaused, toggleChildrenWhenIdle: true, ActiveChildProcessMode);
-            if (_lastAppliedChildProcessMode != desiredMode)
-            {
-                ApplyChildrenProcessMode(viewport, desiredMode);
-                _lastAppliedChildProcessMode = desiredMode;
-            }
+            // 逐个校验子节点当前模式，确保动态新增的子节点也能即时同步到目标处理模式。
+            ApplyChildrenProcessMode(viewport, desiredMode);
+            _lastAppliedChildProcessMode = desiredMode;
         }
         else if (_lastAppliedChildProcessMode == Node.ProcessModeEnum.Disabled)
         {
@@ -211,7 +209,7 @@ public sealed class ThrottledSubViewportController : IDisposable
         for (var i = 0; i < count; i++)
         {
             var child = viewport.GetChild(i);
-            if (GodotObject.IsInstanceValid(child))
+            if (GodotObject.IsInstanceValid(child) && child.ProcessMode != mode)
             {
                 child.ProcessMode = mode;
             }
