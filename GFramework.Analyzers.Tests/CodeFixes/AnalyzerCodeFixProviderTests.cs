@@ -955,6 +955,74 @@ public sealed class AnalyzerCodeFixProviderTests
     }
 
     /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> declines unawaited <c>AcquireAsync</c> inside
+    ///     <see langword="lock" /> or <see langword="unsafe" /> blocks where C# forbids <see langword="await" />.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_DeclinesUnawaitedAcquireAsyncInsideLockOrUnsafeContext()
+    {
+        const string lockedAsyncSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class LockedAsyncCaller
+            {
+                private readonly object _gate = new();
+
+                public async Task LoadAsync(IResourceManager resources)
+                {
+                    lock (_gate)
+                    {
+                        resources.AcquireAsync<string>("ui/banner");
+                    }
+
+                    await Task.CompletedTask;
+                }
+            }
+            """;
+
+        const string unsafeAsyncSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class UnsafeAsyncCaller
+            {
+                public async Task LoadAsync(IResourceManager resources)
+                {
+                    unsafe
+                    {
+                        resources.AcquireAsync<string>("ui/banner");
+                    }
+
+                    await Task.CompletedTask;
+                }
+            }
+            """;
+
+        var lockedTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/LockedAsyncCaller.cs", lockedAsyncSource)],
+                "game/LockedAsyncCaller.cs")
+            .ConfigureAwait(false);
+
+        var unsafeTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/UnsafeAsyncCaller.cs", unsafeAsyncSource)],
+                "game/UnsafeAsyncCaller.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lockedTitles, Is.Empty);
+            Assert.That(unsafeTitles, Is.Empty);
+        });
+    }
+
+    /// <summary>
     ///     Verifies <see cref="DeterminismCodeFixProvider" /> remaps named and reordered <c>Random.Next</c> arguments
     ///     (<c>minValue</c>/<c>maxValue</c>) to <c>DeterministicRandom.NextInt</c> (<c>minInclusive</c>/<c>maxExclusive</c>).
     /// </summary>

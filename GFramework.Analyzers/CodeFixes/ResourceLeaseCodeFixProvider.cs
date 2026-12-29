@@ -220,10 +220,11 @@ public sealed class ResourceLeaseCodeFixProvider : CodeFixProvider
 
         // An unawaited AcquireAsync(...) returns Task<IResourceHandle<T>> or ValueTask<IResourceHandle<T>>.
         // Wrapping an unawaited Task in 'using var' would dispose the Task instead of the resource lease,
-        // so only offer the fix when we can safely prepend 'await' inside an async enclosing function.
+        // so only offer the fix when the awaited result is disposable and 'await' is legal at this site
+        // (inside an async function and outside lock/unsafe/fixed blocks).
         if (IsAwaitableTaskType(type))
         {
-            return IsInsideAsyncFunction(statement)
+            return IsAwaitableDisposableTaskType(type) && CanAwaitAt(statement)
                 ? StatementCaptureMode.WrapWithAwait
                 : StatementCaptureMode.Decline;
         }
@@ -249,6 +250,19 @@ public sealed class ResourceLeaseCodeFixProvider : CodeFixProvider
                || string.Equals(metadataName, "System.Threading.Tasks.ValueTask<TResult>", StringComparison.Ordinal);
     }
 
+    private static bool IsAwaitableDisposableTaskType(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol { TypeArguments.Length: 1 } named)
+        {
+            return false;
+        }
+
+        var metadataName = named.OriginalDefinition.ToDisplayString();
+        var isGenericTask = string.Equals(metadataName, "System.Threading.Tasks.Task<TResult>", StringComparison.Ordinal)
+                            || string.Equals(metadataName, "System.Threading.Tasks.ValueTask<TResult>", StringComparison.Ordinal);
+        return isGenericTask && ImplementsIDisposable(named.TypeArguments[0]);
+    }
+
     private static bool ImplementsIDisposable(ITypeSymbol type)
     {
         if (string.Equals(type.ToDisplayString(), "System.IDisposable", StringComparison.Ordinal))
@@ -267,20 +281,56 @@ public sealed class ResourceLeaseCodeFixProvider : CodeFixProvider
         return false;
     }
 
-    private static bool IsInsideAsyncFunction(SyntaxNode node)
+    private static bool CanAwaitAt(SyntaxNode node)
+    {
+        return TryFindEnclosingAsyncFunction(node, out var enclosingAsyncFunction)
+               && !HasEnclosingUnsafeContext(enclosingAsyncFunction);
+    }
+
+    private static bool TryFindEnclosingAsyncFunction(SyntaxNode node, out SyntaxNode enclosingAsyncFunction)
     {
         foreach (var ancestor in node.Ancestors())
         {
             switch (ancestor)
             {
+                // C# forbids 'await' inside lock statements (CS1996) and unsafe/fixed contexts (CS4034).
+                case LockStatementSyntax or UnsafeStatementSyntax or FixedStatementSyntax:
+                    enclosingAsyncFunction = null!;
+                    return false;
                 case AnonymousFunctionExpressionSyntax anonymousFunction:
+                    enclosingAsyncFunction = anonymousFunction;
                     return anonymousFunction.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 case LocalFunctionStatementSyntax localFunction:
-                    return localFunction.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                    enclosingAsyncFunction = localFunction;
+                    return localFunction.Modifiers.Any(SyntaxKind.AsyncKeyword)
+                           && !localFunction.Modifiers.Any(SyntaxKind.UnsafeKeyword);
                 case MethodDeclarationSyntax method:
-                    return method.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                    enclosingAsyncFunction = method;
+                    return method.Modifiers.Any(SyntaxKind.AsyncKeyword)
+                           && !method.Modifiers.Any(SyntaxKind.UnsafeKeyword);
                 case AccessorDeclarationSyntax or BaseMethodDeclarationSyntax:
+                    enclosingAsyncFunction = null!;
                     return false;
+            }
+        }
+
+        enclosingAsyncFunction = null!;
+        return false;
+    }
+
+    private static bool HasEnclosingUnsafeContext(SyntaxNode enclosingAsyncFunction)
+    {
+        // An async lambda or local function nested inside an outer unsafe block/member/type still runs in an unsafe
+        // context where 'await' is illegal, so reject when any outer ancestor introduces 'unsafe'.
+        foreach (var ancestor in enclosingAsyncFunction.Ancestors())
+        {
+            if (ancestor is UnsafeStatementSyntax
+                || (ancestor is LocalFunctionStatementSyntax localFunction
+                    && localFunction.Modifiers.Any(SyntaxKind.UnsafeKeyword))
+                || (ancestor is MemberDeclarationSyntax member
+                    && member.Modifiers.Any(SyntaxKind.UnsafeKeyword)))
+            {
+                return true;
             }
         }
 
