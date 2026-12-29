@@ -82,7 +82,7 @@ public class GraphicsSettings : ISettingsData, ICloneable
     /// <summary>
     ///     重置图形设置为默认值
     /// </summary>
-    public void Reset()
+    public virtual void Reset()
     {
         _windowMode = WindowDisplayMode.Windowed;
         ResolutionWidth = 1920;
@@ -105,7 +105,7 @@ public class GraphicsSettings : ISettingsData, ICloneable
     ///     从指定的数据源加载图形设置
     /// </summary>
     /// <param name="source">要从中加载设置的源数据对象</param>
-    public void LoadFrom(ISettingsData source)
+    public virtual void LoadFrom(ISettingsData source)
     {
         // 检查源数据是否为GraphicsSettings类型，如果不是则直接返回
         if (source is not GraphicsSettings settings)
@@ -125,7 +125,7 @@ public class GraphicsSettings : ISettingsData, ICloneable
     ///     创建脱离当前实例的图形设置独立副本。
     /// </summary>
     /// <returns>新的 <see cref="GraphicsSettings" /> 副本。</returns>
-    public object Clone()
+    public virtual object Clone()
     {
         var copy = new GraphicsSettings();
         copy.LoadFrom(this);

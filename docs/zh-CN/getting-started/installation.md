@@ -79,7 +79,7 @@ flowchart TD
 | `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game`、`Game.Yaml` | **引擎无关聚合包**：一次性引入 `Core` + `Cqrs` + `Game` + `Game.Yaml` |
 | `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `Core.Abstractions`、`Gameplay.Timing` | `Architecture` 生命周期与 DI 编排、`IEventBus`、HFSM `StateMachine`、`BindableProperty<T>`、`Store<TState>`、协程、资源租约、暂停栈、泛型 `ObjectPool<T>`、BCP-47/CLDR 本地化、`Option`/`Result`（NativeAOT 兼容） |
 | `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `Cqrs.Abstractions`、`Core.Abstractions` | `ICqrsRuntime`、命令、查询、通知、流式处理（`IAsyncEnumerable<T>`）、性能与可观测性管道行为（NativeAOT 兼容） |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions` | `ConfigRegistry`、内容包与代码模组、版本化存档（`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`、`ScopedStorage.Create` / `BackupScopedStorage`）、玩家设置（`ISettingsSystem`）、UI/场景/输入路由（零 `YamlDotNet` 依赖，NativeAOT 兼容） |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions` | `ConfigRegistry`、内容包与代码模组、版本化存档（`VersionedDocumentStore<T>`、`SaveCatalogStore<TEntry, TPayload>`、`GuardedSaveWorkflow`、`ScopedStorage`）、玩家设置（`ISettingsSystem`）、UI/场景/输入路由（零 `YamlDotNet` 依赖，NativeAOT 兼容） |
 | `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`、`Core`、`Game.Abstractions`、`Core.Abstractions` | 可选 YAML 配置加载（`YamlConfigLoader`、`GameConfigBootstrap`）、JSON Schema 与跨表校验、热重载与多内容包 YAML 补丁（`ContentCatalogLoader`） |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game` | 面向运行时代码模组的 Harmony 方法补丁桥接 |
 | `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | 无（完全独立） | 引擎无关的有序属性求值引擎与带脏标记缓存的 `StatContainer` |

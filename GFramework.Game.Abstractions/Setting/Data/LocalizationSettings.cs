@@ -29,7 +29,7 @@ public class LocalizationSettings : ISettingsData, ICloneable
     ///     重置本地化设置到默认状态
     ///     将Language属性恢复为默认的"简体中文"值
     /// </summary>
-    public void Reset()
+    public virtual void Reset()
     {
         Language = "简体中文";
     }
@@ -52,7 +52,7 @@ public class LocalizationSettings : ISettingsData, ICloneable
     ///     该方法仅处理类型为LocalizationSettings的对象，
     ///     如果源对象不是LocalizationSettings类型，则直接返回不执行任何操作
     /// </remarks>
-    public void LoadFrom(ISettingsData source)
+    public virtual void LoadFrom(ISettingsData source)
     {
         if (source is not LocalizationSettings settings)
             return;
@@ -66,7 +66,7 @@ public class LocalizationSettings : ISettingsData, ICloneable
     ///     创建脱离当前实例的本地化设置独立副本。
     /// </summary>
     /// <returns>新的 <see cref="LocalizationSettings" /> 副本。</returns>
-    public object Clone()
+    public virtual object Clone()
     {
         var copy = new LocalizationSettings();
         copy.LoadFrom(this);

@@ -429,6 +429,45 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         });
     }
 
+    /// <summary>验证草稿控制器的预览、提交与取消回滚在异步续延后仍于调用方同步上下文触发 <see cref="SettingsDraftController{TDraft}.StateChanged" />。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsDraftController_CommitAndCancel_ShouldRaiseStateChangedOnCallerSynchronizationContext()
+    {
+        var controller = new SettingsDraftController<TestDraft>();
+        var customContext = new InlineTrackingSynchronizationContext();
+        var observedContexts = new List<SynchronizationContext?>();
+        controller.StateChanged += (_, _) => observedContexts.Add(SynchronizationContext.Current);
+
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            controller.BeginEdit(new TestDraft(0.8f, ReducedMotion: false));
+            await controller.PreviewAsync(
+                static d => d with { Volume = 0.2f },
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            await controller.CancelAsync(
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            controller.Update(static d => d with { ReducedMotion = true });
+            var committed = await controller.CommitAsync(
+                static (_, ct) => Task.Run(() => Task.Delay(5, ct), ct));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(committed, Is.True);
+                Assert.That(observedContexts, Has.Count.GreaterThanOrEqualTo(4));
+                Assert.That(observedContexts.TrueForAll(ctx => ReferenceEquals(ctx, customContext)), Is.True);
+            });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
     /// <summary>验证结算断点清理失败后，新会话写入相同内容指纹的断点时重试旧清理会返回冲突且不会误删新进度。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]
@@ -589,6 +628,23 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             }
 
             return inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
+        }
+    }
+
+    private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
         }
     }
 }

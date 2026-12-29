@@ -157,11 +157,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
             _pendingCleanups.Remove(slotId);
         }
 
-        removed.DisposeGate();
-        if (disposeIfOwned && removed.OwnsSlot)
-        {
-            removed.Adapter.Dispose();
-        }
+        removed.Close(disposeAdapter: disposeIfOwned && removed.OwnsSlot);
 
         return true;
     }
@@ -290,15 +286,8 @@ public sealed class GuardedSaveWorkflow : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var registration = GetRegistrationOrThrow(slotId);
         var typed = RequireTypedAdapter<T>(slotId, registration);
-        await registration.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await typed.Slot.LoadAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            registration.Gate.Release();
-        }
+        using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        return await typed.Slot.LoadAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>依据指定命名槽位最近一次观察到的指纹执行受保护保存。</summary>
@@ -319,21 +308,14 @@ public sealed class GuardedSaveWorkflow : IDisposable
         ArgumentNullException.ThrowIfNull(data);
         var registration = GetRegistrationOrThrow(slotId);
         var typed = RequireTypedAdapter<T>(slotId, registration);
-        await registration.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var result = await typed.Slot.SaveAsync(data, confirmRecovery, cancellationToken).ConfigureAwait(false);
+        if (result.Status == DocumentSaveStatus.Saved)
         {
-            var result = await typed.Slot.SaveAsync(data, confirmRecovery, cancellationToken).ConfigureAwait(false);
-            if (result.Status == DocumentSaveStatus.Saved)
-            {
-                registration.IncrementWriteVersion();
-            }
+            registration.IncrementWriteVersion();
+        }
 
-            return result;
-        }
-        finally
-        {
-            registration.Gate.Release();
-        }
+        return result;
     }
 
     /// <summary>在确认槽位指纹未发生外部变更后安全删除指定命名槽位；若槽位已缺失则视为成功无操作。</summary>
@@ -348,31 +330,26 @@ public sealed class GuardedSaveWorkflow : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var registration = GetRegistrationOrThrow(slotId);
-        await registration.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var result = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Succeeded)
         {
-            var result = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
-                .ConfigureAwait(false);
-            if (result.Succeeded)
+            lock (_syncRoot)
             {
-                lock (_syncRoot)
-                {
-                    _pendingCleanups.Remove(slotId);
-                }
+                _pendingCleanups.Remove(slotId);
             }
+        }
 
-            return result;
-        }
-        finally
-        {
-            registration.Gate.Release();
-        }
+        return result;
     }
 
     /// <summary>
-    ///     执行多槽位两阶段安全结算：第一阶段受保护持久化主槽位；
-    ///     仅当主槽位保存成功后，第二阶段依次清理 <paramref name="clearSlotIds" /> 中指定的临时/断点槽位。
-    ///     若任一清理失败，将登记待重试清理记录（绑定写入版本与观察指纹）供后续 <see cref="RetryPendingCleanupsAsync" /> 安全重试。
+    ///     执行多槽位两阶段安全结算：先在写入主槽位前捕获待清理槽位的写入版本与观察指纹，
+    ///     第一阶段受保护持久化主槽位；仅当主槽位保存成功后，第二阶段依次校验并清理
+    ///     <paramref name="clearSlotIds" /> 中版本与指纹仍未发生变化的临时/断点槽位。
+    ///     若某槽位在主槽位写入期间已被更新，将返回冲突并保留较新进度；
+    ///     若删除本身因 I/O 失败，将登记待重试清理记录供 <see cref="RetryPendingCleanupsAsync" /> 安全重试。
     /// </summary>
     /// <typeparam name="TPrimary">主槽位文档业务模型类型。</typeparam>
     /// <param name="primarySlotId">第一阶段要提交的主槽位标识。</param>
@@ -392,16 +369,38 @@ public sealed class GuardedSaveWorkflow : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(primaryData);
 
+        var capturedCleanups = clearSlotIds is { Count: > 0 }
+            ? await CaptureCleanupSnapshotsAsync(clearSlotIds, cancellationToken).ConfigureAwait(false)
+            : [];
+
         var primaryResult = await SaveSlotAsync(primarySlotId, primaryData, confirmRecovery, cancellationToken)
             .ConfigureAwait(false);
-        if (primaryResult.Status != DocumentSaveStatus.Saved || clearSlotIds is null || clearSlotIds.Count == 0)
+        if (primaryResult.Status != DocumentSaveStatus.Saved || capturedCleanups.Count == 0)
         {
             return new GuardedSlotSettlementResult(
                 primaryResult,
                 new Dictionary<string, DocumentDeleteResult>(StringComparer.Ordinal));
         }
 
-        var cleanupResults = new Dictionary<string, DocumentDeleteResult>(clearSlotIds.Count, StringComparer.Ordinal);
+        var cleanupResults = new Dictionary<string, DocumentDeleteResult>(capturedCleanups.Count, StringComparer.Ordinal);
+        for (var i = 0; i < capturedCleanups.Count; i++)
+        {
+            var (cleanupId, registration, expected) = capturedCleanups[i];
+            cleanupResults[cleanupId] = await CleanupSettledSlotAsync(
+                cleanupId,
+                registration,
+                expected,
+                confirmRecovery,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return new GuardedSlotSettlementResult(primaryResult, cleanupResults);
+    }
+
+    private async Task<List<(string SlotId, SlotRegistration Registration, PendingCleanupRecord Expected)>>
+        CaptureCleanupSnapshotsAsync(IReadOnlyList<string> clearSlotIds, CancellationToken cancellationToken)
+    {
+        var captured = new List<(string, SlotRegistration, PendingCleanupRecord)>(clearSlotIds.Count);
         for (var i = 0; i < clearSlotIds.Count; i++)
         {
             var cleanupId = clearSlotIds[i];
@@ -411,39 +410,49 @@ public sealed class GuardedSaveWorkflow : IDisposable
             }
 
             var registration = GetRegistrationOrThrow(cleanupId);
-            await registration.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var pending = new PendingCleanupRecord(
-                    registration.WriteVersion,
-                    registration.Adapter.ObservedFingerprint);
-                lock (_syncRoot)
-                {
-                    _pendingCleanups[cleanupId] = pending;
-                }
+            using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+            captured.Add((
+                cleanupId,
+                registration,
+                new PendingCleanupRecord(registration.WriteVersion, registration.Adapter.ObservedFingerprint)));
+        }
 
-                var deleteResult = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
-                    .ConfigureAwait(false);
-                if (deleteResult.Succeeded)
-                {
-                    lock (_syncRoot)
-                    {
-                        if (_pendingCleanups.TryGetValue(cleanupId, out var current) && current == pending)
-                        {
-                            _pendingCleanups.Remove(cleanupId);
-                        }
-                    }
-                }
+        return captured;
+    }
 
-                cleanupResults[cleanupId] = deleteResult;
-            }
-            finally
+    private async Task<DocumentDeleteResult> CleanupSettledSlotAsync(
+        string cleanupId,
+        SlotRegistration registration,
+        PendingCleanupRecord expected,
+        bool confirmRecovery,
+        CancellationToken cancellationToken)
+    {
+        using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        if (registration.WriteVersion != expected.WriteVersion ||
+            !string.Equals(registration.Adapter.ObservedFingerprint, expected.ExpectedFingerprint, StringComparison.Ordinal))
+        {
+            return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
+        }
+
+        lock (_syncRoot)
+        {
+            _pendingCleanups[cleanupId] = expected;
+        }
+
+        var deleteResult = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        if (deleteResult.Succeeded)
+        {
+            lock (_syncRoot)
             {
-                registration.Gate.Release();
+                if (_pendingCleanups.TryGetValue(cleanupId, out var current) && current == expected)
+                {
+                    _pendingCleanups.Remove(cleanupId);
+                }
             }
         }
 
-        return new GuardedSlotSettlementResult(primaryResult, cleanupResults);
+        return deleteResult;
     }
 
     /// <summary>
@@ -473,35 +482,28 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 continue;
             }
 
-            await registration.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+            if (registration.WriteVersion != pending.WriteVersion ||
+                !string.Equals(registration.Adapter.ObservedFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
             {
-                if (registration.WriteVersion != pending.WriteVersion ||
-                    !string.Equals(registration.Adapter.ObservedFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
-                {
-                    results[slotId] = new DocumentDeleteResult(Succeeded: false) { Conflict = true };
-                    continue;
-                }
+                results[slotId] = new DocumentDeleteResult(Succeeded: false) { Conflict = true };
+                continue;
+            }
 
-                var result = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
-                    .ConfigureAwait(false);
-                if (result.Succeeded)
+            var result = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
+                .ConfigureAwait(false);
+            if (result.Succeeded)
+            {
+                lock (_syncRoot)
                 {
-                    lock (_syncRoot)
+                    if (_pendingCleanups.TryGetValue(slotId, out var current) && current == pending)
                     {
-                        if (_pendingCleanups.TryGetValue(slotId, out var current) && current == pending)
-                        {
-                            _pendingCleanups.Remove(slotId);
-                        }
+                        _pendingCleanups.Remove(slotId);
                     }
                 }
+            }
 
-                results[slotId] = result;
-            }
-            finally
-            {
-                registration.Gate.Release();
-            }
+            results[slotId] = result;
         }
 
         return results;
@@ -527,11 +529,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
 
         for (var i = 0; i < registrations.Length; i++)
         {
-            registrations[i].DisposeGate();
-            if (registrations[i].OwnsSlot)
-            {
-                registrations[i].Adapter.Dispose();
-            }
+            registrations[i].Close(disposeAdapter: registrations[i].OwnsSlot);
         }
     }
 
@@ -626,28 +624,123 @@ public sealed class GuardedSaveWorkflow : IDisposable
 
     private sealed class SlotRegistration(IGuardedSlotAdapter adapter, bool ownsSlot)
     {
+        private readonly Lock _stateLock = new();
+        private readonly SemaphoreSlim _gate = new(1, 1);
         private long _writeVersion;
+        private int _inFlightCount;
+        private bool _closed;
+        private bool _gateDisposed;
+        private bool _disposeAdapterOnDrain;
 
         public IGuardedSlotAdapter Adapter { get; } = adapter;
         public bool OwnsSlot { get; } = ownsSlot;
-        public SemaphoreSlim Gate { get; } = new(1, 1);
         public long WriteVersion => Volatile.Read(ref _writeVersion);
 
         public void IncrementWriteVersion() => Interlocked.Increment(ref _writeVersion);
 
-        public async Task<DocumentLoadStatus> LoadAsync(CancellationToken cancellationToken)
+        public async Task<GateLease> AcquireGateAsync(CancellationToken cancellationToken)
         {
-            await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            lock (_stateLock)
+            {
+                if (_closed)
+                {
+                    throw new ObjectDisposedException(nameof(GuardedSaveWorkflow), "The target save slot has been unregistered or disposed.");
+                }
+
+                _inFlightCount++;
+            }
+
             try
             {
-                return await Adapter.LoadAsync(cancellationToken).ConfigureAwait(false);
+                await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
-            finally
+            catch
             {
-                Gate.Release();
+                ReleaseInFlight();
+                throw;
+            }
+
+            return new GateLease(this);
+        }
+
+        public async Task<DocumentLoadStatus> LoadAsync(CancellationToken cancellationToken)
+        {
+            using var lease = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+            return await Adapter.LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public void Close(bool disposeAdapter)
+        {
+            var shouldDisposeNow = false;
+            var shouldDisposeAdapterNow = false;
+            lock (_stateLock)
+            {
+                _closed = true;
+                if (disposeAdapter)
+                {
+                    _disposeAdapterOnDrain = true;
+                }
+
+                if (_inFlightCount == 0 && !_gateDisposed)
+                {
+                    _gateDisposed = true;
+                    shouldDisposeNow = true;
+                    shouldDisposeAdapterNow = _disposeAdapterOnDrain;
+                }
+            }
+
+            if (shouldDisposeNow)
+            {
+                _gate.Dispose();
+                if (shouldDisposeAdapterNow)
+                {
+                    Adapter.Dispose();
+                }
             }
         }
 
-        public void DisposeGate() => Gate.Dispose();
+        private void ReleaseGateAndInFlight()
+        {
+            _gate.Release();
+            ReleaseInFlight();
+        }
+
+        private void ReleaseInFlight()
+        {
+            var shouldDisposeNow = false;
+            var shouldDisposeAdapterNow = false;
+            lock (_stateLock)
+            {
+                _inFlightCount--;
+                if (_inFlightCount == 0 && _closed && !_gateDisposed)
+                {
+                    _gateDisposed = true;
+                    shouldDisposeNow = true;
+                    shouldDisposeAdapterNow = _disposeAdapterOnDrain;
+                }
+            }
+
+            if (shouldDisposeNow)
+            {
+                _gate.Dispose();
+                if (shouldDisposeAdapterNow)
+                {
+                    Adapter.Dispose();
+                }
+            }
+        }
+
+        internal sealed class GateLease(SlotRegistration owner) : IDisposable
+        {
+            private int _released;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0)
+                {
+                    owner.ReleaseGateAndInFlight();
+                }
+            }
+        }
     }
 }

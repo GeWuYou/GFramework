@@ -369,6 +369,106 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(dirtyAfterDispose, Is.Zero);
     }
 
+    /// <summary>验证已注册草稿分组时重复调用 <see cref="SettingsShellController.ConfigureDraft{TDraft}" /> 会抛出 <see cref="InvalidOperationException" />，避免孤立既有分组。</summary>
+    [Test]
+    public async Task SettingsShellController_ConfigureDraft_WhenDraftSectionsRegistered_ShouldThrowInvalidOperationException()
+    {
+        var committed = new TestShellDraft(Volume: 0.7f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var firstDraft = new SettingsDraftController<TestShellDraft>();
+        using var shell = CreateSharedDraftShell(
+            firstDraft,
+            () => committed,
+            defaults,
+            next => committed = next,
+            static _ => { },
+            out _,
+            out _);
+
+        var secondDraft = new SettingsDraftController<TestShellDraft>();
+        _ = Assert.Throws<InvalidOperationException>(() =>
+            shell.ConfigureDraft(
+                secondDraft,
+                () => committed,
+                () => defaults,
+                static (_, _) => Task.CompletedTask));
+
+        // 原草稿绑定仍保持有效，既有分组可正常提交。
+        firstDraft.Update(static d => d with { Volume = 0.25f });
+        Assert.That(await shell.ApplyAllAsync(), Is.EqualTo(1));
+        Assert.That(committed.Volume, Is.EqualTo(0.25f));
+
+        // 全部注销草稿分组后允许重新配置共享草稿。
+        Assert.That(shell.UnregisterSection("audio"), Is.True);
+        Assert.That(shell.UnregisterSection("video"), Is.True);
+        Assert.DoesNotThrow(() =>
+            shell.ConfigureDraft(
+                secondDraft,
+                () => committed,
+                () => defaults,
+                static (_, _) => Task.CompletedTask));
+    }
+
+    /// <summary>验证 <see cref="SettingsShellTreeLifecycle" /> 在节点离开并重新进入场景树时重建令牌并幂等重连事件，而不重复构建视觉树。</summary>
+    [Test]
+    public void SettingsShellTreeLifecycle_ReenterTreeAfterExit_ShouldReconnectWithoutRebuildingTree()
+    {
+        var buildCount = 0;
+        var wireCount = 0;
+        var unwireCount = 0;
+        var syncCount = 0;
+        var lifecycle = new SettingsShellTreeLifecycle(
+            () => buildCount++,
+            () => wireCount++,
+            () => unwireCount++,
+            () => syncCount++);
+
+        // 首次进入场景树：_EnterTree 先于 _Ready，尚未建树时不提前绑定。
+        lifecycle.OnEnterTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsTreeBuilt, Is.False);
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(wireCount, Is.Zero);
+        });
+
+        lifecycle.OnReady();
+        var firstToken = lifecycle.LifetimeToken;
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildCount, Is.EqualTo(1));
+            Assert.That(wireCount, Is.EqualTo(1));
+            Assert.That(syncCount, Is.EqualTo(1));
+            Assert.That(firstToken.IsCancellationRequested, Is.False);
+        });
+
+        // 从场景树移除：解绑并取消当前挂载令牌。
+        lifecycle.OnExitTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(unwireCount, Is.EqualTo(1));
+            Assert.That(firstToken.IsCancellationRequested, Is.True);
+        });
+
+        // 重新加入场景树（Godot 不再触发 _Ready）：自动重连且不重建树、不双绑。
+        lifecycle.OnEnterTree();
+        lifecycle.OnEnterTree();
+        var secondToken = lifecycle.LifetimeToken;
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildCount, Is.EqualTo(1));
+            Assert.That(wireCount, Is.EqualTo(2));
+            Assert.That(unwireCount, Is.EqualTo(1));
+            Assert.That(syncCount, Is.EqualTo(3));
+            Assert.That(lifecycle.IsWired, Is.True);
+            Assert.That(secondToken.IsCancellationRequested, Is.False);
+        });
+
+        lifecycle.OnExitTree();
+        Assert.That(secondToken.IsCancellationRequested, Is.True);
+    }
+
     private sealed record TestShellDraft(float Volume, bool Fullscreen);
 
     private sealed class StubDraftSection(

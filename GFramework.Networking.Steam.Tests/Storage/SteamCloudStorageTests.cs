@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -130,6 +132,41 @@ public sealed partial class SteamCloudStorageTests
         });
     }
 
+    /// <summary>验证共享同一 <see cref="ISteamRemoteStorage" /> 后端的两个 <see cref="SteamCloudStorage" /> 实例并发调用 <see cref="SteamCloudStorage.TryCreateSnapshotAsync" /> 时严格互斥，不会双双返回成功并互相覆写。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task TryCreateSnapshotAsync_TwoWrappersSharingOneBackend_ShouldSerializeExclusively()
+    {
+        var backend = new SlowProbeSteamRemoteStorage();
+        var storageA = new SteamCloudStorage(backend, keyPrefix: "shared");
+        var storageB = new SteamCloudStorage(backend, keyPrefix: "shared");
+        var snapA = new StorageSnapshot(Encoding.UTF8.GetBytes("payload-from-A"));
+        var snapB = new StorageSnapshot(Encoding.UTF8.GetBytes("payload-from-B"));
+
+        using var startBarrier = new Barrier(2);
+        var taskA = Task.Run(async () =>
+        {
+            startBarrier.SignalAndWait();
+            return await storageA.TryCreateSnapshotAsync("race.bin", snapA).ConfigureAwait(false);
+        });
+        var taskB = Task.Run(async () =>
+        {
+            startBarrier.SignalAndWait();
+            return await storageB.TryCreateSnapshotAsync("race.bin", snapB).ConfigureAwait(false);
+        });
+
+        var results = await Task.WhenAll(taskA, taskB).ConfigureAwait(false);
+        var persisted = await storageA.ReadSnapshotAsync("race.bin").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(results.Count(static r => r), Is.EqualTo(1));
+            Assert.That(results.Count(static r => !r), Is.EqualTo(1));
+            Assert.That(backend.WriteCount, Is.EqualTo(1));
+            Assert.That(persisted.Fingerprint, Is.EqualTo(results[0] ? snapA.Fingerprint : snapB.Fingerprint));
+        });
+    }
+
     /// <summary>云存档序列化测试模型。</summary>
     /// <param name="Name">玩家名称。</param>
     /// <param name="Level">等级。</param>
@@ -153,5 +190,58 @@ public sealed partial class SteamCloudStorageTests
         /// <inheritdoc />
         public T Deserialize<T>(string data) =>
             (T)JsonSerializer.Deserialize(data, s_options.GetTypeInfo(typeof(T)))!;
+    }
+
+    /// <summary>在存在性探测与写入之间注入微小窗口的测试后端，用于放大并发竞争并验证跨包装器互斥锁有效性。</summary>
+    private sealed class SlowProbeSteamRemoteStorage : ISteamRemoteStorage
+    {
+        private readonly InMemorySteamRemoteStorage _inner = new();
+        private int _writeCount;
+
+        /// <summary>获取实际写入次数。</summary>
+        public int WriteCount => Volatile.Read(ref _writeCount);
+
+        /// <inheritdoc />
+        public bool IsAvailable => _inner.IsAvailable;
+
+        /// <inheritdoc />
+        public bool IsCloudEnabledForAccount => _inner.IsCloudEnabledForAccount;
+
+        /// <inheritdoc />
+        public bool IsCloudEnabledForApp => _inner.IsCloudEnabledForApp;
+
+        /// <inheritdoc />
+        public bool FileExists(string fileName)
+        {
+            var exists = _inner.FileExists(fileName);
+            if (!exists)
+            {
+                Thread.Sleep(20);
+            }
+
+            return exists;
+        }
+
+        /// <inheritdoc />
+        public int GetFileSize(string fileName) => _inner.GetFileSize(fileName);
+
+        /// <inheritdoc />
+        public byte[]? ReadAllBytes(string fileName) => _inner.ReadAllBytes(fileName);
+
+        /// <inheritdoc />
+        public bool WriteAllBytes(string fileName, byte[] data)
+        {
+            Interlocked.Increment(ref _writeCount);
+            return _inner.WriteAllBytes(fileName, data);
+        }
+
+        /// <inheritdoc />
+        public bool DeleteFile(string fileName) => _inner.DeleteFile(fileName);
+
+        /// <inheritdoc />
+        public IReadOnlyList<SteamCloudFileInfo> ListFiles() => _inner.ListFiles();
+
+        /// <inheritdoc />
+        public bool TryGetQuota(out SteamCloudQuota quota) => _inner.TryGetQuota(out quota);
     }
 }

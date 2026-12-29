@@ -101,7 +101,8 @@ public sealed class SettingsDraftController<TDraft>(
         _current = mutator(_current!);
         _hasLivePreview = true;
         NotifyStateChanged();
-        await applyPreviewAsync(_current!, cancellationToken).ConfigureAwait(false);
+        // 保留调用方同步上下文，避免 UI 线程发起的草稿事件回流到后台线程池。
+        await applyPreviewAsync(_current!, cancellationToken).ConfigureAwait(true);
     }
 
     /// <summary>将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。</summary>
@@ -120,7 +121,8 @@ public sealed class SettingsDraftController<TDraft>(
         }
 
         var snapshotToCommit = _cloner(_current!);
-        await commitAsync(snapshotToCommit, cancellationToken).ConfigureAwait(false);
+        // 保留调用方同步上下文，确保 StateChanged 在宿主 UI 线程触发。
+        await commitAsync(snapshotToCommit, cancellationToken).ConfigureAwait(true);
         _original = _cloner(snapshotToCommit);
         _current = _cloner(snapshotToCommit);
         _hasLivePreview = false;
@@ -143,7 +145,8 @@ public sealed class SettingsDraftController<TDraft>(
 
         if (_hasLivePreview && revertPreviewAsync is not null)
         {
-            await revertPreviewAsync(_cloner(_original!), cancellationToken).ConfigureAwait(false);
+            // 保留调用方同步上下文，确保后续状态复位与 StateChanged 在宿主 UI 线程触发。
+            await revertPreviewAsync(_cloner(_original!), cancellationToken).ConfigureAwait(true);
         }
 
         _current = _cloner(_original!);

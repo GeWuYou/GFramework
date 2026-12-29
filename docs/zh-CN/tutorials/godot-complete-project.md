@@ -34,7 +34,7 @@ flowchart TD
     end
 
     subgraph DataAndTest["数据、持久化与纯 C# 测试（引擎无关）"]
-        Storage["GodotFileStorage -> ScopedStorage.Create / BackupScopedStorage -> SaveRepository"]
+        Storage["GodotFileStorage -> ScopedStorage -> VersionedDocumentStore / GuardedSaveWorkflow"]
         Settings["ISettingsSystem.ResetAsync<T>（纯数据与应用器分离）"]
         Tests["GeWuYou.GFramework.Testing（TestArchitectureHarness / ManualTimeSource / InMemoryStorage）"]
     end
@@ -254,35 +254,28 @@ await settingsSystem.SaveAllAsync(ct).ConfigureAwait(true);
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 
-如果你的游戏把不同档案或槽位隔离在子目录里（例如按账号或周目隔离 `profiles/p1`），请记住 **v4.0** 的里氏替换安全约定：
-
-- 不要直接 `new ScopedStorage(inner, prefix)` 后强转成 `IStorageBackup`——普通 `ScopedStorage` 在 v4.0 中只承诺基础 `IStorage`。
-- 改用工厂方法 **`ScopedStorage.Create(inner, prefix)`**（自动按底层 `GodotFileStorage` 实际能力返回 `BackupScopedStorage` 或 `ExclusiveBackupScopedStorage`），或在明确需要备份能力时直接构造 **`new BackupScopedStorage(storage, prefix)`**，构造期就能立刻暴露底层不支持快照的问题：
+如果你的游戏把不同档案或槽位隔离在子目录里（例如按账号或周目隔离 `profiles/p1`），只需用 **`new ScopedStorage(rootStorage, prefix)`** 包装根存储即可——自 v5.0 起，无损快照与原子独占建档已作为一等方法直接定义在 `IStorage` 上，`ScopedStorage` 会自动完整透传：
 
 ```csharp
+using System.Text.Json;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
 using GFramework.Godot.Storage;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
+using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
-var rootStorage = new GodotFileStorage(new JsonSerializer());
+using var rootStorage = new GodotFileStorage(new GameJsonSerializer(MySaveJsonContext.Default));
 
-// 推荐：自动保留底层存储的 IStorageBackup / IExclusiveSnapshotStorage 能力
-ScopedStorage profileStorage = ScopedStorage.Create(rootStorage, "user://my_game/profile_1");
+// ScopedStorage 自动透传 IStorage 上的一等 ReadSnapshotAsync / WriteSnapshotAsync / TryCreateSnapshotAsync
+var profileStorage = new ScopedStorage(rootStorage, "user://my_game/profile_1");
 
-// 或在明确要求备份能力时显式构造（底层不支持快照则在启动期快速失败）
-var backupStorage = new BackupScopedStorage(rootStorage, "user://my_game/saves");
-
-var saves = new SaveRepository<MySaveData>(
-    backupStorage,
-    new SaveConfiguration { SaveRoot = "slots" },
-    new SaveRepositoryOptions<MySaveData>
-    {
-        GameId = "my-game",
-        CurrentVersion = 1,
-    });
+using var slot = new GuardedDocumentSlot<MySaveData>(
+    profileStorage,
+    "slots/slot_1.json",
+    static data => JsonSerializer.SerializeToUtf8Bytes(data, MySaveJsonContext.Default.MySaveData),
+    static bytes => JsonSerializer.Deserialize(bytes.Span, MySaveJsonContext.Default.MySaveData) is { } parsed
+        ? DocumentParseResult.Valid(parsed)
+        : DocumentParseResult.Corrupt<MySaveData>("Null payload."));
 ```
 
 想深入查看多版本存档升级（v1 → v2）与有损降级保护，请继续阅读 [实现存档](./save-system.md) 与 [迁移版本化存档](./data-migration.md)。
@@ -394,7 +387,7 @@ public sealed class GameplayRuleTests
 1. **在 Godot 节点或 UI 异步方法里写了 `.ConfigureAwait(false)`**：`await` 恢复后会掉到线程池线程，紧接着访问 `Label.Text`、`AddChild` 或 `QueueFree` 会随机崩溃或静默失效。在 Godot 宿主侧统一使用 `.ConfigureAwait(true)`（或省略），开启 `GodotStrict` 后 `GF_Life_003` 会自动替你拦截并提供一键修复。
 2. **订阅了 `IEventBus`、`BindableProperty<T>` 或申请了暂停请求却忘了保存并释放 `IDisposable` 句柄**：场景退出后旧对象不仅无法被 GC 回收，还会继续响应下一次事件，直接抛出 `ObjectDisposedException`。把所有句柄收进 `_subscriptions` 列表并在 `_ExitTree` / `Dispose` 中统一释放（`GF_Life_002` 会检查裸丢弃调用）。
 3. **把每帧角色移动、相机平滑或输入轮询塞进 CQRS 命令或事件总线**：高频帧级操作直接留在 Godot `_Process`/`_PhysicsProcess`（或 Arch ECS 系统）中；只把“开始新局”“开宝箱”“存档”“切换界面”这类有明确业务边界的动作放进应用用例或 CQRS。
-4. **用 `new ScopedStorage(fileStorage, "saves")` 传给 `SaveRepository<T>` 后发现备份快照不可用**：v4.0 中普通 `ScopedStorage` 不再伪装实现 `IStorageBackup`。始终改用 `ScopedStorage.Create(...)` 或 `new BackupScopedStorage(...)`。
+4. **对同一 `user://` 目录创建多个 `GodotFileStorage` 实例**：每个实例持有独立的按键锁管理器，无法互相串行化。请在组合根只创建一个共享 `GodotFileStorage`，再用 `new ScopedStorage(rootStorage, "saves")` / `new ScopedStorage(rootStorage, "settings")` 分发前缀视图。
 
 ## 下一步 {#next}
 

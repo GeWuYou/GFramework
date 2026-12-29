@@ -87,7 +87,7 @@ public class AccessibilitySettings : ISettingsData, ICloneable
     public DateTime LastModified { get; set; } = DateTime.UtcNow;
 
     /// <inheritdoc />
-    public void Reset()
+    public virtual void Reset()
     {
         ReducedMotion = false;
         ReducedFlash = false;
@@ -100,7 +100,7 @@ public class AccessibilitySettings : ISettingsData, ICloneable
     }
 
     /// <inheritdoc />
-    public void LoadFrom(ISettingsData source)
+    public virtual void LoadFrom(ISettingsData source)
     {
         if (source is not AccessibilitySettings other)
         {
@@ -123,7 +123,7 @@ public class AccessibilitySettings : ISettingsData, ICloneable
     ///     创建脱离当前实例的无障碍设置独立副本。
     /// </summary>
     /// <returns>新的 <see cref="AccessibilitySettings" /> 副本。</returns>
-    public object Clone()
+    public virtual object Clone()
     {
         var copy = new AccessibilitySettings();
         copy.LoadFrom(this);

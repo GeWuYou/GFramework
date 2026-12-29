@@ -119,6 +119,78 @@ public sealed class GuardedSaveWorkflowTests
         });
     }
 
+    /// <summary>验证多槽位结算在主槽写盘期间有并发更新写入待清理槽位时，拒绝误删新进度并报告冲突。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_SettleAsync_ShouldNotDeleteCleanupSlotUpdatedDuringPrimarySave()
+    {
+        var inner = new InMemoryStorage();
+        var gatedStorage = new GatedCheckpointWriteStorage(inner, "profile.json");
+        using var workflow = CreateThreeSlotWorkflow(gatedStorage);
+
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 3 }).ConfigureAwait(false);
+
+        gatedStorage.BlockNextWrite();
+        var settleTask = workflow.SettleAsync("profile", new ProfileDto { Rank = 15 }, ["checkpoint"]);
+        await gatedStorage.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 主槽写入落盘前有更新的断点进度到达，结算清理不得将其删除。
+        var newerCheckpoint = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 99 })
+            .ConfigureAwait(false);
+        gatedStorage.ReleaseWrite();
+
+        var settlement = await settleTask.ConfigureAwait(false);
+        var checkpointExists = await inner.ExistsAsync("checkpoint.json").ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(newerCheckpoint.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+            Assert.That(settlement.PrimarySaved, Is.True);
+            Assert.That(settlement.FullySettled, Is.False);
+            Assert.That(settlement.CleanupResults["checkpoint"].Succeeded, Is.False);
+            Assert.That(settlement.CleanupResults["checkpoint"].Conflict, Is.True);
+            Assert.That(workflow.HasPendingCleanups, Is.False);
+            Assert.That(checkpointExists, Is.True);
+            Assert.That(workflow.GetValue<CheckpointDto>("checkpoint")?.Wave, Is.EqualTo(99));
+        });
+    }
+
+    /// <summary>验证在槽位存在在途写入时调用 <see cref="GuardedSaveWorkflow.UnregisterSlot" /> 或 <see cref="GuardedSaveWorkflow.Dispose" /> 会延迟释放门闸，不抛出 <see cref="ObjectDisposedException" />。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_UnregisterOrDisposeDuringInFlightSave_ShouldDeferGateDisposal()
+    {
+        var inner1 = new InMemoryStorage();
+        var gated1 = new GatedCheckpointWriteStorage(inner1, "checkpoint.json");
+        using var workflow1 = CreateThreeSlotWorkflow(gated1);
+        _ = await workflow1.LoadAllAsync().ConfigureAwait(false);
+
+        gated1.BlockNextWrite();
+        var save1 = workflow1.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 7 });
+        await gated1.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(workflow1.UnregisterSlot("checkpoint", disposeIfOwned: false), Is.True);
+        gated1.ReleaseWrite();
+        var result1 = await save1.ConfigureAwait(false);
+
+        var inner2 = new InMemoryStorage();
+        var gated2 = new GatedCheckpointWriteStorage(inner2, "checkpoint.json");
+        var workflow2 = CreateThreeSlotWorkflow(gated2);
+        _ = await workflow2.LoadAllAsync().ConfigureAwait(false);
+
+        gated2.BlockNextWrite();
+        var save2 = workflow2.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 8 });
+        await gated2.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        workflow2.Dispose();
+        gated2.ReleaseWrite();
+        var result2 = await save2.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result1.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+            Assert.That(result2.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+        });
+    }
+
     private static GuardedSaveWorkflow CreateThreeSlotWorkflow(IStorage storage) =>
         new GuardedSaveWorkflow()
             .RegisterSlot("profile", new GuardedDocumentSlot<ProfileDto>(storage, "profile.json", static p => JsonSerializer.Serialize(p), ParseDto<ProfileDto>))

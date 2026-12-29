@@ -52,7 +52,7 @@ public class AudioSettings : ISettingsData, ICloneable
     /// <summary>
     ///     重置音频设置为默认值
     /// </summary>
-    public void Reset()
+    public virtual void Reset()
     {
         // 重置所有音量设置为默认值
         MasterVolume = 1.0f;
@@ -78,7 +78,7 @@ public class AudioSettings : ISettingsData, ICloneable
     ///     从指定的数据源加载音频设置
     /// </summary>
     /// <param name="source">包含设置数据的源对象</param>
-    public void LoadFrom(ISettingsData source)
+    public virtual void LoadFrom(ISettingsData source)
     {
         // 检查数据源是否为音频设置类型
         if (source is not AudioSettings audioSettings)
@@ -100,7 +100,7 @@ public class AudioSettings : ISettingsData, ICloneable
     ///     创建脱离当前实例的音频设置独立副本。
     /// </summary>
     /// <returns>新的 <see cref="AudioSettings" /> 副本。</returns>
-    public object Clone()
+    public virtual object Clone()
     {
         var copy = new AudioSettings();
         copy.LoadFrom(this);

@@ -41,6 +41,6 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 
 var root = new FileStorage(saveDir, new JsonSerializer(MyAppJsonContext.Default));
-var slot = ScopedStorage.Create(root, "slot-1");
+var slot = new ScopedStorage(root, "slot-1");
 // First-class IStorage snapshot methods work across all storage implementations.
 ```

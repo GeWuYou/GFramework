@@ -50,6 +50,8 @@ public class SettingsModel<TRepository>(
 
     private Task? _initializingTask;
     private TaskCompletionSource? _activeSaveCycle;
+    private TaskCompletionSource? _directSavesDrained;
+    private int _activeDirectSaves;
     private long _requestedSaveRevision;
     private long _completedSaveRevision;
     private long _discardGeneration;
@@ -264,6 +266,54 @@ public class SettingsModel<TRepository>(
                 "Reentrant SaveAllAsync calls are not allowed from inside an active settings save callback; use RequestSaveAsync instead.");
         }
 
+        EnterDirectSave();
+        try
+        {
+            await ExecuteSaveAllCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ExitDirectSave();
+        }
+    }
+
+    private void EnterDirectSave()
+    {
+        lock (_lifecycleLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stopping)
+            {
+                throw new InvalidOperationException("Settings are stopping.");
+            }
+
+            if (_activeDirectSaves == 0)
+            {
+                _directSavesDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            _activeDirectSaves++;
+        }
+    }
+
+    private void ExitDirectSave()
+    {
+        TaskCompletionSource? drained = null;
+        lock (_lifecycleLock)
+        {
+            _activeDirectSaves--;
+            if (_activeDirectSaves == 0)
+            {
+                drained = _directSavesDrained;
+                _directSavesDrained = null;
+            }
+        }
+
+        drained?.TrySetResult();
+    }
+
+    private async Task ExecuteSaveAllCoreAsync(CancellationToken cancellationToken)
+    {
         await _saveExecutionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         _inSaveExecution.Value = true;
         try
@@ -350,15 +400,23 @@ public class SettingsModel<TRepository>(
 
         cancellationToken.ThrowIfCancellationRequested();
         Task? initTask;
+        Task? directDrainTask;
         lock (_lifecycleLock)
         {
             _stopping = true;
             initTask = _initializingTask;
+            directDrainTask = _directSavesDrained?.Task;
         }
 
         if (initTask is not null)
         {
             await (cancellationToken.CanBeCanceled ? initTask.WaitAsync(cancellationToken) : initTask)
+                .ConfigureAwait(false);
+        }
+
+        if (directDrainTask is not null)
+        {
+            await (cancellationToken.CanBeCanceled ? directDrainTask.WaitAsync(cancellationToken) : directDrainTask)
                 .ConfigureAwait(false);
         }
 
@@ -465,7 +523,7 @@ public class SettingsModel<TRepository>(
                 }
 
                 // 已受理的写盘循环使用 CancellationToken.None 完成，避免单个等待者取消中断写盘。
-                await SaveAllAsync(CancellationToken.None).ConfigureAwait(false);
+                await ExecuteSaveAllCoreAsync(CancellationToken.None).ConfigureAwait(false);
 
                 lock (_lifecycleLock)
                 {

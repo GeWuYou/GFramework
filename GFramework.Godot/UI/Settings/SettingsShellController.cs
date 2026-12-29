@@ -76,7 +76,7 @@ public sealed class SettingsShellController : IDisposable
     /// <param name="commitAsync">将最终草稿原子应用并持久化的异步委托。</param>
     /// <param name="revertPreviewAsync">可选的实时预览回滚异步委托。</param>
     /// <exception cref="ArgumentNullException">必填委托或草稿控制器为 <see langword="null" /> 时抛出。</exception>
-    /// <exception cref="InvalidOperationException">当前已有异步事务进行中时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当前已有异步事务进行中，或仍有已注册的草稿分组未先注销时抛出。</exception>
     public void ConfigureDraft<TDraft>(
         SettingsDraftController<TDraft> draft,
         Func<TDraft> loadSnapshot,
@@ -91,6 +91,12 @@ public sealed class SettingsShellController : IDisposable
         if (_isBusy)
         {
             throw new InvalidOperationException("Cannot configure a shared settings draft while an operation is in progress.");
+        }
+
+        if (_sections.Exists(static s => s is IDraftSectionAdapter))
+        {
+            throw new InvalidOperationException(
+                "Cannot reconfigure the shared settings draft while draft sections are registered. Unregister existing draft sections first.");
         }
 
         DetachDraftBinding();

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,11 @@ namespace GFramework.Networking.Steam.Storage;
 ///     基于 <see cref="ISteamRemoteStorage" /> 的全异步 <see cref="IStorage" /> 实现：
 ///     将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 <see cref="ISerializer" />。
 /// </summary>
+/// <remarks>
+///     <see cref="TryCreateSnapshotAsync" /> 的排他建档原子性在进程内按底层 <see cref="ISteamRemoteStorage" /> 实例串行协调，
+///     即使多个 <see cref="SteamCloudStorage" /> 包装共享同一后端实例也不会并发互相覆写；
+///     跨进程 Steam Cloud 同步一致性仍受 Steam 后端能力边界约束。
+/// </remarks>
 /// <param name="remoteStorage">底层 Steam Remote Storage 后端。</param>
 /// <param name="serializer">用于对象类型读写的序列化器；仅读写原始快照、<see cref="byte" />[] 或 <see cref="string" /> 时可省略。</param>
 /// <param name="keyPrefix">可选的云端键前缀（例如 <c>"saves"</c>）。</param>
@@ -26,9 +32,9 @@ public sealed class SteamCloudStorage(
     ISerializer? serializer = null,
     string? keyPrefix = null) : IStorage
 {
+    private static readonly ConditionalWeakTable<ISteamRemoteStorage, System.Threading.Lock> BackendExclusiveGates = [];
     private readonly ISerializer? _serializer = serializer;
     private readonly string _keyPrefix = NormalizePrefix(keyPrefix);
-    private readonly System.Threading.Lock _exclusiveGate = new();
 
     /// <summary>获取底层 <see cref="ISteamRemoteStorage" /> 实例。</summary>
     public ISteamRemoteStorage RemoteStorage
@@ -115,8 +121,9 @@ public sealed class SteamCloudStorage(
         var resolvedKey = ResolveKey(key);
         var payload = snapshot.ToArray();
 
-        // 在同一进程内串行化“存在性检查 -> 首次写入”，避免并发排他建档竞态。
-        lock (_exclusiveGate)
+        // 在进程内按共享后端实例串行化“存在性检查 -> 首次写入”，避免多包装实例并发排他建档竞态。
+        var backendGate = BackendExclusiveGates.GetValue(RemoteStorage, static _ => new System.Threading.Lock());
+        lock (backendGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (RemoteStorage.FileExists(resolvedKey))

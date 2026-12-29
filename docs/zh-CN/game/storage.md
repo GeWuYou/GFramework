@@ -17,7 +17,7 @@ GFramework 的存储层把逻辑业务键（如 `"profile/score"`）映射到底
 
 - **什么时候直接使用存储层**：
   - 在组合根装配底层持久化后端（`FileStorage`、`GodotFileStorage`、`InMemoryStorage`）；
-  - 用 `ScopedStorage.Create(inner, prefix)` 为不同子系统划分隔离目录前缀；
+  - 用 `new ScopedStorage(inner, prefix)` 为不同子系统划分隔离目录前缀；
   - 直接在 `IStorage` 上执行与 Schema 无关的逐字节快照读写（`ReadSnapshotAsync` / `WriteSnapshotAsync`）或原子独占建档（`TryCreateSnapshotAsync`）。
 - **什么时候不要直接用底层 `IStorage` 拼逻辑**：
   - 如果你要做玩家多槽位存档、版本迁移或防损坏覆盖，请直接用[数据与版本化存档](./data.md)里的 `VersionedDocumentStore<T>`、`GuardedDocumentSlot<T>`、`SaveCatalogStore<TEntry, TPayload>` 或 `GuardedSaveWorkflow`，不要自己手写“先读再备份再覆盖”的多步骤文件操作。
@@ -42,7 +42,7 @@ using GFramework.Game.Storage;
 
 using var files = new FileStorage("GameData", new JsonSerializer(MyAppJsonContext.Default), ".json");
 
-var profileStorage = ScopedStorage.Create(files, "profile");
+var profileStorage = new ScopedStorage(files, "profile");
 
 await profileStorage.WriteAsync("high_score", 12800).ConfigureAwait(false);
 int score = await profileStorage.ReadAsync<int>("high_score").ConfigureAwait(false);
@@ -125,7 +125,7 @@ await snapshots.WriteSnapshotAsync(
 ## 常见踩坑 {#common-pitfalls}
 
 ::: warning 坑 1：对同一目录反复 `new FileStorage(...)`
-如果你在存档服务里 `new FileStorage("GameData", ...)`，又在设置服务里再 `new FileStorage("GameData", ...)`，两个实例各自持有独立的 `AsyncKeyLockManager`，它们之间无法互相串行化！正确做法是在组合根创建一个根 `FileStorage` 实例，再用 `ScopedStorage.Create(root, "saves")` 和 `ScopedStorage.Create(root, "settings")` 分别分发下去。
+如果你在存档服务里 `new FileStorage("GameData", ...)`，又在设置服务里再 `new FileStorage("GameData", ...)`，两个实例各自持有独立的 `AsyncKeyLockManager`，它们之间无法互相串行化！正确做法是在组合根创建一个根 `FileStorage` 实例，再用 `new ScopedStorage(root, "saves")` 和 `new ScopedStorage(root, "settings")` 分别分发下去。
 :::
 
 - **坑 2：把磁盘原子替换误当成跨进程锁或防硬件掉电保证**

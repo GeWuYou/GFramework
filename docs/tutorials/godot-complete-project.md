@@ -34,7 +34,7 @@ flowchart TD
     end
 
     subgraph DataAndTest["Data, Persistence & Pure C# Tests (Engine-Free)"]
-        Storage["GodotFileStorage -> ScopedStorage.Create / BackupScopedStorage -> SaveRepository"]
+        Storage["GodotFileStorage -> ScopedStorage -> VersionedDocumentStore / GuardedSaveWorkflow"]
         Settings["ISettingsSystem.ResetAsync<T> (Separated data & applicators)"]
         Tests["GeWuYou.GFramework.Testing (TestArchitectureHarness / ManualTimeSource / InMemoryStorage)"]
     end
@@ -254,35 +254,28 @@ Two things terrify players: a crash mid-save corrupting their only file, or a ga
 
 <<< ../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 
-When scoping saves under a profile or slot prefix (such as `profile_1`), keep **v4.0's** LSP-safe storage hierarchy in mind:
-
-- Plain `new ScopedStorage(inner, prefix)` now implements only `IScopedStorage` (`IStorage`) and no longer pretends to support `IStorageBackup`.
-- Use **`ScopedStorage.Create(inner, prefix)`** to preserve whatever backup/exclusive snapshot capabilities the underlying storage actually implements, or construct **`new BackupScopedStorage(storage, prefix)`** explicitly so missing backup support fails fast at startup:
+When scoping saves under a profile or slot prefix (such as `profile_1`), wrap your root `GodotFileStorage` in **`new ScopedStorage(rootStorage, prefix)`**—starting in v5.0, first-class snapshot and atomic exclusive-creation methods live directly on `IStorage`, so `ScopedStorage` forwards them automatically:
 
 ```csharp
+using System.Text.Json;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
 using GFramework.Godot.Storage;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
+using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
-var rootStorage = new GodotFileStorage(new JsonSerializer());
+using var rootStorage = new GodotFileStorage(new GameJsonSerializer(MySaveJsonContext.Default));
 
-// Recommended: preserves IStorageBackup / IExclusiveSnapshotStorage capabilities automatically
-ScopedStorage profileStorage = ScopedStorage.Create(rootStorage, "user://my_game/profile_1");
+// ScopedStorage forwards ReadSnapshotAsync / WriteSnapshotAsync / TryCreateSnapshotAsync natively on IStorage
+var profileStorage = new ScopedStorage(rootStorage, "user://my_game/profile_1");
 
-// Or construct explicitly when backup snapshots are required (fails fast if inner lacks IStorageBackup)
-var backupStorage = new BackupScopedStorage(rootStorage, "user://my_game/saves");
-
-var saves = new SaveRepository<MySaveData>(
-    backupStorage,
-    new SaveConfiguration { SaveRoot = "slots" },
-    new SaveRepositoryOptions<MySaveData>
-    {
-        GameId = "my-game",
-        CurrentVersion = 1,
-    });
+using var slot = new GuardedDocumentSlot<MySaveData>(
+    profileStorage,
+    "slots/slot_1.json",
+    static data => JsonSerializer.SerializeToUtf8Bytes(data, MySaveJsonContext.Default.MySaveData),
+    static bytes => JsonSerializer.Deserialize(bytes.Span, MySaveJsonContext.Default.MySaveData) is { } parsed
+        ? DocumentParseResult.Valid(parsed)
+        : DocumentParseResult.Corrupt<MySaveData>("Null payload."));
 ```
 
 For full snapshot migration (`v1 -> v2`) and lossy-downgrade protection, see [Implement Saves](./save-system.md) and [Migrate Versioned Saves](./data-migration.md).
@@ -394,7 +387,7 @@ To see how a multi-project `Core` + `Godot` + `Tests` layout pairs pure unit tes
 1. **Calling `.ConfigureAwait(false)` on Godot's main thread**: After the `await` resumes on a thread-pool thread, touching `Label.Text`, `AddChild`, or `QueueFree` crashes or corrupts scene state. Keep `.ConfigureAwait(true)` (or omit it) in Godot host code—`GodotStrict` flags violations via `GF_Life_003` and offers a one-click CodeFix.
 2. **Forgetting to dispose `IDisposable` handles from `IEventBus`, `BindableProperty<T>`, or `PauseStackManager`**: Freed scenes stay rooted by leaked subscriptions and throw `ObjectDisposedException` on the next event. Collect handles and dispose them in `_ExitTree` / `Dispose` (`GF_Life_002` catches bare discarded calls).
 3. **Putting per-frame movement, camera smoothing, or input polling into CQRS commands**: Keep 60 Hz frame work directly in Godot `_Process`/`_PhysicsProcess` (or Arch ECS systems); reserve CQRS and application use cases for meaningful domain intents like starting a run, opening a chest, or saving progress.
-4. **Passing `new ScopedStorage(fileStorage, "saves")` directly into `SaveRepository<T>` and losing backup snapshots**: In v4.0, plain `ScopedStorage` intentionally omits `IStorageBackup`. Always use `ScopedStorage.Create(...)` or `new BackupScopedStorage(...)` when snapshots matter.
+4. **Constructing multiple `GodotFileStorage` instances for the same `user://` folder**: Each instance owns a separate per-key lock manager and will not serialize writes against other instances. Create one shared `GodotFileStorage` in the composition root and hand out `new ScopedStorage(rootStorage, "saves")` / `new ScopedStorage(rootStorage, "settings")`.
 
 ## Where to Go Next {#next}
 

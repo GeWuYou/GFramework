@@ -17,7 +17,7 @@ GFramework's storage layer maps logical keys (like `"profile/score"`) to files o
 
 - **When to use the storage layer directly**:
   - Wiring your persistence backend (`FileStorage`, `GodotFileStorage`, or `InMemoryStorage`) in the composition root;
-  - Partitioning subsystems into isolated key prefixes via `ScopedStorage.Create(inner, prefix)`;
+  - Partitioning subsystems into isolated key prefixes via `new ScopedStorage(inner, prefix)`;
   - Working with schema-agnostic byte snapshots (`ReadSnapshotAsync` / `WriteSnapshotAsync`) or atomic first-time creation (`TryCreateSnapshotAsync`) directly on `IStorage`.
 - **When NOT to build directly on raw `IStorage`**:
   - Don't hand-roll multi-step "read → backup → migrate → overwrite" flows for player saves on top of `IStorage`. Use `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, `SaveCatalogStore<TEntry, TPayload>`, or `GuardedSaveWorkflow` from [Data & Versioned Saves](./data.md) instead.
@@ -42,7 +42,7 @@ using GFramework.Game.Storage;
 
 using var files = new FileStorage("GameData", new JsonSerializer(MyAppJsonContext.Default), ".json");
 
-var profileStorage = ScopedStorage.Create(files, "profile");
+var profileStorage = new ScopedStorage(files, "profile");
 
 await profileStorage.WriteAsync("high_score", 12800).ConfigureAwait(false);
 int score = await profileStorage.ReadAsync<int>("high_score").ConfigureAwait(false);
@@ -125,7 +125,7 @@ First-time save creation often suffers from a check-then-write race: two tasks b
 ## Common pitfalls {#common-pitfalls}
 
 ::: warning Pitfall 1: Creating multiple `FileStorage` instances for the same root folder
-If your save system creates `new FileStorage("GameData", ...)` and your settings system creates another `new FileStorage("GameData", ...)`, each instance owns a separate `AsyncKeyLockManager` and they will NOT serialize against each other. Create a single root `FileStorage` in your composition root and hand out `ScopedStorage.Create(root, "saves")` and `ScopedStorage.Create(root, "settings")`.
+If your save system creates `new FileStorage("GameData", ...)` and your settings system creates another `new FileStorage("GameData", ...)`, each instance owns a separate `AsyncKeyLockManager` and they will NOT serialize against each other. Create a single root `FileStorage` in your composition root and hand out `new ScopedStorage(root, "saves")` and `new ScopedStorage(root, "settings")`.
 :::
 
 - **Pitfall 2: Treating atomic temp-file replacement as an inter-process lock**

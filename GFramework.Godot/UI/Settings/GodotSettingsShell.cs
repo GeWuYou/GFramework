@@ -19,6 +19,7 @@ public partial class GodotSettingsShell : PanelContainer
     private readonly SettingsRowFactory _rowFactory;
     private readonly GodotSettingsShellOptions _options;
     private readonly Dictionary<string, Control> _sectionViews = new(StringComparer.Ordinal);
+    private readonly SettingsShellTreeLifecycle _treeLifecycle;
 
     private TabBar? _tabBar;
     private ScrollContainer? _scrollContainer;
@@ -26,10 +27,7 @@ public partial class GodotSettingsShell : PanelContainer
     private Button? _resetButton;
     private Button? _revertButton;
     private Button? _applyButton;
-    private CancellationTokenSource? _lifetimeCts;
     private Task _pendingOperationTask = Task.CompletedTask;
-    private bool _treeBuilt;
-    private bool _controllerWired;
 
     /// <summary>
     ///     使用默认配置初始化设置外壳（遵循 Godot 生命周期规范，不在构造函数中实例化任何 Godot 节点）。
@@ -47,6 +45,11 @@ public partial class GodotSettingsShell : PanelContainer
     {
         _options = options ?? new GodotSettingsShellOptions();
         _rowFactory = new SettingsRowFactory(_options.RowFactoryOptions);
+        _treeLifecycle = new SettingsShellTreeLifecycle(
+            BuildVisualTree,
+            WireSignalsAndEvents,
+            UnwireSignalsAndEvents,
+            SyncVisualState);
     }
 
     /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
@@ -62,37 +65,23 @@ public partial class GodotSettingsShell : PanelContainer
     public Task PendingOperationTask => _pendingOperationTask;
 
     /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        _treeLifecycle.OnEnterTree();
+    }
+
+    /// <inheritdoc />
     public override void _Ready()
     {
         base._Ready();
-        _lifetimeCts?.Dispose();
-        _lifetimeCts = new CancellationTokenSource();
-
-        if (!_treeBuilt)
-        {
-            BuildVisualTree();
-            _treeBuilt = true;
-        }
-
-        WireSignalsAndEvents();
-        RebuildTabs();
-        DisplaySection(_controller.ActiveSection);
-        RefreshFooterTexts();
-        UpdateControlStates();
+        _treeLifecycle.OnReady();
     }
 
     /// <inheritdoc />
     public override void _ExitTree()
     {
-        UnwireSignalsAndEvents();
-
-        if (_lifetimeCts is not null)
-        {
-            _lifetimeCts.Cancel();
-            _lifetimeCts.Dispose();
-            _lifetimeCts = null;
-        }
-
+        _treeLifecycle.OnExitTree();
         base._ExitTree();
     }
 
@@ -146,7 +135,7 @@ public partial class GodotSettingsShell : PanelContainer
     public void RefreshLocalizedTexts()
     {
         _controller.RefreshLocalizedTexts();
-        if (_treeBuilt)
+        if (_treeLifecycle.IsTreeBuilt)
         {
             RefreshTabTitles();
             RefreshFooterTexts();
@@ -214,20 +203,19 @@ public partial class GodotSettingsShell : PanelContainer
         AddChild(rootBox);
     }
 
+    private void SyncVisualState()
+    {
+        RebuildTabs();
+        DisplaySection(_controller.ActiveSection);
+        RefreshFooterTexts();
+        UpdateControlStates();
+    }
+
     private void WireSignalsAndEvents()
     {
-        if (_controllerWired)
-        {
-            return;
-        }
-
-        _controllerWired = true;
         _tabBar?.TabSelected += OnTabSelected;
-
         _resetButton?.Pressed += OnResetPressed;
-
         _revertButton?.Pressed += OnRevertPressed;
-
         _applyButton?.Pressed += OnApplyPressed;
 
         _controller.SectionsChanged += OnSectionsChanged;
@@ -239,12 +227,6 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void UnwireSignalsAndEvents()
     {
-        if (!_controllerWired)
-        {
-            return;
-        }
-
-        _controllerWired = false;
         if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
         {
             _tabBar.TabSelected -= OnTabSelected;
@@ -420,7 +402,7 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void UpdateControlStates()
     {
-        if (!_treeBuilt)
+        if (!_treeLifecycle.IsTreeBuilt)
         {
             return;
         }
@@ -457,7 +439,7 @@ public partial class GodotSettingsShell : PanelContainer
             return;
         }
 
-        var token = _lifetimeCts?.Token ?? CancellationToken.None;
+        var token = _treeLifecycle.LifetimeToken;
         _pendingOperationTask = ObserveUiOperationAsync(operation, token);
     }
 

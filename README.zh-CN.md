@@ -50,7 +50,7 @@
 
 - **项目长到哪一步，就装哪一层。** 各项能力以独立 NuGet 包发布，关键边界配有 `.Abstractions` 契约包，原型期保持轻快，中大型工程也能稳步演进。
 - **零引擎依赖的玩法规则。** `Gameplay.Common`（`GameplayTag`）、`Gameplay.Stats`（`StatContainer`）、`Gameplay.Timing`（`InputBuffer` / `CoyoteTime`）、`Gameplay.Grid`、`Core` 与联机核心都能直接运行在纯 C# 单元测试与独立服务端中。
-- **数据驱动内容与安全存档。** `GeWuYou.GFramework.Game` 内置类型化 YAML/Schema 配置、内容包、代码模组、全异步快照存储（`IStorage`、`ScopedStorage.Create`）以及版本化 UTF-8 文档迁移。
+- **数据驱动内容与安全存档。** `GeWuYou.GFramework.Game` 内置类型化 YAML/Schema 配置、内容包、代码模组、全异步快照存储（`IStorage`、`new ScopedStorage(...)`）以及版本化 UTF-8 文档迁移。
 - **一流的 Godot 4.8 集成。** 原生场景与 UI 路由、异步资源加载、手柄图标识别、安全区容器、VFX 打击感编排以及 ENet / Steam 联机适配，都建立在同一套无引擎核心之上。
 - **编译期护栏，而不是运行时惊喜。** Roslyn 源码生成器帮你省去重复样板，可配置的静态分析器与 CodeFix 直接在 IDE 里守住分层边界与生命周期安全。
 

@@ -18,7 +18,9 @@ namespace GFramework.Game.Setting;
 internal static class SettingsSnapshotCloner
 {
     /// <summary>
-    ///     为泛型无参构造设置数据类型创建快照克隆委托，优先遵循 <see cref="ICloneable" /> 契约。
+    ///     为泛型无参构造设置数据类型创建快照克隆委托，优先遵循 <see cref="ICloneable" /> 契约；
+    ///     当派生类继承了基类的 <see cref="ICloneable.Clone" /> 且未重写（返回基类实例）时，
+    ///     自动回退至零反射 <c>new T()</c> + <c>LoadFrom</c>，避免派生设置类保存失败。
     /// </summary>
     /// <typeparam name="T">实现 <see cref="ISettingsData" /> 且具有公开无参构造函数的设置数据类型。</typeparam>
     /// <returns>返回与实时对象隔离的快照克隆委托。</returns>
@@ -27,15 +29,10 @@ internal static class SettingsSnapshotCloner
     {
         if (typeof(ICloneable).IsAssignableFrom(typeof(T)))
         {
-            return static source => CloneViaICloneable(source, typeof(T));
+            return static source => CloneViaICloneableOrFallback<T>(source);
         }
 
-        return static source =>
-        {
-            var copy = new T();
-            copy.LoadFrom(source);
-            return copy;
-        };
+        return static source => CloneViaNewAndLoadFrom<T>(source);
     }
 
     /// <summary>
@@ -58,6 +55,46 @@ internal static class SettingsSnapshotCloner
 
         return _ => throw new NotSupportedException(
             $"Settings data type '{dataType.FullName}' must implement {nameof(ICloneable)} (or be registered via GetData<T>() / [GenerateSettingsData]) to capture a zero-reflection detached snapshot during SaveAllAsync.");
+    }
+
+    private static ISettingsData CloneViaNewAndLoadFrom<T>(ISettingsData source)
+        where T : class, ISettingsData, new()
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var copy = new T();
+        copy.LoadFrom(source);
+        return copy;
+    }
+
+    private static ISettingsData CloneViaICloneableOrFallback<T>(ISettingsData source)
+        where T : class, ISettingsData, new()
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var rawClone = ((ICloneable)source).Clone()
+                       ?? throw new InvalidOperationException(
+                           $"Settings data type '{typeof(T).FullName}' returned null from {nameof(ICloneable)}.{nameof(ICloneable.Clone)}().");
+
+        if (ReferenceEquals(rawClone, source))
+        {
+            throw new InvalidOperationException(
+                $"Settings data type '{typeof(T).FullName}' returned the live instance from {nameof(ICloneable)}.{nameof(ICloneable.Clone)}() instead of a detached snapshot.");
+        }
+
+        if (rawClone is T exactClone && exactClone.GetType() == typeof(T))
+        {
+            return exactClone;
+        }
+
+        // 若派生设置类继承了基类的 Clone() 且未重写（例如 CustomAudioSettings : AudioSettings），
+        // 返回类型为 typeof(T) 的严格基类；此时无缝回退到零反射 new T() + LoadFrom(source)。
+        if (rawClone.GetType().IsAssignableFrom(typeof(T)))
+        {
+            return CloneViaNewAndLoadFrom<T>(source);
+        }
+
+        throw new InvalidOperationException(
+            $"Settings data type '{typeof(T).FullName}' returned an incompatible instance of type '{rawClone.GetType().FullName}' from {nameof(ICloneable)}.{nameof(ICloneable.Clone)}().");
     }
 
     private static ISettingsData CloneViaICloneable(ISettingsData source, Type expectedType)

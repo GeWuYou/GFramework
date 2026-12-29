@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Abstractions.Setting;
+using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Setting;
 
 namespace GFramework.Game.Tests.Setting;
@@ -85,6 +86,28 @@ public sealed class SettingsSnapshotClonerTests
             Assert.Throws<InvalidOperationException>(() => _ = nullCloner(new BrokenCloneableSettingsData(BrokenCloneMode.ReturnNull)));
             Assert.Throws<InvalidOperationException>(() => _ = nullCloner(new BrokenCloneableSettingsData(BrokenCloneMode.ReturnSelf)));
             Assert.Throws<InvalidOperationException>(() => _ = nullCloner(new BrokenCloneableSettingsData(BrokenCloneMode.ReturnWrongType)));
+        });
+    }
+
+    /// <summary>
+    ///     验证继承自实现 <see cref="ICloneable" /> 的内置设置类（如 <see cref="AudioSettings" />）且未重写 <see cref="ICloneable.Clone" /> 的子类，
+    ///     可通过泛型入口回退到零反射 <c>new T() + LoadFrom</c> 保留全部派生字段。
+    /// </summary>
+    [Test]
+    public void CreateGeneric_DerivedBuiltInSettingsData_ShouldFallbackToLoadFromAndPreserveDerivedFields()
+    {
+        var cloner = SettingsSnapshotCloner.Create<DerivedAudioSettings>();
+        var live = new DerivedAudioSettings { MasterVolume = 0.6f, VoiceVolume = 0.35f };
+
+        var snapshot = (DerivedAudioSettings)cloner(live);
+        live.MasterVolume = 0.1f;
+        live.VoiceVolume = 0.05f;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot, Is.Not.SameAs(live));
+            Assert.That(snapshot.MasterVolume, Is.EqualTo(0.6f));
+            Assert.That(snapshot.VoiceVolume, Is.EqualTo(0.35f));
         });
     }
 
@@ -257,5 +280,28 @@ public sealed class SettingsSnapshotClonerTests
             BrokenCloneMode.ReturnSelf => this,
             _ => new PlainSettingsData(),
         };
+    }
+
+    private sealed class DerivedAudioSettings : AudioSettings
+    {
+        /// <summary>Gets or sets the voice volume.</summary>
+        public float VoiceVolume { get; set; } = 0.8f;
+
+        /// <inheritdoc />
+        public override void Reset()
+        {
+            base.Reset();
+            VoiceVolume = 0.8f;
+        }
+
+        /// <inheritdoc />
+        public override void LoadFrom(ISettingsData source)
+        {
+            base.LoadFrom(source);
+            if (source is DerivedAudioSettings other)
+            {
+                VoiceVolume = other.VoiceVolume;
+            }
+        }
     }
 }

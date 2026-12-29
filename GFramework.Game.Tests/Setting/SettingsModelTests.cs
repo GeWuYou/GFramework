@@ -79,6 +79,69 @@ public sealed class SettingsModelTests
         owned.Verify(resource => resource.Dispose(), Times.Once);
     }
 
+    /// <summary>验证直接调用 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 仍在落盘时，<see cref="SettingsModel{TRepository}.DisposeAsync" /> 会排空在途保存后再释放门闸与独占资源。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task DisposeAsync_ShouldDrainInFlightDirectSaveAllAsyncBeforeDisposingResources()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var owned = new Mock<IDisposable>();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            ownedResource: owned.Object);
+        var data = model.GetData<TestSettingsData>();
+        data.Value = "direct-v1";
+
+        var directSaveTask = model.SaveAllAsync();
+        await WaitForRepositoryStartAsync(directSaveTask, repository).ConfigureAwait(false);
+
+        var disposeTask = model.DisposeAsync().AsTask();
+        Assert.Multiple(() =>
+        {
+            Assert.That(disposeTask.IsCompleted, Is.False);
+            Assert.That(model.IsAcceptingChanges, Is.False);
+        });
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => model.SaveAllAsync());
+        owned.Verify(resource => resource.Dispose(), Times.Never);
+
+        repository.Release.TrySetResult();
+        await Task.WhenAll(directSaveTask, disposeTask).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.SaveCount, Is.EqualTo(1));
+            Assert.That(((TestSettingsData)repository.Captured["TestSettingsData"]).Value, Is.EqualTo("direct-v1"));
+        });
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+    }
+
+    /// <summary>验证继承自内置设置类（如 <see cref="AudioSettings" />）且未重写 <see cref="ICloneable.Clone" /> 的子类可以正常捕获快照并保存。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenDerivedBuiltInSettingsDataRegistered_ShouldCloneAndPersistDerivedState()
+    {
+        var repository = new FakeSettingsDataRepository();
+        var model = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repository);
+        var customAudio = model.GetData<CustomAudioSettings>();
+        customAudio.MasterVolume = 0.65f;
+        customAudio.VoiceVolume = 0.42f;
+
+        await model.SaveAllAsync().ConfigureAwait(false);
+        customAudio.MasterVolume = 0.1f;
+        customAudio.VoiceVolume = 0.05f;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.Stored, Contains.Key(nameof(CustomAudioSettings)));
+            var saved = repository.Stored[nameof(CustomAudioSettings)] as CustomAudioSettings;
+            Assert.That(saved, Is.Not.Null);
+            Assert.That(saved, Is.Not.SameAs(customAudio));
+            Assert.That(saved!.MasterVolume, Is.EqualTo(0.65f));
+            Assert.That(saved.VoiceVolume, Is.EqualTo(0.42f));
+        });
+    }
+
     /// <summary>验证初始化失败后可重试、并发 InitializeAsync 去重，以及初始化期间调用 StopAsync 会汇合并拒绝新初始化。</summary>
     [Test]
     public async Task InitializeAsync_Should_RetryAfterFailure_DeduplicateConcurrentCalls_AndJoinStop()
@@ -1448,6 +1511,30 @@ public sealed class SettingsModelTests
         /// <inheritdoc />
         public void Reset()
         {
+        }
+    }
+
+    /// <summary>未重写 <see cref="AudioSettings.Clone" /> 的内置设置派生类，用于回归验证快照克隆回退路径。</summary>
+    private sealed class CustomAudioSettings : AudioSettings
+    {
+        /// <summary>获取或设置语音音量。</summary>
+        public float VoiceVolume { get; set; } = 0.8f;
+
+        /// <inheritdoc />
+        public override void Reset()
+        {
+            base.Reset();
+            VoiceVolume = 0.8f;
+        }
+
+        /// <inheritdoc />
+        public override void LoadFrom(ISettingsData source)
+        {
+            base.LoadFrom(source);
+            if (source is CustomAudioSettings other)
+            {
+                VoiceVolume = other.VoiceVolume;
+            }
         }
     }
 }
