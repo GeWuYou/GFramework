@@ -196,18 +196,24 @@ public sealed class GodotHardcodedLocalizationKeyAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!IsTrackedLocalizationMethod(
-                invocation.TargetMethod,
-                localizationTypes,
-                tree,
-                optionsProvider,
-                customMethodsCache))
+        var builtInKind = ClassifyBuiltInLocalizationMethod(
+            invocation.TargetMethod.Name,
+            invocation.TargetMethod.OriginalDefinition.ContainingType,
+            localizationTypes);
+        if (builtInKind == BuiltInMethodKind.None
+            && !GetCustomLocalizationMethods(tree, optionsProvider, customMethodsCache)
+                .Contains(invocation.TargetMethod.Name))
         {
             return;
         }
 
         foreach (var argument in invocation.Arguments)
         {
+            if (builtInKind != BuiltInMethodKind.None && !IsBuiltInKeyArgument(builtInKind, argument))
+            {
+                continue;
+            }
+
             if (!TryExtractStringLiteral(argument.Value, out var literal, out var location))
             {
                 continue;
@@ -228,46 +234,59 @@ public sealed class GodotHardcodedLocalizationKeyAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool IsTrackedLocalizationMethod(
-        IMethodSymbol method,
-        LocalizationTypeSymbols localizationTypes,
-        SyntaxTree tree,
-        AnalyzerConfigOptionsProvider optionsProvider,
-        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
-    {
-        if (IsBuiltInLocalizationMethod(method.Name, method.OriginalDefinition.ContainingType, localizationTypes))
-        {
-            return true;
-        }
-
-        var customMethods = GetCustomLocalizationMethods(tree, optionsProvider, customMethodsCache);
-        return customMethods.Contains(method.Name);
-    }
-
-    private static bool IsBuiltInLocalizationMethod(
+    private static BuiltInMethodKind ClassifyBuiltInLocalizationMethod(
         string methodName,
         INamedTypeSymbol? containingType,
         LocalizationTypeSymbols symbols)
     {
         if (containingType is null)
         {
-            return false;
+            return BuiltInMethodKind.None;
         }
 
         if (LocalizationServiceMethodNames.Contains(methodName)
             && SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.LocalizationServiceType))
         {
-            return true;
+            return string.Equals(methodName, "GetPlural", StringComparison.Ordinal)
+                ? BuiltInMethodKind.DualKey
+                : BuiltInMethodKind.SingleKey;
         }
 
         if (TranslationServerMethodNames.Contains(methodName)
             && SymbolEqualityComparer.Default.Equals(containingType, symbols.TranslationServerType))
         {
-            return true;
+            return string.Equals(methodName, "TranslatePlural", StringComparison.Ordinal)
+                ? BuiltInMethodKind.DualKey
+                : BuiltInMethodKind.SingleKey;
         }
 
-        return GodotObjectMethodNames.Contains(methodName)
-               && SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.GodotObjectType);
+        if (GodotObjectMethodNames.Contains(methodName)
+            && SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.GodotObjectType))
+        {
+            return string.Equals(methodName, "TrN", StringComparison.Ordinal)
+                ? BuiltInMethodKind.DualKey
+                : BuiltInMethodKind.SingleKey;
+        }
+
+        return BuiltInMethodKind.None;
+    }
+
+    private static bool IsBuiltInKeyArgument(BuiltInMethodKind kind, IArgumentOperation argument)
+    {
+        var ordinal = argument.Parameter?.Ordinal ?? -1;
+        return kind switch
+        {
+            BuiltInMethodKind.SingleKey => ordinal == 0,
+            BuiltInMethodKind.DualKey => ordinal is 0 or 1,
+            _ => false,
+        };
+    }
+
+    private enum BuiltInMethodKind
+    {
+        None = 0,
+        SingleKey = 1,
+        DualKey = 2,
     }
 
     private static ImmutableHashSet<string> GetCustomLocalizationMethods(

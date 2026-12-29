@@ -165,12 +165,6 @@ public sealed class GodotAnalyzersTests
         }
         """;
 
-    /// <summary>
-    ///     Verifies <see cref="GodotHardcodedLocalizationKeyAnalyzer" /> flags matching literals (including
-    ///     <c>new StringName(...)</c>) passed to <c>ILocalizationService</c>, <c>Godot.TranslationServer</c>,
-    ///     <c>Godot.GodotObject</c>, and configured <c>gframework_godot.localization_methods</c> helpers while
-    ///     ignoring unknown keys, <c>RawKeyPattern</c>, empty literals, and generated constant references.
-    /// </summary>
     private const string HardcodedLocalizationBuiltInSource = """
         using GFramework.Core.Abstractions.Localization;
         using GFramework.Godot.Generated;
@@ -197,8 +191,13 @@ public sealed class GodotAnalyzersTests
                     _ = ResolveLabel("flat_key");
                     _ = LookupText("menu.play");
 
-                    // Allowed paths that must NOT trigger GF_Godot_005:
+                    // Allowed paths that must NOT trigger GF_Godot_005 (including Godot translation contexts):
                     _ = loc.Get(LocalizationKeys.L10n.MenuPlay);
+                    _ = loc.Get(LocalizationKeys.L10n.MenuPlay, "menu.play");
+                    _ = node.Tr(LocalizationKeys.L10n.MenuPlay, "menu.play");
+                    _ = node.TrN(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2, "menu.play");
+                    _ = TranslationServer.Translate(LocalizationKeys.L10n.MenuPlay, "menu.play");
+                    _ = TranslationServer.TranslatePlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2, "menu.play");
                     _ = loc.Get("unrelated.key");
                     _ = loc.Get("");
                     _ = loc.Get(@"\b(?:menu|items)\.[A-Za-z0-9_]+\b");
@@ -208,6 +207,13 @@ public sealed class GodotAnalyzersTests
         }
         """;
 
+    /// <summary>
+    ///     Verifies <see cref="GodotHardcodedLocalizationKeyAnalyzer" /> flags matching literals (including
+    ///     <c>new StringName(...)</c>) in key parameters of <c>ILocalizationService</c>, <c>Godot.TranslationServer</c>,
+    ///     <c>Godot.GodotObject</c>, and configured <c>gframework_godot.localization_methods</c> helpers while
+    ///     ignoring translation context arguments, format arguments, unknown keys, <c>RawKeyPattern</c>, empty literals,
+    ///     and generated constant references.
+    /// </summary>
     [Test]
     public async Task HardcodedLocalizationKeyAnalyzer_FlagsBuiltInMethodsStringNameAndConfiguredHelpers()
     {

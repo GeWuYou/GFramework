@@ -15,6 +15,8 @@ key_apis:
   - "GF_Reflect_001"
   - "GF_Godot_003"
   - "GF_Godot_004"
+  - "GF_Godot_005"
+  - "GF_Godot_006"
   - "GF_Det_001"
 difficulty: "intermediate"
 ---
@@ -23,7 +25,7 @@ difficulty: "intermediate"
 
 真正让上线游戏返工的往往不是语法错误，而是能一路瞒过本地试玩、直到特定切场景或发布构建才爆雷的隐蔽缺陷：忘记释放的事件订阅回调落到已销毁的 `Control` 上、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)` 导致续体掉到线程池后操作 `Label`、只调 `SetAnchorsPreset` 造成换分辨率后遮罩塌陷、硬编码 `InputMap` 动作字符串（`GF_Godot_002` 会捕获与已生成 `InputActions` 常量匹配的字面量，而非未知的拼写错误字符串，防止动作改名后静默失效），或在 `_Process` 热路径里随手写了 LINQ 引发间歇性 GC 卡顿。
 
-`GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，完整的 Godot + NativeAOT 游戏仓库可直接使用 `GodotGameStrict` 预设，高频 7 类问题还自带 IDE 一键 CodeFix 自动修复。
+`GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，完整的 Godot + NativeAOT 游戏仓库可直接使用 `GodotGameStrict` 预设，高频 8 类问题还自带 IDE 一键 CodeFix 自动修复。
 
 该包是纯编译期 Roslyn 分析器（`PrivateAssets="all"`），不携带运行时程序集，也不会向消费工程引入运行时传递依赖。分析器通过编译上下文动态解析 GFramework 与 Godot 符号，因此可独立安装到不同版本的 GFramework 或纯 C# 项目中。
 
@@ -34,7 +36,7 @@ flowchart TD
     ANA --> SZ["文件与分部规模约束 (GF_Size_001..004)"]
     ANA --> AR["分层依赖与组合根边界 (GF_Arch_001..002)"]
     ANA --> LF["资源租约、事件与上下文安全 (GF_Life_001..003)"]
-    ANA --> GD["GFramework.Godot 规范守卫 (GF_Godot_001..004)"]
+    ANA --> GD["GFramework.Godot 规范守卫 (GF_Godot_001..006)"]
     ANA --> RF["编译期反射门禁 (GF_Reflect_001)"]
     ANA --> DT["GFramework.Determinism 确定性守卫 (GF_Det_001)"]
     ANA --> CF["配置项合法性检查 (GF_Config_001)"]
@@ -75,19 +77,22 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | <a id="gf-godot-001"></a>`GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
 | <a id="gf-godot-002"></a>`GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
 | <a id="gf-godot-003"></a>`GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict` 预设启用 | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，统一走共享 `Theme` / `theme_type_variation`（`GodotInlineThemeOverrideAnalyzer`） |
-| <a id="gf-godot-004"></a>`GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict` 预设启用 | 拦截 `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` 与 `Godot.CanvasItem._Draw` 热路径中的集合、`Godot.Collections.*`、`StringBuilder`、数组与 LINQ 分配（`GodotProcessAllocationAnalyzer`） |
+| <a id="gf-godot-004"></a>`GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict` 预设启用 | 拦截 `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` 与 `Godot.CanvasItem._Draw` 热路径中的集合、`Godot.Collections.*`、`StringBuilder`、数组、LINQ 分配及直接调用 `GD.Load`/`ResourceLoader.Load`（`GodotProcessAllocationAnalyzer`） |
+| <a id="gf-godot-005"></a>`GF_Godot_005` | `GFramework.Godot` | `Warning` | 编译存在生成的 `LocalizationKeys` 时启用（遵循 `GFrameworkLocalizationNamespace`） | 在 `ILocalizationService`、`TranslationServer`、`GodotObject.Tr`/`TrN` 及 `gframework_godot.localization_methods` 自定义辅助方法中禁止硬编码本地化键字面量（`GodotHardcodedLocalizationKeyAnalyzer`） |
+| <a id="gf-godot-006"></a>`GF_Godot_006` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict`/`GodotGameStrict` 预设启用 | 拦截直接调用 `System.IO.File` 写入、复制、删除、移动、替换及可写 `Open` 接口，统一引导通过 `IStorage`、`GodotFileStorage` 或 `VersionedDocumentStore<T>` 持久化（`GodotRawFileWriteAnalyzer`） |
 | <a id="gf-reflect-001"></a>`GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 配置 `gframework_reflection.forbid_reflection = true` 或启用 `CoreAot` 预设 | 禁止运行时反射（`System.Reflection`、`System.Reflection.Emit`、`Type.Get*`、`Activator.CreateInstance`、`Delegate.DynamicInvoke`/`CreateDelegate`、`LambdaExpression.Compile`）、C# `dynamic` 与反射式 `System.Text.Json`，默认放行基础类型标识检查与可选嵌入式清单资源读取 |
 | <a id="gf-det-001"></a>`GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选） | 通过 `.editorconfig` 路径段或 `CoreAot` 预设启用 | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`/`Today`、`DateTimeOffset.Now`/`UtcNow`、`TimeProvider.System`、`Guid.NewGuid`/`CreateVersion7`、`RandomNumberGenerator`、`Environment.TickCount`/`TickCount64`、`Stopwatch`（含构造/`StartNew`/`GetTimestamp`/`GetElapsedTime`）及 Godot `GD.Rand*` / `Godot.RandomNumberGenerator` / `Godot.Time`（`DeterminismAnalyzer`） |
 | <a id="gf-config-001"></a>`GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` / `gframework_godot.*` / `gframework_reflection.*` 值 |
 
 ## 内置 Roslyn CodeFix 快速修复 {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 7 个零运行时依赖的 `CodeFixProvider`，全部支持 IDE 灯泡一键修复以及项目/解决方案级 **Fix All** 批量修复：
+`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 8 个零运行时依赖的 `CodeFixProvider`，全部支持 IDE 灯泡一键修复以及项目/解决方案级 **Fix All** 批量修复：
 
 | 诊断 ID | 自动修复动作 |
 | --- | --- |
 | `GF_Godot_001` | 将 `SetAnchorsPreset(...)` 重写为 `SetAnchorsAndOffsetsPreset(...)`（若存在不兼容的旧 `keepOffsets` 布尔参数则一并移除） |
 | `GF_Godot_002` | 将硬编码输入动作字符串字面量替换为 `InputActions.<Constant>`（未导入命名空间时自动使用 `global::GFramework.Godot.Generated.InputActions.<Constant>`） |
+| `GF_Godot_005` | 将硬编码本地化键字面量替换为 `LocalizationKeys.<Member>`，并在缺失时自动补充对应 `LocalizationKeys` 命名空间的 `using` 指令 |
 | `GF_Life_001` | 将丢弃的 `IResourceHandle<T>` 租约捕获到 `using var lease = ...;`，或将内联 `.Resource` 解引用提取为作用域 `using var` 租约后再读取 `.Resource` |
 | `GF_Life_002` | 提供显式丢弃（`_ = ...;`）与捕获到不冲突局部变量（`var handle = ...;`）两种修复动作 |
 | `GF_Life_003` | 移除 `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)`，或为包含 `SuppressThrowing` 等其他标志位的调用补齐 `ConfigureAwaitOptions.ContinueOnCapturedContext` |
@@ -168,6 +173,35 @@ public sealed partial class PlayerMovement : CharacterBody2D
         Velocity = direction * 240f;
         MoveAndSlide();
     }
+}
+```
+
+### `GF_Godot_005`：硬编码本地化键字面量 {#codefix-gf-godot-005}
+
+**修复前**（手写字符串在 `.po` 键重命名后无法被编译期发现）：
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+
+namespace MyGame.UI;
+
+public sealed class MenuBanner
+{
+    public string ReadPlay(ILocalizationService loc) => loc.Get("menu.play");
+}
+```
+
+**修复后**（CodeFix：*Replace with LocalizationKeys.\<Member\>*）：
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Godot.Generated;
+
+namespace MyGame.UI;
+
+public sealed class MenuBanner
+{
+    public string ReadPlay(ILocalizationService loc) => loc.Get(LocalizationKeys.Menu.Play);
 }
 ```
 
@@ -383,7 +417,8 @@ public sealed partial class HudBar : HBoxContainer
 | `gframework_arch.composition_root` | `true` \| `false` | `false` | 将匹配文件标记为组合根或测试夹具，豁免 `GF_Arch_002` |
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Life_003` |
-| `gframework_godot.input_action_methods` | 逗号或分号分隔的方法名列表 | 空 | 为 `GF_Godot_002` 额外指定接受输入动作名的项目自定义包装方法名（如 `GetActionKeyLabel`） |
+| `gframework_godot.input_action_methods` | 逗号分隔的方法名列表 | 空 | 为 `GF_Godot_002` 额外指定接受输入动作名的项目自定义包装方法名（如 `GetActionKeyLabel`） |
+| `gframework_godot.localization_methods` | 逗号分隔的方法名列表 | 空 | 为 `GF_Godot_005` 额外指定接受本地化键的项目自定义包装方法名（如 `Tr, Fmt`；由于 `.editorconfig` 中分号表示注释，请使用逗号分隔） |
 | `gframework_reflection.forbid_reflection` | `true` \| `false` | `false` | 是否为匹配文件开启 `GF_Reflect_001` 编译期反射门禁（默认关闭以保持平滑升级） |
 | `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | 开启反射门禁时是否放行 `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` 与 `Type.Assembly` |
 | `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | 开启反射门禁时是否禁止未传入 `JsonTypeInfo`/`JsonSerializerContext` 的 `JsonSerializer` 调用、非泛型 `JsonStringEnumConverter` 与 `DefaultJsonTypeInfoResolver` |
@@ -406,9 +441,9 @@ public sealed partial class HudBar : HBoxContainer
 </PropertyGroup>
 ```
 
-- **`GodotStrict`**：将 `GF_Arch_002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001` 提升为 `error`，并开启 `GF_Godot_002`、`GF_Godot_003`（内联主题覆写）与 `GF_Godot_004`（热路径堆分配）为 `warning`。
+- **`GodotStrict`**：将 `GF_Arch_002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001` 提升为 `error`，并开启 `GF_Godot_002`、`GF_Godot_003`（内联主题覆写）、`GF_Godot_004`（热路径堆分配与资源加载）、`GF_Godot_005`（硬编码本地化键）与 `GF_Godot_006`（裸文件写入）为 `warning`。
 - **`CoreAot`**：开启 `gframework_reflection.forbid_reflection = true`（`GF_Reflect_001` 为 `error`），启用 `GF_Det_001`（`warning`），并将 `GF_Arch_001..002`、`GF_Life_001..002`、`GF_Config_001` 设为 `error`。
-- **`GodotGameStrict`**：面向正式 Godot + NativeAOT 游戏仓库的严格组合基线。启用 `gframework_reflection.forbid_reflection = true`、`allow_embedded_resources = true`、`forbid_reflection_json = true` 与 `forbid_dynamic = true`；将 `GF_Reflect_001`、`GF_Det_001`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001..004` 全部设为 `error`，并以 `warning` 启用 `GF_Size_003`。
+- **`GodotGameStrict`**：面向正式 Godot + NativeAOT 游戏仓库的严格组合基线。启用 `gframework_reflection.forbid_reflection = true`、`allow_embedded_resources = true`、`forbid_reflection_json = true` 与 `forbid_dynamic = true`；将 `GF_Reflect_001`、`GF_Det_001`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001..006` 全部设为 `error`，并以 `warning` 启用 `GF_Size_003`（测试与验收目录可在 `.editorconfig` 中对 `GF_Godot_006` 设为 `none`）。
 
 ### 零配置最小安全预设 {#preset-minimal}
 

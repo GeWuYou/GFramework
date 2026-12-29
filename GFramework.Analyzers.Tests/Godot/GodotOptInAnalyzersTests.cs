@@ -384,8 +384,12 @@ public sealed class GodotOptInAnalyzersTests
                     using (var fs = File.Create("a.bin")) { _ = fs; }
                     using (var sw = File.CreateText("a.txt")) { _ = sw; }
                     using (var fs = File.OpenWrite("a.bin")) { _ = fs; }
+                    File.Copy("a.txt", "b.txt");
+                    File.Delete("b.txt");
                     File.Move("a.txt", "b.txt");
                     File.Replace("a.txt", "b.txt", "c.txt");
+                    using (var fs = File.Open("a.bin", FileMode.Create, FileAccess.Write)) { _ = fs; }
+                    using (var fs = File.Open("a.bin", FileMode.Open)) { _ = fs; }
 
                     // Read-only calls must NOT trigger GF_Godot_006:
                     _ = File.ReadAllText("a.txt");
@@ -395,6 +399,8 @@ public sealed class GodotOptInAnalyzersTests
                     _ = File.ReadAllLines("a.txt");
                     _ = await File.ReadAllLinesAsync("a.txt");
                     _ = File.Exists("a.txt");
+                    using (var fs = File.Open("a.bin", FileMode.Open, FileAccess.Read)) { _ = fs; }
+                    using (var fs = File.Open("a.bin", FileMode.Open, FileAccess.Read, FileShare.Read)) { _ = fs; }
                     using (var fs = File.OpenRead("a.bin")) { _ = fs; }
                     using (var sr = File.OpenText("a.txt")) { _ = sr; }
                 }
@@ -472,7 +478,7 @@ public sealed class GodotOptInAnalyzersTests
         Assert.Multiple(() =>
         {
             Assert.That(defaultDiags, Is.Empty);
-            Assert.That(enabledDiags, Has.Length.EqualTo(16));
+            Assert.That(enabledDiags, Has.Length.EqualTo(20));
             Assert.That(enabledDiags.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
             Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("IStorage"));
             Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("GodotFileStorage"));

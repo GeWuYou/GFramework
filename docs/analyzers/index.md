@@ -15,6 +15,8 @@ key_apis:
   - "GF_Reflect_001"
   - "GF_Godot_003"
   - "GF_Godot_004"
+  - "GF_Godot_005"
+  - "GF_Godot_006"
   - "GF_Det_001"
 difficulty: "intermediate"
 ---
@@ -23,7 +25,7 @@ difficulty: "intermediate"
 
 Most painful bugs in shipping games are not syntax mistakes—they are quiet lifecycle and boundary bugs that survive playtesting until a specific scene transition or release build: a forgotten event subscription firing on a freed `Control`, a `.ConfigureAwait(false)` jumping off Godot's main thread right before updating a `Label`, a bare `SetAnchorsPreset` collapsing a modal overlay at a different resolution, a hardcoded `InputMap` action literal left behind when actions are renamed (caught by `GF_Godot_002` whenever the literal matches a generated `InputActions` constant rather than an unknown misspelled string), or a LINQ allocation inside `_Process` causing periodic GC stutters.
 
-`GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects, `CoreAot` for pure-C# / NativeAOT simulation libraries, or `GodotGameStrict` for full Godot + NativeAOT game repositories—with one-click CodeFixes for the 7 most frequent mistakes.
+`GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects, `CoreAot` for pure-C# / NativeAOT simulation libraries, or `GodotGameStrict` for full Godot + NativeAOT game repositories—with one-click CodeFixes for the 8 most frequent mistakes.
 
 The package is pure build-time tooling (`PrivateAssets="all"`): it ships zero runtime assemblies and introduces zero transitive dependencies. Framework and engine symbols are discovered dynamically from the active compilation, so it works across GFramework versions or standalone C# projects.
 
@@ -34,7 +36,7 @@ flowchart TD
     ANA --> SZ["Size Discipline (GF_Size_001..004)"]
     ANA --> AR["Layer & DI Boundaries (GF_Arch_001..002)"]
     ANA --> LF["Resource, Event & Context Safety (GF_Life_001..003)"]
-    ANA --> GD["GFramework.Godot Guards (GF_Godot_001..004)"]
+    ANA --> GD["GFramework.Godot Guards (GF_Godot_001..006)"]
     ANA --> RF["Reflection Gate (GF_Reflect_001)"]
     ANA --> DT["GFramework.Determinism Guard (GF_Det_001)"]
     ANA --> CF["Config Validation (GF_Config_001)"]
@@ -75,19 +77,22 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | <a id="gf-godot-001"></a>`GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
 | <a id="gf-godot-002"></a>`GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
 | <a id="gf-godot-003"></a>`GF_Godot_003` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` or `GodotStrict` preset | Flags inline `Godot.Control.AddTheme*Override` calls so UI stays aligned with shared `Theme` / `theme_type_variation` tokens (`GodotInlineThemeOverrideAnalyzer`) |
-| <a id="gf-godot-004"></a>`GF_Godot_004` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` or `GodotStrict` preset | Flags `List`/`Dictionary`/`HashSet`, `Godot.Collections.*`, `StringBuilder`, array, and LINQ allocations inside `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` and `Godot.CanvasItem._Draw` overrides (`GodotProcessAllocationAnalyzer`) |
+| <a id="gf-godot-004"></a>`GF_Godot_004` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` or `GodotStrict` preset | Flags `List`/`Dictionary`/`HashSet`, `Godot.Collections.*`, `StringBuilder`, array, LINQ allocations, and direct `GD.Load`/`ResourceLoader.Load` calls inside `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` and `Godot.CanvasItem._Draw` overrides (`GodotProcessAllocationAnalyzer`) |
+| <a id="gf-godot-005"></a>`GF_Godot_005` | `GFramework.Godot` | `Warning` | Active when generated `LocalizationKeys` exists in compilation (honors `GFrameworkLocalizationNamespace`) | Flags hardcoded localization key string literals in `ILocalizationService`, `TranslationServer`, `GodotObject.Tr`/`TrN`, and configured `gframework_godot.localization_methods` helpers (`GodotHardcodedLocalizationKeyAnalyzer`) |
+| <a id="gf-godot-006"></a>`GF_Godot_006` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_006.severity = warning\|error` or `GodotStrict`/`GodotGameStrict` preset | Flags direct `System.IO.File` write, copy, delete, move, replace, and writable `Open` calls so game persistence routes through `IStorage`, `GodotFileStorage`, or `VersionedDocumentStore<T>` (`GodotRawFileWriteAnalyzer`) |
 | <a id="gf-reflect-001"></a>`GF_Reflect_001` | `GFramework.Reflection` | `Warning` | Active when `gframework_reflection.forbid_reflection = true` or `CoreAot` preset | Forbids runtime reflection (`System.Reflection`, `System.Reflection.Emit`, `Type.Get*`, `Activator.CreateInstance`, `Delegate.DynamicInvoke`/`CreateDelegate`, `LambdaExpression.Compile`), C# `dynamic`, and reflection-based `System.Text.Json` while allowing basic type identity checks and optional embedded manifest resources |
 | <a id="gf-det-001"></a>`GF_Det_001` | `GFramework.Determinism` | `Disabled` (opt-in) | Enable under simulation path sections via `.editorconfig` or `CoreAot` preset | Flags `System.Random`, `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `TimeProvider.System`, `Guid.NewGuid`/`CreateVersion7`, `RandomNumberGenerator`, `Environment.TickCount`/`TickCount64`, `Stopwatch` creation/`StartNew`/`GetTimestamp`/`GetElapsedTime`, and Godot `GD.Rand*` / `Godot.RandomNumberGenerator` / `Godot.Time` (`DeterminismAnalyzer`) |
 | <a id="gf-config-001"></a>`GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*`, `gframework_arch.*`, `gframework_godot.*`, or `gframework_reflection.*` `.editorconfig` values |
 
 ## Built-in Roslyn code fixes {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` ships 7 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies. Every fix supports IDE lightbulb actions and Solution/Project **Fix All**.
+`GeWuYou.GFramework.Analyzers` ships 8 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies. Every fix supports IDE lightbulb actions and Solution/Project **Fix All**.
 
 | Diagnostic ID | Automated fix |
 | --- | --- |
 | `GF_Godot_001` | Rewrites `SetAnchorsPreset(...)` to `SetAnchorsAndOffsetsPreset(...)` (dropping the incompatible legacy `keepOffsets` boolean argument when present) |
 | `GF_Godot_002` | Replaces hardcoded input action string literals with `InputActions.<Constant>` (or `global::GFramework.Godot.Generated.InputActions.<Constant>` when the namespace is not imported) |
+| `GF_Godot_005` | Replaces hardcoded localization key string literals with `LocalizationKeys.<Member>` and inserts the `using` directive for the resolved `LocalizationKeys` namespace when missing |
 | `GF_Life_001` | Captures discarded `IResourceHandle<T>` leases into `using var lease = ...;` or extracts inline `.Resource` dereferences onto a scoped `using var` lease before accessing `.Resource` |
 | `GF_Life_002` | Offers explicit discard (`_ = ...;`) and unique local variable capture (`var handle = ...;`) |
 | `GF_Life_003` | Removes `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)` or adds `ConfigureAwaitOptions.ContinueOnCapturedContext` when other flags such as `SuppressThrowing` are set |
@@ -168,6 +173,35 @@ public sealed partial class PlayerMovement : CharacterBody2D
         Velocity = direction * 240f;
         MoveAndSlide();
     }
+}
+```
+
+### `GF_Godot_005`: Hardcoded localization key literal {#codefix-gf-godot-005}
+
+**Before** (raw string keys silently drift when `.po` entries are renamed):
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+
+namespace MyGame.UI;
+
+public sealed class MenuBanner
+{
+    public string ReadPlay(ILocalizationService loc) => loc.Get("menu.play");
+}
+```
+
+**After** (CodeFix: *Replace with LocalizationKeys.\<Member\>*):
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Godot.Generated;
+
+namespace MyGame.UI;
+
+public sealed class MenuBanner
+{
+    public string ReadPlay(ILocalizationService loc) => loc.Get(LocalizationKeys.Menu.Play);
 }
 ```
 
@@ -383,7 +417,8 @@ public sealed partial class HudBar : HBoxContainer
 | `gframework_arch.composition_root` | `true` \| `false` | `false` | Marks composition-root or test files exempt from `GF_Arch_002` |
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Life_003` |
-| `gframework_godot.input_action_methods` | Comma- or semicolon-separated method names | Empty | Additional project helper method names accepting input action names checked by `GF_Godot_002` (for example `GetActionKeyLabel`) |
+| `gframework_godot.input_action_methods` | Comma-separated method names | Empty | Additional project helper method names accepting input action names checked by `GF_Godot_002` (for example `GetActionKeyLabel`) |
+| `gframework_godot.localization_methods` | Comma-separated method names | Empty | Additional project helper method names accepting localization keys checked by `GF_Godot_005` (for example `Tr, Fmt`; prefer commas because `;` starts `.editorconfig` comments) |
 | `gframework_reflection.forbid_reflection` | `true` \| `false` | `false` | Opt-in master switch activating `GF_Reflect_001` for matching files |
 | `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | Allows `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` and `Type.Assembly` when `forbid_reflection = true` |
 | `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | Flags reflection-based `System.Text.Json.JsonSerializer` overloads (without `JsonTypeInfo`/`JsonSerializerContext`), non-generic `JsonStringEnumConverter`, and `DefaultJsonTypeInfoResolver` when `forbid_reflection = true` |
@@ -406,9 +441,9 @@ Each directory's limits and counting mode apply to the whole type. A permissive 
 </PropertyGroup>
 ```
 
-- **`GodotStrict`**: Promotes `GF_Arch_002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001` to `error`, and activates `GF_Godot_002`, `GF_Godot_003` (inline theme overrides), and `GF_Godot_004` (hot-path allocations) at `warning`.
+- **`GodotStrict`**: Promotes `GF_Arch_002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001` to `error`, and activates `GF_Godot_002`, `GF_Godot_003` (inline theme overrides), `GF_Godot_004` (hot-path allocations and resource loads), `GF_Godot_005` (hardcoded localization keys), and `GF_Godot_006` (raw file writes) at `warning`.
 - **`CoreAot`**: Enables `gframework_reflection.forbid_reflection = true` (`GF_Reflect_001` at `error`), activates `GF_Det_001` (`warning`), and enforces `GF_Arch_001..002`, `GF_Life_001..002`, and `GF_Config_001` at `error`.
-- **`GodotGameStrict`**: Strict Godot + NativeAOT production game baseline. Enables `gframework_reflection.forbid_reflection = true`, `allow_embedded_resources = true`, `forbid_reflection_json = true`, and `forbid_dynamic = true`; promotes `GF_Reflect_001`, `GF_Det_001`, `GF_Arch_001..002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001..004` to `error`, and enforces `GF_Size_003` at `warning`.
+- **`GodotGameStrict`**: Strict Godot + NativeAOT production game baseline. Enables `gframework_reflection.forbid_reflection = true`, `allow_embedded_resources = true`, `forbid_reflection_json = true`, and `forbid_dynamic = true`; promotes `GF_Reflect_001`, `GF_Det_001`, `GF_Arch_001..002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001..006` to `error`, and enforces `GF_Size_003` at `warning`. (Exempt `tests/**.cs` and `game/acceptance/**.cs` from `GF_Godot_006` in `.editorconfig` when tests write temp files.)
 
 ### Minimal safety preset (zero-config defaults) {#preset-minimal}
 

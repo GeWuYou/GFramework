@@ -36,8 +36,13 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         "Create",
         "CreateText",
         "OpenWrite",
+        "Copy",
+        "Delete",
         "Move",
         "Replace");
+
+    private const int FileModeOpenValue = 3; // System.IO.FileMode.Open
+    private const int FileAccessReadValue = 1; // System.IO.FileAccess.Read
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
@@ -66,15 +71,19 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        var fileModeSymbol = startContext.Compilation.GetTypeByMetadataName("System.IO.FileMode");
+        var fileAccessSymbol = startContext.Compilation.GetTypeByMetadataName("System.IO.FileAccess");
         var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, fileSymbol, generatedTreeCache),
+            ctx => AnalyzeInvocation(ctx, fileSymbol, fileModeSymbol, fileAccessSymbol, generatedTreeCache),
             OperationKind.Invocation);
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol fileSymbol,
+        INamedTypeSymbol? fileModeSymbol,
+        INamedTypeSymbol? fileAccessSymbol,
         ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
@@ -83,12 +92,15 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         }
 
         var method = invocation.TargetMethod;
-        if (!WriteAndMutationMethods.Contains(method.Name))
+        if (!SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingType, fileSymbol))
         {
             return;
         }
 
-        if (!SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingType, fileSymbol))
+        var isWriteCall = WriteAndMutationMethods.Contains(method.Name)
+                          || (string.Equals(method.Name, "Open", StringComparison.Ordinal)
+                              && IsWritableFileOpen(invocation, fileModeSymbol, fileAccessSymbol));
+        if (!isWriteCall)
         {
             return;
         }
@@ -107,5 +119,44 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             AnalyzerDiagnostics.RawFileWriteInGameCode,
             invocation.Syntax.GetLocation(),
             method.Name));
+    }
+
+    private static bool IsWritableFileOpen(
+        IInvocationOperation invocation,
+        INamedTypeSymbol? fileModeSymbol,
+        INamedTypeSymbol? fileAccessSymbol)
+    {
+        int? modeValue = null;
+        int? accessValue = null;
+        var hasAccessParam = false;
+
+        foreach (var arg in invocation.Arguments)
+        {
+            var paramType = arg.Parameter?.Type;
+            if (fileModeSymbol is not null && SymbolEqualityComparer.Default.Equals(paramType, fileModeSymbol))
+            {
+                if (arg.Value.ConstantValue is { HasValue: true, Value: int m })
+                {
+                    modeValue = m;
+                }
+            }
+            else if (fileAccessSymbol is not null && SymbolEqualityComparer.Default.Equals(paramType, fileAccessSymbol))
+            {
+                hasAccessParam = true;
+                if (arg.Value.ConstantValue is { HasValue: true, Value: int a })
+                {
+                    accessValue = a;
+                }
+            }
+        }
+
+        // File.Open(path, FileMode.Open, FileAccess.Read[, ...]) is explicitly read-only.
+        if (modeValue == FileModeOpenValue && hasAccessParam && accessValue == FileAccessReadValue)
+        {
+            return false;
+        }
+
+        // File.Open(path, FileMode.Open) defaults to FileAccess.ReadWrite; all other modes/accesses can mutate disk.
+        return true;
     }
 }
