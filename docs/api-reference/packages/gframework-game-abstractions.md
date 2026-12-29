@@ -714,13 +714,14 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 ### `InputRebindOptions` {#type-gframework-game-abstractions-input-inputrebindoptions}
 
-`public sealed class InputRebindOptions`
+`public class InputRebindOptions`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `InputRebindOptions()` | — |
 | Property | `bool SingleBindingPerAction { get; init; }` | — |
 | Property | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | — |
+| Property | `Func<string, string, bool>? AreActionsMutuallyExclusive { get; init; }` | — |
 | Property | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | — |
 | Property | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | — |
 | Property | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | — |
@@ -972,6 +973,7 @@ Owns guarded scene navigation independently of an architecture or engine. The ho
 | Method | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | — |
 | Method | `Task StopAsync()` | — |
 | Method | `Task<TResult> RunAsync<TResult>(Func<CancellationToken, Task<TResult>> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | — |
+| Event | `event Action<bool>? TransitioningChanged` | — |
 
 ### `ISceneTransitionCurtain` {#type-gframework-game-abstractions-scene-iscenetransitioncurtain}
 
@@ -1512,6 +1514,9 @@ Declares a route's presentation and interaction policy once, independently of it
 | Property | `bool ContinueProcessingWhenPaused { get; init; }` | Gets whether the native view should continue processing while gameplay is paused. |
 | Property | `bool Modal { get; init; }` | Gets whether lower visible views lose interaction while this view is open. |
 | Property | `bool PauseWhileVisible { get; init; }` | Gets whether visibility owns a pause request, released when hidden or closed. |
+| Property | `bool RetainInstance { get; init; }` | Gets whether closing or popping this route retains its underlying native view instance hidden in memory instead of disposing/freeing it, allowing subsequent opens to reuse the same instance. |
+| Property | `bool? DismissOnScrimClick { get; init; }` | Gets an optional per-route override controlling whether clicking the backdrop scrim dismisses this view. When `null`, the host's default scrim-dismiss setting is used. |
+| Property | `bool? ShowScrim { get; init; }` | Gets an optional per-route override controlling whether a backdrop scrim is rendered behind this view. When `null`, the host defaults to showing a scrim whenever `UiRouteOptions.Modal` is `true`. |
 | Property | `int Layer { get; init; }` | Gets the visual layer; higher values appear above lower values. |
 | Property | `PauseGroup PauseGroup { get; init; }` | Gets the group affected by the optional pause request. |
 | Property | `UiInputActionMask CapturedActions { get; init; }` | Gets semantic actions captured by this route. Cancel defaults to normal back behavior. |

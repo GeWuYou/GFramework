@@ -94,6 +94,77 @@ public sealed record GodotThemeTokens
     /// <returns>默认深色主题令牌实例。</returns>
     public static GodotThemeTokens CreateDefaultDark() => new();
 
+    /// <summary>
+    ///     从 Godot <see cref="Theme" /> 资源（如 <c>.tres</c> 主题文件）解析设计令牌；
+    ///     未在资源中显式定义的令牌按回退令牌或默认深色主题补齐。
+    /// </summary>
+    /// <param name="theme">待解析的 Godot 主题资源。</param>
+    /// <param name="tokenThemeType">主题中存放自定义令牌的类型段名称（默认 <c>"ThemeTokens"</c>）。</param>
+    /// <param name="fallback">可选回退基准令牌；为空时使用 <see cref="CreateDefaultDark" />。</param>
+    /// <returns>解析合并后的 <see cref="GodotThemeTokens" /> 实例。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Reads live Godot Theme native resource.")]
+    public static GodotThemeTokens FromTheme(
+        Theme theme,
+        string tokenThemeType = "ThemeTokens",
+        GodotThemeTokens? fallback = null)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        return FromReader(new GodotThemeTokenReader(theme, tokenThemeType), fallback);
+    }
+
+    /// <summary>
+    ///     通过强类型 <see cref="GodotThemeTokenReader" /> 解析并合成 <see cref="GodotThemeTokens" />（纯托管可测试入口）。
+    /// </summary>
+    /// <param name="reader">主题令牌读取器。</param>
+    /// <param name="fallback">可选回退基准令牌；为空时使用 <see cref="CreateDefaultDark" />。</param>
+    /// <returns>解析合并后的 <see cref="GodotThemeTokens" /> 实例。</returns>
+    public static GodotThemeTokens FromReader(GodotThemeTokenReader reader, GodotThemeTokens? fallback = null)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var basis = fallback ?? CreateDefaultDark();
+
+        var textPrimary = reader.TryGetColor("text_primary", out var customTextPrimary)
+            ? customTextPrimary
+            : reader.GetColor("font_color", basis.TextPrimary, "Label");
+        var textDisabled = reader.TryGetColor("text_disabled", out var customTextDisabled)
+            ? customTextDisabled
+            : reader.GetColor("font_disabled_color", basis.TextDisabled, "Button");
+        var bodyFontSize = reader.TryGetFontSize("font_size_body", out var customBody)
+            ? customBody
+            : (reader.DefaultFontSize > 0 ? reader.DefaultFontSize : basis.FontSizeBody);
+
+        return basis with
+        {
+            Surface = reader.GetColor("surface", basis.Surface),
+            SurfaceElevated = reader.GetColor("surface_elevated", basis.SurfaceElevated),
+            SurfaceSunken = reader.GetColor("surface_sunken", basis.SurfaceSunken),
+            OverlayScrim = reader.GetColor("overlay_scrim", basis.OverlayScrim),
+            Border = reader.GetColor("border", basis.Border),
+            BorderFocused = reader.GetColor("border_focused", basis.BorderFocused),
+            Accent = reader.GetColor("accent", basis.Accent),
+            AccentHover = reader.GetColor("accent_hover", basis.AccentHover),
+            AccentPressed = reader.GetColor("accent_pressed", basis.AccentPressed),
+            TextPrimary = textPrimary,
+            TextMuted = reader.GetColor("text_muted", basis.TextMuted),
+            TextDisabled = textDisabled,
+            Danger = reader.GetColor("danger", basis.Danger),
+            Warning = reader.GetColor("warning", basis.Warning),
+            Success = reader.GetColor("success", basis.Success),
+            PaddingSm = Math.Max(0, reader.GetConstant("padding_sm", basis.PaddingSm)),
+            PaddingMd = Math.Max(0, reader.GetConstant("padding_md", basis.PaddingMd)),
+            PaddingLg = Math.Max(0, reader.GetConstant("padding_lg", basis.PaddingLg)),
+            RadiusSm = Math.Max(0, reader.GetConstant("radius_sm", basis.RadiusSm)),
+            RadiusMd = Math.Max(0, reader.GetConstant("radius_md", basis.RadiusMd)),
+            RadiusLg = Math.Max(0, reader.GetConstant("radius_lg", basis.RadiusLg)),
+            BorderWidth = Math.Max(0, reader.GetConstant("border_width", basis.BorderWidth)),
+            FocusBorderWidth = Math.Max(0, reader.GetConstant("focus_border_width", basis.FocusBorderWidth)),
+            FontSizeCaption = reader.GetFontSize("font_size_caption", basis.FontSizeCaption),
+            FontSizeBody = bodyFontSize,
+            FontSizeSubtitle = reader.GetFontSize("font_size_subtitle", basis.FontSizeSubtitle),
+            FontSizeTitle = reader.GetFontSize("font_size_title", basis.FontSizeTitle),
+        };
+    }
+
     /// <summary>创建内置高对比度无障碍主题令牌（强化边框与文字对比度）。</summary>
     /// <returns>高对比度主题令牌实例。</returns>
     public static GodotThemeTokens CreateHighContrast() => new()

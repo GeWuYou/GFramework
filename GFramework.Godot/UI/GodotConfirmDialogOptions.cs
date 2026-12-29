@@ -1,10 +1,12 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Game.Abstractions.Audio;
+
 namespace GFramework.Godot.UI;
 
 /// <summary>
-///     配置 <see cref="GodotConfirmDialog" /> 的主题样式、主题变体与尺寸约束。
+///     配置 <see cref="GodotConfirmDialog" /> 的主题样式、主题变体、尺寸约束、确认防抖、弹出动效与音效反馈。
 /// </summary>
 public sealed class GodotConfirmDialogOptions
 {
@@ -14,11 +16,52 @@ public sealed class GodotConfirmDialogOptions
     /// <summary>获取或设置对话框面板最大宽度（像素，默认 <c>560f</c>）。</summary>
     public float MaxWidth { get; set; } = 560f;
 
-    /// <summary>获取或设置可选面板背景样式；为空时使用内置深色卡片样式。</summary>
+    /// <summary>获取或设置可选面板背景样式；为空时使用主题变体或内置深色卡片样式。</summary>
     public StyleBox? PanelStyle
     {
         get;
         set;
+    }
+
+    /// <summary>获取或设置对话框面板的主题类型变体名称；非空且未显式提供 <see cref="PanelStyle" /> 时交由主题变体渲染。</summary>
+    public string? PanelThemeTypeVariation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置确认/次级按钮打开后的防误触防抖时长（毫秒，默认 <c>300</c>；设为 <c>0</c> 可禁用）。</summary>
+    public int ConfirmDebounceMs { get; init; } = 300;
+
+    /// <summary>获取或设置对话框弹出时是否播放微缩放弹出动效（默认 <see langword="true" />，自动尊重 <see cref="GodotUiMotion.GlobalReducedMotion" />）。</summary>
+    public bool AnimatePopup { get; init; } = true;
+
+    /// <summary>获取或设置可选的音效播放器，用于在打开、确认或取消时播放已注册提示音。</summary>
+    public IAudioCuePlayer? AudioCuePlayer
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置打开对话框时播放的可选音效键。</summary>
+    public string? OpenCueId
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置确认/次级操作时播放的可选音效键。</summary>
+    public string? ConfirmCueId
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置取消操作时播放的可选音效键。</summary>
+    public string? CancelCueId
+    {
+        get;
+        init;
     }
 
     /// <summary>获取或设置标题标签的主题类型变体名称（默认 <c>"ConfirmDialogTitle"</c>）。</summary>
@@ -55,10 +98,17 @@ public sealed class GodotConfirmDialogOptions
         set;
     }
 
-    /// <summary>获取或设置可选的自定义控件装饰回调，在控件树构建完成后触发。</summary>
+    /// <summary>获取或设置兼容旧版五参数签名的自定义控件装饰回调，在控件树构建完成后触发。</summary>
     public Action<PanelContainer, Label, Label, Button, Button>? CustomizeControls
     {
         get;
         set;
+    }
+
+    /// <summary>获取或设置结构化控件装饰回调（暴露主确认、可选次级按钮、取消按钮与面板），在控件树构建完成后触发。</summary>
+    public Action<GodotConfirmDialogControls>? CustomizeDialogControls
+    {
+        get;
+        init;
     }
 }

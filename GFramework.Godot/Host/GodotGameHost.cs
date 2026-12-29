@@ -19,11 +19,28 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     private bool _postStartupTriggered;
     private bool _hostSubscriptionsAttached;
     private Window? _subscribedWindow;
+    private double _focusReconcileElapsed;
+    private bool? _isHeadlessCached;
 
     /// <summary>
-    ///     获取宿主窗口当前是否处于应用聚焦状态（默认 <see langword="true" />）。
+    ///     获取宿主窗口当前是否处于应用聚焦状态（默认 <see langword="true" />；在 <see cref="_Ready" /> 中初始化为窗口实际焦点状态）。
     /// </summary>
     public bool IsApplicationFocused { get; private set; } = true;
+
+    /// <summary>
+    ///     获取或设置定期校正窗口焦点状态的轮询间隔（秒，默认 <c>0</c> 表示禁用）。
+    ///     当运行在无头显示服务器（<c>DisplayServer.GetName() == "headless"</c>）下时自动禁用以避免无意义轮询。
+    /// </summary>
+    public double ReconcileFocusIntervalSeconds
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置在窗口失去应用焦点时需要自动释放按住状态的输入动作集合，避免 Alt+Tab 切出导致方向键/技能键卡住。
+    /// </summary>
+    public IReadOnlyCollection<StringName> HeldActionsToReleaseOnFocusLoss { get; set; } = [];
 
     /// <summary>
     ///     当应用窗口获得或失去系统焦点时触发。
@@ -69,7 +86,14 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         if (GetWindow() is { } window)
         {
             _subscribedWindow = window;
+            IsApplicationFocused = window.HasFocus();
             window.CloseRequested += RequestQuit;
+            window.FocusEntered += HandleWindowFocusEntered;
+            window.FocusExited += HandleWindowFocusExited;
+        }
+        else
+        {
+            IsApplicationFocused = true;
         }
 
         Lifecycle.FailureObserved += HandleLifecycleFailure;
@@ -82,6 +106,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         }
 
         UiRoot = CreateUiRoot();
+        UiRoot.SceneMountRoot ??= SceneMountRoot;
         if (!UiRoot.IsInsideTree() && UiRoot.GetParent() is null)
         {
             AddChild(UiRoot);
@@ -100,6 +125,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
             OnPostStartup();
         }
 
+        ReconcileFocusIfNeeded(delta);
         OnHostProcess(delta);
     }
 
@@ -107,14 +133,28 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     public override void _Notification(int what)
     {
         base._Notification(what);
-        if (what == NotificationApplicationFocusIn)
+        if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
         {
             UpdateApplicationFocus(focused: true);
         }
-        else if (what == NotificationApplicationFocusOut)
+        else if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
         {
             UpdateApplicationFocus(focused: false);
         }
+    }
+
+    /// <summary>
+    ///     向 Godot <see cref="global::Godot.Input" /> 主动释放指定动作集合的按住状态，常用于失焦、打开模态菜单或暂停切换时防卡键。
+    /// </summary>
+    /// <param name="actions">需要释放的动作名称序列。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="actions" /> 为 <see langword="null" /> 时抛出。</exception>
+    public virtual void ReleaseActions(IEnumerable<StringName> actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ReleaseActionsCore(
+            actions,
+            static action => action is not null && !action.IsEmpty,
+            static action => global::Godot.Input.ActionRelease(action));
     }
 
     /// <inheritdoc />
@@ -338,6 +378,90 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         if (window is not null && GodotObject.IsInstanceValid(window))
         {
             window.CloseRequested -= RequestQuit;
+            window.FocusEntered -= HandleWindowFocusEntered;
+            window.FocusExited -= HandleWindowFocusExited;
+        }
+    }
+
+    private void HandleWindowFocusEntered() => UpdateApplicationFocus(focused: true);
+
+    private void HandleWindowFocusExited() => UpdateApplicationFocus(focused: false);
+
+    private void ReconcileFocusIfNeeded(double delta)
+    {
+        var isHeadless = _isHeadlessCached ??= IsHeadlessDisplayServer(DisplayServer.GetName());
+        if (!ShouldTickFocusReconcile(ReconcileFocusIntervalSeconds, isHeadless, delta, ref _focusReconcileElapsed))
+        {
+            return;
+        }
+
+        var window = _subscribedWindow ?? GetWindow();
+        if (window is not null && GodotObject.IsInstanceValid(window))
+        {
+            UpdateApplicationFocus(window.HasFocus());
+        }
+    }
+
+    /// <summary>判定当前显示服务器名称是否为无头模式。</summary>
+    /// <param name="displayServerName"><c>DisplayServer.GetName()</c> 返回值。</param>
+    /// <returns>无头显示服务器返回 <see langword="true" />。</returns>
+    internal static bool IsHeadlessDisplayServer(string? displayServerName) =>
+        string.Equals(displayServerName, "headless", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>推进焦点校正计时器并判断是否到达校正周期（纯托管可测试辅助）。</summary>
+    /// <param name="intervalSeconds">配置的校正间隔（秒）。</param>
+    /// <param name="isHeadless">当前是否运行于无头显示服务器。</param>
+    /// <param name="delta">帧时间增量（秒）。</param>
+    /// <param name="elapsed">累计经过时间（秒）。</param>
+    /// <returns>达到校正周期应执行窗口焦点检查时返回 <see langword="true" />。</returns>
+    internal static bool ShouldTickFocusReconcile(
+        double intervalSeconds,
+        bool isHeadless,
+        double delta,
+        ref double elapsed)
+    {
+        if (isHeadless || !double.IsFinite(intervalSeconds) || intervalSeconds <= 0d)
+        {
+            elapsed = 0d;
+            return false;
+        }
+
+        if (!double.IsFinite(delta) || delta <= 0d)
+        {
+            return false;
+        }
+
+        elapsed += delta;
+        if (elapsed < intervalSeconds)
+        {
+            return false;
+        }
+
+        elapsed = 0d;
+        return true;
+    }
+
+    /// <summary>遍历动作集合并跳过无效项，对每个有效动作调用释放委托（纯托管可测试辅助）。</summary>
+    /// <typeparam name="TAction">动作标识类型。</typeparam>
+    /// <param name="actions">动作标识序列。</param>
+    /// <param name="isValid">判定动作是否有效的谓词。</param>
+    /// <param name="releaseAction">释放回调。</param>
+    internal static void ReleaseActionsCore<TAction>(
+        IEnumerable<TAction> actions,
+        Func<TAction, bool> isValid,
+        Action<TAction> releaseAction)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(isValid);
+        ArgumentNullException.ThrowIfNull(releaseAction);
+        foreach (var action in actions)
+        {
+            if (!isValid(action))
+            {
+                continue;
+            }
+
+            releaseAction(action);
         }
     }
 
@@ -349,6 +473,11 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         }
 
         IsApplicationFocused = focused;
+        if (!focused && HeldActionsToReleaseOnFocusLoss is { Count: > 0 } heldActions)
+        {
+            ReleaseActions(heldActions);
+        }
+
         OnApplicationFocusChanged(focused);
         ApplicationFocusChanged?.Invoke(this, new HostApplicationFocusChangedEventArgs(focused));
     }

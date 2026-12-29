@@ -23,7 +23,7 @@ public static class GodotUiRegistrationExtensions
         registry.Register(route, (args, context, token) =>
         {
             token.ThrowIfCancellationRequested();
-            return Task.FromResult<IUiView>(new GodotUiView(create(args, context), route.Options));
+            return Task.FromResult<IUiView>(new GodotUiView(create(args, context), route.Options, ownsControl: true, route.Key));
         });
     }
 
@@ -56,7 +56,7 @@ public static class GodotUiRegistrationExtensions
         registry.Register(route, (args, context, token) =>
         {
             token.ThrowIfCancellationRequested();
-            return Task.FromResult<IUiView>(new GodotUiView(create(args, context), route.Options));
+            return Task.FromResult<IUiView>(new GodotUiView(create(args, context), route.Options, ownsControl: true, route.Key));
         });
     }
 
@@ -344,6 +344,116 @@ public static class GodotUiRegistrationExtensions
     }
 
     /// <summary>
+    ///     注册一个保留实例的常驻 Godot 控件路由：关闭/弹出时仅隐藏并暂停交互而不执行 <see cref="Node.QueueFree" />，
+    ///     再次打开时复用同一控件实例。
+    /// </summary>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="routeKey">稳定路由键。</param>
+    /// <param name="instance">由调用方持有生命周期的现成 <see cref="Control" /> 实例。</param>
+    /// <param name="options">可选路由策略配置（将自动启用 <see cref="UiRouteOptions.RetainInstance" />）。</param>
+    /// <returns>已注册的无参 <see cref="UiRoute" /> 定义，可直接传入 <see cref="IUiService" /> 打开。</returns>
+    public static UiRoute RegisterGodotRetained(
+        this UiRegistry registry,
+        string routeKey,
+        Control instance,
+        UiRouteOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        ArgumentNullException.ThrowIfNull(instance);
+
+        var retainedOptions = (options ?? new UiRouteOptions()) with
+        {
+            RetainInstance = true,
+            AllowMultiple = false,
+        };
+        var route = new UiRoute(routeKey, retainedOptions);
+        registry.RegisterGodotRetained(route, instance);
+        return route;
+    }
+
+    /// <summary>
+    ///     将现成 <see cref="Control" /> 实例注册到指定的无参保留路由上；关闭/弹出时仅隐藏而不销毁。
+    /// </summary>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">路由定义（注册时强制启用 <see cref="UiRouteOptions.RetainInstance" /> 并禁用 <see cref="UiRouteOptions.AllowMultiple" />）。</param>
+    /// <param name="instance">由调用方持有生命周期的 <see cref="Control" /> 实例。</param>
+    /// <param name="onBind">可选的每次打开及重开前绑定回调，接收当次打开的新 <see cref="UiViewContext" />。</param>
+    public static void RegisterGodotRetained(
+        this UiRegistry registry,
+        UiRoute route,
+        Control instance,
+        Action<UiViewContext>? onBind = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(instance);
+
+        var retainedOptions = route.Options with
+        {
+            RetainInstance = true,
+            AllowMultiple = false,
+        };
+        registry.RegisterRetained(
+            route,
+            (context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                onBind?.Invoke(context);
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+            },
+            onBind is null
+                ? null
+                : (_, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onBind(context);
+                    return Task.CompletedTask;
+                });
+    }
+
+    /// <summary>
+    ///     将现成 <see cref="Control" /> 实例注册到指定的强类型参数保留路由上；关闭/弹出时仅隐藏而不销毁。
+    /// </summary>
+    /// <typeparam name="TArgs">路由参数类型。</typeparam>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">带参路由定义。</param>
+    /// <param name="instance">由调用方持有生命周期的 <see cref="Control" /> 实例。</param>
+    /// <param name="onBind">可选的每次打开前绑定回调。</param>
+    public static void RegisterGodotRetained<TArgs>(
+        this UiRegistry registry,
+        UiRoute<TArgs> route,
+        Control instance,
+        Action<TArgs, UiViewContext>? onBind = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(instance);
+
+        var retainedOptions = route.Options with
+        {
+            RetainInstance = true,
+            AllowMultiple = false,
+        };
+        registry.RegisterRetained(
+            route,
+            (args, context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                onBind?.Invoke(args, context);
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+            },
+            onBind is null
+                ? null
+                : (_, args, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onBind(args, context);
+                    return Task.CompletedTask;
+                });
+    }
+
+    /// <summary>
     ///     注册内置的纯 <see cref="Control" /> 主题确认对话框路由，通过 <see cref="IUiService.ShowDialogAsync" /> 返回布尔确认结果。
     /// </summary>
     /// <param name="registry">UI 路由注册表。</param>
@@ -352,6 +462,23 @@ public static class GodotUiRegistrationExtensions
     public static void RegisterGodotConfirmDialog(
         this UiRegistry registry,
         UiDialogRoute<ConfirmDialogArgs, bool> route,
+        GodotConfirmDialogOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        registry.RegisterGodotDialog(route, (args, context) => new GodotConfirmDialog(args, context, options));
+    }
+
+    /// <summary>
+    ///     注册内置的纯 <see cref="Control" /> 三态确认对话框路由（确认 / 次级操作 / 取消），
+    ///     通过 <see cref="IUiService.ShowDialogAsync" /> 返回 <see cref="ConfirmDialogChoice" />。
+    /// </summary>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">返回 <see cref="ConfirmDialogChoice" /> 的确认对话框路由定义。</param>
+    /// <param name="options">可选对话框外观、防抖、动效与音频选项。</param>
+    public static void RegisterGodotConfirmDialog(
+        this UiRegistry registry,
+        UiDialogRoute<ConfirmDialogArgs, ConfirmDialogChoice> route,
         GodotConfirmDialogOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(registry);

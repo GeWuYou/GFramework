@@ -83,6 +83,12 @@ public class AudioBusMap
     }
 
     /// <summary>
+    ///     指示音频设置应用器是否接管 <see cref="Ambient" /> 总线音量，默认值为 <see langword="true" />。
+    ///     设为 <see langword="false" /> 时将静默跳过环境总线更新，不报错也不影响其他总线。
+    /// </summary>
+    public bool ManageAmbientBus { get; init; } = true;
+
+    /// <summary>
     ///     当目标总线线性音量低于或等于 <see cref="SilenceLinearThreshold" /> 时，是否同步设置总线静音标志，默认值为 <see langword="false" />（仅应用静音底噪分贝，保留游戏外部独立静音开关语义）。
     /// </summary>
     public bool MuteBusWhenSilent

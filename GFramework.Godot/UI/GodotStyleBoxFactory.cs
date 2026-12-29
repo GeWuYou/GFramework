@@ -11,6 +11,64 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Allocates live Godot StyleBoxFlat and Theme native resources.")]
 public static class GodotStyleBoxFactory
 {
+    /// <summary>
+    ///     对单边内容内边距施加边框安全下限（<c>padding &gt;= borderWidth + minClearance</c>），
+    ///     防止粗描边在运行时挤占或裁切容器内部文本与图标（纯托管数学函数）。
+    /// </summary>
+    /// <param name="padding">期望内容内边距（像素）。</param>
+    /// <param name="borderWidth">对应边的边框宽度（像素）。</param>
+    /// <param name="minClearance">边框内侧额外保留的最小间隙（像素，默认 <c>2f</c>）。</param>
+    /// <returns>满足边框安全下限后的最终内边距。</returns>
+    public static float ApplyPaddingFloor(float padding, int borderWidth, float minClearance = 2f)
+    {
+        var safePadding = float.IsFinite(padding) ? MathF.Max(0f, padding) : 0f;
+        var safeBorder = Math.Max(0, borderWidth);
+        if (safeBorder == 0)
+        {
+            return safePadding;
+        }
+
+        var safeClearance = float.IsFinite(minClearance) ? MathF.Max(0f, minClearance) : 0f;
+        return MathF.Max(safePadding, safeBorder + safeClearance);
+    }
+
+    /// <summary>
+    ///     根据结构化 <see cref="GodotStyleBoxSpec" /> 构造支持逐边描边、阴影与内边距安全下限（<c>padding &gt;= border + 2</c>）的 <see cref="StyleBoxFlat" />。
+    /// </summary>
+    /// <param name="spec">样式盒规格描述。</param>
+    /// <returns>配置完成的 <see cref="StyleBoxFlat" /> 实例。</returns>
+    public static StyleBoxFlat CreateFlat(in GodotStyleBoxSpec spec)
+    {
+        var borderLeft = Math.Max(0, spec.BorderLeft);
+        var borderTop = Math.Max(0, spec.BorderTop);
+        var borderRight = Math.Max(0, spec.BorderRight);
+        var borderBottom = Math.Max(0, spec.BorderBottom);
+
+        var padLeft = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadLeft, borderLeft) : MathF.Max(0f, spec.PadLeft);
+        var padTop = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadTop, borderTop) : MathF.Max(0f, spec.PadTop);
+        var padRight = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadRight, borderRight) : MathF.Max(0f, spec.PadRight);
+        var padBottom = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadBottom, borderBottom) : MathF.Max(0f, spec.PadBottom);
+
+        var style = new StyleBoxFlat
+        {
+            BgColor = spec.Background,
+            BorderColor = spec.Border,
+            BorderWidthLeft = borderLeft,
+            BorderWidthTop = borderTop,
+            BorderWidthRight = borderRight,
+            BorderWidthBottom = borderBottom,
+            ContentMarginLeft = padLeft,
+            ContentMarginTop = padTop,
+            ContentMarginRight = padRight,
+            ContentMarginBottom = padBottom,
+            ShadowColor = spec.ShadowColor,
+            ShadowSize = Math.Max(0, spec.ShadowSize),
+            ShadowOffset = spec.ShadowOffset,
+        };
+        style.SetCornerRadiusAll(Math.Max(0, spec.CornerRadius));
+        return style;
+    }
+
     /// <summary>创建带边框、圆角与内容内边距的扁平样式盒。</summary>
     /// <param name="background">填充背景色。</param>
     /// <param name="border">边框色。</param>

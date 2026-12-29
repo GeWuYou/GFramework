@@ -80,7 +80,8 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
 | 带参页面 `UiRoute<TArgs>` | `RegisterGodotScene<TArgs>(route, scene, bind)` / `RegisterGodotScene<TControl, TArgs>(route, scene, bind)` | `RegisterGodot<TArgs>(route, create)` |
 | 无参对话框 `UiDialogRoute<TResult>` | `RegisterGodotDialogScene<TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TResult>(route, scene, bind)` | `RegisterGodotDialog<TResult>(route, create)` |
 | 带参对话框 `UiDialogRoute<TArgs, TResult>` | `RegisterGodotDialogScene<TArgs, TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TArgs, TResult>(route, scene, bind)` | `RegisterGodotDialog<TArgs, TResult>(route, create)` |
-| 内置确认框 `UiDialogRoute<ConfirmDialogArgs, bool>` | — | `RegisterGodotConfirmDialog(route, options)` |
+| 内置确认框 `UiDialogRoute<ConfirmDialogArgs, bool>` / `<ConfirmDialogArgs, ConfirmDialogChoice>` | — | `RegisterGodotConfirmDialog(route, options)` |
+| 保留实例路由 `UiRoute` / `UiRoute<TArgs>` | — | `RegisterGodotRetained(routeKey, instance, options)` / `RegisterGodotRetained(route, instance, onBind)` |
 
 你也可以在 lambda 参数里显式标出类型，让编译器自动推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => ...`。
 
@@ -90,13 +91,21 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
 - 绑定回调中不要手动 `AddChild`，保持游离态把所有权交给 `GodotUiRoot` 与 `GodotUiView`。
 :::
 
+### 保留实例视图（Retained Views）与所有权边界 {#retained-views}
+
+对于需要反复开关且希望保留滚动位置或局部子控件状态的重型面板（例如背包、设置页），请通过 `UiRegistry.RegisterRetained(...)`（工厂创建的保留视图）或 `RegisterGodotRetained(...)`（调用方持有的既有 `Control`）注册保留实例路由；普通 `UiRegistry.Register(...)` 会拒绝启用 `RetainInstance = true` 的路由，以确保保留视图始终具备有效的关闭上下文与重开重绑入口：
+
+- **弹出 / 关闭语义**：调用 `BackAsync()`、`CloseAsync()` 或 `ClearAsync()` 时，视图仅执行 `SetActive(false)`、`SetVisible(false)` 与 `CloseAsync()` 并释放暂停令牌，**不会**被 `Detach` 或 `QueueFree()`；再次打开时直接复用同一实例，首次创建时捕获的 `UiViewContext.CloseAsync` 也会自动指向当次活跃句柄，并通过 `onBind` / `RegisterRetained` 的重绑回调刷新最新参数与 `UiViewContext`。
+- **所有权与停机清理**：通过 `RegisterGodotRetained` 传入的既有 `Control` 仍由调用方拥有——当 `UiService.StopAsync()` 执行停机清理时，宿主会将其从 `GodotUiRoot` 卸载并恢复原始 `MouseFilter` / `FocusMode` 且隐藏，但不会对调用方持有的节点调用 `QueueFree()`；若是通过 `RegisterRetained` 工厂创建的保留视图，则由 `UiService` 在停机时统一 `QueueFree()`。
+- **约束**：保留实例路由会自动禁用 `AllowMultiple`，且不支持单次完成语义的 `UiDialogRoute`。
+
 ## 打开页面、对话框与输入导航 {#navigation}
 
 页面与对话框都只是普通 `Control` 场景：页面通过 `UiViewContext` 请求关闭自身；对话框通过 `UiDialogContext<TResult>` 调用 `CompleteAsync(result)` 返回强类型结果，或调用 `CloseAsync()` 取消返回。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
 
-要把 Godot 的 `ui_cancel`（Esc / 手柄 B 键）、导航焦点恢复、控制器家族识别与按键图标提示接到 `IUiService`，在宿主下挂载 `GodotUiInputBridge`。完整配置与代码示例见 [UI 输入与组件：输入桥接、焦点恢复与控制器字形](./ui-components.md#input-bridge)。
+通过 `AddGodotGameRuntime(...)` 组合运行时，默认（`wireInputBridge: true`）会在 `GodotUiRoot` 下自动装配 `GodotUiInputBridge`（启用 `_Input` 优先级、`ui_cancel` / `ui_accept` 语义分发与世界输入门控），并自动将 `GodotUiRoot.UiService` 与 `GodotPauseHandler` 接入生命周期管理；如果宿主已自行挂载并定制了 `GodotUiInputBridge`，请显式传入 `wireInputBridge: false` 以避免重复挂载第二个桥接节点。完整配置与代码示例见 [UI 输入与组件：输入桥接、焦点恢复与控制器字形](./ui-components.md#input-bridge)。
 
 ## 视图生命周期、激活与初始焦点 {#view-lifecycle}
 

@@ -59,4 +59,31 @@ public sealed record UiRouteOptions
     {
         get; init;
     }
+
+    /// <summary>
+    ///     Gets whether closing or popping this route retains its underlying native view instance hidden in memory
+    ///     instead of disposing/freeing it, allowing subsequent opens to reuse the same instance.
+    /// </summary>
+    public bool RetainInstance
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     Gets an optional per-route override controlling whether a backdrop scrim is rendered behind this view.
+    ///     When <see langword="null" />, the host defaults to showing a scrim whenever <see cref="Modal" /> is <see langword="true" />.
+    /// </summary>
+    public bool? ShowScrim
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     Gets an optional per-route override controlling whether clicking the backdrop scrim dismisses this view.
+    ///     When <see langword="null" />, the host's default scrim-dismiss setting is used.
+    /// </summary>
+    public bool? DismissOnScrimClick
+    {
+        get; init;
+    }
 }
