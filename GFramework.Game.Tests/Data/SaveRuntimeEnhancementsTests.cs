@@ -34,33 +34,42 @@ public sealed class SaveRuntimeEnhancementsTests
     {
         private readonly ConcurrentDictionary<string, StorageSnapshot> _snapshots = new(StringComparer.Ordinal);
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromResult(_snapshots.ContainsKey(key));
 
+        /// <inheritdoc />
         public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Direct storage serializer is not used by explicit delegates.");
 
+        /// <inheritdoc />
         public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Direct storage serializer is not used by explicit delegates.");
 
+        /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
             _snapshots.TryRemove(key, out _);
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([.. _snapshots.Keys]);
 
+        /// <inheritdoc />
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default)
         {
             if (_snapshots.TryGetValue(key, out var snapshot))
@@ -71,12 +80,14 @@ public sealed class SaveRuntimeEnhancementsTests
             throw new FileNotFoundException($"Missing key '{key}'.", key);
         }
 
+        /// <inheritdoc />
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             _snapshots[key] = snapshot;
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
             Task.FromResult(_snapshots.TryAdd(key, snapshot));
     }
@@ -98,18 +109,23 @@ public sealed class SaveRuntimeEnhancementsTests
             private set;
         }
 
+        /// <inheritdoc />
         public DocumentLoadStatus Status => _observed?.Status ?? DocumentLoadStatus.ReadFailed;
 
+        /// <inheritdoc />
         public T? Value => _observed?.Value;
 
+        /// <inheritdoc />
         public DocumentLoadResult<T>? Observed => _observed;
 
+        /// <inheritdoc />
         public Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken = default)
         {
             _observed ??= new DocumentLoadResult<T>(DocumentLoadStatus.Missing, default);
             return Task.FromResult(_observed);
         }
 
+        /// <summary>获取按顺序预设的保存结果状态队列。</summary>
         public Queue<DocumentSaveStatus> PlannedStatuses { get; } = new();
 
         public TaskCompletionSource? PauseCurrentSave
@@ -124,8 +140,10 @@ public sealed class SaveRuntimeEnhancementsTests
             set;
         }
 
+        /// <summary>获取或设置下一次保存调用返回的默认文档状态。</summary>
         public DocumentSaveStatus NextSaveStatus { get; set; } = DocumentSaveStatus.Saved;
 
+        /// <inheritdoc />
         public async Task<DocumentSaveResult> SaveAsync(
             T data,
             bool confirmRecovery = false,
@@ -155,6 +173,7 @@ public sealed class SaveRuntimeEnhancementsTests
             return new DocumentSaveResult(DocumentSaveStatus.Saved, fp);
         }
 
+        /// <inheritdoc />
         public Task<DocumentDeleteResult> DeleteObservedAsync(
             bool confirmRecovery = false,
             CancellationToken cancellationToken = default)
@@ -163,6 +182,7 @@ public sealed class SaveRuntimeEnhancementsTests
             return Task.FromResult(new DocumentDeleteResult(Succeeded: true));
         }
 
+        /// <inheritdoc />
         public void Dispose() => Disposed = true;
     }
 

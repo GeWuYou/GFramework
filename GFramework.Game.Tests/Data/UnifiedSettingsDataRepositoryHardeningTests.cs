@@ -1,8 +1,11 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
@@ -10,6 +13,7 @@ using GFramework.Game.Data;
 using GFramework.Game.Storage;
 using Moq;
 using NUnit.Framework;
+using RuntimeJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Game.Tests.Data;
 
@@ -19,7 +23,7 @@ namespace GFramework.Game.Tests.Data;
 /// </summary>
 [TestFixture]
 [Category("Unit")]
-public sealed class UnifiedSettingsDataRepositoryHardeningTests
+public sealed partial class UnifiedSettingsDataRepositoryHardeningTests
 {
     /// <summary>验证主设置文件损坏且启用 <see cref="DataRepositoryOptions.AutoBackup" /> 时，仓库自动从 <c>.backup</c> 恢复数据。</summary>
     [Test]
@@ -236,4 +240,89 @@ public sealed class UnifiedSettingsDataRepositoryHardeningTests
         _ = await corruptRepo.LoadAsync<TestSimpleData>(location).ConfigureAwait(false);
         Assert.That(corruptRepo.IsReadOnlyLatched, Is.True);
     }
+
+    /// <summary>验证当前 v5 格式（带 <c>"format":"inline-json"</c> 标记）下，将对象编码为 JSON 字符串的自定义转换器可完整保存与重载而不被误解包为旧版 v4 双层 JSON。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SaveAndLoadAsync_WhenSectionUsesCustomStringJsonConverter_ShouldRoundTripWithoutLegacyUnwrapping()
+    {
+        var storage = new InMemoryStorage();
+        var serializer = new RuntimeJsonSerializer(CustomStringSectionJsonContext.Default);
+        var location = new TestDataLocation("coord");
+
+        using (var writerRepo = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true, AutoBackup = false, EnableEvents = false }))
+        {
+            await writerRepo.SaveAsync(location, new CompactCoordSettingsData { X = 3, Y = 9 }).ConfigureAwait(false);
+        }
+
+        var rawJson = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
+        using var doc = JsonDocument.Parse(rawJson);
+        Assert.Multiple(() =>
+        {
+            Assert.That(doc.RootElement.GetProperty("format").GetString(), Is.EqualTo("inline-json"));
+            Assert.That(doc.RootElement.GetProperty("sections").GetProperty("coord").ValueKind, Is.EqualTo(JsonValueKind.String));
+            Assert.That(doc.RootElement.GetProperty("sections").GetProperty("coord").GetString(), Is.EqualTo("3:9"));
+        });
+
+        using var readerRepo = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true, AutoBackup = false, EnableEvents = false });
+        var loaded = await readerRepo.LoadAsync<CompactCoordSettingsData>(location).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(readerRepo.IsReadOnlyLatched, Is.False);
+            Assert.That(loaded.X, Is.EqualTo(3));
+            Assert.That(loaded.Y, Is.EqualTo(9));
+        });
+    }
+
+    /// <summary>使用自定义字符串 JSON 转换器的测试设置数据。</summary>
+    [JsonConverter(typeof(CompactCoordJsonConverter))]
+    internal sealed class CompactCoordSettingsData : IData
+    {
+        /// <summary>获取或设置横坐标。</summary>
+        public int X
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置纵坐标。</summary>
+        public int Y
+        {
+            get; set;
+        }
+    }
+
+    private sealed class CompactCoordJsonConverter : JsonConverter<CompactCoordSettingsData>
+    {
+        /// <inheritdoc />
+        public override CompactCoordSettingsData Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options)
+        {
+            var raw = reader.GetString() ?? throw new JsonException("Expected string coordinate.");
+            var parts = raw.Split(':');
+            return new CompactCoordSettingsData
+            {
+                X = int.Parse(parts[0], CultureInfo.InvariantCulture),
+                Y = int.Parse(parts[1], CultureInfo.InvariantCulture),
+            };
+        }
+
+        /// <inheritdoc />
+        public override void Write(
+            Utf8JsonWriter writer,
+            CompactCoordSettingsData value,
+            JsonSerializerOptions options) =>
+            writer.WriteStringValue(string.Create(CultureInfo.InvariantCulture, $"{value.X}:{value.Y}"));
+    }
+
+    /// <summary>自定义字符串转换器设置节测试专用的源生成 JSON 上下文。</summary>
+    [JsonSerializable(typeof(CompactCoordSettingsData))]
+    internal sealed partial class CustomStringSectionJsonContext : JsonSerializerContext;
 }

@@ -374,6 +374,7 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage
         Func<StorageFaultContext, Exception> ExceptionFactory,
         bool OneShot)
     {
+        /// <summary>判断给定存储故障上下文是否命中本故障规则。</summary>
         public bool Matches(StorageFaultContext context)
         {
             if (Operation != context.Operation)

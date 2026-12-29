@@ -400,35 +400,46 @@ public sealed class VersionedDocumentStoreTests
 
     private sealed class FaultingBackupStorage : IStorage
     {
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
             Task.FromException<T>(new IOException("Read failure."));
 
+        /// <inheritdoc />
         public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
             Task.FromException(new UnauthorizedAccessException("Write failure."));
 
+        /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromException(new IOException("Delete failure."));
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
 
+        /// <inheritdoc />
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        /// <inheritdoc />
         public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromException<StorageSnapshot>(new IOException("Snapshot read failure."));
 
+        /// <inheritdoc />
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
             Task.FromException(new UnauthorizedAccessException("Snapshot write failure."));
 
+        /// <inheritdoc />
         public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
             Task.FromException<bool>(new UnauthorizedAccessException("Snapshot create failure."));
     }

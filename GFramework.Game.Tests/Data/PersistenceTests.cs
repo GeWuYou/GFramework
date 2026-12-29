@@ -422,6 +422,7 @@ public class PersistenceTests
     {
         private readonly Dictionary<Type, List<Action<object>>> _handlers = [];
 
+        /// <summary>注册测试用事件处理器。</summary>
         public void RegisterEvent<T>(Action<T> handler)
         {
             if (!_handlers.TryGetValue(typeof(T), out var handlers))
@@ -433,6 +434,7 @@ public class PersistenceTests
             handlers.Add(value => handler((T)value));
         }
 
+        /// <summary>发布测试用通知事件。</summary>
         public void Publish(object notification)
         {
             if (!_handlers.TryGetValue(notification.GetType(), out var handlers))
@@ -449,45 +451,56 @@ public class PersistenceTests
             get; set;
         }
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
             innerStorage.ExistsAsync(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
             innerStorage.ReadAsync<T>(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
         {
             ThrowIfNeeded(key);
             return innerStorage.WriteAsync(key, value, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default) =>
             innerStorage.DeleteAsync(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             innerStorage.ReadSnapshotAsync(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             ThrowIfNeeded(key);
             return innerStorage.WriteSnapshotAsync(key, snapshot, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             ThrowIfNeeded(key);
             return innerStorage.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             innerStorage.ListDirectoriesAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             innerStorage.ListFilesAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
             innerStorage.DirectoryExistsAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
             innerStorage.CreateDirectoryAsync(path, cancellationToken);
 

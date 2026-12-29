@@ -34,10 +34,7 @@ GFramework 的数据层把“底层文件读写”（见[文件存储与快照](
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GFramework.Game.Data;
-using GFramework.Game.Storage;
 
-var storage = new InMemoryStorage();
-var codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default);
 var migrations = new SaveMigrationGraph([
     new SaveMigrationStep(
         fromVersion: 1,
@@ -138,14 +135,14 @@ using var slot = new GuardedDocumentSlot<ProfileDoc>(
         {
             var doc = JsonSerializer.Deserialize(raw, ProfileJsonContext.Default.ProfileDoc);
             if (doc is null)
-                return DocumentParseResult<ProfileDoc>.Corrupt("档案内容为空。");
+                return DocumentParseResult.Corrupt<ProfileDoc>("档案内容为空。");
             if (doc.SchemaVersion != 1)
-                return DocumentParseResult<ProfileDoc>.IncompatibleVersion($"不支持的版本: {doc.SchemaVersion}");
-            return DocumentParseResult<ProfileDoc>.Valid(doc);
+                return DocumentParseResult.IncompatibleVersion<ProfileDoc>($"不支持的版本: {doc.SchemaVersion}");
+            return DocumentParseResult.Valid(doc);
         }
         catch (JsonException ex)
         {
-            return DocumentParseResult<ProfileDoc>.Corrupt(ex.Message);
+            return DocumentParseResult.Corrupt<ProfileDoc>(ex.Message);
         }
     });
 

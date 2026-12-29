@@ -18,10 +18,12 @@ using GFramework.Game.Storage;
 
 namespace GFramework.Game.Tests.Setting;
 
+/// <summary>验证 <see cref="SettingsModel{TRepository}" /> 的初始化、快照克隆、合并落盘与生命周期释放契约。</summary>
 [TestFixture]
 [Category("Unit")]
 public sealed class SettingsModelTests
 {
+    /// <summary>验证通过 <see cref="SettingsModel{TRepository}.GetData{T}" /> 注册的新设置类型会同步登记至仓储。</summary>
     [Test]
     public void GetData_After_Initialize_Should_Register_New_Type_In_Repository()
     {
@@ -831,10 +833,13 @@ public sealed class SettingsModelTests
 
     private sealed class TestSettingsData : ISettingsData, ICloneable
     {
+        /// <summary>获取或设置测试设置文本值。</summary>
         public string Value { get; set; } = "default";
 
+        /// <inheritdoc />
         public int Version { get; set; } = 1;
 
+        /// <inheritdoc />
         public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
         /// <summary>当作为快照源对象被复制时触发的观测回调。</summary>
@@ -843,6 +848,7 @@ public sealed class SettingsModelTests
             get; set;
         }
 
+        /// <inheritdoc />
         public object Clone()
         {
             OnSnapshotCopied?.Invoke();
@@ -854,12 +860,14 @@ public sealed class SettingsModelTests
             };
         }
 
+        /// <inheritdoc />
         public void Reset()
         {
             Value = "default";
             Version = 1;
         }
 
+        /// <inheritdoc />
         public void LoadFrom(ISettingsData source)
         {
             if (source is not TestSettingsData data)
@@ -876,18 +884,23 @@ public sealed class SettingsModelTests
 
     private sealed class TestLatestSettingsData : ISettingsData
     {
+        /// <summary>获取或设置最新版本测试设置文本值。</summary>
         public string Value { get; set; } = "default-v3";
 
+        /// <inheritdoc />
         public int Version { get; set; } = 3;
 
+        /// <inheritdoc />
         public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
+        /// <inheritdoc />
         public void Reset()
         {
             Value = "default-v3";
             Version = 3;
         }
 
+        /// <inheritdoc />
         public void LoadFrom(ISettingsData source)
         {
             if (source is not TestLatestSettingsData data)
@@ -1369,28 +1382,33 @@ public sealed class SettingsModelTests
 
         public Dictionary<string, IData> Stored { get; } = new(StringComparer.Ordinal);
 
+        /// <inheritdoc />
         public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default) where T : class, IData, new()
         {
             return Task.FromResult(Stored.TryGetValue(location.Key, out var data) ? (T)data : new T());
         }
 
+        /// <inheritdoc />
         public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default) where T : class, IData
         {
             Stored[location.Key] = data;
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(Stored.ContainsKey(location.Key));
         }
 
+        /// <inheritdoc />
         public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default)
         {
             Stored.Remove(location.Key);
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task SaveAllAsync(IEnumerable<(IDataLocation location, IData data)> dataList, CancellationToken cancellationToken = default)
         {
             foreach (var (location, data) in dataList)
@@ -1407,6 +1425,7 @@ public sealed class SettingsModelTests
             return Task.FromResult(snapshot);
         }
 
+        /// <inheritdoc />
         public void RegisterDataType(IDataLocation location, Type type)
         {
             RegisteredTypes[location.Key] = type;
@@ -1415,6 +1434,7 @@ public sealed class SettingsModelTests
 
     private sealed class TestDataLocationProvider : IDataLocationProvider
     {
+        /// <inheritdoc />
         public IDataLocation GetLocation(Type type)
         {
             return new TestDataLocation(type.Name);
@@ -1423,10 +1443,13 @@ public sealed class SettingsModelTests
 
     private sealed class TestDataLocation(string key) : IDataLocation
     {
+        /// <inheritdoc />
         public string Key { get; } = key;
 
+        /// <inheritdoc />
         public StorageKinds Kinds => StorageKinds.Memory;
 
+        /// <inheritdoc />
         public string? Namespace => "tests";
 
         public IReadOnlyDictionary<string, string>? Metadata => null;

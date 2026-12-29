@@ -110,48 +110,60 @@ public sealed class ScopedStorageTests
     private sealed class RecordingStorage : IStorage
     {
         public Dictionary<string, object?> Data { get; } = new(StringComparer.Ordinal);
+        /// <summary>获取测试存储中已创建的目录集合。</summary>
         public HashSet<string> Directories { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, StorageSnapshot> Snapshots { get; } = new(StringComparer.Ordinal);
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromResult(Data.ContainsKey(key));
 
+        /// <inheritdoc />
         public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
             Task.FromResult((T)Data[key]!);
 
+        /// <inheritdoc />
         public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
         {
             Data[key] = value;
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
             Data.Remove(key);
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromResult(Snapshots.TryGetValue(key, out var snapshot) ? snapshot : new StorageSnapshot([]));
 
+        /// <inheritdoc />
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             Snapshots[key] = snapshot;
             return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
             Task.FromResult(Snapshots.TryAdd(key, snapshot));
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([path]);
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([path]);
 
+        /// <inheritdoc />
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
             Task.FromResult(Directories.Contains(path));
 
+        /// <inheritdoc />
         public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
         {
             Directories.Add(path);

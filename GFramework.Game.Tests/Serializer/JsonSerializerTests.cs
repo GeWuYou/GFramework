@@ -231,11 +231,13 @@ public sealed partial class JsonSerializerTests
 
     private sealed class CoordinateStubConverter : JsonConverter<CoordinateStub>
     {
+        /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, CoordinateStub value, JsonSerializerOptions options)
         {
             writer.WriteStringValue(string.Create(CultureInfo.InvariantCulture, $"{value.X}:{value.Y}"));
         }
 
+        /// <inheritdoc />
         public override CoordinateStub Read(
             ref Utf8JsonReader reader,
             Type typeToConvert,

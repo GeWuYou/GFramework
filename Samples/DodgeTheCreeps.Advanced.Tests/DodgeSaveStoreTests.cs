@@ -25,7 +25,7 @@ namespace DodgeTheCreeps.Advanced.Tests;
 ///     与恢复提交期间的槽位互斥闸门及备份后指纹复检（P1 #6）。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class DodgeSaveStoreTests
 {
     private static readonly ContentHostCompatibility Host = new()

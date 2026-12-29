@@ -261,6 +261,57 @@ public sealed class GuardedSaveWorkflowTests
         });
     }
 
+    /// <summary>验证重叠结算乱序完成时，较旧结算不会覆写或抹除较新结算登记的待重试清理记录。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_OverlappingSettlementsOutOfOrder_ShouldPreserveNewerPendingCleanup()
+    {
+        var inner = new InMemoryStorage();
+        var gatedStorage = new GatedCheckpointWriteStorage(inner, "profile.json");
+        using var workflow = CreateThreeSlotWorkflow(gatedStorage);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 1 }).ConfigureAwait(false);
+
+        // 结算 A 捕获较旧断点版本（v1）并在主槽 profile.json 写盘处挂起。
+        gatedStorage.BlockNextWrite();
+        var settlementATask = workflow.SettleAsync("profile", new ProfileDto { Rank = 10 }, ["checkpoint"]);
+        await gatedStorage.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 期间写入较新断点（v2），结算 B 提交另一主槽 tempRun 且清理 checkpoint 失败，留下 v2 待清理记录。
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 2 }).ConfigureAwait(false);
+        gatedStorage.FailDelete = true;
+        gatedStorage.FailDeleteKey = "checkpoint.json";
+        var settlementB = await workflow.SettleAsync("tempRun", new MetaDto { Seed = "run-2" }, ["checkpoint"])
+            .ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(settlementB.PrimarySaved, Is.True);
+            Assert.That(settlementB.CleanupResults["checkpoint"].Succeeded, Is.False);
+            Assert.That(workflow.HasPendingCleanups, Is.True);
+        });
+
+        // 放行结算 A 乱序完成：其旧记录（v1）不得覆盖或清除结算 B 留下的 v2 待清理记录。
+        gatedStorage.ReleaseWrite();
+        var settlementA = await settlementATask.ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(settlementA.PrimarySaved, Is.True);
+            Assert.That(settlementA.CleanupResults["checkpoint"].Conflict, Is.True);
+            Assert.That(workflow.HasPendingCleanups, Is.True);
+            Assert.That(workflow.PendingCleanupSlotIds, Is.EqualTo((string[])["checkpoint"]));
+        });
+
+        gatedStorage.FailDelete = false;
+        var retry = await workflow.RetryPendingCleanupsAsync().ConfigureAwait(false);
+        var checkpointExists = await inner.ExistsAsync("checkpoint.json").ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry["checkpoint"].Succeeded, Is.True);
+            Assert.That(workflow.HasPendingCleanups, Is.False);
+            Assert.That(checkpointExists, Is.False);
+        });
+    }
+
     private static GuardedSaveWorkflow CreateThreeSlotWorkflow(IStorage storage) =>
         new GuardedSaveWorkflow()
             .RegisterSlot("profile", new GuardedDocumentSlot<ProfileDto>(storage, "profile.json", static p => JsonSerializer.Serialize(p), ParseDto<ProfileDto>))
@@ -481,6 +532,12 @@ public sealed class GuardedSaveWorkflowTests
             get; set;
         }
 
+        /// <summary>获取或设置可选的删除失败目标键；为空时默认针对构造注入的 <c>gatedKey</c>。</summary>
+        public string? FailDeleteKey
+        {
+            get; set;
+        }
+
         /// <summary>获取或设置在阻塞的目标键写入上是否忽略取消令牌（模拟已提交磁盘的操作）。</summary>
         public bool IgnoreCancellationOnGatedWrite
         {
@@ -516,7 +573,8 @@ public sealed class GuardedSaveWorkflowTests
         /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
-            if (FailDelete && string.Equals(key, gatedKey, StringComparison.Ordinal))
+            var targetDeleteKey = FailDeleteKey ?? gatedKey;
+            if (FailDelete && string.Equals(key, targetDeleteKey, StringComparison.Ordinal))
             {
                 return Task.FromException(new System.IO.IOException("Injected delete failure."));
             }

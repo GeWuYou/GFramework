@@ -232,26 +232,45 @@ public sealed class SettingsShellController : IDisposable
     {
         _draftBinding?.BeginEditAndSyncAll();
 
-        foreach (var section in _sections)
+        var sections = _sections.ToArray();
+        for (var i = 0; i < sections.Length; i++)
         {
+            if (_disposed)
+            {
+                break;
+            }
+
+            var section = sections[i];
             if (section is not IDraftSectionAdapter)
             {
                 section.RefreshFromSource();
             }
         }
 
-        DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+        if (!_disposed)
+        {
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+        }
     }
 
     /// <summary>在运行期语言切换后刷新所有已注册设置分组的本地化文案，并触发 <see cref="LocalizedTextsRefreshed" />。</summary>
     public void RefreshLocalizedTexts()
     {
-        foreach (var section in _sections)
+        var sections = _sections.ToArray();
+        for (var i = 0; i < sections.Length; i++)
         {
-            section.RefreshLocalizedTexts();
+            if (_disposed)
+            {
+                break;
+            }
+
+            sections[i].RefreshLocalizedTexts();
         }
 
-        LocalizedTextsRefreshed?.Invoke(this, EventArgs.Empty);
+        if (!_disposed)
+        {
+            LocalizedTextsRefreshed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -297,9 +316,16 @@ public sealed class SettingsShellController : IDisposable
                 }
             }
 
-            foreach (var section in _sections)
+            var sections = _sections.ToArray();
+            for (var i = 0; i < sections.Length; i++)
             {
+                if (_disposed)
+                {
+                    break;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
+                var section = sections[i];
                 if (section is IDraftSectionAdapter || !section.IsDirty)
                 {
                     continue;
@@ -341,9 +367,16 @@ public sealed class SettingsShellController : IDisposable
                 await _draftBinding.RevertAsync(cancellationToken).ConfigureAwait(true);
             }
 
-            foreach (var section in _sections)
+            var sections = _sections.ToArray();
+            for (var i = 0; i < sections.Length; i++)
             {
+                if (_disposed)
+                {
+                    break;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
+                var section = sections[i];
                 if (section is IDraftSectionAdapter)
                 {
                     continue;
@@ -380,7 +413,11 @@ public sealed class SettingsShellController : IDisposable
         try
         {
             await active.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(true);
-            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            }
+
             return true;
         }
         finally
@@ -400,9 +437,16 @@ public sealed class SettingsShellController : IDisposable
         {
             _draftBinding?.ResetAllToDefaults();
 
-            foreach (var section in _sections)
+            var sections = _sections.ToArray();
+            for (var i = 0; i < sections.Length; i++)
             {
+                if (_disposed)
+                {
+                    break;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
+                var section = sections[i];
                 if (section is IDraftSectionAdapter)
                 {
                     continue;
@@ -411,7 +455,10 @@ public sealed class SettingsShellController : IDisposable
                 await section.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(true);
             }
 
-            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            }
         }
         finally
         {
@@ -576,12 +623,19 @@ public sealed class SettingsShellController : IDisposable
         {
             get;
         }
+        /// <summary>当共享草稿状态发生变化时触发。</summary>
         public abstract event EventHandler? StateChanged;
+        /// <summary>基于当前已提交快照开启共享草稿会话并同步全部草稿分组。</summary>
         public abstract void BeginEditAndSyncAll();
+        /// <summary>异步提交共享草稿并在宿主仍有效时同步全部草稿分组。</summary>
         public abstract Task<bool> CommitAsync(CancellationToken cancellationToken);
+        /// <summary>异步回滚共享草稿与预览并在宿主仍有效时同步全部草稿分组。</summary>
         public abstract Task RevertAsync(CancellationToken cancellationToken);
+        /// <summary>将共享草稿整体重置为默认值并同步全部草稿分组。</summary>
         public abstract void ResetAllToDefaults();
+        /// <summary>从共享草稿绑定中移除指定标识的草稿分组。</summary>
         public abstract void UnregisterSection(string sectionId);
+        /// <inheritdoc />
         public abstract void Dispose();
     }
 
@@ -595,6 +649,7 @@ public sealed class SettingsShellController : IDisposable
         private readonly List<IGameSettingsSection<TDraft>> _draftSections = [];
         private bool _disposed;
 
+        /// <summary>初始化绑定到指定共享草稿控制器与读写回调的内部桥接器。</summary>
         public DraftBinding(
             SettingsDraftController<TDraft> draft,
             Func<TDraft> loadSnapshot,
@@ -610,27 +665,33 @@ public sealed class SettingsShellController : IDisposable
             _draft.StateChanged += OnInnerDraftStateChanged;
         }
 
+        /// <inheritdoc />
         public override bool IsDirty => _draft.HasActiveDraft && (_draft.IsDirty || _draft.HasLivePreview);
 
+        /// <inheritdoc />
         public override event EventHandler? StateChanged;
 
+        /// <summary>将强类型草稿分组注册至共享草稿绑定并返回外壳适配器。</summary>
         public IGameSettingsSection RegisterSection(IGameSettingsSection<TDraft> section)
         {
             _draftSections.Add(section);
             return new DraftSectionAdapter(this, section);
         }
 
+        /// <inheritdoc />
         public override void UnregisterSection(string sectionId)
         {
             _draftSections.RemoveAll(s => string.Equals(s.SectionId, sectionId, StringComparison.Ordinal));
         }
 
+        /// <inheritdoc />
         public override void BeginEditAndSyncAll()
         {
             _draft.BeginEdit(_loadSnapshot());
             SyncAllSections();
         }
 
+        /// <inheritdoc />
         public override async Task<bool> CommitAsync(CancellationToken cancellationToken)
         {
             if (!_draft.HasActiveDraft)
@@ -648,6 +709,7 @@ public sealed class SettingsShellController : IDisposable
             return committed;
         }
 
+        /// <inheritdoc />
         public override async Task RevertAsync(CancellationToken cancellationToken)
         {
             if (!_draft.HasActiveDraft)
@@ -662,6 +724,7 @@ public sealed class SettingsShellController : IDisposable
             }
         }
 
+        /// <inheritdoc />
         public override void ResetAllToDefaults()
         {
             if (!_draft.HasActiveDraft)
@@ -673,6 +736,7 @@ public sealed class SettingsShellController : IDisposable
             SyncAllSections();
         }
 
+        /// <summary>仅将指定草稿分组对应字段重置为默认值并同步全部分组。</summary>
         public void ResetSectionToDefaults(IGameSettingsSection<TDraft> section)
         {
             if (!_draft.HasActiveDraft)
@@ -685,20 +749,28 @@ public sealed class SettingsShellController : IDisposable
             SyncAllSections();
         }
 
+        /// <summary>将当前共享草稿快照同步至所有已注册草稿分组。</summary>
         public void SyncAllSections()
         {
-            if (!_draft.HasActiveDraft)
+            if (_disposed || !_draft.HasActiveDraft)
             {
                 return;
             }
 
             var current = _draft.Current;
-            for (var i = 0; i < _draftSections.Count; i++)
+            var sections = _draftSections.ToArray();
+            for (var i = 0; i < sections.Length; i++)
             {
-                _draftSections[i].SyncFromDraft(current);
+                if (_disposed)
+                {
+                    break;
+                }
+
+                sections[i].SyncFromDraft(current);
             }
         }
 
+        /// <inheritdoc />
         public override void Dispose()
         {
             _disposed = true;
@@ -713,11 +785,16 @@ public sealed class SettingsShellController : IDisposable
             DraftBinding<TDraft> binding,
             IGameSettingsSection<TDraft> inner) : IDraftSectionAdapter
         {
+            /// <inheritdoc />
             public string SectionId => inner.SectionId;
+            /// <inheritdoc />
             public string Title => inner.Title;
+            /// <inheritdoc />
             public int Order => inner.Order;
+            /// <inheritdoc />
             public bool IsDirty => false;
 
+            /// <inheritdoc />
             public event EventHandler? DirtyStateChanged
             {
                 add
@@ -728,8 +805,10 @@ public sealed class SettingsShellController : IDisposable
                 }
             }
 
+            /// <inheritdoc />
             public Control BuildContent(SettingsRowFactory rows) => inner.BuildContent(rows, binding._draft);
 
+            /// <inheritdoc />
             public void RefreshFromSource()
             {
                 if (binding._draft.HasActiveDraft)
@@ -738,14 +817,19 @@ public sealed class SettingsShellController : IDisposable
                 }
             }
 
+            /// <inheritdoc />
             public void RefreshLocalizedTexts() => inner.RefreshLocalizedTexts();
 
+            /// <inheritdoc />
             public bool HandleCancelInput() => inner.HandleCancelInput();
 
+            /// <inheritdoc />
             public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+            /// <summary>异步回滚共享草稿与预览并在宿主仍有效时同步全部草稿分组。</summary>
             public Task RevertAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+            /// <inheritdoc />
             public Task ResetToDefaultsAsync(CancellationToken cancellationToken = default)
             {
                 binding.ResetSectionToDefaults(inner);

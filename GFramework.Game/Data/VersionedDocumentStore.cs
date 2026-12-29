@@ -111,6 +111,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
     }
 
+    /// <summary>内部统一构造函数：按文本或 UTF-8 字节编解码通道初始化版本化文档存储器。</summary>
     internal VersionedDocumentStore(
         IStorage storage,
         string key,

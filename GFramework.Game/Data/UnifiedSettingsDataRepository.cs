@@ -30,6 +30,8 @@ namespace GFramework.Game.Data;
 /// </remarks>
 public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposable
 {
+    private const string FormatPropertyName = "format";
+    private const string InlineJsonFormat = "inline-json";
     private const string VersionPropertyName = "version";
     private const string SectionsPropertyName = "sections";
 
@@ -572,17 +574,6 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
 
     private object DeserializeSection(JsonNode sectionNode, Type targetType)
     {
-        if (sectionNode is JsonValue value && value.TryGetValue<string>(out var legacyJson))
-        {
-            if (string.IsNullOrWhiteSpace(legacyJson))
-            {
-                throw new InvalidOperationException(
-                    $"Legacy JSON string section for target type '{targetType.FullName}' is empty.");
-            }
-
-            return _serializer.Deserialize(legacyJson, targetType);
-        }
-
         if (_serializer is RuntimeJsonSerializer jsonSerializer)
         {
             return jsonSerializer.DeserializeNode(sectionNode, targetType);
@@ -597,6 +588,7 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
+            writer.WriteString(FormatPropertyName, InlineJsonFormat);
             writer.WriteNumber(VersionPropertyName, document.Version);
             writer.WritePropertyName(SectionsPropertyName);
             writer.WriteStartObject();
@@ -662,21 +654,52 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
                 "Unified settings file is missing a valid 'sections' object.");
         }
 
+        var isInlineJsonFormat = IsInlineJsonFormat(root);
         var document = new UnifiedSettingsDocument(version);
+        if (!TryPopulateSections(sectionsObj, isInlineJsonFormat, document, out var sectionErrorMessage, out var sectionError))
+        {
+            return DocumentParseResult.Corrupt<UnifiedSettingsDocument>(sectionErrorMessage!, sectionError);
+        }
+
+        return DocumentParseResult.Valid(document);
+    }
+
+    private static bool TryPopulateSections(
+        JsonObject sectionsObj,
+        bool isInlineJsonFormat,
+        UnifiedSettingsDocument document,
+        out string? errorMessage,
+        out Exception? error)
+    {
         foreach (var pair in sectionsObj)
         {
-            if (!TryNormalizeSectionNode(pair.Value, out var normalized, out var error))
+            if (isInlineJsonFormat)
             {
-                return DocumentParseResult.Corrupt<UnifiedSettingsDocument>(
-                    $"Unified settings section '{pair.Key}' contains invalid legacy JSON: {error?.Message}",
-                    error);
+                // 当前 v5 格式直接原样保留 JsonNode，兼容将对象编码为 JSON 字符串的自定义 JsonConverter。
+                document.Sections[pair.Key] = pair.Value?.DeepClone();
+                continue;
+            }
+
+            if (!TryNormalizeSectionNode(pair.Value, out var normalized, out var sectionError))
+            {
+                errorMessage = $"Unified settings section '{pair.Key}' contains invalid legacy JSON: {sectionError?.Message}";
+                error = sectionError;
+                return false;
             }
 
             document.Sections[pair.Key] = normalized;
         }
 
-        return DocumentParseResult.Valid(document);
+        errorMessage = null;
+        error = null;
+        return true;
     }
+
+    private static bool IsInlineJsonFormat(JsonObject root) =>
+        TryGetPropertyIgnoreCase(root, FormatPropertyName, out var formatNode) &&
+        formatNode is JsonValue formatVal &&
+        formatVal.TryGetValue<string>(out var format) &&
+        string.Equals(format, InlineJsonFormat, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     兼容旧版 v4 双层 JSON 字符串格式的设置节：将字符串载荷解包为单层 <see cref="JsonNode" />，
@@ -755,8 +778,10 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
     /// </summary>
     private sealed class UnifiedSettingsDocument(int version)
     {
+        /// <summary>获取统一设置文档的架构版本号。</summary>
         public int Version { get; } = version;
 
+        /// <summary>获取按设置节键名索引的单层 JSON 节点映射。</summary>
         public Dictionary<string, JsonNode?> Sections { get; } = new(StringComparer.Ordinal);
     }
 }

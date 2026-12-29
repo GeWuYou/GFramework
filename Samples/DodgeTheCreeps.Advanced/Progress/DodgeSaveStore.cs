@@ -48,6 +48,7 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
     {
         private readonly Dictionary<string, SaveDataBlock> _blocks;
 
+        /// <summary>使用可选初始 Mod 数据块映射创建独立的 Mod 存档会话。</summary>
         internal ModSaveSession(IDictionary<string, SaveDataBlock>? blocks = null)
         {
             _blocks = new Dictionary<string, SaveDataBlock>(StringComparer.Ordinal);

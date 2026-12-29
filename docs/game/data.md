@@ -34,10 +34,7 @@ When your game ships and evolves over multiple patches, **your current-version D
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GFramework.Game.Data;
-using GFramework.Game.Storage;
 
-var storage = new InMemoryStorage();
-var codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default);
 var migrations = new SaveMigrationGraph([
     new SaveMigrationStep(
         fromVersion: 1,
@@ -136,14 +133,14 @@ using var slot = new GuardedDocumentSlot<ProfileDoc>(
         {
             var doc = JsonSerializer.Deserialize(raw, ProfileJsonContext.Default.ProfileDoc);
             if (doc is null)
-                return DocumentParseResult<ProfileDoc>.Corrupt("Profile document was empty.");
+                return DocumentParseResult.Corrupt<ProfileDoc>("Profile document was empty.");
             if (doc.SchemaVersion != 1)
-                return DocumentParseResult<ProfileDoc>.IncompatibleVersion($"Unsupported version: {doc.SchemaVersion}");
-            return DocumentParseResult<ProfileDoc>.Valid(doc);
+                return DocumentParseResult.IncompatibleVersion<ProfileDoc>($"Unsupported version: {doc.SchemaVersion}");
+            return DocumentParseResult.Valid(doc);
         }
         catch (JsonException ex)
         {
-            return DocumentParseResult<ProfileDoc>.Corrupt(ex.Message);
+            return DocumentParseResult.Corrupt<ProfileDoc>(ex.Message);
         }
     });
 

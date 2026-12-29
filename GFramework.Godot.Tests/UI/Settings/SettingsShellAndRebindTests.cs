@@ -579,6 +579,65 @@ public sealed class SettingsShellAndRebindTests
         });
     }
 
+    /// <summary>验证在途 <see cref="SettingsShellController.ApplyAllAsync" /> 或 <see cref="SettingsShellController.RevertAllAsync" /> 等待期间释放控制器不会因集合被清空而抛出 <see cref="InvalidOperationException" />。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_DisposeDuringInFlightApplyOrRevert_ShouldCompleteWithoutCollectionModifiedError()
+    {
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseApply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyController = new SettingsShellController();
+        var applyFirst = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnApplyAsync = async _ =>
+            {
+                applyStarted.TrySetResult();
+                await releaseApply.Task.ConfigureAwait(false);
+            },
+        };
+        var applySecond = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        applyController.RegisterSection(applyFirst);
+        applyController.RegisterSection(applySecond);
+        applyFirst.MarkDirty(dirty: true);
+        applySecond.MarkDirty(dirty: true);
+
+        var applyTask = applyController.ApplyAllAsync();
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        applyController.Dispose();
+        releaseApply.TrySetResult();
+        var applied = await applyTask.ConfigureAwait(false);
+
+        var revertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRevert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revertController = new SettingsShellController();
+        var revertFirst = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio)
+        {
+            OnRevertAsync = async _ =>
+            {
+                revertStarted.TrySetResult();
+                await releaseRevert.Task.ConfigureAwait(false);
+            },
+        };
+        var revertSecond = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        revertController.RegisterSection(revertFirst);
+        revertController.RegisterSection(revertSecond);
+
+        var revertTask = revertController.RevertAllAsync();
+        await revertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        revertController.Dispose();
+        releaseRevert.TrySetResult();
+        await revertTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(applySecond.ApplyCalls, Is.Zero);
+            Assert.That(applyController.IsBusy, Is.False);
+            Assert.That(revertSecond.RevertCalls, Is.Zero);
+            Assert.That(revertController.IsBusy, Is.False);
+        });
+    }
+
     private sealed record TestShellDraft(float Volume, bool Fullscreen);
 
     private sealed class StubDraftSection(
@@ -588,12 +647,16 @@ public sealed class SettingsShellAndRebindTests
         Func<TestShellDraft, TestShellDraft, TestShellDraft> resetFunc)
         : IGameSettingsSection<TestShellDraft>
     {
+        /// <inheritdoc />
         public string SectionId { get; } = id;
 
+        /// <inheritdoc />
         public string Title { get; } = title;
 
+        /// <inheritdoc />
         public int Order { get; } = order;
 
+        /// <summary>获取分组历次通过 SyncFromDraft 接收到的草稿快照记录。</summary>
         public List<TestShellDraft> SyncedDrafts { get; } = [];
 
         public int LocalizedRefreshCalls
@@ -606,21 +669,27 @@ public sealed class SettingsShellAndRebindTests
             get; set;
         }
 
+        /// <inheritdoc />
         public Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TestShellDraft> draft) =>
             throw new NotSupportedException();
 
+        /// <inheritdoc />
         public void SyncFromDraft(TestShellDraft draft) => SyncedDrafts.Add(draft);
 
+        /// <inheritdoc />
         public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
 
+        /// <inheritdoc />
         public bool HandleCancelInput() => ConsumeCancelInput;
 
+        /// <summary>仅将指定草稿分组对应字段重置为默认值并同步全部分组。</summary>
         public TestShellDraft ResetSectionToDefaults(TestShellDraft currentDraft, TestShellDraft defaultDraft) =>
             resetFunc(currentDraft, defaultDraft);
     }
 
     private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
     {
+        /// <inheritdoc />
         public override void Post(SendOrPostCallback d, object? state)
         {
             var prev = Current;
@@ -643,10 +712,18 @@ public sealed class SettingsShellAndRebindTests
             get; set;
         }
 
+        public Func<CancellationToken, Task>? OnRevertAsync
+        {
+            get; set;
+        }
+
+        /// <inheritdoc />
         public string SectionId { get; } = id;
 
+        /// <inheritdoc />
         public string Title { get; } = title;
 
+        /// <inheritdoc />
         public int Order { get; } = order;
 
         public bool IsDirty
@@ -679,24 +756,31 @@ public sealed class SettingsShellAndRebindTests
             get; set;
         }
 
+        /// <inheritdoc />
         public event EventHandler? DirtyStateChanged;
 
+        /// <summary>设置测试分组脏状态并触发脏状态变更事件。</summary>
         public void MarkDirty(bool dirty)
         {
             IsDirty = dirty;
             DirtyStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <inheritdoc />
         public Control BuildContent(SettingsRowFactory rows) => throw new NotSupportedException();
 
+        /// <inheritdoc />
         public void RefreshFromSource()
         {
         }
 
+        /// <inheritdoc />
         public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
 
+        /// <inheritdoc />
         public bool HandleCancelInput() => ConsumeCancelInput;
 
+        /// <inheritdoc />
         public async Task ApplyAsync(CancellationToken cancellationToken = default)
         {
             ApplyCalls++;
@@ -708,13 +792,19 @@ public sealed class SettingsShellAndRebindTests
             MarkDirty(dirty: false);
         }
 
-        public Task RevertAsync(CancellationToken cancellationToken = default)
+        /// <summary>异步回滚共享草稿与预览并在宿主仍有效时同步全部草稿分组。</summary>
+        public async Task RevertAsync(CancellationToken cancellationToken = default)
         {
             RevertCalls++;
+            if (OnRevertAsync is not null)
+            {
+                await OnRevertAsync(cancellationToken).ConfigureAwait(true);
+            }
+
             MarkDirty(dirty: false);
-            return Task.CompletedTask;
         }
 
+        /// <inheritdoc />
         public Task ResetToDefaultsAsync(CancellationToken cancellationToken = default)
         {
             ResetCalls++;

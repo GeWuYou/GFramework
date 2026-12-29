@@ -377,6 +377,7 @@ public sealed class GodotRuntimeExtensionsTests
 
     private sealed class YieldingAsyncPreComponent(Action<int> onCompletedThread) : IAsyncInitializable
     {
+        /// <inheritdoc />
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             await Task.Run(static () => Task.Yield(), cancellationToken).ConfigureAwait(false);
@@ -386,8 +387,10 @@ public sealed class GodotRuntimeExtensionsTests
 
     private sealed class BridgeDispatchTestArchitecture(IGameDispatcher dispatcher) : Architecture
     {
+        /// <summary>获取前置异步组件完成时所在的托管线程 ID。</summary>
         public int PreComponentCompletedOnThreadId { get; private set; } = -1;
 
+        /// <inheritdoc />
         protected override void ConfigureServices(IServiceCollection services)
         {
             services.AddComponent(

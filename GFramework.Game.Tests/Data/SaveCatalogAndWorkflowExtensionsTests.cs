@@ -606,12 +606,15 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             set;
         }
 
+        /// <inheritdoc />
         public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
             inner.ExistsAsync(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
             inner.ReadAsync<T>(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
@@ -622,6 +625,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             return inner.WriteAsync(key, value, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailDeleteKey, StringComparison.Ordinal))
@@ -632,21 +636,27 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             return inner.DeleteAsync(key, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             inner.ListDirectoriesAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             inner.ListFilesAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
             inner.DirectoryExistsAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
             inner.CreateDirectoryAsync(path, cancellationToken);
 
+        /// <inheritdoc />
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             inner.ReadSnapshotAsync(key, cancellationToken);
 
+        /// <inheritdoc />
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
@@ -657,6 +667,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             return inner.WriteSnapshotAsync(key, snapshot, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
@@ -670,6 +681,7 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
 
     private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
     {
+        /// <inheritdoc />
         public override void Post(SendOrPostCallback d, object? state)
         {
             var previous = Current;

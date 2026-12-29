@@ -382,13 +382,18 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 new Dictionary<string, DocumentDeleteResult>(StringComparer.Ordinal));
         }
 
-        // 主槽位提交成功后立即登记所有待清理槽位，防止后续门闸等待或删除前被取消导致待清理记录丢失。
+        // 主槽位提交成功后立即登记所有待清理槽位（仅在版本不低于既有记录时覆写），
+        // 防止后续取消丢弃待清理记录，或乱序完成的旧结算覆盖较新结算的待清理记录。
         lock (_syncRoot)
         {
             for (var i = 0; i < capturedCleanups.Count; i++)
             {
                 var (cleanupId, _, expected) = capturedCleanups[i];
-                _pendingCleanups[cleanupId] = expected;
+                if (!_pendingCleanups.TryGetValue(cleanupId, out var existing) ||
+                    expected.WriteVersion >= existing.WriteVersion)
+                {
+                    _pendingCleanups[cleanupId] = expected;
+                }
             }
         }
 
@@ -616,21 +621,29 @@ public sealed class GuardedSaveWorkflow : IDisposable
     private sealed class GuardedSlotAdapter<T>(IGuardedDocumentSlot<T> slot) : IGuardedSlotAdapter
         where T : class
     {
+        /// <summary>获取包装的底层守卫文档槽位。</summary>
         public IGuardedDocumentSlot<T> Slot { get; } = slot;
+        /// <inheritdoc />
         public Type DocumentType => typeof(T);
+        /// <inheritdoc />
         public DocumentLoadStatus Status => Slot.Status;
+        /// <inheritdoc />
         public bool RequiresRecovery => Slot.Observed is { RequiresRecoveryConfirmation: true };
+        /// <inheritdoc />
         public string? ObservedFingerprint => Slot.Observed?.Fingerprint;
 
+        /// <inheritdoc />
         public async Task<DocumentLoadStatus> LoadAsync(CancellationToken cancellationToken)
         {
             var result = await Slot.LoadAsync(cancellationToken).ConfigureAwait(false);
             return result.Status;
         }
 
+        /// <inheritdoc />
         public Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken) =>
             Slot.DeleteObservedAsync(confirmRecovery, cancellationToken);
 
+        /// <inheritdoc />
         public void Dispose() => Slot.Dispose();
     }
 
@@ -644,12 +657,17 @@ public sealed class GuardedSaveWorkflow : IDisposable
         private bool _gateDisposed;
         private bool _disposeAdapterOnDrain;
 
+        /// <summary>获取槽位类型擦除适配器。</summary>
         public IGuardedSlotAdapter Adapter { get; } = adapter;
+        /// <summary>获取工作流释放时是否同时释放底层槽位。</summary>
         public bool OwnsSlot { get; } = ownsSlot;
+        /// <summary>获取槽位单调递增的写入版本号。</summary>
         public long WriteVersion => Volatile.Read(ref _writeVersion);
 
+        /// <summary>递增槽位写入版本号以标记最新写入代际。</summary>
         public void IncrementWriteVersion() => Interlocked.Increment(ref _writeVersion);
 
+        /// <summary>获取槽位异步互斥门闸租约并在排空后安全释放。</summary>
         public async Task<GateLease> AcquireGateAsync(CancellationToken cancellationToken)
         {
             lock (_stateLock)
@@ -675,12 +693,14 @@ public sealed class GuardedSaveWorkflow : IDisposable
             return new GateLease(this);
         }
 
+        /// <summary>在槽位互斥门闸保护下加载文档并刷新观察状态。</summary>
         public async Task<DocumentLoadStatus> LoadAsync(CancellationToken cancellationToken)
         {
             using var lease = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
             return await Adapter.LoadAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>关闭槽位准入并在全部在途操作完成后延迟释放门闸与适配器。</summary>
         public void Close(bool disposeAdapter)
         {
             var shouldDisposeNow = false;
@@ -747,6 +767,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
         {
             private int _released;
 
+            /// <inheritdoc />
             public void Dispose()
             {
                 if (Interlocked.Exchange(ref _released, 1) == 0)
