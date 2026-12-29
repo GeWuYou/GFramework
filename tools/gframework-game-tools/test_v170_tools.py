@@ -419,6 +419,34 @@ class EditionStripTests(unittest.TestCase):
             parsed = parse_po_file(dst, "wip.po", "en")
             self.assertEqual([(e.key, e.value) for e in parsed.entries], [("ui.start", "Start"), ("ui.todo", "")])
 
+    def test_strip_po_rejects_kept_fuzzy_entry_and_drops_excluded_fuzzy_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "fuzzy.po"
+            src.write_text(
+                'msgid ""\n'
+                'msgstr "Language: en\\n"\n\n'
+                'msgid "ui.start"\n'
+                'msgstr "Start"\n\n'
+                '#, fuzzy\n'
+                'msgid "dlc.draft"\n'
+                'msgstr "Rough draft"\n',
+                encoding="utf-8",
+            )
+
+            # 白名单排除 fuzzy 条目时可安全裁剪，不写入未审译文。
+            dst_ok = root / "out/ok.po"
+            stats = edition_strip.strip_po_file(src, dst_ok, allowed_prefixes=("ui.",))
+            self.assertEqual(stats, {"kept": 1, "removed": 1})
+            parsed_ok = parse_po_file(dst_ok, "ok.po", "en")
+            self.assertEqual([(e.key, e.value) for e in parsed_ok.entries], [("ui.start", "Start")])
+
+            # 白名单保留 fuzzy 条目时拒绝剥离 #, fuzzy 标记并抛出 ValueError（不写盘）。
+            dst_fail = root / "out/fail.po"
+            with self.assertRaises(ValueError):
+                edition_strip.strip_po_file(src, dst_fail, allowed_prefixes=("ui.", "dlc."))
+            self.assertFalse(dst_fail.exists())
+
     def test_apply_edition_strip_rejects_traversal_absolute_and_in_place_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "src"

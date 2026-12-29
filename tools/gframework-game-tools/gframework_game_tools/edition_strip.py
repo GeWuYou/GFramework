@@ -196,6 +196,14 @@ def strip_po_file(
             continue
         kept_entries.append(entry)
 
+    fuzzy_kept = [entry for entry in kept_entries if entry.fuzzy]
+    if fuzzy_kept:
+        keys = ", ".join(f"{entry.key!r} (line {entry.line})" for entry in fuzzy_kept)
+        raise ValueError(
+            f"Refusing to rewrite .po catalog '{src}' with kept fuzzy translation(s) "
+            f"(would drop '#, fuzzy' markers): {keys}"
+        )
+
     dst.parent.mkdir(parents=True, exist_ok=True)
     effective_locale = parsed.language or locale or "en"
     plural_forms = ""
