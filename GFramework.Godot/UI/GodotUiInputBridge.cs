@@ -37,6 +37,17 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     private IReadOnlyList<string>? _navigationActions;
     private StringName[]? _cachedNavigationActions;
     private WeakReference<Control>? _lastFocusedControl;
+    private Action<GodotUiInputBridge>? _exitedTreeCallback;
+
+    /// <summary>
+    ///     获取或设置节点离开场景树时触发的一次性内部清理回调（由运行时自动装配挂接，
+    ///     用于在外部代码提前移除或释放桥接节点时同步清空已发布的宿主与 DI 引用）。
+    /// </summary>
+    internal Action<GodotUiInputBridge>? ExitedTreeCallback
+    {
+        get => Volatile.Read(ref _exitedTreeCallback);
+        set => Volatile.Write(ref _exitedTreeCallback, value);
+    }
 
     /// <summary>Gets the underlying pure controller owning device state, glyph resolution, and action hooks.</summary>
     public GodotUiInputBridgeController Controller { get; } = new();
@@ -169,10 +180,20 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     /// <summary>Keeps UI navigation available while gameplay is paused.</summary>
     public override void _Ready() => ProcessMode = ProcessModeEnum.Always;
 
-    /// <summary>Clears cached weak focus references when leaving the scene tree.</summary>
+    /// <summary>Clears cached weak focus references and notifies runtime ownership tracking when leaving the scene tree.</summary>
     public override void _ExitTree()
     {
+        NotifyExitedTree();
+    }
+
+    /// <summary>
+    ///     执行离树清理并触发一次性离树通知回调（纯托管可测试辅助）。
+    /// </summary>
+    internal void NotifyExitedTree()
+    {
         _lastFocusedControl = null;
+        var callback = Interlocked.Exchange(ref _exitedTreeCallback, value: null);
+        callback?.Invoke(this);
     }
 
     /// <summary>

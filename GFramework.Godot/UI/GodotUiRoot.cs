@@ -16,6 +16,7 @@ public partial class GodotUiRoot : Node, IUiHost
     private readonly Dictionary<int, CanvasLayer> _layers = [];
     private readonly Dictionary<IUiView, MountRecord> _mounts = [];
     private readonly Dictionary<string, GodotUiRouteScrimOptions> _routeScrims = new(StringComparer.Ordinal);
+    private GodotUiInputBridge? _inputBridge;
 
     /// <summary>
     ///     获取或设置模态遮罩样式与点击关闭策略配置。
@@ -33,13 +34,30 @@ public partial class GodotUiRoot : Node, IUiHost
 
     /// <summary>
     ///     获取或设置关联到当前 UI 根节点的 <see cref="GodotUiInputBridge" /> 实例（由 <see cref="Host.GodotRuntimeExtensions.AddGodotGameRuntime" /> 自动写入，
-    ///     也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。
+    ///     也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。当底层原生节点已释放或已入删除队列时自动返回 <see langword="null" />。
     /// </summary>
     public GodotUiInputBridge? InputBridge
     {
-        get;
-        set;
+        get
+        {
+            if (_inputBridge is null)
+            {
+                return null;
+            }
+
+            if (!GodotObject.IsInstanceValid(_inputBridge) || _inputBridge.IsQueuedForDeletion())
+            {
+                _inputBridge = null;
+                return null;
+            }
+
+            return _inputBridge;
+        }
+        set => _inputBridge = value;
     }
+
+    /// <summary>获取未触发原生有效性检查的原始桥接字段引用（仅用于无引擎单元测试）。</summary>
+    internal GodotUiInputBridge? RawInputBridge => _inputBridge;
 
     /// <summary>
     ///     仅当 <see cref="InputBridge" /> 仍指向指定托管桥接实例时将其清空。
@@ -47,9 +65,9 @@ public partial class GodotUiRoot : Node, IUiHost
     /// <param name="bridge">即将卸载的托管桥接实例。</param>
     internal void ClearOwnedInputBridge(GodotUiInputBridge bridge)
     {
-        if (ReferenceEquals(InputBridge, bridge))
+        if (ReferenceEquals(_inputBridge, bridge))
         {
-            InputBridge = null;
+            _inputBridge = null;
         }
     }
 

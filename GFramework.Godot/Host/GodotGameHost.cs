@@ -239,6 +239,29 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
     /// <inheritdoc />
     bool IGodotHostActionBoundary.TryRequestHostAction(Func<Task> action) => RequestAction(action);
 
+    /// <inheritdoc />
+    void IGodotHostActionBoundary.ObserveUiAction(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        _ = ObserveUiActionAsync(action);
+    }
+
+    private async Task ObserveUiActionAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // 对话框或停机取消属于预期控制流，不触发宿主致命故障退出。
+        }
+        catch (Exception ex)
+        {
+            await Lifecycle.ObserveAsync(() => Task.FromException(ex)).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>
     ///     创建宿主用于承载玩法场景的暂停感知容器节点（默认 <see cref="Node.ProcessModeEnum.Pausable" />）。
     /// </summary>

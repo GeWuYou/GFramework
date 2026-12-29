@@ -83,12 +83,32 @@ public static class GodotRuntimeExtensions
     /// <summary>
     ///     为运行时自动装配的 <see cref="GodotUiInputBridge" /> 提供线程安全、强类型的存活状态访问器。
     /// </summary>
-    internal sealed class GodotUiInputBridgeAccessor : IGodotUiInputBridgeAccessor
+    /// <param name="isInstanceValid">可选的存活校验谓词；为空时使用 Godot 原生有效性及未入删除队列检查。</param>
+    internal sealed class GodotUiInputBridgeAccessor(Func<GodotUiInputBridge, bool>? isInstanceValid = null) : IGodotUiInputBridgeAccessor
     {
+        private readonly Func<GodotUiInputBridge, bool> _isInstanceValid = isInstanceValid ?? IsLiveBridgeValid;
         private GodotUiInputBridge? _current;
 
         /// <inheritdoc />
-        public GodotUiInputBridge? Current => Volatile.Read(ref _current);
+        public GodotUiInputBridge? Current
+        {
+            get
+            {
+                var current = Volatile.Read(ref _current);
+                if (current is null)
+                {
+                    return null;
+                }
+
+                if (!_isInstanceValid(current))
+                {
+                    Interlocked.CompareExchange(ref _current, value: null, comparand: current);
+                    return null;
+                }
+
+                return current;
+            }
+        }
 
         /// <inheritdoc />
         public bool IsAttached => Current is not null;
@@ -101,23 +121,69 @@ public static class GodotRuntimeExtensions
         /// <param name="bridge">待清除的桥接实例。</param>
         public void ClearIfSame(GodotUiInputBridge bridge) =>
             Interlocked.CompareExchange(ref _current, value: null, comparand: bridge);
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot native object validity checks.")]
+        private static bool IsLiveBridgeValid(GodotUiInputBridge bridge) =>
+            GodotObject.IsInstanceValid(bridge) && !bridge.IsQueuedForDeletion();
+    }
+
+    /// <summary>
+    ///     为托管输入桥接挂接离树清理回调（纯托管可测试辅助），确保外部调用方提前移除或释放节点时同步清空宿主与访问器引用。
+    /// </summary>
+    /// <param name="bridge">已发布的输入桥接实例。</param>
+    /// <param name="bridgeAccessor">DI 输入桥接访问器。</param>
+    /// <param name="clearRootBridge">清空宿主 UI 根节点桥接引用的同实例清理回调。</param>
+    internal static void AttachBridgeExitCleanup(
+        GodotUiInputBridge bridge,
+        GodotUiInputBridgeAccessor bridgeAccessor,
+        Action<GodotUiInputBridge> clearRootBridge)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(bridgeAccessor);
+        ArgumentNullException.ThrowIfNull(clearRootBridge);
+
+        bridge.ExitedTreeCallback = exited =>
+        {
+            bridgeAccessor.ClearIfSame(exited);
+            clearRootBridge(exited);
+        };
+    }
+
+    /// <summary>
+    ///     判定在宿主互斥动作槽位繁忙或关闭确认期间，是否仍应放行语义 UI 输入分发（例如确认对话框接收 Cancel/Confirm）。
+    /// </summary>
+    /// <param name="snapshot">当前 UI 服务快照。</param>
+    /// <returns>UI 服务未停机且存在可捕获 Cancel 或 Confirm 的活动可见视图时返回 <see langword="true" />。</returns>
+    internal static bool ShouldDispatchDuringBusyHost(UiSnapshot? snapshot)
+    {
+        if (snapshot is null || snapshot.IsStopping || snapshot.Views.Count == 0)
+        {
+            return false;
+        }
+
+        return GodotUiInputBridge.HasCapturingView(snapshot, UiInputAction.Cancel)
+            || GodotUiInputBridge.HasCapturingView(snapshot, UiInputAction.Confirm);
     }
 
     /// <summary>
     ///     解析输入桥接的异步动作执行边界（纯托管可测试辅助）：
-    ///     优先级为显式 <see cref="GodotUiInputBridgeOptions.RunAction" /> &gt; 宿主受控动作边界（<see cref="GodotGameHost.RequestAction" />）&gt; 默认观测执行器。
+    ///     优先级为显式 <see cref="GodotUiInputBridgeOptions.RunAction" /> &gt; 宿主受控动作边界（<see cref="GodotGameHost.RequestAction" />，
+    ///     在关闭确认或动作等待模态对话框时自动回退至宿主异常观测边界以避免对话框死锁）&gt; 默认观测执行器。
     /// </summary>
     /// <param name="bridgeOptions">输入桥接选项。</param>
     /// <param name="sceneRoot">注册时传入的场景根实例。</param>
+    /// <param name="uiService">关联的运行时 UI 服务，用于判定当前是否存在活跃可捕获输入的对话框或视图。</param>
     /// <param name="fallbackRunAction">未配置显式执行边界且场景根非 <see cref="GodotGameHost" /> 时的默认观测执行器。</param>
     /// <returns>生效的动作执行边界委托。</returns>
     internal static Action<Func<Task>> ResolveBridgeRunAction(
         GodotUiInputBridgeOptions bridgeOptions,
         ISceneRoot sceneRoot,
+        IUiService uiService,
         Action<Func<Task>> fallbackRunAction)
     {
         ArgumentNullException.ThrowIfNull(bridgeOptions);
         ArgumentNullException.ThrowIfNull(sceneRoot);
+        ArgumentNullException.ThrowIfNull(uiService);
         ArgumentNullException.ThrowIfNull(fallbackRunAction);
 
         if (bridgeOptions.RunAction is { } configured)
@@ -127,7 +193,21 @@ public static class GodotRuntimeExtensions
 
         if (sceneRoot is IGodotHostActionBoundary hostBoundary)
         {
-            return action => _ = hostBoundary.TryRequestHostAction(action);
+            return action =>
+            {
+                ArgumentNullException.ThrowIfNull(action);
+                if (hostBoundary.TryRequestHostAction(action))
+                {
+                    return;
+                }
+
+                // 关闭确认（ConfirmShutdownAsync）或受控动作等待 ShowDialogAsync 期间，互斥动作槽位已被占用；
+                // 若当前存在活跃且捕获 Cancel/Confirm 的 UI 视图，必须通过宿主观测边界继续派发以免死锁对话框。
+                if (ShouldDispatchDuringBusyHost(uiService.Snapshot))
+                {
+                    hostBoundary.ObserveUiAction(action);
+                }
+            };
         }
 
         return fallbackRunAction;
@@ -302,11 +382,18 @@ public static class GodotRuntimeExtensions
             {
                 bridge.ApplyOptions(bridgeOptions);
                 bridge.Service = uiService;
-                bridge.RunAction = ResolveBridgeRunAction(bridgeOptions, sceneRoot, RunObservedUiAction);
+                bridge.RunAction = ResolveBridgeRunAction(bridgeOptions, sceneRoot, uiService, RunObservedUiAction);
                 bridgeOptions.Configure?.Invoke(bridge);
                 godotUiRoot.AddChild(bridge);
                 godotUiRoot.InputBridge = bridge;
                 bridgeAccessor.SetCurrent(bridge);
+                AttachBridgeExitCleanup(bridge, bridgeAccessor, exited =>
+                {
+                    if (GodotObject.IsInstanceValid(godotUiRoot))
+                    {
+                        godotUiRoot.ClearOwnedInputBridge(exited);
+                    }
+                });
                 return () => DetachOwnedInputBridge(godotUiRoot, bridgeAccessor, bridge);
             }
             catch
@@ -345,6 +432,7 @@ public static class GodotRuntimeExtensions
             }
 
             // 在离树与延迟释放前切断回调与服务引用，避免停机尾帧触发残留悬空调用。
+            bridge.ExitedTreeCallback = null;
             bridge.UnhandledCancelAsync = null;
             bridge.FocusRecoveryFallback = null;
             bridge.RecordBufferedInput = null;

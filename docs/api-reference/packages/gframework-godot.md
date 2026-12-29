@@ -4477,7 +4477,7 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Method | `float ShapeAxis(float rawValue)` | Applies the configured deadzone and response curve to a single stick axis. Returns: Shaped axis value. |
 | Method | `string ResolveGlyphKey(string actionName)` | Resolves the glyph key for `actionName` using the currently active controller family. Returns: Resolved glyph key. |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | Applies the configured radial deadzone and response curve to a 2D stick vector. Returns: Shaped 2D stick vector. |
-| Method | `void _ExitTree()` | Clears cached weak focus references when leaving the scene tree. |
+| Method | `void _ExitTree()` | Clears cached weak focus references and notifies runtime ownership tracking when leaving the scene tree. |
 | Method | `void _Input(InputEvent inputEvent)` | Tracks active input device family, remembers focus ownership, and forwards buffered/recovery/priority UI input. |
 | Method | `void _Ready()` | Keeps UI navigation available while gameplay is paused. |
 | Method | `void _UnhandledInput(InputEvent inputEvent)` | Dispatches non-repeated Cancel/Confirm after native GUI controls have had their turn, and gates blocked world input. |
@@ -4515,6 +4515,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName GetEffectiveNavigationActions` | Cached name for the 'GetEffectiveNavigationActions' method. |
 | Field | `static readonly StringName IsFocusableControl` | Cached name for the 'IsFocusableControl' method. |
 | Field | `static readonly StringName IsFocusRecoveryTrigger` | Cached name for the 'IsFocusRecoveryTrigger' method. |
+| Field | `static readonly StringName NotifyExitedTree` | Cached name for the 'NotifyExitedTree' method. |
 | Field | `static readonly StringName ResolveGlyphKey` | Cached name for the 'ResolveGlyphKey' method. |
 | Field | `static readonly StringName ShapeAxis` | Cached name for the 'ShapeAxis' method. |
 | Field | `static readonly StringName ShapeStick` | Cached name for the 'ShapeStick' method. |
@@ -4770,8 +4771,10 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _inputBridge` | Cached name for the '_inputBridge' field. |
 | Field | `static readonly StringName EnableModalFocusTrap` | Cached name for the 'EnableModalFocusTrap' property. |
 | Field | `static readonly StringName InputBridge` | Cached name for the 'InputBridge' property. |
+| Field | `static readonly StringName RawInputBridge` | Cached name for the 'RawInputBridge' property. |
 | Field | `static readonly StringName SceneMountRoot` | Cached name for the 'SceneMountRoot' property. |
 
 ### `GodotUiRoot.SignalName` {#type-gframework-godot-ui-godotuiroot-signalname}

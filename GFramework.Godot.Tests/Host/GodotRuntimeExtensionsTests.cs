@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Core.Abstractions.Pause;
 using GFramework.Core.Architectures;
@@ -118,22 +119,26 @@ public sealed class GodotRuntimeExtensionsTests
         var fallbackCalls = 0;
         var hostRoot = new StubHostActionSceneRoot(() => hostBoundaryCalls++);
         var plainRoot = Mock.Of<ISceneRoot>();
+        var uiService = Mock.Of<IUiService>();
 
         var explicitRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions { RunAction = _ => explicitCalls++ },
             hostRoot,
+            uiService,
             _ => fallbackCalls++);
         explicitRunner(static () => Task.CompletedTask);
 
         var hostRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions(),
             hostRoot,
+            uiService,
             _ => fallbackCalls++);
         hostRunner(static () => Task.CompletedTask);
 
         var fallbackRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions(),
             plainRoot,
+            uiService,
             _ => fallbackCalls++);
         fallbackRunner(static () => Task.CompletedTask);
 
@@ -149,6 +154,147 @@ public sealed class GodotRuntimeExtensionsTests
             Assert.That(navDefault, Has.Count.EqualTo(7));
             Assert.That(navEmpty, Is.Empty);
             Assert.That(navCustom, Is.EqualTo((string[])["move_up", "move_down"]));
+        });
+    }
+
+    /// <summary>验证关闭确认（IsClosing == true）打开路由对话框时，默认桥接仍能将 Cancel 派发给对话框而不死锁，且无对话框时不触发未处理取消。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task ResolveBridgeRunAction_DuringConfirmShutdownDialog_Should_DispatchCancelWithoutDeadlock()
+    {
+        var (lifecycle, hostRoot, uiService, confirmRoute) = await CreateDialogHostFixtureAsync().ConfigureAwait(false);
+        await using var uiScope = uiService.ConfigureAwait(false);
+
+        var shutdownCoreRan = false;
+        var runAction = GodotRuntimeExtensions.ResolveBridgeRunAction(
+            new GodotUiInputBridgeOptions(),
+            hostRoot,
+            uiService,
+            static _ => Assert.Fail("Host boundary should handle UI bridge execution."));
+
+        var shutdownTask = lifecycle.RequestShutdownAsync(
+            confirmShutdownAsync: async () =>
+            {
+                var decision = await uiService.ShowDialogAsync(confirmRoute).ConfigureAwait(false);
+                return decision.Accepted && decision.Value;
+            },
+            shutdownCoreAsync: () =>
+            {
+                shutdownCoreRan = true;
+                return Task.CompletedTask;
+            });
+
+        await WaitForConditionAsync(() => lifecycle.IsClosing && GodotUiInputBridge.HasCapturingView(uiService.Snapshot, UiInputAction.Cancel))
+            .ConfigureAwait(false);
+
+        // 模拟按下 Cancel：虽然 lifecycle.IsClosing == true，但对话框处于活跃状态，必须放行至 UI 服务关闭对话框。
+        runAction(async () => _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false));
+        await shutdownTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 当关闭确认没有打开任何对话框时，未处理的 Cancel 不应绕过宿主关闭门控执行。
+        var unhandledCalled = 0;
+        var holdConfirm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondShutdown = lifecycle.RequestShutdownAsync(
+            confirmShutdownAsync: () => holdConfirm.Task,
+            shutdownCoreAsync: static () => Task.CompletedTask);
+        runAction(() =>
+        {
+            unhandledCalled++;
+            return Task.CompletedTask;
+        });
+        holdConfirm.TrySetResult(false);
+        await secondShutdown.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shutdownCoreRan, Is.False);
+            Assert.That(lifecycle.IsClosing, Is.False);
+            Assert.That(unhandledCalled, Is.Zero);
+        });
+    }
+
+    /// <summary>验证受控动作（RequestAction）等待 ShowDialogAsync 期间，默认桥接仍可将 Cancel 派发给该对话框而不死锁。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task ResolveBridgeRunAction_DuringActiveRequestActionDialog_Should_DispatchCancelWithoutDeadlock()
+    {
+        var (lifecycle, hostRoot, uiService, confirmRoute) = await CreateDialogHostFixtureAsync().ConfigureAwait(false);
+        await using var uiScope = uiService.ConfigureAwait(false);
+
+        DialogResult<bool> observedResult = default;
+        var runAction = GodotRuntimeExtensions.ResolveBridgeRunAction(
+            new GodotUiInputBridgeOptions(),
+            hostRoot,
+            uiService,
+            static _ => Assert.Fail("Host boundary should handle UI bridge execution."));
+
+        var admitted = lifecycle.TryRequestAction(async () =>
+        {
+            observedResult = await uiService.ShowDialogAsync(confirmRoute).ConfigureAwait(false);
+        });
+
+        await WaitForConditionAsync(() => lifecycle.IsActionRunning && GodotUiInputBridge.HasCapturingView(uiService.Snapshot, UiInputAction.Cancel))
+            .ConfigureAwait(false);
+
+        runAction(async () => _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false));
+        await lifecycle.WaitForCurrentActionAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(admitted, Is.True);
+            Assert.That(observedResult.Accepted, Is.False);
+            Assert.That(lifecycle.IsActionRunning, Is.False);
+            Assert.That(lifecycle.HasFailed, Is.False);
+        });
+    }
+
+    /// <summary>验证外部移除或释放输入桥接节点时，离树清理与存活校验会同步清空 GodotUiRoot.InputBridge 与 IGodotUiInputBridgeAccessor，且不影响已被替换的新桥接。</summary>
+    [Test]
+    public void BridgeExitCleanup_And_AccessorValidity_Should_ClearPublishedReferencesWhenRemovedOrInvalidated()
+    {
+        var uiRoot = CreateManagedShell<GodotUiRoot>();
+        var bridge1 = CreateManagedShell<GodotUiInputBridge>();
+        var bridge2 = CreateManagedShell<GodotUiInputBridge>();
+        var isBridgeValid = true;
+        var accessor = new GodotRuntimeExtensions.GodotUiInputBridgeAccessor(_ => isBridgeValid);
+
+        uiRoot.InputBridge = bridge1;
+        accessor.SetCurrent(bridge1);
+        GodotRuntimeExtensions.AttachBridgeExitCleanup(bridge1, accessor, uiRoot.ClearOwnedInputBridge);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(accessor.IsAttached, Is.True);
+            Assert.That(accessor.Current, Is.SameAs(bridge1));
+            Assert.That(uiRoot.RawInputBridge, Is.SameAs(bridge1));
+        });
+
+        // 模拟外部调用 RemoveChild / QueueFree 触发 _ExitTree。
+        bridge1.NotifyExitedTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(accessor.IsAttached, Is.False);
+            Assert.That(accessor.Current, Is.Null);
+            Assert.That(uiRoot.RawInputBridge, Is.Null);
+        });
+
+        // 同实例保护：旧桥接离树不得清空调用方已替换上的新桥接。
+        uiRoot.InputBridge = bridge2;
+        accessor.SetCurrent(bridge2);
+        GodotRuntimeExtensions.AttachBridgeExitCleanup(bridge1, accessor, uiRoot.ClearOwnedInputBridge);
+        bridge1.NotifyExitedTree();
+        Assert.Multiple(() =>
+        {
+            Assert.That(accessor.Current, Is.SameAs(bridge2));
+            Assert.That(uiRoot.RawInputBridge, Is.SameAs(bridge2));
+        });
+
+        // 即使尚未触发 _ExitTree（例如同帧 QueueFree），访问器的存活校验也会立即返回 null 并自愈清空槽位。
+        isBridgeValid = false;
+        Assert.Multiple(() =>
+        {
+            Assert.That(accessor.Current, Is.Null);
+            Assert.That(accessor.IsAttached, Is.False);
         });
     }
 
@@ -498,6 +644,89 @@ public sealed class GodotRuntimeExtensionsTests
         }
     }
 
+    private static async Task WaitForConditionAsync(Func<bool> predicate)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!predicate())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                Assert.Fail("Timed out waiting for expected UI dialog and host lifecycle state.");
+            }
+
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<(GodotHostLifecycle Lifecycle, LifecycleBackedSceneRoot HostRoot, UiService UiService, UiDialogRoute<bool> ConfirmRoute)> CreateDialogHostFixtureAsync()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+        var confirmRoute = new UiDialogRoute<bool>("confirm_quit", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+            AllowBack = true,
+            CapturedActions = UiInputActionMask.Cancel | UiInputActionMask.Confirm,
+        });
+        var registry = new UiRegistry().Register(confirmRoute, static (_, _) => Task.FromResult<IUiView>(new StubDialogView()));
+        var uiService = new UiService(registry, Mock.Of<IUiHost>(), new InlineGameDispatcher());
+        return (lifecycle, new LifecycleBackedSceneRoot(lifecycle), uiService, confirmRoute);
+    }
+
+    private static T CreateManagedShell<T>() where T : class
+    {
+        var instance = (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+#pragma warning disable CA1816 // Guard-only test shell never acquires a Godot native handle.
+        GC.SuppressFinalize(instance);
+#pragma warning restore CA1816
+        return instance;
+    }
+
+    private sealed class StubDialogView : IUiView
+    {
+        /// <inheritdoc />
+        public bool IsAlive => true;
+
+        /// <inheritdoc />
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void SetVisible(bool visible)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetActive(bool active)
+        {
+        }
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class LifecycleBackedSceneRoot(GodotHostLifecycle lifecycle) : ISceneRoot, IGodotHostActionBoundary
+    {
+        /// <inheritdoc />
+        public void AddScene(ISceneBehavior scene)
+        {
+        }
+
+        /// <inheritdoc />
+        public void RemoveScene(ISceneBehavior scene)
+        {
+        }
+
+        /// <inheritdoc />
+        public bool TryRequestHostAction(Func<Task> action) => lifecycle.TryRequestAction(action);
+
+        /// <inheritdoc />
+        public void ObserveUiAction(Func<Task> action) => _ = lifecycle.ObserveAsync(action);
+    }
+
     private sealed class StubHostActionSceneRoot(Action onAction) : ISceneRoot, IGodotHostActionBoundary
     {
         /// <inheritdoc />
@@ -516,6 +745,13 @@ public sealed class GodotRuntimeExtensionsTests
             ArgumentNullException.ThrowIfNull(action);
             onAction();
             return true;
+        }
+
+        /// <inheritdoc />
+        public void ObserveUiAction(Func<Task> action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            onAction();
         }
     }
 

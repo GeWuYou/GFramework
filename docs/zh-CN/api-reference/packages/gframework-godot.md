@@ -4731,6 +4731,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName GetEffectiveNavigationActions` | — |
 | 字段 | `static readonly StringName IsFocusableControl` | — |
 | 字段 | `static readonly StringName IsFocusRecoveryTrigger` | — |
+| 字段 | `static readonly StringName NotifyExitedTree` | — |
 | 字段 | `static readonly StringName ResolveGlyphKey` | — |
 | 字段 | `static readonly StringName ShapeAxis` | — |
 | 字段 | `static readonly StringName ShapeStick` | — |
@@ -4935,7 +4936,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `GodotUiRoot()` | — |
 | 属性 | `bool EnableModalFocusTrap { get; set; }` | 获取或设置是否在存在活动可见模态视图时启用 Tab / Shift+Tab 模态焦点陷阱（默认 `true`）。 |
-| 属性 | `GodotUiInputBridge? InputBridge { get; set; }` | 获取或设置关联到当前 UI 根节点的 `GodotUiInputBridge` 实例（由 `GodotRuntimeExtensions.AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain, bool, GodotRuntimeOptions)` 自动写入， 也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。 |
+| 属性 | `GodotUiInputBridge? InputBridge { get; set; }` | 获取或设置关联到当前 UI 根节点的 `GodotUiInputBridge` 实例（由 `GodotRuntimeExtensions.AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain, bool, GodotRuntimeOptions)` 自动写入， 也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。当底层原生节点已释放或已入删除队列时自动返回 `null`。 |
 | 属性 | `GodotUiRootOptions Options { get; set; }` | 获取或设置模态遮罩样式与点击关闭策略配置。 |
 | 属性 | `IUiService? UiService { get; set; }` | 获取或设置可选关联的 `IUiService`；当遮罩点击关闭开启且未设置自定义回调时用于执行返回关闭。 |
 | 属性 | `Node? SceneMountRoot { get; set; }` | 获取或设置可选的场景挂载根节点（例如 `GodotGameHost` 的 `SceneMountRoot`）， 用于在所有模态关闭且原焦点失效时安全回退恢复玩法 HUD 焦点。 |
@@ -4986,8 +4987,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _inputBridge` | — |
 | 字段 | `static readonly StringName EnableModalFocusTrap` | — |
 | 字段 | `static readonly StringName InputBridge` | — |
+| 字段 | `static readonly StringName RawInputBridge` | — |
 | 字段 | `static readonly StringName SceneMountRoot` | — |
 
 ### `GodotUiRoot.SignalName` {#type-gframework-godot-ui-godotuiroot-signalname}
