@@ -175,6 +175,27 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 - **UTF-8 零中转编解码与单文件自动迁移**：`VersionedDocumentStore<T>` 与 `GuardedDocumentSlot<T>` 除了文本委托外，还提供直接接受全异步 `IStorage` 与 `Func<T, ReadOnlyMemory<byte>>` / `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` 的构造重载，避免 UTF-16 与 `byte[]` 二次分配；同时可直接挂载可选 `SaveMigrationGraph`（与 `TargetVersion`、`VersionPropertyName`），在加载旧版本 JSON 文档时自动执行多跳迁移，并保留原磁盘指纹以支持受保护写回。
 - **`GuardedSaveWorkflow` 与 `GuardedSaveWorkflow<TProfile, TCheckpoint>`**：非泛型 `GuardedSaveWorkflow` 支持任意数量的异构命名槽位；双槽 `GuardedSaveWorkflow<TProfile, TCheckpoint>`（同时支持通过 `RegisterSlot<T>` 注册附加命名槽位）专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。配置 `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` 与 `CanSavePredicate` 后，每帧推进 `TryStepAutoSave` 即可实现空闲合并、最小写入间隔限流、最大脏龄防饥饿、修订号短路与失败自动恢复脏态重试；关键节点可通过 `TryFlushAutoSaveImmediate` 绕过防抖窗口立即落盘。
 
+### 纯域层防抖策略（`DirtyFlushDebouncePolicy`） {#dirty-flush-debounce-policy}
+
+当你的纯 C# 核心模拟或领域层受分层约束（`GF_Arch_001`）不引用 `GFramework.Game` 时，可直接引入 `GeWuYou.GFramework.Gameplay.Common`（`GFramework.Gameplay.Common.Persistence`）中的 `DirtyFlushDebouncePolicy` 与 `DirtyFlushDebounceOptions`，以零引擎、零 DI 依赖的方式驱动空闲合并、最小间隔限流、最大脏龄防饥饿与失败重试状态机：
+
+```csharp
+using GFramework.Gameplay.Common.Persistence;
+
+var policy = new DirtyFlushDebouncePolicy(
+    new DirtyFlushDebounceOptions(IdleSeconds: 2.0, MinIntervalSeconds: 5.0, MaxDirtyAgeSeconds: 30.0));
+
+policy.MarkDirty(revision: 42);
+if (policy.ShouldFlush(deltaSeconds: 2.1) && policy.TryReserveFlush(out var rev))
+{
+    var saved = TryPersistSnapshot(rev);
+    if (saved)
+        policy.NotifyFlushSucceeded(rev);
+    else
+        policy.NotifyFlushFailed(rev); // 若尚未被更新修订覆盖，自动恢复脏态以供重试
+}
+```
+
 ```csharp
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;

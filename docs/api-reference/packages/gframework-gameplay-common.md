@@ -16,8 +16,8 @@ Embedded JSON data and event buffers.
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Common` |
 | Assembly | `GFramework.Gameplay.Common` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 3 |
-| Documented Types | 24 |
+| Namespaces | 4 |
+| Documented Types | 26 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -30,6 +30,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
+| [`GFramework.Gameplay.Common.Persistence`](#ns-gframework-gameplay-common-persistence) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
 
@@ -444,3 +445,44 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `int SparseEntityThreshold { get; init; }` | — |
 | Property | `int SparseEventsPerWindow { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
+
+## `GFramework.Gameplay.Common.Persistence` {#ns-gframework-gameplay-common-persistence}
+
+### `DirtyFlushDebounceOptions` {#type-gframework-gameplay-common-persistence-dirtyflushdebounceoptions}
+
+`public sealed class DirtyFlushDebounceOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DirtyFlushDebounceOptions(double IdleSeconds, double MinIntervalSeconds, double MaxDirtyAgeSeconds)` | — |
+| Property | `double IdleSeconds { get; init; }` | — |
+| Property | `double MaxDirtyAgeSeconds { get; init; }` | — |
+| Property | `double MinIntervalSeconds { get; init; }` | — |
+| Method | `void Validate(string paramName)` | — |
+
+### `DirtyFlushDebouncePolicy` {#type-gframework-gameplay-common-persistence-dirtyflushdebouncepolicy}
+
+`public sealed class DirtyFlushDebouncePolicy`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DirtyFlushDebouncePolicy(DirtyFlushDebounceOptions? options)` | — |
+| Property | `bool HasFlushedRevision { get; }` | — |
+| Property | `bool HasInFlightRevision { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `bool PendingHighPriorityFlush { get; }` | — |
+| Property | `DirtyFlushDebounceOptions? Options { get; set; }` | — |
+| Property | `double DirtyAgeSeconds { get; }` | — |
+| Property | `double IdleElapsedSeconds { get; }` | — |
+| Property | `double SinceLastFlushSeconds { get; }` | — |
+| Property | `long DirtyRevision { get; }` | — |
+| Property | `long InFlightRevision { get; }` | — |
+| Property | `long LastFlushedRevision { get; }` | — |
+| Method | `bool ShouldFlush(double deltaSeconds)` | — |
+| Method | `bool TryReserveFlush(out long revision)` | — |
+| Method | `long MarkDirty(bool highPriority)` | — |
+| Method | `void MarkDirty(long revision, bool highPriority)` | — |
+| Method | `void NotifyFlushFailed(long revision)` | — |
+| Method | `void NotifyFlushSucceeded(long revision)` | — |
+| Method | `void Reset()` | — |
+| Method | `void Step(double deltaSeconds)` | — |
