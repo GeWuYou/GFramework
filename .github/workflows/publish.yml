@@ -114,6 +114,59 @@ jobs:
           name: packages
           path: ./packages/*.nupkg
 
+  build-python-wheel:
+    name: Build Python Wheel (gframework-game-tools)
+    needs: version
+    if: needs.version.outputs.framework == 'true'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository (at tag)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build frontend
+        run: python3 -m pip install --quiet build setuptools wheel
+
+      - name: Run gframework-game-tools test suite
+        run: python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
+
+      - name: Build Python wheel
+        run: python3 -m build --wheel --outdir ./dist-python tools/gframework-game-tools
+
+      - name: Generate wheel SHA-256 checksum
+        run: |
+          set -e
+          (cd ./dist-python && sha256sum *.whl > gframework_game_tools.sha256)
+          cat ./dist-python/gframework_game_tools.sha256
+
+      - name: Smoke-test wheel in isolated venv
+        run: |
+          set -e
+          python3 -m venv "$RUNNER_TEMP/gft-smoke-venv"
+          "$RUNNER_TEMP/gft-smoke-venv/bin/pip" install --no-deps ./dist-python/*.whl
+          "$RUNNER_TEMP/gft-smoke-venv/bin/gft" --version
+          "$RUNNER_TEMP/gft-smoke-venv/bin/gft" --help
+          "$RUNNER_TEMP/gft-smoke-venv/bin/gft" version --json
+
+      - name: Upload Python wheel artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-wheel
+          path: |
+            ./dist-python/*.whl
+            ./dist-python/*.sha256
+
   release-notes:
     name: Generate Release Notes
     needs: version
@@ -296,10 +349,11 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - build-pack
+      - build-python-wheel
       - release-notes
       - publish-nuget
       - publish-github-packages
-    if: ${{ always() && needs.build-pack.result == 'success' }}
+    if: ${{ always() && needs.build-pack.result == 'success' && needs.build-python-wheel.result == 'success' }}
 
     permissions:
       contents: write
@@ -362,6 +416,23 @@ jobs:
             exit 1
           fi
 
+      - name: Download Python wheel artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: python-wheel
+          path: ./dist-python
+
+      - name: Verify Python wheel artifacts exist
+        run: |
+          if ! compgen -G "./dist-python/*.whl" > /dev/null; then
+            echo "::error::No .whl artifacts found in ./dist-python." >&2
+            exit 1
+          fi
+          if [ ! -s ./dist-python/gframework_game_tools.sha256 ]; then
+            echo "::error::Missing ./dist-python/gframework_game_tools.sha256." >&2
+            exit 1
+          fi
+
       # 无论某一侧包源发布是否失败，都继续创建 Release。
       # 合规工件由独立 workflow 生成，当前发布流不再假设这些文件在同一次运行中可用。
       - name: Create GitHub Release and Upload Assets
@@ -373,6 +444,8 @@ jobs:
           prerelease: false
           files: |
             ./packages/*.nupkg
+            ./dist-python/*.whl
+            ./dist-python/*.sha256
         env:
           GITHUB_TOKEN: ${{ github.token }}
 

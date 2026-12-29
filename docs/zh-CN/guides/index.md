@@ -73,7 +73,7 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时包完全解耦的配套开发工具：
 
-- **Godot 游戏开发工具（`tools/gframework-game-tools`）**：基于 Python 3.11+ 标准库的独立工具集，可直接 vendor 到游戏仓库，覆盖固定版本的 `.NET`/Godot 工具链解析、Linux Xvfb 隔离截图与 UI 可读性审计、导出版本盖章、多域 `.po` 本地化校验以及快照发布。
+- **Godot 游戏开发工具（`tools/gframework-game-tools`）**：零强制外部依赖的 Python 3.11+ 标准安装 wheel 与声明式 `gft` CLI，覆盖固定版本的 `.NET`/Godot 工具链解析、Linux Xvfb 隔离截图与 UI 可读性审计、导出版本盖章、多域 `.po` 本地化校验、自动打标以及快照发布。
 - **VS Code 配置工具（`gframework-config-tool`）**：面向游戏配置表的可视化 JSON Schema + YAML 编辑器。
 
-当前 vendor 安装命令、SHA-256 清单校验及模块说明请参见[开发工具集](../tools/index.md)，或浏览[工具源码目录](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools)。
+当前 wheel 安装方式、`game_tools.toml` 配置、`gft` CLI 用法及模块说明请参见[开发工具集](../tools/index.md)，或浏览[工具源码目录](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools)。

@@ -73,7 +73,7 @@ Browse [runnable examples](../tutorials/index.md), review [AI & LLM Docs Guide](
 
 GFramework provides two companion developer tools that stay completely decoupled from your runtime C# packages:
 
-- **Godot Game Tools (`tools/gframework-game-tools`)**: A Python 3.11+ standard-library-only toolkit vendored into game repositories for pinned `.NET`/Godot toolchain resolution, isolated Linux Xvfb capture and UI readability audits, export stamping, multi-domain `.po` localization catalog tooling, and snapshot releases.
+- **Godot Game Tools (`tools/gframework-game-tools`)**: A zero-dependency Python 3.11+ installable wheel and declarative `gft` CLI for pinned `.NET`/Godot toolchain resolution, isolated Linux Xvfb capture and UI readability audits, export stamping, multi-domain `.po` localization catalog tooling, auto-tagging, and snapshot releases.
 - **VS Code Configuration Tool (`gframework-config-tool`)**: Visual schema-driven YAML editor for game configuration tables.
 
-See [Developer Tools](../tools/index.md) for current vendoring commands, SHA-256 manifest verification, and module documentation, or view the [tool source directory](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools).
+See [Developer Tools](../tools/index.md) for wheel installation, `game_tools.toml` setup, `gft` CLI usage, and module documentation, or view the [tool source directory](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools).
