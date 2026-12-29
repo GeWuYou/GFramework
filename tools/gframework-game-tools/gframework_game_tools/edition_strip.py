@@ -141,6 +141,19 @@ def _resolve_contained_path(base_dir: Path, rel_path: str, *, label: str) -> Pat
     return resolved_target
 
 
+def _is_fatal_po_diagnostic(diag: object) -> bool:
+    """Return True for syntax or unsupported gettext directives that prevent safe plain-entry rewriting."""
+    code = getattr(diag, "code", "")
+    message = getattr(diag, "message", "")
+    if code == "L10N007":
+        return True
+    if message == "Duplicate catalog header.":
+        return True
+    if message.startswith("Expected msgid, msgstr or a quoted continuation"):
+        return True
+    return False
+
+
 def strip_po_file(
     src: Path,
     dst: Path,
@@ -157,18 +170,11 @@ def strip_po_file(
     if not locale and parsed.language:
         parsed = parse_po_file(src, src.name, parsed.language)
 
-    blocking_diags = [
-        diag
-        for diag in parsed.diagnostics
-        if not (
-            not locale
-            and parsed.language is None
-            and diag.line == 1
-            and diag.message == "Catalog header must declare Language: ."
-        )
-    ]
-    if blocking_diags:
-        details = "; ".join(diag.format_line() for diag in blocking_diags)
+    # 仅阻断会破坏安全重写的语法错误与不受支持的 gettext 特性（如 msgctxt/msgid_plural），
+    # 允许包含空白译文（有效纯 msgid/msgstr 条目）的目录继续按白名单裁剪。
+    fatal_diags = [diag for diag in parsed.diagnostics if _is_fatal_po_diagnostic(diag)]
+    if fatal_diags:
+        details = "; ".join(diag.format_line() for diag in fatal_diags)
         raise ValueError(
             f"Refusing to rewrite unsupported or invalid .po catalog '{src}' "
             f"(only plain msgid/msgstr catalogs are supported): {details}"

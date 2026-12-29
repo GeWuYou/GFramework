@@ -205,6 +205,20 @@ public sealed class SettingsShellAndRebindTests
         });
     }
 
+    /// <summary>验证未注册任何分组时 TryResetActiveSectionAsync 返回 false，注册激活分组后返回 true。</summary>
+    [Test]
+    public async Task TryResetActiveSectionAsync_Should_PreserveInnerBooleanResult()
+    {
+        var controller = new SettingsShellController();
+        Assert.That(await controller.TryResetActiveSectionAsync(), Is.False);
+
+        var section = new StubSettingsSection("audio", "Audio", SettingsSectionOrders.Audio);
+        controller.RegisterSection(section);
+
+        Assert.That(await controller.TryResetActiveSectionAsync(), Is.True);
+        Assert.That(section.ResetCalls, Is.EqualTo(1));
+    }
+
     private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback d, object? state)

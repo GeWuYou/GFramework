@@ -397,6 +397,28 @@ class EditionStripTests(unittest.TestCase):
                 edition_strip.strip_po_file(plural_po, dst_plural, allowed_prefixes=("item.",))
             self.assertFalse(dst_plural.exists())
 
+    def test_strip_po_allows_blank_translations_inside_and_outside_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "wip.po"
+            src.write_text(
+                'msgid ""\n'
+                'msgstr "Language: en\\n"\n\n'
+                'msgid "ui.start"\n'
+                'msgstr "Start"\n\n'
+                'msgid "ui.todo"\n'
+                'msgstr ""\n\n'
+                'msgid "dlc.untranslated"\n'
+                'msgstr ""\n',
+                encoding="utf-8",
+            )
+            dst = root / "out/wip.po"
+            stats = edition_strip.strip_po_file(src, dst, allowed_prefixes=("ui.",))
+            self.assertEqual(stats, {"kept": 2, "removed": 1})
+
+            parsed = parse_po_file(dst, "wip.po", "en")
+            self.assertEqual([(e.key, e.value) for e in parsed.entries], [("ui.start", "Start"), ("ui.todo", "")])
+
     def test_apply_edition_strip_rejects_traversal_absolute_and_in_place_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "src"

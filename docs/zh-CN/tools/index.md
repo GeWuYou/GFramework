@@ -101,7 +101,7 @@ python3 -m unittest discover
 ```csharp
 using GFramework.Godot.Versioning;
 
-var label = GameVersionFormatter.Format(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
+var label = GameVersionFormatter.FormatDisplay(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
 ```
 
 ## VS Code 配置工具（`gframework-config-tool`） {#config-tool}

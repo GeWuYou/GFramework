@@ -270,7 +270,14 @@ public sealed class SettingsShellController
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>提交成功返回 <see langword="true" />；忙碌忽略、取消或异常返回 <see langword="false" />。</returns>
     public Task<bool> TryApplyAllAsync(CancellationToken cancellationToken = default) =>
-        TryExecuteUiOperationAsync("Apply", ct => ApplyAllAsync(ct), cancellationToken);
+        TryExecuteUiOperationAsync(
+            "Apply",
+            async ct =>
+            {
+                _ = await ApplyAllAsync(ct).ConfigureAwait(true);
+                return true;
+            },
+            cancellationToken);
 
     /// <summary>
     ///     供 UI 按钮信号调用的安全回滚入口：当已有操作在进行时忽略重叠触发，
@@ -279,20 +286,27 @@ public sealed class SettingsShellController
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>回滚成功返回 <see langword="true" />；忙碌忽略、取消或异常返回 <see langword="false" />。</returns>
     public Task<bool> TryRevertAllAsync(CancellationToken cancellationToken = default) =>
-        TryExecuteUiOperationAsync("Revert", RevertAllAsync, cancellationToken);
+        TryExecuteUiOperationAsync(
+            "Revert",
+            async ct =>
+            {
+                await RevertAllAsync(ct).ConfigureAwait(true);
+                return true;
+            },
+            cancellationToken);
 
     /// <summary>
     ///     供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发，
     ///     并捕获可恢复异常后通过 <see cref="OperationFailed" /> 上报。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>恢复成功返回 <see langword="true" />；忙碌忽略、无激活分组、取消或异常返回 <see langword="false" />。</returns>
+    /// <returns>存在激活分组并恢复成功返回 <see langword="true" />；无激活分组、忙碌忽略、取消或异常返回 <see langword="false" />。</returns>
     public Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken = default) =>
-        TryExecuteUiOperationAsync("Reset", async ct => _ = await ResetActiveSectionAsync(ct).ConfigureAwait(true), cancellationToken);
+        TryExecuteUiOperationAsync("Reset", ResetActiveSectionAsync, cancellationToken);
 
     private async Task<bool> TryExecuteUiOperationAsync(
         string operationName,
-        Func<CancellationToken, Task> operation,
+        Func<CancellationToken, Task<bool>> operation,
         CancellationToken cancellationToken)
     {
         if (_isBusy)
@@ -302,8 +316,7 @@ public sealed class SettingsShellController
 
         try
         {
-            await operation(cancellationToken).ConfigureAwait(true);
-            return true;
+            return await operation(cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {

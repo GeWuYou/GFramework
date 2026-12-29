@@ -5571,7 +5571,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 回滚全部设置分组的未保存草稿与实时预览（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示回滚完成的异步任务。 |
 | 方法 | `Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken)` | 将当前激活分组恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：若存在激活分组并完成恢复返回 `true`。 |
 | 方法 | `Task<bool> TryApplyAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全提交入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报且保留未保存草稿供玩家重试。 返回：提交成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
-| 方法 | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：恢复成功返回 `true`；忙碌忽略、无激活分组、取消或异常返回 `false`。 |
+| 方法 | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：存在激活分组并恢复成功返回 `true`；无激活分组、忙碌忽略、取消或异常返回 `false`。 |
 | 方法 | `Task<bool> TryRevertAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全回滚入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：回滚成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
 | 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 依次提交全部处于脏状态的设置分组（保留调用方同步上下文且拒绝并发重叠调用）。 返回：本次实际执行提交的分组数量。 |
 | 方法 | `void RefreshAll()` | 通知所有已注册分组从持久化或运行态源刷新展示数据。 |

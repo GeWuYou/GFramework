@@ -101,7 +101,7 @@ Never patch vendored files directly in a game repository without mirroring the c
 ```csharp
 using GFramework.Godot.Versioning;
 
-var label = GameVersionFormatter.Format(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
+var label = GameVersionFormatter.FormatDisplay(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
 ```
 
 ## VS Code Configuration Tool (`gframework-config-tool`) {#config-tool}

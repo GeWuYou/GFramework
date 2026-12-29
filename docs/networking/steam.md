@@ -356,7 +356,7 @@ var upload = await platform.Leaderboards.UploadScoreAsync(
     new SteamLeaderboardUploadRequest("daily_challenge", Score: 12500, SteamLeaderboardUploadMethod.KeepBest));
 
 var entries = await platform.Leaderboards.QueryEntriesAsync(
-    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardDataRequest.Global, RangeStart: 1, RangeEnd: 10));
+    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardQueryScope.Global, RangeStart: 1, RangeEnd: 10));
 ```
 
 - **Compatibility**: `ISteamPlatform.Leaderboards` ships with a default interface implementation returning `NullSteamLeaderboardClient.Instance`, keeping custom `v4.0.0` `ISteamPlatform` implementations source- and binary-compatible.

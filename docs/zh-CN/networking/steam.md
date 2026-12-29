@@ -356,7 +356,7 @@ var upload = await platform.Leaderboards.UploadScoreAsync(
     new SteamLeaderboardUploadRequest("daily_challenge", Score: 12500, SteamLeaderboardUploadMethod.KeepBest));
 
 var entries = await platform.Leaderboards.QueryEntriesAsync(
-    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardDataRequest.Global, RangeStart: 1, RangeEnd: 10));
+    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardQueryScope.Global, RangeStart: 1, RangeEnd: 10));
 ```
 
 - **兼容性说明**：`ISteamPlatform.Leaderboards` 提供默认接口实现（返回 `NullSteamLeaderboardClient.Instance`），确保既有 `v4.0.0` 自定义 `ISteamPlatform` 实现保持源码与二进制兼容。
