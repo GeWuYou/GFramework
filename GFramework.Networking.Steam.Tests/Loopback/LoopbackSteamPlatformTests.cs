@@ -335,6 +335,66 @@ public sealed class LoopbackSteamPlatformTests
         }
     }
 
+    /// <summary>
+    ///     验证本机回环协调文件通过源码生成 <see cref="LoopbackSteamJsonContext" /> 原子写入与读取往返保持字段完整。
+    /// </summary>
+    [Test]
+    public void SourceGeneratedLoopbackJsonContextShouldRoundTripAllCoordinationRecords()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-json-roundtrip-").FullName;
+        try
+        {
+            var lobbyPath = Path.Combine(mockDir, "lobby.json");
+            var lobby = new LoopbackSteamPlatform.MockLobbyRecord(
+                109775240000000123UL,
+                76561199000000901UL,
+                Joinable: true,
+                MaxMembers: 4,
+                SteamLobbyVisibility.FriendsOnly,
+                [76561199000000901UL, 76561199000000902UL],
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["mode"] = "coop", ["region"] = "ap" });
+            LoopbackSteamPlatform.WriteJsonAtomic(lobbyPath, lobby, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+            var readLobby = LoopbackSteamPlatform.ReadJson(lobbyPath, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+
+            var invitePath = Path.Combine(mockDir, "invite.json");
+            var invite = new LoopbackSteamPlatform.MockInviteRecord(lobby.LobbyId, lobby.HostSteamId, "nonce-42");
+            LoopbackSteamPlatform.WriteJsonAtomic(invitePath, invite, LoopbackSteamJsonContext.Default.MockInviteRecord);
+            var readInvite = LoopbackSteamPlatform.ReadJson(invitePath, LoopbackSteamJsonContext.Default.MockInviteRecord);
+
+            var chatPath = Path.Combine(mockDir, "chat.json");
+            var chatLog = new LoopbackSteamPlatform.MockLobbyChatLog(
+                2,
+                [
+                    new LoopbackSteamPlatform.MockLobbyChatEntry(1, lobby.HostSteamId, "hello"),
+                    new LoopbackSteamPlatform.MockLobbyChatEntry(2, 76561199000000902UL, "ready"),
+                ]);
+            LoopbackSteamPlatform.WriteJsonAtomic(chatPath, chatLog, LoopbackSteamJsonContext.Default.MockLobbyChatLog);
+            var readChat = LoopbackSteamPlatform.ReadJson(chatPath, LoopbackSteamJsonContext.Default.MockLobbyChatLog);
+
+            var routePath = Path.Combine(mockDir, "route.json");
+            var route = new LoopbackSteamSocketsBackend.LoopbackHostRouteRecord(lobby.HostSteamId, 47015, "owner-token");
+            LoopbackSteamPlatform.WriteJsonAtomic(routePath, route, LoopbackSteamJsonContext.Default.LoopbackHostRouteRecord);
+            var readRoute = LoopbackSteamPlatform.ReadJson(routePath, LoopbackSteamJsonContext.Default.LoopbackHostRouteRecord);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(readLobby, Is.Not.Null);
+                Assert.That(readLobby!.LobbyId, Is.EqualTo(lobby.LobbyId));
+                Assert.That(readLobby.Visibility, Is.EqualTo(SteamLobbyVisibility.FriendsOnly));
+                Assert.That(readLobby.Members, Is.EqualTo(lobby.Members));
+                Assert.That(readLobby.Metadata, Is.EqualTo(lobby.Metadata));
+                Assert.That(readInvite, Is.EqualTo(invite));
+                Assert.That(readChat!.NextChatId, Is.EqualTo(2));
+                Assert.That(readChat.Entries, Is.EqualTo(chatLog.Entries));
+                Assert.That(readRoute, Is.EqualTo(route));
+            });
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
     private static LoopbackSteamPlatform CreatePlatform(
         string? mockDir,
         ulong steamId,

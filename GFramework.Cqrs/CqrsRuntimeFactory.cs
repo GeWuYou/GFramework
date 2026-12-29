@@ -1,8 +1,6 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Internal;
 using GFramework.Cqrs.Notification;
@@ -95,41 +93,5 @@ public static class CqrsRuntimeFactory
             provider,
             logger,
             notificationPublisher);
-    }
-
-    /// <summary>
-    ///     创建默认 CQRS 处理器注册器。
-    /// </summary>
-    /// <param name="services">承载 handler 注册结果的标准服务集合；注册发生在 provider 构建之前。</param>
-    /// <param name="logger">用于注册阶段诊断的日志器。</param>
-    /// <returns>默认 CQRS handler registrar。</returns>
-    /// <exception cref="ArgumentNullException">
-    ///     <paramref name="services" /> 或 <paramref name="logger" /> 为 <see langword="null" />。
-    /// </exception>
-    [RequiresUnreferencedCode(
-        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
-    public static ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(logger);
-
-        return new DefaultCqrsHandlerRegistrar(services, logger);
-    }
-
-    /// <summary>
-    ///     创建默认的 CQRS 程序集注册协调器。
-    /// </summary>
-    /// <param name="registrar">底层 handler 注册器。</param>
-    /// <param name="logger">用于注册阶段诊断的日志器。</param>
-    /// <returns>默认 CQRS 程序集注册协调器。</returns>
-    /// <exception cref="ArgumentNullException">
-    ///     <paramref name="registrar" /> 或 <paramref name="logger" /> 为 <see langword="null" />。
-    /// </exception>
-    public static ICqrsRegistrationService CreateRegistrationService(ICqrsHandlerRegistrar registrar, ILogger logger)
-    {
-        ArgumentNullException.ThrowIfNull(registrar);
-        ArgumentNullException.ThrowIfNull(logger);
-
-        return new DefaultCqrsRegistrationService(registrar, logger);
     }
 }

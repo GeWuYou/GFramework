@@ -15,11 +15,6 @@ namespace GFramework.Godot.Diagnostics;
 /// </summary>
 public static class GodotDiagnosticEnvironmentCollector
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-    };
-
     /// <summary>
     ///     采集当前 Godot 运行时的脱敏软硬件环境信息（不含用户名或本机绝对路径）。
     /// </summary>
@@ -63,7 +58,7 @@ public static class GodotDiagnosticEnvironmentCollector
         var entries = new List<DiagnosticBundleEntry>
         {
             new("summary.txt", FormatSummaryDocument(environment, snapshot)),
-            new("performance_snapshot.json", JsonSerializer.Serialize(snapshot, JsonOptions)),
+            new("performance_snapshot.json", JsonSerializer.Serialize(snapshot, GodotDiagnosticJsonContext.Default.RuntimePerformanceSnapshot)),
             new("perf_warnings.log", FormatWarningsDocument(warningLines)),
         };
 

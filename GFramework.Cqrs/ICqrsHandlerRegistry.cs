@@ -4,11 +4,11 @@
 namespace GFramework.Cqrs;
 
 /// <summary>
-///     定义由源码生成器产出的 CQRS 处理器注册器契约。
+///     定义由源码生成器或显式组合根提供的 AOT 安全 CQRS 处理器注册器契约。
 /// </summary>
 /// <remarks>
-///     运行时会优先调用实现该接口的程序集级注册器，以避免在冷启动阶段对整个程序集执行反射扫描。
-///     当目标程序集没有生成注册器，或生成注册器因兼容性原因不可用时，运行时仍会回退到反射扫描路径。
+///     组合根通过 <c>AddCqrsHandlers(ICqrsHandlerRegistry)</c> 或 <see cref="CqrsRuntimeModule" />
+///     直接传入实现该接口的注册器实例，全程不执行程序集反射扫描。
 ///     日志基于标准 <see cref="Microsoft.Extensions.Logging.ILogger" />，由运行时注册流水线传入。
 /// </remarks>
 public interface ICqrsHandlerRegistry

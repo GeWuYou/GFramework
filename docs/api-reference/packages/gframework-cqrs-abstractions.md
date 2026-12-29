@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Cqrs.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 3 |
-| Documented Types | 25 |
+| Documented Types | 24 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-cqrs-abstractions) or IDE IntelliSense for those XML notes.
@@ -25,7 +25,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Cqrs.Abstractions.Cqrs`](#ns-gframework-cqrs-abstractions-cqrs) | 23 |
+| [`GFramework.Cqrs.Abstractions.Cqrs`](#ns-gframework-cqrs-abstractions-cqrs) | 22 |
 | [`GFramework.Cqrs.Abstractions.Cqrs.Notification`](#ns-gframework-cqrs-abstractions-cqrs-notification) | 1 |
 | [`GFramework.Cqrs.Abstractions.Cqrs.Request`](#ns-gframework-cqrs-abstractions-cqrs-request) | 1 |
 
@@ -118,14 +118,6 @@ Extends `ICqrsTypedRuntime` with low-level direct dispatch cache probes intended
 | Method | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[]? handlers, out CqrsDirectNotificationMode mode)` | Attempts to obtain a cached notification handler snapshot and its built-in dispatch mode for direct execution. Returns: `true` if direct notification dispatch may be used; otherwise `false`. |
 | Method | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired request delegate for the exact concrete request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
 | Method | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>>? invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired stream delegate for the exact concrete stream request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
-
-### `ICqrsHandlerRegistrar` {#type-gframework-cqrs-abstractions-cqrs-icqrshandlerregistrar}
-
-`public interface ICqrsHandlerRegistrar`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `void RegisterHandlers(IEnumerable<Assembly> assemblies)` | — |
 
 ### `ICqrsObserver` {#type-gframework-cqrs-abstractions-cqrs-icqrsobserver}
 

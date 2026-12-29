@@ -2,31 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Reflection;
+using GFramework.Cqrs.Abstractions.Cqrs;
+using GFramework.Cqrs.Internal;
 
 namespace GFramework.Cqrs;
 
-/// <summary>Describes a stream handler invocation without requiring generated method lookup.</summary>
-/// <remarks>Generated consumers use Create with a typed static delegate. The MethodInfo constructor is reserved
-/// for explicitly discovered runtime metadata; it is not used by the generated registration path.</remarks>
+/// <summary>Describes an AOT-safe stream handler invocation without runtime reflection or generic instantiation.</summary>
 public sealed class CqrsStreamInvokerDescriptor
 {
-    /// <summary>Describes a runtime-discovered static method for the explicit reflection path.</summary>
-    /// <param name="handlerType">The canonical handler service type.</param>
-    /// <param name="invokerMethod">The runtime-discovered open static method.</param>
-    /// <exception cref="ArgumentNullException">A required argument is null.</exception>
-    /// <exception cref="ArgumentException">The method is not static.</exception>
-    public CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)
-    {
-        ArgumentNullException.ThrowIfNull(handlerType);
-        ArgumentNullException.ThrowIfNull(invokerMethod);
-        if (!invokerMethod.IsStatic)
-            throw new ArgumentException("CQRS invoker metadata requires an open static method.", nameof(invokerMethod));
-        HandlerType = handlerType;
-        InvokerMethod = invokerMethod;
-    }
-
-    /// <summary>Captures a single stateless delegate; process-wide metadata must never retain scoped services.</summary>
-    private CqrsStreamInvokerDescriptor(Type handlerType, Delegate invoker)
+    /// <summary>Captures a single stateless delegate and its compile-time closed stream dispatch binding factory.</summary>
+    private CqrsStreamInvokerDescriptor(
+        Type handlerType,
+        Delegate invoker,
+        Type interfaceHandlerType,
+        Func<Type, Delegate, object> bindingBoxFactory)
     {
         ArgumentNullException.ThrowIfNull(handlerType);
         ArgumentNullException.ThrowIfNull(invoker);
@@ -34,8 +23,9 @@ public sealed class CqrsStreamInvokerDescriptor
             throw new ArgumentException("CQRS generated invokers require a single static method group.", nameof(invoker));
         HandlerType = handlerType;
         Invoker = invoker;
-        // This is the delegate's existing metadata, not a reflective name lookup or dynamic activation.
         InvokerMethod = invoker.Method;
+        InterfaceHandlerType = interfaceHandlerType;
+        BindingBoxFactory = bindingBoxFactory;
     }
 
     /// <summary>The handler service type resolved from the current provider for every invocation.</summary>
@@ -44,23 +34,43 @@ public sealed class CqrsStreamInvokerDescriptor
         get;
     }
 
-    /// <summary>The original static method metadata, retained for explicit dynamic consumers and diagnostics.</summary>
+    /// <summary>The static method metadata associated with <see cref="Invoker" />.</summary>
     public MethodInfo InvokerMethod
     {
         get;
     }
 
-    /// <summary>The compiled invocation delegate, or null for explicitly reflected metadata.</summary>
-    public Delegate? Invoker
+    /// <summary>The compiled stateless invocation delegate.</summary>
+    public Delegate Invoker
     {
         get;
     }
 
-    /// <summary>Creates generated metadata from a typed method group without reflective binding.</summary>
+    /// <summary>The closed <see cref="IStreamRequestHandler{TRequest, TResponse}" /> service interface type.</summary>
+    internal Type InterfaceHandlerType
+    {
+        get;
+    }
+
+    /// <summary>Compile-time closed factory that materializes an AOT-safe stream dispatch binding box without reflection.</summary>
+    internal Func<Type, Delegate, object> BindingBoxFactory
+    {
+        get;
+    }
+
+    /// <summary>Creates AOT-safe generated metadata from a typed static method group without reflective binding.</summary>
+    /// <typeparam name="TRequest">The concrete stream request type.</typeparam>
     /// <typeparam name="TResponse">The response element type.</typeparam>
     /// <param name="handlerType">The canonical handler service type.</param>
     /// <param name="invoker">A static method group; it must not capture application services.</param>
     /// <returns>Immutable invocation metadata.</returns>
-    public static CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType,
-        Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker) => new(handlerType, invoker);
+    public static CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(
+        Type handlerType,
+        Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)
+        where TRequest : IStreamRequest<TResponse> =>
+        new(
+            handlerType,
+            invoker,
+            typeof(IStreamRequestHandler<TRequest, TResponse>),
+            CqrsDispatcher.CreateGeneratedStreamDispatchBindingBox<TRequest, TResponse>);
 }

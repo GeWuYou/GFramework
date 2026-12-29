@@ -16,11 +16,10 @@ internal sealed class GeneratedStreamInvokerProviderRegistry :
     ICqrsStreamInvokerProvider,
     IEnumeratesCqrsStreamInvokerDescriptors
 {
-    private static readonly CqrsStreamInvokerDescriptor Descriptor = new(
-        typeof(IStreamRequestHandler<GeneratedStreamInvokerRequest, int>),
-        typeof(GeneratedStreamInvokerProviderRegistry).GetMethod(
-            nameof(InvokeGenerated),
-            BindingFlags.NonPublic | BindingFlags.Static)!);
+    private static readonly CqrsStreamInvokerDescriptor Descriptor =
+        CqrsStreamInvokerDescriptor.Create<GeneratedStreamInvokerRequest, int>(
+            typeof(IStreamRequestHandler<GeneratedStreamInvokerRequest, int>),
+            InvokeGenerated);
 
     private static readonly CqrsStreamInvokerDescriptorEntry DescriptorEntry = new(
         typeof(GeneratedStreamInvokerRequest),
@@ -82,7 +81,7 @@ internal sealed class GeneratedStreamInvokerProviderRegistry :
     /// <param name="request">当前测试流式请求。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>带有 generated 语义的异步流，便于断言 dispatcher 走了 provider 路径。</returns>
-    private static object InvokeGenerated(object handler, object request, CancellationToken cancellationToken)
+    private static IAsyncEnumerable<int> InvokeGenerated(object handler, object request, CancellationToken cancellationToken)
     {
         _ = handler as IStreamRequestHandler<GeneratedStreamInvokerRequest, int>
             ?? throw new InvalidOperationException("Generated stream invoker received an incompatible handler instance.");

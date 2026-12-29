@@ -210,29 +210,6 @@ ArrayElementTypeReference: null,
         string HandlerInterfaceLogName,
         EquatableArray<RuntimeTypeReferenceSpec> ServiceTypeArguments);
 
-    /// <summary>
-    ///     描述单个程序集级 reflection fallback 特性实例的发射内容。
-    /// </summary>
-    /// <remarks>
-    ///     某些运行时合同允许生成器把可直接引用的 fallback handlers 与必须按名称恢复的 handlers
-    ///     拆成多个特性实例，以进一步减少运行时字符串查找成本。
-    /// </remarks>
-    private readonly record struct ReflectionFallbackAttributeEmissionSpec(
-        bool EmitDirectTypeReferences,
-        ImmutableArray<string> Values);
-
-    /// <summary>
-    ///     描述本轮生成应如何发射程序集级 reflection fallback 元数据。
-    /// </summary>
-    private readonly record struct ReflectionFallbackEmissionSpec(
-        ImmutableArray<ReflectionFallbackAttributeEmissionSpec> Attributes)
-    {
-        /// <summary>
-        ///     获取当前是否需要发射任何 fallback 元数据。
-        /// </summary>
-        public bool HasFallbackHandlers => !Attributes.IsDefaultOrEmpty;
-    }
-
     private readonly record struct ImplementationRegistrationSpec(
         string ImplementationTypeDisplayName,
         string ImplementationLogName,
@@ -240,8 +217,7 @@ ArrayElementTypeReference: null,
         ImmutableArray<ReflectedImplementationRegistrationSpec> ReflectedImplementationRegistrations,
         ImmutableArray<PreciseReflectedRegistrationSpec> PreciseReflectedRegistrations,
         string? ReflectionTypeMetadataName,
-        string? ReflectionFallbackHandlerTypeDisplayName,
-        string? ReflectionFallbackHandlerTypeMetadataName,
+        string? UnsupportedHandlerTypeMetadataName,
         int? ExplicitLifetime);
 
     private readonly struct HandlerCandidateAnalysis(
@@ -251,8 +227,7 @@ ArrayElementTypeReference: null,
         ImmutableArray<CqrsHandlerRegistryGenerator.ReflectedImplementationRegistrationSpec> reflectedImplementationRegistrations,
         ImmutableArray<CqrsHandlerRegistryGenerator.PreciseReflectedRegistrationSpec> preciseReflectedRegistrations,
         string? reflectionTypeMetadataName,
-        string? reflectionFallbackHandlerTypeDisplayName,
-        string? reflectionFallbackHandlerTypeMetadataName,
+        string? unsupportedHandlerTypeMetadataName,
         int? explicitLifetime) : IEquatable<HandlerCandidateAnalysis>
     {
         public string ImplementationTypeDisplayName { get; } = implementationTypeDisplayName;
@@ -267,9 +242,7 @@ ArrayElementTypeReference: null,
 
         public string? ReflectionTypeMetadataName { get; } = reflectionTypeMetadataName;
 
-        public string? ReflectionFallbackHandlerTypeDisplayName { get; } = reflectionFallbackHandlerTypeDisplayName;
-
-        public string? ReflectionFallbackHandlerTypeMetadataName { get; } = reflectionFallbackHandlerTypeMetadataName;
+        public string? UnsupportedHandlerTypeMetadataName { get; } = unsupportedHandlerTypeMetadataName;
 
         public int? ExplicitLifetime { get; } = explicitLifetime;
 
@@ -282,12 +255,8 @@ ArrayElementTypeReference: null,
                 !string.Equals(ReflectionTypeMetadataName, other.ReflectionTypeMetadataName,
                     StringComparison.Ordinal) ||
                 !string.Equals(
-                    ReflectionFallbackHandlerTypeDisplayName,
-                    other.ReflectionFallbackHandlerTypeDisplayName,
-                    StringComparison.Ordinal) ||
-                !string.Equals(
-                    ReflectionFallbackHandlerTypeMetadataName,
-                    other.ReflectionFallbackHandlerTypeMetadataName,
+                    UnsupportedHandlerTypeMetadataName,
+                    other.UnsupportedHandlerTypeMetadataName,
                     StringComparison.Ordinal) ||
                 Registrations.Length != other.Registrations.Length ||
                 ReflectedImplementationRegistrations.Length != other.ReflectedImplementationRegistrations.Length ||
@@ -335,15 +304,11 @@ ArrayElementTypeReference: null,
                            (ReflectionTypeMetadataName is null
                                ? 0
                                : StringComparer.Ordinal.GetHashCode(ReflectionTypeMetadataName));
-                hashCode = (hashCode * 397) ^
-                           (ReflectionFallbackHandlerTypeDisplayName is null
-                               ? 0
-                               : StringComparer.Ordinal.GetHashCode(ReflectionFallbackHandlerTypeDisplayName));
                 hashCode = (hashCode * 397) ^ (ExplicitLifetime ?? -1);
                 hashCode = (hashCode * 397) ^
-                           (ReflectionFallbackHandlerTypeMetadataName is null
+                           (UnsupportedHandlerTypeMetadataName is null
                                ? 0
-                               : StringComparer.Ordinal.GetHashCode(ReflectionFallbackHandlerTypeMetadataName));
+                               : StringComparer.Ordinal.GetHashCode(UnsupportedHandlerTypeMetadataName));
                 foreach (var registration in Registrations)
                 {
                     hashCode = (hashCode * 397) ^ registration.GetHashCode();
@@ -366,9 +331,6 @@ ArrayElementTypeReference: null,
 
     private readonly record struct GenerationEnvironment(
         bool GenerationEnabled,
-        bool SupportsNamedReflectionFallbackTypes,
-        bool SupportsDirectReflectionFallbackTypes,
-        bool SupportsMultipleReflectionFallbackAttributes,
         bool SupportsRequestInvokerProvider,
         bool SupportsStreamInvokerProvider,
         bool SupportsNotificationInvokerProvider,

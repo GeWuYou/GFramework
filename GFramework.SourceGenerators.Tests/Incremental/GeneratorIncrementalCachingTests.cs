@@ -111,7 +111,7 @@ public sealed class GeneratorIncrementalCachingTests
 
             public sealed class CqrsRequestInvokerDescriptor
             {
-                public static CqrsRequestInvokerDescriptor Create<TResponse>(
+                public static CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(
                     Type handlerType,
                     Func<object, object, CancellationToken, ValueTask<TResponse>> invoker) => new();
             }

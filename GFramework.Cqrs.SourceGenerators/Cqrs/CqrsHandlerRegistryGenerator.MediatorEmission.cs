@@ -216,7 +216,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
             builder.Append(emission.NotificationTypeDisplayName);
             builder.Append("), global::GFramework.Cqrs.CqrsNotificationInvokerDescriptor.");
             builder.Append(factoryMethod);
-            builder.Append("(typeof(");
+            builder.Append('<');
+            builder.Append(emission.NotificationTypeDisplayName);
+            builder.Append(">(typeof(");
             builder.Append(emission.HandlerInterfaceDisplayName);
             builder.Append("), InvokeNotificationHandler");
             builder.Append(emission.MethodIndex);

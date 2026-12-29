@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Cqrs` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 8 |
-| 已记录类型数 | 37 |
+| 已记录类型数 | 35 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-cqrs)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Cqrs`](#ns-gframework-cqrs) | 19 |
+| [`GFramework.Cqrs`](#ns-gframework-cqrs) | 17 |
 | [`GFramework.Cqrs.Cqrs.Behaviors`](#ns-gframework-cqrs-cqrs-behaviors) | 5 |
 | [`GFramework.Cqrs.Cqrs.Notification`](#ns-gframework-cqrs-cqrs-notification) | 1 |
 | [`GFramework.Cqrs.Cqrs.Request`](#ns-gframework-cqrs-cqrs-request) | 3 |
@@ -40,13 +40,13 @@ generated: true
 
 `public sealed class CqrsHandlerRegistryAttribute`
 
-声明程序集内可供运行时直接调用的 CQRS 处理器注册器类型。
+声明程序集内由源码生成器产出的 CQRS 处理器注册器类型元数据。
 
-> 该特性通常由源码生成器自动添加到消费端程序集。 运行时读取到该特性后，会优先实例化对应的 `ICqrsHandlerRegistry`， 以常量时间获取处理器注册映射，而不是遍历程序集中的全部类型。
+> 该特性由源码生成器自动添加到消费端程序集，供编译期工具链与诊断检查识别当前程序集生成的 `ICqrsHandlerRegistry` 类型；运行时组合根应直接通过 `services.AddCqrsHandlers(CqrsRegistration.CreateRegistry())` 注册处理器。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CqrsHandlerRegistryAttribute(Type registryType)` | 声明程序集内可供运行时直接调用的 CQRS 处理器注册器类型。 |
+| 构造函数 | `CqrsHandlerRegistryAttribute(Type registryType)` | 声明程序集内由源码生成器产出的 CQRS 处理器注册器类型元数据。 |
 | 属性 | `Type RegistryType { get; }` | 获取承载 CQRS 处理器注册逻辑的注册器类型。 |
 
 ### `CqrsNotificationInvokerDescriptor` {#type-gframework-cqrs-cqrsnotificationinvokerdescriptor}
@@ -55,12 +55,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CqrsNotificationInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate? Invoker { get; }` | — |
+| 属性 | `Delegate Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
-| 方法 | `CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | — |
-| 方法 | `CqrsNotificationInvokerDescriptor CreateDirect(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | — |
+| 方法 | `CqrsNotificationInvokerDescriptor Create<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | — |
+| 方法 | `CqrsNotificationInvokerDescriptor CreateDirect<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | — |
 
 ### `CqrsNotificationInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsnotificationinvokerdescriptorentry}
 
@@ -74,33 +73,16 @@ generated: true
 | 属性 | `CqrsNotificationInvokerDescriptor Descriptor { get; }` | 获取对应的 generated notification invoker 描述符。 |
 | 属性 | `Type NotificationType { get; }` | 获取通知运行时类型。 |
 
-### `CqrsReflectionFallbackAttribute` {#type-gframework-cqrs-cqrsreflectionfallbackattribute}
-
-`public sealed class CqrsReflectionFallbackAttribute`
-
-标记程序集中的 CQRS 生成注册器仍需要运行时补充反射扫描。
-
-> 该特性通常由源码生成器自动添加到消费端程序集。 当生成器只能安全生成部分 handler 映射时，运行时会先执行生成注册器，再补一次带去重的反射扫描， 以覆盖那些生成代码无法直接引用的 handler 类型。 允许同一程序集声明多个该特性实例，以便生成器把“可直接引用的 fallback handlers” 和“仍需按名称恢复的 fallback handlers”拆成独立元数据块，进一步减少运行时字符串查找成本。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `CqrsReflectionFallbackAttribute()` | 初始化 `CqrsReflectionFallbackAttribute`，保留旧版“仅标记需要补扫”的语义。 |
-| 构造函数 | `CqrsReflectionFallbackAttribute(params string[] fallbackHandlerTypeNames)` | 初始化 `CqrsReflectionFallbackAttribute`。 |
-| 构造函数 | `CqrsReflectionFallbackAttribute(params Type[] fallbackHandlerTypes)` | 初始化 `CqrsReflectionFallbackAttribute`。 |
-| 属性 | `IReadOnlyList<string> FallbackHandlerTypeNames { get; }` | 获取需要运行时补充反射注册的处理器类型全名集合。 |
-| 属性 | `IReadOnlyList<Type> FallbackHandlerTypes { get; }` | 获取可直接供运行时补充反射注册的处理器类型集合。 |
-
 ### `CqrsRequestInvokerDescriptor` {#type-gframework-cqrs-cqrsrequestinvokerdescriptor}
 
 `public sealed class CqrsRequestInvokerDescriptor`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate? Invoker { get; }` | — |
+| 属性 | `Delegate Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
-| 方法 | `CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | — |
+| 方法 | `CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | — |
 
 ### `CqrsRequestInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsrequestinvokerdescriptorentry}
 
@@ -125,8 +107,6 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)` | 创建默认 CQRS 处理器注册器。 返回：默认 CQRS handler registrar。 |
-| 方法 | `ICqrsRegistrationService CreateRegistrationService(ICqrsHandlerRegistrar registrar, ILogger logger)` | 创建默认的 CQRS 程序集注册协调器。 返回：默认 CQRS 程序集注册协调器。 |
 | 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger)` | 创建默认 CQRS runtime 分发器。 返回：默认 CQRS runtime。 |
 | 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher? notificationPublisher)` | 创建默认 CQRS runtime 分发器，并允许调用方指定通知发布策略。 返回：默认 CQRS runtime。 |
 | 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher? notificationPublisher)` | 创建默认 CQRS runtime 分发器，并从 provider 解析 runtime 诊断日志器。 返回：默认 CQRS runtime。 |
@@ -138,7 +118,6 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CqrsRuntimeModule()` | — |
-| 构造函数 | `CqrsRuntimeModule(params Assembly[] handlerAssemblies)` | — |
 | 构造函数 | `CqrsRuntimeModule(params ICqrsHandlerRegistry[] handlerRegistries)` | — |
 | 方法 | `void ConfigureServices(IServiceCollection services)` | 继承自基类或接口文档。 |
 
@@ -148,25 +127,29 @@ generated: true
 
 提供 CQRS runtime 的标准 `IServiceCollection` 组合根注册入口。 这些扩展不依赖 Architecture：任意使用标准 DI 的应用都可以独立安装并使用 request、notification、stream 与 pipeline 能力。
 
-> 推荐接入顺序：先 `AddCqrsRuntime`，再按需 `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` / `AddCqrsHandlersFromAssembly`。所有注册都发生在 provider 构建之前； 生命周期快照会在已构建的 `IServiceProvider` 首次解析运行时生成不可变副本且不再持有 `IServiceCollection`，请勿在解析已构建 provider 的同时并发修改原服务集合。
+> 推荐接入顺序：先 `AddCqrsRuntime`，再按需 `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` / `AddCqrsHandlers(ICqrsHandlerRegistry)` 或显式强类型 handler 注册入口。 所有注册都发生在 provider 构建之前；生命周期快照会在已构建的 `IServiceProvider` 首次解析运行时 生成不可变副本且不再持有 `IServiceCollection`，请勿在解析已构建 provider 的同时并发修改原服务集合。
 > Architecture 用户可直接在 `ConfigureServices` 中使用这些扩展， 或通过显式配置模块安装 `CqrsRuntimeModule`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger? logger)` | — |
-| 方法 | `IServiceCollection AddCqrsHandlersFromAssemblies(IServiceCollection services, IEnumerable<Assembly> assemblies)` | 从多个程序集显式注册 CQRS 处理器。 同一程序集只会被接入一次，避免重复配置产生重复 handler 映射。 返回：同一个 `services`，便于链式配置。 |
-| 方法 | `IServiceCollection AddCqrsHandlersFromAssembly(IServiceCollection services, Assembly assembly)` | 从指定程序集显式注册 CQRS 处理器。 运行时会优先使用程序集级源码生成注册器；若不存在可用注册器，则自动回退到反射扫描。 返回：同一个 `services`，便于链式配置。 |
+| 方法 | `IServiceCollection AddCqrsNotificationHandler<TNotification, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | — |
+| 方法 | `IServiceCollection AddCqrsNotificationHandler<TNotification>(IServiceCollection services, Func<IServiceProvider, INotificationHandler<TNotification>> implementationFactory, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsObservability(IServiceCollection services, ServiceLifetime lifetime)` | 注册内置 `ObservabilityBehavior<T1, T2>`，启用零外部依赖的追踪、指标与 `ICqrsObserver` 回调管线。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsObserver(IServiceCollection services, ICqrsObserver observer)` | 向容器追加一个预先构造的 `ICqrsObserver` 单例观察者实例。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsObserver<TObserver>(IServiceCollection services, ServiceLifetime lifetime)` | 向容器追加一个基于类型激活的 `ICqrsObserver` 观察者实现。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions>? configure, ServiceLifetime lifetime)` | 注册内置 `PerformanceBehavior<T1, T2>` 及其 `PerformanceBehaviorOptions` 配置。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | — |
+| 方法 | `IServiceCollection AddCqrsRequestHandler<TRequest, TResponse, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | — |
+| 方法 | `IServiceCollection AddCqrsRequestHandler<TRequest, TResponse>(IServiceCollection services, Func<IServiceProvider, IRequestHandler<TRequest, TResponse>> implementationFactory, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services)` | 安装默认 CQRS runtime。 日志由宿主决定：CQRS 不创建也不拥有进程级日志工厂， runtime 会在首次解析时从容器解析 `ILogger<T>`， 未注册日志基础设施时回退到空实现。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILogger dispatcherLogger)` | 安装默认 CQRS runtime 单例，并显式指定 runtime 诊断日志器。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | 安装默认 CQRS runtime，并可选地把调用方提供的标准日志工厂登记到容器。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsStreamPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsStreamPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | — |
+| 方法 | `IServiceCollection AddCqrsStreamRequestHandler<TRequest, TResponse, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | — |
+| 方法 | `IServiceCollection AddCqrsStreamRequestHandler<TRequest, TResponse>(IServiceCollection services, Func<IServiceProvider, IStreamRequestHandler<TRequest, TResponse>> implementationFactory, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | 安装绑定到调用方 DI 作用域的 CQRS runtime，适用于具有 Scoped handler 或依赖的请求宿主。 返回：同一服务集合。 |
 
 ### `CqrsStreamInvokerDescriptor` {#type-gframework-cqrs-cqrsstreaminvokerdescriptor}
@@ -175,11 +158,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate? Invoker { get; }` | — |
+| 属性 | `Delegate Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
-| 方法 | `CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | — |
+| 方法 | `CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | — |
 
 ### `CqrsStreamInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsstreaminvokerdescriptorentry}
 
@@ -198,9 +180,9 @@ generated: true
 
 `public interface ICqrsHandlerRegistry`
 
-定义由源码生成器产出的 CQRS 处理器注册器契约。
+定义由源码生成器或显式组合根提供的 AOT 安全 CQRS 处理器注册器契约。
 
-> 运行时会优先调用实现该接口的程序集级注册器，以避免在冷启动阶段对整个程序集执行反射扫描。 当目标程序集没有生成注册器，或生成注册器因兼容性原因不可用时，运行时仍会回退到反射扫描路径。 日志基于标准 `ILogger`，由运行时注册流水线传入。
+> 组合根通过 `AddCqrsHandlers(ICqrsHandlerRegistry)` 或 `CqrsRuntimeModule` 直接传入实现该接口的注册器实例，全程不执行程序集反射扫描。 日志基于标准 `ILogger`，由运行时注册流水线传入。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -217,18 +199,6 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)` | 尝试为指定通知类型提供运行时调用元数据。 返回：若当前 provider 可处理该通知类型则返回 `true`；否则返回 `false`。 |
-
-### `ICqrsRegistrationService` {#type-gframework-cqrs-icqrsregistrationservice}
-
-`public interface ICqrsRegistrationService`
-
-协调 CQRS 处理器程序集的接入流程。
-
-> 该服务封装“程序集去重 + 生成注册器优先 + 反射回退”的默认接入语义， 让 `GFramework.Core` 的容器层只保留公开入口，而不再直接维护 CQRS handler 注册细节。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `void RegisterHandlers(IEnumerable<Assembly> assemblies)` | 注册一个或多个程序集中的 CQRS 处理器。 |
 
 ### `ICqrsRequestInvokerProvider` {#type-gframework-cqrs-icqrsrequestinvokerprovider}
 

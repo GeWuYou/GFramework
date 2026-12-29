@@ -4,7 +4,7 @@ description: "掌握 Command/Query/Notification/Stream 边界与适用范围，�
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Cqrs.Abstractions", "GeWuYou.GFramework.Cqrs.SourceGenerators"]
 host: "any-dotnet"
-key_apis: ["ICqrsRuntime", "ICqrsTypedRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsHandlersFromAssembly", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "AddCqrsPerformanceBehavior", "PerformanceBehaviorOptions", "AddCqrsObservability", "AddCqrsObserver", "ICqrsObserver", "CqrsDiagnostics", "SequentialContinueOnExceptionNotificationPublisher", "CqrsRuntimeModule"]
+key_apis: ["ICqrsRuntime", "ICqrsTypedRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsRequestHandler", "AddCqrsNotificationHandler", "AddCqrsStreamRequestHandler", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "AddCqrsPerformanceBehavior", "PerformanceBehaviorOptions", "AddCqrsObservability", "AddCqrsObserver", "ICqrsObserver", "CqrsDiagnostics", "SequentialContinueOnExceptionNotificationPublisher", "CqrsRuntimeModule"]
 difficulty: "intermediate"
 ---
 
@@ -72,7 +72,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 - `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)`：注册 **Singleton** `ICqrsRuntime`（同时转发 `ICqrsTypedRuntime`），适合游戏客户端与所有依赖均为 `Singleton` / `Transient` 的宿主。
 - `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)`：注册 **Scoped** `ICqrsRuntime`（同时转发 `ICqrsTypedRuntime`），当处理器或行为依赖 `Scoped` 服务（如单次联机请求的工作单元、数据库会话）时必须选用此模式，并从每个调用方作用域解析，切勿从根容器解析。
-- 在 `Architecture` 中，可直接在 `ConfigureServices` 调用上述扩展，或通过 `services.AddModule(new CqrsRuntimeModule(assemblies))` 安装默认单例运行时。
+- 在 `Architecture` 中，可直接在 `ConfigureServices` 调用上述扩展，或通过 `services.AddModule(new CqrsRuntimeModule(CqrsRegistration.CreateRegistry()))` 安装默认单例运行时。
 
 两者都会安装生命周期快照（`CqrsLifetimeRegistry`），在首次分发时捕获容器内所有已注册处理器与行为的生命周期：`Singleton` 调度器只缓存 `Singleton` 实例，`Scoped` 调度器缓存 `Singleton` / `Scoped` 实例，`Transient` 每次重新解析。
 
@@ -80,7 +80,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 `GeWuYou.GFramework.Cqrs` 已全面开启 `<IsAotCompatible>true</IsAotCompatible>`。在裁剪和 NativeAOT 环境下，按以下两步即可彻底避开反射：
 
-1. **用源码生成注册表注册处理器**：调用 `services.AddCqrsHandlers(GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry())`，直接以编译期生成代码注册全部处理器并预热强类型 invoker 描述符。仅当运行期动态加载外部模组程序集时，才使用 `AddCqrsHandlersFromAssembly(...)`（已标注 `[RequiresUnreferencedCode]`）。
+1. **用源码生成注册表或显式强类型 API 注册处理器**：调用 `services.AddCqrsHandlers(GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry())`，直接以编译期生成代码注册全部处理器并预热强类型 invoker 描述符。对于需要手动装配的场景（如测试替身或独立模块显式挂载），使用零反射的强类型扩展 `AddCqrsRequestHandler<TRequest, TResponse, THandler>()`、`AddCqrsNotificationHandler<TNotification, THandler>()` 与 `AddCqrsStreamRequestHandler<TRequest, TResponse, THandler>()`（及其工厂重载）。
 2. **优先通过 `ICqrsTypedRuntime` 分发**：当调用点在编译期已知具体请求类型时，直接注入 `ICqrsTypedRuntime`（或调用 `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`），跳过运行期 `GetType()` 和字典查找，直达静态泛型槽位。
 
 此外，你还可以借助两个编译期特性进一步优化热路径与生命周期：
@@ -90,7 +90,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 #### 注册异常回滚保障
 
-执行生成注册器前，`CqrsHandlerRegistrar` 会先对 `IServiceCollection` 做完整快照，并在批次全部成功前暂存进程级 invoker 描述符：若中途抛错，所有已追加描述符会完整回滚；通过 `AddCqrsHandlersFromAssembly` 触发时则回滚、记警告并自动回退反射扫描。
+执行生成注册器前，`CqrsHandlerRegistrar` 会先对 `IServiceCollection` 做完整快照，并在批次全部成功前暂存进程级 invoker 描述符：若中途抛错，所有已追加描述符会完整回滚，避免半成品注册泄漏到容器中。
 
 ### 通知发布策略与容错顺序发布器
 
@@ -188,7 +188,7 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 | `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | 分发 `SendAsync`、`PublishAsync`、`CreateStream`（及静态泛型零查表重载） | 处理器与行为无共享可变状态或正确隔离作用域时支持并发调用 |
 | `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | 以 Singleton 或 Scoped 注册运行时与生命周期快照 | 互斥；同一容器重复注册抛出 `InvalidOperationException` |
 | `AddCqrsHandlers(ICqrsHandlerRegistry)` | `GFramework.Cqrs` | 零反射注册源码生成注册表（NativeAOT 首选） | 同一 `IServiceCollection` 下按注册表类型幂等；失败自动回滚 |
-| `AddCqrsHandlersFromAssembly(Assembly)` | `GFramework.Cqrs` | 优先启用生成注册表，必要时回退反射扫描 | 标注 `[RequiresUnreferencedCode]`；按程序集去重 |
+| `AddCqrsRequestHandler` / `AddCqrsNotificationHandler` / `AddCqrsStreamRequestHandler` | `GFramework.Cqrs` | 零反射的显式强类型处理器注册（支持类型或工厂委托重载） | 注册 DI 服务并预热强类型调用绑定，无反射依赖 |
 | `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` | `GFramework.Cqrs` | 注册闭合或开放泛型管道行为 | 按注册顺序由外向内执行；默认 `Transient` |
 | `AddCqrsPerformanceBehavior` / `PerformanceBehaviorOptions` | `GFramework.Cqrs` / `GFramework.Cqrs.Cqrs.Behaviors` | 配置慢请求阈值、启停开关与 `OnSlowRequest` 回调 | 选项为 Singleton；`Enabled = false` 完全绕过计时 |
 | `AddCqrsObservability` / `AddCqrsObserver` / `CqrsDiagnostics` | `GFramework.Cqrs` / `GFramework.Cqrs.Diagnostics` | 零外部依赖的 `ActivitySource`、`Meter` 与 `ICqrsObserver` 观测管道 | 无监听器与观察者时零分配；观察者异常会被隔离 |

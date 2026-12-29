@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Cqrs` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 8 |
-| Documented Types | 37 |
+| Documented Types | 35 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-cqrs) or IDE IntelliSense for those XML notes.
@@ -25,7 +25,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Cqrs`](#ns-gframework-cqrs) | 19 |
+| [`GFramework.Cqrs`](#ns-gframework-cqrs) | 17 |
 | [`GFramework.Cqrs.Cqrs.Behaviors`](#ns-gframework-cqrs-cqrs-behaviors) | 5 |
 | [`GFramework.Cqrs.Cqrs.Notification`](#ns-gframework-cqrs-cqrs-notification) | 1 |
 | [`GFramework.Cqrs.Cqrs.Request`](#ns-gframework-cqrs-cqrs-request) | 3 |
@@ -49,18 +49,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 `public sealed class CqrsNotificationInvokerDescriptor`
 
-Describes a notification handler invocation without requiring generated method lookup.
-
-> Generated consumers use `CqrsNotificationInvokerDescriptor.Create(Type, Func<object, object, CancellationToken, ValueTask>)` with a typed static delegate. The `MethodInfo` constructor is reserved for explicitly discovered runtime metadata.
+Describes an AOT-safe notification handler invocation without runtime reflection or generic instantiation.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CqrsNotificationInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
-| Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
+| Property | `Delegate Invoker { get; }` | The compiled stateless invocation delegate. |
+| Property | `MethodInfo InvokerMethod { get; }` | The static method metadata associated with `CqrsNotificationInvokerDescriptor.Invoker`. |
 | Property | `Type HandlerType { get; }` | The notification handler service type resolved from the current provider. |
-| Method | `CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | Creates generated metadata from a typed static method group without reflective binding. Returns: Immutable invocation metadata. |
-| Method | `CqrsNotificationInvokerDescriptor CreateDirect(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | Creates generated metadata marked as a pure direct `INotificationHandler<TNotification>.Handle` forwarding stub so runtime and mediator fast paths can bypass delegate indirection without bypassing custom invokers. Returns: Immutable invocation metadata flagged for direct handler invocation. |
+| Method | `CqrsNotificationInvokerDescriptor Create<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | Creates AOT-safe generated metadata from a typed static method group without reflective binding. Returns: Immutable invocation metadata. |
+| Method | `CqrsNotificationInvokerDescriptor CreateDirect<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | Creates generated metadata marked as a pure direct `INotificationHandler<TNotification>.Handle` forwarding stub so runtime and mediator fast paths can bypass delegate indirection without bypassing custom invokers. Returns: Immutable invocation metadata flagged for direct handler invocation. |
 
 ### `CqrsNotificationInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsnotificationinvokerdescriptorentry}
 
@@ -72,33 +69,18 @@ Describes a notification handler invocation without requiring generated method l
 | Property | `CqrsNotificationInvokerDescriptor Descriptor { get; }` | — |
 | Property | `Type NotificationType { get; }` | — |
 
-### `CqrsReflectionFallbackAttribute` {#type-gframework-cqrs-cqrsreflectionfallbackattribute}
-
-`public sealed class CqrsReflectionFallbackAttribute`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `CqrsReflectionFallbackAttribute()` | — |
-| Constructor | `CqrsReflectionFallbackAttribute(params string[] fallbackHandlerTypeNames)` | — |
-| Constructor | `CqrsReflectionFallbackAttribute(params Type[] fallbackHandlerTypes)` | — |
-| Property | `IReadOnlyList<string> FallbackHandlerTypeNames { get; }` | — |
-| Property | `IReadOnlyList<Type> FallbackHandlerTypes { get; }` | — |
-
 ### `CqrsRequestInvokerDescriptor` {#type-gframework-cqrs-cqrsrequestinvokerdescriptor}
 
 `public sealed class CqrsRequestInvokerDescriptor`
 
-Describes a request handler invocation without requiring generated method lookup.
-
-> Generated consumers use Create with a typed static delegate. The MethodInfo constructor is reserved for explicitly discovered runtime metadata; it is not used by the generated registration path.
+Describes an AOT-safe request handler invocation without runtime reflection or generic instantiation.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
-| Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
+| Property | `Delegate Invoker { get; }` | The compiled stateless invocation delegate. |
+| Property | `MethodInfo InvokerMethod { get; }` | The static method metadata associated with `CqrsRequestInvokerDescriptor.Invoker`. |
 | Property | `Type HandlerType { get; }` | The handler service type resolved from the current provider for every invocation. |
-| Method | `CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | Creates generated metadata from a typed method group without reflective binding. Returns: Immutable invocation metadata. |
+| Method | `CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | Creates AOT-safe generated metadata from a typed static method group without reflective binding. Returns: Immutable invocation metadata. |
 
 ### `CqrsRequestInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsrequestinvokerdescriptorentry}
 
@@ -117,8 +99,6 @@ Describes a request handler invocation without requiring generated method lookup
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)` | — |
-| Method | `ICqrsRegistrationService CreateRegistrationService(ICqrsHandlerRegistrar registrar, ILogger logger)` | — |
 | Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger)` | — |
 | Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher? notificationPublisher)` | — |
 | Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher? notificationPublisher)` | — |
@@ -131,8 +111,7 @@ Explicit configuration-only CQRS module; the runtime remains usable without Arch
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CqrsRuntimeModule()` | Creates a configuration-only CQRS module that registers the runtime without scanning assemblies. |
-| Constructor | `CqrsRuntimeModule(params Assembly[] handlerAssemblies)` | Creates a CQRS module that registers the runtime and discovers handlers from the specified assemblies. |
+| Constructor | `CqrsRuntimeModule()` | Creates a configuration-only CQRS module that registers the runtime without adding handler registries. |
 | Constructor | `CqrsRuntimeModule(params ICqrsHandlerRegistry[] handlerRegistries)` | Creates an AOT-compatible CQRS module that registers the runtime and one or more source-generated handler registries without reflective assembly scanning. |
 | Method | `void ConfigureServices(IServiceCollection services)` | Inherited documentation. |
 
@@ -142,37 +121,38 @@ Explicit configuration-only CQRS module; the runtime remains usable without Arch
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger? logger)` | Registers a generated instance without scanning assemblies or activating types reflectively. Returns: The same service collection; repeating the same registry type is idempotent. |
-| Method | `IServiceCollection AddCqrsHandlersFromAssemblies(IServiceCollection services, IEnumerable<Assembly> assemblies)` | — |
-| Method | `IServiceCollection AddCqrsHandlersFromAssembly(IServiceCollection services, Assembly assembly)` | — |
+| Method | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger? logger)` | Registers a generated handler registry instance without assembly scanning or reflective activation. Returns: The same service collection; repeating the same registry type is idempotent. |
+| Method | `IServiceCollection AddCqrsNotificationHandler<TNotification, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a notification handler and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
+| Method | `IServiceCollection AddCqrsNotificationHandler<TNotification>(IServiceCollection services, Func<IServiceProvider, INotificationHandler<TNotification>> implementationFactory, ServiceLifetime lifetime)` | Registers a notification handler factory and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
 | Method | `IServiceCollection AddCqrsObservability(IServiceCollection services, ServiceLifetime lifetime)` | — |
 | Method | `IServiceCollection AddCqrsObserver(IServiceCollection services, ICqrsObserver observer)` | — |
 | Method | `IServiceCollection AddCqrsObserver<TObserver>(IServiceCollection services, ServiceLifetime lifetime)` | — |
 | Method | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions>? configure, ServiceLifetime lifetime)` | — |
 | Method | `IServiceCollection AddCqrsPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | Registers a closed or open generic request behavior before building the provider. Returns: The original collection. |
 | Method | `IServiceCollection AddCqrsPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a closed request behavior with an explicit DI lifetime. Returns: The original collection. |
+| Method | `IServiceCollection AddCqrsRequestHandler<TRequest, TResponse, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a request handler and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
+| Method | `IServiceCollection AddCqrsRequestHandler<TRequest, TResponse>(IServiceCollection services, Func<IServiceProvider, IRequestHandler<TRequest, TResponse>> implementationFactory, ServiceLifetime lifetime)` | Registers a request handler factory and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
 | Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services)` | — |
 | Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILogger dispatcherLogger)` | — |
 | Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | — |
 | Method | `IServiceCollection AddCqrsStreamPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | Registers a closed or open generic stream behavior before building the provider. Returns: The original collection. |
 | Method | `IServiceCollection AddCqrsStreamPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a closed stream behavior with an explicit DI lifetime. Returns: The original collection. |
+| Method | `IServiceCollection AddCqrsStreamRequestHandler<TRequest, TResponse, THandler>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a stream request handler and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
+| Method | `IServiceCollection AddCqrsStreamRequestHandler<TRequest, TResponse>(IServiceCollection services, Func<IServiceProvider, IStreamRequestHandler<TRequest, TResponse>> implementationFactory, ServiceLifetime lifetime)` | Registers a stream request handler factory and pre-registers its AOT-safe dispatch binding without reflection. Returns: The same `services` for fluent chaining. |
 | Method | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | — |
 
 ### `CqrsStreamInvokerDescriptor` {#type-gframework-cqrs-cqrsstreaminvokerdescriptor}
 
 `public sealed class CqrsStreamInvokerDescriptor`
 
-Describes a stream handler invocation without requiring generated method lookup.
-
-> Generated consumers use Create with a typed static delegate. The MethodInfo constructor is reserved for explicitly discovered runtime metadata; it is not used by the generated registration path.
+Describes an AOT-safe stream handler invocation without runtime reflection or generic instantiation.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
-| Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
+| Property | `Delegate Invoker { get; }` | The compiled stateless invocation delegate. |
+| Property | `MethodInfo InvokerMethod { get; }` | The static method metadata associated with `CqrsStreamInvokerDescriptor.Invoker`. |
 | Property | `Type HandlerType { get; }` | The handler service type resolved from the current provider for every invocation. |
-| Method | `CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | Creates generated metadata from a typed method group without reflective binding. Returns: Immutable invocation metadata. |
+| Method | `CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | Creates AOT-safe generated metadata from a typed static method group without reflective binding. Returns: Immutable invocation metadata. |
 
 ### `CqrsStreamInvokerDescriptorEntry` {#type-gframework-cqrs-cqrsstreaminvokerdescriptorentry}
 
@@ -200,14 +180,6 @@ Describes a stream handler invocation without requiring generated method lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)` | — |
-
-### `ICqrsRegistrationService` {#type-gframework-cqrs-icqrsregistrationservice}
-
-`public interface ICqrsRegistrationService`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `void RegisterHandlers(IEnumerable<Assembly> assemblies)` | — |
 
 ### `ICqrsRequestInvokerProvider` {#type-gframework-cqrs-icqrsrequestinvokerprovider}
 

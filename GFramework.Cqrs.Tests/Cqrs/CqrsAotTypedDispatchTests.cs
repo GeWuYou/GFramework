@@ -141,6 +141,67 @@ public sealed class CqrsAotTypedDispatchTests
     }
 
     /// <summary>
+    ///     验证显式强类型注册 API（<c>AddCqrsRequestHandler</c> / <c>AddCqrsStreamRequestHandler</c> /
+    ///     <c>AddCqrsNotificationHandler</c>）在多态 <see cref="ICqrsRuntime" /> 与强类型
+    ///     <see cref="ICqrsTypedRuntime" /> 两条分发路径下均无需反射即可正确工作。
+    /// </summary>
+    [Test]
+    public async Task ExplicitTypedHandlerRegistration_ShouldSupportBothPolymorphicAndTypedDispatchWithoutReflection()
+    {
+        var counter = new NotificationCounter();
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton(counter);
+        services.AddCqrsRequestHandler<StructPingRequest, int, StructPingHandler>(ServiceLifetime.Singleton);
+        services.AddCqrsStreamRequestHandler<StructRangeStream, int, StructRangeStreamHandler>(ServiceLifetime.Singleton);
+        services.AddCqrsNotificationHandler<StructPingNotification, StructPingNotificationHandler>(ServiceLifetime.Singleton);
+
+        await using var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+
+        IRequest<int> polymorphicRequest = new StructPingRequest(21);
+        IStreamRequest<int> polymorphicStream = new StructRangeStream(3);
+        INotification polymorphicNotification = new StructPingNotification(9);
+
+        var response = await runtime.SendAsync(polymorphicRequest).ConfigureAwait(false);
+        var streamItems = await CollectStreamAsync(runtime.CreateStream(polymorphicStream)).ConfigureAwait(false);
+        await runtime.PublishAsync(polymorphicNotification).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response, Is.EqualTo(21));
+            Assert.That(streamItems, Is.EqualTo([0, 1, 2]));
+            Assert.That(counter.Total, Is.EqualTo(9));
+        });
+    }
+
+    /// <summary>
+    ///     验证未通过 AOT 安全注册入口登记的请求/流类型在多态分发时显式抛出诊断异常，不再静默回退到运行时反射。
+    /// </summary>
+    [Test]
+    public async Task PolymorphicDispatch_WithoutAotRegistrationBinding_ShouldThrowClearInvalidOperationException()
+    {
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddTransient<IRequestHandler<UnregisteredBindingRequest, int>, UnregisteredBindingRequestHandler>();
+        services.AddTransient<IStreamRequestHandler<UnregisteredBindingStream, int>, UnregisteredBindingStreamHandler>();
+
+        await using var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+
+        var requestEx = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await runtime.SendAsync<int>(new UnregisteredBindingRequest()).ConfigureAwait(false)).ConfigureAwait(false);
+        var streamEx = Assert.Throws<InvalidOperationException>(() =>
+            _ = runtime.CreateStream<int>(new UnregisteredBindingStream()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requestEx!.Message, Does.Contain("No AOT-safe CQRS request dispatch binding"));
+            Assert.That(streamEx!.Message, Does.Contain("No AOT-safe CQRS stream dispatch binding"));
+        });
+    }
+
+    /// <summary>
     ///     验证当仅注册具体 handler 类型并配套自定义 <see cref="CqrsRequestInvokerDescriptor" /> /
     ///     <see cref="CqrsStreamInvokerDescriptor" /> 时，缓存的 Singleton 强类型槽位可以正确解析、缓存并分发请求与流。
     /// </summary>
@@ -315,6 +376,28 @@ public sealed class CqrsAotTypedDispatchTests
 
     private readonly record struct StructPingNotification(int Delta) : INotification;
 
+    private sealed record UnregisteredBindingRequest : IRequest<int>;
+
+    private sealed record UnregisteredBindingStream : IStreamRequest<int>;
+
+    private sealed class UnregisteredBindingRequestHandler : IRequestHandler<UnregisteredBindingRequest, int>
+    {
+        public ValueTask<int> Handle(UnregisteredBindingRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(1);
+    }
+
+    private sealed class UnregisteredBindingStreamHandler : IStreamRequestHandler<UnregisteredBindingStream, int>
+    {
+        public async IAsyncEnumerable<int> Handle(
+            UnregisteredBindingStream request,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.CompletedTask.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return 1;
+        }
+    }
+
     /// <summary>Request payload used to verify cached concrete-only handler dispatch with a custom invoker.</summary>
     private sealed record ConcreteSingletonRequest(string Payload) : IRequest<string>;
 
@@ -477,10 +560,10 @@ public sealed class CqrsAotTypedDispatchTests
         IEnumeratesCqrsStreamInvokerDescriptors
     {
         private static readonly CqrsRequestInvokerDescriptor RequestDescriptor =
-            CqrsRequestInvokerDescriptor.Create(typeof(ConcreteSingletonRequestHandler), InvokeRequest);
+            CqrsRequestInvokerDescriptor.Create<ConcreteSingletonRequest, string>(typeof(ConcreteSingletonRequestHandler), InvokeRequest);
 
         private static readonly CqrsStreamInvokerDescriptor StreamDescriptor =
-            CqrsStreamInvokerDescriptor.Create(typeof(ConcreteSingletonStreamHandler), InvokeStream);
+            CqrsStreamInvokerDescriptor.Create<ConcreteSingletonStream, int>(typeof(ConcreteSingletonStreamHandler), InvokeStream);
 
         private static readonly CqrsRequestInvokerDescriptorEntry[] RequestEntries =
         [
@@ -574,10 +657,10 @@ public sealed class CqrsAotTypedDispatchTests
         IEnumeratesCqrsStreamInvokerDescriptors
     {
         private static readonly CqrsRequestInvokerDescriptor RequestDescriptor =
-            CqrsRequestInvokerDescriptor.Create(typeof(ConcreteTransientRequestHandler), InvokeRequest);
+            CqrsRequestInvokerDescriptor.Create<ConcreteTransientRequest, string>(typeof(ConcreteTransientRequestHandler), InvokeRequest);
 
         private static readonly CqrsStreamInvokerDescriptor StreamDescriptor =
-            CqrsStreamInvokerDescriptor.Create(typeof(ConcreteTransientStreamHandler), InvokeStream);
+            CqrsStreamInvokerDescriptor.Create<ConcreteTransientStream, int>(typeof(ConcreteTransientStreamHandler), InvokeStream);
 
         private static readonly CqrsRequestInvokerDescriptorEntry[] RequestEntries =
         [
@@ -673,10 +756,10 @@ public sealed class CqrsAotTypedDispatchTests
         IEnumeratesCqrsStreamInvokerDescriptors
     {
         private static readonly CqrsRequestInvokerDescriptor RequestDescriptor =
-            CqrsRequestInvokerDescriptor.Create(typeof(ConcreteFallbackRequestHandler), InvokeRequest);
+            CqrsRequestInvokerDescriptor.Create<ConcreteFallbackRequest, string>(typeof(ConcreteFallbackRequestHandler), InvokeRequest);
 
         private static readonly CqrsStreamInvokerDescriptor StreamDescriptor =
-            CqrsStreamInvokerDescriptor.Create(typeof(ConcreteFallbackStreamHandler), InvokeStream);
+            CqrsStreamInvokerDescriptor.Create<ConcreteFallbackStream, int>(typeof(ConcreteFallbackStreamHandler), InvokeStream);
 
         private static readonly CqrsRequestInvokerDescriptorEntry[] RequestEntries =
         [

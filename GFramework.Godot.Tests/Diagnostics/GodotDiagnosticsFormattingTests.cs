@@ -3,6 +3,7 @@
 
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
@@ -75,6 +76,14 @@ public sealed class GodotDiagnosticsFormattingTests
         Assert.That(summary, Does.Contain("1.2.3 patched"));
         Assert.That(summary, Does.Contain("Test GPU  Adapter"));
         Assert.That(summary, Does.Contain("Performance Summary"));
+
+        using var snapshotJson = JsonDocument.Parse(entries[1].Content);
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshotJson.RootElement.GetProperty("SampledFrames").GetInt32(), Is.EqualTo(snapshot.SampledFrames));
+            Assert.That(snapshotJson.RootElement.GetProperty("TotalFrames").GetInt64(), Is.EqualTo(snapshot.TotalFrames));
+            Assert.That(entries[1].Content, Does.Contain('\n'));
+        });
     }
 
     /// <summary>

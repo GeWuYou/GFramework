@@ -99,7 +99,7 @@ Godot scene tree mutations (`AddChild`, modifying `Label.Text`, changing scenes)
 
 ### Is GFramework compatible with trimming and NativeAOT / reduced-reflection exports?
 
-The core design favors compile-time code generation (`CqrsHandlerRegistryGenerator`, `SchemaConfigGenerator`, `GetNodeGenerator`, `BindNodeSignalGenerator`, `GodotProjectMetadataGenerator`) and zero-reflection `IPacketCodec<TEnvelope>` implementations specifically to avoid startup reflection scans and runtime delegate emit. When dynamic assembly loading (such as third-party mods) is used, explicit reflection fallback APIs like `AddCqrsHandlersFromAssembly` remain opt-in.
+The core design favors compile-time code generation (`CqrsHandlerRegistryGenerator`, `SchemaConfigGenerator`, `GetNodeGenerator`, `BindNodeSignalGenerator`, `GodotProjectMetadataGenerator`), explicit typed handler registration (`AddCqrsHandlers`, `AddCqrsRequestHandler`, `AddCqrsNotificationHandler`, `AddCqrsStreamRequestHandler`), and zero-reflection `IPacketCodec<TEnvelope>` implementations to eliminate startup reflection scans and runtime delegate emit.
 
 ## AI Documentation & Agent Integration {#ai-docs}
 

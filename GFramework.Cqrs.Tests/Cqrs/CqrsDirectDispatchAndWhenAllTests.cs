@@ -504,7 +504,7 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddTransient<IRequestHandler<ChainReq, int>>(_ => new ChainReqHandler(() =>
+        services.AddCqrsRequestHandler<ChainReq, int>(_ => new ChainReqHandler(() =>
         {
             handlerCalls++;
             trace.Add("H");
@@ -556,7 +556,7 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
 
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddTransient<IStreamRequestHandler<ChainStream, int>>(_ => new ChainStreamHandler(() =>
+        services.AddCqrsStreamRequestHandler<ChainStream, int>(_ => new ChainStreamHandler(() =>
         {
             handlerCalls++;
             trace.Add("H");
@@ -606,7 +606,7 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         var observedDelegates = new Dictionary<string, List<Delegate>>(StringComparer.Ordinal);
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddTransient<IRequestHandler<ChainReq, int>>(_ => new ChainReqHandler(static () => 1));
+        services.AddCqrsRequestHandler<ChainReq, int>(_ => new ChainReqHandler(static () => 1));
 
         for (var i = 0; i < count; i++)
         {
@@ -648,7 +648,7 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         var observedDelegates = new Dictionary<string, List<Delegate>>(StringComparer.Ordinal);
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddTransient<IStreamRequestHandler<ChainStream, int>>(_ => new ChainStreamHandler(static () => 1));
+        services.AddCqrsStreamRequestHandler<ChainStream, int>(_ => new ChainStreamHandler(static () => 1));
 
         for (var i = 0; i < count; i++)
         {
@@ -783,7 +783,9 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         }
 
         private static readonly CqrsNotificationInvokerDescriptor Descriptor =
-            CqrsNotificationInvokerDescriptor.Create(typeof(INotificationHandler<CustomInvokerNotice>), Invoke);
+            CqrsNotificationInvokerDescriptor.Create<CustomInvokerNotice>(
+                typeof(INotificationHandler<CustomInvokerNotice>),
+                Invoke);
 
         private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
         [
@@ -823,7 +825,9 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         IEnumeratesCqrsNotificationInvokerDescriptors
     {
         private static readonly CqrsNotificationInvokerDescriptor Descriptor =
-            CqrsNotificationInvokerDescriptor.CreateDirect(typeof(INotificationHandler<DirectInvokerNotice>), Invoke);
+            CqrsNotificationInvokerDescriptor.CreateDirect<DirectInvokerNotice>(
+                typeof(INotificationHandler<DirectInvokerNotice>),
+                Invoke);
 
         private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
         [

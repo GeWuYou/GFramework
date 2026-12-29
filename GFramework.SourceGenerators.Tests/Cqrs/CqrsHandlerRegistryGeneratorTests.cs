@@ -127,7 +127,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                        /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                        internal static class CqrsRegistration
                                                                        {
-                                                                           /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                           /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                            public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                                new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                        }
@@ -228,7 +228,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
         /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
         internal static class CqrsRegistration
         {
-            /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+            /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
             public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                 new __GFrameworkGeneratedCqrsHandlerRegistry();
         }
@@ -337,7 +337,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                internal static class CqrsRegistration
                                                                {
-                                                                   /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                   /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                    public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                        new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                }
@@ -570,7 +570,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                  /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                  internal static class CqrsRegistration
                                                                  {
-                                                                     /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                     /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                      public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                          new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                  }
@@ -622,7 +622,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                       /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                       internal static class CqrsRegistration
                                                                       {
-                                                                          /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                          /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                           public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                               new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                       }
@@ -674,7 +674,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
         /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
         internal static class CqrsRegistration
         {
-            /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+            /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
             public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                 new __GFrameworkGeneratedCqrsHandlerRegistry();
         }
@@ -760,7 +760,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                  /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                  internal static class CqrsRegistration
                                                                  {
-                                                                     /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                     /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                      public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                          new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                  }
@@ -873,7 +873,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                     /// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>
                                                                     internal static class CqrsRegistration
                                                                     {
-                                                                        /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>
+                                                                        /// <summary>Returns the complete AOT-safe generated handler registry.</summary>
                                                                         public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>
                                                                             new __GFrameworkGeneratedCqrsHandlerRegistry();
                                                                     }
@@ -1836,7 +1836,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                             public sealed class CqrsRequestInvokerDescriptor
                                                             {
                                                                 public CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                public static CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                public static CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                     global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<TResponse>> invoker) =>
                                                                     new CqrsRequestInvokerDescriptor(handlerType, invoker.Method);
 
@@ -1946,7 +1946,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                            public sealed class CqrsStreamInvokerDescriptor
                                                            {
                                                                public CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                               public static CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                               public static CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                    global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Collections.Generic.IAsyncEnumerable<TResponse>> invoker) =>
                                                                    new CqrsStreamInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2053,7 +2053,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                                public sealed class CqrsRequestInvokerDescriptor
                                                                                {
                                                                                    public CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                                   public static CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                                   public static CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                                        global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<TResponse>> invoker) =>
                                                                                        new CqrsRequestInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2162,7 +2162,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                 public sealed class CqrsRequestInvokerDescriptor
                                                                 {
                                                                     public CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                    public static CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                    public static CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                         global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<TResponse>> invoker) =>
                                                                         new CqrsRequestInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2281,7 +2281,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                               public sealed class CqrsStreamInvokerDescriptor
                                                                               {
                                                                                   public CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                                  public static CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                                  public static CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                                       global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Collections.Generic.IAsyncEnumerable<TResponse>> invoker) =>
                                                                                       new CqrsStreamInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2391,7 +2391,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                public sealed class CqrsStreamInvokerDescriptor
                                                                {
                                                                    public CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                   public static CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                   public static CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                        global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Collections.Generic.IAsyncEnumerable<TResponse>> invoker) =>
                                                                        new CqrsStreamInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2512,7 +2512,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                                     public sealed class CqrsRequestInvokerDescriptor
                                                                                     {
                                                                                         public CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                                        public static CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                                        public static CqrsRequestInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                                             global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<TResponse>> invoker) =>
                                                                                             new CqrsRequestInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2623,7 +2623,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                                                                                    public sealed class CqrsStreamInvokerDescriptor
                                                                                    {
                                                                                        public CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod) { }
-                                                                                       public static CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType,
+                                                                                       public static CqrsStreamInvokerDescriptor Create<TRequest, TResponse>(Type handlerType,
                                                                                            global::System.Func<object, object, global::System.Threading.CancellationToken, global::System.Collections.Generic.IAsyncEnumerable<TResponse>> invoker) =>
                                                                                            new CqrsStreamInvokerDescriptor(handlerType, invoker.Method);
 
@@ -2873,7 +2873,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                 Does.Contain("TestApp.Container+HiddenHandler"));
             Assert.That(
                 missingContractDiagnostic.GetMessage(),
-                Does.Contain("GFramework.Cqrs.CqrsReflectionFallbackAttribute"));
+                Does.Contain("without reflection fallback"));
         });
     }
 
@@ -3060,7 +3060,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                 Does.Contain("TestApp.Container+HiddenHandler"));
             Assert.That(
                 missingContractDiagnostic.GetMessage(),
-                Does.Contain("GFramework.Cqrs.CqrsReflectionFallbackAttribute"));
+                Does.Contain("without reflection fallback"));
         });
     }
 
@@ -3134,196 +3134,27 @@ public partial class CqrsHandlerRegistryGeneratorTests
     }
 
     /// <summary>
-    ///     验证当 fallback metadata 仍然必需且 runtime 提供了承载契约时，
-    ///     生成器会继续产出注册器并发射程序集级 <c>CqrsReflectionFallbackAttribute</c>。
+    ///     验证当存在无法静态表示的 handler（例如指针类型响应）时，
+    ///     生成器会报告 <c>GF_Cqrs_001</c> 错误并拒绝生成不完整的注册器，而不是发射反射回退元数据。
     /// </summary>
     [Test]
-    public void
-        Emits_Assembly_Level_Fallback_Metadata_When_Fallback_Is_Required_And_Runtime_Contract_Is_Available()
+    public void Reports_GF_Cqrs_001_And_Skips_Registry_When_Handlers_Cannot_Be_Represented_Statically()
     {
         var execution = ExecuteGenerator(
             AssemblyLevelFallbackMetadataSource,
             allowUnsafe: true);
-        var inputCompilationErrors = execution.InputCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatedCompilationErrors = execution.GeneratedCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
         var generatorErrors = execution.GeneratorDiagnostics
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToArray();
+        var diagnostic = generatorErrors.SingleOrDefault(static item =>
+            string.Equals(item.Id, "GF_Cqrs_001", StringComparison.Ordinal));
 
         Assert.Multiple(() =>
         {
-            Assert.That(inputCompilationErrors.Select(static diagnostic => diagnostic.Id), Does.Contain("CS0306"));
-            Assert.That(generatedCompilationErrors, Is.Empty);
-            Assert.That(generatorErrors, Is.Empty);
-            Assert.That(execution.GeneratedSources, Has.Length.EqualTo(1));
-            Assert.That(execution.GeneratedSources[0].filename, Is.EqualTo("CqrsHandlerRegistry.g.cs"));
-            Assert.That(
-                execution.GeneratedSources[0].content,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\"TestApp.Container+AlphaHandler\", \"TestApp.Container+BetaHandler\")]"));
-            Assert.That(
-                execution.GeneratedSources[0].content,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsHandlerRegistryAttribute(typeof(global::GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]"));
-            Assert.That(
-                execution.GeneratedSources[0].content,
-                Does.Contain("internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry"));
-        });
-    }
-
-    /// <summary>
-    ///     验证当所有 fallback handlers 本身都可直接引用，且 runtime 同时支持字符串与 <see cref="Type" /> 元数据承载时，
-    ///     生成器会优先发射直接 <c>typeof(...)</c> 的 fallback 特性，减少运行时按名称回查程序集类型。
-    /// </summary>
-    [Test]
-    public void
-        Emits_Direct_Type_Fallback_Metadata_When_All_Fallback_Handlers_Are_Referenceable_And_Runtime_Type_Contract_Is_Available()
-    {
-        var execution = ExecuteGenerator(
-            AssemblyLevelDirectFallbackMetadataSource,
-            allowUnsafe: true);
-        var inputCompilationErrors = execution.InputCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatedCompilationErrors = execution.GeneratedCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatorErrors = execution.GeneratorDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        Assert.Multiple(() =>
-        {
-            Assert.That(inputCompilationErrors.Select(static diagnostic => diagnostic.Id), Does.Contain("CS0306"));
-            Assert.That(generatedCompilationErrors, Is.Empty);
-            Assert.That(generatorErrors, Is.Empty);
-            Assert.That(execution.GeneratedSources, Has.Length.EqualTo(1));
-            Assert.That(execution.GeneratedSources[0].filename, Is.EqualTo("CqrsHandlerRegistry.g.cs"));
-            var generatedSource = execution.GeneratedSources[0].content;
-            Assert.That(
-                generatedSource,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(typeof(global::TestApp.Container.AlphaHandler), typeof(global::TestApp.Container.BetaHandler))]"));
-            Assert.That(
-                generatedSource,
-                Does.Not.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\"TestApp.Container+AlphaHandler\", \"TestApp.Container+BetaHandler\")]"));
-            Assert.That(generatedSource, Does.Not.Contain("CqrsReflectionFallbackAttribute()"));
-            Assert.That(
-                CountOccurrences(
-                    generatedSource,
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute"),
-                Is.EqualTo(1));
-            Assert.That(
-                CountOccurrences(
-                    generatedSource,
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\""),
-                Is.Zero);
-        });
-    }
-
-    /// <summary>
-    ///     验证当 runtime 允许多个 fallback 特性实例，且本轮 fallback 同时包含可直接引用与仅能按名称恢复的 handlers 时，
-    ///     生成器会拆分出直接 <see cref="Type" /> 与字符串两类元数据，避免 mixed 场景整体退回字符串 fallback。
-    /// </summary>
-    [Test]
-    public void
-        Emits_Mixed_Direct_Type_And_String_Fallback_Metadata_When_Runtime_Allows_Multiple_Fallback_Attributes()
-    {
-        var execution = ExecuteGenerator(
-            AssemblyLevelMixedFallbackMetadataSource,
-            allowUnsafe: true);
-        var inputCompilationErrors = execution.InputCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatedCompilationErrors = execution.GeneratedCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatorErrors = execution.GeneratorDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        Assert.Multiple(() =>
-        {
-            Assert.That(inputCompilationErrors.Select(static diagnostic => diagnostic.Id), Does.Contain("CS0306"));
-            Assert.That(generatedCompilationErrors, Is.Empty);
-            Assert.That(generatorErrors, Is.Empty);
-            Assert.That(execution.GeneratedSources, Has.Length.EqualTo(1));
-            Assert.That(execution.GeneratedSources[0].filename, Is.EqualTo("CqrsHandlerRegistry.g.cs"));
-            var generatedSource = execution.GeneratedSources[0].content;
-            Assert.That(
-                generatedSource,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(typeof(global::TestApp.Container.AlphaHandler))]"));
-            Assert.That(
-                generatedSource,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\"TestApp.Container+BetaHandler\")]"));
-            Assert.That(generatedSource, Does.Not.Contain("CqrsReflectionFallbackAttribute()"));
-            Assert.That(
-                CountOccurrences(
-                    generatedSource,
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute"),
-                Is.EqualTo(2));
-            Assert.That(
-                CountOccurrences(
-                    generatedSource,
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\""),
-                Is.EqualTo(1));
-            Assert.That(
-                generatedSource,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(typeof(global::TestApp.Container.AlphaHandler))]" +
-                    Environment.NewLine +
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\"TestApp.Container+BetaHandler\")]" +
-                    Environment.NewLine +
-                    "[assembly: global::GFramework.Cqrs.CqrsHandlerRegistryAttribute(typeof(global::GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]"));
-        });
-    }
-
-    /// <summary>
-    ///     验证当 runtime 同时支持直接 <see cref="Type" /> 与字符串 fallback 元数据、但不允许多个 fallback 特性实例时，
-    ///     mixed 场景会整体回退到单个字符串特性，避免生成会违反 runtime attribute usage 的多实例元数据。
-    /// </summary>
-    [Test]
-    public void
-        Emits_String_Fallback_Metadata_For_Mixed_Fallback_When_Runtime_Disallows_Multiple_Fallback_Attributes()
-    {
-        var source = ReplaceAttributeUsageForType(
-            AssemblyLevelMixedFallbackMetadataSource,
-            "CqrsReflectionFallbackAttribute",
-            "[AttributeUsage(AttributeTargets.Assembly)]");
-        var execution = ExecuteGenerator(
-            source,
-            allowUnsafe: true);
-        var inputCompilationErrors = execution.InputCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatedCompilationErrors = execution.GeneratedCompilationDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        var generatorErrors = execution.GeneratorDiagnostics
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        Assert.Multiple(() =>
-        {
-            Assert.That(inputCompilationErrors.Select(static diagnostic => diagnostic.Id), Does.Contain("CS0306"));
-            Assert.That(generatedCompilationErrors, Is.Empty);
-            Assert.That(generatorErrors, Is.Empty);
-            Assert.That(execution.GeneratedSources, Has.Length.EqualTo(1));
-            var generatedSource = execution.GeneratedSources[0].content;
-            Assert.That(
-                generatedSource,
-                Does.Contain(
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute(\"TestApp.Container+AlphaHandler\", \"TestApp.Container+BetaHandler\")]"));
-            Assert.That(generatedSource, Does.Not.Contain("CqrsReflectionFallbackAttribute(typeof("));
-            Assert.That(
-                CountOccurrences(
-                    generatedSource,
-                    "[assembly: global::GFramework.Cqrs.CqrsReflectionFallbackAttribute"),
-                Is.EqualTo(1));
+            Assert.That(execution.GeneratedSources, Is.Empty);
+            Assert.That(diagnostic, Is.Not.Null);
+            Assert.That(diagnostic!.GetMessage(), Does.Contain("TestApp.Container+AlphaHandler"));
+            Assert.That(diagnostic.GetMessage(), Does.Contain("TestApp.Container+BetaHandler"));
         });
     }
 
@@ -3363,7 +3194,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.VisibleRequest, string>), InvokeRequestHandler0)"));
+                    "global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<global::TestApp.VisibleRequest, string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.VisibleRequest, string>), InvokeRequestHandler0)"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
@@ -3397,7 +3228,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.VisibleRequest, string>), InvokeRequestHandler0)"));
+                    "global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<global::TestApp.VisibleRequest, string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.VisibleRequest, string>), InvokeRequestHandler0)"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
@@ -3419,11 +3250,11 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "new global::GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry(typeof(global::TestApp.AlphaRequest), typeof(string), global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.AlphaRequest, string>), InvokeRequestHandler0))"));
+                    "new global::GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry(typeof(global::TestApp.AlphaRequest), typeof(string), global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<global::TestApp.AlphaRequest, string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.AlphaRequest, string>), InvokeRequestHandler0))"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "new global::GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry(typeof(global::TestApp.BetaRequest), typeof(int), global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.BetaRequest, int>), InvokeRequestHandler1))"));
+                    "new global::GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry(typeof(global::TestApp.BetaRequest), typeof(int), global::GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<global::TestApp.BetaRequest, int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IRequestHandler<global::TestApp.BetaRequest, int>), InvokeRequestHandler1))"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
@@ -3599,7 +3430,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.VisibleStream, int>), InvokeStreamHandler0)"));
+                    "global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<global::TestApp.VisibleStream, int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.VisibleStream, int>), InvokeStreamHandler0)"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
@@ -3644,7 +3475,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.VisibleStream, int>), InvokeStreamHandler0)"));
+                    "global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<global::TestApp.VisibleStream, int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.VisibleStream, int>), InvokeStreamHandler0)"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
@@ -3666,11 +3497,11 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "new global::GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry(typeof(global::TestApp.AlphaStream), typeof(int), global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.AlphaStream, int>), InvokeStreamHandler0))"));
+                    "new global::GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry(typeof(global::TestApp.AlphaStream), typeof(int), global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<global::TestApp.AlphaStream, int>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.AlphaStream, int>), InvokeStreamHandler0))"));
             Assert.That(
                 generatedSource,
                 Does.Contain(
-                    "new global::GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry(typeof(global::TestApp.BetaStream), typeof(string), global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.BetaStream, string>), InvokeStreamHandler1))"));
+                    "new global::GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry(typeof(global::TestApp.BetaStream), typeof(string), global::GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<global::TestApp.BetaStream, string>(typeof(global::GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<global::TestApp.BetaStream, string>), InvokeStreamHandler1))"));
             Assert.That(
                 generatedSource,
                 Does.Contain(

@@ -95,8 +95,8 @@ public partial class CqrsHandlerRegistryGeneratorTests
             }
             public sealed class CqrsNotificationInvokerDescriptor
             {
-                public static CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) => new();
-                public static CqrsNotificationInvokerDescriptor CreateDirect(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) => new();
+                public static CqrsNotificationInvokerDescriptor Create<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) where TNotification : GFramework.Cqrs.Abstractions.Cqrs.INotification => new();
+                public static CqrsNotificationInvokerDescriptor CreateDirect<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) where TNotification : GFramework.Cqrs.Abstractions.Cqrs.INotification => new();
             }
             public sealed record CqrsNotificationInvokerDescriptorEntry(Type NotificationType, CqrsNotificationInvokerDescriptor Descriptor);
             public interface ICqrsNotificationInvokerProvider
@@ -131,7 +131,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
 
             var registrySource = execution.GeneratedSources[0].content;
             var mediatorSource = execution.GeneratedSources[1].content;
-            Assert.That(registrySource, Does.Contain("CqrsNotificationInvokerDescriptor.CreateDirect("));
+            Assert.That(registrySource, Does.Contain("CqrsNotificationInvokerDescriptor.CreateDirect<global::TestApp.MultiNotice>("));
             Assert.That(mediatorSource, Does.Contain("ICqrsDirectDispatchRuntime"));
             Assert.That(mediatorSource, Does.Contain("SendDirectSlow"));
             Assert.That(mediatorSource, Does.Contain("PublishDirectSlow"));

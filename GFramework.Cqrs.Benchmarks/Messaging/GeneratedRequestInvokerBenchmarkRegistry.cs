@@ -21,14 +21,13 @@ public sealed class GeneratedRequestInvokerBenchmarkRegistry :
     GFramework.Cqrs.IEnumeratesCqrsRequestInvokerDescriptors
 {
     private static readonly GFramework.Cqrs.CqrsRequestInvokerDescriptor Descriptor =
-        new(
+        GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<
+            RequestInvokerBenchmarks.GeneratedBenchmarkRequest,
+            RequestInvokerBenchmarks.GeneratedBenchmarkResponse>(
             typeof(IRequestHandler<
                 RequestInvokerBenchmarks.GeneratedBenchmarkRequest,
                 RequestInvokerBenchmarks.GeneratedBenchmarkResponse>),
-            typeof(GeneratedRequestInvokerBenchmarkRegistry).GetMethod(
-                nameof(InvokeGeneratedRequestHandler),
-                BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("Missing generated request invoker benchmark method."));
+            InvokeGeneratedRequestHandler);
 
     private static readonly IReadOnlyList<GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry> Descriptors =
     [

@@ -19,11 +19,10 @@ internal sealed class HiddenImplementationGeneratedRequestInvokerProviderRegistr
     private static readonly Type HandlerContractType =
         typeof(IRequestHandler<HiddenImplementationRequestInvokerContainer.VisibleRequest, string>);
 
-    private static readonly CqrsRequestInvokerDescriptor Descriptor = new(
-        HandlerContractType,
-        typeof(HiddenImplementationGeneratedRequestInvokerProviderRegistry).GetMethod(
-            nameof(InvokeGenerated),
-            BindingFlags.NonPublic | BindingFlags.Static)!);
+    private static readonly CqrsRequestInvokerDescriptor Descriptor =
+        CqrsRequestInvokerDescriptor.Create<HiddenImplementationRequestInvokerContainer.VisibleRequest, string>(
+            HandlerContractType,
+            InvokeGenerated);
 
     private static readonly CqrsRequestInvokerDescriptorEntry DescriptorEntry = new(
         typeof(HiddenImplementationRequestInvokerContainer.VisibleRequest),

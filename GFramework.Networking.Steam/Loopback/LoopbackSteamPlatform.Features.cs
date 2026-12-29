@@ -207,7 +207,7 @@ public sealed partial class LoopbackSteamPlatform
 
     private bool AppendLobbyChatMessageUnderLock(ulong lobbyId, string message)
     {
-        var lobby = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        var lobby = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         if (lobby is null)
         {
             return false;
@@ -220,13 +220,13 @@ public sealed partial class LoopbackSteamPlatform
         }
 
         var chatPath = LobbyChatFilePath(lobbyId);
-        var log = ReadJson<MockLobbyChatLog>(chatPath) ?? new MockLobbyChatLog(0, []);
+        var log = ReadJson(chatPath, LoopbackSteamJsonContext.Default.MockLobbyChatLog) ?? new MockLobbyChatLog(0, []);
         var nextId = log.NextChatId + 1;
         var entries = new List<MockLobbyChatEntry>(log.Entries)
         {
             new(nextId, LocalSteamId, message),
         };
-        WriteJsonAtomic(chatPath, new MockLobbyChatLog(nextId, entries));
+        WriteJsonAtomic(chatPath, new MockLobbyChatLog(nextId, entries), LoopbackSteamJsonContext.Default.MockLobbyChatLog);
         return true;
     }
 
@@ -238,13 +238,13 @@ public sealed partial class LoopbackSteamPlatform
             _observedLobbyMembers.Add(member);
         }
 
-        var existingChat = ReadJson<MockLobbyChatLog>(LobbyChatFilePath(lobbyId));
+        var existingChat = ReadJson(LobbyChatFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyChatLog);
         _lastSeenChatMessageId = existingChat?.NextChatId ?? 0;
     }
 
     private void CaptureJoinedLobbyBaseline(ulong lobbyId)
     {
-        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        var record = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         var members = record?.Members is { Count: > 0 }
             ? record.Members
             : record is not null
@@ -267,7 +267,7 @@ public sealed partial class LoopbackSteamPlatform
 
     private void PollLobbyMemberChanges(ulong lobbyId)
     {
-        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        var record = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         var currentMembers = record is null
             ? []
             : new HashSet<ulong>(record.Members is { Count: > 0 } ? record.Members : [record.HostSteamId]);
@@ -306,7 +306,7 @@ public sealed partial class LoopbackSteamPlatform
 
     private void PollLobbyChatMessages(ulong lobbyId)
     {
-        var chatLog = ReadJson<MockLobbyChatLog>(LobbyChatFilePath(lobbyId));
+        var chatLog = ReadJson(LobbyChatFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyChatLog);
         if (chatLog is null || chatLog.Entries.Count == 0)
         {
             return;
@@ -344,7 +344,18 @@ public sealed partial class LoopbackSteamPlatform
             debugMessage);
     }
 
-    private sealed record MockLobbyChatEntry(int ChatId, ulong SenderSteamId, string Message);
+    /// <summary>
+    ///     本机回环模拟大厅聊天单条记录。
+    /// </summary>
+    /// <param name="ChatId">递增聊天消息编号。</param>
+    /// <param name="SenderSteamId">发送者 64 位模拟 SteamID。</param>
+    /// <param name="Message">聊天文本正文。</param>
+    internal sealed record MockLobbyChatEntry(int ChatId, ulong SenderSteamId, string Message);
 
-    private sealed record MockLobbyChatLog(int NextChatId, List<MockLobbyChatEntry> Entries);
+    /// <summary>
+    ///     本机回环模拟大厅聊天日志记录。
+    /// </summary>
+    /// <param name="NextChatId">最新已分配的聊天消息编号。</param>
+    /// <param name="Entries">聊天条目列表。</param>
+    internal sealed record MockLobbyChatLog(int NextChatId, List<MockLobbyChatEntry> Entries);
 }

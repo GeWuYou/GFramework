@@ -26,7 +26,7 @@ internal static class GodotLoggerSettingsLoader
     /// </summary>
     internal const string ConfigEnvironmentVariableName = "GODOT_LOGGER_CONFIG";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly GodotLoggerSettingsJsonContext JsonContext = new(new JsonSerializerOptions
     {
         AllowTrailingCommas = true,
         PropertyNameCaseInsensitive = true,
@@ -35,9 +35,9 @@ internal static class GodotLoggerSettingsLoader
         {
             new GodotLogLevelJsonConverter(),
 
-            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: true),
+            new JsonStringEnumConverter<GodotLoggerMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: true),
         },
-    };
+    });
 
     /// <summary>
     ///     Finds the first supported configuration file location.
@@ -109,7 +109,7 @@ internal static class GodotLoggerSettingsLoader
     {
         ArgumentNullException.ThrowIfNull(json);
 
-        var root = JsonSerializer.Deserialize<GodotLoggerSettingsDocument>(json, JsonOptions)
+        var root = JsonSerializer.Deserialize(json, JsonContext.GodotLoggerSettingsDocument)
                    ?? throw new InvalidOperationException("Failed to deserialize Godot logging configuration.");
 
         var logging = root.Logging;
@@ -148,21 +148,36 @@ internal static class GodotLoggerSettingsLoader
         }
     }
 
-    private sealed class GodotLoggerSettingsDocument
+    /// <summary>
+    ///     Godot 日志 JSON 配置文件根节点模型。
+    /// </summary>
+    internal sealed class GodotLoggerSettingsDocument
     {
+        /// <summary>
+        ///     获取或设置 <c>Logging</c> 配置节。
+        /// </summary>
         public LoggingDocument? Logging
         {
             get; set;
         }
     }
 
-    private sealed class LoggingDocument
+    /// <summary>
+    ///     Godot 日志 JSON 配置文件中的 <c>Logging</c> 配置节模型。
+    /// </summary>
+    internal sealed class LoggingDocument
     {
+        /// <summary>
+        ///     获取或设置 Godot 日志格式化与路由选项。
+        /// </summary>
         public GodotLoggerOptions? GodotLogger
         {
             get; set;
         }
 
+        /// <summary>
+        ///     获取或设置按类别覆盖的最小日志级别映射表。
+        /// </summary>
         public Dictionary<string, LogLevel>? LogLevel
         {
             get; set;

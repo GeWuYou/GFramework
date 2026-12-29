@@ -7,7 +7,7 @@ using GFramework.SourceGenerators.Common.Incremental;
 namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 
 /// <summary>
-///     为当前编译程序集生成 CQRS 处理器注册器，以减少运行时的程序集反射扫描成本。
+///     为当前编译程序集生成 AOT 安全的 CQRS 处理器注册器，作为编译期唯一的自动注册路径。
 /// </summary>
 [Generator]
 public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
@@ -18,6 +18,9 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
     private const string IRequestHandlerMetadataName = $"{CqrsContractsNamespace}.IRequestHandler`2";
     private const string INotificationHandlerMetadataName = $"{CqrsContractsNamespace}.INotificationHandler`1";
     private const string IStreamRequestHandlerMetadataName = $"{CqrsContractsNamespace}.IStreamRequestHandler`2";
+    private const string IRequestMetadataName = $"{CqrsContractsNamespace}.IRequest`1";
+    private const string IStreamRequestMetadataName = $"{CqrsContractsNamespace}.IStreamRequest`1";
+    private const string INotificationMetadataName = $"{CqrsContractsNamespace}.INotification";
     private const string ICqrsHandlerRegistryMetadataName = $"{CqrsRuntimeNamespace}.ICqrsHandlerRegistry";
     private const string ICqrsRequestInvokerProviderMetadataName = $"{CqrsRuntimeNamespace}.ICqrsRequestInvokerProvider";
     private const string IEnumeratesCqrsRequestInvokerDescriptorsMetadataName =
@@ -50,22 +53,19 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
     private const string CqrsHandlerRegistryAttributeMetadataName =
         $"{CqrsRuntimeNamespace}.CqrsHandlerRegistryAttribute";
 
-    private const string CqrsReflectionFallbackAttributeMetadataName =
-        $"{CqrsRuntimeNamespace}.CqrsReflectionFallbackAttribute";
-
     private const string ILoggerMetadataName = $"{LoggingNamespace}.ILogger";
     private const string IServiceCollectionMetadataName = "Microsoft.Extensions.DependencyInjection.IServiceCollection";
     private const string GeneratedNamespace = "GFramework.Generated.Cqrs";
     private const string GeneratedTypeName = "__GFrameworkGeneratedCqrsHandlerRegistry";
     private const string HintName = "CqrsHandlerRegistry.g.cs";
 
-    private static readonly DiagnosticDescriptor MissingReflectionFallbackContractDiagnostic = new(
+    private static readonly DiagnosticDescriptor UnsupportedHandlerForStaticRegistrationDiagnostic = new(
         "GF_Cqrs_001",
-        "Cannot emit CQRS registry without reflection fallback contract",
-        "Cannot generate CQRS handler registry because fallback metadata is required for handler(s): {0}, but runtime contract '{1}' is unavailable",
+        "CQRS handler cannot be statically registered",
+        "Cannot generate CQRS handler registry because handler(s) cannot be represented statically without reflection fallback: {0}",
         "GFramework.Cqrs.SourceGenerators",
         DiagnosticSeverity.Error,
-isEnabledByDefault: true);
+        isEnabledByDefault: true);
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -90,8 +90,6 @@ isEnabledByDefault: true);
 
     private static GenerationEnvironment CreateGenerationEnvironment(Compilation compilation)
     {
-        var reflectionFallbackAttributeType =
-            compilation.GetTypeByMetadataName(CqrsReflectionFallbackAttributeMetadataName);
         var generationEnabled = IsGenerationEnabled(compilation);
         var supportsRequestInvokerProvider = HasInvokerProviderContracts(compilation,
             ICqrsRequestInvokerProviderMetadataName, IEnumeratesCqrsRequestInvokerDescriptorsMetadataName,
@@ -106,14 +104,6 @@ isEnabledByDefault: true);
         var assemblyHandlerLifetime = TryReadHandlerLifetimeAttribute(
             compilation.Assembly.GetAttributes(), out var configuredLifetime) ? configuredLifetime : 0;
         TryReadGenerateMediatorAttribute(compilation, out var generateMediator, out var mediatorTypeName, out var mediatorNamespace);
-        var stringType = compilation.GetSpecialType(SpecialType.System_String);
-        var typeType = compilation.GetTypeByMetadataName("System.Type");
-        var supportsNamedReflectionFallbackTypes = reflectionFallbackAttributeType is not null &&
-            HasParamsArrayConstructor(reflectionFallbackAttributeType, stringType);
-        var supportsDirectReflectionFallbackTypes = reflectionFallbackAttributeType is not null &&
-            typeType is not null && HasParamsArrayConstructor(reflectionFallbackAttributeType, typeType);
-        var supportsMultipleReflectionFallbackAttributes = reflectionFallbackAttributeType is not null &&
-            SupportsMultipleAttributeInstances(reflectionFallbackAttributeType);
         var typedInvokerFactoriesAvailable =
             (!supportsRequestInvokerProvider || HasTypedInvokerFactory(compilation, CqrsRequestInvokerDescriptorMetadataName, stream: false)) &&
             (!supportsStreamInvokerProvider || HasTypedInvokerFactory(compilation, CqrsStreamInvokerDescriptorMetadataName, stream: true));
@@ -127,8 +117,7 @@ isEnabledByDefault: true);
             HasNotificationInvokerDirectFactory(compilation, CqrsNotificationInvokerDescriptorMetadataName);
 
         return new GenerationEnvironment(
-            generationEnabled, supportsNamedReflectionFallbackTypes, supportsDirectReflectionFallbackTypes,
-            supportsMultipleReflectionFallbackAttributes, supportsRequestInvokerProvider, supportsStreamInvokerProvider,
+            generationEnabled, supportsRequestInvokerProvider, supportsStreamInvokerProvider,
             supportsNotificationInvokerProvider, typedInvokerFactoriesAvailable, assemblyHandlerLifetime,
             generateMediator, mediatorTypeName, mediatorNamespace, supportsDirectDispatchRuntime,
             supportsDirectNotificationInvokerFactory);
@@ -201,8 +190,6 @@ isEnabledByDefault: true);
     /// <summary>
     ///     收集当前实现类型已经关闭的 CQRS handler 接口，并按稳定显示名排序以保证生成输出可重复。
     /// </summary>
-    /// <param name="type">当前语义模型发现的具体 handler 实现类型。</param>
-    /// <returns>可由 CQRS 注册器生成器处理的 handler 接口集合。</returns>
     private static ImmutableArray<INamedTypeSymbol> GetSupportedHandlerInterfaces(INamedTypeSymbol type)
     {
         List<INamedTypeSymbol>? matches = null;
@@ -228,12 +215,8 @@ isEnabledByDefault: true);
     }
 
     /// <summary>
-    ///     将单个实现类型的 handler 接口拆分为直接注册、实现类型反射注册、精确反射注册和兜底 fallback 四类结果。
+    ///     将单个实现类型的 handler 接口拆分为直接注册、实现类型反射注册、精确反射注册与不可静态表示四类结果。
     /// </summary>
-    /// <param name="compilation">当前生成轮次的编译上下文，用于判断类型可访问性。</param>
-    /// <param name="type">需要分析的 handler 实现类型。</param>
-    /// <param name="handlerInterfaces">该实现类型声明的受支持 CQRS handler 接口。</param>
-    /// <returns>供最终生成阶段消费的 handler 候选分析结果。</returns>
     private static HandlerCandidateAnalysis CreateHandlerCandidateAnalysis(
         Compilation compilation,
         INamedTypeSymbol type,
@@ -247,8 +230,7 @@ isEnabledByDefault: true);
             ImmutableArray.CreateBuilder<ReflectedImplementationRegistrationSpec>(handlerInterfaces.Length);
         var preciseReflectedRegistrations =
             ImmutableArray.CreateBuilder<PreciseReflectedRegistrationSpec>(handlerInterfaces.Length);
-        string? reflectionFallbackHandlerTypeDisplayName = null;
-        string? reflectionFallbackHandlerTypeMetadataName = null;
+        string? unsupportedHandlerTypeMetadataName = null;
         foreach (var handlerInterface in handlerInterfaces)
         {
             if (TryAddStaticHandlerRegistration(
@@ -264,15 +246,7 @@ isEnabledByDefault: true);
                 continue;
             }
 
-            // Concrete closed handler contracts should now always map to either direct registrations,
-            // reflected implementation registrations, or precise runtime type references.
-            // If a future Roslyn type shape still slips through this net, keep the generator conservative:
-            // preserve the static registrations we do understand, and let the runtime recover the remaining
-            // interfaces via the existing assembly-level targeted reflection fallback contract.
-            if (canReferenceImplementation)
-                reflectionFallbackHandlerTypeDisplayName ??= implementationTypeDisplayName;
-
-            reflectionFallbackHandlerTypeMetadataName ??= GetReflectionTypeMetadataName(type);
+            unsupportedHandlerTypeMetadataName ??= GetReflectionTypeMetadataName(type);
         }
 
         int? explicitLifetime = TryReadHandlerLifetimeAttribute(type.GetAttributes(), out var classLifetime)
@@ -285,25 +259,13 @@ isEnabledByDefault: true);
             reflectedImplementationRegistrations.ToImmutable(),
             preciseReflectedRegistrations.ToImmutable(),
             canReferenceImplementation ? null : GetReflectionTypeMetadataName(type),
-            reflectionFallbackHandlerTypeDisplayName,
-            reflectionFallbackHandlerTypeMetadataName,
+            unsupportedHandlerTypeMetadataName,
             explicitLifetime);
     }
 
     /// <summary>
-    ///     尝试为单个 handler 接口选择无需程序集级 fallback 的注册表示。
+    ///     尝试为单个 handler 接口选择可静态生成的注册表示。
     /// </summary>
-    /// <param name="compilation">当前生成轮次的编译上下文。</param>
-    /// <param name="handlerInterface">正在分类的关闭 handler 接口。</param>
-    /// <param name="canReferenceImplementation">生成代码是否可直接引用实现类型。</param>
-    /// <param name="implementationTypeDisplayName">实现类型在生成源码中的全限定显示名。</param>
-    /// <param name="implementationLogName">实现类型用于日志输出的稳定显示名。</param>
-    /// <param name="registrations">直接类型注册集合。</param>
-    /// <param name="reflectedImplementationRegistrations">实现类型需要反射解析、接口可直接引用的注册集合。</param>
-    /// <param name="preciseReflectedRegistrations">接口类型需要运行时精确构造的注册集合。</param>
-    /// <returns>
-    ///     当当前接口已经被添加到某个静态注册集合时返回 <see langword="true" />；否则调用方应记录 reflection fallback 元数据。
-    /// </returns>
     private static bool TryAddStaticHandlerRegistration(
         Compilation compilation,
         INamedTypeSymbol handlerInterface,
@@ -441,37 +403,9 @@ isEnabledByDefault: true);
     }
 
     /// <summary>
-    ///     执行 CQRS handler registry 生成管线的最终发射阶段，负责将候选 handler 分析结果汇总为单个
-    ///     <c>CqrsHandlerRegistry.g.cs</c>，并在需要时附带程序集级 reflection fallback 元数据。
+    ///     执行 CQRS handler registry 生成管线的最终发射阶段，将候选 handler 汇总为 <c>CqrsHandlerRegistry.g.cs</c>。
+    ///     若存在无法静态表示的 handler，报告 <c>GF_Cqrs_001</c> 并放弃生成，避免输出不完整的注册器。
     /// </summary>
-    /// <param name="context">用于报告诊断并发射生成源码的源生产上下文。</param>
-    /// <param name="generationEnvironment">
-    ///     当前编译轮次可用的 runtime 合同快照。
-    ///     只有当 CQRS 注册器生成所需的基础契约齐备时，才允许继续生成；当存在
-    ///     <c>CqrsReflectionFallbackAttribute</c> 时，才允许输出依赖 fallback 元数据恢复的注册结果。
-    /// </param>
-    /// <param name="candidates">
-    ///     来自语法和语义分析阶段的 handler 候选结果。
-    ///     集合中可能包含 <see langword="null" /> 占位项，且同一实现类型可能因 partial 声明重复出现，后续会统一去重并聚合。
-    /// </param>
-    /// <remarks>
-    ///     <para>
-    ///         该方法负责发射两类生成结果：注册器类型本体，以及在静态类型信息不足时用于运行时补全注册的程序集级
-    ///         <c>CqrsReflectionFallbackAttribute</c> 元数据。生成这些结果的目标是把可静态确定的 handler 注册尽量前移到编译期，
-    ///         从而减少运行时程序集扫描成本，同时保留对少数复杂类型形态的兼容回退路径。
-    ///     </para>
-    ///     <para>
-    ///         该阶段依赖两个语义前提：一是 runtime 已提供 CQRS 注册器生成所需的基础合同；二是只要存在任何 handler
-    ///         需要通过 reflection fallback 恢复，就必须同时存在承载该元数据的
-    ///         <c>CqrsReflectionFallbackAttribute</c>。如果基础合同缺失，生成器会静默跳过本轮发射；如果候选集合去重后没有任何可注册
-    ///         handler，也会直接跳过 <c>AddSource</c>，避免输出空注册器。
-    ///     </para>
-    ///     <para>
-    ///         当 fallback handler 元数据非空但 runtime 缺少 <c>CqrsReflectionFallbackAttribute</c> 时，
-    ///         该方法会报告 <c>GF_Cqrs_001</c> 并停止发射源码。这样可以避免生成一个表面可用、但会静默漏掉部分 handler 注册的半成品
-    ///         registry。只有在静态注册结果与 fallback 契约同时成立时，才允许调用 <c>AddSource</c>。
-    ///     </para>
-    /// </remarks>
     private static void Execute(
         SourceProductionContext context,
         GenerationEnvironment generationEnvironment,
@@ -493,21 +427,26 @@ isEnabledByDefault: true);
             return;
         }
 
-        var reflectionFallbackEmission = CreateReflectionFallbackEmissionSpec(generationEnvironment, registrations);
+        var unsupportedHandlerNames = registrations
+            .Select(static registration => registration.UnsupportedHandlerTypeMetadataName)
+            .Where(static typeMetadataName => !string.IsNullOrWhiteSpace(typeMetadataName))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static name => name, StringComparer.Ordinal)
+            .Cast<string>()
+            .ToArray();
 
-        if (!CanEmitGeneratedRegistry(
-                generationEnvironment,
-                reflectionFallbackEmission))
+        if (unsupportedHandlerNames.Length > 0)
         {
-            ReportMissingReflectionFallbackContractDiagnostic(
-                context,
-                registrations);
+            context.ReportDiagnostic(Diagnostic.Create(
+                UnsupportedHandlerForStaticRegistrationDiagnostic,
+                Location.None,
+                string.Join(", ", unsupportedHandlerNames)));
             return;
         }
 
         context.AddSource(
             HintName,
-            GenerateSource(generationEnvironment, registrations, reflectionFallbackEmission));
+            GenerateSource(generationEnvironment, registrations));
 
         if (generationEnvironment.GenerateMediator)
         {
@@ -515,64 +454,6 @@ isEnabledByDefault: true);
                 MediatorHintName,
                 GenerateMediatorSource(generationEnvironment, registrations));
         }
-    }
-
-    /// <summary>
-    ///     判断当前轮次是否允许输出生成注册器。
-    /// </summary>
-    /// <param name="generationEnvironment">当前轮次可用的 fallback 合同能力。</param>
-    /// <param name="reflectionFallbackEmission">当前轮次选定的 fallback 元数据发射策略。</param>
-    /// <returns>
-    ///     当没有 handler 依赖 fallback，或 runtime 已提供本轮策略所需的元数据承载重载时返回 <see langword="true" />；
-    ///     否则返回 <see langword="false" />，调用方必须放弃生成以避免输出会静默漏注册的半成品注册器。
-    /// </returns>
-    private static bool CanEmitGeneratedRegistry(
-        GenerationEnvironment generationEnvironment,
-        ReflectionFallbackEmissionSpec reflectionFallbackEmission)
-    {
-        if (!reflectionFallbackEmission.HasFallbackHandlers)
-            return true;
-
-        foreach (var attributeEmission in reflectionFallbackEmission.Attributes)
-        {
-            if (attributeEmission.EmitDirectTypeReferences)
-            {
-                if (!generationEnvironment.SupportsDirectReflectionFallbackTypes)
-                    return false;
-
-                continue;
-            }
-
-            if (!generationEnvironment.SupportsNamedReflectionFallbackTypes)
-                return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    ///     报告当前轮次因缺少 fallback 元数据承载契约而无法安全生成注册器的诊断。
-    /// </summary>
-    /// <param name="context">源生产上下文。</param>
-    /// <param name="registrations">当前轮次汇总后的 handler 注册描述。</param>
-    private static void ReportMissingReflectionFallbackContractDiagnostic(
-        SourceProductionContext context,
-        IReadOnlyList<ImplementationRegistrationSpec> registrations)
-    {
-        var fallbackHandlerTypeMetadataNames = registrations
-            .Select(static registration => registration.ReflectionFallbackHandlerTypeMetadataName)
-            .Where(static typeMetadataName => !string.IsNullOrWhiteSpace(typeMetadataName))
-            .Distinct(StringComparer.Ordinal)
-            .Cast<string>()
-            .ToArray();
-        var handlerList = string.Join(
-            ", ",
-            fallbackHandlerTypeMetadataNames.OrderBy(static name => name, StringComparer.Ordinal));
-        context.ReportDiagnostic(Diagnostic.Create(
-            MissingReflectionFallbackContractDiagnostic,
-            Location.None,
-            handlerList,
-            CqrsReflectionFallbackAttributeMetadataName));
     }
 
     private static List<ImplementationRegistrationSpec> CollectRegistrations(
@@ -598,8 +479,7 @@ isEnabledByDefault: true);
                 candidate.ReflectedImplementationRegistrations,
                 candidate.PreciseReflectedRegistrations,
                 candidate.ReflectionTypeMetadataName,
-                candidate.ReflectionFallbackHandlerTypeDisplayName,
-                candidate.ReflectionFallbackHandlerTypeMetadataName,
+                candidate.UnsupportedHandlerTypeMetadataName,
                 candidate.ExplicitLifetime));
         }
 

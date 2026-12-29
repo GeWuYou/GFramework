@@ -125,64 +125,6 @@ internal sealed partial class CqrsDispatcher
         public NotificationInvoker? Invoker { get; } = invoker;
     }
 
-    /// <summary>Caches binding metadata, behavior presence, and optional pre-wired delegate for polymorphic requests.</summary>
-    private sealed class ResolvedRequestSlot<TResponse>(
-        RequestDispatchBinding<TResponse> binding,
-        bool hasBehaviorRegistration,
-        Func<object, CancellationToken, ValueTask<TResponse>>? cachedInvoker)
-    {
-        /// <summary>Gets the request dispatch binding associated with the message type pair.</summary>
-        public RequestDispatchBinding<TResponse> Binding { get; } = binding;
-
-        /// <summary>Gets whether any pipeline behavior descriptor exists for this request/response pair.</summary>
-        public bool HasBehaviorRegistration { get; } = hasBehaviorRegistration;
-
-        /// <summary>Gets the pre-wired execution delegate when handler and behaviors are cacheable.</summary>
-        public Func<object, CancellationToken, ValueTask<TResponse>>? CachedInvoker { get; } = cachedInvoker;
-    }
-
-    /// <summary>Caches binding metadata, behavior presence, and optional pre-wired delegate for polymorphic streams.</summary>
-    private sealed class ResolvedStreamSlot<TResponse>(
-        StreamDispatchBinding<TResponse> binding,
-        bool hasBehaviorRegistration,
-        Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? cachedInvoker)
-    {
-        /// <summary>Gets the stream dispatch binding associated with the message type pair.</summary>
-        public StreamDispatchBinding<TResponse> Binding { get; } = binding;
-
-        /// <summary>Gets whether any stream pipeline behavior descriptor exists for this request/response pair.</summary>
-        public bool HasBehaviorRegistration { get; } = hasBehaviorRegistration;
-
-        /// <summary>Gets the pre-wired execution delegate when handler and behaviors are cacheable.</summary>
-        public Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? CachedInvoker { get; } = cachedInvoker;
-    }
-
-    /// <summary>Adapts a strongly typed pre-wired request delegate for polymorphic <see cref="object" /> dispatch.</summary>
-    private sealed class PrewiredRequestEntry<TRequest, TResponse>(
-        Func<TRequest, CancellationToken, ValueTask<TResponse>> typedInvoker)
-        where TRequest : IRequest<TResponse>
-    {
-        /// <summary>Casts the incoming request object and invokes the pre-wired delegate.</summary>
-        /// <param name="request">The boxed or reference request instance.</param>
-        /// <param name="cancellationToken">The operation cancellation token.</param>
-        /// <returns>The handler response.</returns>
-        public ValueTask<TResponse> InvokeObject(object request, CancellationToken cancellationToken) =>
-            typedInvoker((TRequest)request, cancellationToken);
-    }
-
-    /// <summary>Adapts a strongly typed pre-wired stream delegate for polymorphic <see cref="object" /> dispatch.</summary>
-    private sealed class PrewiredStreamEntry<TRequest, TResponse>(
-        Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> typedInvoker)
-        where TRequest : IStreamRequest<TResponse>
-    {
-        /// <summary>Casts the incoming stream request object and invokes the pre-wired delegate.</summary>
-        /// <param name="request">The boxed or reference stream request instance.</param>
-        /// <param name="cancellationToken">The enumeration cancellation token.</param>
-        /// <returns>The response sequence.</returns>
-        public IAsyncEnumerable<TResponse> InvokeObject(object request, CancellationToken cancellationToken) =>
-            typedInvoker((TRequest)request, cancellationToken);
-    }
-
     /// <summary>Terminal request pipeline node bound to a cached handler instance.</summary>
     private sealed class CachedTerminalRequestStep<TRequest, TResponse>(
         IRequestHandler<TRequest, TResponse> handler)
@@ -361,8 +303,6 @@ internal sealed partial class CqrsDispatcher
             _requestSlots = [];
             _notificationSlots = [];
             _streamSlots = [];
-            _polymorphicRequestSlots.Clear();
-            _polymorphicStreamSlots.Clear();
             _requestBehaviorPresenceCache.Clear();
             _streamBehaviorPresenceCache.Clear();
             Volatile.Write(ref _resolvedNotificationPublisher, null);
@@ -456,29 +396,6 @@ internal sealed partial class CqrsDispatcher
         }
 
         return false;
-    }
-
-    /// <summary>
-    ///     在未释放前提下向多态槽位缓存插入条目，确保与 <see cref="Dispose" /> 并发时不会残留已释放实例引用。
-    /// </summary>
-    /// <param name="target">目标多态槽位字典。</param>
-    /// <param name="key">请求与响应类型组合键。</param>
-    /// <param name="slot">要缓存的槽位实例。</param>
-    private void StorePolymorphicSlot(
-        ConcurrentDictionary<MessageTypePair, object> target,
-        MessageTypePair key,
-        object slot)
-    {
-        if (_disposed)
-            return;
-
-        lock (_slotSync)
-        {
-            if (_disposed)
-                return;
-
-            target.TryAdd(key, slot);
-        }
     }
 
     private void StoreSlot(ref object?[] slots, int slotId, object value)
