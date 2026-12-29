@@ -44,7 +44,7 @@ public static class NodeExtensions
 
         var cancellationRegistration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(
-                static state => ((TaskCompletionSource<bool>)state!).TrySetCanceled(),
+                static (state, token) => CancelWaitCompletion((TaskCompletionSource<bool>)state!, token),
                 completion)
             : default;
 
@@ -74,6 +74,17 @@ public static class NodeExtensions
                     node.Disconnect(Node.SignalName.TreeExiting, onExiting);
             }
         }
+    }
+
+    /// <summary>
+    ///     使用调用方的取消令牌取消等待任务（纯托管可测试辅助），确保 <see cref="OperationCanceledException.CancellationToken" /> 与调用方令牌一致。
+    /// </summary>
+    /// <param name="completion">等待就绪的任务完成源。</param>
+    /// <param name="cancellationToken">触发取消的令牌。</param>
+    internal static void CancelWaitCompletion(TaskCompletionSource<bool> completion, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(completion);
+        completion.TrySetCanceled(cancellationToken);
     }
 
     /// <summary>

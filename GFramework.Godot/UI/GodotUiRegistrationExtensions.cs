@@ -410,7 +410,9 @@ public static class GodotUiRegistrationExtensions
             {
                 token.ThrowIfCancellationRequested();
                 onBind?.Invoke(context);
-                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl, route.Key));
+                // 预创建控件的释放权归属路由注册级停机回调（onDisposeOnStop），单次打开包装视图保持 ownsControl: false，
+                // 避免首次 OpenAsync 取消或失败回滚时提前 QueueFree 导致后续无法重试打开。
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
             },
             onBind is null
                 ? null
@@ -420,7 +422,7 @@ public static class GodotUiRegistrationExtensions
                     onBind(context);
                     return Task.CompletedTask;
                 },
-            onDisposeUnused: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
+            onDisposeOnStop: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
     }
 
     /// <summary>
@@ -457,7 +459,9 @@ public static class GodotUiRegistrationExtensions
             {
                 token.ThrowIfCancellationRequested();
                 onBind?.Invoke(args, context);
-                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl, route.Key));
+                // 预创建控件的释放权归属路由注册级停机回调（onDisposeOnStop），单次打开包装视图保持 ownsControl: false，
+                // 避免首次 OpenAsync 取消或失败回滚时提前 QueueFree 导致后续无法重试打开。
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
             },
             onBind is null
                 ? null
@@ -467,7 +471,7 @@ public static class GodotUiRegistrationExtensions
                     onBind(args, context);
                     return Task.CompletedTask;
                 },
-            onDisposeUnused: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
+            onDisposeOnStop: ownsControl ? _ => DisposeUnusedRetainedControl(instance) : null);
     }
 
     /// <summary>

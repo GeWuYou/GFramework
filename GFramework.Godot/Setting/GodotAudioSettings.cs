@@ -128,44 +128,82 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, warnIfMissing: true, ownedMutedBuses);
         }
 
+        var masterIdx = string.IsNullOrWhiteSpace(map.Master) ? -1 : backend.GetBusIndex(map.Master);
         var uiTargets = map.GetEffectiveUiTargets();
+        ApplyUiTargets(settings, map, backend, logger, fallbackWarning, bgmTargets, sfxTargets, uiTargets, masterIdx, ownedMutedBuses);
+        ApplyAmbientTargets(settings, map, backend, logger, fallbackWarning, bgmTargets, sfxTargets, uiTargets, masterIdx, ownedMutedBuses);
+    }
+
+    private static void ApplyUiTargets(
+        AudioSettings settings,
+        AudioBusMap map,
+        IGodotAudioBackend backend,
+        ILogger? logger,
+        Action<string>? fallbackWarning,
+        IReadOnlyList<AudioBusTarget> bgmTargets,
+        IReadOnlyList<AudioBusTarget> sfxTargets,
+        IReadOnlyList<AudioBusTarget> uiTargets,
+        int masterIdx,
+        HashSet<int> ownedMutedBuses)
+    {
         var warnMissingUi = map.UiTargets is { Count: > 0 };
         foreach (var target in uiTargets)
         {
             if (string.IsNullOrWhiteSpace(target.Name) ||
+                string.Equals(target.Name, map.Master, StringComparison.Ordinal) ||
                 ContainsBusName(sfxTargets, target.Name) ||
                 ContainsBusName(bgmTargets, target.Name))
             {
                 continue;
             }
 
+            var uiIdx = backend.GetBusIndex(target.Name);
+            if (uiIdx >= 0 && uiIdx == masterIdx)
+            {
+                continue;
+            }
+
             ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.UiVolume, forceMute: false, warnIfMissing: warnMissingUi, ownedMutedBuses);
         }
+    }
 
+    private static void ApplyAmbientTargets(
+        AudioSettings settings,
+        AudioBusMap map,
+        IGodotAudioBackend backend,
+        ILogger? logger,
+        Action<string>? fallbackWarning,
+        IReadOnlyList<AudioBusTarget> bgmTargets,
+        IReadOnlyList<AudioBusTarget> sfxTargets,
+        IReadOnlyList<AudioBusTarget> uiTargets,
+        int masterIdx,
+        HashSet<int> ownedMutedBuses)
+    {
         var ambientTargets = map.GetEffectiveAmbientTargets();
-        if (ambientTargets.Count > 0)
+        if (ambientTargets.Count == 0)
         {
-            var masterIdx = string.IsNullOrWhiteSpace(map.Master) ? -1 : backend.GetBusIndex(map.Master);
-            var warnMissingAmbient = map.AmbientTargets is { Count: > 0 };
-            foreach (var target in ambientTargets)
+            return;
+        }
+
+        var warnMissingAmbient = map.AmbientTargets is { Count: > 0 };
+        foreach (var target in ambientTargets)
+        {
+            if (string.IsNullOrWhiteSpace(target.Name) ||
+                string.Equals(target.Name, map.Master, StringComparison.Ordinal) ||
+                ContainsBusName(bgmTargets, target.Name) ||
+                ContainsBusName(sfxTargets, target.Name) ||
+                ContainsBusName(uiTargets, target.Name))
             {
-                if (string.IsNullOrWhiteSpace(target.Name) ||
-                    string.Equals(target.Name, map.Master, StringComparison.Ordinal) ||
-                    ContainsBusName(bgmTargets, target.Name) ||
-                    ContainsBusName(sfxTargets, target.Name) ||
-                    ContainsBusName(uiTargets, target.Name))
-                {
-                    continue;
-                }
-
-                var ambientIdx = backend.GetBusIndex(target.Name);
-                if (ambientIdx >= 0 && ambientIdx == masterIdx)
-                {
-                    continue;
-                }
-
-                ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.AmbientVolume, forceMute: false, warnIfMissing: warnMissingAmbient, ownedMutedBuses);
+                continue;
             }
+
+            var ambientIdx = backend.GetBusIndex(target.Name);
+            if (ambientIdx >= 0 && ambientIdx == masterIdx)
+            {
+                continue;
+            }
+
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.AmbientVolume, forceMute: false, warnIfMissing: warnMissingAmbient, ownedMutedBuses);
         }
     }
 

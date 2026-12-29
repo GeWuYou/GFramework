@@ -62,7 +62,7 @@ var title = new Label { Name = "Title", Text = "Ready" };
 hud.AddChild(title);
 await title.WaitUntilReadyAsync();
 
-if (oldPanel.IsValidNode())
+if (oldPanel is not null && GodotObject.IsInstanceValid(oldPanel) && !oldPanel.IsQueuedForDeletion())
 {
     oldPanel.QueueFree();
 }

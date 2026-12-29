@@ -354,20 +354,35 @@ public sealed partial class UiService
 
         foreach (var registration in _registrations.Values)
         {
-            if (!registration.Options.RetainInstance ||
-                registration.DisposeUnused is not { } disposeUnused ||
-                !_openedRetainedRoutes.Add(registration.Key))
+            if (!registration.Options.RetainInstance)
             {
                 continue;
             }
 
-            try
+            if (registration.DisposeUnused is { } disposeUnused &&
+                _openedRetainedRoutes.Add(registration.Key))
             {
-                await disposeUnused(CancellationToken.None).ConfigureAwait(true);
+                try
+                {
+                    await disposeUnused(CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
             }
-            catch (Exception exception)
+
+            if (registration.DisposeOnStop is { } disposeOnStop &&
+                _disposedOnStopRoutes.Add(registration.Key))
             {
-                errors.Add(exception);
+                try
+                {
+                    await disposeOnStop(CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
             }
         }
 

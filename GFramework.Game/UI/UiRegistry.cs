@@ -64,6 +64,11 @@ public sealed class UiRegistry
     ///     Optional cleanup callback invoked on the host dispatcher during <see cref="UiService.StopAsync" /> when this retained route
     ///     was never opened, allowing framework-owned pre-created controls to be disposed without leaking.
     /// </param>
+    /// <param name="onDisposeOnStop">
+    ///     Optional registration-level cleanup callback invoked exactly once on the host dispatcher during
+    ///     <see cref="UiService.StopAsync" /> after open and cached views are detached and disposed, suitable for
+    ///     framework-owned pre-created controls whose per-open rollback must leave the control retryable.
+    /// </param>
     /// <returns>This registry for composition.</returns>
     /// <exception cref="ArgumentException">
     ///     <paramref name="route" /> enables <see cref="UiRouteOptions.AllowMultiple" />, which is incompatible with
@@ -73,7 +78,8 @@ public sealed class UiRegistry
         UiRoute<TArgs> route,
         Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory,
         Func<IUiView, TArgs, UiViewContext, CancellationToken, Task>? onRebind = null,
-        Func<CancellationToken, ValueTask>? onDisposeUnused = null)
+        Func<CancellationToken, ValueTask>? onDisposeUnused = null,
+        Func<CancellationToken, ValueTask>? onDisposeOnStop = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
@@ -100,7 +106,8 @@ public sealed class UiRegistry
                 ? null
                 : (view, args, handle, service, token) =>
                     onRebind(view, (TArgs)args!, service.CreateRetainedViewContext(route.Key, handle), token),
-            DisposeUnused: onDisposeUnused));
+            DisposeUnused: onDisposeUnused,
+            DisposeOnStop: onDisposeOnStop));
         return this;
     }
 
@@ -114,12 +121,17 @@ public sealed class UiRegistry
     ///     Optional cleanup callback invoked on the host dispatcher during <see cref="UiService.StopAsync" /> when this retained route
     ///     was never opened.
     /// </param>
+    /// <param name="onDisposeOnStop">
+    ///     Optional registration-level cleanup callback invoked exactly once on the host dispatcher during
+    ///     <see cref="UiService.StopAsync" /> after open and cached views are detached and disposed.
+    /// </param>
     /// <returns>This registry for composition.</returns>
     public UiRegistry RegisterRetained(
         UiRoute route,
         Func<UiViewContext, CancellationToken, Task<IUiView>> factory,
         Func<IUiView, UiViewContext, CancellationToken, Task>? onRebind = null,
-        Func<CancellationToken, ValueTask>? onDisposeUnused = null)
+        Func<CancellationToken, ValueTask>? onDisposeUnused = null,
+        Func<CancellationToken, ValueTask>? onDisposeOnStop = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
@@ -127,7 +139,8 @@ public sealed class UiRegistry
             route,
             (_, context, token) => factory(context, token),
             onRebind is null ? null : (view, _, context, token) => onRebind(view, context, token),
-            onDisposeUnused);
+            onDisposeUnused,
+            onDisposeOnStop);
     }
 
     /// <summary>Registers a dialog whose view submits a typed result through its explicit context.</summary>

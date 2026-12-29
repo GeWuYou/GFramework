@@ -77,4 +77,20 @@ public sealed class NodeExtensionsContractTests
             }
         });
     }
+
+    /// <summary>验证取消等待就绪完成源时保留调用方的精确 CancellationToken。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task CancelWaitCompletion_Should_PreserveCallerCancellationToken()
+    {
+        using var cts = new CancellationTokenSource();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        NodeExtensions.CancelWaitCompletion(tcs, cts.Token);
+
+        var exception = await Assert.ThrowsAsync<TaskCanceledException>(
+            async () => await tcs.Task.ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.That(exception?.CancellationToken, Is.EqualTo(cts.Token));
+    }
 }

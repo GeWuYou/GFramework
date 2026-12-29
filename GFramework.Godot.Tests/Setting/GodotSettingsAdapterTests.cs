@@ -134,6 +134,37 @@ public sealed class GodotSettingsAdapterTests
         });
     }
 
+    /// <summary>验证 <see cref="AudioBusMap.UiTargets" /> 包含主总线时被防劫持跳过，既不覆写 Master 音量也不撤销 Master 静音。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_UiTargets_Should_NeverHijackMasterVolumeOrMute()
+    {
+        var audioData = new AudioSettings
+        {
+            MasterVolume = 1.0f,
+            MasterMuted = true,
+            UiVolume = 0.5f,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            UiTargets = [new AudioBusTarget("HudUi", -2f), new AudioBusTarget("Master", -30f)],
+        };
+        var backend = new FakeAudioBackend(["Master", "Music", "SFX", "HudUi"]);
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        var halfDb = 20f * MathF.Log10(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("HudUi"), Is.EqualTo(-2f + halfDb).Within(0.01f));
+            Assert.That(backend.GetVolumeDb("Master"), Is.EqualTo(0f).Within(0.01f));
+            Assert.That(backend.GetMuted("Master"), Is.True);
+        });
+    }
+
     /// <summary>
     ///     验证 <see cref="GodotAudioSettings" /> 支持多音效总线目标、基准分贝偏移、静音下限钳制，并对缺失总线输出警告日志。
     /// </summary>
