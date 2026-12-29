@@ -178,7 +178,7 @@ public sealed class GodotRuntimeExtensionsTests
                 "unregisterPause",
                 "detachBridge",
             ]));
-            Assert.That(callThreads.All(item => item.ThreadId == dispatcher.ThreadId), Is.True);
+            Assert.That(callThreads.TrueForAll(item => item.ThreadId == dispatcher.ThreadId), Is.True);
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(dispatchCountBeforeSecondDestroy));
             pauseManager.Verify(m => m.RegisterHandler(pauseHandler), Times.Once);
             pauseManager.Verify(m => m.UnregisterHandler(pauseHandler), Times.Once);
@@ -255,8 +255,8 @@ public sealed class GodotRuntimeExtensionsTests
         Assert.That(dispatcher.InvokeCount, Is.Zero);
 
         var initError = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Task.Run(() => lifecycle.InitializeAsync())).ConfigureAwait(false);
-        await Task.Run(() => lifecycle.DestroyAsync().AsTask()).ConfigureAwait(false);
+            () => Task.Run(() => lifecycle.InitializeAsync(CancellationToken.None), CancellationToken.None)).ConfigureAwait(false);
+        await Task.Run(() => lifecycle.DestroyAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
@@ -267,7 +267,7 @@ public sealed class GodotRuntimeExtensionsTests
         });
     }
 
-    /// <summary>验证存在异步前置组件切换线程后，Architecture 仍能安全完成运行时初始化与销毁。</summary>
+    /// <summary>验证存在异步前置组件切换线程后，Architecture 会在启动阶段经调度器派发桥接组件初始化并安全完成销毁。</summary>
     /// <returns>表示异步测试完成的任务。</returns>
     [Test]
     public async Task AddGodotGameRuntime_ArchitectureLifecycle_Should_DispatchBridgeStartupAcrossAsyncPreComponent()
@@ -276,15 +276,24 @@ public sealed class GodotRuntimeExtensionsTests
         var arch = new BridgeDispatchTestArchitecture(dispatcher);
 
         await arch.InitializeAsync().ConfigureAwait(false);
+        var startupDispatchCount = dispatcher.InvokeCount;
+        var startupCallbackThreads = dispatcher.SnapshotCallbackThreads();
         await arch.DestroyAsync().ConfigureAwait(false);
 
-        Assert.That(dispatcher.InvokeCount, Is.GreaterThan(0));
+        Assert.Multiple(() =>
+        {
+            // 仅在 InitializeAsync 期间断言调度次数，避免 DestroyAsync 中暂停管理器的释放调用掩盖桥接启动派发缺失。
+            Assert.That(startupDispatchCount, Is.EqualTo(1));
+            Assert.That(startupCallbackThreads, Is.EqualTo((int[])[dispatcher.ThreadId]));
+            Assert.That(arch.PreComponentCompletedOnThreadId, Is.Not.EqualTo(dispatcher.ThreadId));
+        });
     }
 
     /// <summary>模拟 Godot 单一主线程的专用调度器，确保回调线程与 ThreadPool 工作线程严格区分。</summary>
     private sealed class DedicatedThreadGameDispatcher : IGameDispatcher, IDisposable
     {
-        private readonly BlockingCollection<Action> _queue = new();
+        private readonly BlockingCollection<Action> _queue = [];
+        private readonly ConcurrentQueue<int> _callbackThreads = [];
         private readonly Thread _thread;
         private int _invokeCount;
         private int _disposed;
@@ -306,6 +315,10 @@ public sealed class GodotRuntimeExtensionsTests
         /// <summary>获取累计派发调用次数。</summary>
         public int InvokeCount => Volatile.Read(ref _invokeCount);
 
+        /// <summary>获取已执行回调所在的托管线程标识快照。</summary>
+        /// <returns>按执行顺序记录的线程标识数组。</returns>
+        public int[] SnapshotCallbackThreads() => [.. _callbackThreads];
+
         /// <inheritdoc />
         public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
         {
@@ -314,6 +327,7 @@ public sealed class GodotRuntimeExtensionsTests
             Interlocked.Increment(ref _invokeCount);
             if (Environment.CurrentManagedThreadId == _thread.ManagedThreadId)
             {
+                _callbackThreads.Enqueue(Environment.CurrentManagedThreadId);
                 return callback();
             }
 
@@ -323,6 +337,7 @@ public sealed class GodotRuntimeExtensionsTests
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    _callbackThreads.Enqueue(Environment.CurrentManagedThreadId);
                     callback().GetAwaiter().GetResult();
                     tcs.TrySetResult();
                 }
@@ -334,7 +349,7 @@ public sealed class GodotRuntimeExtensionsTests
                 {
                     tcs.TrySetException(ex);
                 }
-            });
+            }, CancellationToken.None);
             return tcs.Task;
         }
 
@@ -360,19 +375,24 @@ public sealed class GodotRuntimeExtensionsTests
         }
     }
 
-    private sealed class YieldingAsyncPreComponent : IAsyncInitializable
+    private sealed class YieldingAsyncPreComponent(Action<int> onCompletedThread) : IAsyncInitializable
     {
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             await Task.Run(static () => Task.Yield(), cancellationToken).ConfigureAwait(false);
+            onCompletedThread(Environment.CurrentManagedThreadId);
         }
     }
 
     private sealed class BridgeDispatchTestArchitecture(IGameDispatcher dispatcher) : Architecture
     {
+        public int PreComponentCompletedOnThreadId { get; private set; } = -1;
+
         protected override void ConfigureServices(IServiceCollection services)
         {
-            services.AddComponent(_ => new YieldingAsyncPreComponent(), order: 10);
+            services.AddComponent(
+                _ => new YieldingAsyncPreComponent(id => PreComponentCompletedOnThreadId = id),
+                order: 10);
             services.AddGodotGameRuntime(
                 dispatcher,
                 new UiRegistry(),

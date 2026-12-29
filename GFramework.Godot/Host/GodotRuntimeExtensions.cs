@@ -202,8 +202,8 @@ public static class GodotRuntimeExtensions
             return new GodotRuntimeBridgeLifecycle(
                 dispatcher,
                 pauseManager,
-                () => ResolvePauseHandlerIfLive(uiRoot, sceneRoot, existingPauseHandler, pauseLogger),
-                () => WireInputBridgeIfLive(uiRoot, uiService, wireInputBridge));
+                resolvePauseHandler: () => ResolvePauseHandlerIfLive(uiRoot, sceneRoot, existingPauseHandler, pauseLogger),
+                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, uiService, wireInputBridge));
         }
 
         /// <inheritdoc />
@@ -262,7 +262,7 @@ public static class GodotRuntimeExtensions
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Node hierarchy.")]
-        private static IPauseHandler? ResolvePauseHandlerIfLive(
+        private static GodotPauseHandler? ResolvePauseHandlerIfLive(
             IUiHost uiRoot,
             ISceneRoot sceneRoot,
             GodotPauseHandler? existingPauseHandler,
