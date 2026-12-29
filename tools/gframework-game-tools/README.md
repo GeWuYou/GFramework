@@ -1,48 +1,121 @@
-# GFramework game tools
+# GFramework Game Tools (`gframework-game-tools`)
 
-Python 3.11+, standard library only. The game owns `dev.py`, export presets, process permissions,
-smoke scenarios, success markers, and pinned lockfiles. Use the standalone snapshot without a network
-or source checkout at run time. From this directory, install in a clean game task branch with
-`python3 vendor.py /path/to/game/scripts --version 1.7.0` and repeat with `--check` to compare the
-versioned source, `LICENSE`, and SHA-256 manifest. Review the diff before committing. Change shared code here
-and update the version for subsequent distributions.
+Standard installable Python 3.11+ toolkit (`gft` CLI + reusable Python modules) with zero mandatory
+third-party runtime dependencies for Godot/.NET game build, quality gates, localization, UI/audio
+verification, export, and Conventional Commits release automation.
 
-## Included Modules (`1.7.0`)
+## Installation
 
-- `toolchain`: Pinned .NET/Godot binary & export template resolution with SHA-512 verification. Set
-  `toolchain.CACHE_NAMESPACE` at the game entrypoint before resolving tools.
-- `development`: Locked NuGet restore profiles, build/test commands, marker checks, isolated Linux
-  Xvfb capture (`run_isolated_capture`), and concurrent step execution (`run_parallel_tasks`, `execute_check_steps`).
-- `runtime`: Checkout-scoped native process receipt, explicit task binding (`bind`), subreaper supervision, status, and safe stop/destroy.
-- `export`: Temporary PE version stamping for `export_presets.cfg`, extensible `run_export_command` (`extra_env`, `extra_export_args`, `skip_import`), export layout validation (`verify_export_layout`), and export opening smoke runner.
-- `quality`: File-size governance scanning (including `--no-baseline` strict mode), baseline monotonicity checks, and exemption parsing.
-- `release`: Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator.
-- `snapshot`, `snapshot_gitea`, `snapshot_release`: Windows x64 bundle verification, zip packaging,
-  Gitea V4 Actions Artifact upload/retention pruning, immutable tag & Gitea Release publishing, and
-  shared `snapshot_cli_main`.
-- `ai_editor`: Optional pinned Godot AI add-on setup, checkout-local editor settings, and verified MCP bridge.
-- `audit`: Isolated Xvfb UI readability audit runner, `UiAuditManifest` v1 verification, and Markdown reporting.
-- `test_runners`: NUnit `Category=` suite runner (balance-sim/fuzz) and dual-process headless networking smoke helper.
-- `po_codec`: Pure-Python GNU gettext `.po` parser, canonical UTF-8 serializer, `.NET` composite format validator, and Han character detector.
-- `localization`: Multi-domain `.po` catalog manifest loader, cross-file deduplication, locale/domain/placeholder parity checks, canonical `Ordinal` sorting, flat-to-split migration, and `project.godot` `locale/translations` synchronization.
-- `font_glyph_check`: Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and `.po` + extra-text glyph coverage validation against bundled font stacks.
-- `dev_probe`: Isolated Linux Xvfb scripted development probe runner (`--dev-script` / `--dev-script-file`) and `GodotDevScriptReport` v1 JSON verification.
-- `localization_ref_check`: Config-driven static C#/JSON localization key reference, format-arity, interpolated-template, enum-family, opt-in unused-key (`L10N106`), UI readability probe prefix-sync checker, and `cli_main`.
-- `localization_hygiene`: Static C# UI hardcoded text literal (`L10N201`), `.po` leading/trailing whitespace parity (`L10N202`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
-- `png_io`: Stdlib-only 8-bit PNG reader (`read_png`, RGB/RGBA/Grayscale/Grayscale+Alpha/Indexed) and writer (`write_png`, `PngImage`).
-- `ui_theme_gate`: Static `.tscn`/`.tres` theme discipline checker (`THEME001`–`THEME003`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
-- `ui_chrome_gate`: Static and `png_io`-backed UI border/chrome safety gate (`UIB001`–`UIB005`), plug-in rules (`register_rule`, `extra_rules`), and `cli_main`.
-- `bake_ui_chrome`: Deterministic 4× supersampled procedural 9-slice PNG chrome baker (`bake_nine_slice`, `bake_chrome_batch`, `cli_main`) emitting transparent-border assets compatible with `ui_chrome_gate`.
-- `ui_layout_guards`: Static Godot `.tscn`/`.cs` layout safety gate (`UIL001`–`UIL004`: oversized/negative `custom_minimum_size`, unwrapped labels, C# Frame-0 measure anti-patterns, nested scroll containers), plug-in rules, and `cli_main`.
-- `audio_gate`: Pure-stdlib WAV PCM acoustic & asset gate (`AUD001`–`AUD006`: sample rate, channels, duration, clipping/silence/DC offset, file size, cue manifest consistency), plug-in rules, and `cli_main`.
-- `edition_strip`: Policy-free build-time allowlist filter for JSON documents, GNU gettext `.po` catalogs, and Godot `GDPC` `.pck` archives (`strip_json_document`, `strip_po_file`, `strip_pck_archive`, `apply_edition_strip`, `cli_main`).
+Install the prebuilt wheel attached to a GFramework GitHub Release (or build locally from source):
 
-Run `python3 -m unittest discover` locally to verify all modules and vendoring integrity.
+```bash
+# Install from a downloaded GitHub Release wheel
+python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
 
-### Native execution helpers
+# Or install directly from this directory in editable mode
+python3 -m pip install -e tools/gframework-game-tools
 
-In development.py, run_godot_import retries once only for the Mono import teardown
-signature and exit -6. On process failure raise development.NativeProcessError(message, returncode, output)
-using the captured output of that attempt. Ordinary ToolError failures are never retried. isolated_xvfb_env scopes display and user data to temporary storage.
-Pass game-specific cases, rejection_marker, success_marker and expected_exit to
-verify_invalid_launch. The caller owns process supervision and timeout enforcement.
+# Verify CLI installation
+gft --version
+gft version --json
+```
+
+Optional image helpers (such as Pillow-backed tooling) can be requested with `[imaging]`.
+
+## Declarative `game_tools.toml`
+
+Place `game_tools.toml` at your game repository root. `gft` auto-discovers it upward to the Git
+root (or pass `--config <path>`):
+
+```toml
+[project]
+name = "MyGame"
+solution = "MyGame.sln"
+game_csproj = "game/MyGame.csproj"
+core_csproj = "src/MyGame.Core/MyGame.Core.csproj"
+tests_csproj = ["tests/*/*.csproj"]
+godot_project_dir = "game"
+smoke_marker = "MY_GAME_SMOKE_PASS"
+godot_version = "4.8"
+
+[paths]
+artifacts_dir = "artifacts"
+logs_dir = "artifacts/logs"
+locale_dir = "game/localization"
+localization_manifest = "scripts/localization/domains.json"
+ui_theme_path = "game/presentation/theme.tres"
+ui_scenes = ["game"]
+audio_dir = "game/assets/audio"
+python_tests_dir = "scripts/tests"
+
+[gates]
+python_tests = true
+
+[gates.file_size]
+enabled = true
+no_baseline = true
+excluded_prefixes = ["game/addons/"]
+
+[gates.localization]
+enabled = true
+check_unused_keys = true
+
+[gates.ui_theme]
+enabled = true
+min_font_size = 12
+max_inline_overrides = 0
+
+[[gates.extra]]
+name = "custom-audit"
+command = ["{python}", "scripts/custom_audit.py", "--check"]
+release_only = false
+timeout = 120
+
+[export]
+default_output_dir = "artifacts/exports"
+presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
+
+[release]
+pre_1_0 = true
+tag_prefix = "v"
+provider = "github"
+```
+
+## `gft` CLI Overview
+
+- **Lifecycle & Native**: `gft doctor`, `gft bootstrap-tools`, `gft bootstrap-templates`, `gft restore`,
+  `gft build`, `gft test`, `gft import`, `gft smoke`, `gft check [--release] [--parallel] [--gates-only]`,
+  `gft run`, `gft editor`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
+- **Export & Release**: `gft export --preset <rid-or-name>`, `gft export-smoke --artifact <path>`,
+  `gft edition-strip`, `gft auto-tag [--dry-run]`
+- **Quality Gates**: `gft check-file-size`, `gft check-localization`, `gft format-localization`,
+  `gft check-l10n-hygiene`, `gft check-ui-theme`, `gft check-ui-chrome`, `gft check-ui-layout`,
+  `gft check-audio`, `gft bake-ui-chrome`
+
+## Included Python Modules (`2.0.0`)
+
+All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
+
+- `config`, `cli`, `dev_cli`, `auto_tag_cli`: Declarative `game_tools.toml` schema, unified `gft` CLI,
+  workflow orchestrator, and reusable Conventional Commits GitHub auto-tagger.
+- `toolchain`, `development`, `runtime`, `export`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
+  Pinned .NET/Godot resolution, locked restores, isolated Xvfb capture, task-scoped runtime supervision,
+  export version stamping/layout verification, and probe/audit runners.
+- `quality`, `release`, `snapshot`, `snapshot_gitea`, `snapshot_release`: File-size governance, SemVer
+  release/snapshot calculators, and release bundle publishing.
+- `po_codec`, `localization`, `localization_ref_check`, `localization_hygiene`, `font_glyph_check`:
+  Multi-domain `.po` management, static C#/JSON key/arity verification, UI text hygiene, and font glyph checks.
+- `png_io`, `ui_theme_gate`, `ui_chrome_gate`, `bake_ui_chrome`, `ui_layout_guards`, `audio_gate`, `edition_strip`:
+  Stdlib PNG codec, UI theme/chrome/layout gates, procedural 9-slice chrome baker, acoustic WAV gate,
+  and JSON/`.po`/`.pck` allowlist stripping.
+
+## Development & Legacy Vendoring
+
+Run the full test suite locally:
+
+```bash
+python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
+```
+
+Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.0.0` remains
+available for repositories migrating from vendored copies to the standard wheel distribution.
