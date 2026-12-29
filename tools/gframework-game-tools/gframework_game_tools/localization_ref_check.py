@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 from .localization import LocalizationConfigError, LocalizationManifest, load_manifest
 from .po_codec import LocalizationDiagnostic, parse_dotnet_format, parse_po_file
@@ -32,6 +33,38 @@ INTERP_KEY_RE = re.compile(r'\$"([a-z0-9][a-z0-9_]*\.[^"\r\n]+)"')
 HOLE_RE = re.compile(r"\{([^}]+)\}")
 ENUM_DECL_RE = re.compile(r"\benum\s+(\w+)\s*(?::\s*\w+\s*)?\{([^}]+)\}", re.DOTALL)
 PASS_THROUGH_ARGS_RE = re.compile(r"^(?:args|arguments|parameters|formatArgs)$")
+TYPED_REF_RE = re.compile(
+    r"(?:\bLocalizationKeys\s*\.|\.)(?=\s*([^\W\d]\w*)\s*\.\s*([^\W\d]\w*)\b)"
+)
+
+_LETTER_OR_DIGIT_CATEGORIES: frozenset[str] = frozenset({"Lu", "Ll", "Lt", "Lm", "Lo", "Nd"})
+_IDENT_START_CATEGORIES: frozenset[str] = frozenset({"Lu", "Ll", "Lt", "Lm", "Lo", "Nl"})
+_RESERVED_OBJECT_MEMBERS: frozenset[str] = frozenset({
+    "ToString",
+    "Equals",
+    "GetHashCode",
+    "GetType",
+    "ReferenceEquals",
+})
+_RESERVED_GROUP_NAMES: frozenset[str] = frozenset({
+    "LocalizationKeys",
+    "TypedLocalizationAccessor",
+    "_service",
+    "AllPrefixes",
+    "AllKeys",
+    "RawKeyPattern",
+})
+_CS_KEYWORDS: frozenset[str] = frozenset({
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+    "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+    "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+    "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+    "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+    "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+    "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
+    "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual",
+    "void", "volatile", "while",
+})
 
 
 @dataclass(frozen=True)
@@ -341,6 +374,192 @@ def _check_direct_calls(
     return checked
 
 
+def _flush_pascal_token(tokens: list[str], buffer: list[str]) -> None:
+    if not buffer:
+        return
+    token = "".join(buffer)
+    buffer.clear()
+    tokens.append(token.upper() if len(token) == 1 else token[0].upper() + token[1:])
+
+
+def sanitize_identifier(raw_name: str, fallback_prefix: str, *, avoid_object_members: bool = True) -> str:
+    """Mirror ``PoLocalizationGenerator.SanitizeIdentifier`` from ``GFramework.Godot.SourceGenerators``."""
+    tokens: list[str] = []
+    current: list[str] = []
+    for ch in raw_name:
+        if unicodedata.category(ch) in _LETTER_OR_DIGIT_CATEGORIES:
+            current.append(ch)
+            continue
+        _flush_pascal_token(tokens, current)
+    _flush_pascal_token(tokens, current)
+
+    identifier = fallback_prefix if not tokens else "".join(tokens)
+    first = identifier[0]
+    if first != "_" and unicodedata.category(first) not in _IDENT_START_CATEGORIES:
+        identifier = fallback_prefix + identifier
+    if identifier in _CS_KEYWORDS:
+        identifier += "Value"
+    if avoid_object_members and identifier in _RESERVED_OBJECT_MEMBERS:
+        identifier += "Text"
+    return identifier
+
+
+def sanitize_group_identifier(raw_group: str) -> str:
+    """Mirror ``PoLocalizationGenerator.SanitizeGroupIdentifier``."""
+    ident = sanitize_identifier(raw_group, "Group", avoid_object_members=True)
+    if ident in _RESERVED_GROUP_NAMES or ident.endswith("GroupAccessor"):
+        ident += "Group"
+    return ident
+
+
+def create_reserved_member_names(group_id: str) -> set[str]:
+    """Mirror ``PoLocalizationGenerator.CreateReservedMemberNames``."""
+    return {
+        group_id,
+        f"{group_id}GroupAccessor",
+        "LocalizationKeys",
+        "TypedLocalizationAccessor",
+        "_service",
+        "ToString",
+        "Equals",
+        "GetHashCode",
+        "GetType",
+        "ReferenceEquals",
+    }
+
+
+def build_typed_localization_map(catalog_keys: list[str]) -> dict[tuple[str, str], str]:
+    """Map generated ``(GroupId, MemberId)`` pairs back to canonical ``.po`` keys."""
+    raw_groups: dict[str, list[tuple[str, str]]] = {}
+    for key in sorted(catalog_keys):
+        dot_index = key.find(".")
+        raw_group = key[:dot_index] if dot_index > 0 else "General"
+        raw_member = key[dot_index + 1:] if dot_index > 0 and dot_index + 1 < len(key) else key
+        group_id = sanitize_group_identifier(raw_group)
+        raw_groups.setdefault(group_id, []).append((key, raw_member))
+
+    mapping: dict[tuple[str, str], str] = {}
+    for group_id in sorted(raw_groups):
+        reserved_names = create_reserved_member_names(group_id)
+        used_names = set(reserved_names)
+        for key, member_raw in raw_groups[group_id]:
+            base_member_id = sanitize_identifier(member_raw, "Key", avoid_object_members=True)
+            if base_member_id in reserved_names:
+                base_member_id += "Key"
+            if base_member_id not in used_names:
+                used_names.add(base_member_id)
+                member_id = base_member_id
+            else:
+                suffix = 2
+                while True:
+                    candidate = f"{base_member_id}_{suffix}"
+                    suffix += 1
+                    if candidate not in used_names:
+                        used_names.add(candidate)
+                        member_id = candidate
+                        break
+            mapping[(group_id, member_id)] = key
+    return mapping
+
+
+def _strip_cs_string_literals(clean: str) -> str:
+    """Replace C# string/char literal contents with spaces while preserving line structure."""
+    out: list[str] = []
+    i, n = 0, len(clean)
+    while i < n:
+        ch = clean[i]
+        if (
+            (ch == "@" and i + 2 < n and clean[i + 1] == "$" and clean[i + 2] == '"')
+            or (ch == "$" and i + 2 < n and clean[i + 1] == "@" and clean[i + 2] == '"')
+        ):
+            out.append("   ")
+            i += 3
+            while i < n:
+                if clean[i] == '"':
+                    if i + 1 < n and clean[i + 1] == '"':
+                        out.append("  ")
+                        i += 2
+                        continue
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if clean[i] == "\n" else " ")
+                i += 1
+        elif ch == "@" and i + 1 < n and clean[i + 1] == '"':
+            out.append("  ")
+            i += 2
+            while i < n:
+                if clean[i] == '"':
+                    if i + 1 < n and clean[i + 1] == '"':
+                        out.append("  ")
+                        i += 2
+                        continue
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if clean[i] == "\n" else " ")
+                i += 1
+        elif ch == '"' and i + 2 < n and clean[i:i + 3] == '"""':
+            q_end = i
+            while q_end < n and clean[q_end] == '"':
+                q_end += 1
+            q_count = q_end - i
+            close_seq = '"' * q_count
+            end_idx = clean.find(close_seq, q_end)
+            end = end_idx + q_count if end_idx != -1 else n
+            out.append("".join("\n" if c == "\n" else " " for c in clean[i:end]))
+            i = end
+        elif ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if clean[i] == "\\" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                if clean[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if clean[i] == "\n" else " ")
+                i += 1
+        elif ch == "'":
+            out.append(" ")
+            i += 1
+            while i < n and clean[i] != "\n":
+                if clean[i] == "\\" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                if clean[i] == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _check_typed_references(
+    clean: str,
+    typed_map: dict[tuple[str, str], str],
+    referenced_keys: set[str],
+) -> int:
+    if not typed_map:
+        return 0
+    code_only = _strip_cs_string_literals(clean)
+    matched = 0
+    for match in TYPED_REF_RE.finditer(code_only):
+        key = typed_map.get((match.group(1), match.group(2)))
+        if key is not None:
+            referenced_keys.add(key)
+            matched += 1
+    return matched
+
+
 def _check_indirect_literals(
     rel: str,
     clean: str,
@@ -550,6 +769,7 @@ def check_localization_references(
     prefixes = frozenset(p for d in manifest.domains for p in d.prefixes)
     catalog = _load_default_catalog(root, manifest)
     catalog_keys = sorted(catalog)
+    typed_map = build_typed_localization_map(catalog_keys)
     diags: list[LocalizationDiagnostic] = []
     reported_missing: set[tuple[str, int, str]] = set()
     referenced_keys: set[str] = set()
@@ -561,6 +781,7 @@ def check_localization_references(
 
     cs_files = _iter_cs_files(root, cfg)
     direct_checked = 0
+    typed_refs = 0
     templates_checked = 0
     for cs_path in cs_files:
         rel = cs_path.relative_to(root).as_posix()
@@ -576,6 +797,7 @@ def check_localization_references(
         direct_checked += _check_direct_calls(
             rel, clean, call_head_re, plural_heads, catalog, diags, reported_missing, referenced_keys,
         )
+        typed_refs += _check_typed_references(clean, typed_map, referenced_keys)
         _check_indirect_literals(rel, clean, prefixes, non_ui_re, catalog, diags, reported_missing, referenced_keys)
         templates_checked += _check_interpolated_templates(
             rel, clean, prefixes, non_ui_re, cfg.enum_hole_suffixes, catalog_keys, diags, referenced_keys,
@@ -594,6 +816,7 @@ def check_localization_references(
     stats = {
         "csFiles": len(cs_files),
         "directCalls": direct_checked,
+        "typedRefs": typed_refs,
         "templates": templates_checked,
         "jsonKeys": json_checked,
         "referencedKeys": len(referenced_keys),

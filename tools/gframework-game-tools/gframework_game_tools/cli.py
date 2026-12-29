@@ -11,7 +11,7 @@ import platform
 import subprocess
 import sys
 
-from . import __version__, dev_cli, gate_cli, runtime, toolchain
+from . import __version__, ai_discovery, ai_editor, dev_cli, gate_cli, runtime, toolchain
 from .config import ConfigError, GameToolsConfig, discover_config_path, load_config
 from .localization import LocalizationConfigError
 from .toolchain import ToolError
@@ -22,6 +22,9 @@ _OPTIONAL_CONFIG_COMMANDS = frozenset({
     "bake-ui-chrome",
     "edition-strip",
     "auto-tag",
+    "api",
+    "ai",
+    "ai-editor",
 })
 
 
@@ -152,6 +155,52 @@ def build_parser() -> argparse.ArgumentParser:
     at.add_argument("--summary-file", type=Path, default=None)
     at.add_argument("--json", action="store_true")
 
+    api_cmd = sub.add_parser("api", help="offline GFramework NuGet capability and XML-doc discovery")
+    api_sub = api_cmd.add_subparsers(dest="api_command", required=True)
+
+    api_search = api_sub.add_parser("search", help="search capability map and installed GFramework XML docs")
+    api_search.add_argument("query", help="search query string")
+    api_search.add_argument("--installed-only", action="store_true", help="only include installed packages")
+    api_search.add_argument("--limit", type=int, default=20, help="maximum results to display")
+    api_search.add_argument("--capability-map", type=Path, default=None, help="override capability-map.json path")
+    api_search.add_argument("--json", action="store_true")
+
+    api_show = api_sub.add_parser("show", help="inspect a GFramework type, member, or capability")
+    api_show.add_argument("target", help="type name, member name, or capability id")
+    api_show.add_argument("--signatures", action="store_true", help="include IL signatures via dnx dotnet-inspect when available")
+    api_show.add_argument("--capability-map", type=Path, default=None, help="override capability-map.json path")
+    api_show.add_argument("--json", action="store_true")
+
+    ai_cmd = sub.add_parser("ai", help="synchronize GFramework AI index and skills for this checkout")
+    ai_sub = ai_cmd.add_subparsers(dest="ai_command", required=True)
+
+    ai_sync = ai_sub.add_parser("sync", help="sync bounded AGENTS.md AI index block and gframework-* skills")
+    ai_sync.add_argument("--agents-file", type=Path, default=Path("AGENTS.md"))
+    ai_sync.add_argument("--skills-dir", type=Path, default=Path(".agents/skills"))
+    ai_sync.add_argument("--capability-map", type=Path, default=None, help="override capability-map.json path")
+    ai_sync.add_argument("--skills-source", type=Path, default=None, help="override source skills directory")
+    ai_sync.add_argument("--check", action="store_true", help="verify zero drift without writing files")
+    ai_sync.add_argument("--json", action="store_true")
+
+    aie_cmd = sub.add_parser("ai-editor", help="manage pinned checkout-local Godot AI editor bridge")
+    aie_sub = aie_cmd.add_subparsers(dest="ai_editor_command", required=True)
+
+    aie_install = aie_sub.add_parser("install", help="install pinned Godot AI plugin and checkout-local venv")
+    aie_install.add_argument("--timeout", type=int, default=600)
+    aie_install.add_argument("--game-dir", default=None)
+    aie_install.add_argument("--json", action="store_true")
+
+    aie_status = aie_sub.add_parser("status", help="inspect Godot AI editor installation and running session")
+    aie_status.add_argument("--game-dir", default=None)
+    aie_status.add_argument("--json", action="store_true")
+
+    aie_call = aie_sub.add_parser("call", help="invoke a tool on the owned Godot AI editor MCP bridge")
+    aie_call.add_argument("tool", nargs="?", default="editor_state")
+    aie_call.add_argument("--arguments", default="{}")
+    aie_call.add_argument("--image-output", type=Path, default=None)
+    aie_call.add_argument("--timeout", type=int, default=90)
+    aie_call.add_argument("--game-dir", default=None)
+
     return parser
 
 
@@ -181,10 +230,100 @@ def _handle_version(args: argparse.Namespace, cfg: GameToolsConfig | None) -> in
     return 0
 
 
+def _handle_ai_editor(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
+    root = (cfg.root if cfg is not None else (args.root_override or Path.cwd())).resolve()
+    game_subdir = args.game_dir or (cfg.project.godot_project_dir if cfg is not None else "game")
+    sub_cmd = args.ai_editor_command
+    if sub_cmd == "install":
+        result = ai_editor.install(root, args.timeout, game_subdir=game_subdir)
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print(f"Installed pinned Godot AI v{result['version']} ({result['plugin']}).")
+        return 0
+    if sub_cmd == "status":
+        marker_path = root / ".local/ai-install.json"
+        plugin_cfg = root / game_subdir / "addons/godot_ai/plugin.cfg"
+        installed = False
+        install_error: str | None = None
+        try:
+            ai_editor.require_install(root, game_subdir=game_subdir)
+            installed = True
+        except ToolError as exc:
+            install_error = str(exc)
+        marker_data = None
+        if marker_path.is_file():
+            try:
+                marker_data = json.loads(marker_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                marker_data = None
+        rt_status = runtime.status(root)
+        payload = {
+            "version": ai_editor.VERSION,
+            "root": str(root),
+            "gameDir": game_subdir,
+            "installed": installed,
+            "ready": bool(installed and isinstance(marker_data, dict) and marker_data.get("ready") is True and ai_editor.runtime_matches(root)),
+            "pluginPresent": plugin_cfg.is_file(),
+            "python": str(ai_editor.python(root)),
+            "runtime": rt_status,
+            "error": install_error,
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            state = "ready" if payload["ready"] else ("installed" if installed else "not-installed")
+            print(f"ai-editor: {state} (pinned v{ai_editor.VERSION}, runtime={rt_status.get('status', 'unknown')})")
+            if install_error:
+                print(f"  detail: {install_error}")
+        return 0
+    if sub_cmd == "call":
+        call_argv = [args.tool, "--arguments", args.arguments, "--timeout", str(args.timeout)]
+        if args.image_output is not None:
+            call_argv.extend(["--image-output", str(args.image_output)])
+        return ai_editor.bridge_cli_main(root, call_argv, game_subdir=game_subdir)
+    raise ToolError(f"Unknown ai-editor subcommand: {sub_cmd}")
+
+
 def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     cmd = args.command
     if cmd == "version":
         return _handle_version(args, cfg)
+    if cmd == "api":
+        root = cfg.root if cfg is not None else (args.root_override or Path.cwd())
+        if args.api_command == "search":
+            return ai_discovery.run_api_search(
+                root,
+                query=args.query,
+                installed_only=args.installed_only,
+                limit=args.limit,
+                as_json=args.json,
+                capability_map=args.capability_map,
+            )
+        if args.api_command == "show":
+            return ai_discovery.run_api_show(
+                root,
+                target=args.target,
+                signatures=args.signatures,
+                as_json=args.json,
+                capability_map=args.capability_map,
+            )
+        raise ToolError(f"Unknown api subcommand: {args.api_command}")
+    if cmd == "ai":
+        root = cfg.root if cfg is not None else (args.root_override or Path.cwd())
+        if args.ai_command == "sync":
+            return ai_discovery.run_ai_sync(
+                root,
+                agents_file=args.agents_file,
+                skills_dir=args.skills_dir,
+                check_only=args.check,
+                as_json=args.json,
+                capability_map=args.capability_map,
+                skills_source=args.skills_source,
+            )
+        raise ToolError(f"Unknown ai subcommand: {args.ai_command}")
+    if cmd == "ai-editor":
+        return _handle_ai_editor(args, cfg)
     if cmd == "check-file-size":
         return gate_cli.run_check_file_size(
             cfg,
