@@ -18,8 +18,10 @@ dotnet_diagnostic.GF_Life_003.severity = error
 dotnet_diagnostic.GF_Config_001.severity = error
 dotnet_diagnostic.GF_Size_003.severity = warning
 
-# Full Godot safety suite (including opt-in theme override and hot-path allocation rules)
+# Full Godot safety suite (including opt-in theme override, hot-path allocation, and raw file write rules)
 dotnet_diagnostic.GF_Godot_001.severity = error
 dotnet_diagnostic.GF_Godot_002.severity = warning
 dotnet_diagnostic.GF_Godot_003.severity = warning
 dotnet_diagnostic.GF_Godot_004.severity = warning
+dotnet_diagnostic.GF_Godot_005.severity = warning
+dotnet_diagnostic.GF_Godot_006.severity = warning

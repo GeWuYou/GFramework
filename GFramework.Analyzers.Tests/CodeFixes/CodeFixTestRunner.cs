@@ -114,6 +114,66 @@ internal static class CodeFixTestRunner
     }
 
     /// <summary>
+    ///     Runs <typeparamref name="TAnalyzer" /> with one or more <c>.globalconfig</c> files (for example
+    ///     <c>build_property.*</c> options), applies <typeparamref name="TCodeFix" /> to the first matching diagnostic
+    ///     in <paramref name="targetFilePath" />, verifies the fixed project compiles cleanly and reports zero
+    ///     remaining diagnostics of that ID, and returns the rewritten source.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The analyzer producing the diagnostic.</typeparam>
+    /// <typeparam name="TCodeFix">The code fix provider under test.</typeparam>
+    /// <param name="sources">Virtual source files for the test project.</param>
+    /// <param name="targetFilePath">Virtual path of the file receiving the code fix.</param>
+    /// <param name="globalConfigs">Virtual globalconfig file paths and contents.</param>
+    /// <param name="editorConfig">Optional root <c>.editorconfig</c> text.</param>
+    /// <param name="actionIndex">Zero-based index of the registered code action to apply.</param>
+    /// <returns>The rewritten source text of <paramref name="targetFilePath" />.</returns>
+    public static async Task<string> ApplyAnalyzerFixWithGlobalConfigsAsync<TAnalyzer, TCodeFix>(
+        IReadOnlyList<(string FilePath, string Source)> sources,
+        string targetFilePath,
+        IReadOnlyList<(string FilePath, string Content)> globalConfigs,
+        string? editorConfig = null,
+        int actionIndex = 0)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+        where TCodeFix : CodeFixProvider, new()
+    {
+        var diagnostics = await AnalyzerTestRunner
+            .AnalyzeWithGlobalConfigsAsync<TAnalyzer>(sources, globalConfigs, editorConfig)
+            .ConfigureAwait(false);
+        var provider = new TCodeFix();
+        var matching = diagnostics
+            .Where(d => provider.FixableDiagnosticIds.Contains(d.Id, StringComparer.Ordinal)
+                        && string.Equals(d.Location.SourceTree?.FilePath, targetFilePath, StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.That(matching, Is.Not.Empty, $"Expected at least one fixable diagnostic in '{targetFilePath}'.");
+
+        var fixedDiagnosticId = matching[0].Id;
+        var updatedSources = await ApplyFixToDiagnosticAsync(sources, targetFilePath, provider, matching[0], actionIndex)
+            .ConfigureAwait(false);
+
+        var remaining = await AnalyzerTestRunner
+            .AnalyzeWithGlobalConfigsAsync<TAnalyzer>(updatedSources, globalConfigs, editorConfig)
+            .ConfigureAwait(false);
+        var remainingMatching = remaining
+            .Where(d => string.Equals(d.Id, fixedDiagnosticId, StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.That(
+            remainingMatching,
+            Is.Empty,
+            remainingMatching.Length == 0
+                ? string.Empty
+                : string.Concat(
+                    $"Expected zero '{fixedDiagnosticId}' diagnostics after applying '{typeof(TCodeFix).Name}', but found:",
+                    Environment.NewLine,
+                    string.Join(Environment.NewLine, remainingMatching.Select(static d => d.ToString()))));
+
+        return updatedSources
+            .Single(item => string.Equals(item.FilePath, targetFilePath, StringComparison.Ordinal))
+            .Source;
+    }
+
+    /// <summary>
     ///     Applies <typeparamref name="TCodeFix" /> to a synthetic diagnostic at <paramref name="diagnosticSpan" />
     ///     (used when the diagnostic descriptor lives in a separate generator assembly such as <c>GF_Common_001</c>),
     ///     verifies the fixed project compiles without C# errors, and returns the rewritten target document source.
