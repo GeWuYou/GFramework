@@ -150,32 +150,25 @@ public static class GodotRuntimeExtensions
     }
 
     /// <summary>
-    ///     判定在宿主互斥动作槽位繁忙或关闭确认期间，是否仍应放行语义 UI 输入分发（例如确认对话框接收 Cancel/Confirm）。
+    ///     判定在宿主互斥动作槽位繁忙或关闭确认期间，是否仍应放行指定语义 UI 动作的分发（例如确认对话框接收其实际捕获的 Cancel/Confirm）。
     /// </summary>
     /// <param name="snapshot">当前 UI 服务快照。</param>
-    /// <returns>UI 服务未停机且存在可捕获 Cancel 或 Confirm 的活动可见视图时返回 <see langword="true" />。</returns>
-    internal static bool ShouldDispatchDuringBusyHost(UiSnapshot? snapshot)
-    {
-        if (snapshot is null || snapshot.IsStopping || snapshot.Views.Count == 0)
-        {
-            return false;
-        }
-
-        return GodotUiInputBridge.HasCapturingView(snapshot, UiInputAction.Cancel)
-            || GodotUiInputBridge.HasCapturingView(snapshot, UiInputAction.Confirm);
-    }
+    /// <param name="action">当前触发的语义 UI 动作。</param>
+    /// <returns>UI 服务未停机且存在明确捕获 <paramref name="action" /> 的活动可见视图时返回 <see langword="true" />。</returns>
+    internal static bool ShouldDispatchDuringBusyHost(UiSnapshot? snapshot, UiInputAction action) =>
+        GodotUiInputBridge.HasCapturingView(snapshot, action);
 
     /// <summary>
-    ///     解析输入桥接的异步动作执行边界（纯托管可测试辅助）：
+    ///     解析输入桥接的语义动作执行边界（纯托管可测试辅助）：
     ///     优先级为显式 <see cref="GodotUiInputBridgeOptions.RunAction" /> &gt; 宿主受控动作边界（<see cref="GodotGameHost.RequestAction" />，
-    ///     在关闭确认或动作等待模态对话框时自动回退至宿主异常观测边界以避免对话框死锁）&gt; 默认观测执行器。
+    ///     在关闭确认或动作等待模态对话框期间仅针对当前活跃视图实际捕获的语义动作回退至宿主观测边界，且禁用 <c>UnhandledCancelAsync</c> 回退）&gt; 默认观测执行器。
     /// </summary>
     /// <param name="bridgeOptions">输入桥接选项。</param>
     /// <param name="sceneRoot">注册时传入的场景根实例。</param>
-    /// <param name="uiService">关联的运行时 UI 服务，用于判定当前是否存在活跃可捕获输入的对话框或视图。</param>
+    /// <param name="uiService">关联的运行时 UI 服务，用于判定当前是否存在活跃且捕获该具体语义动作的视图。</param>
     /// <param name="fallbackRunAction">未配置显式执行边界且场景根非 <see cref="GodotGameHost" /> 时的默认观测执行器。</param>
-    /// <returns>生效的动作执行边界委托。</returns>
-    internal static Action<Func<Task>> ResolveBridgeRunAction(
+    /// <returns>带语义动作上下文与未处理回退权限的执行委托。</returns>
+    internal static Action<UiInputAction, Func<bool, Task>> ResolveBridgeSemanticAction(
         GodotUiInputBridgeOptions bridgeOptions,
         ISceneRoot sceneRoot,
         IUiService uiService,
@@ -188,6 +181,57 @@ public static class GodotRuntimeExtensions
 
         if (bridgeOptions.RunAction is { } configured)
         {
+            return (_, operation) =>
+            {
+                ArgumentNullException.ThrowIfNull(operation);
+                configured(() => operation(arg: true));
+            };
+        }
+
+        if (sceneRoot is IGodotHostActionBoundary hostBoundary)
+        {
+            return (semanticAction, operation) =>
+            {
+                ArgumentNullException.ThrowIfNull(operation);
+                if (hostBoundary.TryRequestHostAction(() => operation(arg: true)))
+                {
+                    return;
+                }
+
+                // 关闭确认或受控动作等待对话框期间，仅放行当前活跃视图明确捕获的该具体动作，
+                // 并关闭 UnhandledCancelAsync 回退，防止未捕获的取消（例如打开暂停菜单）绕过宿主门控。
+                if (ShouldDispatchDuringBusyHost(uiService.Snapshot, semanticAction))
+                {
+                    hostBoundary.ObserveUiAction(() => operation(arg: false));
+                }
+            };
+        }
+
+        return (_, operation) =>
+        {
+            ArgumentNullException.ThrowIfNull(operation);
+            fallbackRunAction(() => operation(arg: true));
+        };
+    }
+
+    /// <summary>
+    ///     解析输入桥接的公开 <see cref="GodotUiInputBridge.RunAction" /> 兼容委托（供直接调用 <c>RunAction</c> 的外部或测试代码使用）。
+    /// </summary>
+    /// <param name="bridgeOptions">输入桥接选项。</param>
+    /// <param name="sceneRoot">注册时传入的场景根实例。</param>
+    /// <param name="fallbackRunAction">未配置显式执行边界且场景根非 <see cref="GodotGameHost" /> 时的默认观测执行器。</param>
+    /// <returns>生效的动作执行边界委托。</returns>
+    internal static Action<Func<Task>> ResolveBridgeRunAction(
+        GodotUiInputBridgeOptions bridgeOptions,
+        ISceneRoot sceneRoot,
+        Action<Func<Task>> fallbackRunAction)
+    {
+        ArgumentNullException.ThrowIfNull(bridgeOptions);
+        ArgumentNullException.ThrowIfNull(sceneRoot);
+        ArgumentNullException.ThrowIfNull(fallbackRunAction);
+
+        if (bridgeOptions.RunAction is { } configured)
+        {
             return configured;
         }
 
@@ -196,17 +240,7 @@ public static class GodotRuntimeExtensions
             return action =>
             {
                 ArgumentNullException.ThrowIfNull(action);
-                if (hostBoundary.TryRequestHostAction(action))
-                {
-                    return;
-                }
-
-                // 关闭确认（ConfirmShutdownAsync）或受控动作等待 ShowDialogAsync 期间，互斥动作槽位已被占用；
-                // 若当前存在活跃且捕获 Cancel/Confirm 的 UI 视图，必须通过宿主观测边界继续派发以免死锁对话框。
-                if (ShouldDispatchDuringBusyHost(uiService.Snapshot))
-                {
-                    hostBoundary.ObserveUiAction(action);
-                }
+                _ = hostBoundary.TryRequestHostAction(action);
             };
         }
 
@@ -382,7 +416,8 @@ public static class GodotRuntimeExtensions
             {
                 bridge.ApplyOptions(bridgeOptions);
                 bridge.Service = uiService;
-                bridge.RunAction = ResolveBridgeRunAction(bridgeOptions, sceneRoot, uiService, RunObservedUiAction);
+                bridge.RunAction = ResolveBridgeRunAction(bridgeOptions, sceneRoot, RunObservedUiAction);
+                bridge.RunSemanticAction = ResolveBridgeSemanticAction(bridgeOptions, sceneRoot, uiService, RunObservedUiAction);
                 bridgeOptions.Configure?.Invoke(bridge);
                 godotUiRoot.AddChild(bridge);
                 godotUiRoot.InputBridge = bridge;
@@ -438,6 +473,7 @@ public static class GodotRuntimeExtensions
             bridge.RecordBufferedInput = null;
             bridge.ShouldAllowCoyoteAction = null;
             bridge.Service = null!;
+            bridge.RunSemanticAction = null;
             bridge.RunAction = null!;
             bridge.GetParent()?.RemoveChild(bridge);
             if (!bridge.IsQueuedForDeletion())

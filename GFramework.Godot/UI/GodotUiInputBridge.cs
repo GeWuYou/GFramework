@@ -37,6 +37,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     private IReadOnlyList<string>? _navigationActions;
     private StringName[]? _cachedNavigationActions;
     private WeakReference<Control>? _lastFocusedControl;
+    private Action<Func<Task>> _runAction = null!;
+    private Action<UiInputAction, Func<bool, Task>>? _runSemanticAction;
     private Action<GodotUiInputBridge>? _exitedTreeCallback;
 
     /// <summary>
@@ -100,7 +102,26 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     public bool IsWorldActionInputBlocked => ShouldBlockWorldActionInput(Service?.Snapshot);
 
     /// <summary>Gets or sets the host's action boundary, which must observe the supplied task.</summary>
-    public Action<Func<Task>> RunAction { get; set; } = null!;
+    public Action<Func<Task>> RunAction
+    {
+        get => _runAction;
+        set
+        {
+            _runAction = value;
+            // 若调用方显式覆写公开 RunAction（例如在 Configure 回调中），清除默认装配的语义动作执行器以确保覆写生效。
+            _runSemanticAction = null;
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置带语义动作类别与未处理回退开关的内部执行边界（由 <see cref="Host.GodotRuntimeExtensions" /> 装配）；
+    ///     为空时回退到公开的 <see cref="RunAction" />。
+    /// </summary>
+    internal Action<UiInputAction, Func<bool, Task>>? RunSemanticAction
+    {
+        get => _runSemanticAction;
+        set => _runSemanticAction = value;
+    }
 
     /// <summary>Gets or sets the observed fallback when no UI owns Cancel, for example opening a gameplay pause menu.</summary>
     public Func<Task>? UnhandledCancelAsync
@@ -430,9 +451,26 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         }
     }
 
+    /// <summary>
+    ///     执行语义 UI 动作并在存在内部宿主边界时传递动作类别与未处理回退权限（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="semanticAction">触发的语义 UI 动作。</param>
+    /// <param name="operation">接收 <c>allowUnhandledFallback</c> 标志的异步执行委托。</param>
+    internal void ExecuteSemanticAction(UiInputAction semanticAction, Func<bool, Task> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (_runSemanticAction is { } semanticRunner)
+        {
+            semanticRunner(semanticAction, operation);
+            return;
+        }
+
+        RunAction(() => operation(arg: true));
+    }
+
     private bool TryDispatchSemanticUiAction(InputEvent inputEvent, bool requireCapturingView)
     {
-        if (Service is null || RunAction is null || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
+        if (Service is null || (RunAction is null && _runSemanticAction is null) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
         {
             return false;
         }
@@ -451,9 +489,11 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             }
 
             GetViewport()?.SetInputAsHandled();
-            RunAction(async () =>
+            ExecuteSemanticAction(UiInputAction.Cancel, async allowUnhandledFallback =>
             {
-                if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) && UnhandledCancelAsync is not null)
+                if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) &&
+                    allowUnhandledFallback &&
+                    UnhandledCancelAsync is not null)
                 {
                     await UnhandledCancelAsync().ConfigureAwait(true);
                 }
@@ -476,7 +516,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             }
 
             GetViewport()?.SetInputAsHandled();
-            RunAction(async () => _ = await Service.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(true));
+            ExecuteSemanticAction(UiInputAction.Confirm, async _ =>
+                _ = await Service.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(true));
             return true;
         }
 

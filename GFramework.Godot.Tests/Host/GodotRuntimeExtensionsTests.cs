@@ -119,26 +119,22 @@ public sealed class GodotRuntimeExtensionsTests
         var fallbackCalls = 0;
         var hostRoot = new StubHostActionSceneRoot(() => hostBoundaryCalls++);
         var plainRoot = Mock.Of<ISceneRoot>();
-        var uiService = Mock.Of<IUiService>();
 
         var explicitRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions { RunAction = _ => explicitCalls++ },
             hostRoot,
-            uiService,
             _ => fallbackCalls++);
         explicitRunner(static () => Task.CompletedTask);
 
         var hostRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions(),
             hostRoot,
-            uiService,
             _ => fallbackCalls++);
         hostRunner(static () => Task.CompletedTask);
 
         var fallbackRunner = GodotRuntimeExtensions.ResolveBridgeRunAction(
             new GodotUiInputBridgeOptions(),
             plainRoot,
-            uiService,
             _ => fallbackCalls++);
         fallbackRunner(static () => Task.CompletedTask);
 
@@ -166,7 +162,7 @@ public sealed class GodotRuntimeExtensionsTests
         await using var uiScope = uiService.ConfigureAwait(false);
 
         var shutdownCoreRan = false;
-        var runAction = GodotRuntimeExtensions.ResolveBridgeRunAction(
+        var runSemantic = GodotRuntimeExtensions.ResolveBridgeSemanticAction(
             new GodotUiInputBridgeOptions(),
             hostRoot,
             uiService,
@@ -187,8 +183,13 @@ public sealed class GodotRuntimeExtensionsTests
         await WaitForConditionAsync(() => lifecycle.IsClosing && GodotUiInputBridge.HasCapturingView(uiService.Snapshot, UiInputAction.Cancel))
             .ConfigureAwait(false);
 
-        // 模拟按下 Cancel：虽然 lifecycle.IsClosing == true，但对话框处于活跃状态，必须放行至 UI 服务关闭对话框。
-        runAction(async () => _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false));
+        // 模拟按下 Cancel：虽然 lifecycle.IsClosing == true，但对话框捕获了 Cancel，必须放行至 UI 服务关闭对话框且禁止未处理回退。
+        var allowUnhandledObserved = true;
+        runSemantic(UiInputAction.Cancel, async allowUnhandled =>
+        {
+            allowUnhandledObserved = allowUnhandled;
+            _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false);
+        });
         await shutdownTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
         // 当关闭确认没有打开任何对话框时，未处理的 Cancel 不应绕过宿主关闭门控执行。
@@ -197,7 +198,7 @@ public sealed class GodotRuntimeExtensionsTests
         var secondShutdown = lifecycle.RequestShutdownAsync(
             confirmShutdownAsync: () => holdConfirm.Task,
             shutdownCoreAsync: static () => Task.CompletedTask);
-        runAction(() =>
+        runSemantic(UiInputAction.Cancel, _ =>
         {
             unhandledCalled++;
             return Task.CompletedTask;
@@ -209,6 +210,7 @@ public sealed class GodotRuntimeExtensionsTests
         {
             Assert.That(shutdownCoreRan, Is.False);
             Assert.That(lifecycle.IsClosing, Is.False);
+            Assert.That(allowUnhandledObserved, Is.False);
             Assert.That(unhandledCalled, Is.Zero);
         });
     }
@@ -222,7 +224,7 @@ public sealed class GodotRuntimeExtensionsTests
         await using var uiScope = uiService.ConfigureAwait(false);
 
         DialogResult<bool> observedResult = default;
-        var runAction = GodotRuntimeExtensions.ResolveBridgeRunAction(
+        var runSemantic = GodotRuntimeExtensions.ResolveBridgeSemanticAction(
             new GodotUiInputBridgeOptions(),
             hostRoot,
             uiService,
@@ -236,7 +238,7 @@ public sealed class GodotRuntimeExtensionsTests
         await WaitForConditionAsync(() => lifecycle.IsActionRunning && GodotUiInputBridge.HasCapturingView(uiService.Snapshot, UiInputAction.Cancel))
             .ConfigureAwait(false);
 
-        runAction(async () => _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false));
+        runSemantic(UiInputAction.Cancel, async _ => _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false));
         await lifecycle.WaitForCurrentActionAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
         Assert.Multiple(() =>
@@ -245,6 +247,66 @@ public sealed class GodotRuntimeExtensionsTests
             Assert.That(observedResult.Accepted, Is.False);
             Assert.That(lifecycle.IsActionRunning, Is.False);
             Assert.That(lifecycle.HasFailed, Is.False);
+        });
+    }
+
+    /// <summary>验证宿主繁忙或关闭确认期间，若活跃视图仅捕获 Confirm 而不捕获 Cancel，则 Confirm 正常放行，而 Cancel 被阻断且绝不触发 UnhandledCancelAsync。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task ResolveBridgeSemanticAction_WhenActiveViewCapturesOnlyConfirm_Should_AllowConfirmAndBlockCancelDuringBusyHost()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+        var hostRoot = new LifecycleBackedSceneRoot(lifecycle);
+        var confirmOnlyRoute = new UiDialogRoute<bool>("confirm_only", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+            AllowBack = false,
+            CapturedActions = UiInputActionMask.Confirm,
+        });
+        var registry = new UiRegistry().Register(
+            confirmOnlyRoute,
+            static (ctx, _) => Task.FromResult<IUiView>(new ConfirmActionDialogView(ctx)));
+        var uiService = new UiService(registry, Mock.Of<IUiHost>(), new InlineGameDispatcher());
+        await using var uiScope = uiService.ConfigureAwait(false);
+
+        var runSemantic = GodotRuntimeExtensions.ResolveBridgeSemanticAction(
+            new GodotUiInputBridgeOptions(),
+            hostRoot,
+            uiService,
+            static _ => Assert.Fail("Host boundary should handle UI bridge execution."));
+
+        DialogResult<bool> observedResult = default;
+        var admitted = lifecycle.TryRequestAction(async () =>
+        {
+            observedResult = await uiService.ShowDialogAsync(confirmOnlyRoute).ConfigureAwait(false);
+        });
+
+        await WaitForConditionAsync(() => lifecycle.IsActionRunning && GodotUiInputBridge.HasCapturingView(uiService.Snapshot, UiInputAction.Confirm))
+            .ConfigureAwait(false);
+
+        // Cancel 未被该视图捕获且宿主繁忙：既不应放行，也绝不可调用 UnhandledCancelAsync。
+        var unhandledCancelCalls = 0;
+        runSemantic(UiInputAction.Cancel, async allowUnhandled =>
+        {
+            if (!await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false) && allowUnhandled)
+            {
+                unhandledCancelCalls++;
+            }
+        });
+
+        // Confirm 被该视图捕获：放行并完成对话框。
+        runSemantic(UiInputAction.Confirm, async _ => _ = await uiService.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(false));
+        await lifecycle.WaitForCurrentActionAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(admitted, Is.True);
+            Assert.That(unhandledCancelCalls, Is.Zero);
+            Assert.That(observedResult.Accepted, Is.True);
+            Assert.That(observedResult.Value, Is.True);
+            Assert.That(lifecycle.IsActionRunning, Is.False);
         });
     }
 
@@ -681,6 +743,43 @@ public sealed class GodotRuntimeExtensionsTests
         GC.SuppressFinalize(instance);
 #pragma warning restore CA1816
         return instance;
+    }
+
+    private sealed class ConfirmActionDialogView(UiDialogContext<bool> context) : IUiView, IUiActionTarget
+    {
+        /// <inheritdoc />
+        public bool IsAlive => true;
+
+        /// <inheritdoc />
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void SetVisible(bool visible)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetActive(bool active)
+        {
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default)
+        {
+            if (action != UiInputAction.Confirm)
+            {
+                return false;
+            }
+
+            _ = await context.CompleteAsync(result: true, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class StubDialogView : IUiView
