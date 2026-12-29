@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Game.Abstractions` |
 | Assembly | `GFramework.Game.Abstractions` |
-| Target Frameworks | `netstandard2.1` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 128 |
+| Documented Types | 127 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -37,7 +37,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 9 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 5 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
@@ -1068,7 +1068,7 @@ Describes the observable outcome of a completed scene operation.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Property | `DateTime ChangedAt { get; }` | — |
-| Property | `ISettingsSection Settings { get; }` | — |
+| Property | `object? Settings { get; }` | — |
 | Property | `Type SettingsType { get; }` | — |
 
 ### `ISettingsData` {#type-gframework-game-abstractions-setting-isettingsdata}
@@ -1084,7 +1084,7 @@ Describes the observable outcome of a completed scene operation.
 | Property | `int FromVersion { get; }` | — |
 | Property | `int ToVersion { get; }` | — |
 | Property | `Type SettingsType { get; }` | — |
-| Method | `ISettingsSection Migrate(ISettingsSection oldData)` | — |
+| Method | `ISettingsData Migrate(ISettingsData oldData)` | — |
 
 ### `ISettingsModel` {#type-gframework-game-abstractions-setting-isettingsmodel}
 
@@ -1106,10 +1106,6 @@ Describes the observable outcome of a completed scene operation.
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Reset<T>()` | — |
 | Method | `void ResetAll()` | — |
-
-### `ISettingsSection` {#type-gframework-game-abstractions-setting-isettingssection}
-
-`public interface ISettingsSection`
 
 ### `ISettingsSystem` {#type-gframework-game-abstractions-setting-isettingssystem}
 

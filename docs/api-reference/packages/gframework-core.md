@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Core` |
 | Assembly | `GFramework.Core` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 29 |
 | Documented Types | 150 |
 
@@ -1876,7 +1876,6 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `BindableProperty(T defaultValue, ILogger? observerLogger)` | — |
-| Property | `Func<T, T, bool> Comparer { get; set; }` | — |
 | Property | `T Value { get; set; }` | — |
 | Method | `BindableProperty<T> WithComparer(Func<T, T, bool> comparer)` | — |
 | Method | `IDisposable Register(Action<T> onValueChanged)` | — |

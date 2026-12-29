@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Game.Yaml` |
 | Assembly | `GFramework.Game.Yaml` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 2 |
 | Documented Types | 9 |
 
@@ -25,12 +25,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Game.Config`](#ns-gframework-game-config) | 8 |
-| [`GFramework.Game.Content`](#ns-gframework-game-content) | 1 |
+| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 8 |
+| [`GFramework.Game.Yaml.Content`](#ns-gframework-game-yaml-content) | 1 |
 
-## `GFramework.Game.Config` {#ns-gframework-game-config}
+## `GFramework.Game.Yaml.Config` {#ns-gframework-game-yaml-config}
 
-### `GameConfigBootstrap` {#type-gframework-game-config-gameconfigbootstrap}
+### `GameConfigBootstrap` {#type-gframework-game-yaml-config-gameconfigbootstrap}
 
 `public sealed class GameConfigBootstrap`
 
@@ -47,7 +47,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void StartHotReload(YamlConfigHotReloadOptions? options)` | — |
 | Method | `void StopHotReload()` | — |
 
-### `GameConfigBootstrapOptions` {#type-gframework-game-config-gameconfigbootstrapoptions}
+### `GameConfigBootstrapOptions` {#type-gframework-game-yaml-config-gameconfigbootstrapoptions}
 
 `public sealed class GameConfigBootstrapOptions`
 
@@ -60,7 +60,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string RootPath { get; init; }` | — |
 | Property | `YamlConfigHotReloadOptions? HotReloadOptions { get; init; }` | — |
 
-### `GameConfigModule` {#type-gframework-game-config-gameconfigmodule}
+### `GameConfigModule` {#type-gframework-game-yaml-config-gameconfigmodule}
 
 `public sealed class GameConfigModule`
 
@@ -79,7 +79,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Method | `void StartHotReload(YamlConfigHotReloadOptions? options)` | Starts explicit development hot reload after initial load. |
 | Method | `void StopHotReload()` | Stops the current watcher without disposing the registry owner. |
 
-### `YamlConfigHotReloadOptions` {#type-gframework-game-config-yamlconfighotreloadoptions}
+### `YamlConfigHotReloadOptions` {#type-gframework-game-yaml-config-yamlconfighotreloadoptions}
 
 `public sealed class YamlConfigHotReloadOptions`
 
@@ -90,7 +90,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Property | `Action<string>? OnTableReloaded { get; init; }` | — |
 | Property | `TimeSpan DebounceDelay { get; init; }` | — |
 
-### `YamlConfigLoader` {#type-gframework-game-config-yamlconfigloader}
+### `YamlConfigLoader` {#type-gframework-game-yaml-config-yamlconfigloader}
 
 `public sealed class YamlConfigLoader`
 
@@ -106,7 +106,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Method | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | — |
 | Method | `YamlConfigLoader RegisterTable<TKey, TValue>(YamlConfigTableRegistrationOptions<TKey, TValue> options)` | — |
 
-### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-config-yamlconfigtableregistrationoptions-2}
+### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-yaml-config-yamlconfigtableregistrationoptions-2}
 
 `public sealed class YamlConfigTableRegistrationOptions<TKey, TValue>`
 
@@ -119,7 +119,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Property | `string TableName { get; }` | — |
 | Property | `string? SchemaRelativePath { get; init; }` | — |
 
-### `YamlConfigTextSerializer` {#type-gframework-game-config-yamlconfigtextserializer}
+### `YamlConfigTextSerializer` {#type-gframework-game-yaml-config-yamlconfigtextserializer}
 
 `public static class YamlConfigTextSerializer`
 
@@ -127,7 +127,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | --- | --- | --- |
 | Method | `string Serialize<TValue>(TValue value)` | — |
 
-### `YamlConfigTextValidator` {#type-gframework-game-config-yamlconfigtextvalidator}
+### `YamlConfigTextValidator` {#type-gframework-game-yaml-config-yamlconfigtextvalidator}
 
 `public static class YamlConfigTextValidator`
 
@@ -136,9 +136,9 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Method | `Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, CancellationToken cancellationToken)` | — |
 | Method | `void Validate(string tableName, string schemaPath, string yamlPath, string yamlText)` | — |
 
-## `GFramework.Game.Content` {#ns-gframework-game-content}
+## `GFramework.Game.Yaml.Content` {#ns-gframework-game-yaml-content}
 
-### `ContentCatalogLoader` {#type-gframework-game-content-contentcatalogloader}
+### `ContentCatalogLoader` {#type-gframework-game-yaml-content-contentcatalogloader}
 
 `public sealed class ContentCatalogLoader`
 

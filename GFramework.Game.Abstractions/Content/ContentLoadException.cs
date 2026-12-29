@@ -12,8 +12,7 @@ public sealed class ContentLoadException : Exception
     public ContentLoadException(ContentLoadDiagnostic diagnostic, Exception? innerException = null)
         : base(diagnostic?.Detail, innerException)
     {
-        if (diagnostic is null)
-            throw new ArgumentNullException(nameof(diagnostic));
+        ArgumentNullException.ThrowIfNull(diagnostic);
         Diagnostic = diagnostic;
     }
     /// <summary>Gets the structured failure details.</summary>

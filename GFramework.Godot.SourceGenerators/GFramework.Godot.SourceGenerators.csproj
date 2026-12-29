@@ -62,8 +62,8 @@
     <ItemGroup>
         <None Include="$(OutputPath)\$(AssemblyName).Abstractions.dll" Pack="true" PackagePath="lib/netstandard2.0" Visible="true"/>
         <None Include="$(OutputPath)\$(AssemblyName).Abstractions.xml" Pack="true" PackagePath="lib/netstandard2.0" Visible="true"/>
-        <!-- 包含targets文件 -->
-        <None Include="GeWuYou.$(AssemblyName).targets" Pack="true" PackagePath="build" Visible="false"/>
+        <!-- 包含targets文件（经由 buildTransitive 自动传递至 Godot.All 消费者） -->
+        <None Include="GeWuYou.$(AssemblyName).targets" Pack="true" PackagePath="buildTransitive" Visible="false"/>
     </ItemGroup>
     <ItemGroup>
         <Folder Include="Diagnostics\"/>

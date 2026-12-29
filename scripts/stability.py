@@ -197,7 +197,7 @@ async def run(args, rows, totals):
                 source = ROOT / "Samples" / name
                 subprocess.run(["dotnet", "build", str(source), "-c", "Release"], cwd=ROOT, check=True)
                 for ext in (".dll", ".deps.json"):
-                    shutil.copyfile(source / "bin/Release/net8.0" / (name + ext),
+                    shutil.copyfile(source / "bin/Release/net10.0" / (name + ext),
                                     project / "content_sources" / package / (name + ext + ".source"))
             binaries = Path(".godot/mono/temp/bin/Debug")
             shutil.copytree(SAMPLE / binaries, project / binaries)

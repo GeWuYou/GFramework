@@ -6,9 +6,11 @@ packages:
   - "GeWuYou.GFramework.Core"
   - "GeWuYou.GFramework.Cqrs"
   - "GeWuYou.GFramework.Game"
+  - "GeWuYou.GFramework.Game.Modding"
   - "GeWuYou.GFramework.Game.Yaml"
   - "GeWuYou.GFramework.Godot.All"
   - "GeWuYou.GFramework.Godot"
+  - "GeWuYou.GFramework.Godot.Acceptance"
   - "GeWuYou.GFramework.Godot.Yaml"
   - "GeWuYou.GFramework.Godot.Vfx"
   - "GeWuYou.GFramework.Ecs.Arch"
@@ -46,14 +48,15 @@ Use this reference map to locate the NuGet package, primary namespaces, public e
 
 | NuGet PackageId | Target frameworks | Primary namespaces | Public entry points | Guide |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | Meta-package | Aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, `Game`, and `Game.Yaml` | [Installation](../getting-started/installation.md) |
-| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `GFramework.Core.Architectures`, `.Events`, `.Coroutine`, `.State`, `.StateManagement`, `.Resource`, `.Pool`, `.Pause`, `.Localization`, `.Functional`, `.Logging`, `.Time`, `.Diagnostics` | `Architecture`, `EventBus`, `CoroutineScheduler`, `AsyncStateMachine`, `Store<TState>`, `ResourceManager`, `ObjectPoolSystem<TKey, TValue>`, `PauseStackManager`, `Result<T>`, `Option<T>`, `RuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `ZipDiagnosticBundleWriter` | [Core framework](../core/index.md) |
-| `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`, `AddCqrsHandlers(...)`, `AddCqrsHandlersFromAssembly(...)`, `ICqrsRuntime`, `ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`, `.Content`, `.Data`, `.Storage`, `.Scene`, `.UI`, `.Input`, `.Setting`, `.Modding` | `ConfigRegistry`, `SaveRepository<T>`, `VersionedDocumentStore<T>`, `SceneRouter`, `UiService`, `SettingsSystem`, `ContentPackDiscovery`, `ContentPackResolver` | [Game systems](../game/index.md) |
-| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`, `.Content` | `YamlConfigLoader`, `GameConfigBootstrap`, `GameConfigModule`, `ContentCatalogLoader` | [Typed game configuration](../game/config-system.md) |
-| `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`, `IModPatchService`, `ModPatchDiagnostic`, `ModPatchMethod` | [Code mods & Harmony](../game/code-mods.md) |
-| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`, `IArchRuntime`, `IArchSystemAdapter<T>`, `ArchOptions` | [Arch ECS](../ecs/arch.md) |
-| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `GFramework.Testing.Architectures`, `.Events`, `.Fuzzing`, `.Settings`, `.Simulation`, `.Storage`, `.Time` | `TestArchitectureHarness`, `ManualTimeSource`, `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository`, `MonkeyFuzzRunner<TState, TAction>`, `SimulationMatrixRunner<TScenario, TResult>` | [Unit testing tutorial](../tutorials/unit-testing.md) |
+| `GeWuYou.GFramework` | `net10.0` | Meta-package | Aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, and `Game` (AOT-clean; opt into `Game.Yaml` separately) | [Installation](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Core` | `net10.0` | `GFramework.Core.Architectures`, `.Events`, `.Coroutine`, `.State`, `.StateManagement`, `.Resource`, `.Pool`, `.Pause`, `.Localization`, `.Functional`, `.Logging`, `.Time`, `.Diagnostics` | `Architecture`, `EventBus`, `CoroutineScheduler`, `AsyncStateMachine`, `Store<TState>`, `ResourceManager`, `ObjectPoolSystem<TKey, TValue>`, `PauseStackManager`, `Result<T>`, `Option<T>`, `RuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `ZipDiagnosticBundleWriter` | [Core framework](../core/index.md) |
+| `GeWuYou.GFramework.Cqrs` | `net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`, `AddCqrsHandlers(...)`, `AddCqrsHandlersFromAssembly(...)`, `ICqrsRuntime`, `ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
+| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`, `.Content`, `.Data`, `.Storage`, `.Scene`, `.UI`, `.Input`, `.Setting` | `ConfigRegistry`, `SaveRepository<T>`, `VersionedDocumentStore<T>`, `SceneRouter`, `UiService`, `SettingsSystem`, `ContentPackDiscovery`, `ContentPackResolver` | [Game systems](../game/index.md) |
+| `GeWuYou.GFramework.Game.Modding` | `net10.0` | `GFramework.Game.Modding` | `GameModHost`, `GameModHostOptions`, `CodeModAdmission`, `GameModException` | [Code mods & Harmony](../game/code-mods.md) |
+| `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `GFramework.Game.Yaml.Config`, `.Content` | `YamlConfigLoader`, `GameConfigBootstrap`, `GameConfigModule`, `ContentCatalogLoader` | [Typed game configuration](../game/config-system.md) |
+| `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`, `IModPatchService`, `ModPatchDiagnostic`, `ModPatchMethod` | [Code mods & Harmony](../game/code-mods.md) |
+| `GeWuYou.GFramework.Ecs.Arch` | `net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`, `IArchRuntime`, `IArchSystemAdapter<T>`, `ArchOptions` | [Arch ECS](../ecs/arch.md) |
+| `GeWuYou.GFramework.Testing` | `net10.0` | `GFramework.Testing.Architectures`, `.Events`, `.Fuzzing`, `.Settings`, `.Simulation`, `.Storage`, `.Time` | `TestArchitectureHarness`, `ManualTimeSource`, `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository`, `MonkeyFuzzRunner<TState, TAction>`, `SimulationMatrixRunner<TScenario, TResult>` | [Unit testing tutorial](../tutorials/unit-testing.md) |
 | `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `GFramework.Godot.Testing` | `HeadlessSceneHarness`, `DeterministicSceneDriver`, `GodotSceneTreeDriver`, `GodotInputSimulator`, `RecordingInputEventSink`, `GodotNativeInputEventSink` | [Unit testing tutorial](../tutorials/unit-testing.md) |
 
 ## Standalone Gameplay packages {#gameplay-packages}
@@ -62,24 +65,25 @@ Pure-C# gameplay building blocks with zero engine dependencies:
 
 | NuGet PackageId | Target frameworks | Primary namespaces | Public entry points | Guide |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Common` | `DeterministicRandom`, `DeterministicSeed`, `ShuffleBag<T>`, `EventBuffer`, `EmbeddedRules` | [Standalone gameplay packages](../game/gameplay-packages.md) |
-| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Grid` | `GridPoint` | [Standalone gameplay packages](../game/gameplay-packages.md) |
-| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Stats` | `StatEvaluator`, `StatOperation`, `StatOperationKind`, `StatEvaluationTrace`, `StatTraceEntry` | [Gameplay stat evaluation](../game/gameplay-stats.md) |
-| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | `GFramework.Core.Time` | `FixedTimestepClock`, `FixedTimestepOptions`, `FixedTimestepOverflow`, `FixedTimestepState` | [Standalone gameplay packages](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | `GFramework.Gameplay.Common` | `DeterministicRandom`, `DeterministicSeed`, `ShuffleBag<T>`, `EventBuffer`, `EmbeddedRules` | [Standalone gameplay packages](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | `GFramework.Gameplay.Grid` | `GridPoint` | [Standalone gameplay packages](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | `GFramework.Gameplay.Stats` | `StatEvaluator`, `StatOperation`, `StatOperationKind`, `StatEvaluationTrace`, `StatTraceEntry` | [Gameplay stat evaluation](../game/gameplay-stats.md) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | `GFramework.Gameplay.Timing` | `FixedTimestepClock`, `FixedTimestepOptions`, `FixedTimestepOverflow`, `FixedTimestepState`, `InputBuffer`, `CoyoteTime` | [Standalone gameplay packages](../game/gameplay-packages.md) |
 
 ## Godot 4.8 & Networking packages {#godot-networking-packages}
 
 | NuGet PackageId | Target frameworks | Primary namespaces | Public entry points | Guide |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Godot.All` | `net10.0` | Meta-package | Aggregates `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, and `Analyzers` | [Installation](../getting-started/installation.md) |
-| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`, `.Architectures`, `.Scene`, `.UI`, `.Input`, `.Audio`, `.Storage`, `.Setting`, `.Localization`, `.Coroutine`, `.Pool`, `.Logging`, `.Text`, `.Testing`, `.Diagnostics` | `GodotGameHost`, `AbstractArchitecture`, `GodotUiRoot`, `GodotSceneFactory`, `GodotSplashOverlay`, `GodotFileStorage`, `GodotInputBindingStore`, `GodotSettingsRuntime`, `GodotLocalizationService`, `GodotPauseHandler`, `AbstractNodePoolSystem<TKey, TNode>`, `SignalBuilder`, `GodotUiReadabilityProbe`, `GodotDiagnosticsCoordinator` | [Godot 4.8 integration](../godot/index.md) |
-| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Config` | `GodotYamlConfigLoader`, `GodotYamlConfigLoaderOptions`, `GodotYamlConfigTableSource` | [Typed game configuration](../game/config-system.md#godot) |
+| `GeWuYou.GFramework.Godot.All` | `net10.0` | Meta-package | Aggregates `Godot`, `Godot.Acceptance`, `Godot.Vfx`, `Godot.Networking`, `Game.SourceGenerators`, `Godot.SourceGenerators`, and `Analyzers` | [Installation](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`, `.Scene`, `.UI`, `.Input`, `.Audio`, `.Storage`, `.Setting`, `.Localization`, `.Coroutine`, `.Pool`, `.Logging`, `.Text`, `.Diagnostics` | `GodotGameHost`, `GodotUiRoot`, `GodotSceneFactory`, `GodotSplashOverlay`, `GodotFileStorage`, `GodotInputBindingStore`, `GodotSettingsRuntime`, `GodotLocalizationService`, `GodotPauseHandler`, `AbstractNodePoolSystem<TKey, TNode>`, `SignalBuilder`, `GodotDiagnosticsCoordinator` | [Godot 4.8 integration](../godot/index.md) |
+| `GeWuYou.GFramework.Godot.Acceptance` | `net10.0` | `GFramework.Godot.Acceptance` | `GodotAcceptance`, `AddGodotAcceptance(...)`, `GodotDevScriptRunner`, `GodotDebugConsoleOverlay`, `GodotUiReadabilityProbe`, `UiReadabilityAnalyzer` | [Godot 4.8 integration](../godot/index.md) |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Yaml.Config` | `GodotYamlConfigLoader`, `GodotYamlConfigLoaderOptions`, `GodotYamlConfigTableSource` | [Typed game configuration](../game/config-system.md#godot) |
 | `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `GFramework.Godot.Vfx.Sprites`, `.Rendering`, `.Choreography`, `.Text`, `.Pooling`, `.Shaders`, `.Portraits`, `.Preview` | `SpriteSheetManifestParser`, `SpriteFramesBuilder`, `PixelRegionAnimator`, `GodotMultiMesh2DBuffer`, `ActChoreography`, `ActTimelinePlayer`, `HitstopController`, `CameraTraumaController`, `CombatFeelCoordinator`, `VfxBudgetPool`, `GodotVfxService`, `GodotVisualShaders`, `PortraitRigParser`, `LayeredMeshDeformer`, `GodotLayeredPortrait2D`, `VisualWorkbenchSnapshots` | [Godot VFX & shaders](../godot/vfx.md) |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Authority`, `.Codec`, `.Transport` | `HostSeatAuthority`, `HostSeatAuthorityOptions`, `PeerSeatRateLimiter`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `DelegatePacketCodec<TEnvelope>`, `JsonPacketCodec<TEnvelope>`, `InMemoryPeerTransport<TEnvelope>` | [Networking](../networking/index.md) |
+| `GeWuYou.GFramework.Networking` | `net10.0` | `GFramework.Networking.Authority`, `.Codec`, `.Transport` | `HostSeatAuthority`, `HostSeatAuthorityOptions`, `PeerSeatRateLimiter`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `DelegatePacketCodec<TEnvelope>`, `JsonPacketCodec<TEnvelope>`, `InMemoryPeerTransport<TEnvelope>` | [Networking](../networking/index.md) |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GFramework.Godot.Networking.Enet`, `.Lan` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `GodotLanDiscovery<TBeacon>`, `LanAddressResolver` | [Networking](../networking/index.md) |
-| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Steam.Lobby`, `.Transport`, `.Loopback`, `.Native` | `ISteamPlatform`, `SteamworksPlatform`, `NullSteamPlatform`, `LoopbackSteamPlatform`, `SteamPeerTransport<TEnvelope>`, `SteamworksSocketsBackend`, `SteamworksNativeResolver` | [Networking](../networking/index.md) |
+| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | `GFramework.Networking.Steam.Lobby`, `.Transport`, `.Loopback`, `.Native` | `ISteamPlatform`, `SteamworksPlatform`, `NullSteamPlatform`, `LoopbackSteamPlatform`, `SteamPeerTransport<TEnvelope>`, `SteamworksSocketsBackend`, `SteamworksNativeResolver` | [Networking](../networking/index.md) |
 
-## Abstractions packages (`netstandard2.1`) {#abstractions-packages}
+## Abstractions packages (`net10.0`) {#abstractions-packages}
 
 | NuGet PackageId | Primary namespaces | Public entry points | Guide |
 | --- | --- | --- | --- |

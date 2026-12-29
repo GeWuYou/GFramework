@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Core` |
 | 程序集 | `GFramework.Core` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 29 |
 | 已记录类型数 | 150 |
 
@@ -2130,7 +2130,6 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `BindableProperty(T defaultValue, ILogger? observerLogger)` | 可绑定属性类，用于实现数据绑定功能 线程安全：所有公共方法都是线程安全的 |
-| 属性 | `Func<T, T, bool> Comparer { get; set; }` | 获取或设置属性值比较器，默认使用 `EqualityComparer<T>.Default` 进行相等性比较。 修改该静态属性会影响同一封闭类型 `T` 下所有未配置实例比较器的属性，请改用 `BindableProperty<T>.WithComparer(Func<T, T, bool>)`。 |
 | 属性 | `T Value { get; set; }` | 获取或设置属性值，当值发生变化时会触发注册的回调事件 |
 | 方法 | `BindableProperty<T> WithComparer(Func<T, T, bool> comparer)` | 为当前属性实例设置自定义比较器，不影响其他 `BindableProperty<T>` 实例。 返回：当前可绑定属性实例 |
 | 方法 | `IDisposable Register(Action<T> onValueChanged)` | 注册属性值变化事件回调 返回：可用于取消注册的接口 |

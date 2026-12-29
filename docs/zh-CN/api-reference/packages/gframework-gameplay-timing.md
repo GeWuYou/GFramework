@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Gameplay.Timing` |
 | 程序集 | `GFramework.Gameplay.Timing` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
 | 已记录类型数 | 14 |
 
@@ -25,11 +25,11 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Core.Time`](#ns-gframework-core-time) | 14 |
+| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 14 |
 
-## `GFramework.Core.Time` {#ns-gframework-core-time}
+## `GFramework.Gameplay.Timing` {#ns-gframework-gameplay-timing}
 
-### `ActionClock<TActorId>` {#type-gframework-core-time-actionclock-1}
+### `ActionClock<TActorId>` {#type-gframework-gameplay-timing-actionclock-1}
 
 `public sealed class ActionClock<TActorId>`
 
@@ -50,7 +50,7 @@ generated: true
 | 方法 | `void Register(TActorId actorId, double speed, double initialEnergy)` | 注册一个行动单位；若已存在则更新其速度与能量。 |
 | 方法 | `void RestoreState(ReadOnlySpan<ActionClockActorState<TActorId>> states)` | 从快照恢复全部单位状态与决胜序号。 若快照中存在重复的单位标识，则按确定性末项覆盖规则去重，确保内部索引与列表保持一对一映射； 所有条目会在修改当前状态前完成校验。 |
 
-### `ActionClockActorState<TActorId>` {#type-gframework-core-time-actionclockactorstate-1}
+### `ActionClockActorState<TActorId>` {#type-gframework-gameplay-timing-actionclockactorstate-1}
 
 `public readonly struct ActionClockActorState<TActorId>`
 
@@ -64,7 +64,7 @@ generated: true
 | 属性 | `long Order { get; init; }` | 确定性平局决胜序号。 |
 | 属性 | `TActorId ActorId { get; init; }` | 行动单位标识。 |
 
-### `CooldownSet<TKey>` {#type-gframework-core-time-cooldownset-1}
+### `CooldownSet<TKey>` {#type-gframework-gameplay-timing-cooldownset-1}
 
 `public sealed class CooldownSet<TKey>`
 
@@ -88,7 +88,7 @@ generated: true
 | 方法 | `void Start(TKey key, double durationSeconds)` | 启动或重置指定键的冷却时长；若 `durationSeconds` 小于等于 0 则立即清除该冷却。 |
 | 方法 | `void StartOrExtend(TKey key, double durationSeconds)` | 仅当新冷却时长大于当前剩余冷却时更新，避免短冷却覆盖长冷却。 |
 
-### `CooldownSnapshot<TKey>` {#type-gframework-core-time-cooldownsnapshot-1}
+### `CooldownSnapshot<TKey>` {#type-gframework-gameplay-timing-cooldownsnapshot-1}
 
 `public readonly struct CooldownSnapshot<TKey>`
 
@@ -101,7 +101,7 @@ generated: true
 | 属性 | `double TotalSeconds { get; init; }` | 本轮冷却初始总秒数（用于 UI 进度条计算）。 |
 | 属性 | `TKey Key { get; init; }` | 冷却键。 |
 
-### `CoyoteTime` {#type-gframework-core-time-coyotetime}
+### `CoyoteTime` {#type-gframework-gameplay-timing-coyotetime}
 
 `public sealed class CoyoteTime`
 
@@ -118,7 +118,7 @@ generated: true
 | 方法 | `void MarkGrounded()` | — |
 | 方法 | `void Reset()` | — |
 
-### `FixedTimestepClock` {#type-gframework-core-time-fixedtimestepclock}
+### `FixedTimestepClock` {#type-gframework-gameplay-timing-fixedtimestepclock}
 
 `public sealed class FixedTimestepClock`
 
@@ -148,7 +148,7 @@ generated: true
 | 方法 | `void Reset(long totalSteps, double accumulator)` | 重置累计步数与余量时间，适用于开局初始化或读取断点存档后恢复时钟状态。 |
 | 方法 | `void RestoreState(FixedTimestepState state)` | 还原步长一致的时钟。允许暂停时积压多个完整步长。 |
 
-### `FixedTimestepOptions` {#type-gframework-core-time-fixedtimestepoptions}
+### `FixedTimestepOptions` {#type-gframework-gameplay-timing-fixedtimestepoptions}
 
 `public sealed class FixedTimestepOptions`
 
@@ -164,7 +164,7 @@ generated: true
 | 属性 | `FixedTimestepOverflow Overflow { get; init; }` | 积压处理策略。 |
 | 属性 | `int MaxStepsPerAdvance { get; init; }` | 单帧追帧上限。 |
 
-### `FixedTimestepOverflow` {#type-gframework-core-time-fixedtimestepoverflow}
+### `FixedTimestepOverflow` {#type-gframework-gameplay-timing-fixedtimestepoverflow}
 
 `public enum FixedTimestepOverflow`
 
@@ -176,7 +176,7 @@ generated: true
 | 字段 | `DropOverflow` | 余量不足一个步长时保留，否则全部丢弃。 |
 | 字段 | `KeepOneStep` | 最多保留一个步长。 |
 
-### `FixedTimestepState` {#type-gframework-core-time-fixedtimestepstate}
+### `FixedTimestepState` {#type-gframework-gameplay-timing-fixedtimestepstate}
 
 `public readonly struct FixedTimestepState`
 
@@ -191,7 +191,7 @@ generated: true
 | 属性 | `double TimeScale { get; init; }` | 非负时间倍率。 |
 | 属性 | `long TotalSteps { get; init; }` | 已执行步数。 |
 
-### `InputBuffer` {#type-gframework-core-time-inputbuffer}
+### `InputBuffer` {#type-gframework-gameplay-timing-inputbuffer}
 
 `public sealed class InputBuffer`
 
@@ -199,10 +199,20 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string>? comparer)` | — |
 | 构造函数 | `InputBuffer(IEqualityComparer<string>? comparer)` | — |
+| 属性 | `double DefaultDurationSeconds { get; }` | — |
+| 属性 | `int BufferedCount { get; }` | — |
+| 方法 | `bool Clear(string action)` | 继承自基类或接口文档。 |
+| 方法 | `bool HasBuffered(string action)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryConsume(string action)` | 继承自基类或接口文档。 |
+| 方法 | `double GetRemaining(string action)` | 继承自基类或接口文档。 |
+| 方法 | `int Advance(double deltaSeconds)` | 继承自基类或接口文档。 |
+| 方法 | `void Buffer(string action)` | 继承自基类或接口文档。 |
+| 方法 | `void Buffer(string action, double durationSeconds)` | 继承自基类或接口文档。 |
+| 方法 | `void Clear()` | 继承自基类或接口文档。 |
 
-### `InputBuffer<TAction>` {#type-gframework-core-time-inputbuffer-1}
+### `InputBuffer<TAction>` {#type-gframework-gameplay-timing-inputbuffer-1}
 
-`public class InputBuffer<TAction>`
+`public sealed class InputBuffer<TAction>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -219,7 +229,7 @@ generated: true
 | 方法 | `void Buffer(TAction action, double durationSeconds)` | — |
 | 方法 | `void Clear()` | — |
 
-### `TimedEffectSnapshot<TKey>` {#type-gframework-core-time-timedeffectsnapshot-1}
+### `TimedEffectSnapshot<TKey>` {#type-gframework-gameplay-timing-timedeffectsnapshot-1}
 
 `public readonly struct TimedEffectSnapshot<TKey>`
 
@@ -236,7 +246,7 @@ generated: true
 | 属性 | `int Stacks { get; init; }` | 当前叠加层数。 |
 | 属性 | `TKey Key { get; init; }` | 效果唯一键。 |
 
-### `TimedEffectStackPolicy` {#type-gframework-core-time-timedeffectstackpolicy}
+### `TimedEffectStackPolicy` {#type-gframework-gameplay-timing-timedeffectstackpolicy}
 
 `public enum TimedEffectStackPolicy`
 
@@ -250,7 +260,7 @@ generated: true
 | 字段 | `RefreshDuration` | 保留原有层数并将剩余持续时间刷新为新施加时长与剩余时长的较大值。 |
 | 字段 | `Replace` | 以新施加参数直接替换原有层数与持续时间。 |
 
-### `TimedEffectTracker<TKey>` {#type-gframework-core-time-timedeffecttracker-1}
+### `TimedEffectTracker<TKey>` {#type-gframework-gameplay-timing-timedeffecttracker-1}
 
 `public sealed class TimedEffectTracker<TKey>`
 

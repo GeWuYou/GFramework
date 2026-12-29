@@ -10,8 +10,7 @@ public sealed class ContentSnapshot
     /// <param name="packs">Packages in actual dependency-resolved load order.</param>
     public ContentSnapshot(IReadOnlyList<ContentPackStamp> packs)
     {
-        if (packs is null)
-            throw new ArgumentNullException(nameof(packs));
+        ArgumentNullException.ThrowIfNull(packs);
         Packs = Array.AsReadOnly(packs.ToArray());
     }
 

@@ -15,7 +15,7 @@ Engine-independent host seat authority, packet framing codecs, and loopback tran
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Networking` |
 | Assembly | `GFramework.Networking` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 4 |
 | Documented Types | 18 |
 

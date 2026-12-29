@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Core.Abstractions` |
 | Assembly | `GFramework.Core.Abstractions` |
-| Target Frameworks | `netstandard2.1` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 24 |
-| Documented Types | 115 |
+| Documented Types | 118 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-core-abstractions) or IDE IntelliSense for those XML notes.
@@ -30,7 +30,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Core.Abstractions.Concurrency`](#ns-gframework-core-abstractions-concurrency) | 4 |
 | [`GFramework.Core.Abstractions.Coroutine`](#ns-gframework-core-abstractions-coroutine) | 9 |
 | [`GFramework.Core.Abstractions.Data`](#ns-gframework-core-abstractions-data) | 1 |
-| [`GFramework.Core.Abstractions.Diagnostics`](#ns-gframework-core-abstractions-diagnostics) | 15 |
+| [`GFramework.Core.Abstractions.Diagnostics`](#ns-gframework-core-abstractions-diagnostics) | 18 |
 | [`GFramework.Core.Abstractions.Enums`](#ns-gframework-core-abstractions-enums) | 1 |
 | [`GFramework.Core.Abstractions.Events`](#ns-gframework-core-abstractions-events) | 6 |
 | [`GFramework.Core.Abstractions.Lifecycle`](#ns-gframework-core-abstractions-lifecycle) | 6 |
@@ -405,6 +405,17 @@ Failure propagation between tasks with a common owner; cancellation always flows
 | Method | `void Suppress(string reason)` | — |
 | Event | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | — |
 
+### `ISimulationTimingSink` {#type-gframework-core-abstractions-diagnostics-isimulationtimingsink}
+
+`public interface ISimulationTimingSink`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsActive { get; }` | — |
+| Method | `SimulationTimingScope BeginScope(string scopeName)` | — |
+| Method | `void RecordDuration(string scopeName, double milliseconds)` | — |
+| Method | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | — |
+
 ### `LatencyCounterSnapshot` {#type-gframework-core-abstractions-diagnostics-latencycountersnapshot}
 
 `public sealed class LatencyCounterSnapshot`
@@ -417,6 +428,18 @@ Failure propagation between tasks with a common owner; cancellation always flows
 | Property | `double P95Ms { get; init; }` | — |
 | Property | `long Count { get; init; }` | — |
 | Property | `string Name { get; init; }` | — |
+
+### `NullSimulationTimingSink` {#type-gframework-core-abstractions-diagnostics-nullsimulationtimingsink}
+
+`public sealed class NullSimulationTimingSink`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsActive { get; }` | Inherited documentation. |
+| Property | `NullSimulationTimingSink Instance { get; }` | — |
+| Method | `SimulationTimingScope BeginScope(string scopeName)` | Inherited documentation. |
+| Method | `void RecordDuration(string scopeName, double milliseconds)` | Inherited documentation. |
+| Method | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | Inherited documentation. |
 
 ### `PerformanceAlert` {#type-gframework-core-abstractions-diagnostics-performancealert}
 
@@ -528,6 +551,16 @@ Failure propagation between tasks with a common owner; cancellation always flows
 | Property | `long AllocatedBytesLastFrame { get; init; }` | — |
 | Property | `long TotalAlertCount { get; init; }` | — |
 | Property | `long TotalFrames { get; init; }` | — |
+
+### `SimulationTimingScope` {#type-gframework-core-abstractions-diagnostics-simulationtimingscope}
+
+`public readonly struct SimulationTimingScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | — |
+| Property | `SimulationTimingScope Empty { get; }` | — |
+| Method | `void Dispose()` | Inherited documentation. |
 
 ## `GFramework.Core.Abstractions.Enums` {#ns-gframework-core-abstractions-enums}
 

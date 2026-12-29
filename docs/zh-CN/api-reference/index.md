@@ -6,9 +6,11 @@ packages:
   - "GeWuYou.GFramework.Core"
   - "GeWuYou.GFramework.Cqrs"
   - "GeWuYou.GFramework.Game"
+  - "GeWuYou.GFramework.Game.Modding"
   - "GeWuYou.GFramework.Game.Yaml"
   - "GeWuYou.GFramework.Godot.All"
   - "GeWuYou.GFramework.Godot"
+  - "GeWuYou.GFramework.Godot.Acceptance"
   - "GeWuYou.GFramework.Godot.Yaml"
   - "GeWuYou.GFramework.Godot.Vfx"
   - "GeWuYou.GFramework.Ecs.Arch"
@@ -46,14 +48,15 @@ doc_type: "reference"
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game` 与 `Game.Yaml` | [安装与选包](../getting-started/installation.md) |
-| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time`、`.Diagnostics` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>`、`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`ZipDiagnosticBundleWriter` | [Core 基础框架](../core/index.md) |
-| `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`、`AddCqrsHandlers(...)`、`AddCqrsHandlersFromAssembly(...)`、`ICqrsRuntime`、`ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting`、`.Modding` | `ConfigRegistry`、`SaveRepository<T>`、`VersionedDocumentStore<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackDiscovery`、`ContentPackResolver` | [Game 业务系统](../game/index.md) |
-| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content` | `YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`、`ContentCatalogLoader` | [类型化游戏配置](../game/config-system.md) |
-| `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
-| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`、`IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions` | [Arch ECS](../ecs/arch.md) |
-| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `GFramework.Testing.Architectures`、`.Events`、`.Fuzzing`、`.Settings`、`.Simulation`、`.Storage`、`.Time` | `TestArchitectureHarness`、`ManualTimeSource`、`InMemoryStorage`、`EventRecorder<TEvent>`、`InMemorySettingsRepository`、`MonkeyFuzzRunner<TState, TAction>`、`SimulationMatrixRunner<TScenario, TResult>` | [单元测试教程](../tutorials/unit-testing.md) |
+| `GeWuYou.GFramework` | `net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game`（保持默认 AOT 洁净；YAML 配置按需安装 `Game.Yaml`） | [安装与选包](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Core` | `net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time`、`.Diagnostics` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>`、`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`ZipDiagnosticBundleWriter` | [Core 基础框架](../core/index.md) |
+| `GeWuYou.GFramework.Cqrs` | `net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`、`AddCqrsHandlers(...)`、`AddCqrsHandlersFromAssembly(...)`、`ICqrsRuntime`、`ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
+| `GeWuYou.GFramework.Game` | `net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting` | `ConfigRegistry`、`SaveRepository<T>`、`VersionedDocumentStore<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackDiscovery`、`ContentPackResolver` | [Game 业务系统](../game/index.md) |
+| `GeWuYou.GFramework.Game.Modding` | `net10.0` | `GFramework.Game.Modding` | `GameModHost`、`GameModHostOptions`、`CodeModAdmission`、`GameModException` | [代码模组与 Harmony](../game/code-mods.md) |
+| `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `GFramework.Game.Yaml.Config`、`.Content` | `YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`、`ContentCatalogLoader` | [类型化游戏配置](../game/config-system.md) |
+| `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
+| `GeWuYou.GFramework.Ecs.Arch` | `net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`、`IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions` | [Arch ECS](../ecs/arch.md) |
+| `GeWuYou.GFramework.Testing` | `net10.0` | `GFramework.Testing.Architectures`、`.Events`、`.Fuzzing`、`.Settings`、`.Simulation`、`.Storage`、`.Time` | `TestArchitectureHarness`、`ManualTimeSource`、`InMemoryStorage`、`EventRecorder<TEvent>`、`InMemorySettingsRepository`、`MonkeyFuzzRunner<TState, TAction>`、`SimulationMatrixRunner<TScenario, TResult>` | [单元测试教程](../tutorials/unit-testing.md) |
 | `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `GFramework.Godot.Testing` | `HeadlessSceneHarness`、`DeterministicSceneDriver`、`GodotSceneTreeDriver`、`GodotInputSimulator`、`RecordingInputEventSink`、`GodotNativeInputEventSink` | [单元测试教程](../tutorials/unit-testing.md) |
 
 ## 独立玩法规则包（Gameplay.*） {#gameplay-packages}
@@ -62,24 +65,25 @@ doc_type: "reference"
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Common` | `DeterministicRandom`、`DeterministicSeed`、`ShuffleBag<T>`、`EventBuffer`、`EmbeddedRules` | [独立玩法规则包](../game/gameplay-packages.md) |
-| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Grid` | `GridPoint` | [独立玩法规则包](../game/gameplay-packages.md) |
-| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Stats` | `StatEvaluator`、`StatOperation`、`StatOperationKind`、`StatEvaluationTrace`、`StatTraceEntry` | [游戏属性求值（Stats）](../game/gameplay-stats.md) |
-| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | `GFramework.Core.Time` | `FixedTimestepClock`、`FixedTimestepOptions`、`FixedTimestepOverflow`、`FixedTimestepState` | [独立玩法规则包](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | `GFramework.Gameplay.Common` | `DeterministicRandom`、`DeterministicSeed`、`ShuffleBag<T>`、`EventBuffer`、`EmbeddedRules` | [独立玩法规则包](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | `GFramework.Gameplay.Grid` | `GridPoint` | [独立玩法规则包](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | `GFramework.Gameplay.Stats` | `StatEvaluator`、`StatOperation`、`StatOperationKind`、`StatEvaluationTrace`、`StatTraceEntry` | [游戏属性求值（Stats）](../game/gameplay-stats.md) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | `GFramework.Gameplay.Timing` | `FixedTimestepClock`、`FixedTimestepOptions`、`FixedTimestepOverflow`、`FixedTimestepState`、`InputBuffer`、`CoyoteTime` | [独立玩法规则包](../game/gameplay-packages.md) |
 
 ## Godot 4.8 与联机网络包 {#godot-networking-packages}
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Godot.All` | `net10.0` | 聚合元包 | 聚合 `Godot`、`Godot.Vfx`、`Godot.Yaml`、`Godot.Networking`、`Godot.SourceGenerators` 与 `Analyzers` | [安装与选包](../getting-started/installation.md) |
-| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Architectures`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Testing`、`.Diagnostics` | `GodotGameHost`、`AbstractArchitecture`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotUiReadabilityProbe`、`GodotDiagnosticsCoordinator` | [Godot 4.8 集成](../godot/index.md) |
-| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Config` | `GodotYamlConfigLoader`、`GodotYamlConfigLoaderOptions`、`GodotYamlConfigTableSource` | [类型化游戏配置](../game/config-system.md#godot) |
+| `GeWuYou.GFramework.Godot.All` | `net10.0` | 聚合元包 | 聚合 `Godot`、`Godot.Acceptance`、`Godot.Vfx`、`Godot.Networking`、`Game.SourceGenerators`、`Godot.SourceGenerators` 与 `Analyzers` | [安装与选包](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Diagnostics` | `GodotGameHost`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotDiagnosticsCoordinator` | [Godot 4.8 集成](../godot/index.md) |
+| `GeWuYou.GFramework.Godot.Acceptance` | `net10.0` | `GFramework.Godot.Acceptance` | `GodotAcceptance`、`AddGodotAcceptance(...)`、`GodotDevScriptRunner`、`GodotDebugConsoleOverlay`、`GodotUiReadabilityProbe`、`UiReadabilityAnalyzer` | [Godot 4.8 集成](../godot/index.md) |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Yaml.Config` | `GodotYamlConfigLoader`、`GodotYamlConfigLoaderOptions`、`GodotYamlConfigTableSource` | [类型化游戏配置](../game/config-system.md#godot) |
 | `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `GFramework.Godot.Vfx.Sprites`、`.Rendering`、`.Choreography`、`.Text`、`.Pooling`、`.Shaders`、`.Portraits`、`.Preview` | `SpriteSheetManifestParser`、`SpriteFramesBuilder`、`PixelRegionAnimator`、`GodotMultiMesh2DBuffer`、`ActChoreography`、`ActTimelinePlayer`、`HitstopController`、`CameraTraumaController`、`CombatFeelCoordinator`、`VfxBudgetPool`、`GodotVfxService`、`GodotVisualShaders`、`PortraitRigParser`、`LayeredMeshDeformer`、`GodotLayeredPortrait2D`、`VisualWorkbenchSnapshots` | [Godot 视觉特效与着色器](../godot/vfx.md) |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Authority`、`.Codec`、`.Transport` | `HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`DelegatePacketCodec<TEnvelope>`、`JsonPacketCodec<TEnvelope>`、`InMemoryPeerTransport<TEnvelope>` | [联机网络](../networking/index.md) |
+| `GeWuYou.GFramework.Networking` | `net10.0` | `GFramework.Networking.Authority`、`.Codec`、`.Transport` | `HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`DelegatePacketCodec<TEnvelope>`、`JsonPacketCodec<TEnvelope>`、`InMemoryPeerTransport<TEnvelope>` | [联机网络](../networking/index.md) |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GFramework.Godot.Networking.Enet`、`.Lan` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`GodotLanDiscovery<TBeacon>`、`LanAddressResolver` | [联机网络](../networking/index.md) |
-| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Steam.Lobby`、`.Transport`、`.Loopback`、`.Native` | `ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`LoopbackSteamPlatform`、`SteamPeerTransport<TEnvelope>`、`SteamworksSocketsBackend`、`SteamworksNativeResolver` | [联机网络](../networking/index.md) |
+| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | `GFramework.Networking.Steam.Lobby`、`.Transport`、`.Loopback`、`.Native` | `ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`LoopbackSteamPlatform`、`SteamPeerTransport<TEnvelope>`、`SteamworksSocketsBackend`、`SteamworksNativeResolver` | [联机网络](../networking/index.md) |
 
-## 抽象契约包（`netstandard2.1`） {#abstractions-packages}
+## 抽象契约包（`net10.0`） {#abstractions-packages}
 
 | NuGet PackageId | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- |

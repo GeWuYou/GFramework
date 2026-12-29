@@ -15,7 +15,7 @@ Engine-independent Steamworks peer transport, lobby platform, native library res
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Networking.Steam` |
 | Assembly | `GFramework.Networking.Steam` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 6 |
 | Documented Types | 56 |
 

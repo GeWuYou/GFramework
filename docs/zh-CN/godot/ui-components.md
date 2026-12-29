@@ -250,7 +250,7 @@ public static class ToastUsage
 `GodotButtonFeedback.Attach(button, hoverScale: 1.025f, pressedScale: 0.97f, reducedMotion: () => GodotUiMotion.GlobalReducedMotion)` 为任意 `BaseButton` 附加悬停、焦点与按压弹性缩放（自动处理居中枢轴补偿并在离树或禁用时复位）。重复调用同一按钮会复用已有实例；需要修改参数前先调用 `Dispose()`。如需自定义表现而不改变缩放，可传入 `render: (hovered, focused, pressed) => ...` 回调。
 
 - **UI 音效绑定**：要给整棵 UI 树的按钮自动接上悬停、键盘/手柄焦点进入（`FocusEntered`）与点击音效，请搭配 [Godot 音频服务：自动绑定 UI 按钮与焦点音效](./audio.md#ui-audio) 中的 `GodotUiAudioBinder`。
-- **主题令牌、排布与自动化可读性探针**：如需代码构建暗色/高对比主题，可使用 `GodotThemeTokens` 与 `GodotStyleBoxFactory`；如需帧率角标、表面扫光或打字机逐字揭示，可使用 `GodotFpsOverlay`、`GodotSurfaceMotion`、`RichTextMarkup.EscapeBbcode` 与 `GodotTypewriterReveal`；在发布前可用 `GodotUiReadabilityProbe` 对真实渲染帧做重叠、裁切、空屏与 WCAG 2.1 对比度自动化审计。
+- **主题令牌、排布与自动化可读性探针**：如需代码构建暗色/高对比主题，可使用 `GodotThemeTokens` 与 `GodotStyleBoxFactory`；如需帧率角标、表面扫光或打字机逐字揭示，可使用 `GodotFpsOverlay`、`GodotSurfaceMotion`、`RichTextMarkup.EscapeBbcode` 与 `GodotTypewriterReveal`；在发布前可用 `GodotUiReadabilityProbe`（位于 `GeWuYou.GFramework.Godot.Acceptance` 的 `GFramework.Godot.Acceptance` 命名空间）对真实渲染帧做重叠、裁切、空屏与 WCAG 2.1 对比度自动化审计。
 
 ## 常见踩坑 {#pitfalls}
 

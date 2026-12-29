@@ -17,7 +17,7 @@ for entry in "BonusMod:code-bonus" "HarmonyMod:code-double"; do
     name="DodgeTheCreeps.$suffix"
     project="$repo_root/Samples/$name/$name.csproj"
     dotnet build "$project" -c "$configuration"
-    output="$repo_root/Samples/$name/bin/$configuration/net8.0"
+    output="$repo_root/Samples/$name/bin/$configuration/net10.0"
     destination="$repo_root/Samples/DodgeTheCreeps.Advanced/content_sources/$pack_id"
     mkdir -p "$destination"
     for extension in .dll .deps.json; do

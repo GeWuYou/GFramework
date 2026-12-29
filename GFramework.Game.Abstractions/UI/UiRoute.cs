@@ -16,7 +16,7 @@ public class UiRoute<TArgs>
             throw new ArgumentException("A UI route key cannot be empty.", nameof(key));
         Key = key;
         Options = options ?? new UiRouteOptions();
-        if (!Enum.IsDefined(typeof(UiRouteKind), Options.Kind))
+        if (!Enum.IsDefined(Options.Kind))
             throw new ArgumentOutOfRangeException(nameof(options), "Unknown UI route kind.");
     }
 
