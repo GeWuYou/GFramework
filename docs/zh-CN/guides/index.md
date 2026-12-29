@@ -66,15 +66,14 @@ difficulty: "intermediate"
 | 原生 Arch ECS 生命周期与帧性能快照 | [Arch ECS](../ecs/index.md) |
 | 编译期枚举、配置、CQRS 与 Godot 代码生成 | [源码生成器](../source-generators/index.md) |
 | 编译期规模、分层、组合根与生命周期静态规则 | [静态分析器](../analyzers/index.md) |
-| 配套 VS Code 配置工具与 Python Godot 开发工具集 | [开发工具集](../tools/index.md) |
+| 配套 Python Godot 开发工具集（`gft`）与构建版本注入 | [开发工具集](../tools/index.md) |
 
 查看[可运行示例](../tutorials/index.md)、阅读[AI 辅助开发与爬取接入](../ai-docs.md)，或在排查异常时查阅[故障排查](../troubleshooting.md)。
 
 ## 独立开发工具 {#game-tools}
 
-GFramework 提供两套与 C# 运行时包完全解耦的配套开发工具：
+GFramework 提供与 C# 运行时包完全解耦的配套开发工具：
 
 - **Godot 游戏开发工具（`tools/gframework-game-tools`）**：零强制外部依赖的 Python 3.11+ 标准安装 wheel 与声明式 `gft` CLI，覆盖固定版本的 `.NET`/Godot 工具链解析、Linux Xvfb 隔离截图与 UI 可读性审计、导出版本盖章、多域 `.po` 本地化校验、自动打标以及快照发布。
-- **VS Code 配置工具（`gframework-config-tool`）**：面向游戏配置表的可视化 JSON Schema + YAML 编辑器。
 
 当前 wheel 安装方式、`game_tools.toml` 配置、`gft` CLI 用法及模块说明请参见[开发工具集](../tools/index.md)，或浏览[工具源码目录](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools)。

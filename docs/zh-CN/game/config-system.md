@@ -128,7 +128,6 @@ var registry = bootstrap.Registry;
 ## 下一步
 
 <NextStepCards :columns="2" :items='[
-  {"title": "VS Code 配置工具", "description": "在编辑器中浏览配置域、用表单编辑字段并批量修改标量。", "href": "/game/config-tool", "badge": "工具"},
   {"title": "DLC 与资料型模组", "description": "通过补丁内容包叠加扩展基础配置表，并与存档快照联动。", "href": "/game/content-packs", "badge": "扩展"},
   {"title": "配置生成参考", "description": "查阅支持的 JSON Schema 关键字、类型映射与 Roslyn 诊断。", "href": "/source-generators/schema-config-generator", "badge": "参考"},
   {"title": "游戏属性求值", "description": "参考 TurnBasedStats 样例了解生成的配置表与 StatEvaluator 的组合。", "href": "/game/gameplay-stats", "badge": "样例"}

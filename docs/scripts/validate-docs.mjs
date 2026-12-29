@@ -28,6 +28,11 @@ const RETIRED_API_PATTERNS = [
   { label: 'AddChildXAsync', regex: /\bAddChildXAsync\b/ }
 ]
 
+const RETIRED_TOOLING_PATTERNS = [
+  { label: 'gframework-config-tool', regex: /\bgframework-config-tool\b/i },
+  { label: 'config-tool.md', regex: /\bconfig-tool(?:\.md|\.html)\b/i }
+]
+
 const RETIRED_DIAGNOSTIC_PATTERNS = [
   { label: 'GF_Common_Class_*', regex: /\bGF_Common_Class_\d+\b/ },
   { label: 'GF_Common_Trace_*', regex: /\bGF_Common_Trace_\d+\b/ },
@@ -606,6 +611,11 @@ export function validateDocsFreshness({ repoRoot, docsRoot, allMd }) {
     for (const { label, regex } of RETIRED_API_PATTERNS) {
       if (regex.test(content)) {
         errors.push(`Retired API reference in ${target.displayPath}: "${label}" was removed`)
+      }
+    }
+    for (const { label, regex } of RETIRED_TOOLING_PATTERNS) {
+      if (regex.test(content)) {
+        errors.push(`Retired tooling reference in ${target.displayPath}: "${label}" was removed`)
       }
     }
     for (const { label, regex } of RETIRED_DIAGNOSTIC_PATTERNS) {

@@ -2,18 +2,15 @@
 
 核对日期：2026-11-08。依据当前基线源码与旧主题的目标、风险和未勾选项筛选；不继承旧分支、恢复点、PR 状态或历史测试通过数。各项范围与当前验收状态分别在条目中维护。
 
-## 配置系统与编辑工具
+## 配置系统
 
-状态：deferred。启动条件：出现具体配置编辑需求，且收益超过共享语义维护成本。
+状态：deferred。启动条件：出现具体且可复用的 Schema 约束扩展需求，且收益超过 Runtime 与 Generator 双端语义维护成本。独立 VS Code 扩展 `gframework-config-tool` 已移除，后续不再维护三端重复校验实现。
 
-- 保留 Runtime/Generator/Tooling 的闭合对象和单一 items 形状边界；oneOf/anyOf、开放对象和 tuple 形状不能单端静默接受。
-- 当前已有 GameConfigBootstrap、GameConfigModule、GeneratedConfigCatalog 和只读索引支持，不能把旧计划里的“下一步”重复实现。
-- 候选工作：更深对象数组编辑、批量编辑、真实 VS Code 宿主交互验证；先核对当前工具，不能把历史未勾选当作现在仍缺功能。
-- 验收：三端相同输入得到一致约束结果，工具清楚提供 raw YAML 回退；不追求完整 JSON Schema 或运行时可写配置。
+- 保留 Runtime 与 Generator 的闭合对象和单一 items 形状边界；oneOf/anyOf、开放对象和 tuple 形状不能单端静默接受。
+- 当前已有 `GameConfigBootstrap`、`GameConfigModule`、`GeneratedConfigCatalog` 和只读索引支持。
+- 验收：Runtime 与 Generator 对相同输入保持一致约束结果；不追求完整 JSON Schema 或运行时可写配置。
 
-依据：[Schema Validator](../../GFramework.Game/Config/YamlConfigSchemaValidator.cs)、[生成器](../../GFramework.Game.SourceGenerators/Config/SchemaConfigGenerator.cs)、[编辑工具](../../tools/gframework-config-tool)、[现有采用说明](../../docs/zh-CN/game/config-system.md)。
-
-下一步：如需恢复，先选一个真实输入/编辑场景，核对已有测试和宿主行为，再立项。
+依据：[Schema Validator](../../GFramework.Game.Yaml/Config/YamlConfigSchemaValidator.cs)、[生成器](../../GFramework.Game.SourceGenerators/Config/SchemaConfigGenerator.cs)、[现有采用说明](../../docs/zh-CN/game/config-system.md)。
 
 ## 协程、输入与原生宿主
 

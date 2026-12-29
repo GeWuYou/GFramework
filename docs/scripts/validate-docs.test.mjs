@@ -609,14 +609,14 @@ test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnos
     const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
     assert.deepEqual(ok.errors, [])
 
-    // Now inject retired package, removed APIs inside code fence, and renamed diagnostic ID
+    // Now inject retired package, removed APIs inside code fence, retired tooling, and renamed diagnostic ID
     writeText(
       join(docsRoot, 'guide.md'),
       makePage({
         body: [
           '# Guide {#guide}',
           '',
-          'Install `GeWuYou.GFramework.Core.SourceGenerators.Abstractions`.',
+          'Install `GeWuYou.GFramework.Core.SourceGenerators.Abstractions` or `gframework-config-tool`.',
           '',
           '```csharp',
           'public sealed class LegacyHost : AbstractArchitecture { }',
@@ -634,6 +634,29 @@ test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnos
       failed.errors.some(e => e.includes('docs/guide.md') && e.includes('GeWuYou.GFramework.Core.SourceGenerators.Abstractions')),
       `Expected retired package error in docs/guide.md, got: ${failed.errors.join('; ')}`
     )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('Retired tooling reference') && e.includes('gframework-config-tool')),
+      `Expected retired tooling error for gframework-config-tool in docs/guide.md, got: ${failed.errors.join('; ')}`
+    )
+
+    // Separately verify retired config-tool.md and config-tool.html page patterns emit retired-tooling errors (not broken-link errors)
+    for (const retiredPage of ['config-tool.md', 'config-tool.html']) {
+      writeText(
+        join(docsRoot, 'guide.md'),
+        makePage({ body: `# Guide {#guide}\n\nMentioned as plain code: \`${retiredPage}\`.\n` })
+      )
+      const retiredRes = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+      assert.ok(
+        retiredRes.errors.some(
+          e => e.includes('docs/guide.md') && e.includes('Retired tooling reference') && e.includes('config-tool.md')
+        ),
+        `Expected retired tooling error for ${retiredPage}, got: ${retiredRes.errors.join('; ')}`
+      )
+      assert.ok(
+        !retiredRes.errors.some(e => e.includes('Broken relative link')),
+        `Did not expect broken-link error for ${retiredPage}, got: ${retiredRes.errors.join('; ')}`
+      )
+    }
     assert.ok(
       failed.errors.some(e => e.includes('CLAUDE.md') && e.includes('Core.SourceGenerators.Abstractions')),
       `Expected retired dependency error in CLAUDE.md, got: ${failed.errors.join('; ')}`
