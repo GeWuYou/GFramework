@@ -669,6 +669,8 @@ def run_check(
         for rid in cfg.export.release_restore_runtimes:
             run_restore(cfg, "ExportRelease", rid, False, timeout, dotnet_env=dotnet_env)
     run_restore(cfg, "Release", None, False, timeout, dotnet_env=dotnet_env)
+    # These hooks need restored NuGet assets and must run before build;
+    # --gates-only intentionally returns above without running them.
     if post_restore_steps:
         development.execute_check_steps(post_restore_steps, parallel=parallel)
     run_build(cfg, timeout, dotnet_env=dotnet_env)
