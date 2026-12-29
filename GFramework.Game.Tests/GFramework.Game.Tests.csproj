@@ -6,8 +6,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TestTargetFrameworks Condition="'$(TestTargetFrameworks)' == ''">net10.0</TestTargetFrameworks>
-        <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
@@ -23,6 +22,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\GFramework.Game\GFramework.Game.csproj"/>
+        <ProjectReference Include="..\GFramework.Game.Modding\GFramework.Game.Modding.csproj"/>
         <ProjectReference Include="..\GFramework.Game.Yaml\GFramework.Game.Yaml.csproj"/>
         <ProjectReference Include="..\GFramework.Core\GFramework.Core.csproj"/>
         <ProjectReference Include="..\GFramework.SourceGenerators.Common\GFramework.SourceGenerators.Common.csproj"
@@ -47,8 +47,8 @@
     <!-- Only inner framework builds own an output directory; an outer build must not copy binaries into source. -->
     <Target Name="CopyModFixtures" AfterTargets="Build" Condition="'$(TargetFramework)' != ''">
         <ItemGroup>
-            <ModFixtureOne Include="Modding/Fixtures/ModOne/bin/$(Configuration)/net8.0/*.dll;Modding/Fixtures/ModOne/bin/$(Configuration)/net8.0/*.deps.json"/>
-            <ModFixtureTwo Include="Modding/Fixtures/ModTwo/bin/$(Configuration)/net8.0/*.dll;Modding/Fixtures/ModTwo/bin/$(Configuration)/net8.0/*.deps.json"/>
+            <ModFixtureOne Include="Modding/Fixtures/ModOne/bin/$(Configuration)/net10.0/*.dll;Modding/Fixtures/ModOne/bin/$(Configuration)/net10.0/*.deps.json"/>
+            <ModFixtureTwo Include="Modding/Fixtures/ModTwo/bin/$(Configuration)/net10.0/*.dll;Modding/Fixtures/ModTwo/bin/$(Configuration)/net10.0/*.deps.json"/>
         </ItemGroup>
         <Copy SourceFiles="@(ModFixtureOne)" DestinationFolder="$(OutDir)ModFixtures/one"/>
         <Copy SourceFiles="@(ModFixtureTwo)" DestinationFolder="$(OutDir)ModFixtures/two"/>

@@ -16,13 +16,7 @@ public sealed class FileAppender : ILogAppender, IDisposable
     private readonly string _filePath;
     private readonly ILogFilter? _filter;
     private readonly ILogFormatter _formatter;
-#if NET9_0_OR_GREATER
-    // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _lock = new();
-#else
-    // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
-    private readonly object _lock = new();
-#endif
     private volatile bool _disposed;
     private StreamWriter? _writer;
 

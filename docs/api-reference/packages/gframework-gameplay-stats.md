@@ -15,7 +15,7 @@ Engine-independent ordered evaluation of gameplay statistics.
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Stats` |
 | Assembly | `GFramework.Gameplay.Stats` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 1 |
 | Documented Types | 10 |
 

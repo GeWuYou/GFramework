@@ -3,7 +3,7 @@
 
 using System;
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     Tracks a grace ("coyote time") window immediately after leaving a grounded or valid state, allowing an action

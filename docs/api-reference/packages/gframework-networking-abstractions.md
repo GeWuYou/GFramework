@@ -15,7 +15,7 @@ Engine-independent peer transport, packet codec, and host seat authority contrac
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Networking.Abstractions` |
 | Assembly | `GFramework.Networking.Abstractions` |
-| Target Frameworks | `netstandard2.1` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 2 |
 | Documented Types | 22 |
 

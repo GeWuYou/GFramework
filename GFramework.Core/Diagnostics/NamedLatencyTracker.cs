@@ -29,11 +29,7 @@ public sealed class NamedLatencyTracker
         public double MaxMs;
     }
 
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly int _windowSize;
     private readonly Dictionary<string, CounterBucket> _buckets = new(StringComparer.Ordinal);
     private readonly double[] _sortScratch;

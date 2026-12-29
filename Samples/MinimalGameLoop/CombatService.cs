@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Events;
 using GFramework.Core.Abstractions.State;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using Microsoft.Extensions.Logging;
 
 namespace MinimalGameLoop;

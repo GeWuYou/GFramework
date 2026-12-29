@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     提供 YAML 配置文件与 JSON Schema 之间的最小运行时校验能力。

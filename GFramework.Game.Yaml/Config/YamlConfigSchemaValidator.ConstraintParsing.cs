@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载标量与数组 schema 约束解析及范围检查逻辑。

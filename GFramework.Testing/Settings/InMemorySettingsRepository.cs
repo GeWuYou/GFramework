@@ -20,11 +20,7 @@ namespace GFramework.Testing.Settings;
 /// </remarks>
 public sealed class InMemorySettingsRepository : ISettingsDataRepository
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private readonly Dictionary<string, IData> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> _registeredTypes = new(StringComparer.Ordinal);
     private Func<string, Exception?>? _faultOnLoad;

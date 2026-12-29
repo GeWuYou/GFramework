@@ -250,7 +250,7 @@ Whenever `reducedMotion` or the process-wide **`GodotUiMotion.GlobalReducedMotio
 `GodotButtonFeedback.Attach(button, hoverScale: 1.025f, pressedScale: 0.97f, reducedMotion: () => GodotUiMotion.GlobalReducedMotion)` adds hover, focus, and press scaling to any `BaseButton` with centered pivot compensation and automatic reset on disable or tree exit. Repeated calls reuse the existing binding (call `Dispose()` before reconfiguring), or pass `render: (hovered, focused, pressed) => ...` to drive custom visuals without scaling.
 
 - **UI button audio**: To wire hover, keyboard/gamepad `FocusEntered`, and click sounds across an entire UI tree automatically, pair this page with `GodotUiAudioBinder` in [Godot Audio Service: Automatic UI button & focus audio](./audio.md#ui-audio).
-- **Theme tokens, typography & readability probing**: Build dark/high-contrast themes in code with `GodotThemeTokens` and `GodotStyleBoxFactory`, add lightweight overlays or reveals with `GodotFpsOverlay`, `GodotSurfaceMotion`, `RichTextMarkup.EscapeBbcode`, and `GodotTypewriterReveal`, and run automated overlap/clipping/WCAG 2.1 contrast audits on live frames with `GodotUiReadabilityProbe`.
+- **Theme tokens, typography & readability probing**: Build dark/high-contrast themes in code with `GodotThemeTokens` and `GodotStyleBoxFactory`, add lightweight overlays or reveals with `GodotFpsOverlay`, `GodotSurfaceMotion`, `RichTextMarkup.EscapeBbcode`, and `GodotTypewriterReveal`, and run automated overlap/clipping/WCAG 2.1 contrast audits on live frames with `GodotUiReadabilityProbe` (`GFramework.Godot.Acceptance`, shipped in `GeWuYou.GFramework.Godot.Acceptance`).
 
 ## Common pitfalls {#pitfalls}
 

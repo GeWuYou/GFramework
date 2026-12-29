@@ -19,7 +19,7 @@
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <IncludeSymbols>false</IncludeSymbols>
         <PackageReadmeFile>README.md</PackageReadmeFile>
-        <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+        <TargetFramework>net10.0</TargetFramework>
         <EnableDefaultItems>false</EnableDefaultItems>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <EnableNETAnalyzers>true</EnableNETAnalyzers>
@@ -29,17 +29,14 @@
 
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>
-        <None Include="packaging/_._" Pack="true" PackagePath="lib/net8.0/_._"/>
-        <None Include="packaging/_._" Pack="true" PackagePath="lib/net9.0/_._"/>
         <None Include="packaging/_._" Pack="true" PackagePath="lib/net10.0/_._"/>
     </ItemGroup>
 
-    <!-- 聚合核心模块；CQRS 不再经由 Core 传递，改为显式聚合以保持 all-in-one 语义 -->
+    <!-- 聚合核心模块；保持默认元包零 YamlDotNet 反射依赖且 AOT 洁净 -->
     <ItemGroup>
         <ProjectReference Include="GFramework.Core\GFramework.Core.csproj"/>
         <ProjectReference Include="GFramework.Cqrs\GFramework.Cqrs.csproj"/>
         <ProjectReference Include="GFramework.Cqrs.Abstractions\GFramework.Cqrs.Abstractions.csproj"/>
         <ProjectReference Include="GFramework.Game\GFramework.Game.csproj"/>
-        <ProjectReference Include="GFramework.Game.Yaml\GFramework.Game.Yaml.csproj"/>
     </ItemGroup>
 </Project>

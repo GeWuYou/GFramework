@@ -27,11 +27,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private readonly IGuardedDocumentSlot<TCheckpoint> _checkpointSlot = checkpointSlot ?? throw new ArgumentNullException(nameof(checkpointSlot));
     private readonly bool _ownsSlots = ownsSlots;
     private readonly SemaphoreSlim _checkpointGate = new(1, 1);
-#if NET9_0_OR_GREATER
     private readonly Lock _autoSaveSync = new();
-#else
-    private readonly object _autoSaveSync = new();
-#endif
     private long _checkpointGeneration;
     private long _checkpointWriteVersion;
     private Task _pendingAutoSave = Task.CompletedTask;
@@ -42,20 +38,6 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private int _activeCheckpointOps;
     private bool _checkpointGateDisposed;
     private volatile bool _disposed;
-
-    /// <summary>
-    ///     使用具体 <see cref="GuardedDocumentSlot{T}" /> 实例初始化单文件守卫存档工作流（保留 <c>v4.0.0</c> 二进制与源码签名兼容）。
-    /// </summary>
-    /// <param name="profileSlot">主档案守卫槽。</param>
-    /// <param name="checkpointSlot">局内断点守卫槽。</param>
-    /// <param name="ownsSlots">释放本工作流时是否同时释放两个底层槽位，默认 <see langword="true" />。</param>
-    public GuardedSaveWorkflow(
-        GuardedDocumentSlot<TProfile> profileSlot,
-        GuardedDocumentSlot<TCheckpoint> checkpointSlot,
-        bool ownsSlots = true)
-        : this((IGuardedDocumentSlot<TProfile>)profileSlot, (IGuardedDocumentSlot<TCheckpoint>)checkpointSlot, ownsSlots)
-    {
-    }
 
     /// <summary>
     ///     使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。
@@ -78,38 +60,14 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     /// <summary>
-    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的主档案守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
-    /// </summary>
-    /// <remarks>
-    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="ProfileDocumentSlot" />。
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">当前主档案槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
-    public GuardedDocumentSlot<TProfile> ProfileSlot =>
-        _profileSlot as GuardedDocumentSlot<TProfile>
-        ?? throw new InvalidOperationException(
-            "ProfileSlot is only available when constructed with GuardedDocumentSlot<TProfile>; use ProfileDocumentSlot for custom IGuardedDocumentSlot<TProfile> implementations.");
-
-    /// <summary>
-    ///     获取底层具体 <see cref="GuardedDocumentSlot{T}" /> 类型的局内断点守卫槽（保留 <c>v4.0.0</c> 源码与二进制属性签名兼容）。
-    /// </summary>
-    /// <remarks>
-    ///     当工作流使用自定义 <see cref="IGuardedDocumentSlot{T}" /> 实现构造时，请改用 <see cref="CheckpointDocumentSlot" />。
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">当前局内断点槽并非 <see cref="GuardedDocumentSlot{T}" /> 实例时抛出。</exception>
-    public GuardedDocumentSlot<TCheckpoint> CheckpointSlot =>
-        _checkpointSlot as GuardedDocumentSlot<TCheckpoint>
-        ?? throw new InvalidOperationException(
-            "CheckpointSlot is only available when constructed with GuardedDocumentSlot<TCheckpoint>; use CheckpointDocumentSlot for custom IGuardedDocumentSlot<TCheckpoint> implementations.");
-
-    /// <summary>
     ///     获取底层抽象接口类型的主档案守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
     /// </summary>
-    public IGuardedDocumentSlot<TProfile> ProfileDocumentSlot => _profileSlot;
+    public IGuardedDocumentSlot<TProfile> ProfileSlot => _profileSlot;
 
     /// <summary>
     ///     获取底层抽象接口类型的局内断点守卫槽，支持任意 <see cref="IGuardedDocumentSlot{T}" /> 实现。
     /// </summary>
-    public IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot => _checkpointSlot;
+    public IGuardedDocumentSlot<TCheckpoint> CheckpointSlot => _checkpointSlot;
 
     /// <summary>
     ///     获取最近一次有效加载或保存的主档案实例。

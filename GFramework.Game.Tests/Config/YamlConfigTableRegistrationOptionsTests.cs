@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 
 namespace GFramework.Game.Tests.Config;
 

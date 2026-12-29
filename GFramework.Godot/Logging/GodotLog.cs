@@ -25,11 +25,7 @@ namespace GFramework.Godot.Logging;
 /// </remarks>
 public static class GodotLog
 {
-#if NET9_0_OR_GREATER
     private static readonly System.Threading.Lock ConfigureLock = new();
-#else
-    private static readonly object ConfigureLock = new();
-#endif
     private static Action<GodotLoggerOptions>? _configure;
     private static bool _configurationStarted;
 

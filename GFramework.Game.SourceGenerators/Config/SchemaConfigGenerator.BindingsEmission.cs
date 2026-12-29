@@ -267,8 +267,8 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine(
             "    /// <param name=\"comparer\">Optional key comparer for the generated table registration.</param>");
         builder.AppendLine("    /// <returns>The same loader instance so registration can keep chaining.</returns>");
-        builder.Append("    public static global::GFramework.Game.Config.YamlConfigLoader ").Append(registerMethodName).Append('(').AppendLine();
-        builder.AppendLine("        this global::GFramework.Game.Config.YamlConfigLoader loader,");
+        builder.Append("    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader ").Append(registerMethodName).Append('(').AppendLine();
+        builder.AppendLine("        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader,");
         builder.Append("        global::System.Collections.Generic.IEqualityComparer<").Append(schema.KeyClrType).Append(">? comparer = null)").AppendLine();
         builder.AppendLine("    {");
         builder.AppendLine("        if (loader is null)");

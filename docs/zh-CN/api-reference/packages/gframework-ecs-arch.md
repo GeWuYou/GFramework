@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Ecs.Arch` |
 | 程序集 | `GFramework.Ecs.Arch` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 2 |
 | 已记录类型数 | 12 |
 

@@ -28,11 +28,7 @@ public sealed partial class UiService : IUiService
     private readonly Dictionary<string, UiInstanceHandle> _activeRetainedHandles = new(StringComparer.Ordinal);
     private readonly AsyncLocal<bool> _executing = new();
     private readonly AsyncLocal<ActionScope?> _actionScope = new();
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _queueLock = new();
-#else
-    private readonly object _queueLock = new();
-#endif
     private Task _tail = Task.CompletedTask;
     private Task? _stopTask;
     private long _nextId;

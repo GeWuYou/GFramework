@@ -4,9 +4,9 @@
 namespace GFramework.Game.Abstractions.Setting;
 
 /// <summary>
-///     定义可应用设置的接口，继承自ISettingsSection
+///     定义可应用设置的接口
 /// </summary>
-public interface IApplyAbleSettings : ISettingsSection
+public interface IApplyAbleSettings
 {
     /// <summary>
     ///     异步应用当前设置到目标系统中。

@@ -28,11 +28,7 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     private readonly ConcurrentDictionary<string, ILocalizationFormatter> _formatters;
     private readonly IPluralRuleResolver _pluralRuleResolver;
     private readonly ILocalizationTableSource _tableSource;
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _writeLock = new();
-#else
-    private readonly object _writeLock = new();
-#endif
     private LocalizationSnapshot _snapshot;
 
     /// <summary>

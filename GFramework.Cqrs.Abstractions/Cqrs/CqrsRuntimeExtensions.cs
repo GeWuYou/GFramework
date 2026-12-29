@@ -25,8 +25,7 @@ public static class CqrsRuntimeExtensions
         CancellationToken cancellationToken = default)
         where TRequest : IRequest<TResponse>
     {
-        if (runtime is null)
-            throw new ArgumentNullException(nameof(runtime));
+        ArgumentNullException.ThrowIfNull(runtime);
 
         if (runtime is ICqrsTypedRuntime typedRuntime)
             return typedRuntime.SendAsync<TRequest, TResponse>(request, cancellationToken);
@@ -51,8 +50,7 @@ public static class CqrsRuntimeExtensions
         CancellationToken cancellationToken = default)
         where TRequest : IStreamRequest<TResponse>
     {
-        if (runtime is null)
-            throw new ArgumentNullException(nameof(runtime));
+        ArgumentNullException.ThrowIfNull(runtime);
 
         if (runtime is ICqrsTypedRuntime typedRuntime)
             return typedRuntime.CreateStream<TRequest, TResponse>(request, cancellationToken);

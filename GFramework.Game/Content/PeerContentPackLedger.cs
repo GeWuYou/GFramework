@@ -16,11 +16,7 @@ namespace GFramework.Game.Content;
 /// </remarks>
 public sealed class PeerContentPackLedger
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly Dictionary<string, IReadOnlyList<PeerContentPackEntry>> _peers = new(StringComparer.Ordinal);
 
     /// <summary>获取当前已登记的对等端数量。</summary>

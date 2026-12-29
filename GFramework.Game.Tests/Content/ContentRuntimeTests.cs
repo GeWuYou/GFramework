@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Content;
+using GFramework.Game.Yaml.Content;
 
 namespace GFramework.Game.Tests.Content;
 

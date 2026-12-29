@@ -15,7 +15,7 @@ Grid coordinates, spatial indexing, FlowFieldWorkspace, FlatAStarWorkspace, and 
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Grid` |
 | Assembly | `GFramework.Gameplay.Grid` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 1 |
 | Documented Types | 17 |
 

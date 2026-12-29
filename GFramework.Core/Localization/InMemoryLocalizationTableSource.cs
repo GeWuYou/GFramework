@@ -12,11 +12,7 @@ namespace GFramework.Core.Localization;
 /// </summary>
 public sealed class InMemoryLocalizationTableSource : ILocalizationTableSource
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private readonly Dictionary<string, Dictionary<string, Dictionary<string, string>>> _locales = new(StringComparer.Ordinal);
 
     /// <summary>

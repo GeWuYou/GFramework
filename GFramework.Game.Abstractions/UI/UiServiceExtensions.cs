@@ -21,15 +21,9 @@ public static class UiServiceExtensions
         UiRoute route,
         CancellationToken cancellationToken = default)
     {
-        if (service is null)
-        {
-            throw new ArgumentNullException(nameof(service));
-        }
+        ArgumentNullException.ThrowIfNull(service);
 
-        if (route is null)
-        {
-            throw new ArgumentNullException(nameof(route));
-        }
+        ArgumentNullException.ThrowIfNull(route);
 
         return service.PushAsync(route, UiNoArgs.Value, cancellationToken);
     }
@@ -47,15 +41,9 @@ public static class UiServiceExtensions
         UiRoute route,
         CancellationToken cancellationToken = default)
     {
-        if (service is null)
-        {
-            throw new ArgumentNullException(nameof(service));
-        }
+        ArgumentNullException.ThrowIfNull(service);
 
-        if (route is null)
-        {
-            throw new ArgumentNullException(nameof(route));
-        }
+        ArgumentNullException.ThrowIfNull(route);
 
         return service.ReplaceAsync(route, UiNoArgs.Value, cancellationToken);
     }
@@ -73,15 +61,9 @@ public static class UiServiceExtensions
         UiRoute route,
         CancellationToken cancellationToken = default)
     {
-        if (service is null)
-        {
-            throw new ArgumentNullException(nameof(service));
-        }
+        ArgumentNullException.ThrowIfNull(service);
 
-        if (route is null)
-        {
-            throw new ArgumentNullException(nameof(route));
-        }
+        ArgumentNullException.ThrowIfNull(route);
 
         return service.ShowAsync(route, UiNoArgs.Value, cancellationToken);
     }
@@ -101,15 +83,9 @@ public static class UiServiceExtensions
         UiOpenOptions? openOptions,
         CancellationToken cancellationToken = default)
     {
-        if (service is null)
-        {
-            throw new ArgumentNullException(nameof(service));
-        }
+        ArgumentNullException.ThrowIfNull(service);
 
-        if (route is null)
-        {
-            throw new ArgumentNullException(nameof(route));
-        }
+        ArgumentNullException.ThrowIfNull(route);
 
         return service.ShowAsync(route, UiNoArgs.Value, openOptions, cancellationToken);
     }
@@ -128,15 +104,9 @@ public static class UiServiceExtensions
         UiDialogRoute<TResult> route,
         CancellationToken cancellationToken = default)
     {
-        if (service is null)
-        {
-            throw new ArgumentNullException(nameof(service));
-        }
+        ArgumentNullException.ThrowIfNull(service);
 
-        if (route is null)
-        {
-            throw new ArgumentNullException(nameof(route));
-        }
+        ArgumentNullException.ThrowIfNull(route);
 
         return service.ShowDialogAsync(route, UiNoArgs.Value, cancellationToken);
     }

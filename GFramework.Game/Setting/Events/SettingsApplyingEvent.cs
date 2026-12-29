@@ -8,9 +8,9 @@ namespace GFramework.Game.Setting.Events;
 /// <summary>
 ///     表示设置应用事件的泛型类
 /// </summary>
-/// <typeparam name="T">设置节类型，必须实现ISettingsSection接口</typeparam>
+/// <typeparam name="T">设置应用器类型，必须实现 <see cref="IApplyAbleSettings" /> 接口</typeparam>
 public class SettingsApplyingEvent<T>(T settings) : ISettingsChangedEvent
-    where T : ISettingsSection
+    where T : IApplyAbleSettings
 {
     /// <summary>
     ///     获取类型化的设置对象
@@ -23,9 +23,9 @@ public class SettingsApplyingEvent<T>(T settings) : ISettingsChangedEvent
     public Type SettingsType => typeof(T);
 
     /// <summary>
-    ///     获取设置节基接口实例
+    ///     获取设置实例
     /// </summary>
-    public ISettingsSection Settings => TypedSettings;
+    public object? Settings => TypedSettings;
 
     /// <summary>
     ///     获取设置变更的时间戳

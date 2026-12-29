@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-面向 .NET 8/9/10 的零引擎、零 DI 独立玩法原语包（`IsAotCompatible`），解决层级状态标签查询、可回放随机抽签、安全公式求值与高频反馈限流等常见玩法痛点。
+面向 .NET 10 的零引擎、零 DI 独立玩法原语包（`IsAotCompatible`），解决层级状态标签查询、可回放随机抽签、安全公式求值与高频反馈限流等常见玩法痛点。
 
 - **层级玩法标签（v4.0）**：`GameplayTag`、`GameplayTagSet`（O(1) 计数叠加）与 `GameplayTagQuery` / `GameplayTagQueryBuilder`（`RequireAll` / `RequireAny` / `BlockAny` 与嵌套布尔组合）。
 - **确定性随机、哈希与洗牌**：`DeterministicSeed`、`DeterministicStateHasher`（流式 FNV-1a 64 位）、`DeterministicRandom`（`Fork` / `Derive` / `NextRange` / `Pick` / `Shuffle` / `PickWeightedIndex`）与支持快照恢复的 `ShuffleBag<T>`。
@@ -16,7 +16,7 @@
 
 ## English
 
-Standalone, engine-free, DI-free gameplay primitives for .NET 8, 9, and 10 (`IsAotCompatible`) covering hierarchical gameplay tags, replayable RNG, safe formula evaluation, and feedback density throttling.
+Standalone, engine-free, DI-free gameplay primitives for .NET 10 (`IsAotCompatible`) covering hierarchical gameplay tags, replayable RNG, safe formula evaluation, and feedback density throttling.
 
 - **Hierarchical gameplay tags (v4.0)**: `GameplayTag`, O(1) ref-counted `GameplayTagSet`, and composable `GameplayTagQuery` / `GameplayTagQueryBuilder` (`RequireAll`, `RequireAny`, `BlockAny`, nested predicates).
 - **Deterministic randomness & hashing**: `DeterministicSeed`, `DeterministicStateHasher` (streaming FNV-1a 64-bit), `DeterministicRandom` (`Fork`, `Derive`, `NextRange`, `Pick`, `Shuffle`, `PickWeightedIndex`), and snapshot-capable `ShuffleBag<T>`.

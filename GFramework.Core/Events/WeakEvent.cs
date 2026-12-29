@@ -27,11 +27,7 @@ namespace GFramework.Core.Events;
 /// </remarks>
 public sealed class WeakEvent<T>(EventStatistics? statistics = null)
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly List<Registration> _registrations = [];
 
     /// <summary>Optional local statistics, keyed by the notification type name.</summary>

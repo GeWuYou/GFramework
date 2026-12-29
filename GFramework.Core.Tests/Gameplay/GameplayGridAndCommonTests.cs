@@ -6,7 +6,6 @@ using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 using GFramework.Gameplay.Common;
 using GFramework.Gameplay.Common.Commands;
-using GFramework.Gameplay.Common.Diagnostics;
 using GFramework.Gameplay.Grid;
 
 namespace GFramework.Core.Tests.Gameplay;

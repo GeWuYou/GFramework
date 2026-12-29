@@ -1,7 +1,7 @@
 ---
 title: "Godot Integration"
 description: "Connect scenes, UI, input, audio, resources, rendering, camera, and saves to Godot 4.8 .NET (net10.0) using GeWuYou.GFramework.Godot.All and the GodotStrict analyzer preset."
-packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
+packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
 difficulty: "beginner"
@@ -36,9 +36,9 @@ dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
 ::: info What the meta-package includes—and when to use granular packages
-- **`GeWuYou.GFramework.Godot.All`** ships no runtime DLL of its own; it aggregates `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, and `GFramework.Analyzers` in one reference.
-- **Do not install `Godot.All` in pure domain or unit-test projects**: keep those on `GeWuYou.GFramework.Core`, `GeWuYou.GFramework.Game`, or `.Abstractions` (`net8.0;net9.0;net10.0`) so business tests run without Godot.
-- If you only need core host, scene, UI, and audio adapters without VFX, YAML, or networking, install `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Analyzers` individually.
+- **`GeWuYou.GFramework.Godot.All`** ships no runtime DLL of its own; it aggregates `Godot`, `Godot.Acceptance`, `Godot.Vfx`, `Godot.Networking`, `Game.SourceGenerators`, `Godot.SourceGenerators`, and `GFramework.Analyzers` in one reference. Add `GeWuYou.GFramework.Godot.Yaml` separately when your project loads YAML config tables.
+- **Do not install `Godot.All` in pure domain or unit-test projects**: keep those on `GeWuYou.GFramework.Core`, `GeWuYou.GFramework.Game`, or `.Abstractions` (`net10.0`) so business tests run without Godot.
+- If you only need core host, scene, UI, and audio adapters without acceptance tooling, VFX, or networking, install `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Analyzers` individually.
 :::
 
 ## Choose your path {#path-chooser}

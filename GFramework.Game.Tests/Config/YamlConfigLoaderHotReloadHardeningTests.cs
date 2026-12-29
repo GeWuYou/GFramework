@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using NUnit.Framework;
 
 namespace GFramework.Game.Tests.Config;

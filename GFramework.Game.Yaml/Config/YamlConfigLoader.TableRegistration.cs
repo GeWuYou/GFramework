@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Config;
 using YamlDotNet.Serialization.NamingConventions;
 using YamlDotNet.Serialization;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载 YAML 配置表注册项与单表加载结果实现。

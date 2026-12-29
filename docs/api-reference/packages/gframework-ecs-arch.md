@@ -13,7 +13,7 @@ generated: true
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Ecs.Arch` |
 | Assembly | `GFramework.Ecs.Arch` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Target Frameworks | `net10.0` |
 | Namespaces | 2 |
 | Documented Types | 12 |
 

@@ -31,7 +31,7 @@ public sealed class SettingsObserverBoundaryTests
         Action<object> publisher = _ => throw new InvalidOperationException("observer failed");
         publisher += value =>
         {
-            if (value is SettingsAppliedEvent<ISettingsSection> result)
+            if (value is SettingsAppliedEvent<IApplyAbleSettings> result)
                 results.Add(result.Success);
         };
         var system = new SettingsSystem(model.Object, publisher, observerLogger: NullLogger.Instance);

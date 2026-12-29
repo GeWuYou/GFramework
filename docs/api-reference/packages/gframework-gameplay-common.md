@@ -15,9 +15,9 @@ Embedded JSON data and event buffers.
 | --- | --- |
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Common` |
 | Assembly | `GFramework.Gameplay.Common` |
-| Target Frameworks | `net8.0;net9.0;net10.0` |
-| Namespaces | 4 |
-| Documented Types | 27 |
+| Target Frameworks | `net10.0` |
+| Namespaces | 3 |
+| Documented Types | 24 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -29,7 +29,6 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
-| [`GFramework.Gameplay.Common.Diagnostics`](#ns-gframework-gameplay-common-diagnostics) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
@@ -412,41 +411,6 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `string Message { get; init; }` | — |
 | Method | `SlashCommandResult Fail(string message)` | — |
 | Method | `SlashCommandResult Ok(string message)` | — |
-
-## `GFramework.Gameplay.Common.Diagnostics` {#ns-gframework-gameplay-common-diagnostics}
-
-### `ISimulationTimingSink` {#type-gframework-gameplay-common-diagnostics-isimulationtimingsink}
-
-`public interface ISimulationTimingSink`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `bool IsActive { get; }` | — |
-| Method | `SimulationTimingScope BeginScope(string scopeName)` | — |
-| Method | `void RecordDuration(string scopeName, double milliseconds)` | — |
-| Method | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | — |
-
-### `NullSimulationTimingSink` {#type-gframework-gameplay-common-diagnostics-nullsimulationtimingsink}
-
-`public sealed class NullSimulationTimingSink`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `bool IsActive { get; }` | Inherited documentation. |
-| Property | `NullSimulationTimingSink Instance { get; }` | — |
-| Method | `SimulationTimingScope BeginScope(string scopeName)` | Inherited documentation. |
-| Method | `void RecordDuration(string scopeName, double milliseconds)` | Inherited documentation. |
-| Method | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | Inherited documentation. |
-
-### `SimulationTimingScope` {#type-gframework-gameplay-common-diagnostics-simulationtimingscope}
-
-`public readonly struct SimulationTimingScope`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | — |
-| Property | `SimulationTimingScope Empty { get; }` | — |
-| Method | `void Dispose()` | Inherited documentation. |
 
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 

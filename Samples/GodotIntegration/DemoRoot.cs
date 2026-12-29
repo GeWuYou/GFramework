@@ -12,16 +12,17 @@ using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Config.Generated;
 using GFramework.Game.Data;
 using GFramework.Game.Runtime;
 using GFramework.Game.UI;
-using GFramework.Godot.Config;
 using GFramework.Godot.Generated;
 using GFramework.Godot.Input;
 using GFramework.Godot.Pause;
 using GFramework.Godot.Storage;
 using GFramework.Godot.UI;
+using GFramework.Godot.Yaml.Config;
 using Godot;
 using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 

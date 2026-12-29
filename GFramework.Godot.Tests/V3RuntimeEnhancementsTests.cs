@@ -6,7 +6,7 @@ using GFramework.Game.Storage;
 using GFramework.Godot.Audio;
 using GFramework.Godot.Camera;
 using GFramework.Godot.Setting;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using GFramework.Godot.Typography;
 using Godot;
 

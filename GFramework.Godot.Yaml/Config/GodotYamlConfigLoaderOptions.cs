@@ -1,9 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 
-namespace GFramework.Godot.Config;
+namespace GFramework.Godot.Yaml.Config;
 
 /// <summary>
 ///     描述 Godot YAML 配置加载器的初始化约定。

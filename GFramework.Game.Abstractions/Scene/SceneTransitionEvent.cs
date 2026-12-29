@@ -21,7 +21,7 @@ namespace GFramework.Game.Abstractions.Scene;
 /// </summary>
 public sealed class SceneTransitionEvent
 {
-    private readonly Dictionary<string, object> _context = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, object> _context = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 获取或初始化源场景的唯一标识符。
@@ -81,8 +81,7 @@ public sealed class SceneTransitionEvent
     /// <param name="value">要存储的值。</param>
     public void Set<T>(string key, T value)
     {
-        if (key == null)
-            throw new ArgumentNullException(nameof(key));
+        ArgumentNullException.ThrowIfNull(key);
         _context[key] = value!;
     }
 

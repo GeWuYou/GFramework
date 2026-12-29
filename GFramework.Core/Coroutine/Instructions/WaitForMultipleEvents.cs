@@ -18,11 +18,7 @@ namespace GFramework.Core.Coroutine.Instructions;
 /// </remarks>
 public sealed class WaitForMultipleEvents<TEvent1, TEvent2> : IYieldInstruction, IDisposable
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private bool _disposed;
     private volatile bool _done;
     private TEvent1? _firstEventData;

@@ -3,7 +3,7 @@
 
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     描述官方配置启动帮助器的初始化约定。

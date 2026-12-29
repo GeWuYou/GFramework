@@ -18,11 +18,7 @@ namespace GFramework.Core.Resource;
 /// </remarks>
 public sealed class ResourceManager : IResourceManager
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly Dictionary<(Type Type, string Path), LoadOperation> _entries = [];
     private readonly Dictionary<Type, object> _loaders = [];
     private readonly List<Exception> _shutdownErrors = [];

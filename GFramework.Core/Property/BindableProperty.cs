@@ -20,13 +20,7 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     /// <summary>
     ///     用于保护委托链和值访问的同步原语
     /// </summary>
-#if NET9_0_OR_GREATER
-    // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _lock = new();
-#else
-    // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
-    private readonly object _lock = new();
-#endif
 
     /// <summary>
     ///     属性值变化事件回调委托，当属性值发生变化时被调用
@@ -49,20 +43,6 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     protected T MValue = defaultValue;
 
     /// <summary>
-    ///     默认比较委托实例，统一基于 <see cref="EqualityComparer{T}.Default" />，使直接调用公开比较器与属性写入快路径保持完全一致的相等语义。
-    /// </summary>
-    private static readonly Func<T, T, bool> DefaultComparer = static (a, b) => EqualityComparer<T>.Default.Equals(a, b);
-
-    /// <summary>
-    ///     获取或设置属性值比较器，默认使用 <see cref="EqualityComparer{T}.Default" /> 进行相等性比较。
-    ///     修改该静态属性会影响同一封闭类型 <typeparamref name="T" /> 下所有未配置实例比较器的属性，请改用 <see cref="WithComparer" />。
-    /// </summary>
-    [Obsolete("Use WithComparer on individual BindableProperty<T> instances instead of mutating the shared static Comparer.")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0018",
-        Justification = "Retained as an obsolete static default for backward compatibility; new callers use instance-scoped WithComparer.")]
-    public static Func<T, T, bool> Comparer { get; set; } = DefaultComparer;
-
-    /// <summary>
     ///     获取或设置属性值，当值发生变化时会触发注册的回调事件
     /// </summary>
     public T Value
@@ -74,23 +54,17 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
 
             lock (_lock)
             {
-#pragma warning disable CS0618 // 兼容未调用实例 WithComparer 的旧调用方所设置的静态默认比较器
-                var usingLegacyStaticComparer = _instanceComparer is null;
-                var comparer = _instanceComparer ?? Comparer ?? DefaultComparer;
-#pragma warning restore CS0618
-                if (ReferenceEquals(comparer, DefaultComparer))
+                if (_instanceComparer is null)
                 {
                     if (EqualityComparer<T>.Default.Equals(value, MValue))
                         return;
                 }
                 else
                 {
-                    // 两个引用均为空时直接视为相等；旧静态 Comparer 保留对 null 写入跳过比较器的兼容语义，
-                    // 而实例比较器与值类型（含 default(T)）始终交由自定义比较器判定。
                     if (value is null && MValue is null)
                         return;
 
-                    if (!(usingLegacyStaticComparer && value is null) && comparer(value, MValue))
+                    if (_instanceComparer(value, MValue))
                         return;
                 }
 

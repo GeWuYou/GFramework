@@ -27,11 +27,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 {
     private readonly IGodotResourceLoaderBackend _backend = backend ?? GodotResourceLoaderBackend.Instance;
     private readonly bool _cacheMissing = cacheMissing;
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private readonly Dictionary<ResourceCacheKey, object?> _resources = [];
     private readonly Dictionary<VariantCacheKey, object?> _variants = [];
     // 仅未完成的加载持有票据，按键失效不会影响其它资源或长驻已失效的键。

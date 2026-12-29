@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     纯 C# 确定性定时状态效果追踪器：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。

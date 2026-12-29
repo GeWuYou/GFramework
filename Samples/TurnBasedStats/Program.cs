@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Config.Generated;
 using GFramework.Gameplay.Stats;
 

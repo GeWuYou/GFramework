@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     表示一个对象节点上声明的 object-focused <c language="json">if</c> / <c>then</c> / <c language="json">else</c> 条件约束。

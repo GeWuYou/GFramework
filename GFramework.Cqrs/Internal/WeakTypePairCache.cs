@@ -128,11 +128,7 @@ internal sealed class WeakTypePairCache<TValue>
 
     private sealed class SecondaryCache
     {
-#if NET9_0_OR_GREATER
         private readonly System.Threading.Lock _gate = new();
-#else
-        private readonly object _gate = new();
-#endif
         private Dictionary<Type, TValue>? _nonCollectible;
         private WeakKeyCache<Type, TValue>? _collectible;
 

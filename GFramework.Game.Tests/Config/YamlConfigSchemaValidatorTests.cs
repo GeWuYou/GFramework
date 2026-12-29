@@ -3,6 +3,7 @@
 
 using System.IO;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 
 namespace GFramework.Game.Tests.Config;
 

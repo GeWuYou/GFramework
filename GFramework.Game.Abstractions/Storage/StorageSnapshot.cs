@@ -19,11 +19,9 @@ public sealed class StorageSnapshot
     /// <param name="bytes">Complete original file bytes.</param>
     public StorageSnapshot(byte[] bytes)
     {
-        if (bytes is null)
-            throw new ArgumentNullException(nameof(bytes));
+        ArgumentNullException.ThrowIfNull(bytes);
         _bytes = (byte[])bytes.Clone();
-        using var algorithm = SHA256.Create();
-        Fingerprint = BitConverter.ToString(algorithm.ComputeHash(_bytes)).Replace("-", string.Empty, StringComparison.Ordinal);
+        Fingerprint = Convert.ToHexString(SHA256.HashData(_bytes));
     }
 
     /// <summary>Gets the SHA-256 fingerprint of the original file bytes.</summary>

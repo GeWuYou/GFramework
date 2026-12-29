@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     <see cref="ActionClock{TActorId}" /> 中单个行动单位的可序列化状态快照。

@@ -21,11 +21,7 @@ namespace GFramework.Testing.Events;
 /// </remarks>
 public sealed class EventRecorder<TEvent> : IDisposable
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private readonly List<TEvent> _events = [];
     private IDisposable? _subscription;
     private int _disposed;

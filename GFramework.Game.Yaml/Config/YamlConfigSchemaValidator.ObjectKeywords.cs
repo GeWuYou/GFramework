@@ -3,7 +3,7 @@
 
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载对象级 schema 关键字的解析与元数据校验逻辑。

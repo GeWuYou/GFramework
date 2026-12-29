@@ -170,14 +170,11 @@ class PreCommitTests(unittest.TestCase):
 
 
 class BuildHookSetupTests(unittest.TestCase):
-    def test_hook_configuration_uses_portable_command_and_msbuild_error_handling(self):
-        tree = ET.parse(ROOT / "Directory.Build.targets")
-        command = tree.find(".//Target[@Name='EnsureGitHooksPath']/Exec")
-        self.assertIsNotNone(command)
-        self.assertEqual(command.get("Command"), "git config core.hooksPath .githooks")
-        self.assertEqual(command.get("IgnoreExitCode"), "true")
-        self.assertEqual(command.get("IgnoreStandardErrorWarningFormat"), "true")
-        self.assertEqual(command.get("StandardErrorImportance"), "low")
+    def test_directory_build_targets_does_not_mutate_git_hooks_during_build(self):
+        targets_path = ROOT / "Directory.Build.targets"
+        tree = ET.parse(targets_path)
+        self.assertIsNone(tree.find(".//Target[@Name='EnsureGitHooksPath']"))
+        self.assertNotIn("core.hooksPath", targets_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

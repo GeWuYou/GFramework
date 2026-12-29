@@ -105,10 +105,7 @@ public sealed record LocalizedMessage
     /// <exception cref="ArgumentNullException"><paramref name="parts" /> 为 <see langword="null" /> 时抛出。</exception>
     public static LocalizedMessage Join(string separatorKey, IEnumerable<LocalizedMessage> parts)
     {
-        if (parts is null)
-        {
-            throw new ArgumentNullException(nameof(parts));
-        }
+        ArgumentNullException.ThrowIfNull(parts);
 
         var resolvedSeparator = separatorKey ?? string.Empty;
         using var enumerator = parts.GetEnumerator();

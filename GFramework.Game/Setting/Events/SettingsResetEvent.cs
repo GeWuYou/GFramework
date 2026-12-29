@@ -8,9 +8,9 @@ namespace GFramework.Game.Setting.Events;
 /// <summary>
 ///     表示设置重置事件
 /// </summary>
-/// <typeparam name="T">设置节类型</typeparam>
+/// <typeparam name="T">设置类型，必须实现 <see cref="IResettable" /> 接口</typeparam>
 public class SettingsResetEvent<T>(T newSettings) : ISettingsChangedEvent
-    where T : ISettingsSection
+    where T : IResettable
 {
     /// <summary>
     ///     获取重置后的新设置
@@ -30,7 +30,7 @@ public class SettingsResetEvent<T>(T newSettings) : ISettingsChangedEvent
     /// <summary>
     ///     获取设置实例
     /// </summary>
-    public ISettingsSection Settings => NewSettings;
+    public object? Settings => NewSettings;
 
     /// <summary>
     ///     获取重置时间

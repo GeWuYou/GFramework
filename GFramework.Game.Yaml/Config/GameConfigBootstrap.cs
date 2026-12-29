@@ -5,7 +5,7 @@ using System.Threading;
 using GFramework.Core.Abstractions.Events;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     提供官方的 C# 配置启动帮助器。
@@ -23,11 +23,7 @@ public sealed class GameConfigBootstrap : IDisposable
 
     // All lifecycle transitions share one gate so initialization, hot-reload startup,
     // stop, and disposal never publish half-finished state to concurrent callers.
-#if NET9_0_OR_GREATER
     private readonly Lock _stateGate = new();
-#else
-    private readonly object _stateGate = new();
-#endif
     private readonly GameConfigBootstrapOptions _options;
     private IDisposable? _hotReload;
     private YamlConfigLoader? _loader;

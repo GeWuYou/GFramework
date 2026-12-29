@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Modding;
 
-namespace GFramework.Game.Content;
+namespace GFramework.Game.Yaml.Content;
 
 /// <summary>
 /// Builds an isolated content session from game-owned table definitions. Registration precedes loading;

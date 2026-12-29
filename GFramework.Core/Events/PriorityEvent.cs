@@ -11,11 +11,7 @@ namespace GFramework.Core.Events;
 public sealed class PriorityEvent<T> : IEvent
 {
     private readonly EventBus _bus = new();
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly List<Registration> _registrations = [];
 
     /// <inheritdoc />

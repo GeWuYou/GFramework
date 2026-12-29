@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Content;
+using GFramework.Game.Yaml.Content;
 using GFramework.Game.Modding;
 using GFramework.Godot.Content;
 using Godot;

@@ -44,7 +44,7 @@ public sealed partial class SchemaConfigGenerator
             "    /// <exception cref=\"global::System.ArgumentNullException\">Thrown when <paramref name=\"config\"/> is <see langword=\"null\"/>.</exception>");
         builder.Append("    public static string SerializeToYaml(").Append(schema.ClassName).Append(" config)").AppendLine();
         builder.AppendLine("    {");
-        builder.AppendLine("        return global::GFramework.Game.Config.YamlConfigTextSerializer.Serialize(config);");
+        builder.AppendLine("        return global::GFramework.Game.Yaml.Config.YamlConfigTextSerializer.Serialize(config);");
         builder.AppendLine("    }");
     }
 
@@ -120,7 +120,7 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine(
             "    public static void ValidateYaml(string configRootPath, string yamlPath, string yamlText)");
         builder.AppendLine("    {");
-        builder.AppendLine("        global::GFramework.Game.Config.YamlConfigTextValidator.Validate(");
+        builder.AppendLine("        global::GFramework.Game.Yaml.Config.YamlConfigTextValidator.Validate(");
         builder.AppendLine("            Metadata.TableName,");
         builder.AppendLine("            GetSchemaPath(configRootPath),");
         builder.AppendLine("            yamlPath,");
@@ -158,7 +158,7 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("        string yamlText,");
         builder.AppendLine("        global::System.Threading.CancellationToken cancellationToken = default)");
         builder.AppendLine("    {");
-        builder.AppendLine("        return global::GFramework.Game.Config.YamlConfigTextValidator.ValidateAsync(");
+        builder.AppendLine("        return global::GFramework.Game.Yaml.Config.YamlConfigTextValidator.ValidateAsync(");
         builder.AppendLine("            Metadata.TableName,");
         builder.AppendLine("            GetSchemaPath(configRootPath),");
         builder.AppendLine("            yamlPath,");

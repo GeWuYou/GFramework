@@ -628,7 +628,7 @@ public sealed class SettingsModelTests
         Assert.That(mismatchModel.IsInitialized, Is.False);
     }
 
-    /// <summary>验证设置迁移器返回非 ISettingsData 或不兼容设置类型时被拒绝。</summary>
+    /// <summary>验证设置迁移器返回空对象或不兼容设置类型时被拒绝。</summary>
     [Test]
     public async Task InitializeAsync_WhenMigrationReturnsInvalidOrIncompatibleData_ThrowsAggregateException()
     {
@@ -637,7 +637,7 @@ public sealed class SettingsModelTests
         var current1 = model1.GetData<TestSettingsData>();
         current1.Version = 2;
         repo1.Stored["TestSettingsData"] = new TestSettingsData { Version = 1, Value = "old" };
-        model1.RegisterMigration(new NonSettingsDataMigration());
+        model1.RegisterMigration(new NullResultMigration());
 
         await Assert.CatchAsync<AggregateException>(() => model1.InitializeAsync()).ConfigureAwait(false);
 
@@ -808,7 +808,6 @@ public sealed class SettingsModelTests
         ArgumentNullException.ThrowIfNull(syncRoot);
         ArgumentNullException.ThrowIfNull(action);
 
-#if NET9_0_OR_GREATER
         if (syncRoot is System.Threading.Lock typedLock)
         {
             using (typedLock.EnterScope())
@@ -816,7 +815,6 @@ public sealed class SettingsModelTests
                 return action();
             }
         }
-#endif
 
         lock (syncRoot)
         {
@@ -879,7 +877,7 @@ public sealed class SettingsModelTests
 
         public int ToVersion => 2;
 
-        public ISettingsSection Migrate(ISettingsSection oldData)
+        public ISettingsData Migrate(ISettingsData oldData)
         {
             var data = (TestSettingsData)oldData;
             return new TestSettingsData
@@ -925,7 +923,7 @@ public sealed class SettingsModelTests
 
         public int ToVersion => 2;
 
-        public ISettingsSection Migrate(ISettingsSection oldData)
+        public ISettingsData Migrate(ISettingsData oldData)
         {
             var data = (TestLatestSettingsData)oldData;
             return new TestLatestSettingsData
@@ -944,7 +942,7 @@ public sealed class SettingsModelTests
 
         public int ToVersion => 3;
 
-        public ISettingsSection Migrate(ISettingsSection oldData)
+        public ISettingsData Migrate(ISettingsData oldData)
         {
             var data = (TestLatestSettingsData)oldData;
             return new TestLatestSettingsData
@@ -1561,11 +1559,8 @@ public sealed class SettingsModelTests
         }
     }
 
-    /// <summary>仅实现 ISettingsSection 而不实现 ISettingsData 的测试片段。</summary>
-    private sealed class RawSection : ISettingsSection;
-
-    /// <summary>返回非 ISettingsData 的错误迁移器。</summary>
-    private sealed class NonSettingsDataMigration : ISettingsMigration
+    /// <summary>返回空引用的错误迁移器。</summary>
+    private sealed class NullResultMigration : ISettingsMigration
     {
         /// <inheritdoc />
         public Type SettingsType => typeof(TestSettingsData);
@@ -1577,7 +1572,7 @@ public sealed class SettingsModelTests
         public int ToVersion => 2;
 
         /// <inheritdoc />
-        public ISettingsSection Migrate(ISettingsSection oldData) => new RawSection();
+        public ISettingsData Migrate(ISettingsData oldData) => null!;
     }
 
     /// <summary>返回不兼容设置类型的错误迁移器。</summary>
@@ -1593,7 +1588,7 @@ public sealed class SettingsModelTests
         public int ToVersion => 2;
 
         /// <inheritdoc />
-        public ISettingsSection Migrate(ISettingsSection oldData) => new TestLatestSettingsData { Version = 2 };
+        public ISettingsData Migrate(ISettingsData oldData) => new TestLatestSettingsData { Version = 2 };
     }
 
     /// <summary>用于验证真实 JSON 反序列化后旧版 <see cref="AudioSettings" /> 迁移触发的测试迁移器。</summary>
@@ -1615,7 +1610,7 @@ public sealed class SettingsModelTests
         public int ToVersion => 1;
 
         /// <inheritdoc />
-        public ISettingsSection Migrate(ISettingsSection oldData)
+        public ISettingsData Migrate(ISettingsData oldData)
         {
             Invoked = true;
             var source = (AudioSettings)oldData;

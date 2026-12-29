@@ -31,6 +31,7 @@ dotnet add package GeWuYou.GFramework.Game.SourceGenerators
 ```csharp
 using GFramework.Game.Config;
 using GFramework.Game.Config.Generated;
+using GFramework.Game.Yaml.Config;
 
 // Include schemas in your .csproj: <AdditionalFiles Include="schemas\**\*.schema.json" />
 var registry = new ConfigRegistry();

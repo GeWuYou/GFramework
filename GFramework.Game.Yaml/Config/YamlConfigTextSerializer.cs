@@ -4,7 +4,7 @@
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     提供可复用的 YAML 文本序列化入口，供生成配置绑定与宿主写回流程共享。

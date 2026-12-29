@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using BenchmarkDotNet.Attributes;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 namespace GFramework.Benchmarks.Core;
 

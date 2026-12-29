@@ -9,12 +9,12 @@
         <PackageId>GeWuYou.$(AssemblyName)</PackageId>
         <Authors>gewuyou</Authors>
         <Product>GeWuYou.GFramework.Godot.All</Product>
-        <Description>Meta-package that aggregates the Godot 4.8 .NET GFramework runtime stack (Godot, Godot.Vfx, Godot.Yaml, Godot.Networking) together with Godot.SourceGenerators and GFramework.Analyzers for one-line consumer adoption.</Description>
+        <Description>Meta-package that aggregates the Godot 4.8 .NET GFramework runtime stack (Godot, Godot.Acceptance, Godot.Vfx, Godot.Networking) together with Godot.SourceGenerators, Game.SourceGenerators, and GFramework.Analyzers for one-line consumer adoption.</Description>
         <Copyright>Copyright © 2025-2026 GeWuYou</Copyright>
         <RepositoryUrl>https://github.com/GeWuYou/GFramework</RepositoryUrl>
         <PackageProjectUrl>https://github.com/GeWuYou/GFramework</PackageProjectUrl>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-        <PackageTags>game;framework;godot;vfx;yaml;networking;metapackage</PackageTags>
+        <PackageTags>game;framework;godot;vfx;acceptance;networking;metapackage</PackageTags>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <IncludeSymbols>false</IncludeSymbols>
         <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -37,9 +37,11 @@
     -->
     <ItemGroup>
         <ProjectReference Include="..\GFramework.Godot\GFramework.Godot.csproj"/>
+        <ProjectReference Include="..\GFramework.Godot.Acceptance\GFramework.Godot.Acceptance.csproj"/>
         <ProjectReference Include="..\GFramework.Godot.Vfx\GFramework.Godot.Vfx.csproj"/>
-        <ProjectReference Include="..\GFramework.Godot.Yaml\GFramework.Godot.Yaml.csproj"/>
         <ProjectReference Include="..\GFramework.Godot.Networking\GFramework.Godot.Networking.csproj"/>
+        <ProjectReference Include="..\GFramework.Game.SourceGenerators\GFramework.Game.SourceGenerators.csproj"
+                          PrivateAssets="none"/>
         <ProjectReference Include="..\GFramework.Godot.SourceGenerators\GFramework.Godot.SourceGenerators.csproj"
                           PrivateAssets="none"/>
         <ProjectReference Include="..\GFramework.Analyzers\GFramework.Analyzers.csproj"

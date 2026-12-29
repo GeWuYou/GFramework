@@ -4,9 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if NET9_0_OR_GREATER
 using System.Threading;
-#endif
 
 namespace GFramework.Networking.Steam.Storage;
 
@@ -25,11 +23,7 @@ public sealed class InMemorySteamRemoteStorage(
     /// <summary>默认模拟云端总配额（100 MiB）。</summary>
     public const ulong DefaultQuotaBytes = 100UL * 1024UL * 1024UL;
 
-#if NET9_0_OR_GREATER
     private readonly Lock _syncRoot = new();
-#else
-    private readonly object _syncRoot = new();
-#endif
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
     private readonly Func<bool>? _availabilityGate = availabilityGate;
 

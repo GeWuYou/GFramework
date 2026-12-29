@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Game.Abstractions` |
 | 程序集 | `GFramework.Game.Abstractions` |
-| 目标框架 | `netstandard2.1` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 16 |
-| 已记录类型数 | 128 |
+| 已记录类型数 | 127 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-abstractions)或 IDE IntelliSense。
@@ -37,7 +37,7 @@ generated: true
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 9 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 5 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
@@ -1134,7 +1134,7 @@ generated: true
 
 `public interface IApplyAbleSettings`
 
-定义可应用设置的接口，继承自ISettingsSection
+定义可应用设置的接口
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -1155,7 +1155,7 @@ generated: true
 
 `public interface IResettable`
 
-可重置设置接口，继承自ISettingsSection接口 提供将设置重置为默认值的功能
+可重置设置接口，提供将设置重置为默认值的功能
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -1170,7 +1170,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 属性 | `DateTime ChangedAt { get; }` | 获取变更发生的时间 |
-| 属性 | `ISettingsSection Settings { get; }` | 获取变更的设置实例 |
+| 属性 | `object? Settings { get; }` | 获取变更的设置实例（批量事件中可为 `null`） |
 | 属性 | `Type SettingsType { get; }` | 获取变更的设置类型 |
 
 ### `ISettingsData` {#type-gframework-game-abstractions-setting-isettingsdata}
@@ -1190,7 +1190,7 @@ generated: true
 | 属性 | `int FromVersion { get; }` | 获取源版本号（迁移前的版本） |
 | 属性 | `int ToVersion { get; }` | 获取目标版本号（迁移后的版本） |
 | 属性 | `Type SettingsType { get; }` | 获取要迁移的设置类型 |
-| 方法 | `ISettingsSection Migrate(ISettingsSection oldData)` | 执行设置数据迁移操作 返回：迁移后的新版设置数据 |
+| 方法 | `ISettingsData Migrate(ISettingsData oldData)` | 执行设置数据迁移操作 返回：迁移后的新版设置数据 |
 
 ### `ISettingsModel` {#type-gframework-game-abstractions-setting-isettingsmodel}
 
@@ -1214,12 +1214,6 @@ generated: true
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 保存所有设置数据 返回：异步操作任务 |
 | 方法 | `void Reset<T>()` | 重置指定类型的设置 |
 | 方法 | `void ResetAll()` | 重置所有设置数据与应用器 |
-
-### `ISettingsSection` {#type-gframework-game-abstractions-setting-isettingssection}
-
-`public interface ISettingsSection`
-
-表示游戏设置的一个配置节接口 该接口定义了设置配置节的基本契约，用于管理游戏中的各种配置选项
 
 ### `ISettingsSystem` {#type-gframework-game-abstractions-setting-isettingssystem}
 

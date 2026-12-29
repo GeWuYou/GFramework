@@ -42,13 +42,7 @@ public sealed class StoreSelection<TState, TSelected>(
     /// </summary>
     private readonly List<SelectionListenerSubscription> _listeners = [];
 
-#if NET9_0_OR_GREATER
-    // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _lock = new();
-#else
-    // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
-    private readonly object _lock = new();
-#endif
 
     /// <summary>
     ///     负责从完整状态中投影出局部状态的选择器。

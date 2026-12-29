@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
-namespace GFramework.Game.Content;
+namespace GFramework.Game.Yaml.Content;
 
 /// <summary>Normalizes the data-only YAML subset into JSON values without resolving CLR types or aliases.</summary>
 internal static class ContentDocumentParser

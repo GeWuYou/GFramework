@@ -1,0 +1,526 @@
+---
+title: "GFramework.Godot.Acceptance API 参考"
+description: "GeWuYou.GFramework.Godot.Acceptance 的自动生成 XML API 参考文档。"
+packages:
+  - "GeWuYou.GFramework.Godot.Acceptance"
+doc_type: "reference"
+generated: true
+---
+
+# GFramework.Godot.Acceptance API 参考 {#overview}
+
+| 属性 | 值 |
+| --- | --- |
+| NuGet 包 | `GeWuYou.GFramework.Godot.Acceptance` |
+| 程序集 | `GFramework.Godot.Acceptance` |
+| 目标框架 | `net10.0` |
+| 命名空间数 | 1 |
+| 已记录类型数 | 27 |
+
+::: info 源码 XML 注释语言说明
+该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-acceptance)或 IDE IntelliSense。
+:::
+
+## 命名空间索引 {#namespaces}
+
+| 命名空间 | 类型数 |
+| --- | --- |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 27 |
+
+## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
+
+### `AcceptanceFlagSpec` {#type-gframework-godot-acceptance-acceptanceflagspec}
+
+`public sealed class AcceptanceFlagSpec`
+
+声明验收或开发命令行标志的规格，供 `IAcceptanceContext.ValidateArguments(IEnumerable<AcceptanceFlagSpec>)` 校验拼写、缺失参数值与隔离触发规则。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AcceptanceFlagSpec(string Flag, bool RequiresValue, bool TriggersIsolation)` | 声明验收或开发命令行标志的规格，供 `IAcceptanceContext.ValidateArguments(IEnumerable<AcceptanceFlagSpec>)` 校验拼写、缺失参数值与隔离触发规则。 |
+| 属性 | `bool RequiresValue { get; init; }` | 指示该标志后是否必须紧跟一个非标志参数值。 |
+| 属性 | `bool TriggersIsolation { get; init; }` | 指示该标志是否代表隔离验收模式。 |
+| 属性 | `string Flag { get; init; }` | 完整标志名（例如 `"--smoke"` 或 `"--capture-dir"`）。 |
+
+### `AcceptanceValidationResult` {#type-gframework-godot-acceptance-acceptancevalidationresult}
+
+`public sealed class AcceptanceValidationResult`
+
+表示验收命令行参数校验的结果，汇总未知标志、缺失必需参数值或非法孤立位置参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AcceptanceValidationResult(bool IsValid, IReadOnlyList<string> Errors)` | 表示验收命令行参数校验的结果，汇总未知标志、缺失必需参数值或非法孤立位置参数。 |
+| 属性 | `bool IsValid { get; init; }` | 所有参数均符合已声明规格时为 `true`。 |
+| 属性 | `IReadOnlyList<string> Errors { get; init; }` | 诊断错误消息列表；校验通过时为空集合。 |
+
+### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
+
+`public sealed class GodotAcceptance`
+
+显式选择隔离验收环境，宿主保留场景断言与成功标记。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotAcceptance(string[] arguments, IEnumerable<AcceptanceFlagSpec> flagSpecs)` | 读取用户参数与结构化验收标志规格，使自定义标志的隔离语义在创建存储与音频前立即生效。 |
+| 构造函数 | `GodotAcceptance(string[] arguments, params string[] additionalFlags)` | 读取用户参数，附加触发器用于特定工程的测试模式。 |
+| 属性 | `bool IsIsolated { get; }` | 是否启用内存存档与静音。 |
+| 属性 | `IReadOnlyList<string> Arguments { get; }` | 继承自基类或接口文档。 |
+| 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | 继承自基类或接口文档。 |
+| 方法 | `bool Has(string flag)` | 是否提供指定参数。 返回：按大小写精确匹配的结果。 |
+| 方法 | `IStorage CreateStorage()` | 创建当前模式的存储，调用者负责回收。 返回：仅处理原始快照的存储，类型化读写请使用序列化器重载。 |
+| 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或常规文件存储，调用方负责释放。 |
+| 方法 | `string? Value(string flag)` | 读取紧邻参数的值，缺少值返回空。 返回：首个匹配后的值，缺失时为空。 |
+| 方法 | `Task CaptureAsync(Viewport viewport, string path, CancellationToken cancellationToken)` | 等待绘制，保存视口图像。仅适用于带渲染的隔离显示器。 返回：写入完成的任务。 |
+| 方法 | `Task WaitFramesAsync(Node node, int count, CancellationToken cancellationToken)` | 等待指定数量的处理帧。 返回：指定帧数结束时完成的任务。 |
+| 方法 | `Task<int> RunAsync(GodotHostLifecycle lifecycle, Func<CancellationToken, Task> test, TimeSpan timeout)` | 以超时令牌执行验收并通过宿主记录异常和非零退出码。 返回：宿主退出码，异常或超时为非零。 |
+| 方法 | `void ConfigureAudio(GodotAudioService audio)` | 在音频节点挂载前配置静音。 |
+
+### `GodotAcceptanceExtensions` {#type-gframework-godot-acceptance-godotacceptanceextensions}
+
+`public static class GodotAcceptanceExtensions`
+
+提供将 `GodotAcceptance` 与 `IAcceptanceContext` 注册到依赖注入容器的扩展方法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `IServiceCollection AddGodotAcceptance(IServiceCollection services, GodotAcceptance acceptance)` | 将既有的 `GodotAcceptance` 实例及其只读契约 `IAcceptanceContext` 注册为单例服务。 返回：包含验收上下文服务的原集合。 |
+| 方法 | `IServiceCollection AddGodotAcceptance(IServiceCollection services, string[] arguments, IEnumerable<AcceptanceFlagSpec> flagSpecs)` | 使用结构化验收标志规格创建并注册 `GodotAcceptance` 及其只读契约 `IAcceptanceContext`。 返回：包含验收上下文服务的原集合。 |
+| 方法 | `IServiceCollection AddGodotAcceptance(IServiceCollection services, string[] arguments, params string[] additionalFlags)` | 创建并将 `GodotAcceptance` 及其只读契约 `IAcceptanceContext` 注册为单例服务， 使下游模块可通过依赖注入读取隔离状态与命令行参数。 返回：包含验收上下文服务的原集合。 |
+
+### `GodotDebugConsoleLabels` {#type-gframework-godot-acceptance-godotdebugconsolelabels}
+
+`public sealed class GodotDebugConsoleLabels`
+
+配置 `GodotDebugConsoleOverlay` 的可本地化界面文案，支持宿主在语言切换时动态刷新。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDebugConsoleLabels()` | — |
+| 属性 | `string ClearButton { get; init; }` | 清空日志按钮文本。 |
+| 属性 | `string CloseButton { get; init; }` | 关闭控制台按钮文本。 |
+| 属性 | `string CopiedMessage { get; init; }` | 复制成功提示文案。 |
+| 属性 | `string CopyButton { get; init; }` | 复制日志按钮文本。 |
+| 属性 | `string ExportButton { get; init; }` | 导出日志按钮文本。 |
+| 属性 | `string InputPlaceholder { get; init; }` | 命令行输入框占位提示文本。 |
+| 属性 | `string Title { get; init; }` | 控制台标题栏文本。 |
+| 属性 | `string WelcomeMessage { get; init; }` | 初始欢迎日志行。 |
+
+### `GodotDebugConsoleOptions` {#type-gframework-godot-acceptance-godotdebugconsoleoptions}
+
+`public sealed class GodotDebugConsoleOptions`
+
+配置 `GodotDebugConsoleOverlay` 的命令执行器、补全提供器、样式与容量限制。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDebugConsoleOptions()` | — |
+| 属性 | `Control? QuickDockSlot { get; set; }` | 获取或设置可选的快捷操作停靠插槽控件，挂载于控制台标题栏与日志输出区之间。 |
+| 属性 | `Func<SlashCommandDefinition, bool>? CommandVisibilityFilter { get; set; }` | 获取或设置可选的命令可见性过滤器，用于在控制台自动补全时按上下文动态过滤 `GodotDebugConsoleOptions.Registry` 中的命令。 |
+| 属性 | `Func<string, IReadOnlyList<GodotDebugConsoleSuggestion>>? CompletionProvider { get; set; }` | 获取或设置可选的自定义补全建议提供器；为空时自动从 `GodotDebugConsoleOptions.Registry` 生成前缀补全。 |
+| 属性 | `Func<string, string?>? ExportLogHandler { get; set; }` | 获取或设置可选的日志导出回调，接收纯文本日志并返回导出路径。 |
+| 属性 | `Func<string, Task<SlashCommandResult>>? AsyncCommandExecutor { get; set; }` | 获取或设置可选的异步命令执行回调；设置后优先于 `GodotDebugConsoleOptions.Registry` 执行。 |
+| 属性 | `GodotDebugConsoleLabels Labels { get; set; }` | 获取或设置初始界面文案配置。 |
+| 属性 | `int Layer { get; set; }` | 获取或设置 `CanvasLayer.Layer` 层级（默认 `110`）。 |
+| 属性 | `int MaxHistoryEntries { get; set; }` | 获取或设置保留的最大历史命令条数（默认 `64`）。 |
+| 属性 | `int MaxLogLines { get; set; }` | 获取或设置保留的最大纯文本日志行数（默认 `256`）。 |
+| 属性 | `SlashCommandRegistry? Registry { get; set; }` | 获取或设置可选的内置同步斜杠命令注册表。 |
+| 属性 | `string? ToggleActionName { get; set; }` | 获取或设置呼出/关闭控制台的 Godot 动作名称（为空时默认响应 `Key.Quoteleft`、`Key.Asciitilde` 与 `Key.F10`）。 |
+| 属性 | `StyleBox? PanelStyle { get; set; }` | 获取或设置可选的自定义面板背景样式；为空时使用内置深色调试面板样式。 |
+
+### `GodotDebugConsoleOverlay` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay}
+
+`public class GodotDebugConsoleOverlay`
+
+通用下拉式斜杠命令调试控制台覆盖层（`CanvasLayer`）： 原生接入 `SlashCommandRegistry` 或异步命令执行器，支持历史记录上下翻阅、Tab 前缀补全、 日志复制/导出/清空与开关焦点恢复，且不绑定任何特定游戏美术风格。
+
+> 控制台打开时会通过全屏 `MouseFilterEnum.Stop` 透明遮罩拦截全部 GUI 与 `Node._UnhandledInput(InputEvent)` 鼠标事件，并在 `Node._Input(InputEvent)` 阶段直接消费面板区域外的鼠标按下与移动事件； 面板区域内的鼠标事件会保留进入 Godot GUI 阶段以维持按钮、输入框与日志选择交互。若游戏世界脚本在 `Node._Input(InputEvent)` 直接监听鼠标点击，应同时订阅 `GodotDebugConsoleOverlay.OpenStateChanged` 或检查 `GodotDebugConsoleOverlay.IsOpen` 暂停世界输入。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDebugConsoleOverlay()` | — |
+| 属性 | `bool IsOpen { get; }` | 获取控制台当前是否处于打开状态。 |
+| 属性 | `IReadOnlyList<string> CommandHistory { get; }` | 获取当前历史命令列表只读视图。 |
+| 属性 | `IReadOnlyList<string> LogLines { get; }` | 获取当前缓冲的纯文本日志行只读视图。 |
+| 方法 | `string GetPlainTextLog()` | 返回所有缓冲日志拼接而成的纯文本。 返回：按换行符拼接的日志文本。 |
+| 方法 | `Task<SlashCommandResult> SubmitCommandAsync(string rawInput)` | 提交并执行一行斜杠命令（可由 UI 回车或自动化验收脚本直接调用）。 返回：结构化命令执行结果。 |
+| 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
+| 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void _UnhandledInput(InputEvent event)` | 继承自基类或接口文档。 |
+| 方法 | `void AppendLine(string message, string hexColor)` | 向控制台输出一行带十六进制颜色的文本并写入纯文本环形缓冲。 |
+| 方法 | `void ApplyLabels(GodotDebugConsoleLabels labels)` | 更新控制台的可本地化文案（例如在语言切换回调中调用）。 |
+| 方法 | `void ClearOutput()` | 清空控制台输出缓冲区与视图。 |
+| 方法 | `void Close()` | 关闭控制台并恢复打开前的控件焦点。 |
+| 方法 | `void Configure(GodotDebugConsoleOptions options)` | 使用新选项配置控制台，并刷新面板样式、快捷停靠插槽、文案与导出按钮可用状态。 |
+| 方法 | `void Open()` | 打开控制台并聚焦命令行输入框。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void Toggle()` | 切换控制台显隐状态。 |
+| 事件 | `event EventHandler? OpenStateChanged` | 当控制台打开或关闭状态发生变化时触发；订阅方可通过 `GodotDebugConsoleOverlay.IsOpen` 读取最新状态。 |
+
+### `GodotDebugConsoleOverlay.GodotInternal` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-godotinternal}
+
+`protected static class GodotDebugConsoleOverlay.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotDebugConsoleOverlay.MethodName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-methodname}
+
+`public class GodotDebugConsoleOverlay.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _Input` | — |
+| 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName _UnhandledInput` | — |
+| 字段 | `static readonly StringName AcceptSelectedSuggestion` | — |
+| 字段 | `static readonly StringName AppendLine` | — |
+| 字段 | `static readonly StringName ApplyIncrementalOutputUpdate` | — |
+| 字段 | `static readonly StringName ApplyPanelStyle` | — |
+| 字段 | `static readonly StringName ApplyQuickDockSlot` | — |
+| 字段 | `static readonly StringName BuildHeaderRow` | — |
+| 字段 | `static readonly StringName BuildInputEdit` | — |
+| 字段 | `static readonly StringName BuildOutputView` | — |
+| 字段 | `static readonly StringName BuildSuggestionList` | — |
+| 字段 | `static readonly StringName BuildVisualTree` | — |
+| 字段 | `static readonly StringName ClearOutput` | — |
+| 字段 | `static readonly StringName Close` | — |
+| 字段 | `static readonly StringName CreateDefaultPanelStyle` | — |
+| 字段 | `static readonly StringName FlushBufferedLinesToOutputView` | — |
+| 字段 | `static readonly StringName FocusInputLine` | — |
+| 字段 | `static readonly StringName GetPlainTextLog` | — |
+| 字段 | `static readonly StringName HandleOpenKeyInput` | — |
+| 字段 | `static readonly StringName HasActiveOutputSelection` | — |
+| 字段 | `static readonly StringName HideSuggestions` | — |
+| 字段 | `static readonly StringName IsDefaultToggleKey` | — |
+| 字段 | `static readonly StringName IsPointInsideConsolePanel` | — |
+| 字段 | `static readonly StringName IsToggleTriggered` | — |
+| 字段 | `static readonly StringName MoveSuggestionSelection` | — |
+| 字段 | `static readonly StringName NavigateHistory` | — |
+| 字段 | `static readonly StringName OnCopyPressed` | — |
+| 字段 | `static readonly StringName OnExportPressed` | — |
+| 字段 | `static readonly StringName OnInputSubmitted` | — |
+| 字段 | `static readonly StringName OnSuggestionActivated` | — |
+| 字段 | `static readonly StringName Open` | — |
+| 字段 | `static readonly StringName RecordHistory` | — |
+| 字段 | `static readonly StringName RefreshSuggestions` | — |
+| 字段 | `static readonly StringName ResolveToggleActionName` | — |
+| 字段 | `static readonly StringName SetButtonText` | — |
+| 字段 | `static readonly StringName ShouldConsumeMouseInInput` | — |
+| 字段 | `static readonly StringName Toggle` | — |
+
+### `GodotDebugConsoleOverlay.PropertyName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-propertyname}
+
+`public class GodotDebugConsoleOverlay.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _cachedToggleAction` | — |
+| 字段 | `static readonly StringName _cachedToggleActionName` | — |
+| 字段 | `static readonly StringName _clearButton` | — |
+| 字段 | `static readonly StringName _closeButton` | — |
+| 字段 | `static readonly StringName _copyButton` | — |
+| 字段 | `static readonly StringName _exportButton` | — |
+| 字段 | `static readonly StringName _historyCursor` | — |
+| 字段 | `static readonly StringName _historyDraft` | — |
+| 字段 | `static readonly StringName _inputEdit` | — |
+| 字段 | `static readonly StringName _mountedQuickDock` | — |
+| 字段 | `static readonly StringName _outputView` | — |
+| 字段 | `static readonly StringName _outputViewDirty` | — |
+| 字段 | `static readonly StringName _panel` | — |
+| 字段 | `static readonly StringName _previousFocusOwner` | — |
+| 字段 | `static readonly StringName _quickDockHost` | — |
+| 字段 | `static readonly StringName _suggestionList` | — |
+| 字段 | `static readonly StringName _titleLabel` | — |
+| 字段 | `static readonly StringName IsOpen` | — |
+
+### `GodotDebugConsoleOverlay.SignalName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-signalname}
+
+`public class GodotDebugConsoleOverlay.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `GodotDebugConsoleSuggestion` {#type-gframework-godot-acceptance-godotdebugconsolesuggestion}
+
+`public sealed class GodotDebugConsoleSuggestion`
+
+表示调试控制台输入补全浮窗中的单条候选建议项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDebugConsoleSuggestion(string InsertText, string? DisplayText, string? Description, bool AppendSpaceOnAccept)` | 表示调试控制台输入补全浮窗中的单条候选建议项。 |
+| 属性 | `bool AppendSpaceOnAccept { get; init; }` | 采纳后是否自动追加空格以继续输入下一个参数。 |
+| 属性 | `string InsertText { get; init; }` | 采纳该建议时写入输入框的文本。 |
+| 属性 | `string? Description { get; init; }` | 可选的右侧说明文案。 |
+| 属性 | `string? DisplayText { get; init; }` | 展示给用户的候选标签文本（为空时默认回退到 `InsertText`）。 |
+
+### `GodotDevCommandResult` {#type-gframework-godot-acceptance-godotdevcommandresult}
+
+`public sealed class GodotDevCommandResult`
+
+表示宿主自定义开发脚本命令的执行结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDevCommandResult(bool Succeeded, string? Message, string? ArtifactPath)` | 表示宿主自定义开发脚本命令的执行结果。 |
+| 属性 | `bool Succeeded { get; init; }` | 命令是否成功执行。 |
+| 属性 | `string? ArtifactPath { get; init; }` | 可选的产出物完整路径。 |
+| 属性 | `string? Message { get; init; }` | 可选的状态或错误消息。 |
+| 方法 | `GodotDevCommandResult Fail(string message)` | 创建失败结果。 返回：失败状态的命令结果。 |
+| 方法 | `GodotDevCommandResult Ok(string? message, string? artifactPath)` | 创建成功结果。 返回：成功状态的命令结果。 |
+
+### `GodotDevScriptCommand` {#type-gframework-godot-acceptance-godotdevscriptcommand}
+
+`public sealed class GodotDevScriptCommand`
+
+表示由 `GodotDevScriptParser` 解析出的单条开发脚本命令。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDevScriptCommand(int Index, string RawLine, string Verb, IReadOnlyList<string> Arguments)` | 表示由 `GodotDevScriptParser` 解析出的单条开发脚本命令。 |
+| 属性 | `int Index { get; init; }` | 1-based 命令序号。 |
+| 属性 | `IReadOnlyList<string> Arguments { get; init; }` | 命令参数列表。 |
+| 属性 | `string RawLine { get; init; }` | 规范化后的原始命令文本。 |
+| 属性 | `string Verb { get; init; }` | 命令动词（首个词元）。 |
+
+### `GodotDevScriptOptions` {#type-gframework-godot-acceptance-godotdevscriptoptions}
+
+`public sealed class GodotDevScriptOptions`
+
+配置 `GodotDevScriptRunner` 的宿主回调、超时与报告输出选项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDevScriptOptions()` | — |
+| 属性 | `bool StopOnError { get; set; }` | 遇单步失败时是否立即中止后续步骤，默认 `true`。 注意：单步超时因底层宿主回调可能仍在运行，始终中止后续步骤以避免并发竞争。 |
+| 属性 | `Func<CancellationToken, Task<string>>? DumpStateJsonAsync { get; set; }` | 宿主运行期状态 JSON 导出器，供内置 `dump-state` 命令调用。 |
+| 属性 | `Func<Node>? ResolveAuditRoot { get; set; }` | 可选的 UI 审计根节点解析器；未指定时默认使用当前宿主节点。 |
+| 属性 | `Func<string, IReadOnlyList<string>, CancellationToken, Task<GodotDevCommandResult>>? ExecuteCommandAsync { get; set; }` | 宿主自定义命令处理器；当命令动词非内置指令时调用。 |
+| 属性 | `Func<UiReadabilityOptions>? ResolveUiReadabilityOptions { get; set; }` | 可选的 UI 可读性审计配置解析器，供内置 `ui-audit` 命令调用。 |
+| 属性 | `string? ReportOutputPath { get; set; }` | 可选的结构化执行报告 JSON 输出路径。 |
+| 属性 | `TimeSpan StepTimeout { get; set; }` | 单步命令的最大执行超时，默认 30 秒。 |
+
+### `GodotDevScriptParser` {#type-gframework-godot-acceptance-godotdevscriptparser}
+
+`public static class GodotDevScriptParser`
+
+纯托管开发探测脚本词法解析器：支持分号与换行分隔、单双引号参数、转义与注释行。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool TryParseWaitDuration(string? token, out int frames, out int milliseconds)` | 解析 `wait` 命令的时长参数（如 `30f`、`250ms` 或裸整数帧数 `10`）。 返回：格式有效且非负时返回 `true`。 |
+| 方法 | `IReadOnlyList<GodotDevScriptCommand> Parse(string? script)` | 将脚本源码解析为按序编号的命令列表。 返回：不可变命令列表；空白脚本返回空列表。 |
+
+### `GodotDevScriptReport` {#type-gframework-godot-acceptance-godotdevscriptreport}
+
+`public sealed class GodotDevScriptReport`
+
+汇总一次 `GodotDevScriptRunner` 脚本执行的完整报告。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDevScriptReport(int SchemaVersion, bool Ok, string GeneratedAtUtc, double TotalDurationMs, int PassedSteps, int FailedSteps, IReadOnlyList<GodotDevScriptStepResult> Steps)` | 汇总一次 `GodotDevScriptRunner` 脚本执行的完整报告。 |
+| 属性 | `bool Ok { get; init; }` | 是否全部步骤均成功完成。 |
+| 属性 | `double TotalDurationMs { get; init; }` | 脚本总耗时（毫秒）。 |
+| 属性 | `int FailedSteps { get; init; }` | 失败步骤数。 |
+| 属性 | `int PassedSteps { get; init; }` | 通过步骤数。 |
+| 属性 | `int SchemaVersion { get; init; }` | 报告结构版本号。 |
+| 属性 | `IReadOnlyList<GodotDevScriptStepResult> Steps { get; init; }` | 各步骤执行明细。 |
+| 属性 | `string GeneratedAtUtc { get; init; }` | UTC ISO-8601 生成时间。 |
+| 方法 | `string ToJson()` | 使用零反射 JSON 源生成上下文序列化当前报告。 返回：格式化后的 UTF-8 JSON 字符串。 |
+
+### `GodotDevScriptRunner` {#type-gframework-godot-acceptance-godotdevscriptrunner}
+
+`public static class GodotDevScriptRunner`
+
+在 Godot 运行时宿主线程上执行非交互式开发探测脚本：串联帧等待、视口截图、UI 可读性审计、 宿主状态导出与自定义调试命令，并输出结构化 JSON 报告。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `Task<GodotDevScriptReport> RunAsync(Node host, Viewport viewport, string script, GodotDevScriptOptions? options, CancellationToken cancellationToken)` | 按序执行脚本中的所有命令并返回结构化报告。 返回：包含所有步骤状态与产出物路径的执行报告。 |
+
+### `GodotDevScriptStepResult` {#type-gframework-godot-acceptance-godotdevscriptstepresult}
+
+`public sealed class GodotDevScriptStepResult`
+
+记录开发脚本单步命令的执行状态、耗时与产出物。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDevScriptStepResult(int Index, string Command, bool Succeeded, double DurationMs, string? Message, string? ArtifactPath)` | 记录开发脚本单步命令的执行状态、耗时与产出物。 |
+| 属性 | `bool Succeeded { get; init; }` | 该步骤是否成功。 |
+| 属性 | `double DurationMs { get; init; }` | 步骤耗时（毫秒）。 |
+| 属性 | `int Index { get; init; }` | 1-based 步骤序号。 |
+| 属性 | `string Command { get; init; }` | 执行的原始命令文本。 |
+| 属性 | `string? ArtifactPath { get; init; }` | 可选产出物路径。 |
+| 属性 | `string? Message { get; init; }` | 可选输出或失败原因。 |
+
+### `GodotUiReadabilityProbe` {#type-gframework-godot-acceptance-godotuireadabilityprobe}
+
+`public static class GodotUiReadabilityProbe`
+
+在 Godot 场景树与渲染视口帧缓冲上执行自动化 UI 可读性审计：覆盖空屏、非祖先重叠、视口裁切、 文本截断、未本地化键名/禁用词、过小按钮目标、HUD 占屏比与 WCAG 2.1 像素对比度采样。
+
+> 场景树遍历与视口截图读取必须在 Godot 主线程执行；内部正则表达式缓存为线程安全且带上限（128 条）的不可变只读 `Regex` 实例集合，超出上限的模式会直接按需编译且不写入缓存，避免长生命周期内存增长。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | 将多画面审计结果序列化并写入目标目录下的 `audit_manifest.json`。 返回：落盘后的 `audit_manifest.json` 完整路径。 |
+| 方法 | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | 对指定节点子树与当前视口图像执行完整可读性检查并返回结构化条目。 返回：包含所有检测指标与问题列表的审计条目。 |
+
+### `IAcceptanceContext` {#type-gframework-godot-acceptance-iacceptancecontext}
+
+`public interface IAcceptanceContext`
+
+可注入 DI 容器的只读验收与命令行上下文契约，避免业务服务直接重复解析 `OS.GetCmdlineUserArgs()`。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsIsolated { get; }` | 获取当前运行是否处于隔离验收模式（内存存储、静音与隔离网络/发现）。 |
+| 属性 | `IReadOnlyList<string> Arguments { get; }` | 获取启动时捕获的只读用户命令行参数副本。 |
+| 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | 按已声明的标志规格校验当前命令行参数，检测未知标志、缺失必需值及未预期的孤立位置参数。 返回：结构化校验结果。 |
+| 方法 | `bool Has(string flag)` | 检查命令行参数中是否精确包含指定标志。 返回：包含时返回 `true`。 |
+| 方法 | `string? Value(string flag)` | 读取紧跟在指定标志之后的非标志参数值；不存在或缺失值时返回 `null`。 返回：参数值或 `null`。 |
+
+### `UiAuditManifest` {#type-gframework-godot-acceptance-uiauditmanifest}
+
+`public sealed class UiAuditManifest`
+
+多画面 UI 可读性审计清单根对象（落盘为 `audit_manifest.json`）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiAuditManifest(int SchemaVersion, string Resolution, int ViewportWidth, int ViewportHeight, string GeneratedAtUtc, bool OverallPass, int TotalErrors, int TotalWarnings, IReadOnlyList<UiAuditScreenEntry> Screens)` | 多画面 UI 可读性审计清单根对象（落盘为 `audit_manifest.json`）。 |
+| 属性 | `bool OverallPass { get; init; }` | — |
+| 属性 | `int SchemaVersion { get; init; }` | — |
+| 属性 | `int TotalErrors { get; init; }` | — |
+| 属性 | `int TotalWarnings { get; init; }` | — |
+| 属性 | `int ViewportHeight { get; init; }` | — |
+| 属性 | `int ViewportWidth { get; init; }` | — |
+| 属性 | `IReadOnlyList<UiAuditScreenEntry> Screens { get; init; }` | — |
+| 属性 | `string GeneratedAtUtc { get; init; }` | — |
+| 属性 | `string Resolution { get; init; }` | — |
+
+### `UiAuditScreenEntry` {#type-gframework-godot-acceptance-uiauditscreenentry}
+
+`public sealed class UiAuditScreenEntry`
+
+单个审计画面的完整布局、像素、对比度与可选业务元数据条目。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiAuditScreenEntry(string ScreenId, string FileName, string Title, int Width, int Height, long FileSizeBytes, bool IsNonBlank, double LumaStdDev, double NonBlackRatio, int DistinctSampledColors, double HudCoveragePercent, int VisibleControls, int VisibleLabels, int VisibleButtons, int OverlapCount, int ViewportClipCount, int LabelTruncationCount, int UnlocalizedKeyCount, int SmallButtonCount, UiContrastSummary Contrast, IReadOnlyList<UiReadabilityIssue> Issues, IReadOnlyDictionary<string, string>? Metadata)` | 单个审计画面的完整布局、像素、对比度与可选业务元数据条目。 |
+| 属性 | `bool IsNonBlank { get; init; }` | — |
+| 属性 | `double HudCoveragePercent { get; init; }` | — |
+| 属性 | `double LumaStdDev { get; init; }` | — |
+| 属性 | `double NonBlackRatio { get; init; }` | — |
+| 属性 | `int DistinctSampledColors { get; init; }` | — |
+| 属性 | `int Height { get; init; }` | — |
+| 属性 | `int LabelTruncationCount { get; init; }` | — |
+| 属性 | `int OverlapCount { get; init; }` | — |
+| 属性 | `int SmallButtonCount { get; init; }` | — |
+| 属性 | `int UnlocalizedKeyCount { get; init; }` | — |
+| 属性 | `int ViewportClipCount { get; init; }` | — |
+| 属性 | `int VisibleButtons { get; init; }` | — |
+| 属性 | `int VisibleControls { get; init; }` | — |
+| 属性 | `int VisibleLabels { get; init; }` | — |
+| 属性 | `int Width { get; init; }` | — |
+| 属性 | `IReadOnlyDictionary<string, string>? Metadata { get; init; }` | — |
+| 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
+| 属性 | `long FileSizeBytes { get; init; }` | — |
+| 属性 | `string FileName { get; init; }` | — |
+| 属性 | `string ScreenId { get; init; }` | — |
+| 属性 | `string Title { get; init; }` | — |
+| 属性 | `UiContrastSummary Contrast { get; init; }` | — |
+
+### `UiContrastSummary` {#type-gframework-godot-acceptance-uicontrastsummary}
+
+`public sealed class UiContrastSummary`
+
+单帧渲染图 WCAG 2.1 对比度采样汇总。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiContrastSummary(int EvaluatedLabels, double MinContrastRatio, double MeanContrastRatio, int LowContrastCount, int CriticalContrastCount)` | 单帧渲染图 WCAG 2.1 对比度采样汇总。 |
+| 属性 | `double MeanContrastRatio { get; init; }` | 采样到的平均对比度比值（无样本时为 `0`）。 |
+| 属性 | `double MinContrastRatio { get; init; }` | 采样到的最低对比度比值（无样本时为 `0`）。 |
+| 属性 | `int CriticalContrastCount { get; init; }` | 低于严重低对比度阈值的标签数。 |
+| 属性 | `int EvaluatedLabels { get; init; }` | 参与对比度采样的可见文本标签数量。 |
+| 属性 | `int LowContrastCount { get; init; }` | 低于最低可读阈值的标签数。 |
+
+### `UiReadabilityAnalyzer` {#type-gframework-godot-acceptance-uireadabilityanalyzer}
+
+`public static class UiReadabilityAnalyzer`
+
+纯托管 UI 可读性几何与像素指标计算内核，与原生场景树解耦，便于单元测试与跨工程复用。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool IsFontSizeTooSmall(int effectiveFontSizePx, int? minFontSizePx)` | 判定文本控件有效字号是否低于可选最小可读字号下限。 返回：低于下限时返回 `true`。 |
+| 方法 | `bool IsHudCoverageExceeded(double coveragePercent, double? maxCoveragePercent)` | 判定 HUD 占屏百分比是否超过可选上限阈值。 返回：超过上限时返回 `true`。 |
+| 方法 | `bool IsLineLengthExceeded(string? text, int? maxLineLengthChars)` | 判定未自动换行的单行文本是否超过可选最大行长上限。 返回：任一行超过上限时返回 `true`。 |
+| 方法 | `bool IsOutsideViewport(Rect2 controlRect, Rect2 viewportRect, float tolerancePx)` | 判断控件矩形是否超出视口可见边界（允许指定像素容差）。 返回：超出任一边界时返回 `true`。 |
+| 方法 | `double ComputeContrastRatio(double luminanceA, double luminanceB)` | 按 WCAG 2.1 公式计算两种相对亮度之间的对比度比值（范围 `[1, 21]`）。 返回：对比度比值。 |
+| 方法 | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | 通过均匀网格并集采样估算一组 HUD 区域占据视口面积的百分比（避免重叠面板重复计数）。 返回：HUD 覆盖百分比（`0..100`）。 |
+| 方法 | `double ComputeRelativeLuminance(Color color)` | 按 WCAG 2.1 定义将 sRGB 颜色转换为线性相对亮度（范围 `[0, 1]`）。 返回：相对亮度值。 |
+| 方法 | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | 计算两个矩形的交集面积占较小矩形面积的比例（范围 `[0, 1]`）。 返回：重叠比例；任一矩形面积非正或无交集时返回 `0`。 |
+| 方法 | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | 检查可见文本是否命中未本地化键名正则或禁用子串。 返回：命中的首个违规标记；未命中时返回 `null`。 |
+| 方法 | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | 统计抽样像素的亮度标准差、非黑像素占比与量化色数，用于判定渲染帧是否为空屏或纯黑屏。 返回：包含非空判定、亮度标准差、非黑比例与量化色数的元组。 |
+
+### `UiReadabilityIssue` {#type-gframework-godot-acceptance-uireadabilityissue}
+
+`public sealed class UiReadabilityIssue`
+
+单条 UI 可读性或布局检测记录。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiReadabilityIssue(string Severity, string Category, string NodePath, string Message)` | 单条 UI 可读性或布局检测记录。 |
+| 属性 | `string Category { get; init; }` | 问题分类（例如 `blank_frame`、`overlap`、`viewport_clip`、`truncation`、`unlocalized`、`small_target`、`contrast`）。 |
+| 属性 | `string Message { get; init; }` | 简洁可诊断的问题说明。 |
+| 属性 | `string NodePath { get; init; }` | 触发问题的节点路径或区域标识。 |
+| 属性 | `string Severity { get; init; }` | 严重级别：`"error"` 或 `"warning"`。 |
+
+### `UiReadabilityOptions` {#type-gframework-godot-acceptance-uireadabilityoptions}
+
+`public sealed class UiReadabilityOptions`
+
+配置 `GodotUiReadabilityProbe` 的检测阈值、作用域过滤与文本规则。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiReadabilityOptions()` | — |
+| 属性 | `bool DisallowEmptyInteractiveLabels { get; set; }` | 是否禁止可见且未禁用的无图标按钮显示空白文案，默认 `false`。 |
+| 属性 | `bool RequireFocusVisibleOnInteractive { get; set; }` | 是否要求所有可见且未禁用的交互按钮开启焦点模式（非 `FocusModeEnum.None`），默认 `false`。 |
+| 属性 | `bool SkipScrollClippedControls { get; set; }` | 是否跳过位于 `ScrollContainer` 可视区之外的裁剪控件，默认 `true`。 |
+| 属性 | `double CriticalWcagContrast { get; set; }` | 文本 WCAG 2.1 严重低对比度阈值，默认 `2.0`。 |
+| 属性 | `double MinBlankLumaStdDev { get; set; }` | 判定渲染帧非纯色/非空屏的最低亮度标准差，默认 `0.008`。 |
+| 属性 | `double MinNonBlackRatio { get; set; }` | 判定渲染帧非黑屏的最低非黑像素比例，默认 `0.01`。 |
+| 属性 | `double MinWcagContrast { get; set; }` | 文本 WCAG 2.1 最低可读对比度告警阈值，默认 `3.0`。 |
+| 属性 | `double? MaxHudCoveragePercent { get; set; }` | 可选的 HUD 最大屏幕占比阈值（百分比，如 `35.0`）；启用后若 `HudCoveragePercent` 超出该阈值将上报 `hud_coverage_exceeded` 错误。 |
+| 属性 | `float MinButtonHeight { get; set; }` | 交互按钮最小建议高度（像素），默认 `22f`。 |
+| 属性 | `float MinButtonWidth { get; set; }` | 交互按钮最小建议宽度（像素），默认 `24f`。 |
+| 属性 | `float OverlapThreshold { get; set; }` | 非祖先控件交集面积占较小控件面积的告警阈值，默认 `0.15f`（15%）。 |
+| 属性 | `float TruncationTolerancePx { get; set; }` | 标签最小尺寸超过实际尺寸的截断判定容差，默认 `2f`。 |
+| 属性 | `float ViewportClipTolerancePx { get; set; }` | 视口边界裁切检测的像素容差，默认 `2f`。 |
+| 属性 | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | 可选的重叠检查候选控件过滤器；非空时替代默认叶控件集合以决定参与重叠检查的可见控件。 |
+| 属性 | `Func<Control, Control, bool>? OverlapExemption { get; set; }` | 可选的重叠豁免谓词；返回 `true` 时忽略指定两个控件之间的预期重叠（如容器背景与覆盖瓦片）。 |
+| 属性 | `int? MaxTextLineLengthChars { get; set; }` | 可选的未换行单行标签最大字符长度上限（如 `120`）；启用后超出上限的可见标签将上报 `line_too_long` 告警。 |
+| 属性 | `int? MinFontSizePx { get; set; }` | 可选的最小可见字号下限（像素，如 `12`）；启用后若可见文本控件有效字号低于该值将上报 `font_too_small` 告警。 |
+| 属性 | `IReadOnlyCollection<string> HudRegionNames { get; set; }` | 用于统计 HUD 屏幕占比的顶层区域节点名称列表（为空时跳过占比统计）。 |
+| 属性 | `IReadOnlyCollection<string> IgnoredControlNames { get; set; }` | 跳过重叠/裁切检查的结构性容器或全屏遮罩节点名称列表。 |
+| 属性 | `IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; }` | 跳过重叠/裁切检查的子树根节点名称列表（匹配节点本身及其全部后代均跳过检查）。 |
+| 属性 | `IReadOnlyCollection<string> ModalScopeNames { get; set; }` | 按优先级顺序排列的模态覆盖层节点名称列表；匹配首个当前可见的模态子树，避免被遮挡底层控件产生误报。 |
+| 属性 | `IReadOnlyList<string> ForbiddenSubstrings { get; set; }` | 禁止出现在玩家可见文本中的原始子串列表（例如占位符或内部开发术语）。 |
+| 属性 | `IReadOnlyList<string> RawKeyRegexPatterns { get; set; }` | 用于检测未本地化原始键名的正则表达式列表（例如 `\bl10n\.[a-z0-9_.]+\b`）。 |

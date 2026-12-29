@@ -19,11 +19,7 @@ namespace GFramework.Core.Architectures;
 /// </remarks>
 public abstract class Architecture : IArchitecture
 {
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _operationLock = new();
-#else
-    private readonly object _operationLock = new();
-#endif
     private readonly List<object> _started = [];
     private readonly AsyncLocal<bool> _insideCallback = new();
     private readonly AsyncLocal<int> _cleanupAccess = new();

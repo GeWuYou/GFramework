@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Gameplay.Common` |
 | 程序集 | `GFramework.Gameplay.Common` |
-| 目标框架 | `net8.0;net9.0;net10.0` |
-| 命名空间数 | 4 |
-| 已记录类型数 | 27 |
+| 目标框架 | `net10.0` |
+| 命名空间数 | 3 |
+| 已记录类型数 | 24 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -27,7 +27,6 @@ generated: true
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
-| [`GFramework.Gameplay.Common.Diagnostics`](#ns-gframework-gameplay-common-diagnostics) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
@@ -442,47 +441,6 @@ generated: true
 | 属性 | `string Message { get; init; }` | 面向操作者的反馈或错误描述。 |
 | 方法 | `SlashCommandResult Fail(string message)` | 创建失败结果。 返回：失败的命令结果。 |
 | 方法 | `SlashCommandResult Ok(string message)` | 创建成功结果。 返回：成功的命令结果。 |
-
-## `GFramework.Gameplay.Common.Diagnostics` {#ns-gframework-gameplay-common-diagnostics}
-
-### `ISimulationTimingSink` {#type-gframework-gameplay-common-diagnostics-isimulationtimingsink}
-
-`public interface ISimulationTimingSink`
-
-引擎无关的纯模拟层阶段计时接收器契约，允许纯 C# 领域逻辑在不依赖任何运行时或引擎包的前提下上报细分阶段耗时。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `bool IsActive { get; }` | 获取当前是否启用了细分阶段计时采集；为 `false` 时热路径可跳过计时器读取。 |
-| 方法 | `SimulationTimingScope BeginScope(string scopeName)` | 开启一个零堆分配的 RAII 阶段计时作用域，释放时自动上报持续耗时。 返回：可在 `using` 语句中自动结束计时的值类型作用域。 |
-| 方法 | `void RecordDuration(string scopeName, double milliseconds)` | 直接记录指定阶段的毫秒耗时。 |
-| 方法 | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | 直接记录指定阶段的高精度计时器刻度差。 |
-
-### `NullSimulationTimingSink` {#type-gframework-gameplay-common-diagnostics-nullsimulationtimingsink}
-
-`public sealed class NullSimulationTimingSink`
-
-无操作空实现，用于无需性能剖析的纯逻辑单测或默认关闭态。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `bool IsActive { get; }` | 继承自基类或接口文档。 |
-| 属性 | `NullSimulationTimingSink Instance { get; }` | 获取全局无状态单例。 |
-| 方法 | `SimulationTimingScope BeginScope(string scopeName)` | 继承自基类或接口文档。 |
-| 方法 | `void RecordDuration(string scopeName, double milliseconds)` | 继承自基类或接口文档。 |
-| 方法 | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | 继承自基类或接口文档。 |
-
-### `SimulationTimingScope` {#type-gframework-gameplay-common-diagnostics-simulationtimingscope}
-
-`public readonly struct SimulationTimingScope`
-
-零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | 零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。 |
-| 属性 | `SimulationTimingScope Empty { get; }` | 获取无操作空作用域。 |
-| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 

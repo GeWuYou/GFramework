@@ -15,11 +15,7 @@ namespace GFramework.Core.Diagnostics;
 /// </remarks>
 public sealed class DiagnosticExportWatermark
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
     private int _reservedExportIndex;
     private int _committedExportIndex;
     private DateTime? _lastExportedUtc;

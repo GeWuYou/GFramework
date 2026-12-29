@@ -12,3 +12,5 @@ global using System.IO;
 global using System.Text.Json;
 global using YamlDotNet.RepresentationModel;
 global using GFramework.Core.Abstractions.Logging;
+global using GFramework.Game.Config;
+global using GFramework.Game.Content;

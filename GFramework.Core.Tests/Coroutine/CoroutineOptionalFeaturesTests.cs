@@ -813,11 +813,7 @@ public sealed class CoroutineOptionalFeaturesTests
     /// <summary>用于单测推模式唤醒与取消清理的最小同步事件总线实现。</summary>
     private sealed class ManualEventBus : IEventBus
     {
-#if NET9_0_OR_GREATER
         private readonly Lock _sync = new();
-#else
-        private readonly object _sync = new();
-#endif
         private readonly List<Delegate> _handlers = [];
 
         /// <summary>获取当前活跃订阅者数量。</summary>

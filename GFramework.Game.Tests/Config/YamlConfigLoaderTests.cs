@@ -7,6 +7,7 @@ using System.Threading;
 using GFramework.Core.Abstractions.Events;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using YamlDotNet.Serialization;
 
 namespace GFramework.Game.Tests.Config;

@@ -10,9 +10,9 @@
 - **UI 输入、安全区与本地化（v4.0）**：`GodotUiInputBridge`（焦点丢失自动恢复、`GodotControllerFamily` 手柄家族识别、`GodotInputGlyphResolver` 动态图标、`GodotStickDeadzoneShaper` 死区整形与输入缓冲/土狼时间钩子）、`GodotSafeAreaContainer` / `GodotSafeAreaCalculator`、`GodotLocalizedControlBinder` 与 `GodotLocalizationService`。
 - **异步资源加载与渲染辅助（v4.0）**：`GodotThreadedResourceLoader`（后台线程加载 `LoadAsync<TResource>` 与叠加场景挂载 `LoadSceneAdditiveAsync`）、`GodotAssetCache`、`SubViewportBakeGate`、`GodotSubViewportResolution.Sync`、`GodotTopDownCamera2D` 与 `GodotShaderPrewarmer`。
 - **音频、设置、存储与协程**：`GodotAudioService`（分组声道池、清单多变体、纯托管 DSP、2D 空间衰减、等功率 BGM 交叉淡入）、`GodotUiAudioBinder`（悬停、`FocusEntered` 与点击音效）、`GodotAudioSettings` / `GodotGraphicsSettings` / `GodotInputBindingStore`、`GodotFileStorage`，以及 `Timing` 池化 `ValueTask` 等待与 `Node.WaitForSignalAsync`。
-- **运行期诊断**：`GodotPerformanceMonitorNode`、`GodotDiagnosticsCoordinator`、`GodotFpsOverlay` 与 `GodotUiReadabilityProbe`。
+- **运行期诊断**：`GodotPerformanceMonitorNode`、`GodotDiagnosticsCoordinator` 与 `GodotFpsOverlay`（运行时验收隔离、开发脚本、UI 可读性探针与调试控制台位于独立包 `GeWuYou.GFramework.Godot.Acceptance`）。
 
-本包依赖 `GeWuYou.GFramework.Game`（传递引入 `Core`）。若希望一站式引入 Godot 全部运行时、VFX、YAML、ENet、源码生成器与 Roslyn 分析器，推荐在最终 Godot 工程直接安装 `GeWuYou.GFramework.Godot.All`。
+本包依赖 `GeWuYou.GFramework.Game`（传递引入 `Core` 与 `Abstractions`）。若希望一站式引入 Godot 核心运行时、验收套件、VFX、ENet、源码生成器与 Roslyn 分析器，推荐在最终 Godot 工程直接安装 `GeWuYou.GFramework.Godot.All`。
 
 [Godot 接入总览](https://gewuyou.github.io/GFramework/zh-CN/godot/index.html) · [UI 组件与输入桥接](https://gewuyou.github.io/GFramework/zh-CN/godot/ui-components.html) · [异步资源加载](https://gewuyou.github.io/GFramework/zh-CN/godot/resource.html) · [音频与 UI 音效](https://gewuyou.github.io/GFramework/zh-CN/godot/audio.html)
 
@@ -24,9 +24,9 @@ Native Godot 4.8 `.NET` (`net10.0`) integration connecting GFramework architectu
 - **UI input, safe area & localization (v4.0)**: `GodotUiInputBridge` (focus recovery, `GodotControllerFamily` detection, `GodotInputGlyphResolver`, `GodotStickDeadzoneShaper`, buffer/coyote hooks), `GodotSafeAreaContainer` / `GodotSafeAreaCalculator`, `GodotLocalizedControlBinder`, and `GodotLocalizationService`.
 - **Threaded resource loading & rendering (v4.0)**: `GodotThreadedResourceLoader` (`LoadAsync<TResource>`, `LoadSceneAdditiveAsync`), `GodotAssetCache`, `SubViewportBakeGate`, `GodotSubViewportResolution.Sync`, `GodotTopDownCamera2D`, and `GodotShaderPrewarmer`.
 - **Audio, settings, storage & coroutines**: `GodotAudioService` (grouped SFX pools, manifest catalogs, procedural DSP, 2D spatial attenuation, equal-power BGM crossfade), `GodotUiAudioBinder` (hover, `FocusEntered`, click SFX), `GodotAudioSettings` / `GodotGraphicsSettings` / `GodotInputBindingStore`, `GodotFileStorage`, and `Timing` pooled `ValueTask` waits + `Node.WaitForSignalAsync`.
-- **Runtime diagnostics**: `GodotPerformanceMonitorNode`, `GodotDiagnosticsCoordinator`, `GodotFpsOverlay`, and `GodotUiReadabilityProbe`.
+- **Runtime diagnostics**: `GodotPerformanceMonitorNode`, `GodotDiagnosticsCoordinator`, and `GodotFpsOverlay` (acceptance isolation, dev scripts, UI readability probing, and debug console overlay live in `GeWuYou.GFramework.Godot.Acceptance`).
 
-Depends on `GeWuYou.GFramework.Game` (and transitively `Core`). For a one-line Godot bundle including VFX, YAML, ENet, source generators, and analyzers, install `GeWuYou.GFramework.Godot.All` in your final Godot project.
+Depends on `GeWuYou.GFramework.Game` (and transitively `Core` and `Abstractions`). For a one-line Godot bundle including Acceptance, VFX, ENet, source generators, and analyzers, install `GeWuYou.GFramework.Godot.All` in your final Godot project.
 
 [Godot Guide](https://gewuyou.github.io/GFramework/godot/index.html) · [UI Components & Input Bridge](https://gewuyou.github.io/GFramework/godot/ui-components.html) · [Threaded Resource Loading](https://gewuyou.github.io/GFramework/godot/resource.html) · [Audio & UI SFX](https://gewuyou.github.io/GFramework/godot/audio.html)
 

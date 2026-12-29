@@ -3,7 +3,7 @@ title: "Godot 宿主装配"
 description: "在 Godot 主线程启动 GFramework 服务、使用 GodotGameHost 管理优雅退出，并运行隔离验收测试。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "AbstractArchitecture", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotThemeSync", "GodotAcceptance"]
 difficulty: "intermediate"
 ---
 
@@ -111,13 +111,13 @@ services.AddGodotGameRuntime(
 
 ## 隔离验收（`GodotAcceptance`）
 
-`GFramework.Godot.Testing.GodotAcceptance` 随 `GeWuYou.GFramework.Godot` 提供，用于在真实 Godot 工程中运行无头冒烟自检与渲染截图验收，而不会污染玩家本地存档或在 CI 环境中播放音频。
+`GFramework.Godot.Acceptance.GodotAcceptance` 随独立包 `GeWuYou.GFramework.Godot.Acceptance` 提供（并已包含在 `GeWuYou.GFramework.Godot.All` 中），用于在真实 Godot 工程中运行无头冒烟自检与渲染截图验收，而不会污染玩家本地存档或在 CI 环境中播放音频。
 
 ```csharp
 using System;
 using System.Threading.Tasks;
 using GFramework.Game.Serializer;
-using GFramework.Godot.Testing;
+using GFramework.Godot.Acceptance;
 using Godot;
 
 var acceptance = new GodotAcceptance(OS.GetCmdlineUserArgs(), "--my-custom-smoke");
@@ -145,7 +145,7 @@ var exitCode = await GodotAcceptance.RunAsync(
 
 ### 非交互式开发探测脚本（`GodotDevScriptRunner`）
 
-当需要在 CI、虚拟帧缓冲（如 Xvfb）或 AI 代理调试循环中一次性串联"跳转状态 → 等待渲染帧 → 截图 → UI 可读性审计 → 导出运行期 JSON 状态"时，可使用 `GFramework.Godot.Testing.GodotDevScriptRunner`：
+当需要在 CI、虚拟帧缓冲（如 Xvfb）或 AI 代理调试循环中一次性串联"跳转状态 → 等待渲染帧 → 截图 → UI 可读性审计 → 导出运行期 JSON 状态"时，可使用 `GFramework.Godot.Acceptance.GodotDevScriptRunner`：
 
 - 内置指令：`wait <N>f|<N>ms|<N>`、`capture <pngPath>`、`ui-audit <jsonPath> [pngPath] [--strict]`、`dump-state <jsonPath>`、`quit`。
 - 其余指令自动委托给 `GodotDevScriptOptions.ExecuteCommandAsync`，状态导出委托给 `DumpStateJsonAsync`，最终输出零反射 JSON 格式的 `GodotDevScriptReport`。
@@ -161,10 +161,9 @@ var exitCode = await GodotAcceptance.RunAsync(
 | `GodotGameHost` | `GFramework.Godot.Host` | Godot 主线程 | 继承 `Control` 并实现 `ISceneRoot`；持有 `SceneMountRoot`、`UiRoot` 与 `Lifecycle`。 |
 | `GodotHostLifecycle` | `GFramework.Godot.Host` | 宿主 `SynchronizationContext`（引擎无关） | 纯托管协调器，可在单元测试中直接复用。 |
 | `GodotRuntimeExtensions` | `GFramework.Godot.Host` | 组合根配置阶段 | 注册 `GameRuntimeModule`，按序停止 UI、场景与转场服务。 |
-| `AbstractArchitecture` | `GFramework.Godot.Architectures` | 自动将节点挂载/卸载派发回主线程 | 持有 `ArchitectureAnchor` 及已挂载的 `IGodotModule`。 |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot 主线程 | 静态工具，同步窗口主题与 `ThemeDB` 默认字体回退。 |
-| `GodotAcceptance` | `GFramework.Godot.Testing` | Godot 主线程 | 调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
-| `GodotDevScriptRunner` | `GFramework.Godot.Testing` | Godot 主线程 | 按序执行开发探测脚本、截图、UI 审计与状态导出并写入 `GodotDevScriptReport`。 |
+| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot 主线程 | 调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
+| `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot 主线程 | 按序执行开发探测脚本、截图、UI 审计与状态导出并写入 `GodotDevScriptReport`。 |
 
 ## 下一步
 

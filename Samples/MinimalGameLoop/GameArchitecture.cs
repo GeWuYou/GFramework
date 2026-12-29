@@ -6,7 +6,7 @@ using GFramework.Core.Abstractions.State;
 using GFramework.Core.Architectures;
 using GFramework.Core.Events;
 using GFramework.Core.State;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;

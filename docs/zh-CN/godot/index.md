@@ -1,7 +1,7 @@
 ---
 title: "Godot 集成"
 description: "通过 GeWuYou.GFramework.Godot.All 与 GodotStrict 预设，将场景、UI、输入、音频、资源、渲染、相机与存档稳妥接入 Godot 4.8 .NET（net10.0）。"
-packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
+packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
 difficulty: "beginner"
@@ -36,9 +36,9 @@ dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
 ::: info 聚合包里包含什么，何时改用细粒度包？
-- **`GeWuYou.GFramework.Godot.All`** 不包含自身运行时 DLL，它一次性聚合 `Godot`、`Godot.Vfx`、`Godot.Yaml`、`Godot.Networking`、`Godot.SourceGenerators` 与 `GFramework.Analyzers`（均面向 `net10.0` 或编译期 `netstandard2.0`）。
-- **纯领域类库与单元测试工程不要装 `Godot.All`**：继续只引用 `GeWuYou.GFramework.Core`、`GeWuYou.GFramework.Game` 或 `.Abstractions`（支持 `net8.0;net9.0;net10.0`），确保业务测试无需启动 Godot。
-- 如果只需要基础宿主与 UI/场景/音频适配而不需要特效、YAML 或联机，也可以单独安装 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Analyzers`。
+- **`GeWuYou.GFramework.Godot.All`** 不包含自身运行时 DLL，它一次性聚合 `Godot`、`Godot.Acceptance`、`Godot.Vfx`、`Godot.Networking`、`Game.SourceGenerators`、`Godot.SourceGenerators` 与 `GFramework.Analyzers`（运行时统一面向 `net10.0`，生成器/分析器为编译期 `netstandard2.0`）。如需加载 YAML 配置表，按需额外安装 `GeWuYou.GFramework.Godot.Yaml`。
+- **纯领域类库与单元测试工程不要装 `Godot.All`**：继续只引用 `GeWuYou.GFramework.Core`、`GeWuYou.GFramework.Game` 或 `.Abstractions`（统一 `net10.0`），确保业务测试无需启动 Godot。
+- 如果只需要基础宿主与 UI/场景/音频适配而不需要验收工具、特效或联机，也可以单独安装 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Analyzers`。
 :::
 
 ## 按当前阶段选阅读路径 {#path-chooser}

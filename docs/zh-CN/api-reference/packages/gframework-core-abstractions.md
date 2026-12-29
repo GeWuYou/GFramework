@@ -13,9 +13,9 @@ generated: true
 | --- | --- |
 | NuGet 包 | `GeWuYou.GFramework.Core.Abstractions` |
 | 程序集 | `GFramework.Core.Abstractions` |
-| 目标框架 | `netstandard2.1` |
+| 目标框架 | `net10.0` |
 | 命名空间数 | 24 |
-| 已记录类型数 | 115 |
+| 已记录类型数 | 118 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-core-abstractions)或 IDE IntelliSense。
@@ -30,7 +30,7 @@ generated: true
 | [`GFramework.Core.Abstractions.Concurrency`](#ns-gframework-core-abstractions-concurrency) | 4 |
 | [`GFramework.Core.Abstractions.Coroutine`](#ns-gframework-core-abstractions-coroutine) | 9 |
 | [`GFramework.Core.Abstractions.Data`](#ns-gframework-core-abstractions-data) | 1 |
-| [`GFramework.Core.Abstractions.Diagnostics`](#ns-gframework-core-abstractions-diagnostics) | 15 |
+| [`GFramework.Core.Abstractions.Diagnostics`](#ns-gframework-core-abstractions-diagnostics) | 18 |
 | [`GFramework.Core.Abstractions.Enums`](#ns-gframework-core-abstractions-enums) | 1 |
 | [`GFramework.Core.Abstractions.Events`](#ns-gframework-core-abstractions-events) | 6 |
 | [`GFramework.Core.Abstractions.Lifecycle`](#ns-gframework-core-abstractions-lifecycle) | 6 |
@@ -441,6 +441,19 @@ generated: true
 | 方法 | `void Suppress(string reason)` | 压入一个告警抑制原因，期间跳过告警评估。 |
 | 事件 | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | 当性能看门狗触发告警时触发。 |
 
+### `ISimulationTimingSink` {#type-gframework-core-abstractions-diagnostics-isimulationtimingsink}
+
+`public interface ISimulationTimingSink`
+
+引擎无关的纯模拟层阶段计时接收器契约，允许纯 C# 领域逻辑在不依赖任何运行时或引擎包的前提下上报细分阶段耗时。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsActive { get; }` | 获取当前是否启用了细分阶段计时采集；为 `false` 时热路径可跳过计时器读取。 |
+| 方法 | `SimulationTimingScope BeginScope(string scopeName)` | 开启一个零堆分配的 RAII 阶段计时作用域，释放时自动上报持续耗时。 返回：可在 `using` 语句中自动结束计时的值类型作用域。 |
+| 方法 | `void RecordDuration(string scopeName, double milliseconds)` | 直接记录指定阶段的毫秒耗时。 |
+| 方法 | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | 直接记录指定阶段的高精度计时器刻度差。 |
+
 ### `LatencyCounterSnapshot` {#type-gframework-core-abstractions-diagnostics-latencycountersnapshot}
 
 `public sealed class LatencyCounterSnapshot`
@@ -455,6 +468,20 @@ generated: true
 | 属性 | `double P95Ms { get; init; }` | 近期滚动窗口 P95 耗时（毫秒）。 |
 | 属性 | `long Count { get; init; }` | 累计采样次数。 |
 | 属性 | `string Name { get; init; }` | 操作名称标识。 |
+
+### `NullSimulationTimingSink` {#type-gframework-core-abstractions-diagnostics-nullsimulationtimingsink}
+
+`public sealed class NullSimulationTimingSink`
+
+无操作空实现，用于无需性能剖析的纯逻辑单测或默认关闭态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsActive { get; }` | 继承自基类或接口文档。 |
+| 属性 | `NullSimulationTimingSink Instance { get; }` | 获取全局无状态单例。 |
+| 方法 | `SimulationTimingScope BeginScope(string scopeName)` | 继承自基类或接口文档。 |
+| 方法 | `void RecordDuration(string scopeName, double milliseconds)` | 继承自基类或接口文档。 |
+| 方法 | `void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)` | 继承自基类或接口文档。 |
 
 ### `PerformanceAlert` {#type-gframework-core-abstractions-diagnostics-performancealert}
 
@@ -580,6 +607,18 @@ generated: true
 | 属性 | `long AllocatedBytesLastFrame { get; init; }` | 最近一帧托管堆分配估算字节数。 |
 | 属性 | `long TotalAlertCount { get; init; }` | 累计触发告警次数。 |
 | 属性 | `long TotalFrames { get; init; }` | 监控器自启动或重置以来累计帧数。 |
+
+### `SimulationTimingScope` {#type-gframework-core-abstractions-diagnostics-simulationtimingscope}
+
+`public readonly struct SimulationTimingScope`
+
+零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | 零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。 |
+| 属性 | `SimulationTimingScope Empty { get; }` | 获取无操作空作用域。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ## `GFramework.Core.Abstractions.Enums` {#ns-gframework-core-abstractions-enums}
 
