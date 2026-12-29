@@ -25,6 +25,7 @@ public sealed partial class UiService : IUiService
     private readonly List<IUiGuard> _guards;
     private readonly List<Entry> _entries = [];
     private readonly Dictionary<string, IUiView> _retainedViews = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UiInstanceHandle> _activeRetainedHandles = new(StringComparer.Ordinal);
     private readonly AsyncLocal<bool> _executing = new();
     private readonly AsyncLocal<ActionScope?> _actionScope = new();
 #if NET9_0_OR_GREATER

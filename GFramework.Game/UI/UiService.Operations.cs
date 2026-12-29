@@ -73,23 +73,8 @@ public sealed partial class UiService
     private async Task<Entry> PrepareAsync(UiRegistration route, UiRouteOptions effectiveOptions, object? args, CancellationToken cancellationToken)
     {
         var identity = new UiInstanceHandle(_serviceId, ++_nextId);
-        var reusedRetained = false;
-        IUiView view;
-        if (effectiveOptions.RetainInstance &&
-            _retainedViews.TryGetValue(route.Key, out var retainedView) &&
-            retainedView.IsAlive)
-        {
-            _retainedViews.Remove(route.Key);
-            view = retainedView;
-            reusedRetained = true;
-        }
-        else
-        {
-            _retainedViews.Remove(route.Key);
-            view = await route.Create(args, identity, this,
-                (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
-                ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
-        }
+        var (view, reusedRetained) = await AcquireViewAsync(route, effectiveOptions, args, identity, cancellationToken)
+            .ConfigureAwait(true);
 
         if (view is IUiOptionsAwareView configurable)
         {
@@ -120,6 +105,41 @@ public sealed partial class UiService
             var errors = new List<Exception> { failure };
             await CleanupEntryAsync(entry, errors, disposeRetained: !reusedRetained).ConfigureAwait(true);
             ThrowOperationFailure(failure, errors);
+            throw;
+        }
+    }
+
+    private async Task<(IUiView View, bool ReusedRetained)> AcquireViewAsync(
+        UiRegistration route,
+        UiRouteOptions effectiveOptions,
+        object? args,
+        UiInstanceHandle identity,
+        CancellationToken cancellationToken)
+    {
+        if (effectiveOptions.RetainInstance)
+        {
+            _activeRetainedHandles[route.Key] = identity;
+        }
+
+        if (effectiveOptions.RetainInstance &&
+            _retainedViews.TryGetValue(route.Key, out var retainedView) &&
+            retainedView.IsAlive)
+        {
+            _retainedViews.Remove(route.Key);
+            return (retainedView, ReusedRetained: true);
+        }
+
+        _retainedViews.Remove(route.Key);
+        try
+        {
+            var created = await route.Create(args, identity, this,
+                (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
+                ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
+            return (created, ReusedRetained: false);
+        }
+        catch
+        {
+            ClearActiveRetainedHandle(route.Key, identity);
             throw;
         }
     }
@@ -192,6 +212,40 @@ public sealed partial class UiService
         if (front is null || !front.Options.AllowBack)
             return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp, front?.Handle));
         return CloseGuardedAsync(front, accepted: false, value: null, cancellationToken);
+    }
+
+    /// <summary>Creates a view context for a retained route whose <see cref="UiViewContext.CloseAsync" /> always targets the currently active open handle.</summary>
+    /// <param name="routeKey">Stable retained route key.</param>
+    /// <param name="handle">Handle created for the current open.</param>
+    /// <returns>View context bound to the route's live active handle.</returns>
+    internal UiViewContext CreateRetainedViewContext(string routeKey, UiInstanceHandle handle) =>
+        new(handle, ct => CloseActiveRetainedRouteAsync(routeKey, ct));
+
+    /// <summary>Closes the currently open instance of a retained route, or returns NoOp when already hidden/closed.</summary>
+    private Task<UiOperationResult> CloseActiveRetainedRouteAsync(string routeKey, CancellationToken cancellationToken)
+    {
+        if (TryGetOwnActionHandle(out var ownHandle) &&
+            _activeRetainedHandles.TryGetValue(routeKey, out var activeHandle) &&
+            activeHandle == ownHandle)
+        {
+            return RunOwnActionCloseAsync(
+                () => CloseGuardedAsync(Find(activeHandle), accepted: false, value: null, cancellationToken),
+                cancellationToken);
+        }
+
+        return QueueAsync(
+            ct => _activeRetainedHandles.TryGetValue(routeKey, out var currentHandle)
+                ? CloseGuardedAsync(Find(currentHandle), accepted: false, value: null, ct)
+                : Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp)),
+            cancellationToken);
+    }
+
+    private void ClearActiveRetainedHandle(string routeKey, UiInstanceHandle handle)
+    {
+        if (_activeRetainedHandles.TryGetValue(routeKey, out var current) && current == handle)
+        {
+            _activeRetainedHandles.Remove(routeKey);
+        }
     }
 
     /// <summary>Queues dialog business completion like every other state mutation.</summary>
@@ -307,6 +361,11 @@ public sealed partial class UiService
         if (entry.Released)
             return;
         entry.Released = true;
+        if (entry.Options.RetainInstance)
+        {
+            ClearActiveRetainedHandle(entry.Route.Key, entry.Handle);
+        }
+
         TryAction(() => entry.View.SetActive(active: false), errors);
         TryAction(() => entry.View.SetVisible(visible: false), errors);
         try

@@ -18,11 +18,22 @@ public sealed class UiRegistry
     /// <param name="route">Definition reused at call sites.</param>
     /// <param name="factory">Factory called on the host dispatcher.</param>
     /// <returns>This registry for composition.</returns>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="route" /> enables <see cref="UiRouteOptions.RetainInstance" /> (use
+    ///     <see cref="RegisterRetained{TArgs}" /> instead so retained views receive live close contexts and per-open rebinding).
+    /// </exception>
     public UiRegistry Register<TArgs>(UiRoute<TArgs> route,
         Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
+        if (route.Options.RetainInstance)
+        {
+            throw new ArgumentException(
+                $"UI route '{route.Key}' enables RetainInstance and must be registered via RegisterRetained so retained views receive live close contexts and per-open rebinding.",
+                nameof(route));
+        }
+
         Add(new UiRegistration(route.Key, route, route.Options,
             (args, handle, service, _, token) =>
                 factory((TArgs)args!, new UiViewContext(handle, ct => service.CloseAsync(handle, ct)), token)));
@@ -50,6 +61,10 @@ public sealed class UiRegistry
     /// <param name="factory">Factory invoked once on first open (or after native invalidation).</param>
     /// <param name="onRebind">Optional callback invoked on every subsequent reopen with fresh arguments and instance context.</param>
     /// <returns>This registry for composition.</returns>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="route" /> enables <see cref="UiRouteOptions.AllowMultiple" />, which is incompatible with
+    ///     <see cref="UiRouteOptions.RetainInstance" />.
+    /// </exception>
     public UiRegistry RegisterRetained<TArgs>(
         UiRoute<TArgs> route,
         Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory,
@@ -57,6 +72,13 @@ public sealed class UiRegistry
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
+        if (route.Options.AllowMultiple)
+        {
+            throw new ArgumentException(
+                $"Retained UI route '{route.Key}' cannot enable AllowMultiple.",
+                nameof(route));
+        }
+
         var retainedOptions = route.Options with
         {
             RetainInstance = true,
@@ -67,12 +89,12 @@ public sealed class UiRegistry
             route,
             retainedOptions,
             (args, handle, service, _, token) =>
-                factory((TArgs)args!, new UiViewContext(handle, ct => service.CloseAsync(handle, ct)), token),
+                factory((TArgs)args!, service.CreateRetainedViewContext(route.Key, handle), token),
             CreateDialog: null,
             Rebind: onRebind is null
                 ? null
                 : (view, args, handle, service, token) =>
-                    onRebind(view, (TArgs)args!, new UiViewContext(handle, ct => service.CloseAsync(handle, ct)), token)));
+                    onRebind(view, (TArgs)args!, service.CreateRetainedViewContext(route.Key, handle), token)));
         return this;
     }
 
@@ -102,11 +124,22 @@ public sealed class UiRegistry
     /// <param name="route">Dialog definition reused at call sites.</param>
     /// <param name="factory">Factory called on the host dispatcher.</param>
     /// <returns>This registry for composition.</returns>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="route" /> enables <see cref="UiRouteOptions.RetainInstance" />, which is unsupported for
+    ///     per-open typed dialog completions.
+    /// </exception>
     public UiRegistry Register<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route,
         Func<TArgs, UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(factory);
+        if (route.Options.RetainInstance)
+        {
+            throw new ArgumentException(
+                $"Dialog UI route '{route.Key}' cannot enable RetainInstance because dialog completions are scoped to a single open.",
+                nameof(route));
+        }
+
         Add(new UiRegistration(route.Key, route, route.Options,
             (args, handle, service, complete, token) => factory((TArgs)args!,
                 new UiDialogContext<TResult>(handle, ct => service.CloseAsync(handle, ct),

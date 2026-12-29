@@ -93,10 +93,10 @@ The factory checks the instantiated root type on every open and runs your bindin
 
 ### Retained views & ownership boundaries {#retained-views}
 
-For heavy panels opened repeatedly where preserving scroll state or child widget state matters (such as inventory or settings overlays), enable `UiRouteOptions { RetainInstance = true }` or register a pre-existing control via `RegisterGodotRetained`:
+For heavy panels opened repeatedly where preserving scroll state or child widget state matters (such as inventory or settings overlays), register the route with `UiRegistry.RegisterRetained(...)` (for factory-created views) or `RegisterGodotRetained(...)` (for a pre-existing `Control`); `UiRegistry.Register(...)` rejects routes with `RetainInstance = true` so retained views always receive live close contexts and per-open rebinding:
 
-- **Close / pop semantics**: Calling `BackAsync()`, `CloseAsync()`, or `ClearAsync()` runs `SetActive(false)`, `SetVisible(false)`, and `CloseAsync()` and releases any pause lease **without** detaching or calling `QueueFree()`. Reopening reuses the same instance and runs the per-open `onBind` / `RegisterRetained` rebind callback with fresh arguments and a fresh `UiViewContext`.
-- **Ownership & shutdown cleanup**: A caller-supplied `Control` registered via `RegisterGodotRetained` stays caller-owned—during `UiService.StopAsync()`, the host detaches it from `GodotUiRoot`, restores its authored `MouseFilter` and `FocusMode`, and hides it without calling `QueueFree()`. Factory-created views with `RetainInstance = true` are detached and freed by `UiService` during shutdown.
+- **Close / pop semantics**: Calling `BackAsync()`, `CloseAsync()`, or `ClearAsync()` runs `SetActive(false)`, `SetVisible(false)`, and `CloseAsync()` and releases any pause lease **without** detaching or calling `QueueFree()`. Reopening reuses the same instance, keeps captured `UiViewContext.CloseAsync` callbacks targeting the currently active open handle, and runs the per-open `onBind` / `RegisterRetained` rebind callback with fresh arguments and a fresh `UiViewContext`.
+- **Ownership & shutdown cleanup**: A caller-supplied `Control` registered via `RegisterGodotRetained` stays caller-owned—during `UiService.StopAsync()`, the host detaches it from `GodotUiRoot`, restores its authored `MouseFilter` and `FocusMode`, and hides it without calling `QueueFree()`. Factory-created views registered via `RegisterRetained` are detached and freed by `UiService` during shutdown.
 - **Constraints**: Retained routes force `AllowMultiple = false` and cannot be combined with single-shot `UiDialogRoute` definitions.
 
 ## Open pages, dialogs & input navigation {#navigation}

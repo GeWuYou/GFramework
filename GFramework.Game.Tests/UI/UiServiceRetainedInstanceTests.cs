@@ -36,7 +36,7 @@ public sealed class UiServiceRetainedInstanceTests
         var host = new TrackingUiHost();
         var pause = new PauseStackManager();
         await using var pauseScope = pause.ConfigureAwait(false);
-        var registry = new UiRegistry().Register(route, (_, _) =>
+        var registry = new UiRegistry().RegisterRetained(route, (_, _) =>
         {
             createCount++;
             createdView = new TrackingView();
@@ -63,37 +63,93 @@ public sealed class UiServiceRetainedInstanceTests
         Assert.That((host.DetachCount, createdView.DisposeCount), Is.EqualTo((1, 1)));
     }
 
-    /// <summary>验证 RetainInstance 与 AllowMultiple 互斥，且禁止对已打开的保留页面路由重复 Push。</summary>
+    /// <summary>验证 Register 拒绝直接注册 RetainInstance 路由或保留对话框路由，RegisterRetained 拒绝 AllowMultiple 且禁止重复 Push 活跃保留页面。</summary>
     [Test]
-    public async Task RetainedRoute_Should_RejectAllowMultipleAndDuplicateActivePagePush()
+    public async Task RetainedRoute_Should_ValidateRegistrationAndRejectDuplicateActivePagePush()
     {
-        var invalidRoute = new UiRoute("bad", new UiRouteOptions
+        var retainedPage = new UiRoute("retained_page", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Page,
+            RetainInstance = true,
+        });
+        var retainedArgsRoute = new UiRoute<string>("retained_args", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            RetainInstance = true,
+        });
+        var retainedDialog = new UiDialogRoute<string, bool>("retained_dialog", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            RetainInstance = true,
+        });
+        var multipleRetainedRoute = new UiRoute("bad_multiple", new UiRouteOptions
         {
             Kind = UiRouteKind.Window,
             RetainInstance = true,
             AllowMultiple = true,
         });
-        var pageRoute = new UiRoute("page", new UiRouteOptions
+
+        Assert.Multiple(() =>
         {
-            Kind = UiRouteKind.Page,
-            RetainInstance = true,
+            Assert.Throws<ArgumentException>(() => new UiRegistry().Register(retainedPage, (_, _) => Task.FromResult<IUiView>(new TrackingView())));
+            Assert.Throws<ArgumentException>(() => new UiRegistry().Register(retainedArgsRoute, (_, _, _) => Task.FromResult<IUiView>(new TrackingView())));
+            Assert.Throws<ArgumentException>(() => new UiRegistry().Register(retainedDialog, (_, _, _) => Task.FromResult<IUiView>(new TrackingView())));
+            Assert.Throws<ArgumentException>(() => new UiRegistry().RegisterRetained(multipleRetainedRoute, (_, _) => Task.FromResult<IUiView>(new TrackingView())));
         });
 
         var registry = new UiRegistry()
-            .Register(invalidRoute, (_, _) => Task.FromResult<IUiView>(new TrackingView()))
-            .Register(pageRoute, (_, _) => Task.FromResult<IUiView>(new TrackingView()));
+            .RegisterRetained(retainedPage, (_, _) => Task.FromResult<IUiView>(new TrackingView()));
         await using var service = new UiService(registry, new TrackingUiHost(), new InlineGameDispatcher());
 
-        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ShowAsync(invalidRoute)).ConfigureAwait(false);
-        await service.PushAsync(pageRoute).ConfigureAwait(false);
-        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => service.PushAsync(pageRoute)).ConfigureAwait(false);
+        await service.PushAsync(retainedPage).ConfigureAwait(false);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => service.PushAsync(retainedPage)).ConfigureAwait(false);
+    }
+
+    /// <summary>验证首次创建时捕获的 context.CloseAsync 在视图关闭并重开后仍能关闭当前活跃实例，不会指向已移除的陈旧句柄。</summary>
+    [Test]
+    public async Task RegisterRetained_CapturedInitialCloseContext_Should_CloseReopenedInstanceWithoutRebind()
+    {
+        var route = new UiRoute("captured_close", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+        });
+
+        UiViewContext? initialContext = null;
+        var retainedView = new TrackingView();
+        var registry = new UiRegistry().RegisterRetained(route, (ctx, _) =>
+        {
+            initialContext = ctx;
+            return Task.FromResult<IUiView>(retainedView);
+        });
+
+        await using var service = new UiService(registry, new TrackingUiHost(), new InlineGameDispatcher());
+        var firstOpen = await service.ShowAsync(route).ConfigureAwait(false);
+        var firstClose = await initialContext!.CloseAsync().ConfigureAwait(false);
+        var closedNoOp = await initialContext.CloseAsync().ConfigureAwait(false);
+
+        var secondOpen = await service.ShowAsync(route).ConfigureAwait(false);
+        var secondClose = await initialContext.CloseAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstOpen.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(firstClose.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(closedNoOp.Status, Is.EqualTo(UiOperationStatus.NoOp));
+            Assert.That(secondOpen.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(secondOpen.Handle, Is.Not.EqualTo(firstOpen.Handle));
+            Assert.That(secondClose.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(secondClose.Handle, Is.EqualTo(secondOpen.Handle));
+            Assert.That(retainedView.Visible, Is.False);
+            Assert.That(retainedView.DisposeCount, Is.EqualTo(0));
+        });
     }
 
     /// <summary>验证 RegisterRetained 强制写入保留策略、重开时以最新参数与新句柄刷新回调，且停机时即便开放视图抛错仍清理隐藏保留视图。</summary>
     [Test]
     public async Task RegisterRetained_Should_RebindFreshContextAndDisposeHiddenViewsOnPartialShutdownFailure()
     {
-        var defaultRoute = new UiRoute<string>("inspector", new UiRouteOptions { Kind = UiRouteKind.Window, AllowMultiple = true });
+        var defaultRoute = new UiRoute<string>("inspector", new UiRouteOptions { Kind = UiRouteKind.Window });
         var failingRoute = new UiRoute("broken", new UiRouteOptions { Kind = UiRouteKind.Window });
         var boundArgs = new List<string>();
         UiViewContext? latestContext = null;
