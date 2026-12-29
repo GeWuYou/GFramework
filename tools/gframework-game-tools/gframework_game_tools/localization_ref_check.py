@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 from .localization import LocalizationConfigError, LocalizationManifest, load_manifest
 from .po_codec import LocalizationDiagnostic, parse_dotnet_format, parse_po_file
@@ -32,6 +33,38 @@ INTERP_KEY_RE = re.compile(r'\$"([a-z0-9][a-z0-9_]*\.[^"\r\n]+)"')
 HOLE_RE = re.compile(r"\{([^}]+)\}")
 ENUM_DECL_RE = re.compile(r"\benum\s+(\w+)\s*(?::\s*\w+\s*)?\{([^}]+)\}", re.DOTALL)
 PASS_THROUGH_ARGS_RE = re.compile(r"^(?:args|arguments|parameters|formatArgs)$")
+TYPED_REF_RE = re.compile(
+    r"(?:\bLocalizationKeys\s*\.|\.)(?=\s*([^\W\d]\w*)\s*\.\s*([^\W\d]\w*)\b)"
+)
+
+_LETTER_OR_DIGIT_CATEGORIES: frozenset[str] = frozenset({"Lu", "Ll", "Lt", "Lm", "Lo", "Nd"})
+_IDENT_START_CATEGORIES: frozenset[str] = frozenset({"Lu", "Ll", "Lt", "Lm", "Lo", "Nl"})
+_RESERVED_OBJECT_MEMBERS: frozenset[str] = frozenset({
+    "ToString",
+    "Equals",
+    "GetHashCode",
+    "GetType",
+    "ReferenceEquals",
+})
+_RESERVED_GROUP_NAMES: frozenset[str] = frozenset({
+    "LocalizationKeys",
+    "TypedLocalizationAccessor",
+    "_service",
+    "AllPrefixes",
+    "AllKeys",
+    "RawKeyPattern",
+})
+_CS_KEYWORDS: frozenset[str] = frozenset({
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+    "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+    "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+    "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+    "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+    "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+    "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
+    "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual",
+    "void", "volatile", "while",
+})
 
 
 @dataclass(frozen=True)
@@ -341,6 +374,334 @@ def _check_direct_calls(
     return checked
 
 
+def _flush_pascal_token(tokens: list[str], buffer: list[str]) -> None:
+    if not buffer:
+        return
+    token = "".join(buffer)
+    buffer.clear()
+    tokens.append(token.upper() if len(token) == 1 else token[0].upper() + token[1:])
+
+
+def sanitize_identifier(raw_name: str, fallback_prefix: str, *, avoid_object_members: bool = True) -> str:
+    """Mirror ``PoLocalizationGenerator.SanitizeIdentifier`` from ``GFramework.Godot.SourceGenerators``."""
+    tokens: list[str] = []
+    current: list[str] = []
+    for ch in raw_name:
+        if unicodedata.category(ch) in _LETTER_OR_DIGIT_CATEGORIES:
+            current.append(ch)
+            continue
+        _flush_pascal_token(tokens, current)
+    _flush_pascal_token(tokens, current)
+
+    identifier = fallback_prefix if not tokens else "".join(tokens)
+    first = identifier[0]
+    if first != "_" and unicodedata.category(first) not in _IDENT_START_CATEGORIES:
+        identifier = fallback_prefix + identifier
+    if identifier in _CS_KEYWORDS:
+        identifier += "Value"
+    if avoid_object_members and identifier in _RESERVED_OBJECT_MEMBERS:
+        identifier += "Text"
+    return identifier
+
+
+def sanitize_group_identifier(raw_group: str) -> str:
+    """Mirror ``PoLocalizationGenerator.SanitizeGroupIdentifier``."""
+    ident = sanitize_identifier(raw_group, "Group", avoid_object_members=True)
+    if ident in _RESERVED_GROUP_NAMES or ident.endswith("GroupAccessor"):
+        ident += "Group"
+    return ident
+
+
+def create_reserved_member_names(group_id: str) -> set[str]:
+    """Mirror ``PoLocalizationGenerator.CreateReservedMemberNames``."""
+    return {
+        group_id,
+        f"{group_id}GroupAccessor",
+        "LocalizationKeys",
+        "TypedLocalizationAccessor",
+        "_service",
+        "ToString",
+        "Equals",
+        "GetHashCode",
+        "GetType",
+        "ReferenceEquals",
+    }
+
+
+def build_typed_localization_map(catalog_keys: list[str]) -> dict[tuple[str, str], str]:
+    """Map generated ``(GroupId, MemberId)`` pairs back to canonical ``.po`` keys."""
+    raw_groups: dict[str, list[tuple[str, str]]] = {}
+    for key in sorted(catalog_keys):
+        dot_index = key.find(".")
+        raw_group = key[:dot_index] if dot_index > 0 else "General"
+        raw_member = key[dot_index + 1:] if dot_index > 0 and dot_index + 1 < len(key) else key
+        group_id = sanitize_group_identifier(raw_group)
+        raw_groups.setdefault(group_id, []).append((key, raw_member))
+
+    mapping: dict[tuple[str, str], str] = {}
+    for group_id in sorted(raw_groups):
+        reserved_names = create_reserved_member_names(group_id)
+        used_names = set(reserved_names)
+        for key, member_raw in raw_groups[group_id]:
+            base_member_id = sanitize_identifier(member_raw, "Key", avoid_object_members=True)
+            if base_member_id in reserved_names:
+                base_member_id += "Key"
+            if base_member_id not in used_names:
+                used_names.add(base_member_id)
+                member_id = base_member_id
+            else:
+                suffix = 2
+                while True:
+                    candidate = f"{base_member_id}_{suffix}"
+                    suffix += 1
+                    if candidate not in used_names:
+                        used_names.add(candidate)
+                        member_id = candidate
+                        break
+            mapping[(group_id, member_id)] = key
+    return mapping
+
+
+def _mask_interpolated_string(
+    src: str,
+    i: int,
+    n: int,
+    out: list[str],
+    *,
+    verbatim: bool,
+    raw_quotes: int,
+    dollar_count: int,
+) -> int:
+    """Mask literal segments of a C# interpolated string while preserving code inside ``{...}`` holes."""
+    close_seq = '"' * raw_quotes if raw_quotes >= 3 else '"'
+    open_braces = "{" * dollar_count
+    close_braces = "}" * dollar_count
+
+    while i < n:
+        if raw_quotes >= 3:
+            if src.startswith(close_seq, i):
+                out.append(" " * raw_quotes)
+                return i + raw_quotes
+            if src[i] == "{":
+                run_end = i
+                while run_end < n and src[run_end] == "{":
+                    run_end += 1
+                run_len = run_end - i
+                if run_len < dollar_count:
+                    out.append(" " * run_len)
+                    i = run_end
+                    continue
+                out.append(" " * run_len)
+                i = _mask_code_segment(src, run_end, n, out, close_braces=close_braces)
+                continue
+            out.append("\n" if src[i] == "\n" else " ")
+            i += 1
+            continue
+
+        ch = src[i]
+        if verbatim:
+            if ch == '"':
+                if i + 1 < n and src[i + 1] == '"':
+                    out.append("  ")
+                    i += 2
+                    continue
+                out.append(" ")
+                return i + 1
+        else:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+                continue
+            if ch == '"':
+                out.append(" ")
+                return i + 1
+
+        if ch == "{":
+            if src.startswith(open_braces * 2, i):
+                out.append(" " * (dollar_count * 2))
+                i += dollar_count * 2
+                continue
+            out.append(" " * dollar_count)
+            i = _mask_code_segment(src, i + dollar_count, n, out, close_braces=close_braces)
+            continue
+        if ch == "}" and src.startswith(close_braces * 2, i):
+            out.append(" " * (dollar_count * 2))
+            i += dollar_count * 2
+            continue
+        out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return i
+
+
+def _mask_code_segment(
+    src: str,
+    i: int,
+    n: int,
+    out: list[str],
+    *,
+    close_braces: str = "",
+) -> int:
+    """Mask C# string/char literals while preserving code, optionally stopping at an interpolation close."""
+    brace_depth = 0
+    paren_depth = 0
+    bracket_depth = 0
+    in_format_spec = False
+
+    while i < n:
+        ch = src[i]
+        if close_braces and brace_depth == 0 and paren_depth == 0 and bracket_depth == 0:
+            if src.startswith(close_braces, i):
+                out.append(" " * len(close_braces))
+                return i + len(close_braces)
+            if in_format_spec:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            if ch == ":":
+                if i + 1 < n and src[i + 1] == ":":
+                    out.append("::")
+                    i += 2
+                    continue
+                in_format_spec = True
+                out.append(" ")
+                i += 1
+                continue
+
+        # Raw interpolated strings: $$"""..."""
+        if ch == "$":
+            d_end = i
+            while d_end < n and src[d_end] == "$":
+                d_end += 1
+            dollar_count = d_end - i
+            if d_end + 2 < n and src[d_end : d_end + 3] == '"""':
+                q_end = d_end
+                while q_end < n and src[q_end] == '"':
+                    q_end += 1
+                q_count = q_end - d_end
+                out.append(" " * (q_end - i))
+                i = _mask_interpolated_string(
+                    src, q_end, n, out, verbatim=False, raw_quotes=q_count, dollar_count=dollar_count
+                )
+                continue
+            if dollar_count == 1 and d_end + 1 < n and src[d_end] == "@" and src[d_end + 1] == '"':
+                out.append("   ")
+                i = _mask_interpolated_string(
+                    src, d_end + 2, n, out, verbatim=True, raw_quotes=0, dollar_count=1
+                )
+                continue
+            if dollar_count == 1 and d_end < n and src[d_end] == '"':
+                out.append("  ")
+                i = _mask_interpolated_string(
+                    src, d_end + 1, n, out, verbatim=False, raw_quotes=0, dollar_count=1
+                )
+                continue
+
+        if ch == "@" and i + 2 < n and src[i + 1] == "$" and src[i + 2] == '"':
+            out.append("   ")
+            i = _mask_interpolated_string(src, i + 3, n, out, verbatim=True, raw_quotes=0, dollar_count=1)
+            continue
+
+        if ch == "@" and i + 1 < n and src[i + 1] == '"':
+            out.append("  ")
+            i += 2
+            while i < n:
+                if src[i] == '"':
+                    if i + 1 < n and src[i + 1] == '"':
+                        out.append("  ")
+                        i += 2
+                        continue
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if src[i] == "\n" else " ")
+                i += 1
+            continue
+
+        if ch == '"' and i + 2 < n and src[i : i + 3] == '"""':
+            q_end = i
+            while q_end < n and src[q_end] == '"':
+                q_end += 1
+            q_count = q_end - i
+            close_seq = '"' * q_count
+            end_idx = src.find(close_seq, q_end)
+            end = end_idx + q_count if end_idx != -1 else n
+            out.append("".join("\n" if c == "\n" else " " for c in src[i:end]))
+            i = end
+            continue
+
+        if ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if src[i] == "\\" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                if src[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if src[i] == "\n" else " ")
+                i += 1
+            continue
+
+        if ch == "'":
+            out.append(" ")
+            i += 1
+            while i < n and src[i] != "\n":
+                if src[i] == "\\" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                if src[i] == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+
+        if ch == "{":
+            brace_depth += 1
+        elif ch == "}" and brace_depth > 0:
+            brace_depth -= 1
+        elif ch == "(":
+            paren_depth += 1
+        elif ch == ")" and paren_depth > 0:
+            paren_depth -= 1
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]" and bracket_depth > 0:
+            bracket_depth -= 1
+        out.append(ch)
+        i += 1
+    return i
+
+
+def _strip_cs_string_literals(clean: str) -> str:
+    """Replace C# string/char literal text with spaces while preserving interpolation hole expressions."""
+    out: list[str] = []
+    _mask_code_segment(clean, 0, len(clean), out)
+    return "".join(out)
+
+
+def _check_typed_references(
+    clean: str,
+    typed_map: dict[tuple[str, str], str],
+    referenced_keys: set[str],
+) -> int:
+    if not typed_map:
+        return 0
+    code_only = _strip_cs_string_literals(clean)
+    matched = 0
+    for match in TYPED_REF_RE.finditer(code_only):
+        key = typed_map.get((match.group(1), match.group(2)))
+        if key is not None:
+            referenced_keys.add(key)
+            matched += 1
+    return matched
+
+
 def _check_indirect_literals(
     rel: str,
     clean: str,
@@ -550,6 +911,7 @@ def check_localization_references(
     prefixes = frozenset(p for d in manifest.domains for p in d.prefixes)
     catalog = _load_default_catalog(root, manifest)
     catalog_keys = sorted(catalog)
+    typed_map = build_typed_localization_map(catalog_keys)
     diags: list[LocalizationDiagnostic] = []
     reported_missing: set[tuple[str, int, str]] = set()
     referenced_keys: set[str] = set()
@@ -561,6 +923,7 @@ def check_localization_references(
 
     cs_files = _iter_cs_files(root, cfg)
     direct_checked = 0
+    typed_refs = 0
     templates_checked = 0
     for cs_path in cs_files:
         rel = cs_path.relative_to(root).as_posix()
@@ -576,6 +939,7 @@ def check_localization_references(
         direct_checked += _check_direct_calls(
             rel, clean, call_head_re, plural_heads, catalog, diags, reported_missing, referenced_keys,
         )
+        typed_refs += _check_typed_references(clean, typed_map, referenced_keys)
         _check_indirect_literals(rel, clean, prefixes, non_ui_re, catalog, diags, reported_missing, referenced_keys)
         templates_checked += _check_interpolated_templates(
             rel, clean, prefixes, non_ui_re, cfg.enum_hole_suffixes, catalog_keys, diags, referenced_keys,
@@ -594,6 +958,7 @@ def check_localization_references(
     stats = {
         "csFiles": len(cs_files),
         "directCalls": direct_checked,
+        "typedRefs": typed_refs,
         "templates": templates_checked,
         "jsonKeys": json_checked,
         "referencedKeys": len(referenced_keys),

@@ -11,9 +11,9 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.0.0`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.1.0`).**
 
-Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, and 7 Roslyn CodeFixes.
+Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, 8 Roslyn CodeFixes, and offline NuGet-bundled AI skills.
 
 [![NuGet](https://img.shields.io/nuget/v/GeWuYou.GFramework?style=flat-square&label=NuGet&logo=nuget)](https://www.nuget.org/packages/GeWuYou.GFramework)
 [![Downloads](https://img.shields.io/nuget/dt/GeWuYou.GFramework.Core?style=flat-square&label=downloads)](https://www.nuget.org/packages/GeWuYou.GFramework.Core)
@@ -36,13 +36,12 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 
 ---
 
-## What's New in v5.0.0
+## What's New in v5.1.0
 
-- **Single `.NET 10` baseline & zero-reflection NativeAOT**: All runtime and `*.Abstractions` packages converge on `net10.0` (generators & analyzers stay `netstandard2.0`), with zero-reflection CQRS registration, source-generated `JsonTypeInfo` / `JsonSerializerContext` boundaries, and `RegisterPostInitializationOutput` zero-runtime-DLL source generators.
-- **Async-only `IStorage` & unified settings lifecycle**: First-class `StorageSnapshot` methods on async-only `IStorage`, single-layer UTF-8 `UnifiedSettingsDataRepository`, and coalescing `IAsyncDisposable` persistence consolidated into `SettingsModel<UnifiedSettingsDataRepository>` alongside `GodotRuntimeOptions`.
-- **Clean modular splits (`Godot.Acceptance` & `Game.Modding`)**: Runtime acceptance harnesses and UI readability probes live in `GeWuYou.GFramework.Godot.Acceptance` (included in `GeWuYou.GFramework.Godot.All`), while isolated code-mod hosting lives in `GeWuYou.GFramework.Game.Modding` to keep pure AOT cores lean.
-- **7 Roslyn CodeFixes, 97 normalized `GF_*` diagnostics & `GodotGameStrict`**: Opt into `<GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>` (alongside `GodotStrict` and `CoreAot`) and auto-fix resource leases (`GF_Life_001`), non-deterministic clocks/RNG (`GF_Det_001`), anchor presets, hardcoded input actions, discarded handles, `ConfigureAwait(false)`, and missing `partial` modifiers.
-- **Installable `gframework-game-tools 2.0.0` (`gft` CLI)**: Declarative `game_tools.toml` configuration for pinned `.NET`/Godot toolchains, headless Xvfb acceptance & screenshot audits, export stamping, and `.po` localization hygiene.
+- **Offline NuGet AI SSOT & `gft 2.1.0` discovery**: `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively ship `ai/capability-map.json` and 4 `agentskills.io` consumer skills; `gframework-game-tools 2.1.0` adds `gft api search/show` and `gft ai sync [--check]` for version-exact offline AI discovery.
+- **8 Roslyn CodeFixes, 99 normalized `GF_*` diagnostics & `GodotGameStrict`**: Adds `GF_Godot_005` (hardcoded localization keys + `LocalizationKeys.*` CodeFix), `GF_Godot_006` (raw `System.IO.File` writes in runtime code), and hot-path `GD.Load` / `ResourceLoader.Load` checks on `GF_Godot_004` inside `<GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>` / `GodotStrict` / `CoreAot`.
+- **Engine-free autosave debounce (`DirtyFlushDebouncePolicy`)**: `GeWuYou.GFramework.Gameplay.Common` adds deterministic dirty-state debouncing with max-delay caps and re-entrant flush protection alongside `VersionedDocumentStore<T>`, `SaveCatalogStore`, and `GuardedSaveWorkflow`.
+- **Single `.NET 10` NativeAOT baseline & async-only `IStorage`**: All runtime and `*.Abstractions` packages target `net10.0` with zero-reflection CQRS, first-class `StorageSnapshot` methods, `SettingsModel<UnifiedSettingsDataRepository>`, `Godot.Acceptance`, and `Game.Modding`.
 
 Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
@@ -61,7 +60,7 @@ Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou
 | **Core & Testing (NativeAOT)** | `GeWuYou.GFramework.Core` (composition root, events, HFSM state machines, coroutines, localization, object pools, resource leases) · `GeWuYou.GFramework.Cqrs` (requests, notifications, streams, observability) · `GeWuYou.GFramework.Testing` (test harness & deterministic doubles) · `.Abstractions` contract packages |
 | **Game systems & standalone rules** | `GeWuYou.GFramework.Game` (versioned saves, `SaveCatalogStore`, `GuardedSaveWorkflow`, `SettingsModel<UnifiedSettingsDataRepository>`, content packs, scoped storage, scene & UI routing) · `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8, ECS & networking** | **`GeWuYou.GFramework.Godot.All`** (all-in-one Godot 4.8 / `net10.0` meta-package) · `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 7 CodeFixes & `GodotGameStrict` / `GodotStrict` / `CoreAot` presets) · `gframework-game-tools 2.0.0` (`gft` CLI) |
+| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 8 CodeFixes, 99 `GF_*` rules, `GodotGameStrict` / `GodotStrict` / `CoreAot` presets & NuGet AI skills) · `gframework-game-tools 2.1.0` (`gft` CLI) |
 
 All runtime and `.Abstractions` packages target `net10.0` (Godot packages target Godot 4.8 `.NET` / `net10.0`); Roslyn source generators and analyzers target `netstandard2.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
 
@@ -158,8 +157,9 @@ The documentation site is organized into four pillars inspired by the Godot offi
 
 The documentation site also publishes machine-friendly indexes and clean Markdown mirrors for coding assistants:
 
+- Offline NuGet AI SSOT (`ai/capability-map.json` + `skills/gframework-*`) queried via `gft api search/show` and synced via `gft ai sync --check`.
 - [`llms.txt`](https://gewuyou.github.io/GFramework/llms.txt) · [`llms-full.txt`](https://gewuyou.github.io/GFramework/llms-full.txt) · [`llms-manifest.json`](https://gewuyou.github.io/GFramework/llms-manifest.json)
-- See the [AI & LLM Docs Guide](https://gewuyou.github.io/GFramework/ai-docs.html) for modular low-token bundles, page-level `.md` mirrors, and Context7 setup.
+- See the [AI & LLM Docs Guide](https://gewuyou.github.io/GFramework/ai-docs.html) for offline NuGet discovery, modular low-token bundles, page-level `.md` mirrors, and Context7 setup.
 
 ## Contributing
 

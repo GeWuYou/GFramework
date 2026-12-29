@@ -1196,6 +1196,102 @@ class GenerateApiDocsTests(unittest.TestCase):
                 ],
             )
 
+    def test_validate_ai_assets_checks_package_ids_entry_types_and_skills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _add_repo_project(
+                root,
+                "GFramework.Core",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework><GenerateDocumentationFile>true</GenerateDocumentationFile>",
+                built_tfms=["net10.0"],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Analyzers",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><IncludeBuildOutput>false</IncludeBuildOutput>",
+                built_tfms=["netstandard2.0"],
+            )
+            skill_md = root / "ai" / "skills" / "gframework-core" / "SKILL.md"
+            skill_md.parent.mkdir(parents=True)
+            skill_md.write_text(
+                "---\nname: gframework-core\ndescription: Core runtime guidance.\n---\n\n# Core\n",
+                encoding="utf-8",
+            )
+            cap_path = root / "ai" / "capability-map.json"
+            cap_path.write_text(
+                json.dumps({
+                    "schemaVersion": 1,
+                    "capabilities": [
+                        {
+                            "id": "core",
+                            "domain": "Core",
+                            "intent": "Core root",
+                            "packageId": "GeWuYou.GFramework.Core",
+                            "entryTypes": ["GFramework.Core.Root", "GFramework.Core.Box<T>"],
+                            "skill": "gframework-core",
+                        },
+                        {
+                            "id": "analyzers",
+                            "domain": "Analyzers",
+                            "intent": "Compile-time rules",
+                            "packageId": "GeWuYou.GFramework.Analyzers",
+                            "entryTypes": [],
+                            "skill": "gframework-core",
+                        },
+                    ],
+                }),
+                encoding="utf-8",
+            )
+
+            packages = GEN.discover_from_repo(root)
+            meta = {
+                "assemblies": [
+                    {
+                        "assemblyName": "GFramework.Core",
+                        "dllPath": str(packages[0].dll_path),
+                        "types": [
+                            {"docId": "T:GFramework.Core.Root", "namespace": "GFramework.Core", "displayName": "Root"},
+                            {"docId": "T:GFramework.Core.Box`1", "namespace": "GFramework.Core", "displayName": "Box<T>"},
+                        ],
+                    }
+                ]
+            }
+
+            self.assertEqual(GEN.validate_ai_assets(root, packages, meta, targeted_mode=False), [])
+
+            # Unknown packageId and unknown entryType fail cleanly
+            bad_cap = json.loads(cap_path.read_text(encoding="utf-8"))
+            bad_cap["capabilities"][0]["entryTypes"].append("GFramework.Core.MissingType")
+            bad_cap["capabilities"].append({
+                "id": "ghost",
+                "domain": "Ghost",
+                "intent": "Missing pkg",
+                "packageId": "GeWuYou.GFramework.DoesNotExist",
+                "entryTypes": [],
+                "skill": "gframework-missing",
+            })
+            cap_path.write_text(json.dumps(bad_cap), encoding="utf-8")
+            issues = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
+            self.assertTrue(any("MissingType" in i for i in issues))
+            self.assertTrue(any("DoesNotExist" in i for i in issues))
+            self.assertTrue(any("gframework-missing" in i for i in issues))
+
+            # Mismatched skill frontmatter name fails
+            skill_md.write_text("---\nname: wrong-name\ndescription: Bad.\n---\n", encoding="utf-8")
+            issues_fm = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
+            self.assertTrue(any("does not match directory" in i for i in issues_fm))
+
+            # Targeted --check touching only a non-API carrier project (0 eligible library projects)
+            # must still execute skill frontmatter validation instead of early-returning 0.
+            chk_skill = self._run_cli(
+                "--root", str(root),
+                "--docs-dir", str(root / "docs"),
+                "--check",
+                "--projects", "GFramework.Analyzers/GFramework.Analyzers.csproj",
+            )
+            self.assertNotEqual(chk_skill.returncode, 0)
+            self.assertIn("does not match directory", chk_skill.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

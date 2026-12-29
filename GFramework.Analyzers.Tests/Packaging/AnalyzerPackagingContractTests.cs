@@ -63,6 +63,8 @@ public sealed partial class AnalyzerPackagingContractTests
         Assert.That(packedPaths, Does.Contain("build"));
         Assert.That(packedPaths, Does.Contain("buildTransitive"));
         Assert.That(packedPaths, Does.Contain("presets"));
+        Assert.That(packedPaths, Does.Contain("ai"));
+        Assert.That(packedPaths.Exists(path => path.StartsWith("skills/", StringComparison.OrdinalIgnoreCase)), Is.True);
         Assert.That(packedPaths.Exists(path => path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)), Is.False);
     }
 

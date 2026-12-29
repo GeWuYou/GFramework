@@ -22,7 +22,7 @@ dotnet add package GeWuYou.GFramework.Godot.All
 That one reference bundles everything a Godot 4.8 game project typically needs:
 
 - **Runtime stack**: `Godot` (transitively bringing in `Game` and `Core`), `Godot.Acceptance` (acceptance isolation, dev scripts, UI readability probe, debug console), `Godot.Vfx` (VFX, portraits, hitstop/trauma), and `Godot.Networking` (ENet peer transport). Add `GeWuYou.GFramework.Godot.Yaml` separately when you need YAML config loading (keeping the default meta-package free of `YamlDotNet`).
-- **Compile-time productivity & guardrails**: `Game.SourceGenerators` (schema configs & `[GenerateSettingsData]`), `Godot.SourceGenerators` (typed node lookup, signal binding, `InputActions` constants — zero runtime DLLs via `RegisterPostInitializationOutput`), and `GeWuYou.GFramework.Analyzers` (Roslyn static checks + 7 built-in CodeFixes).
+- **Compile-time productivity & guardrails**: `Game.SourceGenerators` (schema configs & `[GenerateSettingsData]`), `Godot.SourceGenerators` (typed node lookup, signal binding, `InputActions` & `LocalizationKeys` constants — zero runtime DLLs via `RegisterPostInitializationOutput`), and `GeWuYou.GFramework.Analyzers` (Roslyn static checks + 8 built-in CodeFixes + passive NuGet AI skills).
 
 Next, add one property to your game `.csproj` to turn on the recommended strict Godot + NativeAOT analyzer preset so the compiler catches reflection, determinism, main-thread, and lifecycle mistakes from day one:
 
@@ -34,7 +34,7 @@ Next, add one property to your game `.csproj` to turn on the recommended strict 
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.1.0" />
   </ItemGroup>
 </Project>
 ```
@@ -86,7 +86,7 @@ Higher-level runtime packages transitively bring in their required core runtime 
 | `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | None (standalone) | Engine-independent ordered stat evaluation engine and dirty-cached `StatContainer` |
 | `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | None (standalone) | Fixed-step simulation clocks, `InputBuffer<T>`, and `CoyoteTime` action-feel windows |
 | `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | None (standalone) | Grid coordinates and distance math |
-| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | None (standalone) | Hierarchical gameplay tags (`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`), zero-reflection embedded JSON reading, and lightweight event buffers |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | None (standalone) | Hierarchical gameplay tags (`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`), `DirtyFlushDebouncePolicy` autosave debouncing, zero-reflection embedded JSON reading, and lightweight event buffers |
 | `GeWuYou.GFramework.Godot` | `net10.0` | `Game`, `Game.Abstractions`, `Core.Abstractions` | Godot 4.8 `.NET` host (`GodotGameHost`, `GodotRuntimeOptions`), main-thread `IGameDispatcher`, scene/UI routing, `GodotThreadedResourceLoader`, `GodotUiInputBridge`, `GodotSafeAreaContainer`, audio/settings/storage/logging |
 | `GeWuYou.GFramework.Godot.Acceptance` | `net10.0` | `Godot`, `Game`, `Core` | Runtime acceptance isolation (`GodotAcceptance`), dev-script runner, UI readability probe, and in-game debug console overlay |
 | `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `Godot`, `Testing` | Headless Godot scene-tree driver and native input helpers for Godot unit/integration tests |
@@ -121,7 +121,7 @@ Do not reference `*.SourceGenerators` or `GeWuYou.GFramework.Analyzers` from sha
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | Compile-time CQRS handler registry generation (eliminates runtime assembly scanning for NativeAOT) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | JSON Schema to typed C# configuration loader generation & `[GenerateSettingsData]` |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot project metadata, `InputActions` constants, typed node lookup, signal binding, scene wrappers, and exported collection registration |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn static analyzers, 7 built-in CodeFixes, and `GodotStrict`/`CoreAot`/`GodotGameStrict` presets |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn static analyzers, 8 built-in CodeFixes, passive NuGet AI capability map/skills, and `GodotStrict`/`CoreAot`/`GodotGameStrict` presets |
 
 ### Testing Package (`GeWuYou.GFramework.Testing`) {#testing-package}
 
@@ -157,7 +157,7 @@ dotnet add package GeWuYou.GFramework.Networking.Steam
 dotnet add package GeWuYou.GFramework.Testing
 ```
 
-## Roslyn Analyzer Presets & 7 Built-in CodeFixes {#analyzers}
+## Roslyn Analyzer Presets & 8 Built-in CodeFixes {#analyzers}
 
 After installing `GeWuYou.GFramework.Analyzers` (or `GeWuYou.GFramework.Godot.All`), you do not have to hand-author a huge `.editorconfig` from scratch. Set `<GFrameworkAnalyzerPreset>` in your `.csproj` to opt into bundled `.globalconfig` presets (`global_level = -10`, so your project `.editorconfig` always wins for local overrides):
 
@@ -170,11 +170,11 @@ After installing `GeWuYou.GFramework.Analyzers` (or `GeWuYou.GFramework.Godot.Al
 
 | Preset | Best For | Key Guardrails |
 | --- | --- | --- |
-| **`GodotStrict`** | Godot 4.8 presentation & host projects | Elevates composition-root leaks (`GF_Arch_002`), handle/lease leaks & main-thread `ConfigureAwait(false)` (`GF_Life_001..003`), and `SetAnchorsPreset` (`GF_Godot_001`) to errors; enables warnings for hardcoded input actions (`GF_Godot_002`), inline theme overrides (`GF_Godot_003`), and `_Process`/`_PhysicsProcess` hot-path allocations (`GF_Godot_004`) |
+| **`GodotStrict`** | Godot 4.8 presentation & host projects | Elevates composition-root leaks (`GF_Arch_002`), handle/lease leaks & main-thread `ConfigureAwait(false)` (`GF_Life_001..003`), and `SetAnchorsPreset` (`GF_Godot_001`) to errors; enables warnings for hardcoded input actions (`GF_Godot_002`), inline theme overrides (`GF_Godot_003`), `_Process`/`_PhysicsProcess` hot-path allocations & resource loads (`GF_Godot_004`), hardcoded localization keys (`GF_Godot_005`), and direct `System.IO.File` writes (`GF_Godot_006`) |
 | **`CoreAot`** | Pure C# rule cores, simulations, NativeAOT apps | Enables compile-time reflection gate (`GF_Reflect_001` as error), determinism guard (`GF_Det_001` catching `Random`/`DateTime.Now`/`Guid.NewGuid`), and strict layer/lifecycle enforcement |
-| **`GodotGameStrict`** | Full Godot 4.8 + NativeAOT production game repositories | Combines reflection (`GF_Reflect_001`), determinism (`GF_Det_001`), layer/composition-root (`GF_Arch_001..002`), lifecycle (`GF_Life_001..003`), config (`GF_Config_001`), and Godot (`GF_Godot_001..004`) rules at `error`, plus `GF_Size_003` at `warning` |
+| **`GodotGameStrict`** | Full Godot 4.8 + NativeAOT production game repositories | Combines reflection (`GF_Reflect_001`), determinism (`GF_Det_001`), layer/composition-root (`GF_Arch_001..002`), lifecycle (`GF_Life_001..003`), config (`GF_Config_001`), and Godot (`GF_Godot_001..006`) rules at `error`, plus `GF_Size_003` at `warning` |
 
-In Rider, Visual Studio, or VS Code C# Dev Kit, 7 high-frequency diagnostics ship with one-click CodeFixes: `GF_Godot_001` (rewrites to `SetAnchorsAndOffsetsPreset`), `GF_Godot_002` (replaces with generated `InputActions.<Constant>`), `GF_Life_001` (captures/extracts `using var` resource lease), `GF_Life_002` (captures handle or inserts explicit `_ =`), `GF_Life_003` (removes `.ConfigureAwait(false)`), `GF_Det_001` (rewrites to `TimeProvider`/`DeterministicRandom` or auditable pragma), and `GF_Common_001` (adds missing `partial`). See the full [Roslyn Analyzers Guide](../analyzers/index.md).
+In Rider, Visual Studio, or VS Code C# Dev Kit, 8 high-frequency diagnostics ship with one-click CodeFixes: `GF_Godot_001` (rewrites to `SetAnchorsAndOffsetsPreset`), `GF_Godot_002` (replaces with generated `InputActions.<Constant>`), `GF_Godot_005` (replaces with generated `LocalizationKeys.<Constant>`), `GF_Life_001` (captures/extracts `using var` resource lease), `GF_Life_002` (captures handle or inserts explicit `_ =`), `GF_Life_003` (removes `.ConfigureAwait(false)`), `GF_Det_001` (rewrites to `TimeProvider`/`DeterministicRandom` or auditable pragma), and `GF_Common_001` (adds missing `partial`). See the full [Roslyn Analyzers Guide](../analyzers/index.md).
 
 ## Logging for Standalone Console Apps {#console-logging}
 
@@ -211,7 +211,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 | Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot.All`, `Godot`, `Godot.Acceptance`, `Godot.Testing`, `Godot.Yaml`, `Godot.Vfx`, and `Godot.Networking` |
 | Source generators & analyzers | `netstandard2.0` (compile-time only) | Zero runtime DLLs; run inside Roslyn during build |
 | Building this repository / running `Samples/` | .NET SDK `10.0.403` (or newer patch in the `10.0.4xx` band) | Enforced by repository root `global.json` (`rollForward: "latestPatch"`) |
-| Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (`gframework-game-tools 2.0.0` / `gft` CLI) | Optional; see [Developer Tools](../tools/index.md) |
+| Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (`gframework-game-tools 2.1.0` / `gft` CLI) | Optional; see [Developer Tools](../tools/index.md) |
 
 ## Upgrading from Godot 4.7 / 1.x {#migration-godot-4-8}
 
@@ -229,7 +229,7 @@ internal sealed class MyConsoleArchitecture : Architecture
   </PropertyGroup>
   <ItemGroup>
     <!-- Recommended all-in-one bundle, or reference GeWuYou.GFramework.Godot individually -->
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.1.0" />
   </ItemGroup>
 </Project>
 ```

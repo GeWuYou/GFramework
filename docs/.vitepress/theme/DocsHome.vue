@@ -14,17 +14,17 @@ const activeTab = ref<TabId>('minimal')
 const copy = computed(() =>
   zh.value
     ? {
-        version: 'v5.0.0',
-        versionNote: '.NET 10 单基线 · 零反射 AOT · Godot.Acceptance · 7 项 Roslyn 自动修复 →',
+        version: 'v5.1.0',
+        versionNote: '.NET 10 单基线 · 离线 NuGet AI 技能 · 8 项 Roslyn 自动修复 · gft 2.1.0 →',
         heading: '为你的 C# 与 Godot 4 游戏，搭一套顺手的模块骨架',
         description:
           '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零反射的 .NET 10 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
         caps: [
-          'v5.0.0 · .NET 10 LTS',
+          'v5.1.0 · .NET 10 LTS',
           'Godot.All 一行接入',
           '零反射 NativeAOT 核心',
-          '全异步快照存储',
-          '7 项 Roslyn 自动修复'
+          '离线 NuGet AI 技能',
+          '8 项 Roslyn 自动修复'
         ],
         start: '5 分钟快速开始',
         install: '安装与选包（Godot.All）',
@@ -98,8 +98,8 @@ const copy = computed(() =>
             title: '编译期增强与开发工具',
             nodes: [
               ['Source Generators', '零运行时 DLL · 配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
-              ['Analyzers & CodeFixes', '7 项自动修复 · GodotGameStrict / GodotStrict / CoreAot 预设', '/analyzers/'],
-              ['Developer Tools', 'VS Code 插件 · gframework-game-tools 2.0.0 (gft)', '/tools/']
+              ['Analyzers & CodeFixes', '8 项自动修复 · 99 条 GF_* 规则 · GodotGameStrict 预设', '/analyzers/'],
+              ['Developer Tools', 'gframework-game-tools 2.1.0 (gft) · 离线 NuGet AI 技能', '/tools/']
             ]
           }
         ],
@@ -145,21 +145,21 @@ const copy = computed(() =>
           ['Godot UI', '强类型 UI、手柄图标与安全区', '在主线程路由页面与对话框，自动处理焦点恢复、手柄字形与屏幕安全区。', '/godot/ui.html'],
           ['Testing', '不启动引擎测试游戏逻辑', '使用 TestArchitectureHarness、ManualTimeSource 与可注错内存存储编写确定性测试。', '/tutorials/unit-testing.html'],
           ['Networking', 'ENet 与 Steam 联机集成', '组合席位权威、局域网发现、Steam Cloud 云存档、私有大厅与 SDR 中继。', '/networking/'],
-          ['Analyzers', '编译期护栏与 7 项自动修复', '一键启用 GodotGameStrict / GodotStrict / CoreAot 预设，用 Roslyn CodeFix 自动修正高频踩坑。', '/analyzers/']
+          ['Analyzers', '编译期护栏与 8 项自动修复', '一键启用 GodotGameStrict / GodotStrict / CoreAot 预设，用 Roslyn CodeFix 自动修正高频踩坑。', '/analyzers/']
         ]
       }
     : {
-        version: 'v5.0.0',
-        versionNote: '.NET 10 baseline · Zero-reflection AOT · Godot.Acceptance · 7 Roslyn CodeFixes →',
+        version: 'v5.1.0',
+        versionNote: '.NET 10 baseline · Offline NuGet AI skills · 8 Roslyn CodeFixes · gft 2.1.0 →',
         heading: 'Modular C# architecture for Godot 4 and .NET games',
         description:
           'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a zero-reflection .NET 10 NativeAOT core and compose only the layers your game needs.',
         caps: [
-          'v5.0.0 · .NET 10 LTS',
+          'v5.1.0 · .NET 10 LTS',
           'Single-Package Godot.All',
           'Zero-Reflection NativeAOT',
-          'Async-Only Snapshot Storage',
-          '7 Roslyn CodeFixes'
+          'Offline NuGet AI Skills',
+          '8 Roslyn CodeFixes'
         ],
         start: '5-Min Quickstart',
         install: 'Install (Godot.All)',
@@ -233,8 +233,8 @@ const copy = computed(() =>
             title: 'Generators, Analyzers & CLI',
             nodes: [
               ['Source Generators', 'Zero Runtime DLLs · Config · CQRS · Godot Bindings', '/source-generators/'],
-              ['Analyzers & CodeFixes', '7 CodeFixes · GodotGameStrict / GodotStrict / CoreAot Presets', '/analyzers/'],
-              ['Developer Tools', 'VS Code Extension · gframework-game-tools 2.0.0 (gft)', '/tools/']
+              ['Analyzers & CodeFixes', '8 CodeFixes · 99 GF_* Rules · GodotGameStrict Preset', '/analyzers/'],
+              ['Developer Tools', 'gframework-game-tools 2.1.0 (gft) · Offline NuGet AI Skills', '/tools/']
             ]
           }
         ],
@@ -280,7 +280,7 @@ const copy = computed(() =>
           ['Godot UI', 'Typed UI, Glyphs & Safe Area', 'Route Control scenes on the main thread with focus recovery, controller glyphs, and insets.', '/godot/ui.html'],
           ['Testing', 'Unit-Test Without Godot', 'Drive deterministic tests with TestArchitectureHarness, ManualTimeSource, and InMemoryStorage.', '/tutorials/unit-testing.html'],
           ['Networking', 'Ship ENet & Steam Multiplayer', 'Combine host seat authority, LAN discovery, Steam Cloud, private lobbies, and SDR.', '/networking/'],
-          ['Analyzers', 'Guard Architecture at Compile Time', 'Opt into GodotGameStrict / GodotStrict / CoreAot presets and apply 7 built-in Roslyn CodeFixes.', '/analyzers/']
+          ['Analyzers', 'Guard Architecture at Compile Time', 'Opt into GodotGameStrict / GodotStrict / CoreAot presets and apply 8 built-in Roslyn CodeFixes.', '/analyzers/']
         ]
       }
 )

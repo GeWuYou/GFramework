@@ -1399,6 +1399,198 @@ def discover_eligible_projects(repo_root: Path) -> list[ProjectSpec]:
     return eligible
 
 
+def discover_all_packable_package_ids(repo_root: Path) -> set[str]:
+    """Return every packable NuGet PackageId in `repo_root` (including meta-packages, analyzers, and generators)."""
+    candidates: list[Path] = []
+    root_csproj = repo_root / "GFramework.csproj"
+    if root_csproj.is_file():
+        candidates.append(root_csproj)
+    for csproj in sorted(repo_root.glob("GFramework.*/*.csproj")):
+        if csproj.is_file():
+            candidates.append(csproj)
+
+    package_ids: set[str] = set()
+    for csproj in candidates:
+        try:
+            xml_root = ET.fromstring(csproj.read_text(encoding="utf-8-sig"))
+        except ET.ParseError:
+            continue
+        if _csproj_prop(xml_root, "IsPackable").lower() == "false":
+            continue
+        proj_name = csproj.stem
+        assembly_name = _csproj_prop(xml_root, "AssemblyName") or proj_name
+        raw_pkg_id = _csproj_prop(xml_root, "PackageId") or assembly_name
+        package_id = (
+            raw_pkg_id.replace("$(AssemblyName)", assembly_name)
+            .replace("$(MSBuildProjectName)", proj_name)
+        )
+        package_ids.add(package_id)
+    return package_ids
+
+
+def _parse_skill_frontmatter(skill_md: Path) -> tuple[dict[str, str], str | None]:
+    """Parse simple YAML frontmatter (`name`, `description`) from a `SKILL.md` file."""
+    text = skill_md.read_text(encoding="utf-8").replace("\r\n", "\n")
+    if not text.startswith("---\n"):
+        return {}, "missing YAML frontmatter opening '---'"
+    end_idx = text.find("\n---\n", 4)
+    if end_idx == -1:
+        return {}, "unterminated YAML frontmatter (missing closing '---')"
+    fields: dict[str, str] = {}
+    for raw_line in text[4:end_idx].splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        fields[key.strip()] = value.strip().strip('"').strip("'")
+    return fields, None
+
+
+def validate_ai_assets(
+    repo_root: Path,
+    packages: list[PackageSource],
+    metadata_payload: dict[str, object] | None,
+    *,
+    targeted_mode: bool = False,
+) -> list[str]:
+    """Validate `ai/capability-map.json` and `ai/skills/gframework-*/SKILL.md` against compiled metadata."""
+    ai_dir = repo_root / "ai"
+    if not ai_dir.is_dir():
+        return []
+
+    issues: list[str] = []
+    cap_path = ai_dir / "capability-map.json"
+    skills_dir = ai_dir / "skills"
+
+    # 1. Validate ai/skills/gframework-*/SKILL.md
+    discovered_skills: set[str] = set()
+    if not skills_dir.is_dir():
+        issues.append("AI_ASSET: missing ai/skills directory")
+    else:
+        skill_dirs = sorted(
+            p for p in skills_dir.iterdir()
+            if p.is_dir() and p.name.startswith("gframework-")
+        )
+        if not skill_dirs:
+            issues.append("AI_ASSET: ai/skills contains no gframework-* skill directories")
+        for sdir in skill_dirs:
+            discovered_skills.add(sdir.name)
+            skill_md = sdir / "SKILL.md"
+            if not skill_md.is_file():
+                issues.append(f"AI_ASSET: missing {skill_md.relative_to(repo_root).as_posix()}")
+                continue
+            fields, fm_err = _parse_skill_frontmatter(skill_md)
+            if fm_err:
+                issues.append(f"AI_ASSET: {skill_md.relative_to(repo_root).as_posix()} ({fm_err})")
+                continue
+            if fields.get("name") != sdir.name:
+                issues.append(
+                    f"AI_ASSET: {skill_md.relative_to(repo_root).as_posix()} frontmatter name "
+                    f"{fields.get('name')!r} does not match directory {sdir.name!r}"
+                )
+            if not fields.get("description"):
+                issues.append(
+                    f"AI_ASSET: {skill_md.relative_to(repo_root).as_posix()} missing non-empty description"
+                )
+
+    # 2. Validate ai/capability-map.json structure, packageId, skill refs, and entryTypes FQNs
+    if not cap_path.is_file():
+        issues.append("AI_ASSET: missing ai/capability-map.json")
+        return issues
+
+    try:
+        cap_data = json.loads(cap_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        issues.append(f"AI_ASSET: invalid JSON in ai/capability-map.json ({exc})")
+        return issues
+
+    if not isinstance(cap_data, dict):
+        issues.append("AI_ASSET: ai/capability-map.json root must be a JSON object")
+        return issues
+    if cap_data.get("schemaVersion") != 1:
+        issues.append(f"AI_ASSET: ai/capability-map.json schemaVersion must be 1, got {cap_data.get('schemaVersion')!r}")
+    capabilities = cap_data.get("capabilities")
+    if not isinstance(capabilities, list) or not capabilities:
+        issues.append("AI_ASSET: ai/capability-map.json must declare a non-empty 'capabilities' list")
+        return issues
+
+    packable_ids = discover_all_packable_package_ids(repo_root)
+    by_dll: dict[str, dict[str, object]] = {}
+    by_name: dict[str, dict[str, object]] = {}
+    if metadata_payload is not None:
+        by_dll, by_name = index_metadata_payload(metadata_payload)
+
+    types_by_pkg: dict[str, set[str]] = {}
+    all_extracted_types: set[str] = set()
+    for pkg in packages:
+        asm_meta = lookup_package_metadata(pkg, by_dll, by_name) if metadata_payload is not None else None
+        if asm_meta is None:
+            continue
+        names: set[str] = set()
+        for tmeta in asm_meta.get("types") or []:
+            if not isinstance(tmeta, dict):
+                continue
+            doc_id = str(tmeta.get("docId") or "").strip()
+            seed = doc_id[2:] if len(doc_id) >= 2 and doc_id[1] == ":" else doc_id
+            if seed:
+                names.add(seed)
+            ns = str(tmeta.get("namespace") or "").strip()
+            disp = str(tmeta.get("displayName") or "").strip()
+            if ns and disp:
+                names.add(f"{ns}.{disp}")
+            elif disp:
+                names.add(disp)
+        types_by_pkg[pkg.package_id] = names
+        all_extracted_types.update(names)
+
+    seen_ids: set[str] = set()
+    for idx, entry in enumerate(capabilities):
+        if not isinstance(entry, dict):
+            issues.append(f"AI_ASSET: capability[{idx}] must be an object")
+            continue
+        cap_id = str(entry.get("id") or "").strip()
+        if not cap_id:
+            issues.append(f"AI_ASSET: capability[{idx}] missing non-empty 'id'")
+            continue
+        if cap_id in seen_ids:
+            issues.append(f"AI_ASSET: duplicate capability id '{cap_id}'")
+        seen_ids.add(cap_id)
+
+        pkg_id = str(entry.get("packageId") or "").strip()
+        if not pkg_id:
+            issues.append(f"AI_ASSET: capability '{cap_id}' missing 'packageId'")
+        elif packable_ids and pkg_id not in packable_ids:
+            issues.append(f"AI_ASSET: capability '{cap_id}' references unknown packable packageId '{pkg_id}'")
+
+        skill_ref = str(entry.get("skill") or "").strip()
+        if skill_ref and skill_ref not in discovered_skills:
+            issues.append(f"AI_ASSET: capability '{cap_id}' references unknown skill '{skill_ref}'")
+
+        entry_types = entry.get("entryTypes")
+        if not isinstance(entry_types, list):
+            issues.append(f"AI_ASSET: capability '{cap_id}' must declare 'entryTypes' array")
+            continue
+
+        if pkg_id in types_by_pkg:
+            known_types = types_by_pkg[pkg_id]
+            for fqn in entry_types:
+                fqn_str = str(fqn).strip()
+                if not fqn_str or fqn_str not in known_types:
+                    issues.append(
+                        f"AI_ASSET: capability '{cap_id}' entryType '{fqn_str}' not found in compiled metadata for '{pkg_id}'"
+                    )
+        elif not targeted_mode and entry_types and all_extracted_types:
+            # Meta-packages (e.g. GeWuYou.GFramework / GeWuYou.GFramework.Godot.All) aggregate child assemblies
+            for fqn in entry_types:
+                fqn_str = str(fqn).strip()
+                if not fqn_str or fqn_str not in all_extracted_types:
+                    issues.append(
+                        f"AI_ASSET: capability '{cap_id}' entryType '{fqn_str}' not found in any compiled library metadata"
+                    )
+
+    return issues
+
+
 def resolve_project_artifacts(spec: ProjectSpec) -> PackageSource | None:
     """Resolve compiled Release `.dll` and `.xml` in the same highest-priority TFM directory."""
     release_dir = spec.csproj_path.parent / "bin" / "Release"
@@ -1836,7 +2028,15 @@ def main(argv: list[str] | None = None) -> int:
                 targeted_mode = True
                 selected_specs = [spec for spec in eligible if spec.csproj_rel in target_set]
                 if not selected_specs:
-                    print("No affected API library projects; skipping targeted API reference check.")
+                    ai_issues = validate_ai_assets(root, [], None, targeted_mode=True)
+                    if ai_issues:
+                        print(
+                            f"AI asset validation failed with {len(ai_issues)} issue(s):\n"
+                            + "\n".join(f"  - {issue}" for issue in ai_issues),
+                            file=sys.stderr,
+                        )
+                        return 1
+                    print("No affected API library projects; skipping targeted API reference check (AI asset check passed).")
                     return 0
 
         packages, missing = resolve_repo_packages(selected_specs)
@@ -1870,6 +2070,15 @@ def main(argv: list[str] | None = None) -> int:
             check_orphans=not targeted_mode,
             verify_nav_routes_for=packages if targeted_mode else None,
         )
+        if args.xml_dir is None:
+            issues.extend(
+                validate_ai_assets(
+                    root,
+                    packages,
+                    metadata_payload,
+                    targeted_mode=targeted_mode,
+                )
+            )
         if issues:
             print(
                 f"API reference documentation check failed with {len(issues)} issue(s):\n"

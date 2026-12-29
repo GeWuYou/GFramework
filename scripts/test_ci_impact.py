@@ -283,6 +283,10 @@ class ImpactTests(unittest.TestCase):
                 self.assertTrue(self.change(name)["full"])
                 self.git("reset", "--hard", self.base)
 
+    def test_ai_capability_map_change_triggers_full_validation(self):
+        plan = self.change("ai/capability-map.json", '{"schemaVersion": 1, "capabilities": []}\n')
+        self.assertTrue(plan["full"] and plan["dotnet"])
+
 
 if __name__ == "__main__":
     unittest.main()
