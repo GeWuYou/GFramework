@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Analyzers.CodeFixes;
+using GFramework.Analyzers.Determinism;
 using GFramework.Analyzers.Godot;
 using GFramework.Analyzers.Lifecycle;
 using GFramework.Analyzers.Tests.Helpers;
@@ -10,9 +11,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace GFramework.Analyzers.Tests.CodeFixes;
 
 /// <summary>
-///     Verifies all 5 Roslyn <see cref="Microsoft.CodeAnalysis.CodeFixes.CodeFixProvider" /> implementations shipped
-///     by <c>GFramework.Analyzers</c>: <c>GF_Godot_001</c>, <c>GF_Godot_002</c>, <c>GF_Life_002</c>,
-///     <c>GF_Life_003</c>, and <c>GF_Common_Class_001</c>.
+///     Verifies all 7 Roslyn <see cref="Microsoft.CodeAnalysis.CodeFixes.CodeFixProvider" /> implementations shipped
+///     by <c>GFramework.Analyzers</c>: <c>GF_Godot_001</c>, <c>GF_Godot_002</c>, <c>GF_Life_001</c>, <c>GF_Life_002</c>,
+///     <c>GF_Life_003</c>, <c>GF_Det_001</c>, and <c>GF_Common_001</c>.
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -242,7 +243,7 @@ public sealed class AnalyzerCodeFixProviderTests
 
     /// <summary>
     ///     Verifies <see cref="AddPartialModifierCodeFixProvider" /> inserts <see langword="partial" /> into classes,
-    ///     modifier-less types, and <c>record struct</c> declarations on <c>GF_Common_Class_001</c>.
+    ///     modifier-less types, and <c>record struct</c> declarations on <c>GF_Common_001</c>.
     /// </summary>
     [Test]
     public async Task AddPartialModifierCodeFix_InsertsPartialIntoClassesAndRecords()
@@ -584,6 +585,555 @@ public sealed class AnalyzerCodeFixProviderTests
                 fixedOptions,
                 Does.Contain(
                     "ConfiguredTaskAwaitable pending = task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext);"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> captures bare, discarded, and awaited
+    ///     <c>IResourceManager.Acquire*</c> calls with <c>using var</c> using collision-free local names.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_CapturesUncapturedAndDiscardedLeasesWithUsingVar()
+    {
+        const string syncSource = """
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class AssetLoader
+            {
+                public void Preload(IResourceManager resources)
+                {
+                    var lease = 0;
+                    _ = lease;
+                    resources.Acquire<string>("ui/atlas");
+                }
+            }
+            """;
+
+        const string asyncDiscardSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class AsyncAssetLoader
+            {
+                public async Task PreloadAsync(IResourceManager resources)
+                {
+                    _ = await resources.AcquireAsync<string>("ui/atlas");
+                }
+            }
+            """;
+
+        var fixedSync = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/AssetLoader.cs", syncSource)],
+                "game/AssetLoader.cs")
+            .ConfigureAwait(false);
+
+        var fixedAsync = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/AsyncAssetLoader.cs", asyncDiscardSource)],
+                "game/AsyncAssetLoader.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedSync, Does.Contain("using var lease2 = resources.Acquire<string>(\"ui/atlas\");"));
+            Assert.That(fixedAsync, Does.Contain("using var lease = await resources.AcquireAsync<string>(\"ui/atlas\");"));
+            Assert.That(fixedAsync, Does.Not.Contain("_ = await"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> extracts inline <c>.Resource</c> dereferences into a
+    ///     preceding <c>using var</c> lease declaration.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_ExtractsInlineResourceDereferenceIntoUsingVar()
+    {
+        const string source = """
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class BannerLoader
+            {
+                public int ReadLength(IResourceManager resources)
+                {
+                    var text = resources.Acquire<string>("ui/banner").Resource;
+                    return text.Length;
+                }
+            }
+            """;
+
+        var fixedSource = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/BannerLoader.cs", source)],
+                "game/BannerLoader.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedSource, Does.Contain("using var lease = resources.Acquire<string>(\"ui/banner\");"));
+            Assert.That(fixedSource, Does.Contain("var text = lease.Resource;"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> rewrites clock calls to an in-scope <see cref="TimeProvider" />
+    ///     or injects a <see cref="TimeProvider" /> parameter when none is in scope.
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_RewritesClockToExistingOrInjectedTimeProvider()
+    {
+        const string enableDetConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Det_001.severity = warning
+            """;
+
+        const string existingClockSource = """
+            using System;
+
+            namespace Sample.Sim;
+
+            public sealed class TurnClock(TimeProvider clock)
+            {
+                public DateTime ReadUtc() => DateTime.UtcNow;
+                public DateTimeOffset ReadOffset() => clock.GetUtcNow();
+            }
+            """;
+
+        const string injectClockSource = """
+            using System;
+
+            namespace Sample.Sim;
+
+            public sealed class TurnTimer
+            {
+                public DateTimeOffset Stamp() => DateTimeOffset.UtcNow;
+            }
+            """;
+
+        var fixedExistingClock = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/TurnClock.cs", existingClockSource)],
+                "sim/TurnClock.cs",
+                enableDetConfig,
+                actionIndex: 0)
+            .ConfigureAwait(false);
+
+        var fixedInjectedClock = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/TurnTimer.cs", injectClockSource)],
+                "sim/TurnTimer.cs",
+                enableDetConfig,
+                actionIndex: 0)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedExistingClock, Does.Contain("clock.GetUtcNow().UtcDateTime"));
+            Assert.That(fixedInjectedClock, Does.Contain("public DateTimeOffset Stamp(TimeProvider timeProvider) => timeProvider.GetUtcNow();"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> maps <c>Random.Shared</c> to an in-scope
+    ///     <c>DeterministicRandom</c>.
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_RewritesRandomSharedToDeterministicRandom()
+    {
+        const string enableDetConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Det_001.severity = warning
+            """;
+
+        const string deterministicRandomStub = """
+            // <auto-generated />
+            namespace GFramework.Gameplay.Common
+            {
+                public sealed class DeterministicRandom
+                {
+                    public int NextInt(int minInclusive, int maxExclusive) => minInclusive;
+                    public double NextDouble() => 0.0;
+                }
+            }
+            """;
+
+        const string randomSource = """
+            using System;
+            using GFramework.Gameplay.Common;
+
+            namespace Sample.Sim;
+
+            public sealed class LootRoller
+            {
+                public int Roll(DeterministicRandom rng)
+                {
+                    return Random.Shared.Next(1, 7);
+                }
+            }
+            """;
+
+        var fixedRandom = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("stubs/DeterministicRandom.g.cs", deterministicRandomStub), ("sim/LootRoller.cs", randomSource)],
+                "sim/LootRoller.cs",
+                enableDetConfig,
+                actionIndex: 0)
+            .ConfigureAwait(false);
+
+        Assert.That(fixedRandom, Does.Contain("return rng.NextInt(1, 7);"));
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> inserts a compiling auditable pragma suppression
+    ///     around intentional non-simulation boundary calls such as <see cref="Guid.NewGuid" />.
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_SuppressesNonSimulationBoundaryWithPragma()
+    {
+        const string enableDetConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Det_001.severity = warning
+            """;
+
+        const string guidBoundarySource = """
+            using System;
+
+            namespace Sample.Sim;
+
+            public sealed class TelemetryTag
+            {
+                public Guid CreateCorrelationId()
+                {
+                    var id = Guid.NewGuid();
+                    return id;
+                }
+            }
+            """;
+
+        var fixedGuidBoundary = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/TelemetryTag.cs", guidBoundarySource)],
+                "sim/TelemetryTag.cs",
+                enableDetConfig,
+                actionIndex: 0)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedGuidBoundary, Does.Contain("#pragma warning disable GF_Det_001"));
+            Assert.That(fixedGuidBoundary, Does.Contain("#pragma warning restore GF_Det_001"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> declines inline <c>.Resource</c> extraction inside
+    ///     conditional, short-circuit, null-coalescing, loop, and lambda boundaries so evaluation semantics stay intact.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_DeclinesInlineExtractionInConditionalAndLoopBoundaries()
+    {
+        string[] cases =
+        [
+            "public string T(IResourceManager r, bool on) { var s = on ? r.Acquire<string>(\"a\").Resource : \"\"; return s; }",
+            "public bool A(IResourceManager r, bool on) { var b = on && r.Acquire<string>(\"a\").Resource.Length > 0; return b; }",
+            "public string C(IResourceManager r, string? cached) { var s = cached ?? r.Acquire<string>(\"a\").Resource; return s; }",
+            "public void W(IResourceManager r) { while (r.Acquire<string>(\"a\").Resource.Length > 0) { break; } }",
+            "public System.Func<string> L(IResourceManager r) { System.Func<string> f = () => r.Acquire<string>(\"a\").Resource; return f; }",
+        ];
+
+        foreach (var member in cases)
+        {
+            var source = $"using GFramework.Core.Abstractions.Resource;\nnamespace Sample.Client;\npublic sealed class Probe {{ {member} }}";
+            var titles = await CodeFixTestRunner
+                .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                    [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/Probe.cs", source)],
+                    "game/Probe.cs")
+                .ConfigureAwait(false);
+            Assert.That(titles, Is.Empty, $"Expected no inline extraction fix for: {member}");
+        }
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> does not fall back to capturing an enclosing call
+    ///     statement when an inline <c>.Resource</c> extraction is rejected (for example a single-statement <see langword="if" /> body).
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_DoesNotCaptureEnclosingCallWhenInlineExtractionDeclined()
+    {
+        const string source = """
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class BannerDisplay
+            {
+                public void Render(IResourceManager resources, bool enabled)
+                {
+                    if (enabled) Show(resources.Acquire<string>("ui/banner").Resource);
+                }
+
+                private static void Show(string text)
+                {
+                }
+            }
+            """;
+
+        var titles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/BannerDisplay.cs", source)],
+                "game/BannerDisplay.cs")
+            .ConfigureAwait(false);
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> declines unawaited <c>AcquireAsync</c> in synchronous
+    ///     methods (never disposing the <see cref="Task" />) and prepends <see langword="await" /> inside async methods.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_UnawaitedAcquireAsyncDeclinesSyncAndAwaitsInAsync()
+    {
+        const string syncSource = """
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class SyncCaller
+            {
+                public void Load(IResourceManager resources)
+                {
+                    resources.AcquireAsync<string>("ui/banner");
+                }
+            }
+            """;
+
+        const string asyncSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class AsyncCaller
+            {
+                public async Task LoadAsync(IResourceManager resources)
+                {
+                    resources.AcquireAsync<string>("ui/banner");
+                }
+            }
+            """;
+
+        var syncTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/SyncCaller.cs", syncSource)],
+                "game/SyncCaller.cs")
+            .ConfigureAwait(false);
+
+        var fixedAsync = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/AsyncCaller.cs", asyncSource)],
+                "game/AsyncCaller.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(syncTitles, Is.Empty);
+            Assert.That(fixedAsync, Does.Contain("using var lease = await resources.AcquireAsync<string>(\"ui/banner\");"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="ResourceLeaseCodeFixProvider" /> declines unawaited <c>AcquireAsync</c> inside
+    ///     <see langword="lock" /> or <see langword="unsafe" /> blocks where C# forbids <see langword="await" />.
+    /// </summary>
+    [Test]
+    public async Task ResourceLeaseCodeFix_DeclinesUnawaitedAcquireAsyncInsideLockOrUnsafeContext()
+    {
+        const string lockedAsyncSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class LockedAsyncCaller
+            {
+                private readonly object _gate = new();
+
+                public async Task LoadAsync(IResourceManager resources)
+                {
+                    lock (_gate)
+                    {
+                        resources.AcquireAsync<string>("ui/banner");
+                    }
+
+                    await Task.CompletedTask;
+                }
+            }
+            """;
+
+        const string unsafeAsyncSource = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class UnsafeAsyncCaller
+            {
+                public async Task LoadAsync(IResourceManager resources)
+                {
+                    unsafe
+                    {
+                        resources.AcquireAsync<string>("ui/banner");
+                    }
+
+                    await Task.CompletedTask;
+                }
+            }
+            """;
+
+        var lockedTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/LockedAsyncCaller.cs", lockedAsyncSource)],
+                "game/LockedAsyncCaller.cs")
+            .ConfigureAwait(false);
+
+        var unsafeTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<ResourceLeaseAnalyzer, ResourceLeaseCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/UnsafeAsyncCaller.cs", unsafeAsyncSource)],
+                "game/UnsafeAsyncCaller.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lockedTitles, Is.Empty);
+            Assert.That(unsafeTitles, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> remaps named and reordered <c>Random.Next</c> arguments
+    ///     (<c>minValue</c>/<c>maxValue</c>) to <c>DeterministicRandom.NextInt</c> (<c>minInclusive</c>/<c>maxExclusive</c>).
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_MapsNamedAndReorderedRandomNextArguments()
+    {
+        const string enableDetConfig = "root = true\n\n[*.cs]\ndotnet_diagnostic.GF_Det_001.severity = warning\n";
+        const string rngStub = """
+            // <auto-generated />
+            namespace GFramework.Gameplay.Common
+            {
+                public sealed class DeterministicRandom
+                {
+                    public int NextInt(int maxExclusive) => 0;
+                    public int NextInt(int minInclusive, int maxExclusive) => minInclusive;
+                }
+            }
+            """;
+
+        var oneArgSource = "using System;\nusing GFramework.Gameplay.Common;\npublic sealed class R1 { public int Roll(DeterministicRandom rng) => Random.Shared.Next(maxValue: 7); }";
+        var twoArgSource = "using System;\nusing GFramework.Gameplay.Common;\npublic sealed class R2 { public int Roll(DeterministicRandom rng) => Random.Shared.Next(minValue: 1, maxValue: 7); }";
+        var reversedSource = "using System;\nusing GFramework.Gameplay.Common;\npublic sealed class R3 { public int Roll(DeterministicRandom rng) => Random.Shared.Next(maxValue: 7, minValue: 1); }";
+
+        var fixedOne = await CodeFixTestRunner.ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+            [("stubs/DeterministicRandom.g.cs", rngStub), ("sim/R1.cs", oneArgSource)], "sim/R1.cs", enableDetConfig).ConfigureAwait(false);
+        var fixedTwo = await CodeFixTestRunner.ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+            [("stubs/DeterministicRandom.g.cs", rngStub), ("sim/R2.cs", twoArgSource)], "sim/R2.cs", enableDetConfig).ConfigureAwait(false);
+        var fixedReversed = await CodeFixTestRunner.ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+            [("stubs/DeterministicRandom.g.cs", rngStub), ("sim/R3.cs", reversedSource)], "sim/R3.cs", enableDetConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedOne, Does.Contain("rng.NextInt(maxExclusive: 7)"));
+            Assert.That(fixedTwo, Does.Contain("rng.NextInt(minInclusive: 1, maxExclusive: 7)"));
+            Assert.That(fixedReversed, Does.Contain("rng.NextInt(maxExclusive: 7, minInclusive: 1)"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> declines rewriting <c>Random.Shared.Next</c> to
+    ///     <c>DeterministicRandom.NextInt</c> when bounds are empty or cannot be proven strictly non-empty at compile time.
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_DeclinesRandomNextRewriteForEmptyOrNonProvableBounds()
+    {
+        const string enableDetConfig = "root = true\n\n[*.cs]\ndotnet_diagnostic.GF_Det_001.severity = warning\n";
+        const string rngStub = """
+            // <auto-generated />
+            namespace GFramework.Gameplay.Common
+            {
+                public sealed class DeterministicRandom
+                {
+                    public int NextInt(int maxExclusive) => 0;
+                    public int NextInt(int minInclusive, int maxExclusive) => minInclusive;
+                }
+            }
+            """;
+
+        string[] expressions =
+        [
+            "public int Roll(DeterministicRandom rng) => Random.Shared.Next(0);",
+            "public int Roll(DeterministicRandom rng) => Random.Shared.Next(5, 5);",
+            "public int Roll(DeterministicRandom rng, int lower) => Random.Shared.Next(lower, lower);",
+            "public int Roll(DeterministicRandom rng, int min, int max) => Random.Shared.Next(min, max);",
+        ];
+
+        foreach (var member in expressions)
+        {
+            var source = $"using System;\nusing GFramework.Gameplay.Common;\npublic sealed class Probe {{ {member} }}";
+            var titles = await CodeFixTestRunner
+                .GetRegisteredCodeActionTitlesAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                    [("stubs/DeterministicRandom.g.cs", rngStub), ("sim/Probe.cs", source)],
+                    "sim/Probe.cs",
+                    enableDetConfig)
+                .ConfigureAwait(false);
+            Assert.That(titles, Has.None.Contains("DeterministicRandom"), member);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DeterminismCodeFixProvider" /> excludes self-referencing <see cref="TimeProvider" />
+    ///     properties and field initializers from candidate providers while still resolving other in-scope providers.
+    /// </summary>
+    [Test]
+    public async Task DeterminismCodeFix_ExcludesSelfReferencingClockPropertyAndField()
+    {
+        const string enableDetConfig = "root = true\n\n[*.cs]\ndotnet_diagnostic.GF_Det_001.severity = warning\n";
+        const string selfPropertySource = "using System;\npublic sealed class P1 { public TimeProvider Clock => TimeProvider.System; }";
+        const string selfFieldSource = "using System;\npublic sealed class P2 { private readonly TimeProvider _clock = TimeProvider.System; }";
+        const string ctorParamSource = "using System;\npublic sealed class P3(TimeProvider clock) { private readonly TimeProvider _clock = TimeProvider.System; }";
+
+        var propTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/P1.cs", selfPropertySource)], "sim/P1.cs", enableDetConfig)
+            .ConfigureAwait(false);
+
+        var fieldTitles = await CodeFixTestRunner
+            .GetRegisteredCodeActionTitlesAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/P2.cs", selfFieldSource)], "sim/P2.cs", enableDetConfig)
+            .ConfigureAwait(false);
+
+        var fixedCtorField = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<DeterminismAnalyzer, DeterminismCodeFixProvider>(
+                [("sim/P3.cs", ctorParamSource)], "sim/P3.cs", enableDetConfig, actionIndex: 0)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(propTitles, Has.None.Contains("Use deterministic TimeProvider"));
+            Assert.That(fieldTitles, Has.None.Contains("Use deterministic TimeProvider"));
+            Assert.That(fixedCtorField, Does.Contain("private readonly TimeProvider _clock = clock;"));
         });
     }
 }

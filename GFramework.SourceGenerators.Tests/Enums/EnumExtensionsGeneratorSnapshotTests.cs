@@ -217,19 +217,8 @@ public class EnumExtensionsGeneratorSnapshotTests
     /// </remarks>
     private static string BuildSource(string enumBody, string attributeUsage = "[GenerateEnumExtensions]")
     {
-        // 保持属性声明与测试输入同处一个模板中，能够明确锁定生成器对元数据名称和可选参数的语义假设。
         return $$"""
                  using System;
-
-                 namespace {{EnumAttributeNamespace}}
-                 {
-                     [AttributeUsage(AttributeTargets.Enum)]
-                     public sealed class GenerateEnumExtensionsAttribute : Attribute
-                     {
-                         public bool GenerateIsMethods { get; set; } = true;
-                         public bool GenerateIsInMethod { get; set; } = true;
-                     }
-                 }
 
                  namespace TestApp
                  {

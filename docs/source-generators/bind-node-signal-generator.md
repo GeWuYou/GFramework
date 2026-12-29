@@ -177,29 +177,29 @@ Namespace: `GFramework.Godot.SourceGenerators.Abstractions`
 ## Constraints and pitfalls {#pitfalls}
 
 ::: warning Exact signature matching is enforced
-Callback methods must return `void`, be non-static, non-generic, and match the event delegate's parameter count, parameter types, and `ref`/`out`/`in` modifiers exactly. Mismatches produce `GF_Godot_BindNodeSignal_007`.
+Callback methods must return `void`, be non-static, non-generic, and match the event delegate's parameter count, parameter types, and `ref`/`out`/`in` modifiers exactly. Mismatches produce `GF_GodotBindNodeSignal_007`.
 :::
 
 ::: warning `[BindNodeSignal]` does not auto-generate `_Ready()` or `_ExitTree()`
-Unlike `[GetNode]`, this generator emits only `__BindNodeSignals_Generated()` and `__UnbindNodeSignals_Generated()`. Make sure your node calls both hooks in `_Ready()` and `_ExitTree()` (if you override either without calling the generated method, `GF_Godot_BindNodeSignal_008` / `GF_Godot_BindNodeSignal_009` warns you).
+Unlike `[GetNode]`, this generator emits only `__BindNodeSignals_Generated()` and `__UnbindNodeSignals_Generated()`. Make sure your node calls both hooks in `_Ready()` and `_ExitTree()` (if you override either without calling the generated method, `GF_GodotBindNodeSignal_008` / `GF_GodotBindNodeSignal_009` warns you).
 :::
 
 ## Diagnostics {#diagnostics}
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Declaring class is not `partial` | Add `partial` to the class |
-| `GF_Common_Class_002` | Error | Class already defines `__BindNodeSignals_Generated()` or `__UnbindNodeSignals_Generated()` | Rename or remove the conflicting method |
-| `GF_Godot_BindNodeSignal_001` | Error | `[BindNodeSignal]` used inside a nested class | Move class to top-level namespace |
-| `GF_Godot_BindNodeSignal_002` | Error | Target callback method is `static` | Make the callback an instance method |
-| `GF_Godot_BindNodeSignal_003` | Error | Referenced `nodeFieldName` field does not exist on the class | Fix the field name (prefer `nameof(_field)`) |
-| `GF_Godot_BindNodeSignal_004` | Error | Referenced node field is `static` | Use an instance field |
-| `GF_Godot_BindNodeSignal_005` | Error | Field type does not derive from `Godot.Node` | Reference a `Godot.Node` field |
-| `GF_Godot_BindNodeSignal_006` | Error | Event `signalName` was not found on the field's type hierarchy | Use the exact CLR event name (for example `nameof(BaseButton.Pressed)`) |
-| `GF_Godot_BindNodeSignal_007` | Error | Callback method signature does not match the event delegate | Match return type (`void`) and exact parameter types |
-| `GF_Godot_BindNodeSignal_008` | Warning | `_Ready()` is defined without calling `__BindNodeSignals_Generated()` | Call `__BindNodeSignals_Generated()` inside `_Ready()` |
-| `GF_Godot_BindNodeSignal_009` | Warning | `_ExitTree()` is defined without calling `__UnbindNodeSignals_Generated()` | Call `__UnbindNodeSignals_Generated()` inside `_ExitTree()` |
-| `GF_Godot_BindNodeSignal_010` | Error | Constructor argument is null, empty, or not a string literal/constant | Pass non-empty string constants or `nameof(...)` |
+| `GF_Common_001` | Error | Declaring class is not `partial` | Add `partial` to the class |
+| `GF_Common_002` | Error | Class already defines `__BindNodeSignals_Generated()` or `__UnbindNodeSignals_Generated()` | Rename or remove the conflicting method |
+| `GF_GodotBindNodeSignal_001` | Error | `[BindNodeSignal]` used inside a nested class | Move class to top-level namespace |
+| `GF_GodotBindNodeSignal_002` | Error | Target callback method is `static` | Make the callback an instance method |
+| `GF_GodotBindNodeSignal_003` | Error | Referenced `nodeFieldName` field does not exist on the class | Fix the field name (prefer `nameof(_field)`) |
+| `GF_GodotBindNodeSignal_004` | Error | Referenced node field is `static` | Use an instance field |
+| `GF_GodotBindNodeSignal_005` | Error | Field type does not derive from `Godot.Node` | Reference a `Godot.Node` field |
+| `GF_GodotBindNodeSignal_006` | Error | Event `signalName` was not found on the field's type hierarchy | Use the exact CLR event name (for example `nameof(BaseButton.Pressed)`) |
+| `GF_GodotBindNodeSignal_007` | Error | Callback method signature does not match the event delegate | Match return type (`void`) and exact parameter types |
+| `GF_GodotBindNodeSignal_008` | Warning | `_Ready()` is defined without calling `__BindNodeSignals_Generated()` | Call `__BindNodeSignals_Generated()` inside `_Ready()` |
+| `GF_GodotBindNodeSignal_009` | Warning | `_ExitTree()` is defined without calling `__UnbindNodeSignals_Generated()` | Call `__UnbindNodeSignals_Generated()` inside `_ExitTree()` |
+| `GF_GodotBindNodeSignal_010` | Error | Constructor argument is null, empty, or not a string literal/constant | Pass non-empty string constants or `nameof(...)` |
 
 ## Related pages {#related}
 

@@ -190,9 +190,11 @@ internal sealed class Scenarios(int seed)
     /// <summary>Check cold and warm output counts through edits and removal of the input file.</summary>
     internal void Generators()
     {
+        // 100 generated target trees plus the 2 post-initialization attribute files (EnumExtensions + Priority).
+        const int postInitAttributeTrees = 2;
         var count = _driver.ColdRun();
-        Require(count == 100 && _driver.WarmCachedRun() == count &&
+        Require(count == 100 + postInitAttributeTrees && _driver.WarmCachedRun() == count &&
             _driver.IncrementalUnrelatedEdit() == count && _driver.TargetEdit() == count &&
-            _driver.DeleteTargets() == 0, "Generator output count");
+            _driver.DeleteTargets() == postInitAttributeTrees, "Generator output count");
     }
 }

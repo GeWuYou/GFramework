@@ -18,34 +18,11 @@ namespace GFramework.SourceGenerators.Benchmarks.Generators;
 public class CoreSourceGeneratorBenchmarks
 {
     private const string ContractsSource = """
-        using System;
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-        {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class PriorityAttribute : Attribute
-            {
-                public int Value { get; }
-                public PriorityAttribute(int value) { Value = value; }
-                public PriorityAttribute() { Value = 0; }
-            }
-        }
-
         namespace GFramework.Core.Abstractions.Bases
         {
             public interface IPrioritized
             {
                 int Priority { get; }
-            }
-        }
-
-        namespace GFramework.Core.SourceGenerators.Abstractions.Enums
-        {
-            [AttributeUsage(AttributeTargets.Enum, Inherited = false, AllowMultiple = false)]
-            public sealed class GenerateEnumExtensionsAttribute : Attribute
-            {
-                public bool GenerateIsMethods { get; set; } = true;
-                public bool GenerateIsInMethod { get; set; } = true;
             }
         }
         """;

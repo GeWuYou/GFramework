@@ -58,6 +58,57 @@ internal static class AnalyzerTestRunner
             .ThenBy(d => d.Id, StringComparer.Ordinal)];
     }
 
+    /// <summary>
+    ///     Executes <typeparamref name="TAnalyzer" /> using one or more real Roslyn <c>.globalconfig</c> documents
+    ///     (preserving <c>global_level</c> conflict/precedence resolution) plus an optional root <c>.editorconfig</c>.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The analyzer type under test.</typeparam>
+    /// <param name="sources">Pairs of virtual file path and C# source text.</param>
+    /// <param name="globalConfigs">Pairs of virtual globalconfig file path and text.</param>
+    /// <param name="editorConfig">Optional root <c>.editorconfig</c> content.</param>
+    /// <returns>All diagnostics reported by <typeparamref name="TAnalyzer" /> sorted deterministically.</returns>
+    public static async Task<ImmutableArray<Diagnostic>> AnalyzeWithGlobalConfigsAsync<TAnalyzer>(
+        IReadOnlyList<(string FilePath, string Source)> sources,
+        IReadOnlyList<(string FilePath, string Content)> globalConfigs,
+        string? editorConfig = null)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var syntaxTrees = sources
+            .Select(item => CSharpSyntaxTree.ParseText(item.Source, parseOptions, item.FilePath))
+            .ToArray();
+
+        var parsedConfigs = new List<AnalyzerConfig>(globalConfigs.Count + 1);
+        foreach (var (filePath, content) in globalConfigs)
+        {
+            parsedConfigs.Add(AnalyzerConfig.Parse(content, filePath));
+        }
+
+        if (!string.IsNullOrWhiteSpace(editorConfig))
+        {
+            parsedConfigs.Add(AnalyzerConfig.Parse(editorConfig, "/.editorconfig"));
+        }
+
+        var configProvider = new InMemoryAnalyzerConfigOptionsProvider(AnalyzerConfigSet.Create(parsedConfigs.ToImmutableArray()));
+        var compilation = CSharpCompilation.Create(
+            assemblyName: "AnalyzerGlobalConfigTestAssembly",
+            syntaxTrees: syntaxTrees,
+            references: TrustedReferences.Value,
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                .WithSyntaxTreeOptionsProvider(configProvider.Severities));
+
+        var analyzerOptions = new AnalyzerOptions([], configProvider);
+        var compilationWithAnalyzers = compilation.WithAnalyzers([new TAnalyzer()], analyzerOptions);
+        var diagnostics = await compilationWithAnalyzers
+            .GetAnalyzerDiagnosticsAsync(CancellationToken.None)
+            .ConfigureAwait(false);
+
+        return [.. diagnostics
+            .OrderBy(d => d.Location.SourceTree?.FilePath ?? string.Empty, StringComparer.Ordinal)
+            .ThenBy(d => d.Location.SourceSpan.Start)
+            .ThenBy(d => d.Id, StringComparer.Ordinal)];
+    }
+
     private static ImmutableArray<MetadataReference> LoadTrustedReferences()
     {
         var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
@@ -93,6 +144,11 @@ internal static class AnalyzerTestRunner
             }
         }
 
+        public InMemoryAnalyzerConfigOptionsProvider(AnalyzerConfigSet configSet)
+        {
+            _configSet = configSet;
+        }
+
         /// <summary>Expose per-file diagnostic severities through the compiler's separate options channel.</summary>
         public SyntaxTreeOptionsProvider? Severities =>
             _configSet is null ? null : new TreeSeverities(_configSet);
@@ -112,14 +168,14 @@ internal static class AnalyzerTestRunner
 
             /// <inheritdoc />
             public override bool TryGetGlobalDiagnosticValue(string diagnosticId,
-                CancellationToken cancellationToken, out ReportDiagnostic severity)
-            {
-                severity = ReportDiagnostic.Default;
-                return false;
-            }
+                CancellationToken cancellationToken, out ReportDiagnostic severity) =>
+                config.GlobalConfigOptions.TreeOptions.TryGetValue(diagnosticId, out severity);
         }
 
-        public override AnalyzerConfigOptions GlobalOptions { get; } = EmptyAnalyzerConfigOptions.Instance;
+        public override AnalyzerConfigOptions GlobalOptions =>
+            _configSet is null
+                ? EmptyAnalyzerConfigOptions.Instance
+                : new DictionaryAnalyzerConfigOptions(_configSet.GlobalConfigOptions.AnalyzerOptions);
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {

@@ -2,7 +2,7 @@
 title: "任务速查与接入指南"
 description: "按开发任务定位 Core、CQRS、Game、Gameplay.*、Godot 4.8、联机网络、Arch ECS 与静态分析器的公开入口，并将文档固定到发布标签。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "StorageSnapshot", "VersionedDocumentStore", "GuardedSaveWorkflow", "GodotGameHost", "IGodotUiLifecycle", "ArchRuntime"]
 difficulty: "intermediate"
 ---
@@ -20,12 +20,13 @@ difficulty: "intermediate"
 | 加载 Schema 校验的 YAML 配置、DLC 内容包或代码模组 | `GeWuYou.GFramework.Game`（按需叠加 `Game.SourceGenerators` / `Game.Harmony`） | 强类型配置加载器、`ContentPack`、Harmony 补丁桥接。[类型化游戏配置](../game/config-system.md) · [DLC 与资料型模组](../game/content-packs.md) · [代码模组与 Harmony](../game/code-mods.md) |
 | 保留存档原始字节、防止写入损坏并在确认后提交迁移 | `GeWuYou.GFramework.Game`（使用 Godot 原生 `user://` 路径时安装 `GeWuYou.GFramework.Godot`） | `IStorage.ReadSnapshotAsync`、`WriteSnapshotAsync`、`VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`。[快照与安全写入](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟源码](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
 | 管理游戏场景切换、分层 UI 页面与确认对话框 | `GeWuYou.GFramework.Game`（引擎无关）或 `GeWuYou.GFramework.Godot` | 场景路由、UI 路由与对话框栈。[场景路由](../game/scene.md) · [UI 路由与对话框](../game/ui.md) |
-| 计算属性加成、推进固定步长、读取内嵌 JSON 规则或网格距离 | 独立 `.NET` 8/9/10 包：`Gameplay.Stats`、`Gameplay.Timing`、`Gameplay.Common`、`Gameplay.Grid` | 零 DI 与引擎依赖。[独立玩法规则包总览](../game/gameplay-packages.md) · [游戏属性求值（Stats）](../game/gameplay-stats.md) · [通用工具与时钟](../core/utility.md) |
+| 计算属性加成、推进固定步长、读取内嵌 JSON 规则或网格距离 | 独立 `.NET 10` 包：`Gameplay.Stats`、`Gameplay.Timing`、`Gameplay.Common`、`Gameplay.Grid` | 零 DI 与引擎依赖。[独立玩法规则包总览](../game/gameplay-packages.md) · [游戏属性求值（Stats）](../game/gameplay-stats.md) · [通用工具与时钟](../core/utility.md) |
 | 装配 Godot 4.8 宿主、主线程调度与隔离验收运行 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | `GodotGameHost`、`IGameDispatcher`、`GodotHostLifecycle`。[宿主装配与截图验收](../godot/architecture.md) · [Godot 最小接入教程](../tutorials/godot-integration.md) |
 | 注册 Godot 强类型页面并在关闭或退出场景树时释放订阅 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | `RegisterGodotScene<TControl, TArgs>`、`IGodotUiLifecycle`。[页面注册与订阅示例](../godot/ui.md#page-subscriptions) · [Godot 原生示例](../../../Samples/GodotIntegration/GettingStarted) |
 | 配置音频总线、玩家设置、按钮反馈与图集资源缓存失效 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | 音频/设置适配、图集与变体缓存失效。[音频与设置](../godot/setting.md) · [按钮反馈](../godot/ui.md) · [资源缓存](../godot/resource.md) |
-| 基于 ENet 或 Steamworks 构建带主机席位权威的多人联机 | `GeWuYou.GFramework.Networking` + `GeWuYou.GFramework.Godot.Networking`（`net10.0`）和/或 `GeWuYou.GFramework.Networking.Steam`（`net8.0+`） | 席位权威、零反射 JSON 编解码、ENet 对等适配器、Steam 传输与大厅平台。[联机网络与传输适配](../networking/index.md) · [联机同步实践](../best-practices/multiplayer.md) |
-| 运行带三阶段更新与宿主线程调度的 Arch ECS 系统 | `GeWuYou.GFramework.Ecs.Arch`（`net8.0+`） | `ArchEcsModule`、`ArchRuntime`、`AddArch(..., hostContext)`。[Arch ECS 接入](../ecs/arch.md) |
+| 基于 ENet 或 Steamworks 构建带主机席位权威的多人联机 | `GeWuYou.GFramework.Networking` + `GeWuYou.GFramework.Godot.Networking`（`net10.0`）和/或 `GeWuYou.GFramework.Networking.Steam`（`net10.0`） | 席位权威、零反射 JSON 编解码、ENet 对等适配器、Steam 传输与大厅平台。[联机网络与传输适配](../networking/index.md) · [联机同步实践](../best-practices/multiplayer.md) |
+| 运行带三阶段更新与宿主线程调度的 Arch ECS 系统 | `GeWuYou.GFramework.Ecs.Arch`（`net10.0`） | `ArchEcsModule`、`ArchRuntime`、`AddArch(..., hostContext)`。[Arch ECS 接入](../ecs/arch.md) |
+| 将现有 v4.x 项目升级至 v5.0.0 | 全部 v5.0.0 运行时、生成器、分析器与 `gframework-game-tools v2.0.0`（`net10.0`） | 破坏性变更清单、97 条统一 `GF_*` 诊断 ID 映射表与逐项迁移步骤。[v5.0.0 迁移指南](./migration-v5.md) |
 | 在编译期约束文件规模、命名空间分层、组合根边界与句柄释放 | `GeWuYou.GFramework.Analyzers`（仅消费项目，零运行时依赖） | 通过 `.editorconfig` 配置 `GF_Size_*`、`GF_Arch_*`、`GF_Life_*`、`GF_Config_*`。[静态分析器指南](../analyzers/index.md) |
 
 ## 将指南固定到依赖版本 {#pinning}

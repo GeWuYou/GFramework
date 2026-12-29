@@ -20,18 +20,6 @@ public class PriorityGeneratorSnapshotTests
     public async Task Snapshot_BasicPriority()
     {
         const string source = """
-                              using System;
-
-                              namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class PriorityAttribute : Attribute
-                                  {
-                                      public int Value { get; }
-                                      public PriorityAttribute(int value) { Value = value; }
-                                  }
-                              }
-
                               namespace GFramework.Core.Abstractions.Bases
                               {
                                   public interface IPrioritized
@@ -63,18 +51,6 @@ public class PriorityGeneratorSnapshotTests
     public async Task Snapshot_NegativePriority()
     {
         const string source = """
-                              using System;
-
-                              namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class PriorityAttribute : Attribute
-                                  {
-                                      public int Value { get; }
-                                      public PriorityAttribute(int value) { Value = value; }
-                                  }
-                              }
-
                               namespace GFramework.Core.Abstractions.Bases
                               {
                                   public interface IPrioritized
@@ -106,18 +82,6 @@ public class PriorityGeneratorSnapshotTests
     public async Task Snapshot_PriorityGroup()
     {
         const string source = """
-                              using System;
-
-                              namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class PriorityAttribute : Attribute
-                                  {
-                                      public int Value { get; }
-                                      public PriorityAttribute(int value) { Value = value; }
-                                  }
-                              }
-
                               namespace GFramework.Core.Abstractions.Bases
                               {
                                   public interface IPrioritized
@@ -159,18 +123,6 @@ public class PriorityGeneratorSnapshotTests
     public async Task Snapshot_GenericClass()
     {
         const string source = """
-                              using System;
-
-                              namespace GFramework.Core.SourceGenerators.Abstractions.Bases
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class PriorityAttribute : Attribute
-                                  {
-                                      public int Value { get; }
-                                      public PriorityAttribute(int value) { Value = value; }
-                                  }
-                              }
-
                               namespace GFramework.Core.Abstractions.Bases
                               {
                                   public interface IPrioritized

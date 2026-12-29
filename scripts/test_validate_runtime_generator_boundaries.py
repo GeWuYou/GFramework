@@ -52,24 +52,56 @@ class ValidateRuntimeGeneratorBoundariesTests(unittest.TestCase):
             pattern.search("[global::GFramework.Core.SourceGenerators.Abstractions.Bases.PriorityAttribute(10)]")
         )
 
-    def test_ignores_collection_spread_of_runtime_get_services(self) -> None:
-        for source in ("[.. provider.GetServices(serviceType).OfType<object>()]",
-                       "[\n    .. provider.GetServices(serviceType)\n]"):
+    def test_ignores_collection_spread_of_runtime_get_node(self) -> None:
+        for source in ("[.. provider.GetNode(path).GetChildren()]",
+                       "[\n    .. provider.GetNode(path)\n]"):
             with self.subTest(source=source):
-                self.assertIsNone(self.patterns["GetServices"].search(source))
+                self.assertIsNone(self.patterns["GetNode"].search(source))
 
     def test_collection_spread_does_not_hide_a_real_attribute(self) -> None:
-        source = "return [.. provider.GetServices(type)];\n[GetServices] public class Consumer;"
-        matches = list(self.patterns["GetServices"].finditer(source))
-        self.assertEqual([match.group() for match in matches], ["[GetServices]"])
+        source = "return [.. provider.GetNode(path)];\n[GetNode] private Button _ok;"
+        matches = list(self.patterns["GetNode"].finditer(source))
+        self.assertEqual([match.group() for match in matches], ["[GetNode]"])
 
     def test_ignores_xml_doc_example_attribute(self) -> None:
-        text = "///     [ContextAware]\npublic interface IController;\n"
-        pattern = self.patterns["ContextAware"]
+        text = "///     [AutoScene(\"main\")]\npublic partial class MainScene;\n"
+        pattern = self.patterns["AutoScene"]
         match = pattern.search(text)
 
         self.assertIsNotNone(match)
         self.assertTrue(validate_runtime_generator_boundaries.is_comment_attribute_match(text, match.start()))
+
+    def test_masks_attribute_mentions_inside_string_literals_and_comments(self) -> None:
+        source = (
+            'var msg = $"Use [GenerateSettingsData] or ICloneable";\n'
+            '/* [GetNode("Foo")] */\n'
+            '[GenerateSettingsData]\n'
+            'public partial class BadRuntimeSettings;\n'
+        )
+        masked = validate_runtime_generator_boundaries.mask_comments_and_strings(source)
+        matches = list(self.patterns["GenerateSettingsData"].finditer(masked))
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(
+            validate_runtime_generator_boundaries.line_number_for_offset(source, matches[0].start()),
+            3,
+        )
+        self.assertIsNone(self.patterns["GetNode"].search(masked))
+
+    def test_matches_v5_generator_attributes_and_drops_retired_v2_v3_names(self) -> None:
+        for attr in (
+            "GenerateSettingsData",
+            "GetNode",
+            "BindNodeSignal",
+            "AutoScene",
+            "AutoRegisterExportedCollections",
+        ):
+            with self.subTest(attribute=attr):
+                self.assertIn(attr, self.patterns)
+                self.assertIsNotNone(self.patterns[attr].search(f"[{attr}]"))
+
+        for retired in ("ContextAware", "GetModel", "GetSystem", "GetService", "GetServices", "GetAll", "Log"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, self.patterns)
 
     def test_rejects_packed_runtime_dependency_on_analyzers_package(self) -> None:
         nuspec = """<?xml version="1.0" encoding="utf-8"?>

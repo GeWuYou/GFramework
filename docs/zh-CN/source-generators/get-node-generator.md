@@ -26,7 +26,7 @@ difficulty: "beginner"
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 ```
 
-如需启用编译期 `.tscn` 路径与节点类型校验（`GF_Godot_GetNode_007` / `GF_Godot_GetNode_008`），在 `.csproj` 中开启场景文件收集：
+如需启用编译期 `.tscn` 路径与节点类型校验（`GF_GodotGetNode_007` / `GF_GodotGetNode_008`），在 `.csproj` 中开启场景文件收集：
 
 ```xml
 <PropertyGroup>
@@ -131,7 +131,7 @@ partial class TopBar
 }
 ```
 
-当类**已经**声明了自己的 `public override void _Ready()` 时，生成器仅输出 `__InjectGetNodes_Generated()`，并在 `_Ready()` 未调用它时报告 `GF_Godot_GetNode_006`：
+当类**已经**声明了自己的 `public override void _Ready()` 时，生成器仅输出 `__InjectGetNodes_Generated()`，并在 `_Ready()` 未调用它时报告 `GF_GodotGetNode_006`：
 
 ```csharp
 using GFramework.Godot.SourceGenerators.Abstractions;
@@ -179,16 +179,16 @@ public partial class CustomReadyBar : HBoxContainer
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 所在类未声明为 `partial` | 为类添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 类中已存在同名 `__InjectGetNodes_Generated()` 方法 | 重命名或移除冲突方法 |
-| `GF_Godot_GetNode_001` | Error | 在嵌套类中使用 `[GetNode]` | 将类移至顶层命名空间 |
-| `GF_Godot_GetNode_002` | Error | 目标字段为 `static` | 移除 `static` 修饰符 |
-| `GF_Godot_GetNode_003` | Error | 目标字段为 `readonly` | 移除 `readonly` 以便在 `_Ready()` 中赋值 |
-| `GF_Godot_GetNode_004` | Error | 字段类型未继承自 `Godot.Node` | 使用 `Godot.Node` 或其派生类型 |
-| `GF_Godot_GetNode_005` | Error | 无法从字段名推导出节点路径（如 `_`） | 显式提供 `Path` 或修改字段命名 |
-| `GF_Godot_GetNode_006` | Warning | 类定义了 `_Ready()` 但未调用 `__InjectGetNodes_Generated()` | 在 `_Ready()` 中调用 `__InjectGetNodes_Generated()` 或改用 `partial void OnGetNodeReadyGenerated()` |
-| `GF_Godot_GetNode_007` | Warning | 对应 `.tscn` 已加入 `AdditionalFiles`，但必填节点路径在场景中不存在 | 检查节点名、`unique_name_in_owner` 设置或将字段标为可空 / `Required = false` |
-| `GF_Godot_GetNode_008` | Warning | 对应 `.tscn` 中节点的 Godot 类型与字段声明类型不兼容 | 更正字段类型或更新场景中的节点类型 |
+| `GF_Common_001` | Error | 所在类未声明为 `partial` | 为类添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 类中已存在同名 `__InjectGetNodes_Generated()` 方法 | 重命名或移除冲突方法 |
+| `GF_GodotGetNode_001` | Error | 在嵌套类中使用 `[GetNode]` | 将类移至顶层命名空间 |
+| `GF_GodotGetNode_002` | Error | 目标字段为 `static` | 移除 `static` 修饰符 |
+| `GF_GodotGetNode_003` | Error | 目标字段为 `readonly` | 移除 `readonly` 以便在 `_Ready()` 中赋值 |
+| `GF_GodotGetNode_004` | Error | 字段类型未继承自 `Godot.Node` | 使用 `Godot.Node` 或其派生类型 |
+| `GF_GodotGetNode_005` | Error | 无法从字段名推导出节点路径（如 `_`） | 显式提供 `Path` 或修改字段命名 |
+| `GF_GodotGetNode_006` | Warning | 类定义了 `_Ready()` 但未调用 `__InjectGetNodes_Generated()` | 在 `_Ready()` 中调用 `__InjectGetNodes_Generated()` 或改用 `partial void OnGetNodeReadyGenerated()` |
+| `GF_GodotGetNode_007` | Warning | 对应 `.tscn` 已加入 `AdditionalFiles`，但必填节点路径在场景中不存在 | 检查节点名、`unique_name_in_owner` 设置或将字段标为可空 / `Required = false` |
+| `GF_GodotGetNode_008` | Warning | 对应 `.tscn` 中节点的 Godot 类型与字段声明类型不兼容 | 更正字段类型或更新场景中的节点类型 |
 
 ## 相关文档 {#related}
 

@@ -177,7 +177,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                        using System;
                        using System.Collections.Generic;
                        using GFramework.Godot.SourceGenerators.Abstractions.UI;
-                       namespace GFramework.Godot.SourceGenerators.Abstractions.UI { {{StandardAttributeDeclarations}} }
                        namespace TestApp
                        {
                            public sealed class IntRegistry { public void Register(int value) { } }
@@ -259,18 +258,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                               using System.Collections;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
 
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-                                  [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-                                  public sealed class RegisterExportedCollectionAttribute : Attribute
-                                  {
-                                      public RegisterExportedCollectionAttribute(string registryMemberName, string registerMethodName) { }
-                                  }
-                              }
-
                               namespace TestApp
                               {
                                   public sealed class IntRegistry
@@ -295,10 +282,11 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
+        GeneratorTest<AutoRegisterExportedCollectionsGenerator>.AddPostInitSources(test.TestState.GeneratedSources);
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoExport_005", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoExport_005", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("Values"));
 
@@ -421,18 +409,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                               using System.Collections.Generic;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
 
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-                                  [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-                                  public sealed class RegisterExportedCollectionAttribute : Attribute
-                                  {
-                                      public RegisterExportedCollectionAttribute(string registryMemberName, string registerMethodName) { }
-                                  }
-                              }
-
                               namespace TestApp
                               {
                                   public interface IRegistry
@@ -462,10 +438,11 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
+        GeneratorTest<AutoRegisterExportedCollectionsGenerator>.AddPostInitSources(test.TestState.GeneratedSources);
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoExport_003", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoExport_003", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("Register", "_registry", "Values"));
 
@@ -604,13 +581,13 @@ public class AutoRegisterExportedCollectionsGeneratorTests
         await VerifyDiagnosticsAsync(
             source,
             skipGeneratedSourcesCheck: true,
-            new DiagnosticResult("GF_AutoExport_006", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotAutoExport_006", DiagnosticSeverity.Error)
                 .WithLocation(0)
                 .WithArguments("StaticValues"),
-            new DiagnosticResult("GF_AutoExport_006", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotAutoExport_006", DiagnosticSeverity.Error)
                 .WithLocation(1)
                 .WithArguments("StaticPropertyValues"),
-            new DiagnosticResult("GF_AutoExport_006", DiagnosticSeverity.Error)
+            new DiagnosticResult("GF_GodotAutoExport_006", DiagnosticSeverity.Error)
                 .WithLocation(2)
                 .WithArguments("WriteOnlyValues")).ConfigureAwait(false);
     }
@@ -622,18 +599,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                               using System;
                               using System.Collections.Generic;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
-
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-                                  [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-                                  public sealed class RegisterExportedCollectionAttribute : Attribute
-                                  {
-                                      public RegisterExportedCollectionAttribute(string registryMemberName, string registerMethodName) { }
-                                  }
-                              }
 
                               namespace TestApp
                               {
@@ -659,11 +624,11 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoExport_007", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoExport_007", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("_registry", "Values"));
 
@@ -677,18 +642,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                               using System;
                               using System.Collections.Generic;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
-
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-                                  [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-                                  public sealed class RegisterExportedCollectionAttribute : Attribute
-                                  {
-                                      public RegisterExportedCollectionAttribute(string registryMemberName, string registerMethodName) { }
-                                  }
-                              }
 
                               namespace TestApp
                               {
@@ -714,11 +667,11 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoExport_003", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoExport_003", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("Register", "_registry", "Values"));
 
@@ -732,18 +685,6 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                               using System;
                               using System.Collections.Generic;
                               using GFramework.Godot.SourceGenerators.Abstractions.UI;
-
-                              namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                              {
-                                  [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-                                  public sealed class AutoRegisterExportedCollectionsAttribute : Attribute { }
-
-                                  [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-                                  public sealed class RegisterExportedCollectionAttribute : Attribute
-                                  {
-                                      public RegisterExportedCollectionAttribute(string registryMemberName) { }
-                                  }
-                              }
 
                               namespace TestApp
                               {
@@ -769,11 +710,14 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_AutoExport_008", DiagnosticSeverity.Error)
+        test.ExpectedDiagnostics.Add(DiagnosticResult.CompilerError("CS7036")
+            .WithLocation(0)
+            .WithArguments("registerMethodName", "GFramework.Godot.SourceGenerators.Abstractions.UI.RegisterExportedCollectionAttribute.RegisterExportedCollectionAttribute(string, string)"));
+        test.ExpectedDiagnostics.Add(new DiagnosticResult("GF_GodotAutoExport_008", DiagnosticSeverity.Error)
             .WithLocation(0)
             .WithArguments("Values"));
 
@@ -781,7 +725,7 @@ public class AutoRegisterExportedCollectionsGeneratorTests
     }
 
     [Test]
-    public async Task Generates_Only_One_Source_When_Multiple_Partial_Declarations_Are_Annotated()
+    public void Generates_Only_One_Source_When_Multiple_Partial_Declarations_Are_Annotated()
     {
         string source = CreateSource(
             """
@@ -803,8 +747,7 @@ public class AutoRegisterExportedCollectionsGeneratorTests
                     public List<int>? Values { get; } = new();
                 }
             """,
-            nullableEnabled: true,
-            allowMultipleDeclarations: true);
+            nullableEnabled: true);
 
         const string expected = """
                                 // <auto-generated />
@@ -828,9 +771,16 @@ public class AutoRegisterExportedCollectionsGeneratorTests
 
                                 """;
 
-        await GeneratorTest<AutoRegisterExportedCollectionsGenerator>.RunAsync(
-            source,
-            ("TestApp.Bootstrapper.AutoRegisterExportedCollections.g.cs", expected)).ConfigureAwait(false);
+        var result = AdditionalTextGeneratorTestDriver.Run<AutoRegisterExportedCollectionsGenerator>(source);
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Where(static kvp => !kvp.Key.EndsWith("Attributes.g.cs", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.That(generated, Has.Length.EqualTo(1));
+        Assert.That(generated[0].Key, Is.EqualTo("TestApp.Bootstrapper.AutoRegisterExportedCollections.g.cs"));
+        Assert.That(
+            generated[0].Value,
+            Is.EqualTo(AdditionalTextGeneratorTestDriver.NormalizeLineEndings(expected)));
     }
 
     private static string CreateSource(
@@ -838,21 +788,14 @@ public class AutoRegisterExportedCollectionsGeneratorTests
         bool nullableEnabled = false,
         bool allowMultipleDeclarations = false)
     {
+        _ = allowMultipleDeclarations;
         string nullableDirective = nullableEnabled ? "#nullable enable\n" : string.Empty;
-        string attributeDeclarations = allowMultipleDeclarations
-            ? MultiDeclarationAttributeDeclarations
-            : StandardAttributeDeclarations;
 
         return $$"""
                  {{nullableDirective}}using System;
                  using System.Collections;
                  using System.Collections.Generic;
                  using GFramework.Godot.SourceGenerators.Abstractions.UI;
-
-                 namespace GFramework.Godot.SourceGenerators.Abstractions.UI
-                 {
-                 {{attributeDeclarations}}
-                 }
 
                  namespace TestApp
                  {
@@ -872,12 +815,16 @@ public class AutoRegisterExportedCollectionsGeneratorTests
             {
                 Sources = { source },
             },
-            DisabledDiagnostics = { "GF_Common_Trace_001" },
+            DisabledDiagnostics = { "GF_Common_003" },
         };
 
         if (skipGeneratedSourcesCheck)
         {
             test.TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck;
+        }
+        else
+        {
+            GeneratorTest<AutoRegisterExportedCollectionsGenerator>.AddPostInitSources(test.TestState.GeneratedSources);
         }
 
         foreach (DiagnosticResult expectedDiagnostic in expectedDiagnostics)

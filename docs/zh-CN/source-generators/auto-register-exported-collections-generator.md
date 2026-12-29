@@ -99,7 +99,7 @@ partial class AssetCatalogHost
 ## 约束与注意事项 {#pitfalls}
 
 ::: warning 必须使用泛型可枚举集合
-非泛型 `System.Collections.IEnumerable`（或未指定元素类型的 `Godot.Collections.Array`）无法在编译期推导元素类型，会报告 `GF_AutoExport_005`。请改用强类型数组（`T[]`）、`List<T>`、`Godot.Collections.Array<T>` 或任意 `IEnumerable<T>`。
+非泛型 `System.Collections.IEnumerable`（或未指定元素类型的 `Godot.Collections.Array`）无法在编译期推导元素类型，会报告 `GF_GodotAutoExport_005`。请改用强类型数组（`T[]`）、`List<T>`、`Godot.Collections.Array<T>` 或任意 `IEnumerable<T>`。
 :::
 
 ::: warning 调用时机
@@ -110,16 +110,16 @@ partial class AssetCatalogHost
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 宿主类未声明为 `partial` | 为类添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 宿主类已定义 `__RegisterExportedCollections_Generated()` | 重命名或移除冲突方法 |
-| `GF_AutoExport_001` | Error | `[AutoRegisterExportedCollections]` 应用于嵌套类 | 将宿主类移至顶层命名空间 |
-| `GF_AutoExport_002` | Error | 宿主类型层级中找不到 `registryMemberName` | 修正注册器字段或属性名（推荐使用 `nameof(...)`） |
-| `GF_AutoExport_003` | Error | 注册器上找不到接受集合元素类型的可访问非静态单参方法 `registerMethodName` | 核对方法名或参数类型兼容性 |
-| `GF_AutoExport_004` | Error | 标注的集合成员未实现 `IEnumerable` | 仅将特性标注在可枚举集合上 |
-| `GF_AutoExport_005` | Error | 无法推导集合元素类型（非泛型集合） | 使用强类型数组或泛型 `IEnumerable<T>`（如 `Godot.Collections.Array<T>`） |
-| `GF_AutoExport_006` | Error | 集合成员是静态成员、只写属性或索引器 | 改为实例字段或可读的非索引器实例属性 |
-| `GF_AutoExport_007` | Error | 注册器成员是静态、不可访问、只写属性或索引器 | 改为可访问的实例字段或可读的非索引器实例属性 |
-| `GF_AutoExport_008` | Error | `[RegisterExportedCollection]` 参数不是两个字符串常量 | 传入两个字符串常量或 `nameof(...)` 表达式 |
+| `GF_Common_001` | Error | 宿主类未声明为 `partial` | 为类添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 宿主类已定义 `__RegisterExportedCollections_Generated()` | 重命名或移除冲突方法 |
+| `GF_GodotAutoExport_001` | Error | `[AutoRegisterExportedCollections]` 应用于嵌套类 | 将宿主类移至顶层命名空间 |
+| `GF_GodotAutoExport_002` | Error | 宿主类型层级中找不到 `registryMemberName` | 修正注册器字段或属性名（推荐使用 `nameof(...)`） |
+| `GF_GodotAutoExport_003` | Error | 注册器上找不到接受集合元素类型的可访问非静态单参方法 `registerMethodName` | 核对方法名或参数类型兼容性 |
+| `GF_GodotAutoExport_004` | Error | 标注的集合成员未实现 `IEnumerable` | 仅将特性标注在可枚举集合上 |
+| `GF_GodotAutoExport_005` | Error | 无法推导集合元素类型（非泛型集合） | 使用强类型数组或泛型 `IEnumerable<T>`（如 `Godot.Collections.Array<T>`） |
+| `GF_GodotAutoExport_006` | Error | 集合成员是静态成员、只写属性或索引器 | 改为实例字段或可读的非索引器实例属性 |
+| `GF_GodotAutoExport_007` | Error | 注册器成员是静态、不可访问、只写属性或索引器 | 改为可访问的实例字段或可读的非索引器实例属性 |
+| `GF_GodotAutoExport_008` | Error | `[RegisterExportedCollection]` 参数不是两个字符串常量 | 传入两个字符串常量或 `nameof(...)` 表达式 |
 
 ## 相关文档 {#related}
 

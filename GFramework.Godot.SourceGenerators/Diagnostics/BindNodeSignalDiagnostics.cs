@@ -15,7 +15,7 @@ public static class BindNodeSignalDiagnostics
     /// </summary>
     public static readonly DiagnosticDescriptor NestedClassNotSupported =
         new(
-            "GF_Godot_BindNodeSignal_001",
+            "GF_GodotBindNodeSignal_001",
             "Nested classes are not supported",
             "Class '{0}' cannot use [BindNodeSignal] inside a nested type",
             PathContests.GodotNamespace,
@@ -27,7 +27,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor StaticMethodNotSupported =
         new(
-            "GF_Godot_BindNodeSignal_002",
+            "GF_GodotBindNodeSignal_002",
             "Static methods are not supported",
             "Method '{0}' cannot be static when using [BindNodeSignal]",
             PathContests.GodotNamespace,
@@ -39,7 +39,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor NodeFieldNotFound =
         new(
-            "GF_Godot_BindNodeSignal_003",
+            "GF_GodotBindNodeSignal_003",
             "Referenced node field was not found",
             "Method '{0}' references node field '{1}', but no matching field exists on class '{2}'",
             PathContests.GodotNamespace,
@@ -51,7 +51,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor NodeFieldMustBeInstanceField =
         new(
-            "GF_Godot_BindNodeSignal_004",
+            "GF_GodotBindNodeSignal_004",
             "Referenced node field must be an instance field",
             "Method '{0}' references node field '{1}', but that field must be an instance field",
             PathContests.GodotNamespace,
@@ -63,7 +63,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor FieldTypeMustDeriveFromNode =
         new(
-            "GF_Godot_BindNodeSignal_005",
+            "GF_GodotBindNodeSignal_005",
             "Field type must derive from Godot.Node",
             "Field '{0}' must be a Godot.Node type to use [BindNodeSignal]",
             PathContests.GodotNamespace,
@@ -75,7 +75,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor SignalNotFound =
         new(
-            "GF_Godot_BindNodeSignal_006",
+            "GF_GodotBindNodeSignal_006",
             "Referenced event was not found",
             "Field '{0}' does not contain an event named '{1}'",
             PathContests.GodotNamespace,
@@ -87,7 +87,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor MethodSignatureNotCompatible =
         new(
-            "GF_Godot_BindNodeSignal_007",
+            "GF_GodotBindNodeSignal_007",
             "Method signature is not compatible with the referenced event",
             "Method '{0}' is not compatible with event '{1}' on field '{2}'",
             PathContests.GodotNamespace,
@@ -99,7 +99,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor ManualReadyHookRequired =
         new(
-            "GF_Godot_BindNodeSignal_008",
+            "GF_GodotBindNodeSignal_008",
             "Call generated signal binding from _Ready",
             "Class '{0}' defines _Ready(); call __BindNodeSignals_Generated() there to bind [BindNodeSignal] handlers",
             PathContests.GodotNamespace,
@@ -111,7 +111,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor ManualExitTreeHookRequired =
         new(
-            "GF_Godot_BindNodeSignal_009",
+            "GF_GodotBindNodeSignal_009",
             "Call generated signal unbinding from _ExitTree",
             "Class '{0}' defines _ExitTree(); call __UnbindNodeSignals_Generated() there to unbind [BindNodeSignal] handlers",
             PathContests.GodotNamespace,
@@ -123,7 +123,7 @@ isEnabledByDefault: true);
     /// </summary>
     public static readonly DiagnosticDescriptor InvalidConstructorArgument =
         new(
-            "GF_Godot_BindNodeSignal_010",
+            "GF_GodotBindNodeSignal_010",
             "BindNodeSignal attribute arguments are invalid",
             "Method '{0}' uses [BindNodeSignal] with an invalid '{1}' constructor argument; it must be a non-empty string literal",
             PathContests.GodotNamespace,

@@ -99,7 +99,7 @@ Namespace: `GFramework.Godot.SourceGenerators.Abstractions.UI`
 ## Constraints and pitfalls {#pitfalls}
 
 ::: warning Generic enumerable required
-Non-generic `System.Collections.IEnumerable` (or untyped `Godot.Collections.Array`) does not expose a compile-time element type and fails with `GF_AutoExport_005`. Use typed arrays (`T[]`), `List<T>`, `Godot.Collections.Array<T>`, or any `IEnumerable<T>`.
+Non-generic `System.Collections.IEnumerable` (or untyped `Godot.Collections.Array`) does not expose a compile-time element type and fails with `GF_GodotAutoExport_005`. Use typed arrays (`T[]`), `List<T>`, `Godot.Collections.Array<T>`, or any `IEnumerable<T>`.
 :::
 
 ::: warning Call timing
@@ -110,16 +110,16 @@ The generator does not auto-generate `_Ready()`. Call `__RegisterExportedCollect
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | Host class is not `partial` | Add `partial` to the class |
-| `GF_Common_Class_002` | Error | Host class already defines `__RegisterExportedCollections_Generated()` | Rename or remove the conflicting method |
-| `GF_AutoExport_001` | Error | `[AutoRegisterExportedCollections]` used on a nested class | Move the host class to top-level scope |
-| `GF_AutoExport_002` | Error | Referenced `registryMemberName` does not exist on the host type hierarchy | Fix the registry field/property name (prefer `nameof(...)`) |
-| `GF_AutoExport_003` | Error | No accessible non-static single-parameter `registerMethodName` on the registry accepts the element type | Fix the method name or parameter type compatibility |
-| `GF_AutoExport_004` | Error | Annotated collection member does not implement `IEnumerable` | Apply `[RegisterExportedCollection]` only to enumerable collections |
-| `GF_AutoExport_005` | Error | Element type cannot be inferred (non-generic collection) | Use a typed array or generic `IEnumerable<T>` (such as `Godot.Collections.Array<T>`) |
-| `GF_AutoExport_006` | Error | Collection member is static, write-only, or an indexer | Use an instance field or readable non-indexer instance property |
-| `GF_AutoExport_007` | Error | Registry member is static, inaccessible, write-only, or an indexer | Use an accessible instance field or readable non-indexer property |
-| `GF_AutoExport_008` | Error | `[RegisterExportedCollection]` arguments are not two string constants | Pass two `string` constants or `nameof(...)` expressions |
+| `GF_Common_001` | Error | Host class is not `partial` | Add `partial` to the class |
+| `GF_Common_002` | Error | Host class already defines `__RegisterExportedCollections_Generated()` | Rename or remove the conflicting method |
+| `GF_GodotAutoExport_001` | Error | `[AutoRegisterExportedCollections]` used on a nested class | Move the host class to top-level scope |
+| `GF_GodotAutoExport_002` | Error | Referenced `registryMemberName` does not exist on the host type hierarchy | Fix the registry field/property name (prefer `nameof(...)`) |
+| `GF_GodotAutoExport_003` | Error | No accessible non-static single-parameter `registerMethodName` on the registry accepts the element type | Fix the method name or parameter type compatibility |
+| `GF_GodotAutoExport_004` | Error | Annotated collection member does not implement `IEnumerable` | Apply `[RegisterExportedCollection]` only to enumerable collections |
+| `GF_GodotAutoExport_005` | Error | Element type cannot be inferred (non-generic collection) | Use a typed array or generic `IEnumerable<T>` (such as `Godot.Collections.Array<T>`) |
+| `GF_GodotAutoExport_006` | Error | Collection member is static, write-only, or an indexer | Use an instance field or readable non-indexer instance property |
+| `GF_GodotAutoExport_007` | Error | Registry member is static, inaccessible, write-only, or an indexer | Use an accessible instance field or readable non-indexer property |
+| `GF_GodotAutoExport_008` | Error | `[RegisterExportedCollection]` arguments are not two string constants | Pass two `string` constants or `nameof(...)` expressions |
 
 ## Related pages {#related}
 

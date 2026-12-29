@@ -76,10 +76,10 @@ internal static class PriorityDiagnostic
     );
 
     /// <summary>
-    /// GF_Priority_Usage_001: 建议使用 GetAllByPriority
+    /// GF_Priority_006: 建议使用 GetAllByPriority
     /// </summary>
     public static readonly DiagnosticDescriptor SuggestGetAllByPriority = new(
-        id: "GF_Priority_Usage_001",
+        id: "GF_Priority_006",
         title: "建议使用 GetAllByPriority",
         messageFormat: "类型 '{0}' 实现了 IPrioritized 接口，建议使用 GetAllByPriority<{0}>() 而非 GetAll<{0}>()",
         category: "GFramework.Usage",

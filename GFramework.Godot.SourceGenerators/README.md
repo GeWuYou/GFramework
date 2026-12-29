@@ -10,7 +10,7 @@
 - **场景与节点辅助**：提供 `[SceneTree]` 强类型场景树、带 `.tscn` 校验的 `[GetNode]`、`[BindNodeSignal]` 信号绑定、`[AutoScene]` 与导出集合注册。
 - **按需 `AdditionalFiles` 收集**：默认仅自动收集 `project.godot`（`GFrameworkAutoIncludeGodotProjectFile=true`）；`.tscn`、`.tres` 与 `.po` 通过下方 MSBuild 开关按需启用以避免多余构建 I/O。
 
-本包内置所需特性定义，可单独安装或随 `GeWuYou.GFramework.Godot.All` 引入，与 `GeWuYou.GFramework.Godot` 配合使用。
+本包为纯编译期增量生成器（零运行时 DLL），通过 `RegisterPostInitializationOutput` 自动注入 `internal` 编译期特性定义；可单独安装或随 `GeWuYou.GFramework.Godot.All` 引入，与 `GeWuYou.GFramework.Godot` 配合使用。
 
 [Godot 源码生成器参考](https://gewuyou.github.io/GFramework/zh-CN/source-generators/) · [项目元数据生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/godot-project-generator.html) · [场景树生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/scene-tree-generator.html)
 
@@ -22,7 +22,7 @@ Eliminate brittle stringly-typed Godot node paths, input action names, audio bus
 - **Scene & node helpers**: `[SceneTree]` accessors, `.tscn`-validated `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, and exported collection registration.
 - **Opt-in `AdditionalFiles` discovery**: only `project.godot` is auto-included by default; opt into `.tscn`, `.tres`, and `.po` globs via MSBuild properties to avoid unnecessary build I/O.
 
-Bundles its attribute definitions; install standalone alongside `GeWuYou.GFramework.Godot` or via `GeWuYou.GFramework.Godot.All`.
+Pure build-time incremental generator package with zero runtime DLLs; its `internal` compile-time attributes are emitted automatically via `RegisterPostInitializationOutput`. Install standalone alongside `GeWuYou.GFramework.Godot` or via `GeWuYou.GFramework.Godot.All`.
 
 [Godot Source Generators Reference](https://gewuyou.github.io/GFramework/source-generators/) · [Godot Project Generator](https://gewuyou.github.io/GFramework/source-generators/godot-project-generator.html) · [SceneTree Generator](https://gewuyou.github.io/GFramework/source-generators/scene-tree-generator.html)
 

@@ -24,7 +24,7 @@ difficulty: "beginner"
 dotnet add package GeWuYou.GFramework.Core.SourceGenerators
 ```
 
-安装包后即可在编译期直接使用 `GFramework.Core.SourceGenerators.Abstractions.Enums.GenerateEnumExtensionsAttribute`。
+生成器会在编译期通过 `RegisterPostInitializationOutput` 自动生成 `internal` 特性 `GFramework.Core.SourceGenerators.Abstractions.Enums.GenerateEnumExtensionsAttribute`，不产生任何运行时 DLL。
 
 ## 用法 {#usage}
 
@@ -140,7 +140,7 @@ public enum DamageKind
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 特性标注目标不是有效枚举符号 | 仅将 `[GenerateEnumExtensions]` 应用于 `enum` 声明 |
+| `GF_Common_001` | Error | 特性标注目标不是有效枚举符号 | 仅将 `[GenerateEnumExtensions]` 应用于 `enum` 声明 |
 
 ## 相关文档 {#related}
 

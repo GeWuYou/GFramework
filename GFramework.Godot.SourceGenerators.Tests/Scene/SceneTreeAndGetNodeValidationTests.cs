@@ -38,30 +38,6 @@ public sealed class SceneTreeAndGetNodeValidationTests
             public class Button : Control { }
             public class PanelContainer : Control { }
         }
-
-        namespace GFramework.Godot.SourceGenerators.Abstractions
-        {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-            public sealed class SceneTreeAttribute : Attribute
-            {
-                public SceneTreeAttribute() { }
-                public SceneTreeAttribute(string scenePath) => ScenePath = scenePath;
-                public string? ScenePath { get; }
-                public bool UniqueNamesOnly { get; set; } = true;
-            }
-
-            [AttributeUsage(AttributeTargets.Field, Inherited = false, AllowMultiple = false)]
-            public sealed class GetNodeAttribute : Attribute
-            {
-                public GetNodeAttribute() { }
-                public GetNodeAttribute(string path) => Path = path;
-                public string? Path { get; set; }
-                public bool Required { get; set; } = true;
-                public NodeLookupMode Lookup { get; set; } = NodeLookupMode.Auto;
-            }
-
-            public enum NodeLookupMode { Auto = 0, UniqueName = 1, RelativePath = 2, AbsolutePath = 3 }
-        }
         """;
 
     private const string SampleScene = """
@@ -132,7 +108,9 @@ public sealed class SceneTreeAndGetNodeValidationTests
         Assert.That(result.Diagnostics, Is.Empty);
         var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
         var map = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
-        var generated = map.Values.Single();
+        var generated = map
+            .Single(static kvp => !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal))
+            .Value;
         Assert.Multiple(() =>
         {
             Assert.That(compileIssues, Is.Empty);
@@ -174,7 +152,11 @@ public sealed class SceneTreeAndGetNodeValidationTests
 
         Assert.That(result.Diagnostics, Is.Empty);
         var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
-        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result).Values.Single();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Single(static kvp =>
+                !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal)
+                && !kvp.Key.EndsWith("Attributes.g.cs", StringComparison.Ordinal))
+            .Value;
         Assert.Multiple(() =>
         {
             Assert.That(compileIssues, Is.Empty);
@@ -185,7 +167,7 @@ public sealed class SceneTreeAndGetNodeValidationTests
     }
 
     /// <summary>
-    ///     验证未找到匹配场景时报告 <c>GF_Godot_SceneTree_003</c>。
+    ///     验证未找到匹配场景时报告 <c>GF_GodotSceneTree_003</c>。
     /// </summary>
     [Test]
     public void SceneTree_MissingSceneFile_ShouldReportError()
@@ -202,7 +184,7 @@ public sealed class SceneTreeAndGetNodeValidationTests
             """;
 
         var result = AdditionalTextGeneratorTestDriver.Run<SceneTreeGenerator>(Stubs + "\n" + source);
-        var missingDiag = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Godot_SceneTree_003", StringComparison.Ordinal));
+        var missingDiag = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_GodotSceneTree_003", StringComparison.Ordinal));
         Assert.That(missingDiag.Location, Is.Not.EqualTo(Location.None));
     }
 
@@ -246,9 +228,13 @@ public sealed class SceneTreeAndGetNodeValidationTests
             Stubs + "\n" + source,
             ("ui/sample_menu.tscn", SampleScene));
 
-        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result).Values.Single();
-        var missingDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_007", StringComparison.Ordinal)).ToArray();
-        var mismatchDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_008", StringComparison.Ordinal)).ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Single(static kvp =>
+                !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal)
+                && !kvp.Key.EndsWith("Attributes.g.cs", StringComparison.Ordinal))
+            .Value;
+        var missingDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_GodotGetNode_007", StringComparison.Ordinal)).ToArray();
+        var mismatchDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_GodotGetNode_008", StringComparison.Ordinal)).ToArray();
         Assert.Multiple(() =>
         {
             Assert.That(generated, Does.Contain("_missingOptional = GetNodeOrNull<global::Godot.Button>(\"%MissingOptional\")"));

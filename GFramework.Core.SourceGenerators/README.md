@@ -9,7 +9,7 @@
 - **枚举扩展生成**：生成 `IsXxx`、`IsIn` 以及按需开启的零分配 `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`。
 - **优先级属性生成**：通过 `[Priority]` 为 `partial` 类型实现 `IPrioritized`。
 
-本包为纯编译期增量生成器，内置所需特性定义；使用 `[Priority]` 时需在项目中通过 `GeWuYou.GFramework.Core` 或 `GeWuYou.GFramework.Core.Abstractions` 引入 `IPrioritized`。
+本包为纯编译期增量生成器（零运行时 DLL），通过 `RegisterPostInitializationOutput` 自动注入 `internal` 编译期特性定义；使用 `[Priority]` 时需在项目中通过 `GeWuYou.GFramework.Core` 或 `GeWuYou.GFramework.Core.Abstractions` 引入 `IPrioritized`。
 
 [源码生成器参考](https://gewuyou.github.io/GFramework/zh-CN/source-generators/) · [枚举生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/enum-generator.html) · [优先级生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/priority-generator.html)
 
@@ -20,7 +20,7 @@ Eliminate reflection-heavy enum helpers and repetitive priority boilerplate at c
 - **Enum extensions**: generates `IsXxx`, `IsIn`, plus opt-in zero-allocation `ToStringFast`, `TryParseFast`, `IsDefinedFast`, and `GetValues`.
 - **Priority properties**: generates `IPrioritized` implementations for `partial` types annotated with `[Priority]`.
 
-Build-time incremental generator package with bundled attributes. Projects using `[Priority]` need `IPrioritized` from `GeWuYou.GFramework.Core` or `GeWuYou.GFramework.Core.Abstractions`.
+Pure build-time incremental generator package with zero runtime DLLs; its `internal` compile-time attributes are emitted automatically via `RegisterPostInitializationOutput`. Projects using `[Priority]` need `IPrioritized` from `GeWuYou.GFramework.Core` or `GeWuYou.GFramework.Core.Abstractions`.
 
 [Source Generators Reference](https://gewuyou.github.io/GFramework/source-generators/) · [Enum Generator](https://gewuyou.github.io/GFramework/source-generators/enum-generator.html) · [Priority Generator](https://gewuyou.github.io/GFramework/source-generators/priority-generator.html)
 

@@ -47,10 +47,10 @@ flowchart LR
 
 | 生成器包 | 适用宿主 | 生成能力 | 指南 |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 枚举判断扩展（`IsXxx`、`IsIn` 及可选零分配 `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`） | [枚举扩展生成器](./enum-generator.md) |
-| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 基于特性的 `IPrioritized` 自动实现 | [优先级属性生成器](./priority-generator.md) |
-| `GeWuYou.GFramework.Game.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 从 `*.schema.json` 生成强类型配置类、配置表、绑定与 `GeneratedConfigCatalog` | [Schema 配置生成器](./schema-config-generator.md) |
-| `GeWuYou.GFramework.Cqrs.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 程序集级 CQRS 处理器注册表与零反射调用描述符 | [CQRS 处理器注册表生成器](./cqrs-handler-registry-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net10.0`） | 枚举判断扩展（`IsXxx`、`IsIn` 及可选零分配 `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`） | [枚举扩展生成器](./enum-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net10.0`） | 基于特性的 `IPrioritized` 自动实现 | [优先级属性生成器](./priority-generator.md) |
+| `GeWuYou.GFramework.Game.SourceGenerators` | 任意 .NET（`net10.0`） | 从 `*.schema.json` 生成强类型配置类、配置表与 `GeneratedConfigCatalog`，并支持 `[GenerateSettingsData]`（`GF_SettingsData_001..006`） | [Schema 配置生成器](./schema-config-generator.md) |
+| `GeWuYou.GFramework.Cqrs.SourceGenerators` | 任意 .NET（`net10.0`） | 程序集级 CQRS 处理器注册表与零反射调用描述符 | [CQRS 处理器注册表生成器](./cqrs-handler-registry-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot` 与 `AudioBusLayout` 生成 `AutoLoads`、`InputActions`、`LayerNames` 与 `AudioBuses` | [Godot 项目元数据生成器](./godot-project-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `.po` 目录生成强类型 `LocalizationKeys` 与参数受检的 `TypedLocalizationAccessor` | [PO 本地化生成器](./po-localization-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 解析 `.tscn` 生成强类型懒缓存 `Nodes` 访问器（`[SceneTree]`） | [场景树访问器生成器](./scene-tree-generator.md) |
@@ -78,11 +78,11 @@ flowchart LR
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Common_Class_001` | Error | 目标类型未声明为 `partial` | 为该类型的全部声明添加 `partial` 修饰符 |
-| `GF_Common_Class_002` | Error | 用户代码中已存在与保留生成成员同名的零参方法或成员（如 `__InjectGetNodes_Generated` 或 `GetScene`） | 重命名或移除冲突成员 |
+| `GF_Common_001` | Error | 目标类型未声明为 `partial` | 为该类型的全部声明添加 `partial` 修饰符 |
+| `GF_Common_002` | Error | 用户代码中已存在与保留生成成员同名的零参方法或成员（如 `__InjectGetNodes_Generated` 或 `GetScene`） | 重命名或移除冲突成员 |
 
-::: tip 无需单独引用 `*.SourceGenerators.Abstractions`
-特性程序集已经打包在对应的 `GeWuYou.GFramework.*.SourceGenerators` NuGet 包中，不作为独立 NuGet 包发布。
+::: tip 零运行时特性 DLL（`RegisterPostInitializationOutput`）
+自 v5.0 起，`GeWuYou.GFramework.Core.SourceGenerators`、`GeWuYou.GFramework.Game.SourceGenerators` 与 `GeWuYou.GFramework.Godot.SourceGenerators` 统一通过 `RegisterPostInitializationOutput` 生成 `internal` 编译期特性源码，不再打包或向构建输出复制任何 `*.SourceGenerators.Abstractions` 程序集。
 :::
 
 ## 常见踩坑 {#pitfalls}
