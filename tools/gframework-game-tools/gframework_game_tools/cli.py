@@ -71,7 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     chk = sub.add_parser("check", help="run all enabled gates, extra hooks, and build/test/import/smoke pipeline")
     chk.add_argument("--release", action="store_true", help="include release-only gates and ExportRelease restores")
     chk.add_argument("--parallel", action="store_true", help="execute static quality gates concurrently")
-    chk.add_argument("--gates-only", action="store_true", help="run only configured static and extra gates")
+    chk.add_argument(
+        "--gates-only",
+        action="store_true",
+        help="run only configured static and pre-restore extra gates (skips after_restore hooks)",
+    )
     chk.add_argument("--timeout", type=int, default=300)
 
     ex = sub.add_parser("export", help="export a configured desktop preset")

@@ -114,6 +114,11 @@ name = "ai-sync-check"
 command = ["gft", "ai", "sync", "--check"]
 after_restore = true
 timeout = 60
+```
+
+> **Note:** Extra gates marked `after_restore = true` execute immediately after `gft restore` during `gft check` (ensuring cold-cache CI has restored NuGet assets first) and are intentionally skipped by `gft check --gates-only`. Run `gft ai sync --check` explicitly if you want to verify AI context sync outside a full `gft check`.
+
+```toml
 
 [export]
 default_output_dir = "artifacts/exports"

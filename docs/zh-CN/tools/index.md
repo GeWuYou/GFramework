@@ -114,6 +114,11 @@ name = "ai-sync-check"
 command = ["gft", "ai", "sync", "--check"]
 after_restore = true
 timeout = 60
+```
+
+> **说明：** 标记为 `after_restore = true` 的扩展门禁会在 `gft check` 完成 `gft restore` 后立即执行（确保冷缓存 CI 已还原 NuGet 资产），并会在 `gft check --gates-only` 模式下有意跳过。若需在非完整 `gft check` 流程中单独校验 AI 上下文同步，请直接执行 `gft ai sync --check`。
+
+```toml
 
 [export]
 default_output_dir = "artifacts/exports"
