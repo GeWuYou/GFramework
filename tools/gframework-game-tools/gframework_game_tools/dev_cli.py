@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -17,8 +16,18 @@ import threading
 import time
 from typing import Any
 
-from . import development, export as export_mod, gate_cli, runtime, toolchain
+from . import development, export as export_mod, gate_cli, process_tree, runtime, toolchain
 from .config_models import ExtraGateConfig, GameToolsConfig
+from .process_tree import (
+    _WindowsProcessJob,
+    _find_windows_descendants,
+    _force_kill_owned,
+    _has_exited_without_reap,
+    _has_surviving_owned_children,
+    _posix_group_alive,
+    _stop_owned_process,
+    _stop_receipt_children,
+)
 from .toolchain import ToolError
 
 ERROR_LINE = re.compile(r"^(?:SCRIPT ERROR:|ERROR:|Unhandled exception|FATAL:)", re.MULTILINE)
@@ -91,157 +100,6 @@ def execute(
     return proc.stdout
 
 
-def _signal_posix_group(pid: int, sig: int) -> bool:
-    try:
-        os.killpg(pid, sig)
-        return True
-    except (ProcessLookupError, OSError):
-        return False
-
-
-def _posix_group_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-
-
-def _run_taskkill(pid: int, *, force: bool) -> bool:
-    cmd = ["taskkill", *(["/F"] if force else []), "/T", "/PID", str(pid)]
-    try:
-        result = subprocess.run(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-            timeout=5,
-        )
-        return result.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def _force_kill_owned(proc: subprocess.Popen[str]) -> None:
-    if os.name != "nt":
-        if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-    else:
-        _run_taskkill(proc.pid, force=True)
-        if proc.poll() is None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-    try:
-        if proc.poll() is None:
-            proc.wait(timeout=5)
-    except (subprocess.TimeoutExpired, KeyboardInterrupt, OSError):
-        pass
-
-
-def _stop_owned_process(proc: subprocess.Popen[str], *, grace_timeout: float = 5.0) -> None:
-    """Terminate and reap the full owned process tree safely, even under repeated interrupts."""
-    end = time.monotonic() + max(0.0, grace_timeout)
-    if os.name != "nt":
-        signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
-        if not signaled and proc.poll() is None:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
-        try:
-            if proc.poll() is None:
-                proc.wait(timeout=max(0.0, end - time.monotonic()))
-            while _posix_group_alive(proc.pid) and time.monotonic() < end:
-                time.sleep(0.05)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            _force_kill_owned(proc)
-            return
-        if proc.poll() is None or _posix_group_alive(proc.pid):
-            _force_kill_owned(proc)
-        return
-
-    graceful_tree = _run_taskkill(proc.pid, force=False)
-    if not graceful_tree and proc.poll() is None:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-    try:
-        if proc.poll() is None:
-            proc.wait(timeout=max(0.0, end - time.monotonic()))
-    except (subprocess.TimeoutExpired, KeyboardInterrupt):
-        _force_kill_owned(proc)
-        return
-    if proc.poll() is None or not graceful_tree:
-        _force_kill_owned(proc)
-
-
-def _has_exited_without_reap(proc: subprocess.Popen[str]) -> bool:
-    """Detect child exit without reaping on POSIX so its PID/session cannot be recycled early."""
-    if proc.returncode is not None:
-        return True
-    if (
-        os.name != "nt"
-        and hasattr(os, "waitid")
-        and hasattr(os, "P_PID")
-        and hasattr(os, "WEXITED")
-        and hasattr(os, "WNOWAIT")
-        and hasattr(os, "WNOHANG")
-    ):
-        try:
-            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
-        except (ChildProcessError, OSError):
-            return proc.poll() is not None
-    return proc.poll() is not None
-
-
-def _has_surviving_owned_children(
-    proc: subprocess.Popen[str],
-    receipt: dict[str, Any] | None,
-) -> bool:
-    """Return True if any non-leader process remains alive in the receipt or owned POSIX session/group."""
-    if receipt is not None:
-        try:
-            if any(pid != proc.pid for pid in runtime.live_processes(receipt)):
-                return True
-        except (runtime.OwnershipError, OSError):
-            pass
-    if os.name != "nt":
-        try:
-            table = runtime.process_table()
-        except (runtime.OwnershipError, OSError):
-            return False
-        for pid in table:
-            if pid == proc.pid:
-                continue
-            try:
-                if os.getsid(pid) == proc.pid or os.getpgid(pid) == proc.pid:
-                    return True
-            except (ProcessLookupError, PermissionError, OSError):
-                continue
-    return False
-
-
-def _stop_receipt_children(cfg: GameToolsConfig, receipt: dict[str, Any] | None) -> None:
-    """Stop any remaining receipt-tracked children (for example, detached sub-sessions)."""
-    if receipt is None or not isinstance(receipt.get("instance"), str):
-        return
-    try:
-        if runtime.live_processes(receipt):
-            runtime.stop(cfg.root, receipt["instance"])
-    except (runtime.OwnershipError, OSError):
-        pass
-
-
 def execute_owned(
     cfg: GameToolsConfig,
     argv: list[str],
@@ -271,6 +129,7 @@ def execute_owned(
             errors="replace",
             start_new_session=(os.name != "nt"),
         )
+        windows_job = _WindowsProcessJob.attach(proc)
         session_id = proc.pid if sys.platform.startswith("linux") else None
         receipt: dict[str, Any] | None = None
         reader: threading.Thread | None = None
@@ -297,21 +156,23 @@ def execute_owned(
             if not timed_out:
                 receipt = runtime.refresh(cfg.root, receipt)
                 reader.join(timeout=1.0)
-                if not reader.is_alive() and not _has_surviving_owned_children(proc, receipt):
+                if not reader.is_alive() and not _has_surviving_owned_children(
+                    proc, receipt, windows_job=windows_job
+                ):
                     proc.wait(timeout=10)
                     if proc.poll() is not None:
                         needs_tree_stop = False
         finally:
             try:
                 if needs_tree_stop or proc.poll() is None:
-                    _stop_owned_process(proc)
-                    _stop_receipt_children(cfg, receipt)
+                    _stop_owned_process(proc, receipt=receipt, windows_job=windows_job)
+                    _stop_receipt_children(cfg.root, receipt)
                 if reader is not None:
                     try:
                         reader.join(timeout=5)
                     except KeyboardInterrupt:
-                        _force_kill_owned(proc)
-                        _stop_receipt_children(cfg, receipt)
+                        _force_kill_owned(proc, receipt=receipt, windows_job=windows_job)
+                        _stop_receipt_children(cfg.root, receipt)
                         raise
             finally:
                 try:
@@ -321,8 +182,12 @@ def execute_owned(
                         except (OSError, ValueError):
                             pass
                 finally:
-                    if receipt is not None:
-                        runtime.finished(cfg.root, receipt)
+                    try:
+                        if windows_job is not None:
+                            windows_job.close()
+                    finally:
+                        if receipt is not None:
+                            runtime.finished(cfg.root, receipt)
 
     output = "".join(chunks)
     log_path.write_text(output, encoding="utf-8")

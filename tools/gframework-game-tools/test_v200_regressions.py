@@ -254,7 +254,9 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
         # 1. Graceful taskkill /T fails with TimeoutExpired -> escalates to taskkill /F /T + proc.kill fallback.
         proc = mock.MagicMock()
         proc.pid = 4242
-        proc.poll.side_effect = [None, None, None, None, 1]
+        killed = {"done": False}
+        proc.poll.side_effect = lambda: 1 if killed["done"] else None
+        proc.kill.side_effect = lambda: killed.__setitem__("done", True)
         proc.wait.side_effect = [subprocess.TimeoutExpired("cmd", 0.1), 1]
 
         calls: list[list[str]] = []
@@ -279,8 +281,9 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
         # 2. Graceful taskkill /T succeeds and process exits -> no forced kill needed.
         proc2 = mock.MagicMock()
         proc2.pid = 5151
-        proc2.poll.side_effect = [None, 0]
-        proc2.wait.return_value = 0
+        exited = {"done": False}
+        proc2.poll.side_effect = lambda: 0 if exited["done"] else None
+        proc2.wait.side_effect = lambda timeout=None: (exited.__setitem__("done", True), 0)[1]
         ok_res = mock.MagicMock(returncode=0)
         calls2: list[list[str]] = []
 
@@ -362,6 +365,115 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertIsNone(runtime.process_identity(child_pid), f"Silent child {child_pid} survived exit")
             self.assertEqual(runtime.status(root)["status"], "stopped")
+
+    def test_windows_normal_exit_detects_and_kills_surviving_descendants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            receipt_data = {"instance": "win-1", "pid": 1000, "process_identity": "5000"}
+            # Parent 1000 already exited; child 2000 (birth 5100) and grandchild 3000 (birth 5200) survive.
+            table = {
+                2000: (1000, "5100"),
+                3000: (2000, "5200"),
+                9999: (1, "9000"),
+            }
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 1000
+            fake_proc.returncode = 0
+            fake_proc.poll.return_value = 0
+            fake_proc.stdout = io.StringIO("win-parent-done\n")
+
+            terminated: list[tuple[int, str]] = []
+
+            def fake_terminate_owned(pid: int, identity: str) -> None:
+                terminated.append((pid, identity))
+                table.pop(pid, None)
+
+            with (
+                mock.patch.object(dev_cli.os, "name", "nt"),
+                mock.patch.object(dev_cli.subprocess, "Popen", return_value=fake_proc),
+                mock.patch.object(dev_cli._WindowsProcessJob, "attach", return_value=None),
+                mock.patch.object(runtime, "started", return_value=receipt_data),
+                mock.patch.object(runtime, "refresh", return_value=receipt_data),
+                mock.patch.object(runtime, "live_processes", return_value={}),
+                mock.patch.object(runtime, "process_table", side_effect=lambda: dict(table)),
+                mock.patch.object(runtime, "_terminate_owned", side_effect=fake_terminate_owned),
+                mock.patch.object(runtime, "finished") as finished_mock,
+            ):
+                out = dev_cli.execute_owned(cfg, ["godot.exe"], {}, "win-surviving", 10, kind="run", acquire_lock=False)
+
+            self.assertIn("win-parent-done", out)
+            self.assertEqual(set(terminated), {(2000, "5100"), (3000, "5200")})
+            finished_mock.assert_called_once()
+
+    def test_windows_descendant_walk_ignores_recycled_root_pid(self) -> None:
+        receipt_data = {"instance": "win-2", "pid": 1000, "process_identity": "5000"}
+        # PID 1000 was recycled by an unrelated process with newer birth identity 9000.
+        recycled_table = {
+            1000: (1, "9000"),
+            2000: (1000, "9100"),
+        }
+        with (
+            mock.patch.object(dev_cli.os, "name", "nt"),
+            mock.patch.object(runtime, "process_table", return_value=recycled_table),
+        ):
+            self.assertEqual(dev_cli._find_windows_descendants(1000, receipt_data), {})
+
+    def test_windows_job_object_detects_terminates_and_always_closes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            receipt_data = {"instance": "win-job-1", "pid": 1111, "process_identity": "6000"}
+
+            # Case 1: Job Object reports active child after parent exits -> triggers terminate() and close().
+            fake_job = mock.MagicMock(spec=dev_cli._WindowsProcessJob)
+            fake_job.has_active_processes.return_value = True
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 1111
+            fake_proc.returncode = 0
+            fake_proc.poll.return_value = 0
+            fake_proc.stdout = io.StringIO("job-parent-done\n")
+
+            with (
+                mock.patch.object(dev_cli.os, "name", "nt"),
+                mock.patch.object(dev_cli.subprocess, "Popen", return_value=fake_proc),
+                mock.patch.object(dev_cli._WindowsProcessJob, "attach", return_value=fake_job),
+                mock.patch.object(runtime, "started", return_value=receipt_data),
+                mock.patch.object(runtime, "refresh", return_value=receipt_data),
+                mock.patch.object(runtime, "live_processes", return_value={}),
+                mock.patch.object(runtime, "process_table", return_value={}),
+                mock.patch.object(runtime, "finished") as finished_mock,
+            ):
+                dev_cli.execute_owned(cfg, ["godot.exe"], {}, "win-job-active", 10, kind="run", acquire_lock=False)
+
+            fake_job.has_active_processes.assert_called_with(exclude_pid=1111)
+            fake_job.terminate.assert_called_once()
+            fake_job.close.assert_called_once()
+            finished_mock.assert_called_once()
+
+            # Case 2: Clean exit with no active job children -> skips terminate() but still calls close().
+            fake_job2 = mock.MagicMock(spec=dev_cli._WindowsProcessJob)
+            fake_job2.has_active_processes.return_value = False
+            fake_proc2 = mock.MagicMock()
+            fake_proc2.pid = 2222
+            fake_proc2.returncode = 0
+            fake_proc2.poll.return_value = 0
+            fake_proc2.stdout = io.StringIO("clean\n")
+
+            with (
+                mock.patch.object(dev_cli.os, "name", "nt"),
+                mock.patch.object(dev_cli.subprocess, "Popen", return_value=fake_proc2),
+                mock.patch.object(dev_cli._WindowsProcessJob, "attach", return_value=fake_job2),
+                mock.patch.object(runtime, "started", return_value=receipt_data),
+                mock.patch.object(runtime, "refresh", return_value=receipt_data),
+                mock.patch.object(runtime, "live_processes", return_value={}),
+                mock.patch.object(runtime, "process_table", return_value={}),
+                mock.patch.object(runtime, "finished"),
+            ):
+                dev_cli.execute_owned(cfg, ["godot.exe"], {}, "win-job-clean", 10, kind="run", acquire_lock=False)
+
+            fake_job2.terminate.assert_not_called()
+            fake_job2.close.assert_called_once()
 
 
 class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
