@@ -65,6 +65,13 @@ public static class AnalyzerOptionKeys
     public const string InputActionMethods = "gframework_godot.input_action_methods";
 
     /// <summary>
+    ///     Optional comma-separated list of additional method names whose string literal arguments
+    ///     should be checked against generated <c>LocalizationKeys</c> (<c>GF_Godot_005</c>).
+    ///     Prefer commas in <c>.editorconfig</c> because semicolons begin inline comments.
+    /// </summary>
+    public const string LocalizationMethods = "gframework_godot.localization_methods";
+
+    /// <summary>
     ///     Enables or disables the compile-time reflection gate (<c>GF_Reflect_001</c>) for matching files.
     /// </summary>
     public const string ForbidReflection = "gframework_reflection.forbid_reflection";

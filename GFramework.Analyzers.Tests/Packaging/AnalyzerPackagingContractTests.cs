@@ -131,6 +131,8 @@ public sealed partial class AnalyzerPackagingContractTests
             Assert.That(godotGameStrictPresetText, Does.Contain("is_global = true"));
             Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = warning"));
             Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = warning"));
+            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = warning"));
+            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = warning"));
             Assert.That(coreAotPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
             Assert.That(coreAotPresetText, Does.Contain("dotnet_diagnostic.GF_Det_001.severity = warning"));
             Assert.That(godotGameStrictPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
@@ -139,6 +141,8 @@ public sealed partial class AnalyzerPackagingContractTests
             Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_002.severity = error"));
             Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = error"));
             Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = error"));
+            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = error"));
+            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = error"));
         });
 
         await AssertPresetsActivateOptInRulesAsync(godotPresetText, coreAotPresetText, godotGameStrictPresetText).ConfigureAwait(false);
@@ -189,7 +193,7 @@ public sealed partial class AnalyzerPackagingContractTests
     }
 
     /// <summary>
-    ///     Verifies all 97 active analyzer and source-generator diagnostic IDs across the repository strictly follow
+    ///     Verifies all 99 active analyzer and source-generator diagnostic IDs across the repository strictly follow
     ///     <c>GF_&lt;Module&gt;_&lt;NNN&gt;</c> with unique identifiers and contiguous <c>001..N</c> numbering per module.
     /// </summary>
     [Test]
@@ -223,7 +227,7 @@ public sealed partial class AnalyzerPackagingContractTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(activeIds, Has.Count.EqualTo(97));
+            Assert.That(activeIds, Has.Count.EqualTo(99));
             Assert.That(duplicates, Is.Empty, $"Duplicate diagnostic IDs: {string.Join(", ", duplicates)}");
             Assert.That(nonConforming, Is.Empty, $"Non-conforming diagnostic IDs: {string.Join(", ", nonConforming)}");
         });
@@ -306,8 +310,12 @@ public sealed partial class AnalyzerPackagingContractTests
 
         var godotStrictEditorConfig = ConvertGlobalConfigToRootEditorConfig(godotPresetText);
         const string godotStub = "namespace Godot { public class Control { public void AddThemeColorOverride(string name, object c) { } } }";
+        const string rawFileProbe = "using System.IO; public sealed class SaveProbe { public void Save() => File.WriteAllText(\"a.json\", \"{}\"); }";
         var godotDiags = await AnalyzerTestRunner.AnalyzeAsync<GodotInlineThemeOverrideAnalyzer>(
             [("stubs/Godot.g.cs", godotStub), ("UiProbe.cs", "using Godot; public sealed class Probe { public void Style(Control c) => c.AddThemeColorOverride(\"a\", c); }")],
+            godotStrictEditorConfig).ConfigureAwait(false);
+        var godotRawFileDiags = await AnalyzerTestRunner.AnalyzeAsync<GodotRawFileWriteAnalyzer>(
+            [("SaveProbe.cs", rawFileProbe)],
             godotStrictEditorConfig).ConfigureAwait(false);
 
         var godotGameStrictEditorConfig = ConvertGlobalConfigToRootEditorConfig(godotGameStrictPresetText);
@@ -320,15 +328,20 @@ public sealed partial class AnalyzerPackagingContractTests
         var strictGodotDiags = await AnalyzerTestRunner.AnalyzeAsync<GodotInlineThemeOverrideAnalyzer>(
             [("stubs/Godot.g.cs", godotStub), ("StrictUiProbe.cs", "using Godot; public sealed class Probe { public void Style(Control c) => c.AddThemeColorOverride(\"a\", c); }")],
             godotGameStrictEditorConfig).ConfigureAwait(false);
+        var strictRawFileDiags = await AnalyzerTestRunner.AnalyzeAsync<GodotRawFileWriteAnalyzer>(
+            [("StrictSaveProbe.cs", rawFileProbe)],
+            godotGameStrictEditorConfig).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(reflectionDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.ForbiddenReflectionUsage));
             Assert.That(determinismDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
             Assert.That(godotDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.InlineThemeOverride));
+            Assert.That(godotRawFileDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
             Assert.That(strictReflectionDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.ForbiddenReflectionUsage));
             Assert.That(strictDetDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
             Assert.That(strictGodotDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.InlineThemeOverride));
+            Assert.That(strictRawFileDiags.Select(static d => d.Id), Does.Contain(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
         });
     }
 

@@ -14,7 +14,8 @@ namespace GFramework.Analyzers.Godot;
 
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Godot_004</c>, disabled by default) flagging obvious collection,
-///     <c>Godot.Collections.*</c>, <c>StringBuilder</c>, array, and LINQ heap allocations directly inside
+///     <c>Godot.Collections.*</c>, <c>StringBuilder</c>, array, LINQ heap allocations, and synchronous
+///     <c>GD.Load</c> / <c>ResourceLoader.Load</c> invocations directly inside
 ///     <c>Godot.Node._Process</c>, <c>_PhysicsProcess</c>, <c>_Input</c>, <c>_UnhandledInput</c>, and
 ///     <c>Godot.CanvasItem._Draw</c> overrides.
 /// </summary>
@@ -22,6 +23,10 @@ namespace GFramework.Analyzers.Godot;
 public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 {
     private const string GodotCollectionsNamespace = "Godot.Collections";
+    private const string GdLoadAllocationName =
+        "GD.Load (use GodotAssetCache or GodotThreadedResourceLoader)";
+    private const string ResourceLoaderLoadAllocationName =
+        "ResourceLoader.Load (use GodotAssetCache or GodotThreadedResourceLoader)";
 
     private static readonly ImmutableHashSet<string> AlwaysAllocatingEnumerableMethods = ImmutableHashSet.Create(
         StringComparer.Ordinal,
@@ -142,10 +147,12 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             blockContext.RegisterOperationAction(
                 ctx => AnalyzeCollectionExpression(ctx, methodName, symbols, generatedTreeCache),
                 OperationKind.CollectionExpression);
-            if (symbols.EnumerableSymbol is not null)
+            if (symbols.EnumerableSymbol is not null
+                || symbols.GdSymbol is not null
+                || symbols.ResourceLoaderSymbol is not null)
             {
                 blockContext.RegisterOperationAction(
-                    ctx => AnalyzeLinqInvocation(ctx, methodName, symbols.EnumerableSymbol, generatedTreeCache),
+                    ctx => AnalyzeInvocation(ctx, methodName, symbols, generatedTreeCache),
                     OperationKind.Invocation);
             }
         });
@@ -270,10 +277,10 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         ReportIfNotGenerated(context, collectionExpr.Syntax, typeName, methodName, generatedTreeCache);
     }
 
-    private static void AnalyzeLinqInvocation(
+    private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         string methodName,
-        INamedTypeSymbol enumerableSymbol,
+        HotPathSymbols symbols,
         ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IInvocationOperation invocation
@@ -282,18 +289,47 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (TryGetHotPathInvocationName(invocation, symbols, out var allocationName))
+        {
+            ReportIfNotGenerated(context, invocation.Syntax, allocationName, methodName, generatedTreeCache);
+        }
+    }
+
+    private static bool TryGetHotPathInvocationName(
+        IInvocationOperation invocation,
+        HotPathSymbols symbols,
+        out string allocationName)
+    {
         var target = invocation.TargetMethod;
-        if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, enumerableSymbol))
+        var containingType = target.OriginalDefinition.ContainingType;
+
+        if (symbols.EnumerableSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.EnumerableSymbol)
+            && IsAllocatingEnumerableMethod(target))
         {
-            return;
+            allocationName = "Enumerable." + target.Name;
+            return true;
         }
 
-        if (!IsAllocatingEnumerableMethod(target))
+        if (!invocation.IsImplicit && string.Equals(target.Name, "Load", StringComparison.Ordinal))
         {
-            return;
+            if (symbols.GdSymbol is not null
+                && SymbolEqualityComparer.Default.Equals(containingType, symbols.GdSymbol))
+            {
+                allocationName = GdLoadAllocationName;
+                return true;
+            }
+
+            if (symbols.ResourceLoaderSymbol is not null
+                && SymbolEqualityComparer.Default.Equals(containingType, symbols.ResourceLoaderSymbol))
+            {
+                allocationName = ResourceLoaderLoadAllocationName;
+                return true;
+            }
         }
 
-        ReportIfNotGenerated(context, invocation.Syntax, "Enumerable." + target.Name, methodName, generatedTreeCache);
+        allocationName = string.Empty;
+        return false;
     }
 
     private static bool IsAllocatingEnumerableMethod(IMethodSymbol target)
@@ -405,6 +441,8 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             NodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
             CanvasItemSymbol = compilation.GetTypeByMetadataName("Godot.CanvasItem");
             InputEventSymbol = compilation.GetTypeByMetadataName("Godot.InputEvent");
+            GdSymbol = compilation.GetTypeByMetadataName("Godot.GD");
+            ResourceLoaderSymbol = compilation.GetTypeByMetadataName("Godot.ResourceLoader");
             ListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1");
             DictionarySymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.Dictionary`2");
             HashSetSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.HashSet`1");
@@ -431,6 +469,18 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
         /// <summary>Gets <c>Godot.InputEvent</c>.</summary>
         public INamedTypeSymbol? InputEventSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.GD</c>.</summary>
+        public INamedTypeSymbol? GdSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.ResourceLoader</c>.</summary>
+        public INamedTypeSymbol? ResourceLoaderSymbol
         {
             get;
         }
