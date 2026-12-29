@@ -42,7 +42,7 @@ public sealed class GodotInputBindingsSettingsTests
         ]);
         var rebindOptions = new InputRebindOptions { AllowedActions = ["move_left", "move_right"] };
 
-        var serializer = new JsonSerializer();
+        var serializer = GodotTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         var (store, model, applicator, system) = CreateSettingsStack(storage, serializer, initialSnapshot, rebindOptions);
 
@@ -97,7 +97,7 @@ public sealed class GodotInputBindingsSettingsTests
             new InputActionBinding("owner", [first, second]),
         ]);
         var options = new InputRebindOptions { SingleBindingPerAction = true, AllowedActions = ["target", "owner"] };
-        var serializer = new JsonSerializer();
+        var serializer = GodotTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         var (store, _, applicator, system) = CreateSettingsStack(storage, serializer, defaults, options);
         Assert.That(store.TrySetPrimaryBinding("target", first).SwappedActionName, Is.EqualTo("owner"));
@@ -148,7 +148,7 @@ public sealed class GodotInputBindingsSettingsTests
         var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
         var backend = new FakeInputMapBackend(new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
         var store = new GodotInputBindingStore(backend);
-        var serializer = new JsonSerializer();
+        var serializer = GodotTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         var repository = new UnifiedSettingsDataRepository(
             storage,

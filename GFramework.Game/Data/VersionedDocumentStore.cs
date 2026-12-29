@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -19,8 +18,7 @@ namespace GFramework.Game.Data;
 /// </summary>
 /// <typeparam name="T">文档业务模型类型。</typeparam>
 /// <remarks>
-///     该类型在调用方提供的 <see cref="IStorage" />（必须同时实现 <see cref="IStorageBackup" />）或直接传入的
-///     <see cref="IStorageBackup" /> 之上，使用显式文本或 UTF-8 字节（<see cref="ReadOnlyMemory{T}" />）序列化/解析委托
+///     该类型在调用方提供的 <see cref="IStorage" /> 之上，使用显式文本或 UTF-8 字节（<see cref="ReadOnlyMemory{T}" />）序列化/解析委托
 ///     （天然支持 <c>System.Text.Json</c> 源生成且零反射），统一封装状态区分、可选 <see cref="SaveMigrationGraph" /> 自动迁移、
 ///     进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。
 ///     所有共享同一底层存储实例与相同键的 <see cref="VersionedDocumentStore{T}" /> 会自动共享同一把按键串行闸门，
@@ -37,8 +35,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    private readonly IStorage? _storage;
-    private readonly IStorageBackup _backup;
+    private readonly IStorage _storage;
     private readonly string _key;
     private readonly Func<T, string>? _serializeText;
     private readonly Func<string, DocumentParseResult<T>>? _parseText;
@@ -53,16 +50,14 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     /// <summary>
     ///     使用文本序列化/解析委托初始化单文件版本化文档存储。
     /// </summary>
-    /// <param name="storage">底层存储实现，必须同时实现 <see cref="IStorageBackup" />。</param>
+    /// <param name="storage">底层全异步存储实现。</param>
     /// <param name="key">文档对应的存储键或路径。</param>
     /// <param name="serialize">将业务模型序列化为 UTF-8 文本的显式委托。</param>
     /// <param name="parse">将原始文本解析为 <see cref="DocumentParseResult{T}" /> 的显式委托。</param>
     /// <param name="logger">可选日志记录器，用于记录读取、写入或删除的 I/O 警告。</param>
     /// <param name="deleteOverride">可选的删除覆盖委托，默认委托给 <see cref="IStorage.DeleteAsync" />。</param>
     /// <exception cref="ArgumentNullException">必填参数为 <see langword="null" /> 时抛出。</exception>
-    /// <exception cref="ArgumentException">
-    ///     <paramref name="storage" /> 未实现 <see cref="IStorageBackup" /> 或 <paramref name="key" /> 为空时抛出。
-    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="key" /> 为空或空白时抛出。</exception>
     public VersionedDocumentStore(
         IStorage storage,
         string key,
@@ -71,8 +66,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         ILogger? logger = null,
         Func<string, CancellationToken, Task>? deleteOverride = null)
         : this(
-            VersionedDocumentStore.RequireBackup(storage),
-            storage,
+            storage ?? throw new ArgumentNullException(nameof(storage)),
             key,
             serializeText: serialize ?? throw new ArgumentNullException(nameof(serialize)),
             parseText: parse ?? throw new ArgumentNullException(nameof(parse)),
@@ -85,19 +79,19 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     }
 
     /// <summary>
-    ///     使用零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托与 <see cref="IStorageBackup" /> 初始化单文件版本化文档存储。
+    ///     使用零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托与 <see cref="IStorage" /> 初始化单文件版本化文档存储。
     /// </summary>
-    /// <param name="backup">底层无损快照存储实现（若同时实现 <see cref="IStorage" /> 将自动支持默认删除与存在性校验）。</param>
+    /// <param name="storage">底层全异步存储实现。</param>
     /// <param name="key">文档对应的存储键或路径。</param>
     /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
     /// <param name="parseUtf8">直接解析 UTF-8 字节序列为 <see cref="DocumentParseResult{T}" /> 的显式委托。</param>
     /// <param name="logger">可选日志记录器，用于记录读取、写入或删除的 I/O 警告。</param>
-    /// <param name="deleteOverride">可选的删除覆盖委托；当 <paramref name="backup" /> 未实现 <see cref="IStorage" /> 时删除操作必须提供此委托。</param>
+    /// <param name="deleteOverride">可选的删除覆盖委托，默认委托给 <see cref="IStorage.DeleteAsync" />。</param>
     /// <param name="migrationGraph">可选的版本迁移有向图；配置后将在加载旧版本 JSON 文档时自动执行内存迁移。</param>
     /// <exception cref="ArgumentNullException">必填参数为 <see langword="null" /> 时抛出。</exception>
     /// <exception cref="ArgumentException"><paramref name="key" /> 为空或空白时抛出。</exception>
     public VersionedDocumentStore(
-        IStorageBackup backup,
+        IStorage storage,
         string key,
         Func<T, ReadOnlyMemory<byte>> serializeUtf8,
         Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
@@ -105,8 +99,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         Func<string, CancellationToken, Task>? deleteOverride = null,
         SaveMigrationGraph? migrationGraph = null)
         : this(
-            backup ?? throw new ArgumentNullException(nameof(backup)),
-            backup as IStorage,
+            storage ?? throw new ArgumentNullException(nameof(storage)),
             key,
             serializeText: null,
             parseText: null,
@@ -118,28 +111,8 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
     }
 
-    /// <summary>
-    ///     使用已校验的底层存储、文本或 UTF-8 编解码委托对以及可选迁移图初始化单文件版本化文档存储实例。
-    /// </summary>
-    /// <param name="backup">必填底层无损快照存储实现。</param>
-    /// <param name="storage">可选底层 <see cref="IStorage" /> 实现；为 <see langword="null" /> 时默认删除操作需要通过 <paramref name="deleteOverride" /> 提供。</param>
-    /// <param name="key">文档对应的存储键或路径，不能为空或空白。</param>
-    /// <param name="serializeText">文本序列化委托；与 <paramref name="parseText" /> 成对提供，且与 UTF-8 委托对互斥。</param>
-    /// <param name="parseText">文本解析委托；与 <paramref name="serializeText" /> 成对提供，且与 UTF-8 委托对互斥。</param>
-    /// <param name="serializeUtf8">UTF-8 字节序列化委托；与 <paramref name="parseUtf8" /> 成对提供，且与文本委托对互斥。</param>
-    /// <param name="parseUtf8">UTF-8 字节解析委托；与 <paramref name="serializeUtf8" /> 成对提供，且与文本委托对互斥。</param>
-    /// <param name="logger">可选日志记录器，为空时回退至空日志器。</param>
-    /// <param name="deleteOverride">可选删除覆盖委托。</param>
-    /// <param name="migrationGraph">可选版本迁移有向图。</param>
-    /// <remarks>
-    ///     调用方（公共构造函数或 <see cref="VersionedDocumentStore" /> 工厂方法）必须保证恰好提供一组非空编解码委托：
-    ///     要么同时提供 <paramref name="serializeText" /> 与 <paramref name="parseText" /> 并将 UTF-8 委托置为 <see langword="null" />，
-    ///     要么同时提供 <paramref name="serializeUtf8" /> 与 <paramref name="parseUtf8" /> 并将文本委托置为 <see langword="null" />。
-    /// </remarks>
-    /// <exception cref="ArgumentException"><paramref name="key" /> 为空或空白时抛出。</exception>
     internal VersionedDocumentStore(
-        IStorageBackup backup,
-        IStorage? storage,
+        IStorage storage,
         string key,
         Func<T, string>? serializeText,
         Func<string, DocumentParseResult<T>>? parseText,
@@ -149,8 +122,8 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         Func<string, CancellationToken, Task>? deleteOverride,
         SaveMigrationGraph? migrationGraph)
     {
+        ArgumentNullException.ThrowIfNull(storage);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        _backup = backup;
         _storage = storage;
         _key = key;
         _serializeText = serializeText;
@@ -160,7 +133,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         _logger = logger ?? NullLogger<VersionedDocumentStore<T>>.Instance;
         _deleteOverride = deleteOverride;
         MigrationGraph = migrationGraph;
-        _gate = VersionedDocumentStoreLocks.GetGate(backup, key);
+        _gate = VersionedDocumentStoreLocks.GetGate(storage, key);
     }
 
     /// <summary>
@@ -429,13 +402,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             return _deleteOverride(_key, cancellationToken);
         }
 
-        if (_storage is not null)
-        {
-            return _storage.DeleteAsync(_key);
-        }
-
-        throw new NotSupportedException(
-            "Deleting a versioned document requires either an IStorage implementation or a deleteOverride delegate.");
+        return _storage.DeleteAsync(_key, cancellationToken);
     }
 
     private async Task<DocumentLoadResult<T>> LoadCoreAsync(CancellationToken cancellationToken)
@@ -443,7 +410,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         StorageSnapshot snapshot;
         try
         {
-            snapshot = await _backup.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
+            snapshot = await _storage.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -800,19 +767,11 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             if (requireMissing)
             {
-                if (_backup is IExclusiveSnapshotStorage exclusive)
-                {
-                    var created = await exclusive.TryCreateSnapshotAsync(_key, snapshot, cancellationToken)
-                        .ConfigureAwait(false);
-                    return created
-                        ? new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint)
-                        : new DocumentSaveResult(DocumentSaveStatus.Conflict);
-                }
-
-                if (await ExistsLockedAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    return new DocumentSaveResult(DocumentSaveStatus.Conflict);
-                }
+                var created = await _storage.TryCreateSnapshotAsync(_key, snapshot, cancellationToken)
+                    .ConfigureAwait(false);
+                return created
+                    ? new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint)
+                    : new DocumentSaveResult(DocumentSaveStatus.Conflict);
             }
 
             if (expectedFingerprint is not null)
@@ -825,7 +784,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
                 }
             }
 
-            await _backup.WriteSnapshotAsync(_key, snapshot, cancellationToken).ConfigureAwait(false);
+            await _storage.WriteSnapshotAsync(_key, snapshot, cancellationToken).ConfigureAwait(false);
             return new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -835,31 +794,13 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         }
     }
 
-    private async Task<bool> ExistsLockedAsync(CancellationToken cancellationToken)
-    {
-        if (_storage is not null)
-        {
-            return await _storage.ExistsAsync(_key).ConfigureAwait(false);
-        }
-
-        try
-        {
-            _ = await _backup.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
-
     private async Task<DocumentSaveResult?> CheckExpectedFingerprintAsync(
         string expectedFingerprint,
         CancellationToken cancellationToken)
     {
         try
         {
-            var retained = await _backup.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
+            var retained = await _storage.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
             return StringComparer.Ordinal.Equals(expectedFingerprint, retained.Fingerprint)
                 ? null
                 : new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: retained.Fingerprint);
@@ -1002,7 +943,7 @@ public static class VersionedDocumentStore
     ///     基于 <see cref="IStorage" /> 创建使用 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托的文档存储实例。
     /// </summary>
     /// <typeparam name="T">文档业务模型类型。</typeparam>
-    /// <param name="storage">底层存储实现，必须同时实现 <see cref="IStorageBackup" />。</param>
+    /// <param name="storage">底层全异步存储实现。</param>
     /// <param name="key">文档对应的存储键或路径。</param>
     /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
     /// <param name="parseUtf8">直接解析 UTF-8 字节序列的显式委托。</param>
@@ -1020,65 +961,12 @@ public static class VersionedDocumentStore
         SaveMigrationGraph? migrationGraph = null)
     {
         return new VersionedDocumentStore<T>(
-            RequireBackup(storage),
+            storage,
             key,
             serializeUtf8,
             parseUtf8,
             logger,
             deleteOverride,
             migrationGraph);
-    }
-
-    /// <summary>
-    ///     基于 <see cref="IStorageBackup" /> 创建使用文本编解码委托的文档存储实例。
-    /// </summary>
-    /// <typeparam name="T">文档业务模型类型。</typeparam>
-    /// <param name="backup">底层无损快照存储实现。</param>
-    /// <param name="key">文档对应的存储键或路径。</param>
-    /// <param name="serialize">文本序列化委托。</param>
-    /// <param name="parse">文本解析委托。</param>
-    /// <param name="logger">可选日志记录器。</param>
-    /// <param name="deleteOverride">可选删除覆盖委托。</param>
-    /// <param name="migrationGraph">可选版本迁移有向图。</param>
-    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
-    public static VersionedDocumentStore<T> CreateFromBackup<T>(
-        IStorageBackup backup,
-        string key,
-        Func<T, string> serialize,
-        Func<string, DocumentParseResult<T>> parse,
-        ILogger? logger = null,
-        Func<string, CancellationToken, Task>? deleteOverride = null,
-        SaveMigrationGraph? migrationGraph = null)
-    {
-        ArgumentNullException.ThrowIfNull(backup);
-        ArgumentNullException.ThrowIfNull(serialize);
-        ArgumentNullException.ThrowIfNull(parse);
-        return new VersionedDocumentStore<T>(
-            backup,
-            backup as IStorage,
-            key,
-            serializeText: serialize,
-            parseText: parse,
-            serializeUtf8: null,
-            parseUtf8: null,
-            logger,
-            deleteOverride,
-            migrationGraph);
-    }
-
-    /// <summary>
-    ///     校验传入的 <see cref="IStorage" /> 实例同时实现 <see cref="IStorageBackup" /> 并返回该无损快照接口。
-    /// </summary>
-    /// <param name="storage">待校验的底层存储实现。</param>
-    /// <returns>转换后的 <see cref="IStorageBackup" /> 实例。</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="storage" /> 为 <see langword="null" /> 时抛出。</exception>
-    /// <exception cref="ArgumentException"><paramref name="storage" /> 未实现 <see cref="IStorageBackup" /> 时抛出。</exception>
-    internal static IStorageBackup RequireBackup(IStorage storage)
-    {
-        ArgumentNullException.ThrowIfNull(storage);
-        return storage as IStorageBackup
-               ?? throw new ArgumentException(
-                   "Storage must implement IStorageBackup to support versioned document snapshots.",
-                   nameof(storage));
     }
 }

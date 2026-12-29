@@ -6,7 +6,7 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 /// <summary>
 ///     音频设置类，用于管理游戏中的音频配置
 /// </summary>
-public class AudioSettings : ISettingsData
+public class AudioSettings : ISettingsData, ICloneable
 {
     /// <summary>
     ///     获取或设置主音量，控制所有音频的总体音量
@@ -94,5 +94,16 @@ public class AudioSettings : ISettingsData
         MuteWhenUnfocused = audioSettings.MuteWhenUnfocused;
         Version = audioSettings.Version;
         LastModified = audioSettings.LastModified;
+    }
+
+    /// <summary>
+    ///     创建脱离当前实例的音频设置独立副本。
+    /// </summary>
+    /// <returns>新的 <see cref="AudioSettings" /> 副本。</returns>
+    public object Clone()
+    {
+        var copy = new AudioSettings();
+        copy.LoadFrom(this);
+        return copy;
     }
 }

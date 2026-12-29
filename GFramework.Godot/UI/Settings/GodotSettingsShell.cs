@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Game.Setting;
 
 namespace GFramework.Godot.UI.Settings;
 
 /// <summary>
 ///     可复用的标签页式 Godot 设置弹窗外壳容器：
-///     通过 <see cref="IGameSettingsSection" /> 插件化承载音频、画面、键位、无障碍等分组，
-///     并提供统一滚动内容区与底部 <c>Apply / Cancel / Reset Section</c> 事务操作栏。
+///     通过 <see cref="IGameSettingsSection" /> 或跨分组共享草稿 <see cref="IGameSettingsSection{TDraft}" />
+///     插件化承载音频、画面、键位、无障碍与语言分组，并在 <see cref="_Ready" /> 中延迟构建节点树、
+///     在 <see cref="_ExitTree" /> 中完整反订阅信号与取消在途操作，杜绝构造函数建节点与 <c>async void</c> 信号处理。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and wires Godot UI signals.")]
 public partial class GodotSettingsShell : PanelContainer
@@ -16,60 +18,35 @@ public partial class GodotSettingsShell : PanelContainer
     private readonly SettingsShellController _controller = new();
     private readonly SettingsRowFactory _rowFactory;
     private readonly GodotSettingsShellOptions _options;
-    private readonly TabBar _tabBar;
-    private readonly ScrollContainer _scrollContainer;
-    private readonly MarginContainer _contentHost;
-    private readonly Button _resetButton;
-    private readonly Button _revertButton;
-    private readonly Button _applyButton;
     private readonly Dictionary<string, Control> _sectionViews = new(StringComparer.Ordinal);
 
+    private TabBar? _tabBar;
+    private ScrollContainer? _scrollContainer;
+    private MarginContainer? _contentHost;
+    private Button? _resetButton;
+    private Button? _revertButton;
+    private Button? _applyButton;
+    private CancellationTokenSource? _lifetimeCts;
+    private Task _pendingOperationTask = Task.CompletedTask;
+    private bool _treeBuilt;
+    private bool _controllerWired;
+
     /// <summary>
-    ///     使用可选配置初始化标签页式 Godot 设置外壳。
+    ///     使用默认配置初始化设置外壳（遵循 Godot 生命周期规范，不在构造函数中实例化任何 Godot 节点）。
     /// </summary>
-    /// <param name="options">可选的外壳文案与布局配置。</param>
-    public GodotSettingsShell(GodotSettingsShellOptions? options = null)
+    public GodotSettingsShell()
+        : this(options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用可选配置初始化标签页式 Godot 设置外壳（节点树延迟至 <see cref="_Ready" /> 构建）。
+    /// </summary>
+    /// <param name="options">可选的外壳文案、本地化提供器与布局配置。</param>
+    public GodotSettingsShell(GodotSettingsShellOptions? options)
     {
         _options = options ?? new GodotSettingsShellOptions();
         _rowFactory = new SettingsRowFactory(_options.RowFactoryOptions);
-
-        var rootBox = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-        };
-        rootBox.AddThemeConstantOverride("separation", _options.ShellSeparation);
-
-        _tabBar = new TabBar
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        _tabBar.TabSelected += tabIndex => _controller.SelectSection((int)tabIndex);
-
-        (_scrollContainer, _contentHost) = BuildScrollRegion();
-        var (footer, resetButton, revertButton, applyButton) = BuildFooter();
-        _resetButton = resetButton;
-        _revertButton = revertButton;
-        _applyButton = applyButton;
-
-        rootBox.AddChild(_tabBar);
-        rootBox.AddChild(_scrollContainer);
-        rootBox.AddChild(footer);
-        AddChild(rootBox);
-
-        _controller.SectionsChanged += (_, _) =>
-        {
-            RebuildTabs();
-            UpdateControlStates();
-        };
-        _controller.ActiveSectionChanged += (_, args) =>
-        {
-            DisplaySection(args.ActiveSection);
-            UpdateControlStates();
-        };
-        _controller.DirtyStateChanged += (_, _) => UpdateControlStates();
-        _controller.BusyStateChanged += (_, _) => UpdateControlStates();
-        _controller.OperationFailed += (_, args) => OperationFailed?.Invoke(this, args);
     }
 
     /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
@@ -81,7 +58,66 @@ public partial class GodotSettingsShell : PanelContainer
     /// <summary>获取外壳用于构建行控件的共享工厂。</summary>
     public SettingsRowFactory RowFactory => _rowFactory;
 
-    /// <summary>向设置外壳注册新的设置分组并立即刷新页签。</summary>
+    /// <summary>获取最近一次由按钮或取消输入发起的受观察异步操作任务（供宿主安全退出前等待）。</summary>
+    public Task PendingOperationTask => _pendingOperationTask;
+
+    /// <inheritdoc />
+    public override void _Ready()
+    {
+        base._Ready();
+        _lifetimeCts?.Dispose();
+        _lifetimeCts = new CancellationTokenSource();
+
+        if (!_treeBuilt)
+        {
+            BuildVisualTree();
+            _treeBuilt = true;
+        }
+
+        WireSignalsAndEvents();
+        RebuildTabs();
+        DisplaySection(_controller.ActiveSection);
+        RefreshFooterTexts();
+        UpdateControlStates();
+    }
+
+    /// <inheritdoc />
+    public override void _ExitTree()
+    {
+        UnwireSignalsAndEvents();
+
+        if (_lifetimeCts is not null)
+        {
+            _lifetimeCts.Cancel();
+            _lifetimeCts.Dispose();
+            _lifetimeCts = null;
+        }
+
+        base._ExitTree();
+    }
+
+    /// <summary>为设置外壳绑定跨分组共享的 <see cref="SettingsDraftController{TDraft}" />。</summary>
+    /// <typeparam name="TDraft">跨分组共享草稿快照类型。</typeparam>
+    /// <param name="draft">跨分组共享草稿控制器。</param>
+    /// <param name="loadSnapshot">读取当前已提交快照的委托。</param>
+    /// <param name="createDefaults">创建默认快照的委托。</param>
+    /// <param name="commitAsync">提交并持久化草稿的异步委托。</param>
+    /// <param name="revertPreviewAsync">可选实时预览回滚委托。</param>
+    public void ConfigureDraft<TDraft>(
+        SettingsDraftController<TDraft> draft,
+        Func<TDraft> loadSnapshot,
+        Func<TDraft> createDefaults,
+        Func<TDraft, CancellationToken, Task> commitAsync,
+        Func<TDraft, CancellationToken, Task>? revertPreviewAsync = null) =>
+        _controller.ConfigureDraft(draft, loadSnapshot, createDefaults, commitAsync, revertPreviewAsync);
+
+    /// <summary>向设置外壳注册绑定到共享草稿的设置分组。</summary>
+    /// <typeparam name="TDraft">跨分组共享草稿快照类型。</typeparam>
+    /// <param name="section">要添加的草稿设置分组。</param>
+    public void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section) =>
+        _controller.RegisterDraftSection(section);
+
+    /// <summary>向设置外壳注册独立设置分组并在节点树就绪后刷新页签。</summary>
     /// <param name="section">要添加的设置分组。</param>
     public void RegisterSection(IGameSettingsSection section) => _controller.RegisterSection(section);
 
@@ -106,9 +142,43 @@ public partial class GodotSettingsShell : PanelContainer
     /// <summary>刷新全部已注册设置分组的数据与页签显示。</summary>
     public void RefreshAll() => _controller.RefreshAll();
 
-    /// <summary>异步提交所有脏分组变更。</summary>
+    /// <summary>在语言切换后刷新所有设置分组控件文案、页签标题与底部操作栏按钮文案。</summary>
+    public void RefreshLocalizedTexts()
+    {
+        _controller.RefreshLocalizedTexts();
+        if (_treeBuilt)
+        {
+            RefreshTabTitles();
+            RefreshFooterTexts();
+        }
+    }
+
+    /// <summary>
+    ///     处理取消/返回输入（如 <c>ui_cancel</c> / Escape）：
+    ///     依次委派给忙碌门控、当前激活分组与 <c>Controller.CancelRequested</c> 事件；
+    ///     若仍未消费且存在未保存修改并启用 <see cref="GodotSettingsShellOptions.RevertUnsavedChangesOnCancel" />，
+    ///     则以受观察方式回滚草稿并返回 <see langword="true" />；干净状态下返回 <see langword="false" /> 供宿主关闭弹窗。
+    /// </summary>
+    /// <returns>外壳消费了本次取消输入返回 <see langword="true" />；宿主可关闭弹窗返回 <see langword="false" />。</returns>
+    public bool HandleCancelInput()
+    {
+        if (_controller.HandleCancelInput())
+        {
+            return true;
+        }
+
+        if (_options.RevertUnsavedChangesOnCancel && _controller.HasUnsavedChanges)
+        {
+            StartObservedOperation(_controller.TryRevertAllAsync);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>异步提交共享草稿与所有脏分组变更。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>实际提交的分组数量。</returns>
+    /// <returns>实际提交的单元数量。</returns>
     public Task<int> ApplyAllAsync(CancellationToken cancellationToken = default) =>
         _controller.ApplyAllAsync(cancellationToken);
 
@@ -117,6 +187,90 @@ public partial class GodotSettingsShell : PanelContainer
     /// <returns>表示回滚完成的异步任务。</returns>
     public Task RevertAllAsync(CancellationToken cancellationToken = default) =>
         _controller.RevertAllAsync(cancellationToken);
+
+    private void BuildVisualTree()
+    {
+        var rootBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        rootBox.AddThemeConstantOverride("separation", _options.ShellSeparation);
+
+        _tabBar = new TabBar
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+
+        (_scrollContainer, _contentHost) = BuildScrollRegion();
+        var (footer, resetButton, revertButton, applyButton) = BuildFooter();
+        _resetButton = resetButton;
+        _revertButton = revertButton;
+        _applyButton = applyButton;
+
+        rootBox.AddChild(_tabBar);
+        rootBox.AddChild(_scrollContainer);
+        rootBox.AddChild(footer);
+        AddChild(rootBox);
+    }
+
+    private void WireSignalsAndEvents()
+    {
+        if (_controllerWired)
+        {
+            return;
+        }
+
+        _controllerWired = true;
+        _tabBar?.TabSelected += OnTabSelected;
+
+        _resetButton?.Pressed += OnResetPressed;
+
+        _revertButton?.Pressed += OnRevertPressed;
+
+        _applyButton?.Pressed += OnApplyPressed;
+
+        _controller.SectionsChanged += OnSectionsChanged;
+        _controller.ActiveSectionChanged += OnActiveSectionChanged;
+        _controller.DirtyStateChanged += OnDirtyOrBusyStateChanged;
+        _controller.BusyStateChanged += OnDirtyOrBusyStateChanged;
+        _controller.OperationFailed += OnControllerOperationFailed;
+    }
+
+    private void UnwireSignalsAndEvents()
+    {
+        if (!_controllerWired)
+        {
+            return;
+        }
+
+        _controllerWired = false;
+        if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
+        {
+            _tabBar.TabSelected -= OnTabSelected;
+        }
+
+        if (_resetButton is not null && GodotObject.IsInstanceValid(_resetButton))
+        {
+            _resetButton.Pressed -= OnResetPressed;
+        }
+
+        if (_revertButton is not null && GodotObject.IsInstanceValid(_revertButton))
+        {
+            _revertButton.Pressed -= OnRevertPressed;
+        }
+
+        if (_applyButton is not null && GodotObject.IsInstanceValid(_applyButton))
+        {
+            _applyButton.Pressed -= OnApplyPressed;
+        }
+
+        _controller.SectionsChanged -= OnSectionsChanged;
+        _controller.ActiveSectionChanged -= OnActiveSectionChanged;
+        _controller.DirtyStateChanged -= OnDirtyOrBusyStateChanged;
+        _controller.BusyStateChanged -= OnDirtyOrBusyStateChanged;
+        _controller.OperationFailed -= OnControllerOperationFailed;
+    }
 
     private static (ScrollContainer Scroll, MarginContainer Host) BuildScrollRegion()
     {
@@ -146,10 +300,9 @@ public partial class GodotSettingsShell : PanelContainer
 
         var resetButton = new Button
         {
-            Text = _options.ResetSectionButtonText,
+            Text = ResolveResetButtonText(),
             Disabled = true,
         };
-        resetButton.Pressed += OnResetPressed;
 
         var spacer = new Control
         {
@@ -158,16 +311,14 @@ public partial class GodotSettingsShell : PanelContainer
 
         var revertButton = new Button
         {
-            Text = _options.RevertButtonText,
+            Text = ResolveRevertButtonText(),
         };
-        revertButton.Pressed += OnRevertPressed;
 
         var applyButton = new Button
         {
-            Text = _options.ApplyButtonText,
+            Text = ResolveApplyButtonText(),
             Disabled = true,
         };
-        applyButton.Pressed += OnApplyPressed;
 
         footer.AddChild(resetButton);
         footer.AddChild(spacer);
@@ -178,6 +329,11 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void RebuildTabs()
     {
+        if (_tabBar is null || !GodotObject.IsInstanceValid(_tabBar))
+        {
+            return;
+        }
+
         _tabBar.ClearTabs();
         foreach (var section in _controller.Sections)
         {
@@ -190,8 +346,52 @@ public partial class GodotSettingsShell : PanelContainer
         }
     }
 
+    private void RefreshTabTitles()
+    {
+        if (_tabBar is null || !GodotObject.IsInstanceValid(_tabBar))
+        {
+            return;
+        }
+
+        var sections = _controller.Sections;
+        if (_tabBar.TabCount != sections.Count)
+        {
+            RebuildTabs();
+            return;
+        }
+
+        for (var i = 0; i < sections.Count; i++)
+        {
+            _tabBar.SetTabTitle(i, sections[i].Title);
+        }
+    }
+
+    private void RefreshFooterTexts()
+    {
+        if (_applyButton is not null && GodotObject.IsInstanceValid(_applyButton))
+        {
+            _applyButton.Text = ResolveApplyButtonText();
+        }
+
+        if (_revertButton is not null && GodotObject.IsInstanceValid(_revertButton))
+        {
+            _revertButton.Text = ResolveRevertButtonText();
+        }
+
+        if (_resetButton is not null && GodotObject.IsInstanceValid(_resetButton))
+        {
+            _resetButton.Text = ResolveResetButtonText();
+        }
+    }
+
     private void DisplaySection(IGameSettingsSection? activeSection)
     {
+        if (_contentHost is null || !GodotObject.IsInstanceValid(_contentHost) ||
+            _scrollContainer is null || !GodotObject.IsInstanceValid(_scrollContainer))
+        {
+            return;
+        }
+
         foreach (var (_, view) in _sectionViews)
         {
             if (GodotObject.IsInstanceValid(view))
@@ -220,29 +420,94 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void UpdateControlStates()
     {
-        var busy = _controller.IsBusy;
-        _applyButton.Disabled = busy || !_controller.HasUnsavedChanges;
-        _revertButton.Disabled = busy;
-        _resetButton.Disabled = busy || _controller.ActiveSection is null;
-
-        for (var i = 0; i < _tabBar.TabCount; i++)
+        if (!_treeBuilt)
         {
-            _tabBar.SetTabDisabled(i, busy);
+            return;
+        }
+
+        var busy = _controller.IsBusy;
+        if (_applyButton is not null && GodotObject.IsInstanceValid(_applyButton))
+        {
+            _applyButton.Disabled = busy || !_controller.HasUnsavedChanges;
+        }
+
+        if (_revertButton is not null && GodotObject.IsInstanceValid(_revertButton))
+        {
+            _revertButton.Disabled = busy;
+        }
+
+        if (_resetButton is not null && GodotObject.IsInstanceValid(_resetButton))
+        {
+            _resetButton.Disabled = busy || _controller.ActiveSection is null;
+        }
+
+        if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
+        {
+            for (var i = 0; i < _tabBar.TabCount; i++)
+            {
+                _tabBar.SetTabDisabled(i, busy);
+            }
         }
     }
 
-    private async void OnApplyPressed()
+    private void StartObservedOperation(Func<CancellationToken, Task<bool>> operation)
     {
-        await _controller.TryApplyAllAsync().ConfigureAwait(true);
+        if (_controller.IsBusy)
+        {
+            return;
+        }
+
+        var token = _lifetimeCts?.Token ?? CancellationToken.None;
+        _pendingOperationTask = ObserveUiOperationAsync(operation, token);
     }
 
-    private async void OnRevertPressed()
+    private async Task ObserveUiOperationAsync(
+        Func<CancellationToken, Task<bool>> operation,
+        CancellationToken cancellationToken)
     {
-        await _controller.TryRevertAllAsync().ConfigureAwait(true);
+        try
+        {
+            _ = await operation(cancellationToken).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // 外壳已退出场景树或操作被取消。
+        }
+        catch (Exception ex)
+        {
+            OperationFailed?.Invoke(this, new SettingsShellOperationFailedEventArgs("Shell", ex));
+        }
     }
 
-    private async void OnResetPressed()
+    private string ResolveApplyButtonText() => _options.ApplyButtonTextProvider?.Invoke() ?? _options.ApplyButtonText;
+
+    private string ResolveRevertButtonText() => _options.RevertButtonTextProvider?.Invoke() ?? _options.RevertButtonText;
+
+    private string ResolveResetButtonText() =>
+        _options.ResetSectionButtonTextProvider?.Invoke() ?? _options.ResetSectionButtonText;
+
+    private void OnTabSelected(long tabIndex) => _controller.SelectSection((int)tabIndex);
+
+    private void OnSectionsChanged(object? sender, EventArgs e)
     {
-        await _controller.TryResetActiveSectionAsync().ConfigureAwait(true);
+        RebuildTabs();
+        UpdateControlStates();
     }
+
+    private void OnActiveSectionChanged(object? sender, ActiveSettingsSectionChangedEventArgs args)
+    {
+        DisplaySection(args.ActiveSection);
+        UpdateControlStates();
+    }
+
+    private void OnDirtyOrBusyStateChanged(object? sender, EventArgs e) => UpdateControlStates();
+
+    private void OnControllerOperationFailed(object? sender, SettingsShellOperationFailedEventArgs args) =>
+        OperationFailed?.Invoke(this, args);
+
+    private void OnApplyPressed() => StartObservedOperation(_controller.TryApplyAllAsync);
+
+    private void OnRevertPressed() => StartObservedOperation(_controller.TryRevertAllAsync);
+
+    private void OnResetPressed() => StartObservedOperation(_controller.TryResetActiveSectionAsync);
 }

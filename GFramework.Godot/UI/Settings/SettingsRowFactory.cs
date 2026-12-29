@@ -8,11 +8,8 @@ namespace GFramework.Godot.UI.Settings;
 
 /// <summary>
 ///     统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂，
-///     保持不同设置分组之间的对齐规范与主题一致性。
+///     保持不同设置分组之间的对齐规范与主题一致性，并返回行标签（<see cref="Label" />）与交互控件句柄以支持运行期本地化文案刷新。
 /// </summary>
-/// <remarks>
-///     使用可选布局配置初始化设置行工厂。
-/// </remarks>
 /// <param name="options">可选的尺寸与主题变体配置。</param>
 public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null)
 {
@@ -88,9 +85,9 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
     /// <param name="initialValue">初始开关状态。</param>
     /// <param name="onChanged">状态切换时的回调。</param>
     /// <param name="tooltip">可选悬停提示文本。</param>
-    /// <returns>行容器与内部 <see cref="CheckButton" /> 控件。</returns>
+    /// <returns>行容器、标题 <see cref="Label" /> 与内部 <see cref="CheckButton" /> 控件。</returns>
     [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
-    public (HBoxContainer Row, CheckButton Toggle) CreateToggleRow(
+    public (HBoxContainer Row, Label Label, CheckButton Toggle) CreateToggleRow(
         string label,
         bool initialValue,
         Action<bool> onChanged,
@@ -103,21 +100,22 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             TooltipText = tooltip ?? string.Empty,
         };
         toggle.Toggled += pressed => onChanged(pressed);
-        var row = CreateCustomRow(label, toggle, tooltip);
-        return (row, toggle);
+        var (row, titleLabel) = CreateCustomRow(label, toggle, tooltip);
+        return (row, titleLabel, toggle);
     }
 
     /// <summary>创建带水平滑条（<see cref="HSlider" />）与实时数值读数的设置行。</summary>
     /// <param name="spec">滑条规格配置。</param>
-    /// <returns>行容器、滑条与数值读数标签。</returns>
+    /// <returns>行容器、标题 <see cref="Label" />、滑条与数值读数标签。</returns>
     [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
-    public (HBoxContainer Row, HSlider Slider, Label ValueLabel) CreateSliderRow(SettingsSliderRowSpec spec)
+    public (HBoxContainer Row, Label Label, HSlider Slider, Label ValueLabel) CreateSliderRow(SettingsSliderRowSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
         if (spec.OnChanged is null)
         {
             throw new ArgumentException("SettingsSliderRowSpec.OnChanged cannot be null.", nameof(spec));
         }
+
         if (!double.IsFinite(spec.Step) || spec.Step <= 0d)
         {
             throw new ArgumentOutOfRangeException(nameof(spec), "Slider step must be a positive finite number.");
@@ -160,8 +158,8 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         editorBox.AddChild(slider);
         editorBox.AddChild(valueLabel);
 
-        var row = CreateCustomRow(spec.Label, editorBox, spec.Tooltip);
-        return (row, slider, valueLabel);
+        var (row, titleLabel) = CreateCustomRow(spec.Label, editorBox, spec.Tooltip);
+        return (row, titleLabel, slider, valueLabel);
     }
 
     /// <summary>创建带下拉选项列表（<see cref="OptionButton" />）的设置行。</summary>
@@ -170,9 +168,9 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
     /// <param name="selectedIndex">初始选中索引。</param>
     /// <param name="onSelected">选择变更时的回调。</param>
     /// <param name="tooltip">可选悬停提示文本。</param>
-    /// <returns>行容器与内部 <see cref="OptionButton" /> 控件。</returns>
+    /// <returns>行容器、标题 <see cref="Label" /> 与内部 <see cref="OptionButton" /> 控件。</returns>
     [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
-    public (HBoxContainer Row, OptionButton Option) CreateOptionRow(
+    public (HBoxContainer Row, Label Label, OptionButton Option) CreateOptionRow(
         string label,
         IReadOnlyList<string> items,
         int selectedIndex,
@@ -200,8 +198,8 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         }
 
         option.ItemSelected += index => onSelected((int)index);
-        var row = CreateCustomRow(label, option, tooltip);
-        return (row, option);
+        var (row, titleLabel) = CreateCustomRow(label, option, tooltip);
+        return (row, titleLabel, option);
     }
 
     /// <summary>创建带单个动作按钮（<see cref="Button" />）的设置行。</summary>
@@ -209,9 +207,9 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
     /// <param name="buttonText">按钮展示文本。</param>
     /// <param name="onPressed">按钮点击回调。</param>
     /// <param name="tooltip">可选悬停提示文本。</param>
-    /// <returns>行容器与内部 <see cref="Button" /> 控件。</returns>
+    /// <returns>行容器、标题 <see cref="Label" /> 与内部 <see cref="Button" /> 控件。</returns>
     [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
-    public (HBoxContainer Row, Button Button) CreateActionRow(
+    public (HBoxContainer Row, Label Label, Button Button) CreateActionRow(
         string label,
         string buttonText,
         Action onPressed,
@@ -225,17 +223,17 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             TooltipText = tooltip ?? string.Empty,
         };
         button.Pressed += onPressed;
-        var row = CreateCustomRow(label, button, tooltip);
-        return (row, button);
+        var (row, titleLabel) = CreateCustomRow(label, button, tooltip);
+        return (row, titleLabel, button);
     }
 
     /// <summary>创建左标签、右自定义编辑控件的标准两列设置行。</summary>
     /// <param name="label">设置项展示标签。</param>
     /// <param name="editorControl">右侧交互控件。</param>
     /// <param name="tooltip">可选悬停提示文本。</param>
-    /// <returns>装配完成的 <see cref="HBoxContainer" />。</returns>
+    /// <returns>装配完成的 <see cref="HBoxContainer" /> 与左侧标题 <see cref="Label" />。</returns>
     [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
-    public HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip = null)
+    public (HBoxContainer Row, Label Label) CreateCustomRow(string label, Control editorControl, string? tooltip = null)
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(editorControl);
@@ -263,6 +261,6 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
 
         row.AddChild(titleLabel);
         row.AddChild(editorControl);
-        return row;
+        return (row, titleLabel);
     }
 }

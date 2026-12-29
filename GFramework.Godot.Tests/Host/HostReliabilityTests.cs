@@ -63,7 +63,7 @@ public sealed class HostReliabilityTests
     public async Task AcceptanceStorage_RoundTrips()
     {
         var mode = new GodotAcceptance(["--smoke"]);
-        var store = mode.CreateStorage(new Game.Serializer.JsonSerializer());
+        var store = mode.CreateStorage(GodotTestsJsonContext.CreateSerializer());
         await store.WriteAsync("test", 42).ConfigureAwait(false);
         Assert.That(await store.ReadAsync<int>("test").ConfigureAwait(false), Is.EqualTo(42));
     }

@@ -175,8 +175,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `byte[] ReadBytes(Assembly assembly, string name)` | 读取原始字节，可用于内容指纹计算。 返回：原始资源字节。 |
-| 方法 | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options, Action<T>? validate)` | 按调用方提供的序列化策略读取规则，返回前执行领域校验。 返回：非空规则对象。 |
-| 方法 | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | 按源生成的 `JsonTypeInfo<T>` 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。 返回：非空规则对象。 |
+| 方法 | `T ReadJson<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | 按源生成的 `JsonTypeInfo<T>` 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。 返回：非空规则对象。 |
 
 ### `EventBuffer` {#type-gframework-gameplay-common-eventbuffer}
 

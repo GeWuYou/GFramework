@@ -390,35 +390,29 @@ generated: true
 | 属性 | `Func<StorageFaultContext, Exception?>? FaultInjector { get; set; }` | — |
 | 属性 | `int Count { get; }` | — |
 | 属性 | `IReadOnlyList<StorageOperationRecord> Operations { get; }` | — |
-| 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
 | 方法 | `byte[]? TryGetRawBytes(string key)` | — |
 | 方法 | `int GetOperationCount(StorageOperation operation)` | — |
 | 方法 | `string? TryGetText(string key)` | — |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 继承自基类或接口文档。 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task DeleteAsync(string key)` | 继承自基类或接口文档。 |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 继承自基类或接口文档。 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 继承自基类或接口文档。 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Clear()` | — |
 | 方法 | `void ClearFaults()` | — |
 | 方法 | `void ClearOperations()` | — |
-| 方法 | `void Delete(string key)` | 继承自基类或接口文档。 |
 | 方法 | `void FailAll(StorageOperation operation, Exception exception, string? keyFilter)` | — |
 | 方法 | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string? keyFilter)` | — |
 | 方法 | `void FailNext(StorageOperation operation, Exception exception, string? keyFilter)` | — |
 | 方法 | `void Reset()` | — |
 | 方法 | `void SeedRawBytes(string key, byte[] bytes)` | — |
 | 方法 | `void SeedText(string key, string text)` | — |
-| 方法 | `void Write<T>(string key, T value)` | 继承自基类或接口文档。 |
 
 ### `StorageFaultContext` {#type-gframework-testing-storage-storagefaultcontext}
 
@@ -439,7 +433,6 @@ generated: true
 | --- | --- | --- |
 | 字段 | `CreateDirectory` | — |
 | 字段 | `Delete` | — |
-| 字段 | `DeserializeSnapshot` | — |
 | 字段 | `DirectoryExists` | — |
 | 字段 | `Exists` | — |
 | 字段 | `ListDirectories` | — |

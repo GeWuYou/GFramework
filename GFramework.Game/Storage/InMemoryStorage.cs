@@ -1,26 +1,25 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
-using GFramework.Game.Abstractions.Storage;
 
 namespace GFramework.Game.Storage;
 
 /// <summary>
-///     提供线程安全的内存存储实现，同时实现 <see cref="IStorage" /> 与 <see cref="IStorageBackup" />，
-///     适用于单元测试与无头冒烟运行时的零磁盘隔离。
+///     提供线程安全的全异步内存存储实现，适用于单元测试与无头冒烟运行时的零磁盘隔离。
 /// </summary>
 /// <remarks>
-///     所有数据均以不可变 UTF-8 字节副本保存在内存中，使对象读写接口与快照备份接口互通，
+///     所有数据均以不可变 UTF-8 字节副本保存在内存中，使类型化对象读写与原始字节快照接口互通，
 ///     并保持与 <see cref="FileStorage" /> 一致的键规范化与防路径逃逸语义（兼容 <c>user://</c> 等前缀键）。
-///     若仅使用 <see cref="IStorageBackup" /> 快照接口，可省略 <see cref="ISerializer" />。
+///     若仅使用原始字节快照接口，可省略 <see cref="ISerializer" />。
 /// </remarks>
 /// <param name="serializer">
-///     可选的对象序列化器；仅在调用对象读写或 <see cref="DeserializeSnapshot{T}" /> 时需要。
+///     可选的对象序列化器；仅在调用类型化对象读写方法时需要。
 /// </param>
-public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, IStorageBackup, IExclusiveSnapshotStorage
+public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage
 {
     private readonly ISerializer? _serializer = serializer;
     private readonly Dictionary<string, byte[]> _entries = new(StringComparer.Ordinal);
@@ -53,66 +52,61 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         }
     }
 
-    /// <inheritdoc />
-    public bool Exists(string key) => ExistsCore(key);
-
-    /// <inheritdoc />
-    public Task<bool> ExistsAsync(string key) => Task.FromResult(ExistsCore(key));
-
-    /// <inheritdoc />
-    public T Read<T>(string key) => ReadCore<T>(key);
-
-    /// <inheritdoc />
-    public T Read<T>(string key, T defaultValue)
+    /// <summary>
+    ///     非阻塞读取内存中指定键的不可变原始字节快照副本，供测试替身或内存巡检使用。
+    /// </summary>
+    /// <param name="key">目标存储键。</param>
+    /// <param name="snapshot">键存在时输出不可变快照，否则为 <see langword="null" />。</param>
+    /// <returns>键存在返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    public bool TryGetSnapshot(string key, [NotNullWhen(true)] out StorageSnapshot? snapshot)
     {
         var normalized = NormalizeKey(key);
-        byte[]? bytes;
         lock (_syncRoot)
         {
-            if (!_entries.TryGetValue(normalized, out bytes))
+            if (_entries.TryGetValue(normalized, out var bytes))
             {
-                return defaultValue;
+                snapshot = new StorageSnapshot(bytes);
+                return true;
             }
         }
 
-        var activeSerializer = RequireSerializer();
-        return activeSerializer.Deserialize<T>(DecodeUtf8(bytes));
+        snapshot = null;
+        return false;
     }
 
-    /// <inheritdoc />
-    public Task<T> ReadAsync<T>(string key) => Task.FromResult(ReadCore<T>(key));
-
-    /// <inheritdoc />
-    public void Write<T>(string key, T value) => WriteCore(key, value);
-
-    /// <inheritdoc />
-    public Task WriteAsync<T>(string key, T value)
+    /// <summary>
+    ///     非阻塞写入指定键的原始字节快照到内存存储中，供测试数据预置使用。
+    /// </summary>
+    /// <param name="key">目标存储键。</param>
+    /// <param name="snapshot">要存入的原始字节快照。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void SetSnapshot(string key, StorageSnapshot snapshot)
     {
-        WriteCore(key, value);
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public void Delete(string key) => DeleteCore(key);
-
-    /// <inheritdoc />
-    public Task DeleteAsync(string key)
-    {
-        DeleteCore(key);
-        return Task.CompletedTask;
-    }
-
-    private bool ExistsCore(string key)
-    {
+        ArgumentNullException.ThrowIfNull(snapshot);
         var normalized = NormalizeKey(key);
+        var copy = snapshot.ToArray();
+
         lock (_syncRoot)
         {
-            return _entries.ContainsKey(normalized);
+            _entries[normalized] = copy;
         }
     }
 
-    private T ReadCore<T>(string key)
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = NormalizeKey(key);
+        lock (_syncRoot)
+        {
+            return Task.FromResult(_entries.ContainsKey(normalized));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeKey(key);
         byte[] bytes;
         lock (_syncRoot)
@@ -126,11 +120,13 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         }
 
         var activeSerializer = RequireSerializer();
-        return activeSerializer.Deserialize<T>(DecodeUtf8(bytes));
+        return Task.FromResult(activeSerializer.Deserialize<T>(DecodeUtf8(bytes)));
     }
 
-    private void WriteCore<T>(string key, T value)
+    /// <inheritdoc />
+    public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeKey(key);
         var activeSerializer = RequireSerializer();
         var serialized = activeSerializer.Serialize(value);
@@ -140,20 +136,27 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         {
             _entries[normalized] = bytes;
         }
+
+        return Task.CompletedTask;
     }
 
-    private void DeleteCore(string key)
+    /// <inheritdoc />
+    public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeKey(key);
         lock (_syncRoot)
         {
             _entries.Remove(normalized);
         }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
+    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var prefix = BuildDirectoryPrefix(NormalizeDirectory(path));
         var results = new HashSet<string>(StringComparer.Ordinal);
 
@@ -168,8 +171,9 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
+    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var prefix = BuildDirectoryPrefix(NormalizeDirectory(path));
         var files = new List<string>();
 
@@ -194,8 +198,9 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     }
 
     /// <inheritdoc />
-    public Task<bool> DirectoryExistsAsync(string path)
+    public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeDirectory(path);
         if (normalized.Length == 0)
         {
@@ -231,8 +236,9 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     }
 
     /// <inheritdoc />
-    public Task CreateDirectoryAsync(string path)
+    public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeDirectory(path);
         if (normalized.Length == 0)
         {
@@ -265,26 +271,10 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     }
 
     /// <inheritdoc />
-    public T DeserializeSnapshot<T>(StorageSnapshot snapshot)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        var activeSerializer = RequireSerializer();
-        return activeSerializer.Deserialize<T>(snapshot.ReadText());
-    }
-
-    /// <inheritdoc />
     public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ArgumentNullException.ThrowIfNull(snapshot);
-        var normalized = NormalizeKey(key);
-        var copy = snapshot.ToArray();
-
-        lock (_syncRoot)
-        {
-            _entries[normalized] = copy;
-        }
-
+        SetSnapshot(key, snapshot);
         return Task.CompletedTask;
     }
 
@@ -357,7 +347,6 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
     {
         if (prefix.Length == 0)
         {
-            // Root listing skips scheme-prefixed keys unless the caller queries that scheme explicitly.
             if (path.Contains("://", StringComparison.Ordinal))
             {
                 remainder = string.Empty;

@@ -2,21 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO;
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
-using GFramework.Core.Abstractions.Events;
 using GFramework.Core.Abstractions.Storage;
-using GFramework.Core.Architectures;
-using GFramework.Core.Events;
-using GFramework.Game.Abstractions.Data.Events;
 using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Data.Events;
 using GFramework.Game.Data;
-using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 
 namespace GFramework.Game.Tests.Data;
 
 /// <summary>
-///     覆盖文件存储、槽位存档仓库和统一设置仓库的持久化行为测试。
+///     覆盖全异步 <see cref="FileStorage" /> 与单层 UTF-8 <see cref="UnifiedSettingsDataRepository" /> 的持久化、备份、事件与迁移行为测试。
 /// </summary>
 [TestFixture]
 [Category("Integration")]
@@ -29,15 +27,12 @@ public class PersistenceTests
         return path;
     }
 
-    /// <summary>
-    ///     验证文件存储能够持久化数据，并拒绝包含路径逃逸的非法键。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证文件存储能够持久化数据，并拒绝包含路径逃逸的非法键。</summary>
     [Test]
     public async Task FileStorage_PersistsDataAndRejectsIllegalKeys()
     {
         var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
+        using var storage = new FileStorage(root, GameTestsJsonContext.CreateSerializer(), ".json");
 
         var saved = new TestSimpleData { Value = 5 };
         await storage.WriteAsync("folder/item", saved).ConfigureAwait(false);
@@ -48,19 +43,15 @@ public class PersistenceTests
         await Assert.ThrowsAsync<ArgumentException>(() => storage.WriteAsync("../escape", new TestSimpleData())).ConfigureAwait(false);
     }
 
-    /// <summary>
-    ///     验证文件存储目录操作拒绝路径穿越与绝对路径、在释放后抛出异常，且只读查询不会创建空目录。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证文件存储目录操作拒绝路径穿越与绝对路径、在释放后抛出异常，且只读查询不会创建空目录。</summary>
     [Test]
     public async Task FileStorage_DirectoryOperations_ShouldRejectTraversalEnforceDisposalAndAvoidSideEffectsOnRead()
     {
         var root = CreateTempRoot();
-        var storage = new FileStorage(root, new JsonSerializer(), ".json");
+        var storage = new FileStorage(root, GameTestsJsonContext.CreateSerializer(), ".json");
 
         try
         {
-            // ExistsAsync 不应创建不存在的父目录。
             Assert.That(await storage.ExistsAsync("phantom/nested/key").ConfigureAwait(false), Is.False);
             Assert.That(Directory.Exists(Path.Combine(root, "phantom")), Is.False);
 
@@ -84,49 +75,14 @@ public class PersistenceTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => storage.CreateDirectoryAsync("sub")).ConfigureAwait(false);
     }
 
-    /// <summary>
-    ///     验证槽位存档仓库的保存、加载、列举和删除行为。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库以单层 UTF-8 JSON 保存、重新加载并批量读取已注册的设置数据。</summary>
     [Test]
-    public async Task SaveRepository_ManagesSlots()
+    public async Task UnifiedSettingsDataRepository_RoundTripsSingleLayerJsonAndLoadAll()
     {
         var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer());
-        var config = new SaveConfiguration
-        {
-            SaveRoot = "saves",
-            SaveSlotPrefix = "slot_",
-            SaveFileName = "save.json",
-        };
-
-        var repository = new SaveRepository<TestSaveData>(storage, config, new SaveRepositoryOptions<TestSaveData> { GameId = "test", CurrentVersion = 1 });
-        var data = new TestSaveData { Name = "hero" };
-
-        await repository.SaveAsync(1, data);
-        Assert.That(await repository.ExistsAsync(1));
-
-        var loaded = await repository.LoadAsync(1);
-        Assert.That(loaded.Name, Is.EqualTo(data.Name));
-
-        var slots = await repository.ListSlotsAsync();
-        Assert.That(slots, Is.EqualTo([1]));
-
-        await repository.DeleteAsync(1);
-        Assert.That(await repository.ExistsAsync(1), Is.False);
-    }
-
-    /// <summary>
-    ///     验证统一设置仓库能够保存、重新加载并批量读取已注册的设置数据。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
-    [Test]
-    public async Task UnifiedSettingsDataRepository_RoundTripsDataAndLoadAll()
-    {
-        var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer());
-        var serializer = new JsonSerializer();
-        var repo = new UnifiedSettingsDataRepository(
+        var serializer = GameTestsJsonContext.CreateSerializer();
+        using var storage = new FileStorage(root, serializer, ".json");
+        using var repo = new UnifiedSettingsDataRepository(
             storage,
             serializer,
             new DataRepositoryOptions { EnableEvents = false });
@@ -135,178 +91,95 @@ public class PersistenceTests
         repo.RegisterDataType(location, typeof(TestSimpleData));
 
         var data = new TestSimpleData { Value = 42 };
-        await repo.SaveAsync(location, data);
+        await repo.SaveAsync(location, data).ConfigureAwait(false);
 
-        using var storage2 = new FileStorage(root, new JsonSerializer());
-        var repo2 = new UnifiedSettingsDataRepository(
+        // 验证磁盘文件是单层嵌套 JSON 对象，不再存在双层转义字符串。
+        var rawJson = await File.ReadAllTextAsync(Path.Combine(root, "settings.json.json")).ConfigureAwait(false);
+        var rootNode = JsonNode.Parse(rawJson)!.AsObject();
+        Assert.That(rootNode["sections"]!["settings/choice"], Is.InstanceOf<JsonObject>());
+
+        using var storage2 = new FileStorage(root, serializer, ".json");
+        using var repo2 = new UnifiedSettingsDataRepository(
             storage2,
             serializer,
             new DataRepositoryOptions { EnableEvents = false });
         repo2.RegisterDataType(location, typeof(TestSimpleData));
 
-        var loaded = await repo2.LoadAsync<TestSimpleData>(location);
+        var loaded = await repo2.LoadAsync<TestSimpleData>(location).ConfigureAwait(false);
         Assert.That(loaded.Value, Is.EqualTo(data.Value));
 
-        var all = await repo2.LoadAllAsync();
+        var all = await repo2.LoadAllAsync().ConfigureAwait(false);
         Assert.That(all.Keys, Contains.Item(location.Key));
         Assert.That(all[location.Key], Is.TypeOf<TestSimpleData>());
     }
 
-    /// <summary>
-    ///     验证通用数据仓库在覆盖已有数据时会创建备份文件，并保留覆盖前的旧值。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库通过 <see cref="SaveMigrationGraph" /> 自动迁移旧版本单层 JSON 文档。</summary>
     [Test]
-    public async Task DataRepository_SaveAsync_Should_Create_Backup_When_Overwriting_Existing_Data()
+    public async Task UnifiedSettingsDataRepository_WithSaveMigrationGraph_ShouldMigrateOldDocument()
     {
-        var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
-        var repository = new DataRepository(
-            storage,
-            new DataRepositoryOptions
-            {
-                AutoBackup = true,
-                EnableEvents = false,
-            });
-        var location = new TestDataLocation("options", namespaceValue: "profile");
+        var storage = new InMemoryStorage();
+        const string legacyJson = """{"version":1,"sections":{"settings/choice":{"LegacyVal":15}}}""";
+        await storage.WriteSnapshotAsync("settings.json", new StorageSnapshot(Encoding.UTF8.GetBytes(legacyJson)))
+            .ConfigureAwait(false);
 
-        await repository.SaveAsync(location, new TestSimpleData { Value = 1 });
-        await repository.SaveAsync(location, new TestSimpleData { Value = 2 });
-
-        var current = await repository.LoadAsync<TestSimpleData>(location);
-        var backup = await storage.ReadAsync<TestSimpleData>("profile/options.backup");
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(current.Value, Is.EqualTo(2));
-            Assert.That(backup.Value, Is.EqualTo(1));
-        });
-    }
-
-    /// <summary>
-    ///     验证通用数据仓库的批量保存只发送批量事件，不重复发送单项保存事件。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
-    [Test]
-    public async Task DataRepository_SaveAllAsync_Should_Emit_Only_Batch_Event()
-    {
-        var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
-        var context = new TestEventSink();
-        var repository = new DataRepository(
-            storage,
-            new DataRepositoryOptions
-            {
-                AutoBackup = false,
-                EnableEvents = true,
-            }, publishEvent: context.Publish).RegisterDataType<TestSimpleData>();
-
-        var location1 = new TestDataLocation("graphics", namespaceValue: "settings");
-        var location2 = new TestDataLocation("audio", namespaceValue: "settings");
-        var savedEventCount = 0;
-        var batchEventCount = 0;
-
-        context.RegisterEvent<DataSavedEvent<TestSimpleData>>(_ => savedEventCount++);
-        context.RegisterEvent<DataBatchSavedEvent>(_ => batchEventCount++);
-
-        await repository.SaveAllAsync(
+        var graph = new SaveMigrationGraph(
         [
-            (location1, new TestSimpleData { Value = 10 }),
-            (location2, new TestSimpleData { Value = 20 }),
+            new SaveMigrationStep(
+                1,
+                2,
+                "Rename LegacyVal to Value",
+                static (block, _) =>
+                {
+                    var sections = block.Data["sections"]!.AsObject();
+                    var choice = sections["settings/choice"]!.AsObject();
+                    choice["Value"] = choice["LegacyVal"]!.GetValue<int>() * 2;
+                    choice.Remove("LegacyVal");
+                    block.Version = 2;
+                    return Task.FromResult(block);
+                }),
         ]);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(savedEventCount, Is.Zero);
-            Assert.That(batchEventCount, Is.EqualTo(1));
-        });
-    }
-
-    /// <summary>
-    ///     验证批量覆盖已有数据时仍会按每个条目的运行时类型执行备份与回写，而不会退化为 <see cref="IData" />。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
-    [Test]
-    public async Task DataRepository_SaveAllAsync_Should_Preserve_Runtime_Types_When_Overwriting_Existing_Data()
-    {
-        var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
-        var repository = new DataRepository(
+        using var repo = new UnifiedSettingsDataRepository(
             storage,
-            new DataRepositoryOptions
-            {
-                AutoBackup = true,
-                EnableEvents = false,
-            }).RegisterDataType<TestSimpleData>().RegisterDataType<TestNamedData>();
-        var numberLocation = new TestDataLocation("graphics", namespaceValue: "settings");
-        var textLocation = new TestDataLocation("profile", namespaceValue: "settings");
+            GameTestsJsonContext.Default,
+            new DataRepositoryOptions { EnableEvents = false },
+            migrationGraph: graph,
+            targetVersion: 2);
 
-        await repository.SaveAllAsync(
-        [
-            (numberLocation, new TestSimpleData { Value = 1 }),
-            (textLocation, new TestNamedData { Name = "old-name" }),
-        ]);
-
-        await repository.SaveAllAsync(
-        [
-            (numberLocation, new TestSimpleData { Value = 2 }),
-            (textLocation, new TestNamedData { Name = "new-name" }),
-        ]);
-
-        var currentNumber = await repository.LoadAsync<TestSimpleData>(numberLocation);
-        var currentText = await repository.LoadAsync<TestNamedData>(textLocation);
-        var backupNumber = await storage.ReadAsync<TestSimpleData>("settings/graphics.backup");
-        var backupText = await storage.ReadAsync<TestNamedData>("settings/profile.backup");
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(currentNumber.Value, Is.EqualTo(2));
-            Assert.That(currentText.Name, Is.EqualTo("new-name"));
-            Assert.That(backupNumber.Value, Is.EqualTo(1));
-            Assert.That(backupText.Name, Is.EqualTo("old-name"));
-        });
+        var location = new TestDataLocation("settings/choice");
+        var loaded = await repo.LoadAsync<TestSimpleData>(location).ConfigureAwait(false);
+        Assert.That(loaded.Value, Is.EqualTo(30));
     }
 
-    /// <summary>
-    ///     验证统一设置仓库在批量覆盖时会为整个聚合文件创建备份，并只发送批量事件。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库在批量覆盖时会为整个聚合文件创建单层 JSON 备份，并只发送批量事件。</summary>
     [Test]
     public async Task UnifiedSettingsDataRepository_SaveAllAsync_Should_Create_Backup_And_Emit_Only_Batch_Event()
     {
         var root = CreateTempRoot();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var location1 = new TestDataLocation("settings/graphics");
         var location2 = new TestDataLocation("settings/audio");
 
-        using (var seedStorage = new FileStorage(root, new JsonSerializer(), ".json"))
+        using (var seedStorage = new FileStorage(root, serializer, ".json"))
+        using (var seedRepository = new UnifiedSettingsDataRepository(
+                   seedStorage,
+                   serializer,
+                   new DataRepositoryOptions { AutoBackup = true, EnableEvents = false }))
         {
-            var seedRepository = new UnifiedSettingsDataRepository(
-                seedStorage,
-                new JsonSerializer(),
-                new DataRepositoryOptions
-                {
-                    AutoBackup = true,
-                    EnableEvents = false,
-                });
             seedRepository.RegisterDataType(location1, typeof(TestSimpleData));
             seedRepository.RegisterDataType(location2, typeof(TestSimpleData));
-
-            await seedRepository.SaveAsync(location1, new TestSimpleData { Value = 1 });
+            await seedRepository.SaveAsync(location1, new TestSimpleData { Value = 1 }).ConfigureAwait(false);
         }
 
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
+        using var storage = new FileStorage(root, serializer, ".json");
         var context = new TestEventSink();
-        var repository = new UnifiedSettingsDataRepository(
+        using var repository = new UnifiedSettingsDataRepository(
             storage,
-            new JsonSerializer(),
-            new DataRepositoryOptions
-            {
-                AutoBackup = true,
-                EnableEvents = true,
-            }, publishEvent: context.Publish);
+            serializer,
+            new DataRepositoryOptions { AutoBackup = true, EnableEvents = true },
+            publishEvent: context.Publish);
         repository.RegisterDataType(location1, typeof(TestSimpleData));
         repository.RegisterDataType(location2, typeof(TestSimpleData));
-
 
         var savedEventCount = 0;
         var batchEventCount = 0;
@@ -318,10 +191,10 @@ public class PersistenceTests
         [
             (location1, new TestSimpleData { Value = 2 }),
             (location2, new TestSimpleData { Value = 3 }),
-        ]);
+        ]).ConfigureAwait(false);
 
-        var current = await repository.LoadAsync<TestSimpleData>(location1);
-        var backupJson = await File.ReadAllTextAsync(Path.Combine(root, "settings.json.backup.json"));
+        var current = await repository.LoadAsync<TestSimpleData>(location1).ConfigureAwait(false);
+        var backupJson = await File.ReadAllTextAsync(Path.Combine(root, "settings.json.backup.json")).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
@@ -329,31 +202,25 @@ public class PersistenceTests
             Assert.That(savedEventCount, Is.Zero);
             Assert.That(batchEventCount, Is.EqualTo(1));
             Assert.That(backupJson, Does.Contain("settings/graphics"));
-            Assert.That(backupJson, Does.Contain("\\\"Value\\\":1"));
+            Assert.That(backupJson, Does.Contain("\"Value\":1"));
         });
     }
 
-    /// <summary>
-    ///     验证统一设置仓库在删除某个 section 时会回写聚合文件，并保留删除前的统一文件备份。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库在删除某个 section 时会回写聚合文件，并保留删除前的统一文件备份。</summary>
     [Test]
     public async Task UnifiedSettingsDataRepository_DeleteAsync_Should_Persist_Deletion_And_Create_Backup()
     {
         var root = CreateTempRoot();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var location1 = new TestDataLocation("settings/graphics");
         var location2 = new TestDataLocation("settings/audio");
 
-        using (var storage = new FileStorage(root, new JsonSerializer(), ".json"))
+        using (var storage = new FileStorage(root, serializer, ".json"))
+        using (var repository = new UnifiedSettingsDataRepository(
+                   storage,
+                   serializer,
+                   new DataRepositoryOptions { AutoBackup = true, EnableEvents = false }))
         {
-            var repository = new UnifiedSettingsDataRepository(
-                storage,
-                new JsonSerializer(),
-                new DataRepositoryOptions
-                {
-                    AutoBackup = true,
-                    EnableEvents = false,
-                });
             repository.RegisterDataType(location1, typeof(TestSimpleData));
             repository.RegisterDataType(location2, typeof(TestSimpleData));
 
@@ -361,70 +228,64 @@ public class PersistenceTests
             [
                 (location1, new TestSimpleData { Value = 7 }),
                 (location2, new TestSimpleData { Value = 11 }),
-            ]);
+            ]).ConfigureAwait(false);
         }
 
-        using var verifyStorage = new FileStorage(root, new JsonSerializer(), ".json");
-        var verifyRepository = new UnifiedSettingsDataRepository(
+        using var verifyStorage = new FileStorage(root, serializer, ".json");
+        using var verifyRepository = new UnifiedSettingsDataRepository(
             verifyStorage,
-            new JsonSerializer(),
-            new DataRepositoryOptions
-            {
-                AutoBackup = true,
-                EnableEvents = false,
-            });
+            serializer,
+            new DataRepositoryOptions { AutoBackup = true, EnableEvents = false });
         verifyRepository.RegisterDataType(location1, typeof(TestSimpleData));
         verifyRepository.RegisterDataType(location2, typeof(TestSimpleData));
 
-        await verifyRepository.DeleteAsync(location2);
+        await verifyRepository.DeleteAsync(location2).ConfigureAwait(false);
 
-        var remaining = await verifyRepository.LoadAsync<TestSimpleData>(location1);
-        var removedExists = await verifyRepository.ExistsAsync(location2);
-        var backupJson = await File.ReadAllTextAsync(Path.Combine(root, "settings.json.backup.json"));
+        var remaining = await verifyRepository.LoadAsync<TestSimpleData>(location1).ConfigureAwait(false);
+        var removedExists = await verifyRepository.ExistsAsync(location2).ConfigureAwait(false);
+        var backupJson = await File.ReadAllTextAsync(Path.Combine(root, "settings.json.backup.json")).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(remaining.Value, Is.EqualTo(7));
             Assert.That(removedExists, Is.False);
             Assert.That(backupJson, Does.Contain("settings/audio"));
-            Assert.That(backupJson, Does.Contain("\\\"Value\\\":11"));
+            Assert.That(backupJson, Does.Contain("\"Value\":11"));
         });
     }
 
-    /// <summary>
-    ///     验证统一设置仓库在保存提交失败时不会污染内存缓存，并且失败修改不会泄漏到后续无关保存。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库在保存提交失败时不会污染内存缓存，并且失败修改不会泄漏到后续无关保存。</summary>
     [Test]
     public async Task UnifiedSettingsDataRepository_SaveAsync_When_Persist_Fails_Should_Keep_Cache_Consistent()
     {
         var root = CreateTempRoot();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var primaryLocation = new TestDataLocation("settings/graphics");
         var secondaryLocation = new TestDataLocation("settings/audio");
 
-        using (var seedStorage = new FileStorage(root, new JsonSerializer(), ".json"))
+        using (var seedStorage = new FileStorage(root, serializer, ".json"))
+        using (var seedRepository = new UnifiedSettingsDataRepository(
+                   seedStorage,
+                   serializer,
+                   new DataRepositoryOptions { EnableEvents = false }))
         {
-            var seedRepository = new UnifiedSettingsDataRepository(
-                seedStorage,
-                new JsonSerializer(),
-                new DataRepositoryOptions { EnableEvents = false });
             seedRepository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
             seedRepository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
-            await seedRepository.SaveAsync(primaryLocation, new TestSimpleData { Value = 1 });
+            await seedRepository.SaveAsync(primaryLocation, new TestSimpleData { Value = 1 }).ConfigureAwait(false);
         }
 
-        using var innerStorage = new FileStorage(root, new JsonSerializer(), ".json");
+        using var innerStorage = new FileStorage(root, serializer, ".json");
         var throwingStorage = new ToggleWriteFailureStorage(innerStorage, "settings.json");
-        var repository = new UnifiedSettingsDataRepository(
+        using var repository = new UnifiedSettingsDataRepository(
             throwingStorage,
-            new JsonSerializer(),
+            serializer,
             new DataRepositoryOptions { EnableEvents = false });
         repository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
         repository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
 
         throwingStorage.ThrowOnWrite = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => repository.SaveAsync(primaryLocation, new TestSimpleData { Value = 99 }));
+        await Assert.ThrowsAsync<IOException>(
+            () => repository.SaveAsync(primaryLocation, new TestSimpleData { Value = 99 })).ConfigureAwait(false);
 
         var cachedAfterFailure = await repository.LoadAsync<TestSimpleData>(primaryLocation).ConfigureAwait(false);
         Assert.That(cachedAfterFailure.Value, Is.EqualTo(1));
@@ -432,10 +293,10 @@ public class PersistenceTests
         throwingStorage.ThrowOnWrite = false;
         await repository.SaveAsync(secondaryLocation, new TestSimpleData { Value = 7 }).ConfigureAwait(false);
 
-        using var verifyStorage = new FileStorage(root, new JsonSerializer(), ".json");
-        var verifyRepository = new UnifiedSettingsDataRepository(
+        using var verifyStorage = new FileStorage(root, serializer, ".json");
+        using var verifyRepository = new UnifiedSettingsDataRepository(
             verifyStorage,
-            new JsonSerializer(),
+            serializer,
             new DataRepositoryOptions { EnableEvents = false });
         verifyRepository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
         verifyRepository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
@@ -450,54 +311,52 @@ public class PersistenceTests
         });
     }
 
-    /// <summary>
-    ///     验证统一设置仓库在删除提交失败时不会把未提交删除留在缓存里，也不会泄漏到后续保存。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库在删除提交失败时不会把未提交删除留在缓存里，也不会泄漏到后续保存。</summary>
     [Test]
     public async Task UnifiedSettingsDataRepository_DeleteAsync_When_Persist_Fails_Should_Keep_Cache_Consistent()
     {
         var root = CreateTempRoot();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var primaryLocation = new TestDataLocation("settings/graphics");
         var secondaryLocation = new TestDataLocation("settings/audio");
 
-        using (var seedStorage = new FileStorage(root, new JsonSerializer(), ".json"))
+        using (var seedStorage = new FileStorage(root, serializer, ".json"))
+        using (var seedRepository = new UnifiedSettingsDataRepository(
+                   seedStorage,
+                   serializer,
+                   new DataRepositoryOptions { EnableEvents = false }))
         {
-            var seedRepository = new UnifiedSettingsDataRepository(
-                seedStorage,
-                new JsonSerializer(),
-                new DataRepositoryOptions { EnableEvents = false });
             seedRepository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
             seedRepository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
             await seedRepository.SaveAllAsync(
             [
                 (primaryLocation, new TestSimpleData { Value = 3 }),
                 (secondaryLocation, new TestSimpleData { Value = 5 }),
-            ]);
+            ]).ConfigureAwait(false);
         }
 
-        using var innerStorage = new FileStorage(root, new JsonSerializer(), ".json");
+        using var innerStorage = new FileStorage(root, serializer, ".json");
         var throwingStorage = new ToggleWriteFailureStorage(innerStorage, "settings.json");
-        var repository = new UnifiedSettingsDataRepository(
+        using var repository = new UnifiedSettingsDataRepository(
             throwingStorage,
-            new JsonSerializer(),
+            serializer,
             new DataRepositoryOptions { EnableEvents = false });
         repository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
         repository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
 
         throwingStorage.ThrowOnWrite = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => repository.DeleteAsync(secondaryLocation));
+        await Assert.ThrowsAsync<IOException>(
+            () => repository.DeleteAsync(secondaryLocation)).ConfigureAwait(false);
 
         Assert.That(await repository.ExistsAsync(secondaryLocation).ConfigureAwait(false), Is.True);
 
         throwingStorage.ThrowOnWrite = false;
         await repository.SaveAsync(primaryLocation, new TestSimpleData { Value = 9 }).ConfigureAwait(false);
 
-        using var verifyStorage = new FileStorage(root, new JsonSerializer(), ".json");
-        var verifyRepository = new UnifiedSettingsDataRepository(
+        using var verifyStorage = new FileStorage(root, serializer, ".json");
+        using var verifyRepository = new UnifiedSettingsDataRepository(
             verifyStorage,
-            new JsonSerializer(),
+            serializer,
             new DataRepositoryOptions { EnableEvents = false });
         verifyRepository.RegisterDataType(primaryLocation, typeof(TestSimpleData));
         verifyRepository.RegisterDataType(secondaryLocation, typeof(TestSimpleData));
@@ -512,24 +371,19 @@ public class PersistenceTests
         });
     }
 
-    /// <summary>
-    ///     验证统一设置仓库在启用事件时，只为显式仓库操作发送加载、保存、批量保存和删除事件。
-    /// </summary>
-    /// <returns>表示异步测试完成的任务。</returns>
+    /// <summary>验证统一设置仓库在启用事件时，只为显式仓库操作发送加载、保存、批量保存和删除事件。</summary>
     [Test]
     public async Task UnifiedSettingsDataRepository_WithEvents_Should_Emit_Only_Public_Operation_Events()
     {
         var root = CreateTempRoot();
-        using var storage = new FileStorage(root, new JsonSerializer(), ".json");
+        var serializer = GameTestsJsonContext.CreateSerializer();
+        using var storage = new FileStorage(root, serializer, ".json");
         var context = new TestEventSink();
-        var repository = new UnifiedSettingsDataRepository(
+        using var repository = new UnifiedSettingsDataRepository(
             storage,
-            new JsonSerializer(),
-            new DataRepositoryOptions
-            {
-                AutoBackup = true,
-                EnableEvents = true,
-            }, publishEvent: context.Publish);
+            serializer,
+            new DataRepositoryOptions { AutoBackup = true, EnableEvents = true },
+            publishEvent: context.Publish);
 
         var location1 = new TestDataLocation("settings/graphics");
         var location2 = new TestDataLocation("settings/audio");
@@ -546,14 +400,14 @@ public class PersistenceTests
         context.RegisterEvent<DataBatchSavedEvent>(_ => batchEventCount++);
         context.RegisterEvent<DataDeletedEvent>(_ => deletedEventCount++);
 
-        _ = await repository.LoadAsync<TestSimpleData>(location1);
-        await repository.SaveAsync(location1, new TestSimpleData { Value = 5 });
+        _ = await repository.LoadAsync<TestSimpleData>(location1).ConfigureAwait(false);
+        await repository.SaveAsync(location1, new TestSimpleData { Value = 5 }).ConfigureAwait(false);
         await repository.SaveAllAsync(
         [
             (location1, new TestSimpleData { Value = 6 }),
             (location2, new TestSimpleData { Value = 7 }),
-        ]);
-        await repository.DeleteAsync(location2);
+        ]).ConfigureAwait(false);
+        await repository.DeleteAsync(location2).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
@@ -564,12 +418,10 @@ public class PersistenceTests
         });
     }
 
-    /// <summary>Dispatches explicit repository notifications to typed test subscribers.</summary>
     private sealed class TestEventSink
     {
         private readonly Dictionary<Type, List<Action<object>>> _handlers = [];
 
-        /// <summary>Registers a typed subscriber without an architecture dependency.</summary>
         public void RegisterEvent<T>(Action<T> handler)
         {
             if (!_handlers.TryGetValue(typeof(T), out var handlers))
@@ -577,10 +429,10 @@ public class PersistenceTests
                 handlers = [];
                 _handlers.Add(typeof(T), handlers);
             }
+
             handlers.Add(value => handler((T)value));
         }
 
-        /// <summary>Publishes a notification using its concrete runtime type.</summary>
         public void Publish(object notification)
         {
             if (!_handlers.TryGetValue(notification.GetType(), out var handlers))
@@ -590,108 +442,60 @@ public class PersistenceTests
         }
     }
 
-    /// <summary>
-    ///     为统一设置仓库失败场景测试提供可切换的写入失败包装器。
-    /// </summary>
     private sealed class ToggleWriteFailureStorage(IStorage innerStorage, string failingKey) : IStorage
     {
-        /// <summary>
-        ///     获取或设置是否在目标键写入时主动抛出异常。
-        /// </summary>
         public bool ThrowOnWrite
         {
             get; set;
         }
 
-        /// <inheritdoc />
-        public bool Exists(string key)
-        {
-            return innerStorage.Exists(key);
-        }
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
+            innerStorage.ExistsAsync(key, cancellationToken);
 
-        /// <inheritdoc />
-        public Task<bool> ExistsAsync(string key)
-        {
-            return innerStorage.ExistsAsync(key);
-        }
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            innerStorage.ReadAsync<T>(key, cancellationToken);
 
-        /// <inheritdoc />
-        public T Read<T>(string key)
-        {
-            return innerStorage.Read<T>(key);
-        }
-
-        /// <inheritdoc />
-        public T Read<T>(string key, T defaultValue)
-        {
-            return innerStorage.Read(key, defaultValue);
-        }
-
-        /// <inheritdoc />
-        public Task<T> ReadAsync<T>(string key)
-        {
-            return innerStorage.ReadAsync<T>(key);
-        }
-
-        /// <inheritdoc />
-        public void Write<T>(string key, T value)
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
         {
             ThrowIfNeeded(key);
-            innerStorage.Write(key, value);
+            return innerStorage.WriteAsync(key, value, cancellationToken);
         }
 
-        /// <inheritdoc />
-        public Task WriteAsync<T>(string key, T value)
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) =>
+            innerStorage.DeleteAsync(key, cancellationToken);
+
+        public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
+            innerStorage.ReadSnapshotAsync(key, cancellationToken);
+
+        public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             ThrowIfNeeded(key);
-            return innerStorage.WriteAsync(key, value);
+            return innerStorage.WriteSnapshotAsync(key, snapshot, cancellationToken);
         }
 
-        /// <inheritdoc />
-        public void Delete(string key)
+        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
-            innerStorage.Delete(key);
+            ThrowIfNeeded(key);
+            return innerStorage.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
         }
 
-        /// <inheritdoc />
-        public Task DeleteAsync(string key)
-        {
-            return innerStorage.DeleteAsync(key);
-        }
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            innerStorage.ListDirectoriesAsync(path, cancellationToken);
 
-        /// <inheritdoc />
-        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
-        {
-            return innerStorage.ListDirectoriesAsync(path);
-        }
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            innerStorage.ListFilesAsync(path, cancellationToken);
 
-        /// <inheritdoc />
-        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
-        {
-            return innerStorage.ListFilesAsync(path);
-        }
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
+            innerStorage.DirectoryExistsAsync(path, cancellationToken);
 
-        /// <inheritdoc />
-        public Task<bool> DirectoryExistsAsync(string path)
-        {
-            return innerStorage.DirectoryExistsAsync(path);
-        }
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            innerStorage.CreateDirectoryAsync(path, cancellationToken);
 
-        /// <inheritdoc />
-        public Task CreateDirectoryAsync(string path)
-        {
-            return innerStorage.CreateDirectoryAsync(path);
-        }
-
-        /// <summary>
-        ///     在启用失败开关且命中目标键时抛出一致的写入失败异常。
-        /// </summary>
-        /// <param name="key">当前正在写入的存储键。</param>
         private void ThrowIfNeeded(string key)
         {
             if (ThrowOnWrite && string.Equals(key, failingKey, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("Simulated unified settings write failure.");
+                throw new IOException("Simulated unified settings write failure.");
             }
         }
     }

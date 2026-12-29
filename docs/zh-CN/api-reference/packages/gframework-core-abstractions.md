@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Core.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 24 |
-| 已记录类型数 | 118 |
+| 已记录类型数 | 119 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-core-abstractions)或 IDE IntelliSense。
@@ -45,7 +45,7 @@ generated: true
 | [`GFramework.Core.Abstractions.Serializer`](#ns-gframework-core-abstractions-serializer) | 2 |
 | [`GFramework.Core.Abstractions.State`](#ns-gframework-core-abstractions-state) | 6 |
 | [`GFramework.Core.Abstractions.StateManagement`](#ns-gframework-core-abstractions-statemanagement) | 11 |
-| [`GFramework.Core.Abstractions.Storage`](#ns-gframework-core-abstractions-storage) | 1 |
+| [`GFramework.Core.Abstractions.Storage`](#ns-gframework-core-abstractions-storage) | 2 |
 | [`GFramework.Core.Abstractions.Time`](#ns-gframework-core-abstractions-time) | 1 |
 | [`GFramework.Core.Abstractions.Utility.Numeric`](#ns-gframework-core-abstractions-utility-numeric) | 5 |
 | [`GFramework.Core.Abstractions.Versioning`](#ns-gframework-core-abstractions-versioning) | 1 |
@@ -1603,23 +1603,41 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 `public interface IStorage`
 
-存储接口，提供同步和异步的数据存储操作功能
+全异步存储接口，提供类型化键值读写、一等原始字节快照操作与虚拟目录查询能力。
+
+> 所有 I/O 操作均为异步并接收 `CancellationToken`，避免在具备同步上下文的宿主线程上产生同步阻塞死锁。 快照方法（`IStorage.ReadSnapshotAsync(string, CancellationToken)`、`IStorage.WriteSnapshotAsync(string, StorageSnapshot, CancellationToken)` 与 `IStorage.TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)`）以无损字节形式读写底层文件，天然支持 UTF-8 零反射编解码与乐观锁指纹校验。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool Exists(string key)` | 检查指定键的存储项是否存在 返回：如果键存在则返回true，否则返回false |
-| 方法 | `T Read<T>(string key)` | 读取指定键的值 返回：指定键对应的值 |
-| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键的值，如果键不存在则返回默认值 返回：指定键对应的值，如果键不存在则返回默认值 |
-| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录） 返回：表示异步操作的Task |
-| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键的存储项 返回：表示异步操作的Task |
-| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步将值写入指定键 返回：异步操作任务 |
-| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在 返回：如果目录存在则返回true，否则返回false |
-| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键的存储项是否存在 返回：如果键存在则返回true，否则返回false |
-| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称 返回：子目录名称列表 |
-| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称 返回：文件名称列表 |
-| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键的值 返回：指定键对应的值 |
-| 方法 | `void Delete(string key)` | 删除指定键的存储项 |
-| 方法 | `void Write<T>(string key, T value)` | 将值写入指定键 |
+| 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 异步创建目录（递归创建父目录）。 返回：表示异步创建完成的任务。 |
+| 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 异步删除指定键的存储项。 返回：表示异步删除完成的任务。 |
+| 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 异步将值序列化并写入指定键。 返回：表示异步写入完成的任务。 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 异步原子写入完整的原始字节快照，保留原始编码与未知字段。 返回：在原子替换完成后完成的异步任务。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | 异步检查指定路径的目录是否存在。 返回：如果目录存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | 异步检查指定键的存储项是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 仅当指定存储键尚不存在时，原子排他创建并写入原始字节快照；若目标已存在则不修改原内容并返回 `false`。 返回：目标原先不存在且创建成功时返回 `true`；目标已存在时返回 `false`。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | 异步列举指定路径下的所有子目录名称。 返回：子目录名称列表。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | 异步列举指定路径下的所有文件名称。 返回：文件名称列表。 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 异步无损读取指定键对应的完整原始字节快照，不执行业务反序列化或版本迁移。 返回：包含原始字节副本与 SHA-256 指纹的不可变快照。 |
+| 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 异步读取并反序列化指定键的值。 返回：指定键对应的反序列化对象。 |
+
+### `StorageSnapshot` {#type-gframework-core-abstractions-storage-storagesnapshot}
+
+`public sealed class StorageSnapshot`
+
+持有序列化文件的不可变字节副本及其 SHA-256 指纹，包括当前业务 DTO 未知的原始字段与编码前缀。
+
+> 用于无损备份、乐观锁指纹比对与跨版本文档恢复，避免经由当前 DTO 重序列化导致历史字段丢失。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `StorageSnapshot(byte[] bytes)` | 复制原始字节数组以建立独立所有权，防止调用方后续修改影响已批准的快照内容与指纹。 |
+| 构造函数 | `StorageSnapshot(ReadOnlySpan<byte> bytes)` | 复制只读字节跨度以建立不可变快照副本及其 SHA-256 指纹。 |
+| 属性 | `int Length { get; }` | 获取快照包含的原始字节长度。 |
+| 属性 | `string Fingerprint { get; }` | 获取原始文件字节的大写十六进制 SHA-256 指纹。 |
+| 方法 | `byte[] ToArray()` | 返回一份独立的原始字节数组副本，可用于原子原始文件写入。 返回：具有独立所有权的原始字节副本。 |
+| 方法 | `ReadOnlySpan<byte> AsSpan()` | 返回原始字节的只读跨度视图（零拷贝且保持不可变性）。 返回：指向内部不可变字节缓冲区的只读跨度。 |
+| 方法 | `string ReadText()` | 按与常规文件存储一致的 BOM 检测规则将快照字节解码为文本，不修改原始备份字节。 返回：解码后的序列化文本。 |
 
 ## `GFramework.Core.Abstractions.Time` {#ns-gframework-core-abstractions-time}
 

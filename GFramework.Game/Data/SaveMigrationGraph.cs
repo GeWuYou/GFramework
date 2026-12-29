@@ -110,8 +110,12 @@ public sealed class SaveMigrationGraph
     }
 
     /// <summary>Executes only the planned edges on private block copies and verifies every declared output version.</summary>
-    internal static async Task<SaveDataBlock> ConvertAsync(SaveDataBlock source,
-        IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)
+    /// <param name="source">Source versioned block.</param>
+    /// <param name="path">Planned migration steps returned by <see cref="Plan" />.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A newly converted independent <see cref="SaveDataBlock" />.</returns>
+    public static async Task<SaveDataBlock> ConvertAsync(SaveDataBlock source,
+        IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken = default)
     {
         var current = source.Clone();
         foreach (var step in path)

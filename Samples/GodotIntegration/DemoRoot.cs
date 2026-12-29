@@ -3,7 +3,9 @@
 
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Pause;
@@ -24,7 +26,6 @@ using GFramework.Godot.Storage;
 using GFramework.Godot.UI;
 using GFramework.Godot.Yaml.Config;
 using Godot;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -48,7 +49,7 @@ public partial class DemoRoot : Node, ISceneRoot
     private int _exitCode;
     private DemoArchitecture? _architecture;
     private GodotFileStorage? _storage;
-    private SaveRepository<DemoSave> _saves = null!;
+    private VersionedDocumentStore<DemoSave>? _saves;
     private UnifiedSettingsDataRepository _settings = null!;
     private GodotInputBindingStore _bindings = null!;
     private Node2D _sceneRoot = null!;
@@ -113,12 +114,15 @@ public partial class DemoRoot : Node, ISceneRoot
             await configLoader.LoadAsync(registry, _startupCancellation.Token).ConfigureAwait(true);
             Gameplay = registry.GetTable<int, GameplayConfig>("gameplay").Get(1);
 
-            var serializer = new JsonSerializer();
+            var serializer = DemoJsonContext.CreateSerializer();
             _storage = new GodotFileStorage(serializer);
-            _saves = new SaveRepository<DemoSave>(_storage, new SaveConfiguration
-            {
-                SaveRoot = _dataRootPath + "/saves",
-            }, new SaveRepositoryOptions<DemoSave> { GameId = "godot-integration", CurrentVersion = 1 });
+            _saves = new VersionedDocumentStore<DemoSave>(
+                _storage,
+                Slot1Key,
+                static save => JsonSerializer.SerializeToUtf8Bytes(save, DemoJsonContext.Default.DemoSave),
+                static bytes => JsonSerializer.Deserialize(bytes.Span, DemoJsonContext.Default.DemoSave) is { } parsed
+                    ? DocumentParseResult.Valid(parsed)
+                    : DocumentParseResult.Corrupt<DemoSave>("DemoSave payload deserialized to null."));
             _settings = new UnifiedSettingsDataRepository(_storage, serializer,
                 new DataRepositoryOptions { BasePath = _dataRootPath, EnableEvents = false });
             _settings.RegisterDataType(_settingsLocation, typeof(DemoPreferences));
@@ -325,15 +329,30 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
         labels.AddChild(_status);
     }
 
+    private string Slot1Key => _dataRootPath + "/saves/slot_1/save.json";
+
+    /// <summary>Loads slot 1 through the UTF-8 document store, preserving corrupt files on failure.</summary>
+    private async Task<DemoSave> LoadSlot1Async()
+    {
+        var result = await (_saves ?? throw new InvalidOperationException("Save store was not initialized."))
+            .LoadAsync(CancellationToken.None).ConfigureAwait(true);
+        if (result.IsValid && result.Value is not null)
+        {
+            return result.Value;
+        }
+
+        throw result.Error ?? new InvalidOperationException($"Failed to load slot 1 ({result.Status}).");
+    }
+
     /// <summary>Starts an unsaved run or loads a real slot, preserving corrupt data on load failure.</summary>
     private async Task StartGameAsync(bool loadExisting)
     {
-        if (loadExisting && !await _saves.ExistsAsync(1, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true))
+        if (loadExisting && !await _storage!.ExistsAsync(Slot1Key, CancellationToken.None).ConfigureAwait(true))
         {
             _status.Text = "Slot 1 does not exist yet. Start a new game and save first.";
             return;
         }
-        Save = loadExisting ? await _saves.LoadAsync(1, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true) : new DemoSave();
+        Save = loadExisting ? await LoadSlot1Async().ConfigureAwait(true) : new DemoSave();
         await Scenes.ReplaceAsync("play", cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
         await Ui.ClearAsync(cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
         var pauseBindings = _bindings.GetBindings(InputActions.DemoPause).Bindings;
@@ -344,7 +363,13 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
     private async Task SaveGameAsync()
     {
         Save.LastModified = DateTime.UtcNow;
-        await _saves.SaveAsync(1, Save, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
+        var saved = await (_saves ?? throw new InvalidOperationException("Save store was not initialized."))
+            .SaveAsync(Save, cancellationToken: CancellationToken.None).ConfigureAwait(true);
+        if (!saved.Succeeded)
+        {
+            throw saved.Error ?? new IOException($"Failed to save slot 1 ({saved.Status}).");
+        }
+
         _status.Text = "Slot 1 saved.";
     }
 
@@ -397,6 +422,8 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
         {
             try
             {
+                _saves?.Dispose();
+                _settings?.Dispose();
                 _storage?.Dispose();
                 _startupCancellation.Dispose();
             }

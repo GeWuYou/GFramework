@@ -64,7 +64,7 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.Storage;
 
-var serializer = new JsonSerializer();
+var serializer = new JsonSerializer(MySettingsJsonContext.Default);
 using var storage = new FileStorage("GameData", serializer, ".json");
 using var repository = new UnifiedSettingsDataRepository(
     storage,
@@ -119,7 +119,7 @@ public sealed class ConsoleAudioApplicator(AudioSettings data) : IResetApplyAble
 
 - **`SaveAllAsync()`**：立刻执行一次完整保存，适合玩家点击“确认保存”按钮时调用。
 - **`RequestSaveAsync()`**：合并高频保存请求。若当前已有写入正在执行，新的修改会被合并进下一轮写盘，既不丢失最后一次状态，也不阻塞 UI 拖动。
-- **`FlushAsync()`**：等待所有已受理的合并写盘周期全部落盘。**务必在应用退出或切后台前调用**。
+- **`FlushAsync()` / `StopAsync()` / `DiscardPending()`**：`FlushAsync()` 等待所有已受理的合并写盘周期全部落盘；`StopAsync()` 停止受理新修改（`IsAcceptingChanges == false`）、等待在途初始化并冲刷挂起写入；`DiscardPending()` 允许玩家在保存失败后显式放弃挂起修改以便退出。`SettingsModel<TRepository>` 同时实现 `IAsyncDisposable`，可在停止并落盘后自动释放可选的 `ownedResource`。
 
 ## 脱离快照克隆、线程约束与草稿弹窗 {#snapshot-and-drafts}
 
@@ -130,9 +130,9 @@ public sealed class ConsoleAudioApplicator(AudioSettings data) : IResetApplyAble
 因此，`SettingsModel<TRepository>` 会先在 `IGameDispatcher`（宿主线程）上，通过内部快照克隆器（`SettingsSnapshotCloner`）把每个 `ISettingsData` 克隆出一份完全脱离实时对象的副本，再把这份副本交给后台写入磁盘：
 
 - **自定义 `ISettingsData` 的两条零反射路径**：
-  1. 实现 `ICloneable`（返回非空、类型一致且与原对象引用隔离的新实例）；
-  2. 或者保持公开无参构造函数并实现 `ILoadableFrom<ISettingsData>.LoadFrom(...)`——通过 `model.GetData<T>()` 注册时，框架会直接生成 `new T()` + `LoadFrom(source)` 的零反射委托，完全兼容 NativeAOT。
-- **不满足条件时会怎样**：如果自定义设置类既没有 `ICloneable` 也没有公开无参构造函数，注册与应用仍能工作，但在调用 `SaveAllAsync` / `RequestSaveAsync` 捕获快照时会抛出 `NotSupportedException`。
+  1. 实现 `ICloneable`（返回非空、类型一致且与原对象引用隔离的新实例；内置 5 个设置模型均已实现 `ICloneable`，`[GenerateSettingsData]` 也会自动生成）；
+  2. 或者通过 `model.GetData<T>()` 注册带公开无参构造函数与 `LoadFrom(...)` 的类型，框架会在编译期泛型路径直接生成 `new T()` + `LoadFrom(source)` 的零反射委托。
+- **不满足条件时会怎样**：仅通过 `RegisterApplicator` 注册且未实现 `ICloneable` 的类型（未经过 `GetData<T>()`）在捕获快照时会直接抛出 `NotSupportedException`，`SettingsSnapshotCloner` 全程零反射。
 
 ::: warning 引擎宿主务必同时给 Model 和 System 注入主线程 `IGameDispatcher`
 默认的 `InlineGameDispatcher` 会在调用方当前线程直接运行。在 Godot 等单线程引擎中，请向 `SettingsModel<TRepository>` 和 `SettingsSystem` **同时**传入主线程调度器，确保快照捕获与引擎 API 调用都在主线程完成。
@@ -153,7 +153,7 @@ public sealed class ConsoleAudioApplicator(AudioSettings data) : IResetApplyAble
 
 1. 仓库不会静默用默认值覆写原文件，而是立刻进入**只读锁存状态**（`repository.IsReadOnlyLatched == true`，并在 `repository.LastLoadFailure` 保留原始异常）。
 2. 在锁存期间，任何 `SaveAsync`、`SaveAllAsync` 或 `DeleteAsync` 都会抛出 `InvalidOperationException`，保护现场不被自动保存破坏。
-3. 待玩家在弹窗中选择“重置为默认设置”后，调用 `repository.ClearReadOnlyLatch(reloadFromStorage: false)` 解锁并允许覆写；若玩家手工修好了文件，则调用 `repository.ClearReadOnlyLatch(reloadFromStorage: true)` 重新读取。
+3. 待玩家在弹窗中选择“重置为默认设置”后，调用 `await repository.ClearReadOnlyLatchAsync(reloadFromStorage: false)` 解锁并允许覆写；若玩家手工修好了文件，则调用 `await repository.ClearReadOnlyLatchAsync(reloadFromStorage: true)` 重新读取。
 
 ## 常见踩坑 {#common-pitfalls}
 
@@ -175,12 +175,12 @@ public sealed class ConsoleAudioApplicator(AudioSettings data) : IResetApplyAble
 | `IResetApplyAbleSettings` | `GFramework.Game.Abstractions.Setting` | 引擎应用器契约，声明 `Data`、`DataType`、`Reset()` 与 `ApplyAsync(...)` |
 | `SettingsDraftController<TDraft>` | `GFramework.Game.Setting` | 管理设置弹窗基准快照、实时预览、`IsDirty` 检测与取消回滚 |
 | `DefaultSettingsLocationProvider` | `GFramework.Game.Data` | 自动按 `snake_case` 派生设置分区键，支持 `.Register<T>(key)` 覆盖 |
-| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 把多个 `ISettingsData` 分区聚合读写到单个文件，支持 `LatchReadOnlyOnCorruptLoad` |
+| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 基于 UTF-8 `VersionedDocumentStore` + `SaveMigrationGraph` 以单层 JSON 聚合读写多个 `ISettingsData` 分区，支持 `LatchReadOnlyOnCorruptLoad` 与异步 `ClearReadOnlyLatchAsync` |
 
 ## 下一步 {#next-steps}
 
 <NextStepCards :columns="2" :items='[
   {"title": "应用 Godot 设置与本地化", "description": "直接使用内置的 GodotAudioSettings、GodotGraphicsSettings 与 GodotLocalizationSettings。", "href": "/godot/setting", "badge": "Godot"},
   {"title": "输入绑定与 UI 动作", "description": "将玩家改键增量保存到 InputBindingsSettings 并接入输入系统。", "href": "/game/input", "badge": "输入"},
-  {"title": "数据与版本化存档", "description": "用 SaveRepository 与 VersionedDocumentStore 保护玩家的游戏进度。", "href": "/game/data", "badge": "持久化"}
+  {"title": "数据与版本化存档", "description": "用 VersionedDocumentStore 与 GuardedSaveWorkflow 保护玩家的游戏进度。", "href": "/game/data", "badge": "持久化"}
 ]' />

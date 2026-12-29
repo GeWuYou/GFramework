@@ -133,7 +133,7 @@ public sealed class SettingsModelCoalescingTests
     [Test]
     public async Task InputBindingsSettings_Should_RoundTripThroughUnifiedRepositoryAndCloneDetached()
     {
-        var serializer = new JsonSerializer();
+        var serializer = GameTestsJsonContext.CreateSerializer();
         var storage = new InMemoryStorage(serializer);
         var locationProvider = new DefaultSettingsLocationProvider();
         var repository = new UnifiedSettingsDataRepository(

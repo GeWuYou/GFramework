@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
@@ -13,11 +14,11 @@ using GFramework.Core.Abstractions.Storage;
 namespace GFramework.Networking.Steam.Storage;
 
 /// <summary>
-///     基于 <see cref="ISteamRemoteStorage" /> 的 <see cref="IStorage" /> 实现：
-///     将框架标准键值存储契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节、UTF-8 文本与自定义 <see cref="ISerializer" />。
+///     基于 <see cref="ISteamRemoteStorage" /> 的全异步 <see cref="IStorage" /> 实现：
+///     将框架标准键值存储与无损快照契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节快照、UTF-8 文本与自定义 <see cref="ISerializer" />。
 /// </summary>
 /// <param name="remoteStorage">底层 Steam Remote Storage 后端。</param>
-/// <param name="serializer">用于对象类型读写的序列化器；仅读写 <see cref="byte" />[] 或 <see cref="string" /> 时可省略。</param>
+/// <param name="serializer">用于对象类型读写的序列化器；仅读写原始快照、<see cref="byte" />[] 或 <see cref="string" /> 时可省略。</param>
 /// <param name="keyPrefix">可选的云端键前缀（例如 <c>"saves"</c>）。</param>
 /// <exception cref="ArgumentNullException"><paramref name="remoteStorage" /> 为 <see langword="null" /> 时抛出。</exception>
 public sealed class SteamCloudStorage(
@@ -27,6 +28,7 @@ public sealed class SteamCloudStorage(
 {
     private readonly ISerializer? _serializer = serializer;
     private readonly string _keyPrefix = NormalizePrefix(keyPrefix);
+    private readonly System.Threading.Lock _exclusiveGate = new();
 
     /// <summary>获取底层 <see cref="ISteamRemoteStorage" /> 实例。</summary>
     public ISteamRemoteStorage RemoteStorage
@@ -35,77 +37,106 @@ public sealed class SteamCloudStorage(
     } = remoteStorage ?? throw new ArgumentNullException(nameof(remoteStorage));
 
     /// <inheritdoc />
-    public bool Exists(string key) => ExistsCore(key);
-
-    /// <inheritdoc />
-    public Task<bool> ExistsAsync(string key) => Task.FromResult(ExistsCore(key));
-
-    /// <inheritdoc />
-    public T Read<T>(string key) => ReadCore<T>(key);
-
-    /// <inheritdoc />
-    public T Read<T>(string key, T defaultValue)
+    public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
     {
-        var resolvedKey = ResolveKey(key);
-        var payload = RemoteStorage.ReadAllBytes(resolvedKey);
-        return payload is null ? defaultValue : DecodePayload<T>(payload);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(RemoteStorage.FileExists(ResolveKey(key)));
     }
 
     /// <inheritdoc />
-    public Task<T> ReadAsync<T>(string key) => Task.FromResult(ReadCore<T>(key));
-
-    /// <inheritdoc />
-    public void Write<T>(string key, T value) => WriteCore(key, value);
-
-    /// <inheritdoc />
-    public Task WriteAsync<T>(string key, T value)
+    public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default)
     {
-        WriteCore(key, value);
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public void Delete(string key) => DeleteCore(key);
-
-    /// <inheritdoc />
-    public Task DeleteAsync(string key)
-    {
-        DeleteCore(key);
-        return Task.CompletedTask;
-    }
-
-    private bool ExistsCore(string key) => RemoteStorage.FileExists(ResolveKey(key));
-
-    private T ReadCore<T>(string key)
-    {
+        cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
         var payload = RemoteStorage.ReadAllBytes(resolvedKey)
             ?? throw new FileNotFoundException($"Steam Cloud file '{resolvedKey}' was not found.", resolvedKey);
-        return DecodePayload<T>(payload);
+        return Task.FromResult(DecodePayload<T>(payload));
     }
 
-    private void WriteCore<T>(string key, T value)
+    /// <inheritdoc />
+    public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
         var payload = EncodePayload(value);
         if (!RemoteStorage.WriteAllBytes(resolvedKey, payload))
         {
             throw new IOException($"Failed to write Steam Cloud file '{resolvedKey}'.");
         }
+
+        return Task.CompletedTask;
     }
 
-    private void DeleteCore(string key)
+    /// <inheritdoc />
+    public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
         if (RemoteStorage.FileExists(resolvedKey))
         {
             _ = RemoteStorage.DeleteFile(resolvedKey);
         }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
+    public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var resolvedKey = ResolveKey(key);
+        var payload = RemoteStorage.ReadAllBytes(resolvedKey)
+            ?? throw new FileNotFoundException($"Steam Cloud file '{resolvedKey}' was not found.", resolvedKey);
+        return Task.FromResult(new StorageSnapshot(payload));
+    }
+
+    /// <inheritdoc />
+    public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var resolvedKey = ResolveKey(key);
+        if (!RemoteStorage.WriteAllBytes(resolvedKey, snapshot.ToArray()))
+        {
+            throw new IOException($"Failed to write Steam Cloud snapshot '{resolvedKey}'.");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> TryCreateSnapshotAsync(
+        string key,
+        StorageSnapshot snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var resolvedKey = ResolveKey(key);
+        var payload = snapshot.ToArray();
+
+        // 在同一进程内串行化“存在性检查 -> 首次写入”，避免并发排他建档竞态。
+        lock (_exclusiveGate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (RemoteStorage.FileExists(resolvedKey))
+            {
+                return Task.FromResult(false);
+            }
+
+            if (!RemoteStorage.WriteAllBytes(resolvedKey, payload))
+            {
+                throw new IOException($"Failed to create Steam Cloud snapshot '{resolvedKey}'.");
+            }
+
+            return Task.FromResult(true);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var dirPrefix = ResolveDirectoryPrefix(path);
         var directories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in RemoteStorage.ListFiles())
@@ -126,8 +157,9 @@ public sealed class SteamCloudStorage(
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
+    public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var dirPrefix = ResolveDirectoryPrefix(path);
         var files = new List<string>();
         foreach (var file in RemoteStorage.ListFiles())
@@ -148,8 +180,9 @@ public sealed class SteamCloudStorage(
     }
 
     /// <inheritdoc />
-    public Task<bool> DirectoryExistsAsync(string path)
+    public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var dirPrefix = ResolveDirectoryPrefix(path);
         if (dirPrefix.Length == 0)
         {
@@ -168,8 +201,9 @@ public sealed class SteamCloudStorage(
     }
 
     /// <inheritdoc />
-    public Task CreateDirectoryAsync(string path)
+    public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _ = ResolveDirectoryPrefix(path);
         return Task.CompletedTask;
     }

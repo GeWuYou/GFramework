@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 127 |
+| Documented Types | 121 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -29,7 +29,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Audio`](#ns-gframework-game-abstractions-audio) | 2 |
 | [`GFramework.Game.Abstractions.Config`](#ns-gframework-game-abstractions-config) | 7 |
 | [`GFramework.Game.Abstractions.Content`](#ns-gframework-game-abstractions-content) | 13 |
-| [`GFramework.Game.Abstractions.Data`](#ns-gframework-game-abstractions-data) | 16 |
+| [`GFramework.Game.Abstractions.Data`](#ns-gframework-game-abstractions-data) | 14 |
 | [`GFramework.Game.Abstractions.Data.Events`](#ns-gframework-game-abstractions-data-events) | 4 |
 | [`GFramework.Game.Abstractions.Enums`](#ns-gframework-game-abstractions-enums) | 3 |
 | [`GFramework.Game.Abstractions.Input`](#ns-gframework-game-abstractions-input) | 12 |
@@ -37,9 +37,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
-| [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 5 |
+| [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
 
 ## `GFramework.Game.Abstractions.Asset` {#ns-gframework-game-abstractions-asset}
@@ -487,18 +487,6 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | --- | --- | --- |
 | Method | `IDataLocation GetLocation(Type type)` | — |
 
-### `IDataRepository` {#type-gframework-game-abstractions-data-idatarepository}
-
-`public interface IDataRepository`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | — |
-| Method | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
-| Method | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | — |
-
 ### `IRepository<TKey, TValue>` {#type-gframework-game-abstractions-data-irepository-2}
 
 `public interface IRepository<TKey, TValue>`
@@ -513,25 +501,18 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | Method | `void Clear()` | — |
 | Method | `void Remove(TKey key)` | — |
 
-### `ISaveRepository<TSaveData>` {#type-gframework-game-abstractions-data-isaverepository-1}
-
-`public interface ISaveRepository<TSaveData>`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `Task DeleteAsync(int slot, CancellationToken cancellationToken)` | — |
-| Method | `Task SaveAsync(int slot, TSaveData data, CancellationToken cancellationToken)` | — |
-| Method | `Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken)` | — |
-| Method | `Task<IReadOnlyList<int>> ListSlotsAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | — |
-
 ### `ISettingsDataRepository` {#type-gframework-game-abstractions-data-isettingsdatarepository}
 
 `public interface ISettingsDataRepository`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
+| Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
+| Method | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
 | Method | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | — |
 | Method | `void RegisterDataType(IDataLocation location, Type type)` | — |
 
 ### `IVersionedData` {#type-gframework-game-abstractions-data-iversioneddata}
@@ -1075,35 +1056,25 @@ Describes the observable outcome of a completed scene operation.
 
 `public interface ISettingsData`
 
-### `ISettingsMigration` {#type-gframework-game-abstractions-setting-isettingsmigration}
-
-`public interface ISettingsMigration`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Property | `int FromVersion { get; }` | — |
-| Property | `int ToVersion { get; }` | — |
-| Property | `Type SettingsType { get; }` | — |
-| Method | `ISettingsData Migrate(ISettingsData oldData)` | — |
-
 ### `ISettingsModel` {#type-gframework-game-abstractions-setting-isettingsmodel}
 
 `public interface ISettingsModel`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Property | `bool IsAcceptingChanges { get; }` | — |
 | Property | `bool IsInitialized { get; }` | — |
 | Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | — |
 | Method | `IEnumerable<ISettingsData> AllData()` | — |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | — |
-| Method | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | — |
 | Method | `T GetData<T>()` | — |
 | Method | `T? GetApplicator<T>()` | — |
-| Method | `Task ApplyAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task RequestSaveAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task StopAsync(CancellationToken cancellationToken)` | — |
+| Method | `void DiscardPending()` | — |
 | Method | `void Reset<T>()` | — |
 | Method | `void ResetAll()` | — |
 
@@ -1120,6 +1091,8 @@ Describes the observable outcome of a completed scene operation.
 | Method | `Task ResetAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task ResetAsync<T>(CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task StopAsync(CancellationToken cancellationToken)` | — |
+| Method | `void DiscardPending()` | — |
 
 ## `GFramework.Game.Abstractions.Setting.Data` {#ns-gframework-game-abstractions-setting-data}
 
@@ -1140,6 +1113,7 @@ Describes the observable outcome of a completed scene operation.
 | Property | `float UiScale { get; set; }` | — |
 | Property | `int TextScaleIndex { get; set; }` | — |
 | Property | `int Version { get; set; }` | Inherited documentation. |
+| Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | Inherited documentation. |
 | Method | `void Reset()` | Inherited documentation. |
 
@@ -1159,6 +1133,7 @@ Describes the observable outcome of a completed scene operation.
 | Property | `float SfxVolume { get; set; }` | — |
 | Property | `float UiVolume { get; set; }` | — |
 | Property | `int Version { get; set; }` | — |
+| Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | — |
 | Method | `void Reset()` | — |
 
@@ -1177,6 +1152,7 @@ Describes the observable outcome of a completed scene operation.
 | Property | `int Version { get; set; }` | — |
 | Property | `int? MaxFps { get; set; }` | — |
 | Property | `WindowDisplayMode WindowMode { get; set; }` | — |
+| Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | — |
 | Method | `void Reset()` | — |
 
@@ -1204,6 +1180,7 @@ Describes the observable outcome of a completed scene operation.
 | Property | `DateTime LastModified { get; set; }` | — |
 | Property | `int Version { get; set; }` | — |
 | Property | `string Language { get; set; }` | — |
+| Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | — |
 | Method | `void Reset()` | — |
 
@@ -1219,14 +1196,6 @@ Describes the observable outcome of a completed scene operation.
 
 ## `GFramework.Game.Abstractions.Storage` {#ns-gframework-game-abstractions-storage}
 
-### `IExclusiveSnapshotStorage` {#type-gframework-game-abstractions-storage-iexclusivesnapshotstorage}
-
-`public interface IExclusiveSnapshotStorage`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | — |
-
 ### `IFileStorage` {#type-gframework-game-abstractions-storage-ifilestorage}
 
 `public interface IFileStorage`
@@ -1234,31 +1203,6 @@ Describes the observable outcome of a completed scene operation.
 ### `IScopedStorage` {#type-gframework-game-abstractions-storage-iscopedstorage}
 
 `public interface IScopedStorage`
-
-### `IStorageBackup` {#type-gframework-game-abstractions-storage-istoragebackup}
-
-`public interface IStorageBackup`
-
-Optional lossless snapshot capability. Ordinary `IStorage` implementers need not implement it; content recovery requires it before invoking any destructive game repair hook. Implementations serialize access with their normal per-key lock and atomically replace destination files.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Interprets the captured bytes with this storage's configured serializer. Returns: A new object, never an in-memory active game instance. |
-| Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Atomically writes the exact snapshot bytes to another storage key. Returns: Completion after the replacement has finished. |
-| Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Captures the complete serialized file without interpreting or migrating it. Returns: An immutable snapshot and fingerprint. |
-
-### `StorageSnapshot` {#type-gframework-game-abstractions-storage-storagesnapshot}
-
-`public sealed class StorageSnapshot`
-
-Owns an immutable copy of a serialized file, including fields unknown to a game DTO. Used for recovery approval fingerprints and lossless backups rather than reserializing old data.
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `StorageSnapshot(byte[] bytes)` | Copies bytes so later caller mutation cannot change an approved snapshot. |
-| Property | `string Fingerprint { get; }` | Gets the SHA-256 fingerprint of the original file bytes. |
-| Method | `byte[] ToArray()` | Returns a copy suitable for an atomic raw-file write. Returns: Original bytes, with independent ownership. |
-| Method | `string ReadText()` | Decodes serialized text using the same BOM detection as ordinary file storage reads. Returns: Serialized text, without changing the original backup bytes. |
 
 ## `GFramework.Game.Abstractions.UI` {#ns-gframework-game-abstractions-ui}
 

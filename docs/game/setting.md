@@ -64,7 +64,7 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.Storage;
 
-var serializer = new JsonSerializer();
+var serializer = new JsonSerializer(MySettingsJsonContext.Default);
 using var storage = new FileStorage("GameData", serializer, ".json");
 using var repository = new UnifiedSettingsDataRepository(
     storage,
@@ -119,7 +119,7 @@ public sealed class ConsoleAudioApplicator(AudioSettings data) : IResetApplyAble
 
 - **`SaveAllAsync()`**: performs an immediate full save—ideal for an explicit "Apply / Save" button.
 - **`RequestSaveAsync()`**: coalesces overlapping writes during rapid UI edits. If a write is already in flight, subsequent mutations roll into one follow-up write cycle so nothing is lost and the UI stays smooth.
-- **`FlushAsync()`**: awaits completion of all pending coalesced save cycles. **Always call this during shutdown or app pause.**
+- **`FlushAsync()` / `StopAsync()` / `DiscardPending()`**: `FlushAsync()` awaits completion of all pending coalesced save cycles; `StopAsync()` stops accepting edits (`IsAcceptingChanges == false`), joins any in-flight initialization, and flushes pending writes; `DiscardPending()` abandons failed pending writes when the user chooses to exit anyway. `SettingsModel<TRepository>` also implements `IAsyncDisposable` to drain pending writes and release an optional `ownedResource`.
 
 ## Detached snapshot cloning, threading, and drafts {#snapshot-and-drafts}
 
@@ -130,9 +130,9 @@ While `SettingsModel<TRepository>` writes settings on a background task, the pla
 To prevent this, `SettingsModel<TRepository>` runs its internal snapshot cloner (`SettingsSnapshotCloner`) on the host `IGameDispatcher` first, creating an isolated copy of each `ISettingsData` before handing it off to disk I/O:
 
 - **Two zero-reflection paths for custom `ISettingsData` types**:
-  1. Implement `ICloneable` returning a non-null, exact-type detached copy; or
-  2. Expose a public parameterless constructor plus `ILoadableFrom<ISettingsData>.LoadFrom(...)`—when registered via `model.GetData<T>()`, the framework creates a zero-reflection `new T()` + `LoadFrom(source)` delegate that is 100% NativeAOT-safe.
-- **What happens if neither is available**: registration and `ApplyAllAsync` still work, but calling `SaveAllAsync` / `RequestSaveAsync` throws `NotSupportedException` when attempting to capture a detached snapshot.
+  1. Implement `ICloneable` returning a non-null, exact-type detached copy (all 5 built-in settings types implement `ICloneable`, and `[GenerateSettingsData]` generates it automatically); or
+  2. Register via `model.GetData<T>()` with a public parameterless constructor plus `LoadFrom(...)`, which compiles a zero-reflection `new T()` + `LoadFrom(source)` delegate.
+- **What happens if neither is available**: non-`ICloneable` types registered only via `RegisterApplicator` (without `GetData<T>()`) throw `NotSupportedException` during snapshot capture because `SettingsSnapshotCloner` performs zero reflection.
 
 ::: warning Inject a host-thread `IGameDispatcher` into BOTH Model and System
 The default `InlineGameDispatcher` runs synchronously on whatever thread resumes the continuation. In single-threaded engines like Godot, pass your main-thread `IGameDispatcher` to **both** `SettingsModel<TRepository>` and `SettingsSystem` so snapshot capture and engine API calls stay on the main thread.
@@ -153,7 +153,7 @@ Passing `new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true }` to `Un
 
 1. If loading `settings.json` (or any section inside it) fails, the repository enters a **read-only latch** (`repository.IsReadOnlyLatched == true`) and preserves the failure in `repository.LastLoadFailure`.
 2. While latched, `SaveAsync`, `SaveAllAsync`, and `DeleteAsync` throw `InvalidOperationException`, stopping background auto-saves from clobbering the corrupt file with defaults.
-3. Once the player confirms a reset, call `repository.ClearReadOnlyLatch(reloadFromStorage: false)` to allow overwriting with fresh defaults—or `ClearReadOnlyLatch(reloadFromStorage: true)` if the player repaired the file on disk.
+3. Once the player confirms a reset, call `await repository.ClearReadOnlyLatchAsync(reloadFromStorage: false)` to allow overwriting with fresh defaults—or `await repository.ClearReadOnlyLatchAsync(reloadFromStorage: true)` if the player repaired the file on disk.
 
 ## Common pitfalls {#common-pitfalls}
 
@@ -175,12 +175,12 @@ Passing `new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true }` to `Un
 | `IResetApplyAbleSettings` | `GFramework.Game.Abstractions.Setting` | Applicator contract exposing `Data`, `DataType`, `Reset()`, and `ApplyAsync(...)` |
 | `SettingsDraftController<TDraft>` | `GFramework.Game.Setting` | Manages baseline vs. draft snapshots, live preview, `IsDirty` detection, and cancel rollback |
 | `DefaultSettingsLocationProvider` | `GFramework.Game.Data` | Derives `snake_case` section keys automatically with `.Register<T>(key)` overrides |
-| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Persists multiple `ISettingsData` sections into one file with optional `LatchReadOnlyOnCorruptLoad` |
+| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Persists multiple `ISettingsData` sections as single-layer UTF-8 JSON via `VersionedDocumentStore` + `SaveMigrationGraph`, with `LatchReadOnlyOnCorruptLoad` and async `ClearReadOnlyLatchAsync` |
 
 ## Where to go next {#next-steps}
 
 <NextStepCards :columns="2" :items='[
   {"title": "Apply Godot Settings & Localization", "description": "Use built-in GodotAudioSettings, GodotGraphicsSettings, and GodotLocalizationSettings.", "href": "/godot/setting", "badge": "Godot"},
   {"title": "Input Bindings & UI Actions", "description": "Persist player keybinding overrides through InputBindingsSettings.", "href": "/game/input", "badge": "Input"},
-  {"title": "Data & Versioned Saves", "description": "Protect gameplay saves with SaveRepository and VersionedDocumentStore.", "href": "/game/data", "badge": "Persistence"}
+  {"title": "Data & Versioned Saves", "description": "Protect gameplay saves with VersionedDocumentStore and GuardedSaveWorkflow.", "href": "/game/data", "badge": "Persistence"}
 ]' />

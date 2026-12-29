@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 16 |
-| 已记录类型数 | 127 |
+| 已记录类型数 | 121 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-abstractions)或 IDE IntelliSense。
@@ -29,7 +29,7 @@ generated: true
 | [`GFramework.Game.Abstractions.Audio`](#ns-gframework-game-abstractions-audio) | 2 |
 | [`GFramework.Game.Abstractions.Config`](#ns-gframework-game-abstractions-config) | 7 |
 | [`GFramework.Game.Abstractions.Content`](#ns-gframework-game-abstractions-content) | 13 |
-| [`GFramework.Game.Abstractions.Data`](#ns-gframework-game-abstractions-data) | 16 |
+| [`GFramework.Game.Abstractions.Data`](#ns-gframework-game-abstractions-data) | 14 |
 | [`GFramework.Game.Abstractions.Data.Events`](#ns-gframework-game-abstractions-data-events) | 4 |
 | [`GFramework.Game.Abstractions.Enums`](#ns-gframework-game-abstractions-enums) | 3 |
 | [`GFramework.Game.Abstractions.Input`](#ns-gframework-game-abstractions-input) | 12 |
@@ -37,9 +37,9 @@ generated: true
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
-| [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 5 |
+| [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
 
 ## `GFramework.Game.Abstractions.Asset` {#ns-gframework-game-abstractions-asset}
@@ -505,20 +505,6 @@ generated: true
 | --- | --- | --- |
 | 方法 | `IDataLocation GetLocation(Type type)` | 获取指定类型的数据位置 返回：与指定类型关联的数据位置对象 |
 
-### `IDataRepository` {#type-gframework-game-abstractions-data-idatarepository}
-
-`public interface IDataRepository`
-
-定义数据仓库接口，提供异步的数据加载、保存、检查存在性和删除操作
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的数据 返回：返回异步操作任务 |
-| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个数据项到各自的位置 返回：返回异步操作任务 |
-| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 返回：返回异步操作任务 |
-| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步检查指定位置是否存在数据 返回：返回布尔值，表示数据是否存在 |
-| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：返回加载的数据对象 |
-
 ### `IRepository<TKey, TValue>` {#type-gframework-game-abstractions-data-irepository-2}
 
 `public interface IRepository<TKey, TValue>`
@@ -535,32 +521,21 @@ generated: true
 | 方法 | `void Clear()` | 清空仓储中的所有数据 |
 | 方法 | `void Remove(TKey key)` | 从仓储中移除指定键的项 |
 
-### `ISaveRepository<TSaveData>` {#type-gframework-game-abstractions-data-isaverepository-1}
-
-`public interface ISaveRepository<TSaveData>`
-
-存档仓库接口，管理基于槽位的存档系统
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Task DeleteAsync(int slot, CancellationToken cancellationToken)` | 删除指定槽位的存档 |
-| 方法 | `Task SaveAsync(int slot, TSaveData data, CancellationToken cancellationToken)` | 保存存档到指定槽位 |
-| 方法 | `Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken)` | 检查指定槽位是否存在存档 返回：如果存档存在返回true，否则返回false |
-| 方法 | `Task<IReadOnlyList<int>> ListSlotsAsync(CancellationToken cancellationToken)` | 列出所有有效的存档槽位 返回：包含所有有效存档槽位编号的只读列表，按升序排列 |
-| 方法 | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | 加载指定槽位的存档 返回：存档数据对象，如果不存在则返回新实例 |
-
 ### `ISettingsDataRepository` {#type-gframework-game-abstractions-data-isettingsdatarepository}
 
 `public interface ISettingsDataRepository`
 
-定义设置数据仓库接口，用于管理应用程序设置数据的存储和检索
-
-> 该接口继承自IDataRepository，专门用于处理配置设置相关的数据操作
+定义设置数据仓库接口，用于管理应用程序设置数据的异步加载、保存、删除与类型注册。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | 异步加载所有设置项 返回：返回一个包含所有设置键值对的字典，其中键为设置名称，值为对应的设置数据对象 |
-| 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 注册数据类型到类型注册表中 |
+| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的设置数据。 返回：表示异步删除完成的任务。 |
+| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个设置数据项。 返回：表示异步批量保存完成的任务。 |
+| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存指定位置的设置数据。 返回：表示异步保存完成的任务。 |
+| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步检查指定位置是否存在设置数据。 返回：如果存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | 异步加载所有已注册类型的设置项。 返回：包含所有已加载设置键值对的字典。 |
+| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的设置数据。 返回：加载的设置数据对象；不存在时返回默认新实例。 |
+| 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 将指定设置位置与运行时数据类型注册到仓库类型映射表中。 |
 
 ### `IVersionedData` {#type-gframework-game-abstractions-data-iversioneddata}
 
@@ -1179,41 +1154,29 @@ generated: true
 
 定义游戏设置数据的接口 该接口继承自IData和IResettable接口，提供数据管理和重置功能
 
-### `ISettingsMigration` {#type-gframework-game-abstractions-setting-isettingsmigration}
-
-`public interface ISettingsMigration`
-
-定义设置数据迁移接口，用于处理不同版本设置数据之间的转换
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `int FromVersion { get; }` | 获取源版本号（迁移前的版本） |
-| 属性 | `int ToVersion { get; }` | 获取目标版本号（迁移后的版本） |
-| 属性 | `Type SettingsType { get; }` | 获取要迁移的设置类型 |
-| 方法 | `ISettingsData Migrate(ISettingsData oldData)` | 执行设置数据迁移操作 返回：迁移后的新版设置数据 |
-
 ### `ISettingsModel` {#type-gframework-game-abstractions-setting-isettingsmodel}
 
 `public interface ISettingsModel`
 
-设置模型接口： - 管理 Settings Data 的生命周期 - 管理并编排 Settings Applicator - 管理 Settings Migration
+设置模型接口： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 管理并暴露 Settings Applicator 注册表（由 `ISettingsSystem` 统一编排应用）
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `bool IsInitialized { get; }` | 获取一个布尔值，指示当前对象是否已初始化。 返回：如果对象已初始化，则返回 true；否则返回 false。 |
-| 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 获取所有设置应用器 返回：所有设置应用器的集合 |
-| 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有已创建的设置数据 返回：所有已创建的设置数据集合 |
-| 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器 返回：当前设置模型实例，支持链式调用 |
-| 方法 | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | 注册设置迁移器 返回：当前设置模型实例，支持链式调用 |
-| 方法 | `T GetData<T>()` | 获取指定类型的设置数据（唯一实例） 返回：指定类型的设置数据实例 |
-| 方法 | `T? GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
-| 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 返回：异步操作任务 |
+| 属性 | `bool IsAcceptingChanges { get; }` | 获取一个布尔值，指示当前设置模型是否仍在接收新的合并保存请求（未进入停止或释放阶段）。 |
+| 属性 | `bool IsInitialized { get; }` | 获取一个布尔值，指示当前设置模型是否已完成初始化。 |
+| 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 获取所有已注册的设置应用器。 返回：所有设置应用器的集合。 |
+| 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有已创建的设置数据。 返回：所有已创建的设置数据集合。 |
+| 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器。 返回：当前设置模型实例，支持链式调用。 |
+| 方法 | `T GetData<T>()` | 获取指定类型的设置数据（唯一实例）。 返回：指定类型的设置数据实例。 |
+| 方法 | `T? GetApplicator<T>()` | 获取指定类型的设置应用器。 返回：设置应用器实例，如果不存在则返回 `null`。 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 等待当前进行中的合并保存循环完成；若存在尚未持久化的待写修订（例如上次写入失败后），则立即发起一次写入并等待完成。 返回：所有已请求设置修订均已落盘后完成的任务。 |
-| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化所有设置数据（加载 + 迁移） 返回：异步操作任务 |
+| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化所有设置数据（从底层仓库加载并回填至已注册设置实例）。 返回：表示初始化完成的异步任务。 |
 | 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 请求以合并写盘方式保存所有设置数据。 返回：在至少覆盖本次请求修订的写入完成后完成的任务。 |
-| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 保存所有设置数据 返回：异步操作任务 |
-| 方法 | `void Reset<T>()` | 重置指定类型的设置 |
-| 方法 | `void ResetAll()` | 重置所有设置数据与应用器 |
+| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 立即保存所有设置数据。 返回：表示保存完成的异步任务。 |
+| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 立即停止接收新的合并保存请求，等待在途初始化并冲刷最后一批待写设置；失败后可重复调用重试。 返回：在宿主退出前需要等待完成的任务。 |
+| 方法 | `void DiscardPending()` | 放弃尚未落盘的挂起修改标记，使后续 `ISettingsModel.FlushAsync(CancellationToken)`、`ISettingsModel.StopAsync(CancellationToken)` 或 `IAsyncDisposable.DisposeAsync()` 可在明确放弃重试时顺利完成释放。 |
+| 方法 | `void Reset<T>()` | 重置指定类型的设置数据。 |
+| 方法 | `void ResetAll()` | 重置所有设置数据与应用器。 |
 
 ### `ISettingsSystem` {#type-gframework-game-abstractions-setting-isettingssystem}
 
@@ -1230,6 +1193,8 @@ generated: true
 | 方法 | `Task ResetAllAsync(CancellationToken cancellationToken)` | 重置所有设置 返回：表示异步操作的任务 |
 | 方法 | `Task ResetAsync<T>(CancellationToken cancellationToken)` | 重置指定类型的设置数据，并重新应用所有关联到该数据类型的已注册应用器。 返回：表示异步操作的任务。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 保存所有设置 返回：表示异步操作的任务 |
+| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 立即停止接收新的合并设置写入请求，等待初始化与最后一批待写修订落盘。 返回：在宿主退出前需要等待完成的异步任务。 |
+| 方法 | `void DiscardPending()` | 放弃尚未落盘的挂起设置修订标记，允许后续停止或释放流程跳过失败重试。 |
 
 ## `GFramework.Game.Abstractions.Setting.Data` {#ns-gframework-game-abstractions-setting-data}
 
@@ -1252,6 +1217,7 @@ generated: true
 | 属性 | `float UiScale { get; set; }` | 获取或设置全局界面缩放倍率（范围 `[0.75, 1.5]`，默认 `1.0f`）。 |
 | 属性 | `int TextScaleIndex { get; set; }` | 获取或设置全局文字缩放档位索引（非负整数，默认 `0`）。 |
 | 属性 | `int Version { get; set; }` | 继承自基类或接口文档。 |
+| 方法 | `object Clone()` | 创建脱离当前实例的无障碍设置独立副本。 返回：新的 `AccessibilitySettings` 副本。 |
 | 方法 | `void LoadFrom(ISettingsData source)` | 继承自基类或接口文档。 |
 | 方法 | `void Reset()` | 继承自基类或接口文档。 |
 
@@ -1273,6 +1239,7 @@ generated: true
 | 属性 | `float SfxVolume { get; set; }` | 获取或设置音效音量，控制SFX的播放音量 |
 | 属性 | `float UiVolume { get; set; }` | 获取或设置界面交互音效总线线性音量，默认值为 `1.0f`。 |
 | 属性 | `int Version { get; set; }` | 获取或设置设置数据的版本号 |
+| 方法 | `object Clone()` | 创建脱离当前实例的音频设置独立副本。 返回：新的 `AudioSettings` 副本。 |
 | 方法 | `void LoadFrom(ISettingsData source)` | 从指定的数据源加载音频设置 |
 | 方法 | `void Reset()` | 重置音频设置为默认值 |
 
@@ -1293,6 +1260,7 @@ generated: true
 | 属性 | `int Version { get; set; }` | 获取或设置设置数据的版本号 |
 | 属性 | `int? MaxFps { get; set; }` | 获取或设置可选的最大帧率上限；为 `null` 时表示不修改引擎帧率上限，`0` 表示不限制。 |
 | 属性 | `WindowDisplayMode WindowMode { get; set; }` | 获取或设置窗口显示模式。 |
+| 方法 | `object Clone()` | 创建脱离当前实例的图形设置独立副本。 返回：新的 `GraphicsSettings` 副本。 |
 | 方法 | `void LoadFrom(ISettingsData source)` | 从指定的数据源加载图形设置 |
 | 方法 | `void Reset()` | 重置图形设置为默认值 |
 
@@ -1326,6 +1294,7 @@ generated: true
 | 属性 | `DateTime LastModified { get; set; }` | 获取或设置设置数据最后修改的时间 |
 | 属性 | `int Version { get; set; }` | 获取或设置设置数据的版本号 |
 | 属性 | `string Language { get; set; }` | 获取或设置当前使用的语言 |
+| 方法 | `object Clone()` | 创建脱离当前实例的本地化设置独立副本。 返回：新的 `LocalizationSettings` 副本。 |
 | 方法 | `void LoadFrom(ISettingsData source)` | 从指定的数据源加载本地化设置 |
 | 方法 | `void Reset()` | 重置本地化设置到默认状态 将Language属性恢复为默认的"简体中文"值 |
 
@@ -1343,18 +1312,6 @@ generated: true
 
 ## `GFramework.Game.Abstractions.Storage` {#ns-gframework-game-abstractions-storage}
 
-### `IExclusiveSnapshotStorage` {#type-gframework-game-abstractions-storage-iexclusivesnapshotstorage}
-
-`public interface IExclusiveSnapshotStorage`
-
-可选的原子排他创建快照能力：在目标键尚不存在时一次性创建文档，若目标已存在则原子拒绝且不覆写现有内容。
-
-> 该接口独立于 `IStorageBackup`，避免破坏仅实现快照读写的自定义或测试存储； 物理文件存储应借助操作系统级 `FileMode.CreateNew` 语义消除跨进程首次建档竞态窗口。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 仅当指定存储键尚不存在时，原子写入快照字节内容。 返回：目标原先不存在且创建成功时返回 `true`；目标已存在时返回 `false`（不修改原内容）。 |
-
 ### `IFileStorage` {#type-gframework-game-abstractions-storage-ifilestorage}
 
 `public interface IFileStorage`
@@ -1366,27 +1323,6 @@ generated: true
 `public interface IScopedStorage`
 
 表示作用域存储接口，继承自基础存储接口
-
-### `IStorageBackup` {#type-gframework-game-abstractions-storage-istoragebackup}
-
-`public interface IStorageBackup`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | — |
-| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | — |
-
-### `StorageSnapshot` {#type-gframework-game-abstractions-storage-storagesnapshot}
-
-`public sealed class StorageSnapshot`
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `StorageSnapshot(byte[] bytes)` | — |
-| 属性 | `string Fingerprint { get; }` | — |
-| 方法 | `byte[] ToArray()` | — |
-| 方法 | `string ReadText()` | — |
 
 ## `GFramework.Game.Abstractions.UI` {#ns-gframework-game-abstractions-ui}
 

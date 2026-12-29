@@ -17,7 +17,7 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 ///     本地化设置类，用于管理游戏的语言本地化配置
 ///     实现了ISettingsData接口提供设置数据功能，实现IVersioned接口提供版本控制功能
 /// </summary>
-public class LocalizationSettings : ISettingsData
+public class LocalizationSettings : ISettingsData, ICloneable
 {
     /// <summary>
     ///     获取或设置当前使用的语言
@@ -60,5 +60,16 @@ public class LocalizationSettings : ISettingsData
         Language = settings.Language;
         Version = settings.Version;
         LastModified = settings.LastModified;
+    }
+
+    /// <summary>
+    ///     创建脱离当前实例的本地化设置独立副本。
+    /// </summary>
+    /// <returns>新的 <see cref="LocalizationSettings" /> 副本。</returns>
+    public object Clone()
+    {
+        var copy = new LocalizationSettings();
+        copy.LoadFrom(this);
+        return copy;
     }
 }

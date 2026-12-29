@@ -49,6 +49,7 @@ public sealed class SettingsSystem : ISettingsSystem
         }
         if (errors.Count != 0)
             throw new AggregateException("One or more settings applicators failed.", errors);
+        ObserverNotification.Notify(_publishEvent, (object)new SettingsAppliedAllEvent(), _observerLogger);
     }
 
     /// <inheritdoc />
@@ -71,6 +72,12 @@ public sealed class SettingsSystem : ISettingsSystem
 
     /// <inheritdoc />
     public Task FlushAsync(CancellationToken cancellationToken = default) => _model.FlushAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task StopAsync(CancellationToken cancellationToken = default) => _model.StopAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public void DiscardPending() => _model.DiscardPending();
 
     /// <inheritdoc />
     public async Task ResetAllAsync(CancellationToken cancellationToken = default)

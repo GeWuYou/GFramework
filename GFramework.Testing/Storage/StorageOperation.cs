@@ -10,22 +10,22 @@ namespace GFramework.Testing.Storage;
 public enum StorageOperation
 {
     /// <summary>
-    ///     Key existence check (<c>Exists</c> / <c>ExistsAsync</c>).
+    ///     Key existence check (<c>ExistsAsync</c>).
     /// </summary>
     Exists,
 
     /// <summary>
-    ///     Typed value read (<c>Read</c> / <c>ReadAsync</c>).
+    ///     Typed value read (<c>ReadAsync</c>).
     /// </summary>
     Read,
 
     /// <summary>
-    ///     Typed value write (<c>Write</c> / <c>WriteAsync</c>).
+    ///     Typed value write (<c>WriteAsync</c>).
     /// </summary>
     Write,
 
     /// <summary>
-    ///     Key deletion (<c>Delete</c> / <c>DeleteAsync</c>).
+    ///     Key deletion (<c>DeleteAsync</c>).
     /// </summary>
     Delete,
 
@@ -53,11 +53,6 @@ public enum StorageOperation
     ///     Raw lossless snapshot read (<c>ReadSnapshotAsync</c>).
     /// </summary>
     ReadSnapshot,
-
-    /// <summary>
-    ///     Snapshot deserialization (<c>DeserializeSnapshot</c>).
-    /// </summary>
-    DeserializeSnapshot,
 
     /// <summary>
     ///     Raw lossless snapshot write (<c>WriteSnapshotAsync</c>).

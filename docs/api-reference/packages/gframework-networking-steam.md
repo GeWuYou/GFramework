@@ -808,19 +808,17 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | — |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | — |
-| Method | `bool Exists(string key)` | Inherited documentation. |
-| Method | `T Read<T>(string key)` | Inherited documentation. |
-| Method | `T Read<T>(string key, T defaultValue)` | Inherited documentation. |
-| Method | `Task CreateDirectoryAsync(string path)` | Inherited documentation. |
-| Method | `Task DeleteAsync(string key)` | Inherited documentation. |
-| Method | `Task WriteAsync<T>(string key, T value)` | Inherited documentation. |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | Inherited documentation. |
-| Method | `Task<bool> ExistsAsync(string key)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | Inherited documentation. |
-| Method | `Task<T> ReadAsync<T>(string key)` | Inherited documentation. |
-| Method | `void Delete(string key)` | Inherited documentation. |
-| Method | `void Write<T>(string key, T value)` | Inherited documentation. |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `SteamworksRemoteStorage` {#type-gframework-networking-steam-storage-steamworksremotestorage}
 

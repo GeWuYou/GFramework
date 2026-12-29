@@ -7,8 +7,8 @@ using GFramework.Game.Setting;
 namespace GFramework.Game.Tests.Setting;
 
 /// <summary>
-///     验证无 <c>Expression.Compile()</c> 实现的 <see cref="SettingsSnapshotCloner" /> 在泛型、
-///     <see cref="ICloneable" />、公开无参构造类、值类型与不支持类型上的快照克隆契约。
+///     验证零反射 NativeAOT 实现的 <see cref="SettingsSnapshotCloner" /> 在泛型、
+///     <see cref="ICloneable" />、非 <see cref="ICloneable" /> 运行时类型与异常克隆实现上的快照克隆契约。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -54,48 +54,22 @@ public sealed class SettingsSnapshotClonerTests
     }
 
     /// <summary>
-    ///     验证运行时类型入口对具备公开无参构造函数的设置类可脱离 <c>Expression.Compile()</c> 构造并复制状态。
+    ///     验证运行时类型入口不走反射构造：未实现 <see cref="ICloneable" /> 的类与值类型在克隆时抛出 <see cref="NotSupportedException" />。
     /// </summary>
     [Test]
-    public void CreateByType_ParameterlessClass_ShouldInstantiateAndLoadFrom()
+    public void CreateByType_NonCloneableTypes_ShouldThrowNotSupportedException()
     {
-        var cloner = SettingsSnapshotCloner.Create<PlainSettingsData>();
-        var live = new PlainSettingsData { Volume = 0.42f };
-
-        var snapshot = (PlainSettingsData)cloner(live);
-        live.Volume = 0.99f;
+        Type plainType = typeof(UncachedPlainSettingsData);
+        var plainCloner = SettingsSnapshotCloner.Create(plainType);
+        var valueCloner = SettingsSnapshotCloner.Create(typeof(ValueSettingsData));
+        var noDefaultCloner = SettingsSnapshotCloner.Create(typeof(NoDefaultCtorSettingsData));
 
         Assert.Multiple(() =>
         {
-            Assert.That(snapshot, Is.Not.SameAs(live));
-            Assert.That(snapshot.Volume, Is.EqualTo(0.42f));
+            Assert.Throws<NotSupportedException>(() => _ = plainCloner(new UncachedPlainSettingsData { Volume = 0.42f }));
+            Assert.Throws<NotSupportedException>(() => _ = valueCloner(new ValueSettingsData { Brightness = 80 }));
+            Assert.Throws<NotSupportedException>(() => _ = noDefaultCloner(new NoDefaultCtorSettingsData("custom")));
         });
-    }
-
-    /// <summary>
-    ///     验证运行时类型入口对值类型设置数据可创建默认实例并通过 <c>LoadFrom</c> 复制状态。
-    /// </summary>
-    [Test]
-    public void CreateByType_ValueTypeSettings_ShouldCopyStateWithoutExpressionCompile()
-    {
-        var cloner = SettingsSnapshotCloner.Create(typeof(ValueSettingsData));
-        ISettingsData live = new ValueSettingsData { Brightness = 80 };
-
-        var snapshot = (ValueSettingsData)cloner(live);
-
-        Assert.That(snapshot.Brightness, Is.EqualTo(80));
-    }
-
-    /// <summary>
-    ///     验证既未实现 <see cref="ICloneable" /> 又缺少公开无参构造函数的类型在克隆时抛出 <see cref="NotSupportedException" />。
-    /// </summary>
-    [Test]
-    public void CreateByType_UnsupportedNonParameterlessClass_ShouldThrowNotSupportedException()
-    {
-        var cloner = SettingsSnapshotCloner.Create(typeof(NoDefaultCtorSettingsData));
-        var live = new NoDefaultCtorSettingsData("custom");
-
-        Assert.Throws<NotSupportedException>(() => _ = cloner(live));
     }
 
     /// <summary>
@@ -112,6 +86,30 @@ public sealed class SettingsSnapshotClonerTests
             Assert.Throws<InvalidOperationException>(() => _ = nullCloner(new BrokenCloneableSettingsData(BrokenCloneMode.ReturnSelf)));
             Assert.Throws<InvalidOperationException>(() => _ = nullCloner(new BrokenCloneableSettingsData(BrokenCloneMode.ReturnWrongType)));
         });
+    }
+
+    private sealed class UncachedPlainSettingsData : ISettingsData
+    {
+        /// <summary>Gets or sets the configured volume.</summary>
+        public float Volume { get; set; } = 1.0f;
+
+        /// <inheritdoc />
+        public int Version => 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; set; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset() => Volume = 1.0f;
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is UncachedPlainSettingsData other)
+            {
+                Volume = other.Volume;
+            }
+        }
     }
 
     private sealed class PlainSettingsData : ISettingsData

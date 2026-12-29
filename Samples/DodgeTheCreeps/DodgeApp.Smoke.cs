@@ -208,7 +208,7 @@ public partial class DodgeApp
         await UntilAsync(() => _world is { IsRunning: true } && HasView("hud")).ConfigureAwait(true);
         Require(_world!.Score >= 37, "Explicit save did not restore the expected score.");
         _latestBackup = "backups/death-probe";
-        await _storage.WriteAsync(_dataRoot + "/saves/slot_1/" + _latestBackup, _world.CaptureProgress()).ConfigureAwait(true);
+        await _storage.WriteAsync(_dataRoot + "/saves/slot_1/" + _latestBackup, _world.CaptureProgress(), _lifetime.Token).ConfigureAwait(true);
         await StoreBackupKeyAsync().ConfigureAwait(true);
         await ToSignal(GetTree().CreateTimer(1.8), SceneTreeTimer.SignalName.Timeout);
         foreach (var enemy in GetTree().GetNodesInGroup("dodge_creeps"))
@@ -216,7 +216,7 @@ public partial class DodgeApp
                 creep.Position = _world.PlayerPosition;
         await UntilAsync(() => HasView("game-over")).ConfigureAwait(true);
         Require(!await _saves.ExistsAsync(1, _lifetime.Token).ConfigureAwait(true) && !HasBackup &&
-            !await _storage.ExistsAsync(_dataRoot + "/last-content-backup.json").ConfigureAwait(true),
+            !await _storage.ExistsAsync(_dataRoot + "/last-content-backup.json", _lifetime.Token).ConfigureAwait(true),
             "Death did not retire the run slot and its restore shortcut.");
         Click("MainMenu");
         await UntilAsync(() => HasView("menu")).ConfigureAwait(true);

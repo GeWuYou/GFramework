@@ -115,7 +115,7 @@ public sealed class GodotRuntimeExtensionsTests
     public void CreatesOnlySelectedSettingsApplicators()
     {
         var mode = new GodotAcceptance(["--smoke"]);
-        var serializer = new Game.Serializer.JsonSerializer();
+        var serializer = GodotTestsJsonContext.CreateSerializer();
         var model = GodotSettings.CreateModel(mode.CreateStorage(serializer), serializer, "settings.json",
             new InlineGameDispatcher(), audio: new AudioBusMap());
         Assert.That(model.GetApplicator<GodotAudioSettings>(), Is.Not.Null);

@@ -42,7 +42,7 @@ public static class GodotSettings
         var repository = new UnifiedSettingsDataRepository(storage, serializer,
             new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false }, path);
         var model = new SettingsModel<UnifiedSettingsDataRepository>(
-            locations ?? new DefaultSettingsLocationProvider(), repository, dispatcher: dispatcher);
+            locations ?? new DefaultSettingsLocationProvider(), repository, dispatcher: dispatcher, ownedResource: repository);
         if (audio is not null)
         {
             model.RegisterApplicator(new GodotAudioSettings(model, audio));

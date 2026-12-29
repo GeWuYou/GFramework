@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 343 |
+| Documented Types | 344 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -41,14 +41,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
 | [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 10 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
-| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
+| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
 | [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 1 |
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 78 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 28 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -2676,21 +2676,6 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | — |
 
-### `GodotSettingsRuntime` {#type-gframework-godot-setting-godotsettingsruntime}
-
-`public sealed class GodotSettingsRuntime`
-
-| Kind | Member | Summary |
-| --- | --- | --- |
-| Constructor | `GodotSettingsRuntime(Func<CancellationToken, Task> initialize, Func<Task> save, IDisposable? ownedResource)` | — |
-| Property | `bool IsAcceptingChanges { get; }` | — |
-| Method | `Task FlushAsync()` | — |
-| Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task RequestSaveAsync()` | — |
-| Method | `Task StopAsync()` | — |
-| Method | `ValueTask DisposeAsync()` | — |
-| Method | `void DiscardPending()` | — |
-
 ## `GFramework.Godot.Setting.Data` {#ns-gframework-godot-setting-data}
 
 ### `AudioBusMap` {#type-gframework-godot-setting-data-audiobusmap}
@@ -2754,24 +2739,18 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
-| Method | `bool Exists(string key)` | — |
-| Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
-| Method | `T Read<T>(string key)` | — |
-| Method | `T Read<T>(string key, T defaultValue)` | — |
-| Method | `Task CreateDirectoryAsync(string path)` | — |
-| Method | `Task DeleteAsync(string key)` | — |
-| Method | `Task WriteAsync<T>(string key, T value)` | — |
+| Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<bool> DirectoryExistsAsync(string path)` | — |
-| Method | `Task<bool> ExistsAsync(string key)` | — |
+| Method | `Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> ExistsAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | — |
-| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | — |
+| Method | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IReadOnlyList<string>> ListFilesAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<T> ReadAsync<T>(string key)` | — |
-| Method | `void Delete(string key)` | — |
+| Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | — |
-| Method | `void Write<T>(string key, T value)` | — |
 
 ## `GFramework.Godot.Text` {#ns-gframework-godot-text}
 
@@ -5013,13 +4992,21 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `GodotSettingsShell()` | — |
 | Constructor | `GodotSettingsShell(GodotSettingsShellOptions? options)` | — |
 | Property | `SettingsRowFactory RowFactory { get; }` | — |
 | Property | `SettingsShellController Controller { get; }` | — |
+| Property | `Task PendingOperationTask { get; }` | — |
+| Method | `bool HandleCancelInput()` | — |
 | Method | `bool UnregisterSection(string sectionId)` | — |
 | Method | `Task RevertAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | — |
 | Method | `void RefreshAll()` | — |
+| Method | `void RefreshLocalizedTexts()` | — |
+| Method | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | — |
 | Method | `void RegisterSection(IGameSettingsSection section)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
@@ -5045,13 +5032,26 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
+| Field | `static readonly StringName HandleCancelInput` | Cached name for the 'HandleCancelInput' method. |
 | Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
 | Field | `static readonly StringName OnResetPressed` | Cached name for the 'OnResetPressed' method. |
 | Field | `static readonly StringName OnRevertPressed` | Cached name for the 'OnRevertPressed' method. |
+| Field | `static readonly StringName OnTabSelected` | Cached name for the 'OnTabSelected' method. |
 | Field | `static readonly StringName RebuildTabs` | Cached name for the 'RebuildTabs' method. |
 | Field | `static readonly StringName RefreshAll` | Cached name for the 'RefreshAll' method. |
+| Field | `static readonly StringName RefreshFooterTexts` | Cached name for the 'RefreshFooterTexts' method. |
+| Field | `static readonly StringName RefreshLocalizedTexts` | Cached name for the 'RefreshLocalizedTexts' method. |
+| Field | `static readonly StringName RefreshTabTitles` | Cached name for the 'RefreshTabTitles' method. |
+| Field | `static readonly StringName ResolveApplyButtonText` | Cached name for the 'ResolveApplyButtonText' method. |
+| Field | `static readonly StringName ResolveResetButtonText` | Cached name for the 'ResolveResetButtonText' method. |
+| Field | `static readonly StringName ResolveRevertButtonText` | Cached name for the 'ResolveRevertButtonText' method. |
 | Field | `static readonly StringName UnregisterSection` | Cached name for the 'UnregisterSection' method. |
+| Field | `static readonly StringName UnwireSignalsAndEvents` | Cached name for the 'UnwireSignalsAndEvents' method. |
 | Field | `static readonly StringName UpdateControlStates` | Cached name for the 'UpdateControlStates' method. |
+| Field | `static readonly StringName WireSignalsAndEvents` | Cached name for the 'WireSignalsAndEvents' method. |
 
 ### `GodotSettingsShell.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsshell-propertyname}
 
@@ -5064,10 +5064,12 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
 | Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
+| Field | `static readonly StringName _controllerWired` | Cached name for the '_controllerWired' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
 | Field | `static readonly StringName _scrollContainer` | Cached name for the '_scrollContainer' field. |
 | Field | `static readonly StringName _tabBar` | Cached name for the '_tabBar' field. |
+| Field | `static readonly StringName _treeBuilt` | Cached name for the '_treeBuilt' field. |
 
 ### `GodotSettingsShell.SignalName` {#type-gframework-godot-ui-settings-godotsettingsshell-signalname}
 
@@ -5086,6 +5088,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotSettingsShellOptions()` | — |
+| Property | `bool RevertUnsavedChangesOnCancel { get; init; }` | — |
+| Property | `Func<string>? ApplyButtonTextProvider { get; init; }` | — |
+| Property | `Func<string>? ResetSectionButtonTextProvider { get; init; }` | — |
+| Property | `Func<string>? RevertButtonTextProvider { get; init; }` | — |
 | Property | `int FooterSeparation { get; init; }` | — |
 | Property | `int ShellSeparation { get; init; }` | — |
 | Property | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | — |
@@ -5103,12 +5109,29 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int Order { get; }` | — |
 | Property | `string SectionId { get; }` | — |
 | Property | `string Title { get; }` | — |
+| Method | `bool HandleCancelInput()` | — |
 | Method | `Control BuildContent(SettingsRowFactory rows)` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task ResetToDefaultsAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
 | Method | `void RefreshFromSource()` | — |
+| Method | `void RefreshLocalizedTexts()` | — |
 | Event | `event EventHandler? DirtyStateChanged` | — |
+
+### `IGameSettingsSection<TDraft>` {#type-gframework-godot-ui-settings-igamesettingssection-1}
+
+`public interface IGameSettingsSection<TDraft>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `int Order { get; }` | — |
+| Property | `string SectionId { get; }` | — |
+| Property | `string Title { get; }` | — |
+| Method | `bool HandleCancelInput()` | — |
+| Method | `Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TDraft> draft)` | — |
+| Method | `TDraft ResetSectionToDefaults(TDraft currentDraft, TDraft defaultDraft)` | — |
+| Method | `void RefreshLocalizedTexts()` | — |
+| Method | `void SyncFromDraft(TDraft draft)` | — |
 
 ### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
 
@@ -5193,6 +5216,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `SettingsBusyStateChangedEventArgs(bool isBusy)` | — |
 | Property | `bool IsBusy { get; }` | — |
 
+### `SettingsCancelRequestedEventArgs` {#type-gframework-godot-ui-settings-settingscancelrequestedeventargs}
+
+`public sealed class SettingsCancelRequestedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsCancelRequestedEventArgs(bool hasUnsavedChanges)` | — |
+| Property | `bool Handled { get; set; }` | — |
+| Property | `bool HasUnsavedChanges { get; }` | — |
+
 ### `SettingsDirtyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsdirtystatechangedeventargs}
 
 `public sealed class SettingsDirtyStateChangedEventArgs`
@@ -5211,14 +5244,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | — |
 | Property | `SettingsRowFactoryOptions Options { get; }` | — |
 | Method | `double ClampSliderValue(double value, double min, double max)` | — |
-| Method | `HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip)` | — |
 | Method | `Label CreateSectionHeader(string title)` | — |
 | Method | `string FormatDecimal(double value, int decimals)` | — |
 | Method | `string FormatPercentage(double ratio)` | — |
-| Method | `ValueTuple<HBoxContainer, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | — |
-| Method | `ValueTuple<HBoxContainer, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | — |
-| Method | `ValueTuple<HBoxContainer, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | — |
-| Method | `ValueTuple<HBoxContainer, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, Label, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, Label, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, Label, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | — |
+| Method | `ValueTuple<HBoxContainer, Label, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, Label> CreateCustomRow(string label, Control editorControl, string? tooltip)` | — |
 
 ### `SettingsRowFactoryOptions` {#type-gframework-godot-ui-settings-settingsrowfactoryoptions}
 
@@ -5261,11 +5294,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SettingsShellController()` | — |
+| Property | `bool HasSharedDraft { get; }` | — |
 | Property | `bool HasUnsavedChanges { get; }` | — |
 | Property | `bool IsBusy { get; }` | — |
 | Property | `IGameSettingsSection? ActiveSection { get; }` | — |
 | Property | `int ActiveIndex { get; }` | — |
 | Property | `IReadOnlyList<IGameSettingsSection> Sections { get; }` | — |
+| Method | `bool HandleCancelInput()` | — |
 | Method | `bool SelectSection(int index)` | — |
 | Method | `bool SelectSectionById(string sectionId)` | — |
 | Method | `bool UnregisterSection(string sectionId)` | — |
@@ -5276,14 +5311,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> TryRevertAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | — |
+| Method | `void Dispose()` | — |
 | Method | `void RefreshAll()` | — |
+| Method | `void RefreshLocalizedTexts()` | — |
+| Method | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | — |
 | Method | `void RegisterSection(IGameSettingsSection section)` | — |
 | Event | `event EventHandler<ActiveSettingsSectionChangedEventArgs>? ActiveSectionChanged` | — |
 | Event | `event EventHandler<SettingsBusyStateChangedEventArgs>? BusyStateChanged` | — |
+| Event | `event EventHandler<SettingsCancelRequestedEventArgs>? CancelRequested` | — |
 | Event | `event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged` | — |
 | Event | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | — |
 | Event | `event EventHandler? ChangesApplied` | — |
 | Event | `event EventHandler? ChangesReverted` | — |
+| Event | `event EventHandler? LocalizedTextsRefreshed` | — |
 | Event | `event EventHandler? SectionsChanged` | — |
 
 ### `SettingsShellOperationFailedEventArgs` {#type-gframework-godot-ui-settings-settingsshelloperationfailedeventargs}

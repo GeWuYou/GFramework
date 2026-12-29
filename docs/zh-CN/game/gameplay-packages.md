@@ -106,7 +106,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 ### `Gameplay.Common` 中的其他轻量工具 {#common-extras}
 
-- **`EmbeddedRules`**：通过 `ReadBytes`、`ReadJson<T>` 与 AOT 友好的 `ReadJsonWithTypeInfo<T>` 读取程序集内嵌规则资源。
+- **`EmbeddedRules`**：通过 `ReadBytes` 与零反射 NativeAOT `ReadJson<T>(..., JsonTypeInfo<T>)` 读取程序集内嵌规则资源。
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**：通过 `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按 30/60/120/144 Hz 屏幕自动推导帧预算降级与恢复阈值。
 - **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，支持自定义数值函数（`BoundedExpressionFunctionResolver`）、字符串字面量参数函数（`BoundedExpressionStringFunctionResolver`）与静态语法预算校验 `TryValidate(expression, out error)`，防止畸形模组公式打爆栈或 CPU。
 - **`SlashCommandRegistry`**：斜杠命令解析与自动补全注册表，支持隐藏命令（`IsHidden`）与参数补全（`ArgumentCompleter`）。

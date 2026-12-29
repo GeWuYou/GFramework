@@ -6,23 +6,19 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
-using GFramework.Game.Storage;
 using RuntimeJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Game.Tests.Data;
 
 /// <summary>
-///     验证 <see cref="JsonSaveDocumentCodec" /> 与 <see cref="RuntimeJsonSerializer" /> 在注入源生成
-///     <see cref="JsonSerializerContext" /> / <see cref="IJsonTypeInfoResolver" /> 时的零反射 AOT 行为。
+///     验证零反射 <see cref="JsonSaveDocumentCodec" /> 与 <see cref="RuntimeJsonSerializer" /> 在注入源生成
+///     <see cref="JsonSerializerContext" /> / <see cref="IJsonTypeInfoResolver" /> 与显式 <c>JsonTypeInfo&lt;T&gt;</c> 时的 AOT 行为。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
 public sealed partial class JsonSaveDocumentCodecAotTests
 {
-    /// <summary>
-    ///     验证通过 <see cref="IJsonTypeInfoResolver" /> 构造的 <see cref="JsonSaveDocumentCodec" />
-    ///     能够完整往返序列化与反序列化受支持的存档 DTO 与文档信封。
-    /// </summary>
+    /// <summary>验证通过 <see cref="IJsonTypeInfoResolver" /> 与显式 <c>JsonTypeInfo&lt;T&gt;</c> 完整往返序列化载荷与信封。</summary>
     [Test]
     public void Codec_WithTypeInfoResolver_ShouldRoundTripPayloadAndEnvelope()
     {
@@ -38,21 +34,22 @@ public sealed partial class JsonSaveDocumentCodecAotTests
         var decoded = codec.Decode(encoded);
         var restored = codec.DeserializeData<AotSavePayload>(decoded.Game.Data);
 
+        var explicitObj = JsonSaveDocumentCodec.SerializeData(original, AotSaveJsonContext.Default.AotSavePayload);
+        var explicitRestored = JsonSaveDocumentCodec.DeserializeData(explicitObj, AotSaveJsonContext.Default.AotSavePayload);
+
         Assert.Multiple(() =>
         {
             Assert.That(codec.PayloadOptions.IsReadOnly, Is.True);
             Assert.That(restored.Chapter, Is.EqualTo(3));
             Assert.That(restored.PlayerName, Is.EqualTo("Ada"));
             Assert.That(restored.Score, Is.EqualTo(4200));
+            Assert.That(explicitRestored.PlayerName, Is.EqualTo("Ada"));
         });
     }
 
-    /// <summary>
-    ///     验证 <see cref="JsonSaveDocumentCodec.Create(IJsonTypeInfoResolver)" /> 与
-    ///     <see cref="JsonSaveDocumentCodec.Create(JsonSerializerOptions)" /> 工厂方法支持自定义选项并自动冻结可变选项。
-    /// </summary>
+    /// <summary>验证工厂方法支持带解析器的可变选项，并拒绝未配置解析器的选项。</summary>
     [Test]
-    public void Codec_FactoryOverloads_ShouldSupportMutableOptionsWithResolver()
+    public void Codec_FactoryOverloads_ShouldSupportMutableOptionsWithResolverAndRejectReflectionOptions()
     {
         var mutableOptions = new JsonSerializerOptions
         {
@@ -70,12 +67,12 @@ public sealed partial class JsonSaveDocumentCodecAotTests
             Assert.That(deserialized.Chapter, Is.EqualTo(5));
             Assert.That(deserialized.PlayerName, Is.EqualTo("Lin"));
             Assert.That(deserialized.Score, Is.EqualTo(900));
+            Assert.Throws<ArgumentException>(() => _ = new JsonSaveDocumentCodec(new JsonSerializerOptions()));
+            Assert.Throws<ArgumentException>(() => _ = JsonSaveDocumentCodec.Create(new JsonSerializerOptions()));
         });
     }
 
-    /// <summary>
-    ///     验证使用显式 <see cref="JsonSerializerContext" /> 时，未注册的载荷类型会立即失败而不静默回退到反射。
-    /// </summary>
+    /// <summary>验证未注册载荷类型立即失败而不回退到反射。</summary>
     [Test]
     public void Codec_WithTypeInfoResolver_WhenPayloadTypeNotRegistered_ShouldFailFast()
     {
@@ -89,9 +86,7 @@ public sealed partial class JsonSaveDocumentCodecAotTests
         });
     }
 
-    /// <summary>
-    ///     验证构造函数与工厂方法对空参数抛出 <see cref="ArgumentNullException" />。
-    /// </summary>
+    /// <summary>验证构造函数与工厂方法对空参数抛出 <see cref="ArgumentNullException" />。</summary>
     [Test]
     public void Codec_WithNullArguments_ShouldThrowArgumentNullException()
     {
@@ -104,40 +99,7 @@ public sealed partial class JsonSaveDocumentCodecAotTests
         });
     }
 
-    /// <summary>
-    ///     验证 <see cref="SaveRepository{TSaveData}" /> 可直接使用注入 <see cref="JsonSerializerContext" /> 的
-    ///     <see cref="JsonSaveDocumentCodec" /> 完成保存与读取。
-    /// </summary>
-    [Test]
-    public async Task SaveRepository_WithAotCodec_ShouldSaveAndLoadSlot()
-    {
-        var storage = new InMemoryStorage();
-        var repository = new SaveRepository<AotSavePayload>(
-            storage,
-            new SaveConfiguration { SaveRoot = "saves", SaveFileName = "save" },
-            new SaveRepositoryOptions<AotSavePayload>
-            {
-                GameId = "sample-game",
-                CurrentVersion = 1,
-                Codec = JsonSaveDocumentCodec.Create(AotSaveJsonContext.Default),
-            });
-
-        await repository.SaveAsync(1, new AotSavePayload { Chapter = 9, PlayerName = "Kai", Score = 12345 })
-            .ConfigureAwait(false);
-        var loaded = await repository.LoadAsync(1).ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(loaded.Chapter, Is.EqualTo(9));
-            Assert.That(loaded.PlayerName, Is.EqualTo("Kai"));
-            Assert.That(loaded.Score, Is.EqualTo(12345));
-        });
-    }
-
-    /// <summary>
-    ///     验证 <see cref="RuntimeJsonSerializer" /> 在配置源生成 <see cref="JsonSerializerContext" /> 后，
-    ///     泛型与运行时 <see cref="Type" /> 重载均通过 <see cref="JsonTypeInfo" /> 路径执行并对未注册类型快速失败。
-    /// </summary>
+    /// <summary>验证 <see cref="RuntimeJsonSerializer" /> 在配置源生成上下文后对未注册类型快速失败。</summary>
     [Test]
     public void RuntimeJsonSerializer_WithSourceGeneratedContext_ShouldUseTypeInfoPath()
     {
@@ -149,57 +111,40 @@ public sealed partial class JsonSaveDocumentCodecAotTests
         var source = new AotSavePayload { Chapter = 2, PlayerName = "Ren", Score = 77 };
 
         var genericJson = serializer.Serialize(source);
-        var runtimeJson = serializer.Serialize(source);
         var genericDecoded = serializer.Deserialize<AotSavePayload>(genericJson);
-        var runtimeDecoded = serializer.Deserialize<AotSavePayload>(runtimeJson);
 
         Assert.Multiple(() =>
         {
             Assert.That(options.IsReadOnly, Is.True);
             Assert.That(genericDecoded.Chapter, Is.EqualTo(2));
-            Assert.That(runtimeDecoded.PlayerName, Is.EqualTo("Ren"));
+            Assert.That(genericDecoded.PlayerName, Is.EqualTo("Ren"));
             Assert.Throws<NotSupportedException>(() => serializer.Serialize(new UnregisteredSavePayload { Flag = true }));
             Assert.Throws<InvalidOperationException>(() =>
                 serializer.Deserialize<UnregisteredSavePayload>("{\"Flag\":true}"));
         });
     }
 
-    /// <summary>
-    ///     在源生成 <see cref="AotSaveJsonContext" /> 中注册的测试存档载荷 DTO。
-    /// </summary>
     internal sealed class AotSavePayload : IData
     {
-        /// <summary>Gets or sets the chapter number.</summary>
         public int Chapter
         {
             get; set;
         }
-
-        /// <summary>Gets or sets the player display name.</summary>
         public string PlayerName { get; set; } = string.Empty;
-
-        /// <summary>Gets or sets the accumulated score.</summary>
         public int Score
         {
             get; set;
         }
     }
 
-    /// <summary>
-    ///     故意未注册到 <see cref="AotSaveJsonContext" /> 的载荷类型，用于验证严格解析器快速失败行为。
-    /// </summary>
     internal sealed class UnregisteredSavePayload
     {
-        /// <summary>Gets or sets a sample boolean flag.</summary>
         public bool Flag
         {
             get; set;
         }
     }
 
-    /// <summary>
-    ///     测试用源生成 JSON 上下文。
-    /// </summary>
     [JsonSerializable(typeof(AotSavePayload))]
     internal sealed partial class AotSaveJsonContext : JsonSerializerContext;
 }

@@ -22,7 +22,6 @@ using GFramework.Godot.Scene;
 using GFramework.Godot.Storage;
 using GFramework.Godot.UI;
 using Godot;
-using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace DodgeTheCreeps;
 
@@ -33,7 +32,7 @@ public partial class DodgeApp : Node, ISceneRoot
     private readonly CancellationTokenSource _lifetime = new();
     private readonly PauseStackManager _pause = new();
     private GodotFileStorage _storage = null!;
-    private SaveRepository<DodgeProgress> _saves = null!;
+    private DodgeSaveStore _saves = null!;
     private DodgeContent _content = null!;
     private string _arenaId = "base:yard";
     private string? _latestBackup;
@@ -119,20 +118,19 @@ public partial class DodgeApp : Node, ISceneRoot
         try
         {
             // #region tutorial-load-data
-            _storage = new GodotFileStorage(new JsonSerializer());
+            _storage = new GodotFileStorage(DodgeJsonContext.CreateSerializer());
             _content = new DodgeContent(_storage, _dataRoot, CreateModOptions());
             await _content.InitializeAsync(_lifetime.Token).ConfigureAwait(true);
-            _saves = new SaveRepository<DodgeProgress>(_storage, new SaveConfiguration { SaveRoot = _dataRoot + "/saves" },
-                CreateSaveOptions());
-            _modState = _saves.CreateModState();
-            if (await _storage.ExistsAsync(_dataRoot + "/preferences.json").ConfigureAwait(true))
-                Preferences = await _storage.ReadAsync<DodgePreferences>(_dataRoot + "/preferences.json").ConfigureAwait(true);
+            _saves = new DodgeSaveStore(_storage, _dataRoot + "/saves", CreateSaveOptions());
+            _modState = DodgeSaveStore.CreateModState();
+            if (await _storage.ExistsAsync(_dataRoot + "/preferences.json", _lifetime.Token).ConfigureAwait(true))
+                Preferences = await _storage.ReadAsync<DodgePreferences>(_dataRoot + "/preferences.json", _lifetime.Token).ConfigureAwait(true);
             ApplyPreferences();
             if (_captureLanguage is not null)
                 Text.SetLanguage(_captureLanguage);
             var canContinue = await _saves.ExistsAsync(1, _lifetime.Token).ConfigureAwait(true);
-            if (canContinue && await _storage.ExistsAsync(_dataRoot + "/last-content-backup.json").ConfigureAwait(true))
-                _latestBackup = await _storage.ReadAsync<string>(_dataRoot + "/last-content-backup.json").ConfigureAwait(true);
+            if (canContinue && await _storage.ExistsAsync(_dataRoot + "/last-content-backup.json", _lifetime.Token).ConfigureAwait(true))
+                _latestBackup = await _storage.ReadAsync<string>(_dataRoot + "/last-content-backup.json", _lifetime.Token).ConfigureAwait(true);
             await _ui.ReplaceAsync(DodgeRoutes.Menu, canContinue, _lifetime.Token).ConfigureAwait(true);
             if (!CanStart)
                 _menus.SetStatus(() => Text.Get("content_start_failed", ("error", _content.Error ?? string.Empty)));
@@ -190,7 +188,7 @@ public partial class DodgeApp : Node, ISceneRoot
         if (restore && saved is null)
             return;
         if (!restore)
-            _modState = _saves.CreateModState();
+            _modState = DodgeSaveStore.CreateModState();
         _arenaId = saved?.ArenaId ?? _content.ArenaId;
         _world?.StopRun();
         await _ui.ClearAsync(_lifetime.Token).ConfigureAwait(true);

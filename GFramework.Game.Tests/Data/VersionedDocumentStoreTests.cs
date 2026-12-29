@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Threading;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,19 +41,18 @@ public sealed class VersionedDocumentStoreTests
         Assert.That(stale.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
     }
 
-    /// <summary>两个公开存储接口共享同一实例，避免注册丢失文档的并发边界。</summary>
+    /// <summary>文档存储扩展登记唯一的 <see cref="IStorage" /> 借用单例并拒绝重复注册。</summary>
     [Test]
     public void DocumentStorage_BindsOneBorrowedInstance()
     {
         var storage = new InMemoryStorage();
         var services = new ServiceCollection();
         IStorage borrowed = storage;
-        Assert.Throws<ArgumentException>(() => services.AddDocumentStorage(new Mock<IStorage>().Object));
+        Assert.Throws<ArgumentNullException>(() => services.AddDocumentStorage(null!));
         Assert.That(services, Is.Empty);
         services.AddDocumentStorage(borrowed);
         using var provider = services.BuildServiceProvider();
         Assert.That(provider.GetRequiredService<IStorage>(), Is.SameAs(storage));
-        Assert.That(provider.GetRequiredService<IStorageBackup>(), Is.SameAs(storage));
         Assert.Throws<InvalidOperationException>(() => services.AddDocumentStorage(storage));
     }
 
@@ -159,11 +157,12 @@ public sealed class VersionedDocumentStoreTests
         var missingConflict = await store.SaveAsync(
             new ProfileDoc(2, "Ghost"),
             expectedFingerprint: confirmed.Fingerprint).ConfigureAwait(false);
+        var keyExists = await storage.ExistsAsync(DocumentKey).ConfigureAwait(false);
         Assert.Multiple(() =>
         {
             Assert.That(deleted.Succeeded, Is.True);
             Assert.That(missingConflict.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
-            Assert.That(storage.Exists(DocumentKey), Is.False);
+            Assert.That(keyExists, Is.False);
         });
     }
 
@@ -197,20 +196,11 @@ public sealed class VersionedDocumentStoreTests
     }
 
     /// <summary>
-    ///     验证底层 I/O 异常映射为 <see cref="DocumentLoadStatus.ReadFailed" />、<see cref="DocumentSaveStatus.WriteFailed" /> 与删除失败结果，
-    ///     以及非 <see cref="IStorageBackup" /> 存储被构造期拒绝。
+    ///     验证底层 I/O 异常映射为 <see cref="DocumentLoadStatus.ReadFailed" />、<see cref="DocumentSaveStatus.WriteFailed" /> 与删除失败结果。
     /// </summary>
     [Test]
-    public async Task IoErrors_And_NonBackupStorage_Should_BeHandledExplicitly()
+    public async Task IoErrors_Should_BeHandledExplicitly()
     {
-        var plainStorage = new Mock<IStorage>();
-        Assert.Throws<ArgumentException>(() =>
-            _ = new VersionedDocumentStore<ProfileDoc>(
-                plainStorage.Object,
-                DocumentKey,
-                static doc => JsonSerializer.Serialize(doc),
-                static _ => DocumentParseResult.Corrupt<ProfileDoc>()));
-
         var failingStorage = new FaultingBackupStorage();
         using var store = CreateStore(failingStorage);
 
@@ -271,7 +261,7 @@ public sealed class VersionedDocumentStoreTests
         var tempDir = Path.Combine(Path.GetTempPath(), $"gf-exclusive-{Guid.NewGuid():N}");
         try
         {
-            using var fileStorage = new FileStorage(tempDir, new GFramework.Game.Serializer.JsonSerializer(), ".json");
+            using var fileStorage = new FileStorage(tempDir, GameTestsJsonContext.CreateSerializer(), ".json");
             var firstSnap = new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":2,"Name":"First"}"""));
             var secondSnap = new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":2,"Name":"Second"}"""));
             var createdFirst = await fileStorage.TryCreateSnapshotAsync("slot", firstSnap).ConfigureAwait(false);
@@ -408,42 +398,38 @@ public sealed class VersionedDocumentStoreTests
 
     private sealed record ProfileDoc(int Version, string Name);
 
-    private sealed class FaultingBackupStorage : IStorage, IStorageBackup
+    private sealed class FaultingBackupStorage : IStorage
     {
-        public bool Exists(string key) => false;
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
-        public Task<bool> ExistsAsync(string key) => Task.FromResult(false);
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            Task.FromException<T>(new IOException("Read failure."));
 
-        public T Read<T>(string key) => throw new IOException("Read failure.");
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
+            Task.FromException(new UnauthorizedAccessException("Write failure."));
 
-        public T Read<T>(string key, T defaultValue) => defaultValue;
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) =>
+            Task.FromException(new IOException("Delete failure."));
 
-        public Task<T> ReadAsync<T>(string key) => Task.FromException<T>(new IOException("Read failure."));
-
-        public void Write<T>(string key, T value) => throw new UnauthorizedAccessException("Write failure.");
-
-        public Task WriteAsync<T>(string key, T value) => Task.FromException(new UnauthorizedAccessException("Write failure."));
-
-        public void Delete(string key) => throw new IOException("Delete failure.");
-
-        public Task DeleteAsync(string key) => Task.FromException(new IOException("Delete failure."));
-
-        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "") =>
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
 
-        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "") =>
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
 
-        public Task<bool> DirectoryExistsAsync(string path) => Task.FromResult(false);
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
 
-        public Task CreateDirectoryAsync(string path) => Task.CompletedTask;
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
             Task.FromException<StorageSnapshot>(new IOException("Snapshot read failure."));
 
-        public T DeserializeSnapshot<T>(StorageSnapshot snapshot) => throw new NotSupportedException();
-
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
             Task.FromException(new UnauthorizedAccessException("Snapshot write failure."));
+
+        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
+            Task.FromException<bool>(new UnauthorizedAccessException("Snapshot create failure."));
     }
 }

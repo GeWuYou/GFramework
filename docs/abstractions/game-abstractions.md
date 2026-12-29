@@ -6,7 +6,7 @@ packages:
   - "GeWuYou.GFramework.Core.Abstractions"
 host: "any-dotnet-netstandard21"
 key_apis:
-  - "IDataRepository"
+  - "ISettingsDataRepository"
   - "IFileStorage"
   - "IConfigRegistry"
   - "IGameMod"
@@ -36,18 +36,18 @@ dotnet add package GeWuYou.GFramework.Game.Abstractions
 | `.Config` | `IConfigLoader`, `IConfigRegistry`, `IConfigTable`, `IConfigTable<TKey, TValue>`, `ConfigLoadDiagnostic`, `ConfigLoadException` | Typed configuration loading, lookup tables, and structured load diagnostics |
 | `.Content` | `ContentId`, `ContentReference`, `ContentPackManifest`, `ContentPackDependency`, `ContentPackProfile`, `ContentSnapshot`, `ContentLoadDiagnostic` | DLC and data-mod content pack identity, dependency resolution, and layered snapshots |
 | `.Modding` | `IGameMod`, `IGameModContext`, `IGameModExtension`, `IGameModServiceScope` | Code-mod entrypoints and sandboxed service/extension registration |
-| `.Data` & `.Data.Events` | `IData`, `IDataRepository`, `IDataLocation`, `IDataLocationProvider`, `DataRepositoryOptions`, `DocumentLoadResult<T>`, `DocumentSaveResult`, `DataLoadedEvent<T>`, `DataSavedEvent<T>` | Versioned save documents, structured load/save outcomes, and persistence events |
-| `.Storage` | `IFileStorage`, `IScopedStorage`, `IExclusiveSnapshotStorage`, `IStorageBackup`, `StorageSnapshot` | File/slot storage, transactional snapshot isolation, and backup management |
+| `.Data` & `.Data.Events` | `IData`, `ISettingsDataRepository`, `IDataLocation`, `IDataLocationProvider`, `DataRepositoryOptions`, `DocumentLoadResult<T>`, `DocumentSaveResult`, `IGuardedDocumentSlot<T>`, `DataLoadedEvent<T>`, `DataSavedEvent<T>` | Versioned save documents, guarded slots, structured load/save outcomes, and persistence events |
+| `.Storage` | `IFileStorage`, `IScopedStorage` | File and prefix-scoped storage abstractions (async-only `IStorage` and `StorageSnapshot` live in `GFramework.Core.Abstractions.Storage`) |
 | `.Scene` & `.Routing` | `ISceneRouter`, `IScene`, `ISceneRoot`, `ISceneBehavior`, `ISceneFactory`, `ISceneRouteGuard`, `ISceneTransitionCoordinator`, `ISceneLoadingProgress`, `IRoute`, `IRouteGuard<TRoute>` | Declarative scene navigation, transition guards, and progress reporting |
 | `.UI` | `IUiService`, `IUiHost`, `IUiView`, `IUiGuard`, `IUiActionTarget`, `UiDialogRoute<TResult>`, `UiDialogRoute<TArgs, TResult>`, `DialogResult<TResult>`, `UiInstanceHandle`, `UiInputAction` | Layered UI navigation, typed modal dialogs, and UI action dispatch |
 | `.Input` | `IInputBindingStore`, `IInputDeviceTracker`, `IUiInputActionMap`, `IUiInputDispatcher`, `InputActionBinding`, `InputBindingSnapshot`, `InputDeviceContext`, `InputRebindResult` | Rebindable input maps, device switching (keyboard/mouse/gamepad), and UI input actions |
-| `.Setting` & `.Setting.Data` | `ISettingsSystem`, `ISettingsModel`, `ISettingsSection`, `ISettingsData`, `ISettingsMigration`, `IApplyAbleSettings`, `AudioSettings`, `GraphicsSettings`, `InputBindingsSettings`, `LocalizationSettings` | Versioned player settings sections and host-applied settings pipelines |
+| `.Setting` & `.Setting.Data` | `ISettingsSystem`, `ISettingsModel`, `ISettingsSection`, `ISettingsData`, `IApplyAbleSettings`, `AudioSettings`, `GraphicsSettings`, `InputBindingsSettings`, `LocalizationSettings`, `AccessibilitySettings` | Versioned player settings sections and host-applied settings pipelines |
 | `.Runtime` | `IGameDispatcher` | Main-thread marshaling boundary between async/background tasks and the game loop host |
 | `.Asset` | `IAssetRegistry<T>` | Keyed runtime asset catalog contract |
 
 ## Typical separation pattern {#separation-pattern}
 
-- **Gameplay / Domain project** references `Game.Abstractions`: calls `ISceneRouter`, `IUiService`, `IDataRepository`, `IConfigRegistry`, and `IGameDispatcher` through constructor-injected interfaces.
+- **Gameplay / Domain project** references `Game.Abstractions`: calls `ISceneRouter`, `IUiService`, `IGuardedDocumentSlot<T>`, `IConfigRegistry`, and `IGameDispatcher` through constructor-injected interfaces.
 - **Mod API project** references `Game.Abstractions`: exposes your game's mod hooks alongside `IGameMod` and `IGameModContext` without leaking engine types to third-party modders.
 - **Godot Host project** references `GeWuYou.GFramework.Game` + `GeWuYou.GFramework.Godot`: registers concrete `GodotFileStorage`, `GodotSceneRoot`, `GodotUiHost`, and `GodotGameDispatcher` in the composition root.
 

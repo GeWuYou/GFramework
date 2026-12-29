@@ -1,39 +1,25 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Content;
-using GFramework.Game.Abstractions.Storage;
 
 namespace GFramework.Game.Data;
 
 /// <summary>
-/// Encodes the stable save envelope as UTF-8 JSON using <see cref="System.Text.Json" />.
-/// Duplicate property names, trailing tokens, and depths beyond 64 are rejected;
-/// no file-controlled CLR type activation is used. Unknown payload fields survive conversion.
+///     使用 <see cref="System.Text.Json" /> 源生成元数据将稳定存档信封编码为 UTF-8 JSON，完全零反射并兼容 NativeAOT 与裁剪。
+///     拒绝重复属性名、尾随令牌及超过 64 层的嵌套，不启用任何受文件控制的 CLR 类型激活；未知载荷字段在转换期间得以保留。
 /// </summary>
-/// <remarks>
-/// For trimmed and NativeAOT builds, construct this codec with a source-generated
-/// <see cref="JsonSerializerContext" /> (via <see cref="JsonSaveDocumentCodec(IJsonTypeInfoResolver)" /> or
-/// <see cref="Create(IJsonTypeInfoResolver)" />) or a <see cref="JsonSerializerOptions" /> configured with
-/// <see cref="JsonSerializerOptions.TypeInfoResolver" /> so payload DTO serialization never falls back to reflection.
-/// </remarks>
 public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
 {
     private const int MaxJsonDepth = 64;
 
     private static readonly JsonSerializerOptions EnvelopeSerializerOptions = new()
-    {
-        MaxDepth = MaxJsonDepth,
-        WriteIndented = false,
-    };
-
-    private static readonly JsonSerializerOptions DefaultPayloadOptions = new()
     {
         MaxDepth = MaxJsonDepth,
         WriteIndented = false,
@@ -47,33 +33,12 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
     };
 
     private readonly JsonSerializerOptions _payloadOptions;
-    private readonly bool _requireTypeInfoResolver;
 
     /// <summary>
-    /// Creates a codec using default <see cref="System.Text.Json" /> payload options.
+    ///     使用显式 <see cref="IJsonTypeInfoResolver" />（例如源生成 <see cref="JsonSerializerContext" />）创建零反射存档编解码器。
     /// </summary>
-    /// <remarks>
-    /// In NativeAOT or trimmed builds where reflection-based serialization is disabled, use
-    /// <see cref="JsonSaveDocumentCodec(IJsonTypeInfoResolver)" /> or
-    /// <see cref="JsonSaveDocumentCodec(JsonSerializerOptions)" /> with a configured
-    /// <see cref="JsonSerializerContext" /> instead.
-    /// </remarks>
-    public JsonSaveDocumentCodec()
-    {
-        _payloadOptions = DefaultPayloadOptions;
-        _requireTypeInfoResolver = false;
-    }
-
-    /// <summary>
-    /// Creates a NativeAOT- and trim-safe codec backed by an explicit <see cref="IJsonTypeInfoResolver" />
-    /// such as a source-generated <see cref="JsonSerializerContext" />.
-    /// </summary>
-    /// <param name="typeInfoResolver">
-    /// The metadata resolver providing <see cref="JsonTypeInfo{T}" /> for save payload DTOs.
-    /// </param>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="typeInfoResolver" /> is <see langword="null" />.
-    /// </exception>
+    /// <param name="typeInfoResolver">为存档载荷 DTO 提供 <see cref="JsonTypeInfo{T}" /> 的元数据解析器。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="typeInfoResolver" /> 为 <see langword="null" /> 时抛出。</exception>
     public JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)
     {
         ArgumentNullException.ThrowIfNull(typeInfoResolver);
@@ -86,55 +51,46 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
         };
         options.MakeReadOnly();
         _payloadOptions = options;
-        _requireTypeInfoResolver = true;
     }
 
     /// <summary>
-    /// Creates a codec using caller-supplied <see cref="JsonSerializerOptions" /> for payload DTO conversion.
+    ///     使用已配置显式 <see cref="IJsonTypeInfoResolver" /> 的 <see cref="JsonSerializerOptions" /> 创建零反射存档编解码器。
     /// </summary>
     /// <param name="options">
-    /// Payload serialization options. When <see cref="JsonSerializerOptions.TypeInfoResolver" /> or
-    /// <see cref="JsonSerializerOptions.TypeInfoResolverChain" /> is configured (for example from a
-    /// <see cref="JsonSerializerContext" />), payload conversion executes strictly through resolved
-    /// <see cref="JsonTypeInfo{T}" /> metadata without reflection fallback.
+    ///     必须配置 <see cref="JsonSerializerOptions.TypeInfoResolver" /> 或非空
+    ///     <see cref="JsonSerializerOptions.TypeInfoResolverChain" /> 的载荷序列化选项。
     /// </param>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="options" /> is <see langword="null" />.
-    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="options" /> 未配置任何类型元数据解析器时抛出。</exception>
     public JsonSaveDocumentCodec(JsonSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (!HasConfiguredTypeInfoResolver(options))
+        {
+            throw new ArgumentException(
+                $"Reflection-based payload serialization is not supported. Configure {nameof(JsonSerializerOptions)}.{nameof(JsonSerializerOptions.TypeInfoResolver)} " +
+                $"with a source-generated {nameof(JsonSerializerContext)} or explicit {nameof(IJsonTypeInfoResolver)}.",
+                nameof(options));
+        }
+
         _payloadOptions = options;
-        _requireTypeInfoResolver = false;
     }
 
-    /// <summary>
-    /// Gets the <see cref="JsonSerializerOptions" /> used for payload DTO conversion.
-    /// </summary>
+    /// <summary>获取用于载荷 DTO 转换的 <see cref="JsonSerializerOptions" />。</summary>
     public JsonSerializerOptions PayloadOptions => _payloadOptions;
 
-    /// <summary>
-    /// Creates a NativeAOT- and trim-safe codec backed by the specified <see cref="IJsonTypeInfoResolver" />
-    /// or <see cref="JsonSerializerContext" />.
-    /// </summary>
-    /// <param name="typeInfoResolver">
-    /// The metadata resolver providing <see cref="JsonTypeInfo{T}" /> for save payload DTOs.
-    /// </param>
-    /// <returns>A configured <see cref="JsonSaveDocumentCodec" /> instance.</returns>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="typeInfoResolver" /> is <see langword="null" />.
-    /// </exception>
+    /// <summary>使用指定的 <see cref="IJsonTypeInfoResolver" /> 创建零反射存档编解码器。</summary>
+    /// <param name="typeInfoResolver">为存档载荷 DTO 提供 <see cref="JsonTypeInfo{T}" /> 的元数据解析器。</param>
+    /// <returns>配置完成的 <see cref="JsonSaveDocumentCodec" /> 实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="typeInfoResolver" /> 为 <see langword="null" /> 时抛出。</exception>
     public static JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver) =>
         new(typeInfoResolver);
 
-    /// <summary>
-    /// Creates a codec backed by the specified <see cref="JsonSerializerOptions" />.
-    /// </summary>
-    /// <param name="options">The payload serialization options.</param>
-    /// <returns>A configured <see cref="JsonSaveDocumentCodec" /> instance.</returns>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="options" /> is <see langword="null" />.
-    /// </exception>
+    /// <summary>使用已配置类型解析器的 <see cref="JsonSerializerOptions" /> 创建零反射存档编解码器。</summary>
+    /// <param name="options">载荷序列化选项。</param>
+    /// <returns>配置完成的 <see cref="JsonSaveDocumentCodec" /> 实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="options" /> 未配置任何类型元数据解析器时抛出。</exception>
     public static JsonSaveDocumentCodec Create(JsonSerializerOptions options) =>
         new(options);
 
@@ -163,9 +119,21 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
     public JsonObject SerializeData<T>(T data) where T : class
     {
         ArgumentNullException.ThrowIfNull(data);
-        var node = TryResolvePayloadTypeInfo<T>(out var typeInfo)
-            ? System.Text.Json.JsonSerializer.SerializeToNode(data, typeInfo)
-            : SerializeToNodeReflectionFallback(data, _payloadOptions);
+        return SerializeData(data, ResolvePayloadTypeInfo<T>());
+    }
+
+    /// <summary>使用调用方显式提供的 <see cref="JsonTypeInfo{T}" /> 将游戏 DTO 转换为 JSON 对象。</summary>
+    /// <typeparam name="T">载荷 DTO 类型。</typeparam>
+    /// <param name="data">待编码的 DTO 实例。</param>
+    /// <param name="jsonTypeInfo">源生成的类型元数据。</param>
+    /// <returns>拥有独立所有权的 <see cref="JsonObject" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data" /> 或 <paramref name="jsonTypeInfo" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">序列化结果不是 JSON 对象时抛出。</exception>
+    public static JsonObject SerializeData<T>(T data, JsonTypeInfo<T> jsonTypeInfo) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(data, jsonTypeInfo);
         return node as JsonObject
             ?? throw new InvalidOperationException("The game payload must serialize to a JSON object.");
     }
@@ -174,25 +142,30 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
     public T DeserializeData<T>(JsonObject data) where T : class
     {
         ArgumentNullException.ThrowIfNull(data);
-        var value = TryResolvePayloadTypeInfo<T>(out var typeInfo)
-            ? System.Text.Json.JsonSerializer.Deserialize(data, typeInfo)
-            : DeserializeReflectionFallback<T>(data, _payloadOptions);
+        return DeserializeData(data, ResolvePayloadTypeInfo<T>());
+    }
+
+    /// <summary>使用调用方显式提供的 <see cref="JsonTypeInfo{T}" /> 将 JSON 对象反序列化为当前 DTO。</summary>
+    /// <typeparam name="T">目标 DTO 类型。</typeparam>
+    /// <param name="data">当前架构的 JSON 对象载荷。</param>
+    /// <param name="jsonTypeInfo">源生成的类型元数据。</param>
+    /// <returns>新构造的非空 DTO 实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data" /> 或 <paramref name="jsonTypeInfo" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">反序列化返回 <see langword="null" /> 时抛出。</exception>
+    public static T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        var value = System.Text.Json.JsonSerializer.Deserialize(data, jsonTypeInfo);
         return value
             ?? throw new InvalidOperationException("The game payload cannot deserialize to null.");
     }
 
-    private bool TryResolvePayloadTypeInfo<T>([NotNullWhen(true)] out JsonTypeInfo<T>? typeInfo)
-        where T : class
+    private JsonTypeInfo<T> ResolvePayloadTypeInfo<T>() where T : class
     {
         if (!HasConfiguredTypeInfoResolver(_payloadOptions))
         {
-            if (_requireTypeInfoResolver)
-            {
-                throw CreateMissingTypeInfoException(typeof(T));
-            }
-
-            typeInfo = null;
-            return false;
+            throw CreateMissingTypeInfoException(typeof(T));
         }
 
         if (!_payloadOptions.IsReadOnly)
@@ -203,8 +176,7 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
         if (_payloadOptions.TryGetTypeInfo(typeof(T), out var resolved) &&
             resolved is JsonTypeInfo<T> typedInfo)
         {
-            typeInfo = typedInfo;
-            return true;
+            return typedInfo;
         }
 
         throw CreateMissingTypeInfoException(typeof(T));
@@ -218,48 +190,6 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
             $"No System.Text.Json metadata was resolved for save payload type '{payloadType.FullName}'. " +
             $"Register the type in the configured {nameof(IJsonTypeInfoResolver)} or {nameof(JsonSerializerContext)}.");
 
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT and trimmed consumers supply an IJsonTypeInfoResolver/JsonSerializerContext and take the JsonTypeInfo<T> path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT and trimmed consumers supply an IJsonTypeInfoResolver/JsonSerializerContext and take the JsonTypeInfo<T> path.")]
-    private static JsonNode? SerializeToNodeReflectionFallback<T>(T data, JsonSerializerOptions options)
-        where T : class
-    {
-        EnsureReflectionSerializationSupported(typeof(T));
-        return System.Text.Json.JsonSerializer.SerializeToNode(data, options);
-    }
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT and trimmed consumers supply an IJsonTypeInfoResolver/JsonSerializerContext and take the JsonTypeInfo<T> path.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault; AOT and trimmed consumers supply an IJsonTypeInfoResolver/JsonSerializerContext and take the JsonTypeInfo<T> path.")]
-    private static T? DeserializeReflectionFallback<T>(JsonObject data, JsonSerializerOptions options)
-        where T : class
-    {
-        EnsureReflectionSerializationSupported(typeof(T));
-        return data.Deserialize<T>(options);
-    }
-
-    private static void EnsureReflectionSerializationSupported(Type payloadType)
-    {
-        if (!System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault)
-        {
-            throw new NotSupportedException(
-                $"Reflection-based JSON serialization is disabled for save payload type '{payloadType.FullName}'. " +
-                $"Construct {nameof(JsonSaveDocumentCodec)} with an {nameof(IJsonTypeInfoResolver)} or " +
-                $"{nameof(JsonSerializerOptions)} configured with a {nameof(JsonSerializerContext)}.");
-        }
-    }
-
-    /// <summary>Parses a single UTF-8 JSON object while rejecting duplicate property names and trailing data.</summary>
     private static JsonObject ParseStrictJsonObject(string text)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
@@ -270,12 +200,25 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
         }
 
         var root = ReadObject(ref reader);
-        if (reader.Read())
+        if (HasTrailingNonWhitespace(bytes.AsSpan((int)reader.BytesConsumed)))
         {
             throw new InvalidOperationException("A save must contain exactly one JSON document.");
         }
 
         return root;
+    }
+
+    private static bool HasTrailingNonWhitespace(ReadOnlySpan<byte> trailing)
+    {
+        for (var i = 0; i < trailing.Length; i++)
+        {
+            if (trailing[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static JsonNode? ReadNode(ref Utf8JsonReader reader)
@@ -445,7 +388,6 @@ public sealed class JsonSaveDocumentCodec : ISaveDocumentCodec
         ["Data"] = (JsonObject)block.Data.DeepClone(),
     };
 
-    /// <summary>Requires explicit metadata instead of interpreting missing fields through CLR property defaults.</summary>
     private static void ValidateEnvelopeShape(JsonObject root)
     {
         if (!IsIntegerNode(root["FormatVersion"]) || !IsStringNode(root["GameId"]) ||

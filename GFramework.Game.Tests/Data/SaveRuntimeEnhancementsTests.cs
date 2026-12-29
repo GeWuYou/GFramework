@@ -7,8 +7,8 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
 using NUnit.Framework;
@@ -16,7 +16,7 @@ using NUnit.Framework;
 namespace GFramework.Game.Tests.Data;
 
 /// <summary>
-///     验证 <see cref="VersionedDocumentStore{T}" /> 的 UTF-8 字节管线、<see cref="IStorageBackup" /> 支持与
+///     验证 <see cref="VersionedDocumentStore{T}" /> 的 UTF-8 字节管线、一等快照 <see cref="IStorage" /> 支持与
 ///     <see cref="SaveMigrationGraph" /> 集成，以及 <see cref="GuardedSaveWorkflow{TProfile, TCheckpoint}" />
 ///     的接口注入、防抖策略与 <see cref="SaveCatalogStore{TEntry, TPayload}.OffloadSerialization" /> 透传。
 /// </summary>
@@ -30,9 +30,36 @@ public sealed class SaveRuntimeEnhancementsTests
 
     private sealed record CatalogPayload(int Turn, string Label);
 
-    private sealed class BackupOnlyStorage : IStorageBackup
+    private sealed class SnapshotOnlyStorage : IStorage
     {
         private readonly ConcurrentDictionary<string, StorageSnapshot> _snapshots = new(StringComparer.Ordinal);
+
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_snapshots.ContainsKey(key));
+
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Direct storage serializer is not used by explicit delegates.");
+
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Direct storage serializer is not used by explicit delegates.");
+
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
+        {
+            _snapshots.TryRemove(key, out _);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([.. _snapshots.Keys]);
+
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default)
         {
@@ -44,16 +71,14 @@ public sealed class SaveRuntimeEnhancementsTests
             throw new FileNotFoundException($"Missing key '{key}'.", key);
         }
 
-        public T DeserializeSnapshot<T>(StorageSnapshot snapshot) =>
-            throw new NotSupportedException("Direct storage serializer is not used by explicit delegates.");
-
         public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             _snapshots[key] = snapshot;
             return Task.CompletedTask;
         }
 
-        public bool RemoveKey(string key) => _snapshots.TryRemove(key, out _);
+        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_snapshots.TryAdd(key, snapshot));
     }
 
     private sealed class FakeGuardedSlot<T> : IGuardedDocumentSlot<T>
@@ -141,21 +166,16 @@ public sealed class SaveRuntimeEnhancementsTests
         public void Dispose() => Disposed = true;
     }
 
-    /// <summary>验证 UTF-8 ReadOnlyMemory 构造器配合纯 IStorageBackup 可完成零 UTF-16 往返、BOM 剔除与守卫写入。</summary>
+    /// <summary>验证 UTF-8 ReadOnlyMemory 构造器配合无序列化器的 IStorage 可完成零 UTF-16 往返、BOM 剔除与守卫写入。</summary>
     [Test]
     public async Task VersionedDocumentStore_Utf8AndBackupOnly_Should_RoundTripAndGuardAsync()
     {
-        var backup = new BackupOnlyStorage();
+        var backup = new SnapshotOnlyStorage();
         using var store = new VersionedDocumentStore<VersionedDoc>(
             backup,
             "profile.json",
             SerializeUtf8,
-            ParseUtf8,
-            deleteOverride: (key, _) =>
-            {
-                backup.RemoveKey(key);
-                return Task.CompletedTask;
-            });
+            ParseUtf8);
 
         var missing = await store.LoadAsync().ConfigureAwait(false);
         Assert.That(missing.Status, Is.EqualTo(DocumentLoadStatus.Missing));

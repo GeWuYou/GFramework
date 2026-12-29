@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Input;
+using GFramework.Game.Setting;
 using GFramework.Godot.Input;
 using GFramework.Godot.UI.Settings;
 using Godot;
@@ -219,6 +220,195 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(section.ResetCalls, Is.EqualTo(1));
     }
 
+    /// <summary>
+    ///     验证跨分组共享 <see cref="SettingsDraftController{TDraft}" /> 的联合脏追踪、原子提交、回滚、
+    ///     单分组默认重置（保留其他分组未保存修改）与全分组默认重置。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellController_SharedDraft_Should_CoordinateDirtyCommitRevertAndScopedReset()
+    {
+        var committed = new TestShellDraft(Volume: 0.8f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var previewSnapshots = new List<TestShellDraft>();
+        var draftController = new SettingsDraftController<TestShellDraft>();
+        using var shell = CreateSharedDraftShell(
+            draftController,
+            () => committed,
+            defaults,
+            next => committed = next,
+            previewSnapshots.Add,
+            out var audio,
+            out var video);
+
+        var dirtyEvents = new List<bool>();
+        shell.DirtyStateChanged += (_, args) => dirtyEvents.Add(args.HasUnsavedChanges);
+
+        draftController.Update(static d => d with { Volume = 0.4f });
+        Assert.That(shell.HasSharedDraft && shell.HasUnsavedChanges && dirtyEvents[^1], Is.True);
+        draftController.Update(static d => d with { Volume = 0.8f });
+        Assert.That(shell.HasUnsavedChanges, Is.False);
+
+        await draftController.PreviewAsync(
+            static d => d with { Volume = 0.3f, Fullscreen = true },
+            static (_, _) => Task.CompletedTask);
+        Assert.That(shell.SelectSectionById("video"), Is.True);
+        Assert.That(await shell.ResetActiveSectionAsync(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(draftController.Current.Volume, Is.EqualTo(0.3f));
+            Assert.That(draftController.Current.Fullscreen, Is.True);
+            Assert.That(audio.SyncedDrafts[^1].Volume, Is.EqualTo(0.3f));
+            Assert.That(video.SyncedDrafts[^1].Fullscreen, Is.True);
+        });
+
+        await shell.RevertAllAsync();
+        Assert.That(shell.HasUnsavedChanges, Is.False);
+        Assert.That(previewSnapshots, Is.EqualTo((TestShellDraft[])[committed]));
+
+        await shell.ResetAllSectionsAsync();
+        var applied = await shell.ApplyAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(committed, Is.EqualTo(defaults));
+            Assert.That(shell.HasUnsavedChanges, Is.False);
+        });
+    }
+
+    private static SettingsShellController CreateSharedDraftShell(
+        SettingsDraftController<TestShellDraft> draftController,
+        Func<TestShellDraft> readCommitted,
+        TestShellDraft defaults,
+        Action<TestShellDraft> writeCommitted,
+        Action<TestShellDraft> onPreviewRevert,
+        out StubDraftSection audio,
+        out StubDraftSection video)
+    {
+        var shell = new SettingsShellController();
+        shell.ConfigureDraft(
+            draftController,
+            readCommitted,
+            () => defaults,
+            (next, _) =>
+            {
+                writeCommitted(next);
+                return Task.CompletedTask;
+            },
+            (reverted, _) =>
+            {
+                onPreviewRevert(reverted);
+                return Task.CompletedTask;
+            });
+
+        audio = new StubDraftSection("audio", "Audio", SettingsSectionOrders.Audio, static (c, d) => c with { Volume = d.Volume });
+        video = new StubDraftSection("video", "Video", SettingsSectionOrders.Video, static (c, d) => c with { Fullscreen = d.Fullscreen });
+        shell.RegisterDraftSection(audio);
+        shell.RegisterDraftSection(video);
+        return shell;
+    }
+
+    /// <summary>验证 RefreshLocalizedTexts、HandleCancelInput 路由优先级与 Dispose 解绑清理。</summary>
+    [Test]
+    public async Task SettingsShellController_LocalizationCancelRoutingAndDispose_Should_Work()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var section = new StubSettingsSection("controls", "Controls", SettingsSectionOrders.Controls)
+        {
+            OnApplyAsync = _ => gate.Task,
+        };
+        var controller = new SettingsShellController();
+        controller.RegisterSection(section);
+
+        var localizedRefreshed = 0;
+        controller.LocalizedTextsRefreshed += (_, _) => localizedRefreshed++;
+        controller.RefreshLocalizedTexts();
+        Assert.Multiple(() =>
+        {
+            Assert.That(section.LocalizedRefreshCalls, Is.EqualTo(1));
+            Assert.That(localizedRefreshed, Is.EqualTo(1));
+        });
+
+        // 1. 活动分组消费取消输入（如取消改键监听）时优先拦截且不触发 CancelRequested。
+        var cancelRequestedCount = 0;
+        controller.CancelRequested += (_, args) =>
+        {
+            cancelRequestedCount++;
+            args.Handled = true;
+        };
+        section.ConsumeCancelInput = true;
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.Zero);
+        });
+
+        // 2. 活动分组未消费时交由 CancelRequested 订阅者处理。
+        section.ConsumeCancelInput = false;
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.EqualTo(1));
+        });
+
+        // 3. 事务忙碌时直接吞掉取消输入，避免中途关闭导致半落盘。
+        section.MarkDirty(dirty: true);
+        var busyApply = controller.ApplyAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.HandleCancelInput(), Is.True);
+            Assert.That(cancelRequestedCount, Is.EqualTo(1));
+        });
+        gate.SetResult();
+        await busyApply;
+
+        // 4. Dispose 解绑所有分组事件，后续分组状态变化不再触发外壳事件。
+        var dirtyAfterDispose = 0;
+        controller.DirtyStateChanged += (_, _) => dirtyAfterDispose++;
+        controller.Dispose();
+        section.MarkDirty(dirty: true);
+        Assert.That(dirtyAfterDispose, Is.Zero);
+    }
+
+    private sealed record TestShellDraft(float Volume, bool Fullscreen);
+
+    private sealed class StubDraftSection(
+        string id,
+        string title,
+        int order,
+        Func<TestShellDraft, TestShellDraft, TestShellDraft> resetFunc)
+        : IGameSettingsSection<TestShellDraft>
+    {
+        public string SectionId { get; } = id;
+
+        public string Title { get; } = title;
+
+        public int Order { get; } = order;
+
+        public List<TestShellDraft> SyncedDrafts { get; } = [];
+
+        public int LocalizedRefreshCalls
+        {
+            get; private set;
+        }
+
+        public bool ConsumeCancelInput
+        {
+            get; set;
+        }
+
+        public Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TestShellDraft> draft) =>
+            throw new NotSupportedException();
+
+        public void SyncFromDraft(TestShellDraft draft) => SyncedDrafts.Add(draft);
+
+        public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
+
+        public bool HandleCancelInput() => ConsumeCancelInput;
+
+        public TestShellDraft ResetSectionToDefaults(TestShellDraft currentDraft, TestShellDraft defaultDraft) =>
+            resetFunc(currentDraft, defaultDraft);
+    }
+
     private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback d, object? state)
@@ -269,6 +459,16 @@ public sealed class SettingsShellAndRebindTests
             get; private set;
         }
 
+        public int LocalizedRefreshCalls
+        {
+            get; private set;
+        }
+
+        public bool ConsumeCancelInput
+        {
+            get; set;
+        }
+
         public event EventHandler? DirtyStateChanged;
 
         public void MarkDirty(bool dirty)
@@ -282,6 +482,10 @@ public sealed class SettingsShellAndRebindTests
         public void RefreshFromSource()
         {
         }
+
+        public void RefreshLocalizedTexts() => LocalizedRefreshCalls++;
+
+        public bool HandleCancelInput() => ConsumeCancelInput;
 
         public async Task ApplyAsync(CancellationToken cancellationToken = default)
         {

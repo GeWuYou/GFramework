@@ -6,15 +6,12 @@ namespace GFramework.Game.Setting;
 /// <summary>
 ///     通用的事务型设置弹窗草稿控制器：
 ///     管理打开弹窗时的基准快照（<see cref="Original" />）与编辑态草稿（<see cref="Current" />），
-///     提供实时预览（如音量滑条）、脏状态判定（<see cref="IsDirty" />）、原子提交与取消回滚。
+///     提供跨设置分组共享的实时预览、脏状态判定（<see cref="IsDirty" />）、原子提交、取消回滚与恢复默认。
 /// </summary>
 /// <typeparam name="TDraft">设置草稿快照类型（推荐使用不可变 <see langword="record" /> 或提供自定义比较器与深拷贝委托）。</typeparam>
 /// <remarks>
 ///     约定在 UI 主线程串行调用；若 <typeparamref name="TDraft" /> 为可变引用类型，请在构造时传入 <c>cloner</c>
 ///     与 <c>comparer</c>，避免编辑态修改直接污染 <see cref="Original" /> 基准快照。
-/// </remarks>
-/// <remarks>
-///     初始化设置草稿控制器。
 /// </remarks>
 /// <param name="comparer">用于判断草稿是否相对基准快照发生变更的相等比较器；为空时使用默认比较器。</param>
 /// <param name="cloner">用于隔离基准与编辑态的可选深拷贝委托；不可变记录类型可省略。</param>
@@ -28,6 +25,9 @@ public sealed class SettingsDraftController<TDraft>(
     private TDraft? _current;
     private bool _hasActiveDraft;
     private bool _hasLivePreview;
+
+    /// <summary>当编辑会话开启、草稿更新、实时预览、提交、取消或恢复默认导致状态变化时触发。</summary>
+    public event EventHandler? StateChanged;
 
     /// <summary>获取当前是否处于激活的编辑会话中。</summary>
     public bool HasActiveDraft => _hasActiveDraft;
@@ -56,6 +56,7 @@ public sealed class SettingsDraftController<TDraft>(
         _current = _cloner(committedSnapshot);
         _hasActiveDraft = true;
         _hasLivePreview = false;
+        NotifyStateChanged();
     }
 
     /// <summary>以纯变换委托更新当前草稿快照。</summary>
@@ -68,6 +69,19 @@ public sealed class SettingsDraftController<TDraft>(
         ArgumentNullException.ThrowIfNull(mutator);
         EnsureActive();
         _current = mutator(_current!);
+        NotifyStateChanged();
+        return _current!;
+    }
+
+    /// <summary>将当前编辑草稿整体替换为给定默认快照（保留 <see cref="Original" /> 基准以便脏状态追踪与取消回滚）。</summary>
+    /// <param name="defaultSnapshot">默认设置快照。</param>
+    /// <returns>更新后的当前草稿。</returns>
+    /// <exception cref="InvalidOperationException">尚未调用 <see cref="BeginEdit" /> 时抛出。</exception>
+    public TDraft ResetDraft(TDraft defaultSnapshot)
+    {
+        EnsureActive();
+        _current = _cloner(defaultSnapshot);
+        NotifyStateChanged();
         return _current!;
     }
 
@@ -86,6 +100,7 @@ public sealed class SettingsDraftController<TDraft>(
         EnsureActive();
         _current = mutator(_current!);
         _hasLivePreview = true;
+        NotifyStateChanged();
         await applyPreviewAsync(_current!, cancellationToken).ConfigureAwait(false);
     }
 
@@ -109,6 +124,7 @@ public sealed class SettingsDraftController<TDraft>(
         _original = _cloner(snapshotToCommit);
         _current = _cloner(snapshotToCommit);
         _hasLivePreview = false;
+        NotifyStateChanged();
         return true;
     }
 
@@ -132,6 +148,7 @@ public sealed class SettingsDraftController<TDraft>(
 
         _current = _cloner(_original!);
         _hasLivePreview = false;
+        NotifyStateChanged();
     }
 
     private void EnsureActive()
@@ -141,4 +158,6 @@ public sealed class SettingsDraftController<TDraft>(
             throw new InvalidOperationException("Call BeginEdit before modifying or committing a settings draft.");
         }
     }
+
+    private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 }

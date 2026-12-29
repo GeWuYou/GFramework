@@ -25,6 +25,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
 {
     private readonly IGuardedDocumentSlot<TProfile> _profileSlot = profileSlot ?? throw new ArgumentNullException(nameof(profileSlot));
     private readonly IGuardedDocumentSlot<TCheckpoint> _checkpointSlot = checkpointSlot ?? throw new ArgumentNullException(nameof(checkpointSlot));
+    private readonly GuardedSaveWorkflow _auxiliarySlots = new();
     private readonly bool _ownsSlots = ownsSlots;
     private readonly SemaphoreSlim _checkpointGate = new(1, 1);
     private readonly Lock _autoSaveSync = new();
@@ -129,9 +130,74 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     public bool CheckpointRequiresRecovery => _checkpointSlot.Observed is { RequiresRecoveryConfirmation: true };
 
     /// <summary>
-    ///     获取主档案或断点中是否任一项需要玩家确认恢复。
+    ///     获取主档案、断点或任意已注册扩展槽位中是否任一项需要玩家确认恢复。
     /// </summary>
-    public bool AnyRequiresRecovery => ProfileRequiresRecovery || CheckpointRequiresRecovery;
+    public bool AnyRequiresRecovery => ProfileRequiresRecovery || CheckpointRequiresRecovery || _auxiliarySlots.AnyRequiresRecovery;
+
+    /// <summary>
+    ///     获取已注册扩展槽位的只读标识列表。
+    /// </summary>
+    public IReadOnlyList<string> AuxiliarySlotIds => _auxiliarySlots.SlotIds;
+
+    /// <summary>
+    ///     向当前双槽工作流注册额外的命名守卫文档槽位（如 MetaProgress、Campaign、Codex），
+    ///     使其参与 <see cref="LoadAllAsync" />、<see cref="AnyRequiresRecovery" /> 与统一释放生命周期。
+    /// </summary>
+    /// <typeparam name="TSlot">扩展槽位文档业务类型。</typeparam>
+    /// <param name="slotId">扩展槽位唯一标识。</param>
+    /// <param name="slot">守卫文档槽位实例。</param>
+    /// <param name="ownsSlot">工作流释放时是否同时释放该槽位（默认 <see langword="true" />）。</param>
+    /// <returns>当前工作流实例，支持链式调用。</returns>
+    public GuardedSaveWorkflow<TProfile, TCheckpoint> RegisterSlot<TSlot>(
+        string slotId,
+        IGuardedDocumentSlot<TSlot> slot,
+        bool ownsSlot = true)
+        where TSlot : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _auxiliarySlots.RegisterSlot(slotId, slot, ownsSlot);
+        return this;
+    }
+
+    /// <summary>获取已注册的命名扩展守卫槽位。</summary>
+    /// <typeparam name="TSlot">扩展槽位文档业务类型。</typeparam>
+    /// <param name="slotId">扩展槽位标识。</param>
+    /// <returns>对应的强类型守卫槽位实例。</returns>
+    public IGuardedDocumentSlot<TSlot> GetSlot<TSlot>(string slotId)
+        where TSlot : class =>
+        _auxiliarySlots.GetSlot<TSlot>(slotId);
+
+    /// <summary>对已注册的命名扩展槽位执行受保护保存。</summary>
+    /// <typeparam name="TSlot">扩展槽位文档业务类型。</typeparam>
+    /// <param name="slotId">扩展槽位标识。</param>
+    /// <param name="data">待写入的业务文档。</param>
+    /// <param name="confirmRecovery">已明确确认覆盖损坏或不兼容旧档时传 <see langword="true" />。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>保存结果。</returns>
+    public Task<DocumentSaveResult> SaveSlotAsync<TSlot>(
+        string slotId,
+        TSlot data,
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
+        where TSlot : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _auxiliarySlots.SaveSlotAsync(slotId, data, confirmRecovery, cancellationToken);
+    }
+
+    /// <summary>安全删除已注册的命名扩展槽位。</summary>
+    /// <param name="slotId">扩展槽位标识。</param>
+    /// <param name="confirmRecovery">已明确确认清理损坏或不兼容文档时传 <see langword="true" />。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>删除结果。</returns>
+    public Task<DocumentDeleteResult> DeleteSlotAsync(
+        string slotId,
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _auxiliarySlots.DeleteSlotAsync(slotId, confirmRecovery, cancellationToken);
+    }
 
     /// <summary>
     ///     开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。
@@ -268,6 +334,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             ExitCheckpointGate();
         }
 
+        _ = await _auxiliarySlots.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         return new GuardedSaveLoadSnapshot<TProfile, TCheckpoint>(profile, checkpoint);
     }
 
@@ -786,6 +853,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             _checkpointGate.Dispose();
         }
 
+        _auxiliarySlots.Dispose();
         if (_ownsSlots)
         {
             _profileSlot.Dispose();

@@ -6,7 +6,7 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 /// <summary>
 ///     图形设置类，用于管理游戏的图形相关配置
 /// </summary>
-public class GraphicsSettings : ISettingsData
+public class GraphicsSettings : ISettingsData, ICloneable
 {
     private WindowDisplayMode _windowMode;
 
@@ -119,5 +119,16 @@ public class GraphicsSettings : ISettingsData
         MaxFps = settings.MaxFps;
         Version = settings.Version;
         LastModified = settings.LastModified;
+    }
+
+    /// <summary>
+    ///     创建脱离当前实例的图形设置独立副本。
+    /// </summary>
+    /// <returns>新的 <see cref="GraphicsSettings" /> 副本。</returns>
+    public object Clone()
+    {
+        var copy = new GraphicsSettings();
+        copy.LoadFrom(this);
+        return copy;
     }
 }

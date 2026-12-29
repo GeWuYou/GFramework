@@ -47,6 +47,18 @@ public interface ISettingsSystem
     Task FlushAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     立即停止接收新的合并设置写入请求，等待初始化与最后一批待写修订落盘。
+    /// </summary>
+    /// <param name="cancellationToken">取消调用方的等待。</param>
+    /// <returns>在宿主退出前需要等待完成的异步任务。</returns>
+    Task StopAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     放弃尚未落盘的挂起设置修订标记，允许后续停止或释放流程跳过失败重试。
+    /// </summary>
+    void DiscardPending();
+
+    /// <summary>
     ///     重置指定类型的设置数据，并重新应用所有关联到该数据类型的已注册应用器。
     /// </summary>
     /// <typeparam name="T">设置数据类型，必须为实现 <see cref="ISettingsData" /> 且具备无参构造函数的引用类型。</typeparam>

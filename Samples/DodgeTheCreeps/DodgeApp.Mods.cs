@@ -17,7 +17,7 @@ namespace DodgeTheCreeps;
 public partial class DodgeApp
 {
     private readonly List<Func<int, int>> _scoreModifiers = [];
-    private ModSaveSession _modState = null!;
+    private DodgeSaveStore.ModSaveSession _modState = null!;
     private IGameDispatcher _gameDispatcher = null!;
 
     /// <summary>Shares exact contract and target assemblies while keeping mod dependencies private.</summary>
@@ -41,7 +41,7 @@ public partial class DodgeApp
     }
 
     /// <summary>Distinguishes mod-host startup from per-run data lifetime with an actionable contract error.</summary>
-    private ModSaveScope ActiveModState(string modId)
+    private DodgeSaveStore.ModSaveScope ActiveModState(string modId)
     {
         if (_world is not { IsRunning: true })
             throw new InvalidOperationException("Start or load a run before accessing mod save data.");
@@ -66,7 +66,7 @@ public partial class DodgeApp
         public T? ReadState<T>(string key) where T : class
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
-            return app.ActiveModState(modId).Read<JsonObject>()?[key]?.Deserialize<T>();
+            return app.ActiveModState(modId).ReadObject()?[key]?.Deserialize<T>();
         }
 
         /// <inheritdoc />
@@ -75,7 +75,7 @@ public partial class DodgeApp
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
             ArgumentNullException.ThrowIfNull(value);
             var scope = app.ActiveModState(modId);
-            var data = scope.Read<JsonObject>() ?? [];
+            var data = scope.ReadObject() ?? [];
             data[key] = JsonSerializer.SerializeToNode(value);
             scope.Write(data);
         }

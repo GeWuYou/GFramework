@@ -99,12 +99,12 @@ public partial class GameApplication : IDisposable
             _selection.SetContent(value);
         }
     }
-    private SaveRepository<DodgeProgress> Saves => _saveService.Repository;
+    private DodgeSaveStore Saves => _saveService.Repository;
     private string? LatestBackup
     {
         get => _saveService.LatestBackup; set => _saveService.LatestBackup = value;
     }
-    private ModSaveSession ModState => _mods.State;
+    private DodgeSaveStore.ModSaveSession ModState => _mods.State;
     private int ScoreModifierCount => _mods.RegistrationCount;
     private bool IsDirty
     {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text;
-using GFramework.Game.Abstractions.Storage;
+using GFramework.Core.Abstractions.Storage;
 
 namespace GFramework.Game.Tests.Storage;
 

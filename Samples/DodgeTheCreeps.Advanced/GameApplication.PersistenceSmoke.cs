@@ -6,10 +6,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DodgeTheCreeps.Advanced.Gameplay;
+using DodgeTheCreeps.Advanced.Progress;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Data;
 using Godot;
-using PortableSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace DodgeTheCreeps.Advanced;
 
@@ -24,7 +24,7 @@ public partial class GameApplication
             Input.ActionRelease(action);
         if (continuation)
         {
-            var expected = await _storage.ReadAsync<DodgeProgress>(_dataRoot + "/persistence-expected.json").ConfigureAwait(true);
+            var expected = await _storage.ReadAsync<DodgeProgress>(_dataRoot + "/persistence-expected.json", _lifetime.Token).ConfigureAwait(true);
             await StartGameAsync(restore: true).ConfigureAwait(true);
             Require(CurrentWorld is { IsRunning: true }, "Fresh-process continue did not create a live board.");
             RequireSameProgress(expected, CurrentWorld!.CaptureProgress(), "Fresh-process board");
@@ -50,7 +50,7 @@ public partial class GameApplication
             await CheckMissingEnemyRecoveryAsync(expected).ConfigureAwait(true);
             CurrentWorld.RestoreProgress(expected);
             await SaveGameAsync().ConfigureAwait(true);
-            await _storage.WriteAsync(_dataRoot + "/persistence-expected.json", expected).ConfigureAwait(true);
+            await _storage.WriteAsync(_dataRoot + "/persistence-expected.json", expected, _lifetime.Token).ConfigureAwait(true);
             GD.Print("DODGE_PERSISTENCE_NEXT " + _smokeId);
         }
         GD.Print("DODGE_PERSISTENCE_RESULT PASS " + (continuation ? "continue" : "seed"));
@@ -135,7 +135,7 @@ public partial class GameApplication
     {
         const int slot = 88;
         var key = _dataRoot + "/saves/slot_88/save.json";
-        var codec = new JsonSaveDocumentCodec();
+        var codec = DodgeAdvancedJsonContext.CreateCodec();
         var sparse = new SaveDocument
         {
             GameId = "dodge-the-creeps-advanced",
@@ -195,17 +195,17 @@ public partial class GameApplication
             Appearance = 0,
         });
         var key = _dataRoot + "/saves/slot_89/save.json";
-        var codec = new JsonSaveDocumentCodec();
+        var codec = DodgeAdvancedJsonContext.CreateCodec();
         var document = new SaveDocument
         {
             GameId = "dodge-the-creeps-advanced",
-            Game = new SaveDataBlock { Version = 2, Data = codec.SerializeData(missing) },
+            Game = new SaveDataBlock { Version = 2, Data = JsonSaveDocumentCodec.SerializeData(missing, DodgeAdvancedJsonContext.Default.DodgeProgress) },
             Content = new ContentSnapshot([.. ActiveContent.Catalog.Snapshot.Packs, new ContentPackStamp("removed", "1.0.0", "previously-installed-mod")]),
         };
         await _storage.WriteSnapshotAsync(key, codec.Encode(document), _lifetime.Token).ConfigureAwait(true);
         var original = await _storage.ReadSnapshotAsync(key, _lifetime.Token).ConfigureAwait(true);
         var prepared = await Saves.PrepareLoadAsync(slot, _lifetime.Token).ConfigureAwait(true);
-        Require(prepared.RequiresConfirmation && prepared.Issues.Any(static issue => issue.Kind == ContentSaveIssueKind.MissingContent),
+        Require(prepared.RequiresConfirmation && prepared.Issues.Any(static issue => issue.Kind == DodgeSaveStore.ContentSaveIssueKind.MissingContent),
             "A removed enemy mod did not require explicit confirmation.");
         CheckRecoveryLocalization(prepared);
         var repaired = await Saves.CommitPreparedAsync(slot, prepared, _lifetime.Token).ConfigureAwait(true);
@@ -215,7 +215,7 @@ public partial class GameApplication
     }
 
     /// <summary>Exercises the real recovery formatter rather than separately constructing translated test text.</summary>
-    private void CheckRecoveryLocalization(PreparedSave<DodgeProgress> prepared)
+    private void CheckRecoveryLocalization(DodgeSaveStore.PreparedSave prepared)
     {
         var previous = Text.CurrentLanguage;
         try
@@ -231,7 +231,7 @@ public partial class GameApplication
     /// <summary>Clones only serialized values so invalid-state checks never modify the expected snapshot.</summary>
     private static DodgeProgress CloneProgress(DodgeProgress progress)
     {
-        var serializer = new PortableSerializer();
+        var serializer = DodgeAdvancedJsonContext.CreateSerializer();
         return serializer.Deserialize<DodgeProgress>(serializer.Serialize(progress));
     }
 

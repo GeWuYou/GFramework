@@ -9,7 +9,6 @@ using DodgeTheCreeps.Gameplay;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Data;
 using Godot;
-using PortableSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace DodgeTheCreeps;
 
@@ -24,7 +23,7 @@ public partial class DodgeApp
             Input.ActionRelease(action);
         if (continuation)
         {
-            var expected = await _storage.ReadAsync<DodgeProgress>(_dataRoot + "/persistence-expected.json").ConfigureAwait(true);
+            var expected = await _storage.ReadAsync<DodgeProgress>(_dataRoot + "/persistence-expected.json", _lifetime.Token).ConfigureAwait(true);
             await StartGameAsync(restore: true).ConfigureAwait(true);
             Require(_world is { IsRunning: true }, "Fresh-process continue did not create a live board.");
             RequireSameProgress(expected, _world!.CaptureProgress(), "Fresh-process board");
@@ -50,7 +49,7 @@ public partial class DodgeApp
             await CheckMissingEnemyRecoveryAsync(expected).ConfigureAwait(true);
             _world.RestoreProgress(expected);
             await SaveGameAsync().ConfigureAwait(true);
-            await _storage.WriteAsync(_dataRoot + "/persistence-expected.json", expected).ConfigureAwait(true);
+            await _storage.WriteAsync(_dataRoot + "/persistence-expected.json", expected, _lifetime.Token).ConfigureAwait(true);
             GD.Print("DODGE_PERSISTENCE_NEXT " + _smokeId);
         }
         GD.Print("DODGE_PERSISTENCE_RESULT PASS " + (continuation ? "continue" : "seed"));
@@ -135,7 +134,7 @@ public partial class DodgeApp
     {
         const int slot = 88;
         var key = _dataRoot + "/saves/slot_88/save.json";
-        var codec = new JsonSaveDocumentCodec();
+        var codec = DodgeJsonContext.CreateCodec();
         var sparse = new SaveDocument
         {
             GameId = "dodge-the-creeps",
@@ -195,17 +194,17 @@ public partial class DodgeApp
             Appearance = 0,
         });
         var key = _dataRoot + "/saves/slot_89/save.json";
-        var codec = new JsonSaveDocumentCodec();
+        var codec = DodgeJsonContext.CreateCodec();
         var document = new SaveDocument
         {
             GameId = "dodge-the-creeps",
-            Game = new SaveDataBlock { Version = 2, Data = codec.SerializeData(missing) },
+            Game = new SaveDataBlock { Version = 2, Data = JsonSaveDocumentCodec.SerializeData(missing, DodgeJsonContext.Default.DodgeProgress) },
             Content = new ContentSnapshot([.. _content.Catalog.Snapshot.Packs, new ContentPackStamp("removed", "1.0.0", "previously-installed-mod")]),
         };
         await _storage.WriteSnapshotAsync(key, codec.Encode(document), _lifetime.Token).ConfigureAwait(true);
         var original = await _storage.ReadSnapshotAsync(key, _lifetime.Token).ConfigureAwait(true);
         var prepared = await _saves.PrepareLoadAsync(slot, _lifetime.Token).ConfigureAwait(true);
-        Require(prepared.RequiresConfirmation && prepared.Issues.Any(static issue => issue.Kind == ContentSaveIssueKind.MissingContent),
+        Require(prepared.RequiresConfirmation && prepared.Issues.Any(static issue => issue.Kind == DodgeSaveStore.ContentSaveIssueKind.MissingContent),
             "A removed enemy mod did not require explicit confirmation.");
         CheckRecoveryLocalization(prepared);
         var repaired = await _saves.CommitPreparedAsync(slot, prepared, _lifetime.Token).ConfigureAwait(true);
@@ -215,7 +214,7 @@ public partial class DodgeApp
     }
 
     /// <summary>Exercises the real recovery formatter rather than separately constructing translated test text.</summary>
-    private void CheckRecoveryLocalization(PreparedSave<DodgeProgress> prepared)
+    private void CheckRecoveryLocalization(DodgeSaveStore.PreparedSave prepared)
     {
         var previous = Text.CurrentLanguage;
         try
@@ -231,7 +230,7 @@ public partial class DodgeApp
     /// <summary>Clones only serialized values so invalid-state checks never modify the expected snapshot.</summary>
     private static DodgeProgress CloneProgress(DodgeProgress progress)
     {
-        var serializer = new PortableSerializer();
+        var serializer = DodgeJsonContext.CreateSerializer();
         return serializer.Deserialize<DodgeProgress>(serializer.Serialize(progress));
     }
 

@@ -3,21 +3,21 @@ title: "Godot 读写路径"
 description: "区分 res:// 与 user:// 路径边界，使用 GodotFileStorage 执行原子 JSON 与原始字节快照写入，并安全导出本地诊断包。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotFileStorage", "StorageSnapshot", "IStorage", "IStorageBackup", "IExclusiveSnapshotStorage"]
+key_apis: ["GodotFileStorage", "StorageSnapshot", "IStorage"]
 difficulty: "intermediate"
 ---
 
 # Godot 读写路径 {#overview}
 
-Godot 严格区分只读打包资产（`res://`）与可写用户数据（`user://`）。`GFramework.Godot.Storage.GodotFileStorage` 实现了 `IStorage`、`IStorageBackup`、`IExclusiveSnapshotStorage` 与 `IDisposable`，提供按键细粒度异步锁与「先写临时文件再原子替换」的安全落盘。
+Godot 严格区分只读打包资产（`res://`）与可写用户数据（`user://`）。`GFramework.Godot.Storage.GodotFileStorage` 实现了全异步 `IStorage`（含一等 `ReadSnapshotAsync`、`WriteSnapshotAsync`、`TryCreateSnapshotAsync`）与 `IDisposable`，提供按键细粒度异步锁与「先写临时文件再原子替换」的安全落盘。
 
 | 路径前缀 | 用途 | 读取支持 | 写入 / 删除 / 快照支持 |
 | --- | --- | --- | --- |
-| `res://` | 打包资源、随 PCK 发布的静态 JSON 表 | 支持（通过 Godot `FileAccess`，需在导出预设中包含原始 JSON 文件） | **不支持** — 写入或删除抛出 `NotSupportedException`；快照 API 抛出 `ArgumentException` |
+| `res://` | 打包资源、随 PCK 发布的静态 JSON 表 | 支持（在首次 `await` 前于调用方的 Godot 线程同步通过 `FileAccess` 读取，需在导出预设中包含原始 JSON 文件） | **不支持** — 写入或删除抛出 `NotSupportedException`；快照 API 抛出 `ArgumentException` |
 | `user://` | 玩家设置、存档槽位、备份与本地导出 | 支持（在首次 `await` 前经 `ProjectSettings.GlobalizePath` 解析为物理路径） | 支持 — 写入同目录临时文件后一次替换目标文件 |
 
-::: warning 在 Godot 主线程发起 `user://` 操作
-`GodotFileStorage` 在**首次 `await` 之前**调用 `ProjectSettings.GlobalizePath` 解析 `user://`，随后再在托管文件系统上执行异步读写与目录列举。请从 Godot 主线程发起 `user://` 操作，并长期复用同一个 `GodotFileStorage` 实例，确保同一路径键的并发读写共用同一把锁。
+::: warning 在 Godot 主线程发起 `user://` 与 `res://` 操作
+`GodotFileStorage` 在**首次 `await` 之前**完成 `user://` 路径解析（`ProjectSettings.GlobalizePath`）与只读 `res://` 的 `FileAccess` / `DirAccess` 访问，绝不在 `ConfigureAwait(false)` 之后跨线程调用 Godot 原生文件 API。请从 Godot 主线程发起操作，并长期复用同一个 `GodotFileStorage` 实例，确保同一路径键的并发读写共用同一把锁。
 :::
 
 ## 保存已有 JSON 格式 {#save-json}
@@ -40,7 +40,7 @@ await storage.WriteAsync("user://settings/player.json", settings);
 
 ```csharp
 using System.Text;
-using GFramework.Game.Abstractions.Storage;
+using GFramework.Core.Abstractions.Storage;
 
 await storage.WriteSnapshotAsync(
     "user://settings/player.json",
@@ -50,8 +50,8 @@ await storage.WriteSnapshotAsync(
 ### 缺失文件与原子替换语义
 
 - **自动建目录与原子替换**：写入会自动创建缺失的父目录，先在目标目录的临时文件中写完全部内容，再一次替换目标文件并保留指定文件名。原子替换仅覆盖单个文件，断电后能否保留数据取决于底层文件系统。
-- **文件缺失行为**：目标文件或父目录不存在时，`ExistsAsync` 返回 `false`，`ReadAsync` 抛出 `FileNotFoundException`，`DeleteAsync` 直接成功返回，`Read(key, fallback)` 返回默认值；权限错误与非法 JSON 异常会直接抛给调用方。
-- **无损备份与版本化存档**：需要逐字节保留原始文件用于备份时使用 `ReadSnapshotAsync` / `WriteSnapshotAsync`；存档槽位与版本迁移见[版本化存档仓库](../game/data.md)。
+- **文件缺失行为**：目标文件或父目录不存在时，`ExistsAsync` 返回 `false`，`ReadAsync` 抛出 `FileNotFoundException`，`DeleteAsync` 直接成功返回；权限错误与非法 JSON 异常会直接抛给调用方。
+- **无损备份与版本化存档**：需要逐字节保留原始文件用于备份时使用 `ReadSnapshotAsync` / `WriteSnapshotAsync`；存档槽位与版本迁移见[版本化文档与存档工作流](../game/data.md)。
 
 ## 本地诊断包示例 {#diagnostics-bundle}
 
@@ -80,13 +80,13 @@ godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart
 | 类型 | 命名空间 | 线程要求 | 所有权与释放 |
 | --- | --- | --- | --- |
 | `GodotFileStorage` | `GFramework.Godot.Storage` | 从 Godot 主线程发起 `user://` 调用 | 实现 `IDisposable`；在宿主停止所有写入方后释放。 |
-| `StorageSnapshot` | `GFramework.Game.Abstractions.Storage` | 线程安全不可变字节快照 | 用于无损备份与原始 UTF-8 快照读写。 |
+| `StorageSnapshot` | `GFramework.Core.Abstractions.Storage` | 线程安全不可变字节快照 | 用于无损备份与原始 UTF-8 快照读写。 |
 
 ## 下一步
 
 <NextStepCards :columns="2" :items='[
-  { "title": "实现存档教程", "description": "结合 SaveRepository 与 GodotFileStorage 持久化可恢复快照。", "href": "/tutorials/save-system", "badge": "教程" },
-  { "title": "应用 Godot 设置", "description": "使用 GodotSettingsRuntime 协调设置文件的合并保存与退出刷新。", "href": "/godot/setting", "badge": "设置" },
+  { "title": "实现存档教程", "description": "结合 VersionedDocumentStore 与 GodotFileStorage 持久化可恢复快照。", "href": "/tutorials/save-system", "badge": "教程" },
+  { "title": "应用 Godot 设置", "description": "直接通过 SettingsModel 协调设置文件的合并保存与退出刷新。", "href": "/godot/setting", "badge": "设置" },
   { "title": "通用存储与快照", "description": "深入了解原子替换、备份策略与独占快照创建。", "href": "/game/storage", "badge": "Game" },
   { "title": "迁移版本化存档", "description": "用 SaveMigrationGraph 定义升级与降级步骤。", "href": "/tutorials/data-migration", "badge": "迁移" }
 ]' />

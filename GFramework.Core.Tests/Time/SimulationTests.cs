@@ -12,24 +12,40 @@ namespace GFramework.Core.Tests.Time;
 /// <summary>验证独立规则组件在帧分割、积压和批次边界上的可观察语义。</summary>
 [TestFixture]
 [Category("Unit")]
-public sealed class SimulationTests
+public sealed partial class SimulationTests
 {
-    /// <summary>校验内嵌数据使用调用方提供的数值策略，并传播业务校验异常。</summary>
+    [JsonSerializable(typeof(Dictionary<string, int>))]
+    private sealed partial class StrictSimulationJsonContext : JsonSerializerContext;
+
+    [JsonSourceGenerationOptions(NumberHandling = JsonNumberHandling.AllowReadingFromString)]
+    [JsonSerializable(typeof(Dictionary<string, int>))]
+    private sealed partial class LenientSimulationJsonContext : JsonSerializerContext;
+
+    /// <summary>校验内嵌数据使用调用方提供的源生成 JsonTypeInfo 数值策略，并传播业务校验异常。</summary>
     [Test]
     public void EmbeddedJson_RespectsCallerOptionsAndValidation()
     {
         var assembly = typeof(SimulationTests).Assembly;
         const string resource = "Tests.Rules.json";
-        var options = new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString };
-        Assert.Throws<JsonException>(() => EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource));
+        Assert.Throws<JsonException>(() => EmbeddedRules.ReadJson(
+            assembly,
+            resource,
+            StrictSimulationJsonContext.Default.DictionaryStringInt32));
         var observed = 0;
-        var received = EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource, options,
+        var received = EmbeddedRules.ReadJson(
+            assembly,
+            resource,
+            LenientSimulationJsonContext.Default.DictionaryStringInt32,
             data => observed = data["steps"]);
         Assert.That(received["steps"], Is.EqualTo(20));
         Assert.That(observed, Is.EqualTo(20));
         var error = new InvalidOperationException("rule rejected");
         Assert.That(Assert.Throws<InvalidOperationException>(() =>
-            EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource, options, _ => throw error)), Is.SameAs(error));
+            EmbeddedRules.ReadJson(
+                assembly,
+                resource,
+                LenientSimulationJsonContext.Default.DictionaryStringInt32,
+                _ => throw error)), Is.SameAs(error));
     }
 
     /// <summary>整步附近不因分帧顺序少执行一步。</summary>

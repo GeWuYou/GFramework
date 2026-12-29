@@ -1,9 +1,9 @@
 ---
 title: "Data & Versioned Saves"
-description: "Protect player progress with atomic, versioned save repositories and SHA-256 fingerprint-guarded documents, complete with migrations, mod save blocks, and corruption recovery."
+description: "Protect player progress with SHA-256 fingerprint-guarded UTF-8 documents, SaveMigrationGraph, transactional SaveCatalogStore, multi-slot GuardedSaveWorkflow, and zero-reflection JsonSaveDocumentCodec."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["SaveRepository<TSaveData>", "SaveRepositoryOptions<TSaveData>", "SaveConfiguration", "SaveMigrationGraph", "SaveMigrationStep", "PreparedSave<TSaveData>", "ModSavePolicy", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepository", "DataRepositoryOptions"]
+key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
 
@@ -19,33 +19,25 @@ Pick the repository that fits your real persistence needs rather than over-engin
 
 | Your game scenario | Recommended type | When NOT to use it |
 | --- | --- | --- |
-| Saving a lightweight cache or one-off export | `DataRepository` | Skip when you need schema migrations, concurrent overwrite protection, or lossless backups |
-| A single progression file (commander profile, roguelike mid-run checkpoint) that must never be silently corrupted or overwritten | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` | Upgrade to `SaveRepository<TSaveData>` once you need multi-slot migration graphs or mod save blocks |
-| One catalog index document paired with independent slot payload files | `SaveCatalogStore<TEntry, TPayload>` | Overkill if your game only maintains a single file |
-| Two-tier "persistent profile + frequent mid-run auto-save checkpoint" loop | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | Unnecessary if you don't settle run checkpoints back into a meta-profile |
-| Multi-slot saves with upgrade/downgrade migration graphs, pre-commit backups, content-pack checks, and mod data blocks | `SaveRepository<TSaveData>` | Don't build a full migration graph for a two-field game jam prototype |
-| Bundling audio, graphics, language, and keybinding preferences into one file | `UnifiedSettingsDataRepository` | Keep gameplay progress in a document or save repository, not inside player settings |
+| A single progression file (commander profile, roguelike mid-run checkpoint) that must never be silently corrupted or overwritten | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` | Upgrade to `SaveCatalogStore` or `GuardedSaveWorkflow` when coordinating multiple files |
+| One catalog index document paired with independent slot payload files (UTF-8 or text) | `SaveCatalogStore<TEntry, TPayload>` | Overkill if your game only maintains a single file |
+| Multi-slot heterogeneous document orchestration (3+ named slots with unified load, recovery inspection, and two-phase settlement) | `GuardedSaveWorkflow` | Use `GuardedSaveWorkflow<TProfile, TCheckpoint>` if you also need generational debounced checkpoint auto-saving |
+| Two-tier "persistent profile + frequent mid-run auto-save checkpoint" loop (plus optional auxiliary named slots) | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | Unnecessary if you don't settle run checkpoints back into a meta-profile |
+| Versioned JSON envelope with upgrade/downgrade schema steps and mod payload blocks | `JsonSaveDocumentCodec` + `SaveMigrationGraph` | Don't build a full migration graph for a two-field prototype |
+| Bundling audio, graphics, language, and keybinding preferences into one single-layer UTF-8 JSON file | `UnifiedSettingsDataRepository` | Keep gameplay progress in a document store or workflow, not inside player settings |
 
-## Multi-slot versioned saves: `SaveRepository<TSaveData>` {#repository}
+## Document-first schema migrations: `JsonSaveDocumentCodec` & `SaveMigrationGraph` {#repository}
 
-When your game ships and evolves over multiple patches, **your current-version DTO should never carry legacy fields from old versions**. `SaveRepository<TSaveData>` is document-first: every migration runs on raw `SaveDataBlock` payloads before deserializing into `TSaveData`, so your active model only ever describes the current schema.
-
-Composing `SaveRepository<TSaveData>` requires three explicit pieces:
-
-1. **A backing store implementing `IStorageBackup`**: such as `FileStorage`, `GodotFileStorage`, or `InMemoryStorage` in tests.
-2. **`SaveConfiguration`**: declares the save root (for example `"saves"`), slot directory prefix (`"slot_"`), and file name (`"save.json"`).
-3. **`SaveRepositoryOptions<TSaveData>`**: `GameId` and `CurrentVersion` are `required`, alongside an optional zero-reflection `Codec`, `Migrations` graph, `Validate` callback, `Content` policy, and active `ModPolicies`.
+When your game ships and evolves over multiple patches, **your current-version DTO should never carry legacy fields from old versions**. GFramework v5.0 consolidates persistence around zero-reflection `JsonSaveDocumentCodec` (explicit `IJsonTypeInfoResolver` / `JsonTypeInfo<T>`), `SaveMigrationGraph`, and UTF-8 `VersionedDocumentStore<T>`—removing legacy reflection-based `DataRepository` and `SaveRepository<T>`.
 
 ```csharp
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
-using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 
-using var storage = new FileStorage("GameData", new JsonSerializer(), ".json");
-
+var storage = new InMemoryStorage();
+var codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default);
 var migrations = new SaveMigrationGraph([
     new SaveMigrationStep(
         fromVersion: 1,
@@ -57,37 +49,16 @@ var migrations = new SaveMigrationGraph([
             json["Gold"] = json["Coins"]?.GetValue<int>() ?? 0;
             json.Remove("Coins");
             json["Reputation"] = 0;
-
-            return Task.FromResult(new SaveDataBlock
-            {
-                Version = 2,
-                Data = json,
-            });
+            return Task.FromResult(new SaveDataBlock { Version = 2, Data = json });
         }),
 ]);
 
-var options = new SaveRepositoryOptions<CampaignSaveData>
-{
-    GameId = "starlight-frontier",
-    CurrentVersion = 2,
-    Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
-    Migrations = migrations,
-    Validate = static data =>
-    {
-        if (data.Chapter < 1)
-            throw new InvalidDataException("Chapter must be at least 1.");
-    },
-};
+// Plan and convert raw SaveDataBlock payloads before deserializing into the current DTO
+var planned = migrations.Plan(fromVersion: 1, toVersion: 2);
+var upgraded = await SaveMigrationGraph.ConvertAsync(oldBlock, planned).ConfigureAwait(false);
+var current = codec.DeserializeData(upgraded.Data, CampaignSaveJsonContext.Default.CampaignSaveData);
 
-var saves = new SaveRepository<CampaignSaveData>(
-    storage,
-    new SaveConfiguration { SaveRoot = "saves", SaveSlotPrefix = "slot_", SaveFileName = "save.json" },
-    options);
-
-await saves.SaveAsync(slot: 1, new CampaignSaveData { Chapter = 3, Gold = 450, Reputation = 12 })
-    .ConfigureAwait(false);
-
-public sealed class CampaignSaveData : IData
+public sealed class CampaignSaveData
 {
     public int Chapter { get; set; } = 1;
     public int Gold { get; set; }
@@ -99,58 +70,20 @@ internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
 ```
 
 ::: tip How `SaveMigrationGraph` chooses a route
-`SaveMigrationGraph` only traverses edges moving monotonically toward the target version and picks the unique **shortest path**. If two shortest paths tie in length, it refuses to guess and asks you to pass an explicit `versionPath` to `PrepareLoadAsync(slot, versionPath)`. Register upgrade and downgrade edges separately, and set `isLossy: true` on any upward step that discards old data so the load UI prompts the player before committing.
+`SaveMigrationGraph` only traverses edges moving monotonically toward the target version and picks the unique **shortest path**. If two shortest paths tie in length, it refuses to guess and asks you to pass an explicit `versionPath` to `Plan(fromVersion, toVersion, versionPath)`. Register upgrade and downgrade edges separately, and set `isLossy: true` on any upward step that discards old data so your load flow can prompt the player before committing.
 :::
 
 ### Using `JsonSaveDocumentCodec` with NativeAOT and trimming {#aot-save-codec}
 
-If you ship trimmed or NativeAOT builds, construct the codec with `JsonSaveDocumentCodec.Create(MySaveJsonContext.Default)` using a source-generated `JsonSerializerContext`.
+In v5.0, `JsonSaveDocumentCodec` has **zero reflection fallbacks**—every constructor requires an explicit `IJsonTypeInfoResolver` (such as a source-generated `JsonSerializerContext`) or `JsonSerializerOptions` with a configured resolver, and also provides explicit `JsonTypeInfo<T>` overloads (`SerializeData<T>(T, JsonTypeInfo<T>)` and `DeserializeData<T>(JsonObject, JsonTypeInfo<T>)`). If you forget to register a save DTO in your context, it fails immediately with `InvalidOperationException` during testing instead of breaking only in release builds.
 
-Once an explicit `IJsonTypeInfoResolver` is supplied, the codec resolves every payload strictly through `JsonTypeInfo<T>` with zero reflection fallback. If you forget to register a save DTO in your context, it fails immediately with `InvalidOperationException` during testing instead of breaking only in release builds.
+## Multi-slot coordination & recovery: `GuardedSaveWorkflow` {#load}
 
-## Two-phase load, migration confirmation, and lossless backups {#load}
+The non-generic `GuardedSaveWorkflow` lets you register any number of heterogeneous named `IGuardedDocumentSlot<T>` instances (`RegisterSlot<T>(slotId, slot)`), load all slots in deterministic order (`LoadAllAsync`), inspect `AnyRequiresRecovery` / `SlotsRequiringRecovery`, save or delete individual slots (`SaveSlotAsync<T>`, `DeleteSlotAsync`), and execute two-phase settlement (`SettleAsync<TPrimary>(primarySlotId, primaryData, clearSlotIds)`) with conflict-safe `RetryPendingCleanupsAsync()`.
 
-Players rarely mind that an old save needs migrating—what makes them furious is when a downgrade or missing DLC silently strips items and overwrites the original bytes. `SaveRepository<TSaveData>` prevents that by splitting loading into **Prepare** and **Commit**: preparation runs purely in memory with zero disk writes and zero live-world mutations; only after the player approves and you call commit does the repository save a byte-for-byte backup and atomically replace the slot.
+## Mod payload blocks {#mod-data}
 
-```mermaid
-flowchart TD
-    Exists["ExistsAsync(slot)"] -->|Direct load| Load["LoadAsync(slot)"]
-    Load -->|Current version & content match| World["Restore game world directly"]
-    Load -->|Throws SavePreparationRequiredException| Prep["PrepareLoadAsync(slot)"]
-    Exists -->|Recommended: inspect first| Prep
-    Prep --> Candidate["PreparedSave (original fingerprint + candidate bytes + Issues)"]
-    Candidate --> Confirm{"RequiresConfirmation?"}
-    Confirm -->|Yes: downgrade / lossy step / content repair| Prompt["Show Issues & MigrationPath to player"]
-    Prompt -->|Player approves| CommitCheck{"RequiresCommit?"}
-    Prompt -->|Player cancels| Abort["Abort load; disk file untouched"]
-    Confirm -->|No| CommitCheck
-    CommitCheck -->|Yes| Commit["CommitPreparedAsync(slot, prepared)"]
-    Commit --> Backup["Verify fingerprint -> write lossless backup -> atomic replace"]
-    Backup --> World
-    CommitCheck -->|No| World
-    Restore["RestoreBackupAsync(slot, backupKey)"] -. "Roll back original bytes if needed" .-> Exists
-```
-
-The safest end-to-end load flow in practice:
-
-1. Use `await saves.ExistsAsync(slot)` on the title screen to decide whether to enable "Continue".
-2. When the player picks a slot, call `var prepared = await saves.PrepareLoadAsync(slot)` (or call `LoadAsync` and handle `SavePreparationRequiredException<TSaveData>` via `ex.Prepared`).
-3. Check `prepared.RequiresConfirmation`: when `true` (downgrades, `isLossy: true` migrations, or content-pack recovery), display `prepared.Issues` and `prepared.MigrationPath` in a confirmation dialog.
-4. Check `prepared.RequiresCommit`: when `true`, call `var committed = await saves.CommitPreparedAsync(slot, prepared)` and load the world from `committed.Data`; otherwise load directly from `prepared.Data`.
-5. If a player wants to roll back to the pre-migration bytes, call `RestoreBackupAsync(slot, backupKey)` and re-run the normal load flow.
-
-::: info Isolation guarantee on `PreparedSave<TSaveData>.Data`
-Each read of `prepared.Data` returns an independent clone, so mutating fields while previewing a save card can never corrupt the verified candidate bytes waiting to be committed.
-:::
-
-## Mod save isolation and retention {#mod-data}
-
-When a player runs a dozen mods, temporarily disables one to debug a conflict, and saves their game, wiping that disabled mod's save data is a terrible user experience. `SaveRepository<TSaveData>` solves this via `ModSavePolicy` and `ModSaveSession`:
-
-- **Declare active mod policies**: add `new ModSavePolicy(modId, currentVersion, migrations)` entries to `SaveRepositoryOptions<TSaveData>.ModPolicies`, giving each mod its own schema version and migration graph.
-- **Preserve inactive mods automatically**: on load, blocks belonging to currently disabled mods remain intact as opaque raw blocks inside `prepared.ModState`—missing mod code is never executed and its data is never silently dropped.
-- **Scoped write isolation**: call `saves.CreateModState()` for a new run, or reuse `prepared.ModState` when continuing. Each active mod writes only through its own `ModSaveScope` and cannot overwrite another mod's block.
-- **Single atomic document**: call `await saves.SaveDocumentAsync(slot, data, modState)` to commit core game data and all mod blocks together in one atomic file replacement.
+`SaveDocument.Mods` stores per-mod `SaveDataBlock` entries alongside `SaveDocument.Game` and `SaveDocument.Content`, allowing games that support mods to retain inactive mod data blocks untouched as opaque JSON across saves without executing disabled mod code.
 
 ## Single-file versioned documents & corruption recovery {#versioned-document-store}
 
@@ -174,7 +107,7 @@ flowchart TD
 
 `LoadAsync` classifies every read into five explicit `DocumentLoadStatus` states so you never have to guess from raw exceptions:
 
-- `Missing`: file or parent directory does not exist; ready to create (when the backing store implements `IExclusiveSnapshotStorage`, creation uses OS-level `FileMode.CreateNew` atomically).
+- `Missing`: file or parent directory does not exist; ready to create (using `IStorage.TryCreateSnapshotAsync` with OS-level `FileMode.CreateNew` atomically).
 - `Valid`: parsed and validated; returns `Value` and its SHA-256 `Fingerprint`.
 - `IncompatibleVersion`: schema version is unsupported; original bytes stay untouched until `confirmRecovery: true`.
 - `Corrupt`: empty, truncated JSON, or invalid structure; original bytes stay untouched so the player can export or explicitly confirm a reset.
@@ -234,9 +167,9 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 ### Higher-level workflows: `SaveCatalogStore` & `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
 
-- **`SaveCatalogStore<TEntry, TPayload>`**: coordinates a catalog index document plus per-slot payload files with transactional rollback. Every `slotId` must map to a unique normalized `payloadKey`; if writing the catalog fails or is canceled, both the in-memory entry and previous payload snapshot are rolled back. Set `OffloadSerialization = true` to forward background serialization to both the catalog slot and per-slot payload stores.
-- **Zero-UTF-16 byte pipelines & single-file migrations**: `VersionedDocumentStore<T>` and `GuardedDocumentSlot<T>` provide `IStorageBackup` + `ReadOnlyMemory<byte>` constructors that bypass UTF-16 `string` intermediate allocations, and accept an optional `SaveMigrationGraph` (with `TargetVersion` and `VersionPropertyName`) to migrate older JSON payloads in memory while preserving the on-disk fingerprint for guarded write-back.
-- **`GuardedSaveWorkflow<TProfile, TCheckpoint>` (interface slots & debounced retries)**: accepts `IGuardedDocumentSlot<T>` (while preserving concrete `GuardedDocumentSlot<T>` constructor and `ProfileSlot`/`CheckpointSlot` property compatibility, and exposing `ProfileDocumentSlot`/`CheckpointDocumentSlot` for custom interface implementations) for roguelike/campaign loops combining a permanent profile with mid-run checkpoints. Pairing `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` with `CanSavePredicate` and `TryStepAutoSave` provides idle coalescing, minimum-interval throttling, max-dirty-age anti-starvation, revision short-circuiting, and automatic dirty-state restoration when a write fails or conflicts; critical milestones can bypass debounce timers via `TryFlushAutoSaveImmediate`.
+- **`SaveCatalogStore<TEntry, TPayload>`**: coordinates a catalog index document plus per-slot payload files with transactional rollback, supporting both UTF-8 `ReadOnlyMemory<byte>` and `string` delegate constructors. Every `slotId` must map to a unique normalized `payloadKey`; if writing the catalog fails or is canceled, both the in-memory entry and previous payload snapshot are rolled back. Set `OffloadSerialization = true` to forward background serialization to both the catalog slot and per-slot payload stores.
+- **Zero-UTF-16 byte pipelines & single-file migrations**: `VersionedDocumentStore<T>` and `GuardedDocumentSlot<T>` provide `IStorage` + `ReadOnlyMemory<byte>` constructors that bypass UTF-16 `string` intermediate allocations, and accept an optional `SaveMigrationGraph` (with `TargetVersion` and `VersionPropertyName`) to migrate older JSON payloads in memory while preserving the on-disk fingerprint for guarded write-back.
+- **`GuardedSaveWorkflow` & `GuardedSaveWorkflow<TProfile, TCheckpoint>`**: use non-generic `GuardedSaveWorkflow` for arbitrary heterogeneous named slots, or `GuardedSaveWorkflow<TProfile, TCheckpoint>` (which also supports auxiliary named slots via `RegisterSlot<T>`) for roguelike/campaign loops combining a permanent profile with mid-run checkpoints. Pairing `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` with `CanSavePredicate` and `TryStepAutoSave` provides idle coalescing, minimum-interval throttling, max-dirty-age anti-starvation, revision short-circuiting, and automatic dirty-state restoration when a write fails or conflicts; critical milestones can bypass debounce timers via `TryFlushAutoSaveImmediate`.
 
 ```csharp
 using GFramework.Game.Abstractions.Data;
@@ -290,7 +223,7 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 ```
 
 - **Offloading large save serialization**: set `OffloadSerialization = true` on `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, or `SaveCatalogStore<TEntry, TPayload>` to run your serialization delegate on the thread pool so large saves don't stall the render frame (your caller must not mutate the object until saving finishes).
-- **Read-only latch on corrupt settings**: configuring `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` on `UnifiedSettingsDataRepository` locks the repository read-only (`IsReadOnlyLatched == true`) on corrupt loads so auto-saves cannot clobber the broken file until the player confirms recovery via `ClearReadOnlyLatch(...)` (see [Player Settings](./setting.md)).
+- **Read-only latch on corrupt settings**: configuring `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` on `UnifiedSettingsDataRepository` locks the repository read-only (`IsReadOnlyLatched == true`) on corrupt loads so auto-saves cannot clobber the broken file until the player confirms recovery via `await ClearReadOnlyLatchAsync(...)` (see [Player Settings](./setting.md)).
 
 ## Common pitfalls {#common-pitfalls}
 
@@ -299,29 +232,26 @@ When `LoadAsync` fails, immediately creating `new SaveData()` and saving over th
 :::
 
 - **Pitfall 2: Instantiating multiple `FileStorage` objects for the same directory**
-  In-process key gates inside `VersionedDocumentStore<T>` only coordinate callers that share the **exact same `IStorage` instance and key**. Create one backing storage singleton in your composition root and register it as both `IStorage` and `IStorageBackup` via `DocumentStorageExtensions.AddDocumentStorage(storage)`.
+  In-process key gates inside `VersionedDocumentStore<T>` only coordinate callers that share the **exact same `IStorage` instance and key**. Create one backing storage singleton in your composition root and register it as `IStorage` via `DocumentStorageExtensions.AddDocumentStorage(storage)`.
 - **Pitfall 3: Running two game processes against the same save directory**
   Slot gates and key locks are in-process synchronization primitives (aside from OS-level `FileMode.CreateNew` for `Missing` files). If your game permits multiple concurrent client instances sharing one user directory, coordinate with an external inter-process lock or separate per-instance directories.
-- **Pitfall 4: Shipping trimmed/NativeAOT builds with the default reflection codec**
-  `new JsonSaveDocumentCodec()` without a `TypeInfoResolver` falls back to reflection-based serialization. Switch to `JsonSaveDocumentCodec.Create(MyJsonContext.Default)` early so missing DTO registrations fail fast during development.
 
 ## Key API summary {#api-summary}
 
 | Type | Namespace | Responsibility |
 | --- | --- | --- |
-| `SaveRepository<TSaveData>` | `GFramework.Game.Data` | Multi-slot versioned saves, migration graphs, lossless backups, and mod data blocks |
-| `SaveRepositoryOptions<TSaveData>` | `GFramework.Game.Data` | Configures `GameId`, `CurrentVersion`, `Codec`, `Migrations`, `Validate`, `Content`, and `ModPolicies` |
-| `PreparedSave<TSaveData>` | `GFramework.Game.Data` | Side-effect-free preparation result carrying original fingerprint, `Issues`, `MigrationPath`, `RequiresConfirmation`, and `ModState` |
-| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | Strict UTF-8 JSON envelope & DTO codec supporting zero-reflection `IJsonTypeInfoResolver` |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file document store with SHA-256 fingerprint guards and optional `OffloadSerialization` |
+| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | Strict UTF-8 JSON envelope & DTO codec enforcing zero-reflection `IJsonTypeInfoResolver` / `JsonTypeInfo<T>` |
+| `SaveMigrationGraph` | `GFramework.Game.Data` | Monotonic shortest-path schema upgrade/downgrade planner and converter |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file UTF-8/text document store with SHA-256 fingerprint guards, optional `SaveMigrationGraph`, and `OffloadSerialization` |
 | `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | Stateful single-slot wrapper that tracks and refreshes the latest `Observed` fingerprint |
-| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Transactional catalog index paired with per-slot payload files |
-| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | Coalesced mid-run checkpoint auto-saves and generation-safe settlement into a main profile |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Transactional UTF-8/text catalog index paired with per-slot payload files |
+| `GuardedSaveWorkflow` | `GFramework.Game.Data` | Multi-slot heterogeneous guarded workflow with unified loading, recovery inspection, and two-phase settlement |
+| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | Coalesced mid-run checkpoint auto-saves, generation-safe settlement, and auxiliary named slots |
 
 ## Where to go next {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  {"title": "File Storage & Snapshots", "description": "Explore FileStorage, strict-LSP ScopedStorage types, IStorageBackup, and atomic replacement.", "href": "/game/storage", "badge": "Storage"},
+  {"title": "File Storage & Snapshots", "description": "Explore async-only FileStorage, ScopedStorage, StorageSnapshot, and atomic replacement.", "href": "/game/storage", "badge": "Storage"},
   {"title": "Player Settings", "description": "Manage player preferences with SettingsModel, SettingsSystem, and read-only corruption latching.", "href": "/game/setting", "badge": "Settings"},
   {"title": "Implement Versioned Saves Tutorial", "description": "Build a multi-slot save flow with backups and loading step by step.", "href": "/tutorials/save-system", "badge": "Tutorial"},
   {"title": "Migrate Versioned Saves Tutorial", "description": "Author upgrade, downgrade, and lossy-confirmation migration graphs.", "href": "/tutorials/data-migration", "badge": "Tutorial"}

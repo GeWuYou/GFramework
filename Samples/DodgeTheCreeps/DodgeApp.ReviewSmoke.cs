@@ -86,7 +86,7 @@ public partial class DodgeApp
         await _storage.WriteAsync(dataRoot + "/content.json", new DodgeContentPreferences
         {
             Profile = new ContentPackProfile { EnabledPackages = RequiredRemovalPackages, LoadOrder = [] },
-        }).ConfigureAwait(true);
+        }, _lifetime.Token).ConfigureAwait(true);
     }
 
     /// <summary>Moves the native player after a save without advancing score, then observes the real discard dialog.</summary>
