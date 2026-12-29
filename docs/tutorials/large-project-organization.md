@@ -33,7 +33,7 @@ MyGame/
 │   ├── Composition/              # Single Architecture composition root + grouped service records
 │   ├── Gameplay/                 # DodgeWorld, DodgePlayer, GameBoardAdapter, GameSceneFactory
 │   ├── Presentation/             # Menus, HUD, GamePresentationState
-│   ├── Progress/                 # SaveService (adapts SaveRepository<T> to IRunStore)
+│   ├── Progress/                 # SaveService (adapts DodgeSaveStore / JsonSaveDocumentCodec to IRunStore)
 │   ├── Settings/                 # SettingsService (adapts GodotSettings & audio/graphics)
 │   └── Content/                  # Content packs & selection services
 └── MyGame.Tests/                 # Fast pure-C# NUnit tests targeting MyGame.Core

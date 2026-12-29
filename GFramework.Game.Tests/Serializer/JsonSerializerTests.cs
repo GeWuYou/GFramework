@@ -187,33 +187,42 @@ public sealed partial class JsonSerializerTests
         Assert.That(exception, Is.Not.Null);
     }
 
+    /// <summary>用于序列化测试的玩家状态桩模型。</summary>
     internal sealed class PlayerStateStub
     {
+        /// <summary>获取或设置玩家名称。</summary>
         public string Name { get; set; } = string.Empty;
 
+        /// <summary>获取或设置玩家等级。</summary>
         public int Level
         {
             get; set;
         }
     }
 
+    /// <summary>用于可空字段序列化测试的桩模型。</summary>
     internal sealed class OptionalStateStub
     {
+        /// <summary>获取或设置名称。</summary>
         public string Name { get; set; } = string.Empty;
 
+        /// <summary>获取或设置可选描述。</summary>
         public string? Description
         {
             get; set;
         }
     }
 
+    /// <summary>用于自定义转换器序列化测试的二维坐标桩模型。</summary>
     internal sealed class CoordinateStub
     {
+        /// <summary>获取或设置横坐标。</summary>
         public int X
         {
             get; set;
         }
 
+        /// <summary>获取或设置纵坐标。</summary>
         public int Y
         {
             get; set;
@@ -242,6 +251,7 @@ public sealed partial class JsonSerializerTests
         }
     }
 
+    /// <summary>序列化单元测试专用的源生成 JSON 上下文。</summary>
     [JsonSerializable(typeof(PlayerStateStub))]
     [JsonSerializable(typeof(OptionalStateStub))]
     [JsonSerializable(typeof(CoordinateStub))]

@@ -5003,8 +5003,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Notification(int what)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | — |
+| Method | `void Dispose(bool disposing)` | Inherited documentation. |
 | Method | `void RefreshAll()` | — |
 | Method | `void RefreshLocalizedTexts()` | — |
 | Method | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | — |
@@ -5035,8 +5037,10 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
+| Field | `static readonly StringName Dispose` | Cached name for the 'Dispose' method. |
 | Field | `static readonly StringName HandleCancelInput` | Cached name for the 'HandleCancelInput' method. |
 | Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
 | Field | `static readonly StringName OnResetPressed` | Cached name for the 'OnResetPressed' method. |

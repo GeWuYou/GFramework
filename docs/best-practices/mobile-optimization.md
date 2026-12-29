@@ -9,7 +9,7 @@ host: "godot-4.8"
 key_apis:
   - "IPauseStackManager"
   - "IResourceManager"
-  - "IDataRepository"
+  - "VersionedDocumentStore<T>"
   - "IInputDeviceTracker"
 difficulty: "intermediate"
 ---
@@ -22,7 +22,7 @@ Mobile devices combine tighter thermal and memory budgets with aggressive OS lif
 
 | Scenario | Expected game behavior | GFramework integration |
 | --- | --- | --- |
-| App moves to background (`NotificationApplicationPaused` / focus loss) | Pause simulation & audio cleanly; flush critical player settings and pending autosaves | Push a dedicated `PauseGroup` scope on `IPauseStackManager`; trigger atomic save via `IDataRepository`. |
+| App moves to background (`NotificationApplicationPaused` / focus loss) | Pause simulation & audio cleanly; flush critical player settings and pending autosaves | Push a dedicated `PauseGroup` scope on `IPauseStackManager`; flush atomic saves via `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` and `SettingsModel`. |
 | App returns to foreground (`NotificationApplicationResumed`) | Pop background pause scope; restore audio focus; verify network heartbeat/reconnect state | Keep pause tokens balanced using `IDisposable` scopes so double-resumes never underflow the pause stack. |
 | OS terminates backgrounded process | Next launch loads last committed save without corruption | Rely on transactional snapshot/backup writes in [File storage and snapshots](../game/storage.md). |
 | Screen rotation / cutout / DPI scaling | HUD stays inside safe area without clipped buttons or illegible text | Keep Godot `Control` anchors/containers responsive; validate UI readability across target aspect ratios. |

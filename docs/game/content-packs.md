@@ -18,7 +18,7 @@ flowchart LR
     Plan --> Loader["ContentCatalogLoader.LoadAsync (Apply add/replace/patch/remove)"]
     Loader --> Validate["Schema, Reference & Fingerprint Recheck"]
     Validate --> Catalog["ContentCatalog (Tables + Provenance + Snapshot)"]
-    Catalog --> Save["SaveRepository (Records ContentSnapshot)"]
+    Catalog --> Save["JsonSaveDocumentCodec / SaveDocument (Records ContentSnapshot)"]
 ```
 
 ## Choosing between data packs and code mods
@@ -104,14 +104,14 @@ var catalog = await loader.LoadAsync(plan).ConfigureAwait(false);
 
 <span id="存档依赖与降级恢复"></span>
 
-When `SaveRepository<TSaveData>` is configured with `ContentSaveOptions`, every saved slot records a `ContentSnapshot` of enabled pack stamps and versions alongside stable content IDs.
+When persisting a `SaveDocument` via `JsonSaveDocumentCodec` and `VersionedDocumentStore<T>` / `GuardedSaveWorkflow`, every saved slot records a `ContentSnapshot` of enabled pack stamps and versions alongside stable content IDs.
 
 If a player later disables a DLC or removes a mod before resuming that slot:
 
-1. Call `SaveRepository<TSaveData>.PrepareLoadAsync(slot)` to inspect content differences without mutating the save file or live world.
-2. Inspect `PreparedSave<TSaveData>.Issues` and `RequiresConfirmation` to present missing packs or references to the player.
-3. Let the game's pure `RecoverAsync` policy decide which missing references to replace or strip.
-4. Only after explicit player approval, call `CommitPreparedAsync(slot, prepared)` to preserve a lossless backup of the original file before committing the repaired save.
+1. Decode the stored `StorageSnapshot` and compare its `ContentSnapshot` against the active `ContentCatalog` without mutating the save file or live world.
+2. Inspect missing/incompatible pack issues and present missing packs or references to the player.
+3. Let the game's pure recovery policy decide which missing references to replace or strip.
+4. Only after explicit player approval, write a lossless backup of the original `StorageSnapshot` before committing the repaired save.
 
 See [Data and versioned saves](./data.md#load) for the full prepare-and-commit workflow, and the [Godot content extension walkthrough](../tutorials/godot-complete-project.md#content-extension) for a complete integration.
 
@@ -155,5 +155,5 @@ if (!report.IsCompatible)
 
 <NextStepCards :columns="2" :items='[
   {"title": "Code mods and Harmony", "description": "Add trusted DLL entry points (IGameMod) and optional Harmony patching.", "href": "/game/code-mods", "badge": "Extensibility"},
-  {"title": "Data and versioned saves", "description": "Connect ContentCatalog to SaveRepository for safe downgrade and recovery.", "href": "/game/data#load", "badge": "Persistence"}
+  {"title": "Data and versioned saves", "description": "Connect ContentCatalog to SaveDocument and GuardedSaveWorkflow for safe downgrade and recovery.", "href": "/game/data#load", "badge": "Persistence"}
 ]' />

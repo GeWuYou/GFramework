@@ -68,7 +68,7 @@ Separating `GFramework.Cqrs` lets `Core`-only consumers avoid CQRS abstractions 
 
 ## Saves, Config & Mods {#saves-config}
 
-### Why does `SaveRepository<T>` separate prepare/load from commit?
+### Why does versioned save loading separate prepare/inspect from commit?
 
 Two-phase loading lets your game inspect schema version differences, run migrations, or ask the player for confirmation (for example when loading a save created with missing mods or an older schema) **before** mutating live game state or overwriting disk files. See [Data and versioned saves](./game/data.md).
 

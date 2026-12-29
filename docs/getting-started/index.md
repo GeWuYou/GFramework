@@ -67,7 +67,7 @@ flowchart TB
 
     subgraph App["Game Infrastructure Layer (GFramework.Game + GFramework.Core)"]
         Flow["Architecture Composition Root / StateMachine Flow / PauseStackManager"]
-        Infra["IEventBus / BindableProperty / SaveRepository / ISettingsSystem / ConfigRegistry"]
+        Infra["IEventBus / BindableProperty / VersionedDocumentStore / ISettingsSystem / ConfigRegistry"]
     end
 
     subgraph Domain["Pure C# Gameplay Rules (Zero Engine Dependencies, Millisecond Tests)"]

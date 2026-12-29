@@ -189,4 +189,51 @@ public sealed class UnifiedSettingsDataRepositoryHardeningTests
             Assert.That(secondLoad.Value, Is.EqualTo(99));
         });
     }
+
+    /// <summary>验证旧版 v4 双层 JSON 字符串格式的设置文件可无损加载并在下次保存时自动升级为单层 JSON，同时损坏的旧版字符串仍触发只读锁存。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoadAsync_WhenLegacyV4JsonStringSectionsExist_ShouldLoadAndUpgradeToSingleLayerJson()
+    {
+        var storage = new InMemoryStorage();
+        const string legacyV4Json =
+            """{"Version":1,"Sections":{"simple":"{\"Value\":42}"}}""";
+        await storage.WriteSnapshotAsync("settings.json", new StorageSnapshot(Encoding.UTF8.GetBytes(legacyV4Json)))
+            .ConfigureAwait(false);
+
+        using var repo = new UnifiedSettingsDataRepository(
+            storage,
+            GameTestsJsonContext.CreateSerializer(),
+            new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true, AutoBackup = false, EnableEvents = false });
+
+        var location = new TestDataLocation("simple");
+        var loaded = await repo.LoadAsync<TestSimpleData>(location).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(loaded.Value, Is.EqualTo(42));
+            Assert.That(repo.IsReadOnlyLatched, Is.False);
+        });
+
+        await repo.SaveAsync(location, new TestSimpleData { Value = 84 }).ConfigureAwait(false);
+        var upgradedRaw = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
+        using var doc = System.Text.Json.JsonDocument.Parse(upgradedRaw);
+        var simpleElement = doc.RootElement.GetProperty("sections").GetProperty("simple");
+        Assert.Multiple(() =>
+        {
+            Assert.That(simpleElement.ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Object));
+            Assert.That(simpleElement.GetProperty("Value").GetInt32(), Is.EqualTo(84));
+        });
+
+        var corruptStorage = new InMemoryStorage();
+        await corruptStorage.WriteSnapshotAsync(
+            "settings.json",
+            new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":1,"Sections":{"simple":"{broken"}}""")))
+            .ConfigureAwait(false);
+        using var corruptRepo = new UnifiedSettingsDataRepository(
+            corruptStorage,
+            GameTestsJsonContext.CreateSerializer(),
+            new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true, AutoBackup = false, EnableEvents = false });
+        _ = await corruptRepo.LoadAsync<TestSimpleData>(location).ConfigureAwait(false);
+        Assert.That(corruptRepo.IsReadOnlyLatched, Is.True);
+    }
 }

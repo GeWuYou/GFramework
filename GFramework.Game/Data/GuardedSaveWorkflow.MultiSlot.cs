@@ -382,6 +382,16 @@ public sealed class GuardedSaveWorkflow : IDisposable
                 new Dictionary<string, DocumentDeleteResult>(StringComparer.Ordinal));
         }
 
+        // 主槽位提交成功后立即登记所有待清理槽位，防止后续门闸等待或删除前被取消导致待清理记录丢失。
+        lock (_syncRoot)
+        {
+            for (var i = 0; i < capturedCleanups.Count; i++)
+            {
+                var (cleanupId, _, expected) = capturedCleanups[i];
+                _pendingCleanups[cleanupId] = expected;
+            }
+        }
+
         var cleanupResults = new Dictionary<string, DocumentDeleteResult>(capturedCleanups.Count, StringComparer.Ordinal);
         for (var i = 0; i < capturedCleanups.Count; i++)
         {
@@ -401,10 +411,11 @@ public sealed class GuardedSaveWorkflow : IDisposable
         CaptureCleanupSnapshotsAsync(IReadOnlyList<string> clearSlotIds, CancellationToken cancellationToken)
     {
         var captured = new List<(string, SlotRegistration, PendingCleanupRecord)>(clearSlotIds.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < clearSlotIds.Count; i++)
         {
             var cleanupId = clearSlotIds[i];
-            if (string.IsNullOrWhiteSpace(cleanupId))
+            if (string.IsNullOrWhiteSpace(cleanupId) || !seen.Add(cleanupId))
             {
                 continue;
             }
@@ -431,28 +442,29 @@ public sealed class GuardedSaveWorkflow : IDisposable
         if (registration.WriteVersion != expected.WriteVersion ||
             !string.Equals(registration.Adapter.ObservedFingerprint, expected.ExpectedFingerprint, StringComparison.Ordinal))
         {
+            RemovePendingCleanupIfMatches(cleanupId, expected);
             return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
-        }
-
-        lock (_syncRoot)
-        {
-            _pendingCleanups[cleanupId] = expected;
         }
 
         var deleteResult = await DeleteObservedCoreLockedAsync(registration, confirmRecovery, cancellationToken)
             .ConfigureAwait(false);
         if (deleteResult.Succeeded)
         {
-            lock (_syncRoot)
-            {
-                if (_pendingCleanups.TryGetValue(cleanupId, out var current) && current == expected)
-                {
-                    _pendingCleanups.Remove(cleanupId);
-                }
-            }
+            RemovePendingCleanupIfMatches(cleanupId, expected);
         }
 
         return deleteResult;
+    }
+
+    private void RemovePendingCleanupIfMatches(string cleanupId, PendingCleanupRecord expected)
+    {
+        lock (_syncRoot)
+        {
+            if (_pendingCleanups.TryGetValue(cleanupId, out var current) && current == expected)
+            {
+                _pendingCleanups.Remove(cleanupId);
+            }
+        }
     }
 
     /// <summary>
@@ -730,6 +742,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
             }
         }
 
+        /// <summary>单槽位互斥门闸的释放租约，在离开作用域时归还信号量并在排空后延迟释放底层门闸。</summary>
         internal sealed class GateLease(SlotRegistration owner) : IDisposable
         {
             private int _released;

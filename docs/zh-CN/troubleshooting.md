@@ -12,7 +12,7 @@ key_apis:
   - "IAsyncInitializable"
   - "IEventBus"
   - "IGameDispatcher"
-  - "SaveRepository<T>"
+  - "VersionedDocumentStore<T>"
   - "SteamworksNativeResolver"
 difficulty: "intermediate"
 ---
@@ -66,7 +66,7 @@ difficulty: "intermediate"
 | 症状 | 常见根因 | 排查检查点 | 修复方案 |
 | --- | --- | --- | --- |
 | 游戏版本升级后旧存档加载失败 | 缺少从旧版本到当前版本的迁移器，或迁移候选等待玩家确认而未提交 | 在提交前检查准备阶段的 `DocumentLoadResult<T>` 与迁移诊断 | 注册完整的增量迁移链，并在 UI 中正确处理确认迁移分支。详见[加载与确认](./game/data.md#load)。 |
-| 崩溃或断电后存档文件损坏 | 直接覆盖写入目标存档文件，未启用原子快照与备份 | 检查是否启用了 `IExclusiveSnapshotStorage` / `SaveRepository<T>` 的备份选项 | 统一经由 `SaveRepository<T>` 执行暂存与原子提交，并核对 `user://` 写入权限。 |
+| 崩溃或断电后存档文件损坏 | 直接覆盖写入目标存档文件，未启用原子快照与备份 | 检查是否使用 `IStorage.WriteSnapshotAsync` / `VersionedDocumentStore<T>` 或 `GuardedSaveWorkflow` 的指纹守卫与备份策略 | 统一经由 `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` 执行原子 `StorageSnapshot` 写入与备份，并核对 `user://` 写入权限。 |
 
 ## 源码生成器 {#generator-issues}
 

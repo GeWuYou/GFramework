@@ -53,10 +53,15 @@ var migrations = new SaveMigrationGraph([
         }),
 ]);
 
-// Plan and convert raw SaveDataBlock payloads before deserializing into the current DTO
+// Plan and convert a raw SaveDataBlock payload before deserializing into the current DTO
+var oldBlock = new SaveDataBlock
+{
+    Version = 1,
+    Data = new JsonObject { ["Chapter"] = 3, ["Coins"] = 150 },
+};
 var planned = migrations.Plan(fromVersion: 1, toVersion: 2);
 var upgraded = await SaveMigrationGraph.ConvertAsync(oldBlock, planned).ConfigureAwait(false);
-var current = codec.DeserializeData(upgraded.Data, CampaignSaveJsonContext.Default.CampaignSaveData);
+var current = JsonSaveDocumentCodec.DeserializeData(upgraded.Data, CampaignSaveJsonContext.Default.CampaignSaveData);
 
 public sealed class CampaignSaveData
 {

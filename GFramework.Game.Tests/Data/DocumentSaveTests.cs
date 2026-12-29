@@ -115,23 +115,30 @@ public sealed partial class DocumentSaveTests
             return Task.FromResult(block);
         });
 
+    /// <summary>当前版本存档测试 DTO。</summary>
     internal sealed class CurrentSave
     {
+        /// <summary>获取或设置迁移后的坐标信息。</summary>
         public PositionDto Position { get; set; } = new();
     }
 
+    /// <summary>存档测试用的二维整数坐标 DTO。</summary>
     internal sealed class PositionDto
     {
+        /// <summary>获取或设置横坐标。</summary>
         public int X
         {
             get; set;
         }
+
+        /// <summary>获取或设置纵坐标。</summary>
         public int Y
         {
             get; set;
         }
     }
 
+    /// <summary>文档迁移测试专用的源生成 JSON 上下文。</summary>
     [JsonSerializable(typeof(CurrentSave))]
     internal sealed partial class DocumentSaveTestsJsonContext : JsonSerializerContext;
 }

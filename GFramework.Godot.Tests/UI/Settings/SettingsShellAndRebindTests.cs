@@ -469,6 +469,116 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(secondToken.IsCancellationRequested, Is.True);
     }
 
+    /// <summary>验证在途 Commit 或 Revert 等待期间取消令牌触发（例如节点离开场景树）后，完成后不再回写 <see cref="IGameSettingsSection{TDraft}.SyncFromDraft" /> 触碰已释放控件。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsShellController_SharedDraft_WhenCanceledDuringInFlightCommitOrRevert_ShouldNotSyncFreedSections()
+    {
+        var committed = new TestShellDraft(Volume: 0.8f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRevert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var draft = new SettingsDraftController<TestShellDraft>();
+        using var shell = new SettingsShellController();
+        shell.ConfigureDraft(
+            draft,
+            () => committed,
+            () => defaults,
+            async (next, _) =>
+            {
+                commitStarted.TrySetResult();
+                await releaseCommit.Task.ConfigureAwait(false);
+                committed = next;
+            },
+            async (_, _) =>
+            {
+                revertStarted.TrySetResult();
+                await releaseRevert.Task.ConfigureAwait(false);
+            });
+
+        var audio = new StubDraftSection("audio", "Audio", SettingsSectionOrders.Audio, static (c, d) => c with { Volume = d.Volume });
+        shell.RegisterDraftSection(audio);
+
+        draft.Update(static d => d with { Volume = 0.4f });
+        using var commitCts = new CancellationTokenSource();
+        var applyTask = shell.ApplyAllAsync(commitCts.Token);
+        await commitStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var syncedBeforeCommitCancel = audio.SyncedDrafts.Count;
+        await commitCts.CancelAsync().ConfigureAwait(false);
+        releaseCommit.TrySetResult();
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => applyTask).ConfigureAwait(false);
+        Assert.That(audio.SyncedDrafts, Has.Count.EqualTo(syncedBeforeCommitCancel));
+
+        await draft.PreviewAsync(static d => d with { Volume = 0.2f }, static (_, _) => Task.CompletedTask, CancellationToken.None)
+            .ConfigureAwait(false);
+        using var revertCts = new CancellationTokenSource();
+        var revertTask = shell.RevertAllAsync(revertCts.Token);
+        await revertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var syncedBeforeRevertCancel = audio.SyncedDrafts.Count;
+        await revertCts.CancelAsync().ConfigureAwait(false);
+        releaseRevert.TrySetResult();
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => revertTask).ConfigureAwait(false);
+        Assert.That(audio.SyncedDrafts, Has.Count.EqualTo(syncedBeforeRevertCancel));
+    }
+
+    /// <summary>验证永久销毁调用 <see cref="SettingsShellTreeLifecycle.OnPermanentDestroy" /> 会释放内部控制器并解绑共享草稿，而临时退出场景树仍保持可复用。</summary>
+    [Test]
+    public void SettingsShellTreeLifecycle_PermanentDestroy_ShouldDisposeControllerAndUnsubscribeDraft()
+    {
+        var committed = new TestShellDraft(Volume: 0.7f, Fullscreen: false);
+        var defaults = new TestShellDraft(Volume: 1.0f, Fullscreen: true);
+        var draft = new SettingsDraftController<TestShellDraft>();
+        var controller = CreateSharedDraftShell(
+            draft,
+            () => committed,
+            defaults,
+            next => committed = next,
+            static _ => { },
+            out _,
+            out _);
+
+        var dirtyCount = 0;
+        controller.DirtyStateChanged += (_, _) => dirtyCount++;
+
+        var disposeCalls = 0;
+        var lifecycle = new SettingsShellTreeLifecycle(
+            static () => { },
+            static () => { },
+            static () => { },
+            static () => { },
+            () =>
+            {
+                disposeCalls++;
+                controller.Dispose();
+            });
+
+        lifecycle.OnReady();
+        lifecycle.OnExitTree();
+        lifecycle.OnEnterTree();
+        draft.Update(static d => d with { Volume = 0.5f });
+        Assert.Multiple(() =>
+        {
+            Assert.That(disposeCalls, Is.Zero);
+            Assert.That(dirtyCount, Is.EqualTo(1));
+        });
+
+        lifecycle.OnPermanentDestroy();
+        lifecycle.OnPermanentDestroy();
+        lifecycle.OnEnterTree();
+        draft.Update(static d => d with { Volume = 0.2f });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsPermanentlyDisposed, Is.True);
+            Assert.That(lifecycle.IsWired, Is.False);
+            Assert.That(disposeCalls, Is.EqualTo(1));
+            Assert.That(dirtyCount, Is.EqualTo(1));
+        });
+    }
+
     private sealed record TestShellDraft(float Volume, bool Fullscreen);
 
     private sealed class StubDraftSection(

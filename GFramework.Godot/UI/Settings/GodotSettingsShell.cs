@@ -49,7 +49,8 @@ public partial class GodotSettingsShell : PanelContainer
             BuildVisualTree,
             WireSignalsAndEvents,
             UnwireSignalsAndEvents,
-            SyncVisualState);
+            SyncVisualState,
+            _controller.Dispose);
     }
 
     /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
@@ -83,6 +84,28 @@ public partial class GodotSettingsShell : PanelContainer
     {
         _treeLifecycle.OnExitTree();
         base._ExitTree();
+    }
+
+    /// <inheritdoc />
+    public override void _Notification(int what)
+    {
+        if ((long)what == NotificationPredelete)
+        {
+            _treeLifecycle.OnPermanentDestroy();
+        }
+
+        base._Notification(what);
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _treeLifecycle.OnPermanentDestroy();
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>为设置外壳绑定跨分组共享的 <see cref="SettingsDraftController{TDraft}" />。</summary>
@@ -429,6 +452,12 @@ public partial class GodotSettingsShell : PanelContainer
             {
                 _tabBar.SetTabDisabled(i, busy);
             }
+        }
+
+        if (_contentHost is not null && GodotObject.IsInstanceValid(_contentHost))
+        {
+            _contentHost.ProcessMode = busy ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+            _contentHost.MouseFilter = busy ? MouseFilterEnum.Stop : MouseFilterEnum.Pass;
         }
     }
 

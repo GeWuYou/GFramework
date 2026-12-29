@@ -3,7 +3,7 @@ title: "Architecture & Concepts"
 description: "Understand GFramework's design principles, 4-layer package hierarchy, role-based adoption roadmaps, and core selection matrices."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "DataRepository", "VersionedDocumentStore", "SaveRepository"]
+key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "VersionedDocumentStore", "SaveCatalogStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
 
@@ -155,9 +155,9 @@ Use this path when pairing with an AI coding assistant or configuring repository
 
 | Mechanism | Package | Primary Use Case | Concurrency & Safety | When to Choose |
 | --- | --- | --- | --- | --- |
-| `DataRepository` | `Game` | General key-based heterogeneous data loading/saving over `IStorage` with explicit type registration | Async `IStorage` operations; optional event publishing on changes | Non-slot structured data, caches, or heterogeneous batch persistence |
-| `VersionedDocumentStore<T>` | `Game` | Single-document or keyed JSON persistence with schema version migration, atomic writes, and fingerprint guards | In-process per-key locking + `IStorageBackup` snapshots; detects corrupted or incompatible documents | Settings documents, player profiles, or custom versioned JSON documents requiring safe recovery |
-| `SaveRepository<TSaveData>` | `Game` | Multi-slot game saves built on versioned storage with slot metadata, backup snapshots, and explicit migration confirmation | Slot-level concurrency protection; preserves raw bytes before committing migrated saves | Player save slots (`Slot 1..N`, autosave) where players must confirm migration or recovery |
+| `VersionedDocumentStore<T>` | `Game` | Single-document or keyed UTF-8 JSON persistence with schema version migration, atomic writes, and fingerprint guards | In-process per-key locking + `IStorage` snapshots; detects corrupted or incompatible documents | Settings documents, player profiles, or custom versioned JSON documents requiring safe recovery |
+| `SaveCatalogStore<TEntry, TPayload>` | `Game` | Multi-slot catalog index paired with per-slot UTF-8/text payload files and transactional rollback | Unique normalized payload keys; rolls back in-memory catalog and previous payload on failure | Save slot browsers (`Slot 1..N`) with lightweight catalog headers and isolated slot payloads |
+| `GuardedSaveWorkflow` | `Game` | Multi-slot heterogeneous guarded orchestration and two-phase settlement (generic variant adds debounced checkpoint auto-save) | Per-slot gates + pre-settlement fingerprint capture; preserves newer progress on concurrent writes | Campaign profiles paired with checkpoints or 3+ named slots requiring unified recovery inspection |
 
 ### Host Composition
 

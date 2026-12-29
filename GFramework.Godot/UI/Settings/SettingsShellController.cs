@@ -17,6 +17,7 @@ public sealed class SettingsShellController : IDisposable
     private DraftBindingBase? _draftBinding;
     private int _activeIndex = -1;
     private bool _isBusy;
+    private bool _disposed;
 
     /// <summary>获取已按 <see cref="IGameSettingsSection.Order" /> 与 <see cref="IGameSettingsSection.SectionId" /> 排序的只读分组列表。</summary>
     public IReadOnlyList<IGameSettingsSection> Sections => _sections;
@@ -308,10 +309,13 @@ public sealed class SettingsShellController : IDisposable
                 appliedCount++;
             }
 
-            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
-            if (appliedCount > 0)
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
             {
-                ChangesApplied?.Invoke(this, EventArgs.Empty);
+                DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+                if (appliedCount > 0)
+                {
+                    ChangesApplied?.Invoke(this, EventArgs.Empty);
+                }
             }
 
             return appliedCount;
@@ -348,8 +352,11 @@ public sealed class SettingsShellController : IDisposable
                 await section.RevertAsync(cancellationToken).ConfigureAwait(true);
             }
 
-            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
-            ChangesReverted?.Invoke(this, EventArgs.Empty);
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+                ChangesReverted?.Invoke(this, EventArgs.Empty);
+            }
         }
         finally
         {
@@ -458,6 +465,7 @@ public sealed class SettingsShellController : IDisposable
     /// </summary>
     public void Dispose()
     {
+        _disposed = true;
         for (var i = 0; i < _sections.Count; i++)
         {
             _sections[i].DirtyStateChanged -= OnSectionDirtyStateChanged;
@@ -585,6 +593,7 @@ public sealed class SettingsShellController : IDisposable
         private readonly Func<TDraft, CancellationToken, Task> _commitAsync;
         private readonly Func<TDraft, CancellationToken, Task>? _revertPreviewAsync;
         private readonly List<IGameSettingsSection<TDraft>> _draftSections = [];
+        private bool _disposed;
 
         public DraftBinding(
             SettingsDraftController<TDraft> draft,
@@ -630,7 +639,12 @@ public sealed class SettingsShellController : IDisposable
             }
 
             var committed = await _draft.CommitAsync(_commitAsync, cancellationToken).ConfigureAwait(true);
-            SyncAllSections();
+            // 仅在宿主仍存活且未被取消时回写控件，防止在途落盘完成后触碰已释放的 Godot 节点。
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                SyncAllSections();
+            }
+
             return committed;
         }
 
@@ -642,7 +656,10 @@ public sealed class SettingsShellController : IDisposable
             }
 
             await _draft.CancelAsync(_revertPreviewAsync, cancellationToken).ConfigureAwait(true);
-            SyncAllSections();
+            if (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                SyncAllSections();
+            }
         }
 
         public override void ResetAllToDefaults()
@@ -684,6 +701,7 @@ public sealed class SettingsShellController : IDisposable
 
         public override void Dispose()
         {
+            _disposed = true;
             _draft.StateChanged -= OnInnerDraftStateChanged;
             _draftSections.Clear();
         }

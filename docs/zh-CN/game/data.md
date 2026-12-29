@@ -54,9 +54,14 @@ var migrations = new SaveMigrationGraph([
 ]);
 
 // 在反序列化为当前 DTO 之前，先对原始 SaveDataBlock 执行规划与迁移
+var oldBlock = new SaveDataBlock
+{
+    Version = 1,
+    Data = new JsonObject { ["Chapter"] = 3, ["Coins"] = 150 },
+};
 var planned = migrations.Plan(fromVersion: 1, toVersion: 2);
 var upgraded = await SaveMigrationGraph.ConvertAsync(oldBlock, planned).ConfigureAwait(false);
-var current = codec.DeserializeData(upgraded.Data, CampaignSaveJsonContext.Default.CampaignSaveData);
+var current = JsonSaveDocumentCodec.DeserializeData(upgraded.Data, CampaignSaveJsonContext.Default.CampaignSaveData);
 
 public sealed class CampaignSaveData
 {

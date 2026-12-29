@@ -5225,8 +5225,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交共享草稿与所有脏分组变更。 返回：实际提交的单元数量。 |
 | 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | 为设置外壳绑定跨分组共享的 `SettingsDraftController<T>`。 |
+| 方法 | `void Dispose(bool disposing)` | 继承自基类或接口文档。 |
 | 方法 | `void RefreshAll()` | 刷新全部已注册设置分组的数据与页签显示。 |
 | 方法 | `void RefreshLocalizedTexts()` | 在语言切换后刷新所有设置分组控件文案、页签标题与底部操作栏按钮文案。 |
 | 方法 | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | 向设置外壳注册绑定到共享草稿的设置分组。 |
@@ -5255,8 +5257,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Notification` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName BuildVisualTree` | — |
+| 字段 | `static readonly StringName Dispose` | — |
 | 字段 | `static readonly StringName HandleCancelInput` | — |
 | 字段 | `static readonly StringName OnApplyPressed` | — |
 | 字段 | `static readonly StringName OnResetPressed` | — |

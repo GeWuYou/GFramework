@@ -3,7 +3,7 @@ title: "Build a Godot Game"
 description: "Walk through a production-ready Godot 4.8 .NET project skeleton combining Samples/DodgeTheCreeps with GFramework v4.0: Godot.All, threaded scene loading, gamepad input bridging, safe area, settings reset, backup-aware saves, and engine-free unit tests."
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Testing"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "BackupScopedStorage", "SaveRepository<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
+key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
 difficulty: "intermediate"
 ---
 
@@ -250,7 +250,7 @@ await settingsSystem.SaveAllAsync(ct).ConfigureAwait(true);
 
 ## Step 8: Versioned Saves & Backup-Aware `ScopedStorage` {#save-confirm}
 
-Two things terrify players: a crash mid-save corrupting their only file, or a game patch breaking old saves. `DodgeTheCreeps` writes self-contained snapshots atomically through `SaveRepository<DodgeProgress>` and refreshes main-menu Continue availability:
+Two things terrify players: a crash mid-save corrupting their only file, or a game patch breaking old saves. `DodgeTheCreeps` writes self-contained snapshots atomically through `DodgeSaveStore` (built on `JsonSaveDocumentCodec` + `SaveMigrationGraph` + `IStorage`) and refreshes main-menu Continue availability:
 
 <<< ../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 
@@ -393,7 +393,7 @@ To see how a multi-project `Core` + `Godot` + `Tests` layout pairs pure unit tes
 
 <NextStepCards :columns="2" :items='[
   { "title": "Structure an Advanced Godot Project", "description": "Split pure C# rules and use cases into a standalone Core library with engine-free CI.", "href": "/tutorials/godot-advanced-project", "badge": "Next Tutorial" },
-  { "title": "Implement Saves", "description": "Explore DodgeProgress, SaveRepository, and PrepareLoadAsync atomic recovery in depth.", "href": "/tutorials/save-system", "badge": "Saves" },
+  { "title": "Implement Saves", "description": "Explore DodgeProgress, JsonSaveDocumentCodec, and atomic snapshot recovery in depth.", "href": "/tutorials/save-system", "badge": "Saves" },
   { "title": "Implement Nested Pause Menus", "description": "See how Pause and Settings hold independent PauseStackManager leases cleanly.", "href": "/tutorials/pause-system", "badge": "Pause" },
   { "title": "Test Game Rules and Use Cases", "description": "Combine GeWuYou.GFramework.Testing unit tests with headless Godot smoke verification.", "href": "/tutorials/unit-testing", "badge": "Testing" }
 ]' />

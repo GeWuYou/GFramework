@@ -191,6 +191,76 @@ public sealed class GuardedSaveWorkflowTests
         });
     }
 
+    /// <summary>验证多槽位结算在主槽提交成功后、清理阶段开始前被取消时仍保留待清理记录供后续安全重试。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_SettleAsync_WhenCanceledAfterPrimaryCommit_ShouldRetainPendingCleanups()
+    {
+        var inner = new InMemoryStorage();
+        var gatedStorage = new GatedCheckpointWriteStorage(inner, "profile.json")
+        {
+            IgnoreCancellationOnGatedWrite = true,
+        };
+        using var workflow = CreateThreeSlotWorkflow(gatedStorage);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 11 }).ConfigureAwait(false);
+
+        using var cts = new CancellationTokenSource();
+        gatedStorage.BlockNextWrite();
+        var settleTask = workflow.SettleAsync(
+            "profile",
+            new ProfileDto { Rank = 21 },
+            ["checkpoint"],
+            cancellationToken: cts.Token);
+        await gatedStorage.WriteEntered.WaitAsync(TimeSpan.FromSeconds(5), cts.Token).ConfigureAwait(false);
+
+        await cts.CancelAsync().ConfigureAwait(false);
+        gatedStorage.ReleaseWrite();
+
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => settleTask).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow.HasPendingCleanups, Is.True);
+            Assert.That(workflow.PendingCleanupSlotIds, Is.EqualTo((string[])["checkpoint"]));
+        });
+
+        var retry = await workflow.RetryPendingCleanupsAsync(cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        var checkpointExists = await inner.ExistsAsync("checkpoint.json", CancellationToken.None).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry["checkpoint"].Succeeded, Is.True);
+            Assert.That(workflow.HasPendingCleanups, Is.False);
+            Assert.That(checkpointExists, Is.False);
+        });
+    }
+
+    /// <summary>验证多槽位结算传入重复的待清理槽位标识时自动去重，不因二次清理触发假冲突。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task MultiSlotWorkflow_SettleAsync_WithDuplicateClearSlotIds_ShouldDeduplicateWithoutFalseConflict()
+    {
+        var inner = new InMemoryStorage();
+        using var workflow = CreateThreeSlotWorkflow(inner);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.SaveSlotAsync("checkpoint", new CheckpointDto { Wave = 4 }).ConfigureAwait(false);
+
+        var settlement = await workflow.SettleAsync(
+            "profile",
+            new ProfileDto { Rank = 22 },
+            ["checkpoint", "checkpoint"]).ConfigureAwait(false);
+
+        var checkpointExists = await inner.ExistsAsync("checkpoint.json").ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(settlement.PrimarySaved, Is.True);
+            Assert.That(settlement.FullySettled, Is.True);
+            Assert.That(settlement.CleanupResults, Has.Count.EqualTo(1));
+            Assert.That(settlement.CleanupResults["checkpoint"].Succeeded, Is.True);
+            Assert.That(settlement.CleanupResults["checkpoint"].Conflict, Is.False);
+            Assert.That(checkpointExists, Is.False);
+        });
+    }
+
     private static GuardedSaveWorkflow CreateThreeSlotWorkflow(IStorage storage) =>
         new GuardedSaveWorkflow()
             .RegisterSlot("profile", new GuardedDocumentSlot<ProfileDto>(storage, "profile.json", static p => JsonSerializer.Serialize(p), ParseDto<ProfileDto>))
@@ -411,6 +481,12 @@ public sealed class GuardedSaveWorkflowTests
             get; set;
         }
 
+        /// <summary>获取或设置在阻塞的目标键写入上是否忽略取消令牌（模拟已提交磁盘的操作）。</summary>
+        public bool IgnoreCancellationOnGatedWrite
+        {
+            get; set;
+        }
+
         /// <summary>启用对下一次目标键快照写入的阻塞。</summary>
         public void BlockNextWrite()
         {
@@ -472,14 +548,20 @@ public sealed class GuardedSaveWorkflowTests
         public async Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             await WaitIfGatedAsync(key, cancellationToken).ConfigureAwait(false);
-            await inner.WriteSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+            var writeToken = IgnoreCancellationOnGatedWrite && string.Equals(key, gatedKey, StringComparison.Ordinal)
+                ? CancellationToken.None
+                : cancellationToken;
+            await inner.WriteSnapshotAsync(key, snapshot, writeToken).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
             await WaitIfGatedAsync(key, cancellationToken).ConfigureAwait(false);
-            return await inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+            var writeToken = IgnoreCancellationOnGatedWrite && string.Equals(key, gatedKey, StringComparison.Ordinal)
+                ? CancellationToken.None
+                : cancellationToken;
+            return await inner.TryCreateSnapshotAsync(key, snapshot, writeToken).ConfigureAwait(false);
         }
 
         private async Task WaitIfGatedAsync(string key, CancellationToken cancellationToken)
@@ -488,7 +570,8 @@ public sealed class GuardedSaveWorkflowTests
                 Interlocked.Exchange(ref _blockNext, 0) == 1)
             {
                 _writeEntered.TrySetResult();
-                await _releaseWrite.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                var waitToken = IgnoreCancellationOnGatedWrite ? CancellationToken.None : cancellationToken;
+                await _releaseWrite.Task.WaitAsync(waitToken).ConfigureAwait(false);
             }
         }
     }

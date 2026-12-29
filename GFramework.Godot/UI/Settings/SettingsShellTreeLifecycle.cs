@@ -13,11 +13,13 @@ internal sealed class SettingsShellTreeLifecycle(
     Action buildVisualTree,
     Action wireSignalsAndEvents,
     Action unwireSignalsAndEvents,
-    Action syncVisualState)
+    Action syncVisualState,
+    Action? disposeController = null)
 {
     private CancellationTokenSource? _lifetimeCts;
     private bool _treeBuilt;
     private bool _wired;
+    private bool _permanentlyDisposed;
 
     /// <summary>获取节点视觉树是否已构建完成。</summary>
     internal bool IsTreeBuilt => _treeBuilt;
@@ -25,13 +27,16 @@ internal sealed class SettingsShellTreeLifecycle(
     /// <summary>获取当前信号与控制器事件是否处于已绑定状态。</summary>
     internal bool IsWired => _wired;
 
+    /// <summary>获取节点是否已进入永久销毁状态（<c>NotificationPredelete</c> 或 <c>Dispose</c>）。</summary>
+    internal bool IsPermanentlyDisposed => _permanentlyDisposed;
+
     /// <summary>获取当前活动挂载周期的取消令牌；未挂载时返回 <see cref="CancellationToken.None" />。</summary>
     internal CancellationToken LifetimeToken => _lifetimeCts?.Token ?? CancellationToken.None;
 
-    /// <summary>响应 Godot <c>_EnterTree</c>：若节点树曾构建完毕（移除后重入），立即重建令牌并重连事件。</summary>
+    /// <summary>响应 Godot <c>_EnterTree</c>：若节点树曾构建完毕（移除后重入）且尚未永久销毁，立即重建令牌并重连事件。</summary>
     internal void OnEnterTree()
     {
-        if (!_treeBuilt)
+        if (!_treeBuilt || _permanentlyDisposed)
         {
             return;
         }
@@ -42,6 +47,11 @@ internal sealed class SettingsShellTreeLifecycle(
     /// <summary>响应 Godot <c>_Ready</c>：首次挂载时构建节点树并完成信号绑定与初始状态同步。</summary>
     internal void OnReady()
     {
+        if (_permanentlyDisposed)
+        {
+            return;
+        }
+
         if (!_treeBuilt)
         {
             buildVisualTree();
@@ -51,7 +61,7 @@ internal sealed class SettingsShellTreeLifecycle(
         AttachToSceneTree();
     }
 
-    /// <summary>响应 Godot <c>_ExitTree</c>：解绑全部信号并取消释放当前挂载周期的令牌源。</summary>
+    /// <summary>响应 Godot <c>_ExitTree</c>：解绑全部信号并取消释放当前挂载周期的令牌源（保留控制器以支持重新挂载）。</summary>
     internal void OnExitTree()
     {
         if (_wired)
@@ -66,6 +76,22 @@ internal sealed class SettingsShellTreeLifecycle(
             _lifetimeCts.Dispose();
             _lifetimeCts = null;
         }
+    }
+
+    /// <summary>
+    ///     响应 Godot 永久销毁（<c>NotificationPredelete</c> / <c>Dispose</c>）：
+    ///     执行退出场景树清理并幂等释放内部控制器与共享草稿订阅，防止永久释放后的事件泄漏。
+    /// </summary>
+    internal void OnPermanentDestroy()
+    {
+        OnExitTree();
+        if (_permanentlyDisposed)
+        {
+            return;
+        }
+
+        _permanentlyDisposed = true;
+        disposeController?.Invoke();
     }
 
     private void AttachToSceneTree()

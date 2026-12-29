@@ -10,7 +10,7 @@ key_apis:
   - "Result<T>"
   - "Option<T>"
   - "CancellationToken"
-  - "IDataRepository"
+  - "VersionedDocumentStore<T>"
 difficulty: "intermediate"
 ---
 

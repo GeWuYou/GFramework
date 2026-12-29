@@ -572,6 +572,17 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
 
     private object DeserializeSection(JsonNode sectionNode, Type targetType)
     {
+        if (sectionNode is JsonValue value && value.TryGetValue<string>(out var legacyJson))
+        {
+            if (string.IsNullOrWhiteSpace(legacyJson))
+            {
+                throw new InvalidOperationException(
+                    $"Legacy JSON string section for target type '{targetType.FullName}' is empty.");
+            }
+
+            return _serializer.Deserialize(legacyJson, targetType);
+        }
+
         if (_serializer is RuntimeJsonSerializer jsonSerializer)
         {
             return jsonSerializer.DeserializeNode(sectionNode, targetType);
@@ -654,10 +665,51 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
         var document = new UnifiedSettingsDocument(version);
         foreach (var pair in sectionsObj)
         {
-            document.Sections[pair.Key] = pair.Value?.DeepClone();
+            if (!TryNormalizeSectionNode(pair.Value, out var normalized, out var error))
+            {
+                return DocumentParseResult.Corrupt<UnifiedSettingsDocument>(
+                    $"Unified settings section '{pair.Key}' contains invalid legacy JSON: {error?.Message}",
+                    error);
+            }
+
+            document.Sections[pair.Key] = normalized;
         }
 
         return DocumentParseResult.Valid(document);
+    }
+
+    /// <summary>
+    ///     兼容旧版 v4 双层 JSON 字符串格式的设置节：将字符串载荷解包为单层 <see cref="JsonNode" />，
+    ///     以便后续零反射反序列化与保存时自动升级为单层 UTF-8 JSON。
+    /// </summary>
+    private static bool TryNormalizeSectionNode(JsonNode? rawNode, out JsonNode? normalized, out Exception? error)
+    {
+        if (rawNode is JsonValue val && val.TryGetValue<string>(out var legacyJson))
+        {
+            if (string.IsNullOrWhiteSpace(legacyJson))
+            {
+                normalized = null;
+                error = new JsonException("Legacy JSON string section is empty.");
+                return false;
+            }
+
+            try
+            {
+                normalized = JsonNode.Parse(legacyJson);
+                error = null;
+                return true;
+            }
+            catch (JsonException ex)
+            {
+                normalized = null;
+                error = ex;
+                return false;
+            }
+        }
+
+        normalized = rawNode?.DeepClone();
+        error = null;
+        return true;
     }
 
     private static int TryReadVersion(JsonObject root)

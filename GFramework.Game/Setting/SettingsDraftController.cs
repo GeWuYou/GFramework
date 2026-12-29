@@ -23,6 +23,9 @@ public sealed class SettingsDraftController<TDraft>(
     private readonly Func<TDraft, TDraft> _cloner = cloner ?? (static value => value);
     private TDraft? _original;
     private TDraft? _current;
+    private long _sessionId;
+    private long _editVersion;
+    private long _previewVersion;
     private bool _hasActiveDraft;
     private bool _hasLivePreview;
 
@@ -52,6 +55,9 @@ public sealed class SettingsDraftController<TDraft>(
     /// <param name="committedSnapshot">当前已生效的设置快照。</param>
     public void BeginEdit(TDraft committedSnapshot)
     {
+        _sessionId++;
+        _editVersion++;
+        _previewVersion = 0;
         _original = _cloner(committedSnapshot);
         _current = _cloner(committedSnapshot);
         _hasActiveDraft = true;
@@ -68,6 +74,7 @@ public sealed class SettingsDraftController<TDraft>(
     {
         ArgumentNullException.ThrowIfNull(mutator);
         EnsureActive();
+        _editVersion++;
         _current = mutator(_current!);
         NotifyStateChanged();
         return _current!;
@@ -80,6 +87,7 @@ public sealed class SettingsDraftController<TDraft>(
     public TDraft ResetDraft(TDraft defaultSnapshot)
     {
         EnsureActive();
+        _editVersion++;
         _current = _cloner(defaultSnapshot);
         NotifyStateChanged();
         return _current!;
@@ -98,6 +106,8 @@ public sealed class SettingsDraftController<TDraft>(
         ArgumentNullException.ThrowIfNull(mutator);
         ArgumentNullException.ThrowIfNull(applyPreviewAsync);
         EnsureActive();
+        _editVersion++;
+        _previewVersion = _editVersion;
         _current = mutator(_current!);
         _hasLivePreview = true;
         NotifyStateChanged();
@@ -105,7 +115,11 @@ public sealed class SettingsDraftController<TDraft>(
         await applyPreviewAsync(_current!, cancellationToken).ConfigureAwait(true);
     }
 
-    /// <summary>将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。</summary>
+    /// <summary>
+    ///     将当前草稿提交持久化；提交成功后以已落盘快照推进 <see cref="Original" /> 基准。
+    ///     若在异步提交等待期间未发生新的编辑，则同步重置 <see cref="Current" /> 与脏标记；
+    ///     若期间产生了较新编辑，则完整保留新的 <see cref="Current" /> 与未保存脏态，绝不静默丢弃用户输入。
+    /// </summary>
     /// <param name="commitAsync">应用并持久化草稿的异步委托。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>若存在差异或实时预览并完成提交返回 <see langword="true" />；无变更时跳过提交并返回 <see langword="false" />。</returns>
@@ -120,12 +134,27 @@ public sealed class SettingsDraftController<TDraft>(
             return false;
         }
 
+        var sessionId = _sessionId;
+        var committedVersion = _editVersion;
         var snapshotToCommit = _cloner(_current!);
         // 保留调用方同步上下文，确保 StateChanged 在宿主 UI 线程触发。
         await commitAsync(snapshotToCommit, cancellationToken).ConfigureAwait(true);
+        if (_sessionId != sessionId)
+        {
+            return true;
+        }
+
         _original = _cloner(snapshotToCommit);
-        _current = _cloner(snapshotToCommit);
-        _hasLivePreview = false;
+        if (_editVersion == committedVersion)
+        {
+            _current = _cloner(snapshotToCommit);
+        }
+
+        if (_previewVersion <= committedVersion)
+        {
+            _hasLivePreview = false;
+        }
+
         NotifyStateChanged();
         return true;
     }
@@ -143,12 +172,20 @@ public sealed class SettingsDraftController<TDraft>(
             return;
         }
 
+        var sessionId = _sessionId;
         if (_hasLivePreview && revertPreviewAsync is not null)
         {
             // 保留调用方同步上下文，确保后续状态复位与 StateChanged 在宿主 UI 线程触发。
             await revertPreviewAsync(_cloner(_original!), cancellationToken).ConfigureAwait(true);
         }
 
+        if (_sessionId != sessionId)
+        {
+            return;
+        }
+
+        _editVersion++;
+        _previewVersion = 0;
         _current = _cloner(_original!);
         _hasLivePreview = false;
         NotifyStateChanged();

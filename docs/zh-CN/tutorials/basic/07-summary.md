@@ -3,7 +3,7 @@ title: "7. 总结与进阶路线"
 description: "回顾 Samples/MinimalApp 的核心架构原则，并按项目需求选择 Godot 4.8、CQRS、Game、Arch ECS 或静态分析器作为下一步路线。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "SaveRepository"]
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore"]
 difficulty: "beginner"
 ---
 

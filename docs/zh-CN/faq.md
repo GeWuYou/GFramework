@@ -68,7 +68,7 @@ difficulty: "beginner"
 
 ## 存档、配置与模组 {#saves-config}
 
-### 为什么 `SaveRepository<T>` 把准备加载（Prepare）和提交（Commit）拆成两步？
+### 为什么版本化存档加载要把准备检查（Prepare）和提交（Commit）拆成两步？
 
 两阶段加载允许游戏在真正覆盖内存状态或磁盘文件**之前**，先检查存档版本差异、执行迁移链路，或弹窗请玩家确认（例如缺少模组或跨版本迁移）。详见[数据与版本化存档](./game/data.md)。
 

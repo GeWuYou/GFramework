@@ -3,7 +3,7 @@ title: "迁移版本化存档"
 description: "用 SaveMigrationStep 与 SaveMigrationGraph 定义无损升级与有损降级步骤，确认风险变更后再安全提交。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot"]
 host: "Godot 4.8 .NET (net10.0) / .NET"
-key_apis: ["SaveMigrationStep", "SaveMigrationGraph", "SaveDataBlock", "SaveRepository<T>", "PrepareLoadAsync", "CommitPreparedAsync"]
+key_apis: ["SaveMigrationStep", "SaveMigrationGraph", "SaveDataBlock", "JsonSaveDocumentCodec", "VersionedDocumentStore<T>", "GuardedSaveWorkflow"]
 difficulty: "intermediate"
 ---
 
@@ -38,7 +38,7 @@ flowchart LR
 
 ## 准备并提交 {#commit}
 
-将迁移图配置到 `SaveRepository<T>` 选项后，按两个明确阶段执行加载：
+将迁移图接入 `VersionedDocumentStore<T>` 或基于 `JsonSaveDocumentCodec` + `IStorage` 的存档存储后，按两个明确阶段执行加载：
 
 1. **准备阶段（`PrepareLoadAsync`）**：读取槽位文件，在 `SaveMigrationGraph` 中查找从存档版本到当前版本的转换路径，并在内存中试运行迁移。此时磁盘文件尚未发生任何修改。
 2. **检查与确认**：检查准备结果是否需要玩家确认（只要路径经过任一 `isLossy: true` 步骤或检测到内容包缺失即会触发）。若玩家拒绝，直接中止流程，原存档保持不动。
@@ -58,7 +58,7 @@ godot --headless --path Samples/DodgeTheCreeps -- --persistence-smoke
 ## 下一步
 
 <NextStepCards :columns="2" :items='[
-  { "title": "实现存档", "description": "回顾 DodgeProgress 快照设计与 SaveRepository 基础接入。", "href": "/tutorials/save-system", "badge": "存档" },
+  { "title": "实现存档", "description": "回顾 DodgeProgress 快照设计与 JsonSaveDocumentCodec / VersionedDocumentStore 基础接入。", "href": "/tutorials/save-system", "badge": "存档" },
   { "title": "版本化存档仓库", "description": "深入了解 PrepareLoadAsync 返回结构、自动备份与多槽位策略。", "href": "/game/data", "badge": "参考指南" },
   { "title": "Godot 读写路径", "description": "了解 GodotFileStorage 如何通过 StorageSnapshot 保留原字节备份。", "href": "/godot/storage", "badge": "存储" }
 ]' />

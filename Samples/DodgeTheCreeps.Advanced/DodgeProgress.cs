@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Generic;
+using DodgeTheCreeps.Advanced.Core.Gameplay;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Abstractions.Data;
 

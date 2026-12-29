@@ -124,27 +124,36 @@ public sealed partial class JsonSaveDocumentCodecAotTests
         });
     }
 
+    /// <summary>AOT 源生成序列化测试载荷。</summary>
     internal sealed class AotSavePayload : IData
     {
+        /// <summary>获取或设置章节编号。</summary>
         public int Chapter
         {
             get; set;
         }
+
+        /// <summary>获取或设置玩家名称。</summary>
         public string PlayerName { get; set; } = string.Empty;
+
+        /// <summary>获取或设置分数。</summary>
         public int Score
         {
             get; set;
         }
     }
 
+    /// <summary>未在源生成上下文中注册的测试载荷，用于验证快速失败语义。</summary>
     internal sealed class UnregisteredSavePayload
     {
+        /// <summary>获取或设置测试标志。</summary>
         public bool Flag
         {
             get; set;
         }
     }
 
+    /// <summary>AOT 存档编解码测试专用的源生成 JSON 上下文。</summary>
     [JsonSerializable(typeof(AotSavePayload))]
     internal sealed partial class AotSaveJsonContext : JsonSerializerContext;
 }

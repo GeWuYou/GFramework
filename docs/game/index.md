@@ -3,7 +3,7 @@ title: "Game"
 description: "Integrate static game configuration, content packs, code mods, versioned saves, settings, scenes, UI, input, and standalone gameplay rule packages."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
 host: ".NET 8/9/10"
-key_apis: ["ConfigRegistry", "SaveRepository<TSaveData>", "VersionedDocumentStore<T>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
+key_apis: ["ConfigRegistry", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "SaveCatalogStore<TEntry, TPayload>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
 difficulty: "beginner"
 ---
 
@@ -50,7 +50,7 @@ flowchart TD
 | `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | None | `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom`, and `ShuffleBag<T>` |
 
 ::: tip Incremental adoption
-You do not need to adopt every subsystem at once. All Game runtime services (`ConfigRegistry`, `VersionedDocumentStore<T>`, `SaveRepository<TSaveData>`, `SettingsSystem`, `SceneRouter`, `UiService`, `InputBindingStore`) accept explicit constructor dependencies and work with or without an `Architecture` container.
+You do not need to adopt every subsystem at once. All Game runtime services (`ConfigRegistry`, `VersionedDocumentStore<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>`, `SettingsSystem`, `SceneRouter`, `UiService`, `InputBindingStore`) accept explicit constructor dependencies and work with or without an `Architecture` container.
 :::
 
 ## Subsystem guide
@@ -60,8 +60,8 @@ You do not need to adopt every subsystem at once. All Game runtime services (`Co
 | Define and load typed YAML tables | [Typed configuration](./config-system.md) · [VS Code configuration tool](./config-tool.md) | `YamlConfigLoader`, `ConfigRegistry`, `GameConfigBootstrap` |
 | Extend content with DLC and data mods | [DLC and data mods](./content-packs.md) | `ContentPackDiscovery`, `ContentPackResolver`, `ContentCatalogLoader` |
 | Load trusted desktop DLL code mods | [Code mods and Harmony](./code-mods.md) | `IGameMod`, `GameModHost`, `HarmonyModExtension` |
-| Persist versioned documents and save slots | [Data and versioned saves](./data.md) | `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, `SaveRepository<TSaveData>` |
-| Manage local files and byte-exact backups | [File storage](./storage.md) · [JSON serialization](./serialization.md) | `FileStorage`, `ScopedStorage`, `InMemoryStorage`, `IStorageBackup`, `JsonSerializer` |
+| Persist versioned documents and save slots | [Data and versioned saves](./data.md) | `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>` |
+| Manage local files and byte-exact backups | [File storage](./storage.md) · [JSON serialization](./serialization.md) | `FileStorage`, `ScopedStorage`, `InMemoryStorage`, `StorageSnapshot`, `JsonSerializer` |
 | Load, apply, and coalesce player preferences | [Player settings](./setting.md) | `SettingsModel<TRepository>`, `SettingsSystem`, `UnifiedSettingsDataRepository` |
 | Route scenes and coordinate transitions | [Scene routing](./scene.md) | `SceneRouter`, `SceneTransitionCoordinator`, `ISceneTransitionCurtain` |
 | Manage pages, modal windows, and typed dialogs | [UI routes and dialogs](./ui.md) | `UiService`, `UiRegistry`, `UiRoute<TArgs>`, `UiDialogRoute<TArgs, TResult>` |
@@ -79,7 +79,7 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-var storage = new FileStorage("GameData", new JsonSerializer(), ".json");
+var storage = new FileStorage("GameData", new JsonSerializer(AppJsonContext.Default), ".json");
 var dispatcher = new InlineGameDispatcher(); // Use GodotGameDispatcher in Godot hosts
 
 var services = new ServiceCollection();

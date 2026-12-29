@@ -3,7 +3,7 @@ title: "任务速查与接入指南"
 description: "按开发任务定位 Core、CQRS、Game、Gameplay.*、Godot 4.8、联机网络、Arch ECS 与静态分析器的公开入口，并将文档固定到发布标签。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "IStorageBackup", "VersionedDocumentStore", "SaveRepository", "GodotGameHost", "IGodotUiLifecycle", "ArchRuntime"]
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "StorageSnapshot", "VersionedDocumentStore", "GuardedSaveWorkflow", "GodotGameHost", "IGodotUiLifecycle", "ArchRuntime"]
 difficulty: "intermediate"
 ---
 
@@ -18,7 +18,7 @@ difficulty: "intermediate"
 | 在普通 `.NET` 应用中启动、停止服务 | 控制台、Worker 或测试宿主安装 `GeWuYou.GFramework.Core` | `Architecture.InitializeAsync`、`DestroyAsync`、`AddComponent<T>`。[仅使用 Core 的程序](../core/architecture.md#core-only) · [MinimalApp 示例工程](../../../Samples/MinimalApp) |
 | 使用带 DI 作用域的强类型命令、查询、通知与流 | `GeWuYou.GFramework.Cqrs` + `GeWuYou.GFramework.Cqrs.SourceGenerators` | `ICqrsRuntime`、`IRequest<TResponse>`、`IPipelineBehavior<TRequest, TResponse>`。[CQRS 管道指南](../core/cqrs.md#pipeline) |
 | 加载 Schema 校验的 YAML 配置、DLC 内容包或代码模组 | `GeWuYou.GFramework.Game`（按需叠加 `Game.SourceGenerators` / `Game.Harmony`） | 强类型配置加载器、`ContentPack`、Harmony 补丁桥接。[类型化游戏配置](../game/config-system.md) · [DLC 与资料型模组](../game/content-packs.md) · [代码模组与 Harmony](../game/code-mods.md) |
-| 保留存档原始字节、防止写入损坏并在确认后提交迁移 | `GeWuYou.GFramework.Game`（使用 Godot 原生 `user://` 路径时安装 `GeWuYou.GFramework.Godot`） | `IStorageBackup.ReadSnapshotAsync`、`WriteSnapshotAsync`、`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`。[快照与安全写入](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟源码](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
+| 保留存档原始字节、防止写入损坏并在确认后提交迁移 | `GeWuYou.GFramework.Game`（使用 Godot 原生 `user://` 路径时安装 `GeWuYou.GFramework.Godot`） | `IStorage.ReadSnapshotAsync`、`WriteSnapshotAsync`、`VersionedDocumentStore<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>`。[快照与安全写入](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟源码](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
 | 管理游戏场景切换、分层 UI 页面与确认对话框 | `GeWuYou.GFramework.Game`（引擎无关）或 `GeWuYou.GFramework.Godot` | 场景路由、UI 路由与对话框栈。[场景路由](../game/scene.md) · [UI 路由与对话框](../game/ui.md) |
 | 计算属性加成、推进固定步长、读取内嵌 JSON 规则或网格距离 | 独立 `.NET` 8/9/10 包：`Gameplay.Stats`、`Gameplay.Timing`、`Gameplay.Common`、`Gameplay.Grid` | 零 DI 与引擎依赖。[独立玩法规则包总览](../game/gameplay-packages.md) · [游戏属性求值（Stats）](../game/gameplay-stats.md) · [通用工具与时钟](../core/utility.md) |
 | 装配 Godot 4.8 宿主、主线程调度与隔离验收运行 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | `GodotGameHost`、`IGameDispatcher`、`GodotHostLifecycle`。[宿主装配与截图验收](../godot/architecture.md) · [Godot 最小接入教程](../tutorials/godot-integration.md) |

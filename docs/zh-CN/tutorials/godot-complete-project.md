@@ -3,7 +3,7 @@ title: "制作 Godot 小游戏"
 description: "以 Godot 官方教程的实战方式，结合 Samples/DodgeTheCreeps 与 GFramework v4.0 完整能力，搭建场景路由、后台异步加载、手柄输入桥接、安全区、设置、版本化存档与零 Godot 单元测试。"
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Testing"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "BackupScopedStorage", "SaveRepository<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
+key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
 difficulty: "intermediate"
 ---
 
@@ -250,7 +250,7 @@ await settingsSystem.SaveAllAsync(ct).ConfigureAwait(true);
 
 ## 第 8 步：版本化存档与带备份能力的 `ScopedStorage` {#save-confirm}
 
-存档系统最怕两件事：写到一半断电把旧档写坏，或者大版本升级数据结构后玩家旧档直接报废。`DodgeTheCreeps` 通过 `SaveRepository<DodgeProgress>` 原子保存快照，并在主菜单自动刷新“继续游戏”状态：
+存档系统最怕两件事：写到一半断电把旧档写坏，或者大版本升级数据结构后玩家旧档直接报废。`DodgeTheCreeps` 通过基于 `JsonSaveDocumentCodec`、`SaveMigrationGraph` 与 `IStorage` 的 `DodgeSaveStore` 原子保存快照，并在主菜单自动刷新“继续游戏”状态：
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 
@@ -393,7 +393,7 @@ public sealed class GameplayRuleTests
 
 <NextStepCards :columns="2" :items='[
   { "title": "组织进阶 Godot 项目", "description": "将纯 C# 规则与用例抽离到独立 Core 工程，配合测试工程实现零引擎 CI。", "href": "/tutorials/godot-advanced-project", "badge": "下一篇教程" },
-  { "title": "实现存档", "description": "深入了解 DodgeProgress、SaveRepository 与 PrepareLoadAsync 的原子恢复流程。", "href": "/tutorials/save-system", "badge": "存档" },
+  { "title": "实现存档", "description": "深入了解 DodgeProgress、JsonSaveDocumentCodec 与原子快照恢复流程。", "href": "/tutorials/save-system", "badge": "存档" },
   { "title": "实现嵌套暂停菜单", "description": "验证暂停页与设置窗口如何独立持有 PauseStackManager 暂停请求。", "href": "/tutorials/pause-system", "badge": "暂停" },
   { "title": "测试游戏规则与用例", "description": "把 GeWuYou.GFramework.Testing 单元测试与 Godot 无头冒烟串成完整验收体系。", "href": "/tutorials/unit-testing", "badge": "测试" }
 ]' />

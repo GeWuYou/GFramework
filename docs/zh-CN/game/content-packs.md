@@ -18,7 +18,7 @@ flowchart LR
     Plan --> Loader["ContentCatalogLoader.LoadAsync (应用 add/replace/patch/remove)"]
     Loader --> Validate["Schema、引用与二次指纹校验"]
     Validate --> Catalog["ContentCatalog (类型化表 + 来源追踪 + 快照)"]
-    Catalog --> Save["SaveRepository (写入 ContentSnapshot)"]
+    Catalog --> Save["JsonSaveDocumentCodec / SaveDocument (写入 ContentSnapshot)"]
 ```
 
 ## 资料包与代码模组的选型
@@ -104,14 +104,14 @@ var catalog = await loader.LoadAsync(plan).ConfigureAwait(false);
 
 <span id="存档依赖与降级恢复"></span>
 
-为 `SaveRepository<TSaveData>` 配置 `ContentSaveOptions` 后，每次存档都会随稳定内容 ID 一并记录当前启用包的 `ContentSnapshot`。
+通过 `JsonSaveDocumentCodec` 与 `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` 持久化 `SaveDocument` 时，每次存档都会随稳定内容 ID 一并记录当前启用包的 `ContentSnapshot`。
 
 当玩家之后禁用某个 DLC 或卸载模组再读档时：
 
-1. 调用 `SaveRepository<TSaveData>.PrepareLoadAsync(slot)` 在不修改原存档文件与活动世界的前提下检测差异。
-2. 读取 `PreparedSave<TSaveData>.Issues` 与 `RequiresConfirmation`，向玩家展示缺失的内容包或引用项。
-3. 由游戏自定义的纯函数恢复策略 `RecoverAsync` 决定替换或移除哪些缺失引用。
-4. 在玩家明确批准后，调用 `CommitPreparedAsync(slot, prepared)` 先无损备份原文件，再原子提交修复后的存档。
+1. 读取并解码原始 `StorageSnapshot`，在不修改原存档文件与活动世界的前提下比对存档 `ContentSnapshot` 与当前 `ContentCatalog` 的差异。
+2. 向玩家展示缺失或不兼容的内容包与引用诊断项。
+3. 由游戏自定义的纯函数恢复策略决定替换或移除哪些缺失引用。
+4. 在玩家明确批准后，先无损备份原始 `StorageSnapshot`，再原子提交修复后的存档。
 
 完整准备与提交流程见[数据与版本化存档](./data.md#load)；Godot 端到端集成见[游戏内容扩展示例](../tutorials/godot-complete-project.md#content-extension)。
 
@@ -155,5 +155,5 @@ if (!report.IsCompatible)
 
 <NextStepCards :columns="2" :items='[
   {"title": "代码模组与 Harmony", "description": "接入受信任的 DLL 入口（IGameMod）与可选 Harmony 方法补丁。", "href": "/game/code-mods", "badge": "扩展"},
-  {"title": "数据与版本化存档", "description": "将 ContentCatalog 接入 SaveRepository 以支持降级与恢复。", "href": "/game/data#load", "badge": "持久化"}
+  {"title": "数据与版本化存档", "description": "将 ContentCatalog 接入 SaveDocument 与 GuardedSaveWorkflow 以支持降级与恢复。", "href": "/game/data#load", "badge": "持久化"}
 ]' />

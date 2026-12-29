@@ -1,9 +1,9 @@
 ---
 title: "Implement Saves"
-description: "Design a recoverable IData snapshot, persist it atomically with GodotFileStorage and SaveRepository<T>, and continue cleanly across restarts."
+description: "Design a recoverable IData snapshot, persist it atomically with GodotFileStorage, JsonSaveDocumentCodec, and SaveMigrationGraph, and continue cleanly across restarts."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["IData", "SaveRepository<T>", "SaveConfiguration", "GodotFileStorage", "PrepareLoadAsync", "CommitPreparedAsync"]
+key_apis: ["IData", "JsonSaveDocumentCodec", "SaveMigrationGraph", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "GodotFileStorage"]
 difficulty: "intermediate"
 ---
 
@@ -14,7 +14,7 @@ Reliable game saves require more than serializing a few fields to disk: you need
 ```mermaid
 flowchart LR
     World["Live Gameplay (DodgeWorld)"] --> Capture["Capture Snapshot (DodgeProgress : IData)"]
-    Capture --> Repo["SaveRepository<DodgeProgress>.SaveAsync(slot)"]
+    Capture --> Repo["JsonSaveDocumentCodec + DodgeSaveStore (VersionedDocumentStore / GuardedSaveWorkflow)"]
     Repo --> Storage["GodotFileStorage (Atomic user:// Write)"]
     Storage --> Load["PrepareLoadAsync(slot) on Restart"]
     Load --> Decision{"Needs Migration / Confirmation?"}
@@ -27,7 +27,7 @@ flowchart LR
 ## Prerequisites & Goal
 
 - **Prerequisites**: Familiarity with [Godot storage paths](../godot/storage.md) and the [Dodge the Creeps sample](./godot-complete-project.md).
-- **Goal**: Define an `IData` snapshot DTO, save it through `SaveRepository<T>` + `GodotFileStorage`, handle prepared loads on restart, and verify cross-process continuation with the persistence smoke test.
+- **Goal**: Define an `IData` snapshot DTO, save it through zero-reflection `JsonSaveDocumentCodec` + `GodotFileStorage` (or `VersionedDocumentStore<T>` / `GuardedSaveWorkflow`), handle prepared loads on restart, and verify cross-process continuation with the persistence smoke test.
 
 ## Define a snapshot {#snapshot}
 
@@ -41,14 +41,14 @@ Store primitives (`float`, `int`, `ulong`, `string`) and plain nested DTOs rathe
 
 ## Create a repository and save {#repository}
 
-Use `GodotFileStorage` rooted under `user://` for player-writable save slots (never `res://`). Configure `SaveRepository<DodgeProgress>` with your save root, game identity, current schema version, and migration graph. When the player saves, capture the snapshot, await `SaveAsync(...)`, mark the current state clean, and update menu Continue availability only **after** the write succeeds:
+Use `GodotFileStorage` rooted under `user://` for player-writable save slots (never `res://`). Compose a thin game-owned store (such as `DodgeSaveStore` in the sample, or `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` / `SaveCatalogStore<TEntry, TPayload>` from `GFramework.Game.Data`) on top of `JsonSaveDocumentCodec` and `SaveMigrationGraph`. When the player saves, capture the snapshot, await persistence, mark the current state clean, and update menu Continue availability only **after** the write succeeds:
 
 <<< ../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 
 ## Load, restore, and retire a save {#restore}
 
 When the player chooses **Continue**:
-1. Call `PrepareLoadAsync` so `SaveRepository<T>` reads the file, checks schema version and content dependencies, and plans any needed conversion **without** modifying the original save file yet.
+1. Call `PrepareLoadAsync` so the store reads the raw `StorageSnapshot`, decodes via `JsonSaveDocumentCodec`, checks schema version and content dependencies, and plans any needed `SaveMigrationGraph` conversion **without** modifying the original save file yet.
 2. If the prepared load reports a lossy migration or missing content pack that requires confirmation, prompt the player first. If they decline, stop without touching the live world or disk.
 3. Call `CommitPreparedAsync` after confirmation (creating a lossless backup before writing the converted document) and restore the world from the resulting `DodgeProgress`.
 4. When a run ends (for example on player death), retire the run's save slot so an ended run cannot be resumed after restart.

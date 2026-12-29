@@ -9,7 +9,7 @@ host: "godot-4.8"
 key_apis:
   - "IPauseStackManager"
   - "IResourceManager"
-  - "IDataRepository"
+  - "VersionedDocumentStore<T>"
   - "IInputDeviceTracker"
 difficulty: "intermediate"
 ---
@@ -22,7 +22,7 @@ difficulty: "intermediate"
 
 | 场景 | 预期游戏行为 | GFramework 接入点 |
 | --- | --- | --- |
-| 应用进入后台（`NotificationApplicationPaused` / 失焦） | 干净暂停模拟与音频；及时刷盘关键设置与待提交自动存档 | 向 `IPauseStackManager` 压入独立 `PauseGroup` 作用域；通过 `IDataRepository` 执行原子保存。 |
+| 应用进入后台（`NotificationApplicationPaused` / 失焦） | 干净暂停模拟与音频；及时刷盘关键设置与待提交自动存档 | 向 `IPauseStackManager` 压入独立 `PauseGroup` 作用域；通过 `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` 与 `SettingsModel` 执行原子落盘。 |
 | 应用回到前台（`NotificationApplicationResumed`） | 弹出后台暂停作用域；恢复音频焦点；检查网络心跳或重连状态 | 使用 `IDisposable` 暂停令牌保持成对入栈/出栈，防止重复恢复造成暂停栈失衡。 |
 | 系统杀掉后台进程 | 下次启动能无损读取最近一次已提交的存档 | 依托[文件存储与快照](../game/storage.md)的事务快照与备份机制。 |
 | 屏幕旋转 / 刘海屏安全区 / DPI 缩放 | HUD 保持在安全区域内，按钮无裁切、文字清晰可读 | 使用响应式 Godot `Control` 锚点与容器布局，并按目标分辨率比例开展 UI 可读性校验。 |

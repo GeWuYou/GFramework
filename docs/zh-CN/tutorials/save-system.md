@@ -1,9 +1,9 @@
 ---
 title: "实现存档"
-description: "设计可确定性恢复的 IData 快照，通过 GodotFileStorage 与 SaveRepository<T> 原子落盘，并在重启后安全继续。"
+description: "设计可确定性恢复的 IData 快照，通过 GodotFileStorage、JsonSaveDocumentCodec 与 SaveMigrationGraph 原子落盘，并在重启后安全继续。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["IData", "SaveRepository<T>", "SaveConfiguration", "GodotFileStorage", "PrepareLoadAsync", "CommitPreparedAsync"]
+key_apis: ["IData", "JsonSaveDocumentCodec", "SaveMigrationGraph", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "GodotFileStorage"]
 difficulty: "intermediate"
 ---
 
@@ -14,7 +14,7 @@ difficulty: "intermediate"
 ```mermaid
 flowchart LR
     World["运行中玩法 (DodgeWorld)"] --> Capture["捕获快照 (DodgeProgress : IData)"]
-    Capture --> Repo["SaveRepository<DodgeProgress>.SaveAsync(slot)"]
+    Capture --> Repo["JsonSaveDocumentCodec + DodgeSaveStore (VersionedDocumentStore / GuardedSaveWorkflow)"]
     Repo --> Storage["GodotFileStorage (user:// 原子替换写入)"]
     Storage --> Load["重启后调用 PrepareLoadAsync(slot)"]
     Load --> Decision{"需要迁移或确认?"}
@@ -27,7 +27,7 @@ flowchart LR
 ## 前置条件与目标
 
 - **前置条件**：了解 [Godot 读写路径](../godot/storage.md) 与 [Dodge the Creeps 完整示例](./godot-complete-project.md)。
-- **学习目标**：定义实现 `IData` 的快照 DTO、通过 `SaveRepository<T>` 与 `GodotFileStorage` 保存、在重启后执行准备加载与提交，并用持久化自检验证跨进程读取。
+- **学习目标**：定义实现 `IData` 的快照 DTO、通过零反射 `JsonSaveDocumentCodec` 与 `GodotFileStorage`（或 `VersionedDocumentStore<T>` / `GuardedSaveWorkflow`）保存、在重启后执行准备加载与提交，并用持久化自检验证跨进程读取。
 
 ## 定义快照 {#snapshot}
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 创建仓库并保存 {#repository}
 
-玩家存档必须使用 `GodotFileStorage` 配合 `user://` 路径（切勿写入 `res://`）。为 `SaveRepository<DodgeProgress>` 配置存档根目录、游戏身份、当前版本号与迁移图；保存时捕获快照、等待 `SaveAsync(...)` 完成后再清除脏状态并刷新「继续游戏」按钮：
+玩家存档必须使用 `GodotFileStorage` 配合 `user://` 路径（切勿写入 `res://`）。可在零反射 `JsonSaveDocumentCodec` 与 `SaveMigrationGraph` 之上封装薄游戏存档存储（如示例中的 `DodgeSaveStore`，或直接使用 `GFramework.Game.Data` 中的 `VersionedDocumentStore<T>` / `GuardedSaveWorkflow` / `SaveCatalogStore<TEntry, TPayload>`）；保存时捕获快照、等待落盘完成后再清除脏状态并刷新「继续游戏」按钮：
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeApp.cs#tutorial-save-game{csharp}
 

@@ -468,6 +468,43 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         }
     }
 
+    /// <summary>验证在 <see cref="SettingsDraftController{TDraft}.CommitAsync" /> 异步持久化期间发生的新编辑不会被旧快照覆写且保持脏态。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsDraftController_EditDuringInFlightCommit_ShouldPreserveNewerEditsAndStayDirty()
+    {
+        var controller = new SettingsDraftController<TestDraft>();
+        controller.BeginEdit(new TestDraft(0.8f, ReducedMotion: false));
+        controller.Update(static d => d with { Volume = 0.3f });
+
+        var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestDraft? persisted = null;
+
+        var commitTask = controller.CommitAsync(async (snapshot, _) =>
+        {
+            persisted = snapshot;
+            commitStarted.TrySetResult();
+            await releaseCommit.Task.ConfigureAwait(false);
+        });
+
+        await commitStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 在异步落盘进行期间修改草稿，提交完成后不得丢弃该编辑。
+        controller.Update(static d => d with { Volume = 0.9f, ReducedMotion = true });
+        releaseCommit.TrySetResult();
+
+        var didCommit = await commitTask.ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(didCommit, Is.True);
+            Assert.That(persisted, Is.EqualTo(new TestDraft(0.3f, ReducedMotion: false)));
+            Assert.That(controller.Original, Is.EqualTo(new TestDraft(0.3f, ReducedMotion: false)));
+            Assert.That(controller.Current, Is.EqualTo(new TestDraft(0.9f, ReducedMotion: true)));
+            Assert.That(controller.IsDirty, Is.True);
+        });
+    }
+
     /// <summary>验证结算断点清理失败后，新会话写入相同内容指纹的断点时重试旧清理会返回冲突且不会误删新进度。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]

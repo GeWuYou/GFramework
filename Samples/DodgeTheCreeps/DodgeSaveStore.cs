@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -22,6 +23,7 @@ namespace DodgeTheCreeps;
 internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSaveStore.SaveOptions options)
 {
     private readonly JsonSaveDocumentCodec _codec = DodgeJsonContext.CreateCodec();
+    private readonly ConcurrentDictionary<int, SemaphoreSlim> _slotGates = new();
 
     /// <summary>示例本地内容存档差异类型。</summary>
     internal enum ContentSaveIssueKind
@@ -60,15 +62,18 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
             }
         }
 
+        /// <summary>获取指定 Mod 的存档读写作用域。</summary>
         internal ModSaveScope ForMod(string modId)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(modId);
             return new ModSaveScope(this, modId);
         }
 
+        /// <summary>读取指定 Mod 存档块的深拷贝；不存在时返回 <see langword="null" />。</summary>
         internal JsonObject? ReadBlock(string modId) =>
             _blocks.TryGetValue(modId, out var block) ? (JsonObject?)block.Data.DeepClone() : null;
 
+        /// <summary>写入指定 Mod 的最新存档数据块。</summary>
         internal void WriteBlock(string modId, JsonObject data)
         {
             _blocks[modId] = new SaveDataBlock
@@ -78,6 +83,7 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
             };
         }
 
+        /// <summary>导出所有 Mod 存档块的独立副本映射。</summary>
         internal Dictionary<string, SaveDataBlock> ExportBlocks()
         {
             var copy = new Dictionary<string, SaveDataBlock>(_blocks.Count, StringComparer.Ordinal);
@@ -93,8 +99,10 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
     /// <summary>绑定到单个 Mod 标识的示例存档视图。</summary>
     internal sealed class ModSaveScope(ModSaveSession session, string modId)
     {
+        /// <summary>读取绑定 Mod 的 JSON 存档对象。</summary>
         internal JsonObject? ReadObject() => session.ReadBlock(modId);
 
+        /// <summary>写入绑定 Mod 的 JSON 存档对象。</summary>
         internal void Write(JsonObject data) => session.WriteBlock(modId, data);
     }
 
@@ -175,14 +183,29 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
         }
     }
 
+    /// <summary>创建空的 Mod 存档状态容器。</summary>
     internal static ModSaveSession CreateModState() => new();
 
+    /// <summary>检查指定槽位是否存在持久化存档。</summary>
     internal Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken = default) =>
         storage.ExistsAsync(SlotKey(slot), cancellationToken);
 
-    internal Task DeleteAsync(int slot, CancellationToken cancellationToken = default) =>
-        storage.DeleteAsync(SlotKey(slot), cancellationToken);
+    /// <summary>在槽位互斥门闸保护下删除指定槽位存档。</summary>
+    internal async Task DeleteAsync(int slot, CancellationToken cancellationToken = default)
+    {
+        var gate = GetSlotGate(slot);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await storage.DeleteAsync(SlotKey(slot), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
+    /// <summary>校验并序列化指定槽位的游戏进度与 Mod 状态文档。</summary>
     internal async Task SaveDocumentAsync(
         int slot,
         DodgeProgress data,
@@ -190,20 +213,30 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
         CancellationToken cancellationToken = default)
     {
         options.Validate(data);
-        var document = new SaveDocument
+        var gate = GetSlotGate(slot);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            GameId = options.GameId,
-            Content = options.CurrentCatalog().Snapshot,
-            Game = new SaveDataBlock
+            var document = new SaveDocument
             {
-                Version = options.CurrentVersion,
-                Data = JsonSaveDocumentCodec.SerializeData(data, DodgeJsonContext.Default.DodgeProgress),
-            },
-            Mods = modState.ExportBlocks(),
-        };
-        await storage.WriteSnapshotAsync(SlotKey(slot), _codec.Encode(document), cancellationToken).ConfigureAwait(false);
+                GameId = options.GameId,
+                Content = options.CurrentCatalog().Snapshot,
+                Game = new SaveDataBlock
+                {
+                    Version = options.CurrentVersion,
+                    Data = JsonSaveDocumentCodec.SerializeData(data, DodgeJsonContext.Default.DodgeProgress),
+                },
+                Mods = modState.ExportBlocks(),
+            };
+            await storage.WriteSnapshotAsync(SlotKey(slot), _codec.Encode(document), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
+    /// <summary>读取并自动提交无需玩家确认的槽位存档。</summary>
     internal async Task<DodgeProgress> LoadAsync(int slot, CancellationToken cancellationToken = default)
     {
         var prepared = await PrepareLoadAsync(slot, cancellationToken).ConfigureAwait(false);
@@ -220,6 +253,7 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
         return prepared.Data;
     }
 
+    /// <summary>在不改写原文件的前提下读取槽位、预演版本迁移并检测内容包与引用差异。</summary>
     internal async Task<PreparedSave> PrepareLoadAsync(int slot, CancellationToken cancellationToken = default)
     {
         var original = await storage.ReadSnapshotAsync(SlotKey(slot), cancellationToken).ConfigureAwait(false);
@@ -278,46 +312,72 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
         };
     }
 
+    /// <summary>在槽位互斥门闸保护下校验源指纹、留存恢复备份、复检指纹并提交准备好的文档。</summary>
     internal async Task<SaveCommitResult> CommitPreparedAsync(
         int slot,
         PreparedSave prepared,
         CancellationToken cancellationToken = default)
     {
-        var key = SlotKey(slot);
-        var current = await storage.ReadSnapshotAsync(key, cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(current.Fingerprint, prepared.OriginalSnapshot.Fingerprint, StringComparison.Ordinal))
+        var gate = GetSlotGate(slot);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            throw new InvalidOperationException("The save slot changed while preparing recovery.");
+            var key = SlotKey(slot);
+            var current = await storage.ReadSnapshotAsync(key, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(current.Fingerprint, prepared.OriginalSnapshot.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The save slot changed while preparing recovery.");
+            }
+
+            var backupRelative = "backups/recovery-" + Guid.NewGuid().ToString("N") + ".json";
+            await storage.WriteSnapshotAsync(SlotDir(slot) + "/" + backupRelative, prepared.OriginalSnapshot, cancellationToken)
+                .ConfigureAwait(false);
+
+            var rechecked = await storage.ReadSnapshotAsync(key, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(rechecked.Fingerprint, prepared.OriginalSnapshot.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The save slot changed while writing the recovery backup.");
+            }
+
+            prepared.Document.Content = options.CurrentCatalog().Snapshot;
+            await storage.WriteSnapshotAsync(key, _codec.Encode(prepared.Document), cancellationToken).ConfigureAwait(false);
+            return new SaveCommitResult(prepared.Data, backupRelative);
         }
-
-        var backupRelative = "backups/recovery-" + Guid.NewGuid().ToString("N") + ".json";
-        await storage.WriteSnapshotAsync(SlotDir(slot) + "/" + backupRelative, prepared.OriginalSnapshot, cancellationToken)
-            .ConfigureAwait(false);
-
-        prepared.Document.Content = options.CurrentCatalog().Snapshot;
-        await storage.WriteSnapshotAsync(key, _codec.Encode(prepared.Document), cancellationToken).ConfigureAwait(false);
-        return new SaveCommitResult(prepared.Data, backupRelative);
+        finally
+        {
+            gate.Release();
+        }
     }
 
+    /// <summary>在槽位互斥门闸保护下从指定备份恢复槽位存档，并在覆盖前留存恢复前备份。</summary>
     internal async Task<string?> RestoreBackupAsync(
         int slot,
         string backupRelativeKey,
         CancellationToken cancellationToken = default)
     {
-        var slotKey = SlotKey(slot);
-        var backupBytes = await storage.ReadSnapshotAsync(SlotDir(slot) + "/" + backupRelativeKey, cancellationToken)
-            .ConfigureAwait(false);
-        string? preRestoreRelative = null;
-        if (await storage.ExistsAsync(slotKey, cancellationToken).ConfigureAwait(false))
+        var gate = GetSlotGate(slot);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var existing = await storage.ReadSnapshotAsync(slotKey, cancellationToken).ConfigureAwait(false);
-            preRestoreRelative = "backups/pre-restore-" + Guid.NewGuid().ToString("N") + ".json";
-            await storage.WriteSnapshotAsync(SlotDir(slot) + "/" + preRestoreRelative, existing, cancellationToken)
+            var slotKey = SlotKey(slot);
+            var backupBytes = await storage.ReadSnapshotAsync(SlotDir(slot) + "/" + backupRelativeKey, cancellationToken)
                 .ConfigureAwait(false);
-        }
+            string? preRestoreRelative = null;
+            if (await storage.ExistsAsync(slotKey, cancellationToken).ConfigureAwait(false))
+            {
+                var existing = await storage.ReadSnapshotAsync(slotKey, cancellationToken).ConfigureAwait(false);
+                preRestoreRelative = "backups/pre-restore-" + Guid.NewGuid().ToString("N") + ".json";
+                await storage.WriteSnapshotAsync(SlotDir(slot) + "/" + preRestoreRelative, existing, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
-        await storage.WriteSnapshotAsync(slotKey, backupBytes, cancellationToken).ConfigureAwait(false);
-        return preRestoreRelative;
+            await storage.WriteSnapshotAsync(slotKey, backupBytes, cancellationToken).ConfigureAwait(false);
+            return preRestoreRelative;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private List<ContentSaveIssue> InspectContentIssues(SaveDocument document)
@@ -330,7 +390,7 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
         }
         else
         {
-            InspectPackDifferences(document.Content, catalog.Snapshot, issues);
+            InspectPackDifferences(document.Content, catalog, issues);
         }
 
         foreach (var reference in options.EnumerateReferences(document))
@@ -349,9 +409,10 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
 
     private static void InspectPackDifferences(
         ContentSnapshot savedContent,
-        ContentSnapshot activeSnapshot,
+        ContentCatalog catalog,
         List<ContentSaveIssue> issues)
     {
+        var activeSnapshot = catalog.Snapshot;
         var currentById = activeSnapshot.Packs.ToDictionary(static p => p.Id, StringComparer.Ordinal);
         var savedById = savedContent.Packs.ToDictionary(static p => p.Id, StringComparer.Ordinal);
 
@@ -361,11 +422,11 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
             {
                 issues.Add(new ContentSaveIssue(ContentSaveIssueKind.MissingPack, $"Missing pack '{savedPack.Id}'.", PackId: savedPack.Id));
             }
-            else if (!string.Equals(activePack.Version, savedPack.Version, StringComparison.Ordinal))
+            else if (!IsPackCompatible(savedPack, activePack, catalog))
             {
                 issues.Add(new ContentSaveIssue(
                     ContentSaveIssueKind.IncompatiblePack,
-                    $"Pack '{savedPack.Id}' version changed from '{savedPack.Version}' to '{activePack.Version}'.",
+                    $"Pack '{savedPack.Id}' changed from '{savedPack.Version}' to '{activePack.Version}' without declared compatibility.",
                     PackId: savedPack.Id));
             }
         }
@@ -385,6 +446,28 @@ internal sealed class DodgeSaveStore(IStorage storage, string saveRoot, DodgeSav
             issues.Add(new ContentSaveIssue(ContentSaveIssueKind.LoadOrderChanged, "Content load order changed."));
         }
     }
+
+    private static bool IsPackCompatible(ContentPackStamp previous, ContentPackStamp current, ContentCatalog catalog)
+    {
+        if (string.Equals(previous.Id, current.Id, StringComparison.Ordinal) &&
+            string.Equals(previous.Version, current.Version, StringComparison.Ordinal) &&
+            string.Equals(previous.Fingerprint, current.Fingerprint, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (string.Equals(previous.Version, current.Version, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var installed = catalog.Packages.FirstOrDefault(pack =>
+            string.Equals(pack.Manifest.Id, current.Id, StringComparison.Ordinal));
+        return installed?.Manifest.SaveCompatibleVersions is { } range &&
+               ContentVersionRules.Contains(previous.Version, range);
+    }
+
+    private SemaphoreSlim GetSlotGate(int slot) => _slotGates.GetOrAdd(slot, static _ => new SemaphoreSlim(1, 1));
 
     private string SlotDir(int slot) =>
         string.Create(CultureInfo.InvariantCulture, $"{saveRoot}/slot_{slot}");

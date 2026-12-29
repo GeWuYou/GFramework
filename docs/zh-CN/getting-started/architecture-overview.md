@@ -3,7 +3,7 @@ title: "架构与核心概念"
 description: "理解 GFramework 的设计原则、四层包依赖、不同角色的学习路线以及消息、存档与宿主的核心选型矩阵。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "DataRepository", "VersionedDocumentStore", "SaveRepository"]
+key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "VersionedDocumentStore", "SaveCatalogStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
 
@@ -155,9 +155,9 @@ sequenceDiagram
 
 | 机制 | 所属包 | 适用场景 | 并发与安全保障 | 何时选择 |
 | --- | --- | --- | --- | --- |
-| `DataRepository` | `Game` | 基于 `IStorage` 的通用按键读写与显式类型登记异构批处理 | 异步 `IStorage` 操作；支持变更事件发布 | 非槽位结构化数据、本地缓存或异构数据批次 |
-| `VersionedDocumentStore<T>` | `Game` | 单文档或按键存储的 JSON 持久化，带 Schema 版本迁移、原子写入与指纹校验 | 进程内按键锁 + `IStorageBackup` 原始快照；能检测损坏或版本不兼容文档 | 设置文档、玩家档案或需要安全恢复的自定义版本化文档 |
-| `SaveRepository<TSaveData>` | `Game` | 基于版本化存储的多槽位游戏存档，带槽位元数据、备份快照与迁移确认流程 | 槽位级并发保护；提交迁移结果前保留原始存档字节 | 玩家多槽位存档（槽位 1..N、自动存档）及需要用户确认迁移/恢复的场景 |
+| `VersionedDocumentStore<T>` | `Game` | 单文档或按键存储的 UTF-8 JSON 持久化，带 Schema 版本迁移、原子写入与指纹校验 | 进程内按键锁 + `IStorage` 原始快照；能检测损坏或版本不兼容文档 | 设置文档、玩家档案或需要安全恢复的自定义版本化文档 |
+| `SaveCatalogStore<TEntry, TPayload>` | `Game` | 目录索引文档 + 独立槽位 UTF-8/文本载荷文件的事务式多槽位存储 | 唯一归一化载荷键；目录写入失败或取消时自动回滚 | 需要轻量槽位列表头与独立槽位载荷的多槽存档浏览器（槽位 1..N） |
+| `GuardedSaveWorkflow` | `Game` | 通用多槽位异构文档守卫与两阶段结算（泛型版附带代际防抖断点自动存档） | 槽位级互斥闸门 + 结算前指纹捕获；并发新进度受保护不误删 | 长期主档案 + 局内断点或 3 个以上命名槽位需要统一加载与恢复巡检的场景 |
 
 ### 宿主组合根
 

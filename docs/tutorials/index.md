@@ -3,7 +3,7 @@ title: "Tutorials & Runnable Examples"
 description: "Hands-on tutorials and runnable repository samples covering pure C# Core apps, CQRS, Arch ECS, Godot 4.8 projects, saves, and coroutines."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "SaveRepository"]
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
 
@@ -32,7 +32,7 @@ Every tutorial below corresponds to verified, compilable source code in this rep
 
 | Topic | Tutorial | Key Capabilities |
 | --- | --- | --- |
-| Persistence & Recovery | [Implement Versioned Saves](./save-system.md) · [Migrate Versioned Saves](./data-migration.md) | `SaveRepository<TSaveData>`, `VersionedDocumentStore<T>`, `IStorageBackup`, schema migration & confirmation |
+| Persistence & Recovery | [Implement Versioned Saves](./save-system.md) · [Migrate Versioned Saves](./data-migration.md) | `VersionedDocumentStore<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>`, `StorageSnapshot`, schema migration & confirmation |
 | Gameplay Flow Control | [Implement Nested Pause Menus](./pause-system.md) · [Compose Frame-Based Gameplay](./coroutine-tutorial.md) · [Coordinate Game State Transitions](./state-machine-tutorial.md) | `IPauseStackManager` scopes, coroutines, async `StateMachine` |
 | Resources & Correctness | [Manage Resources Between Scenes](./resource-management.md) · [Compose Fallible Computations](./functional-programming.md) · [Test Game Rules & Use Cases](./unit-testing.md) | `IResourceHandle<T>` leases, `Option`/`Result`, unit testing without an engine |
 | Scaling Up | [Extend an Existing Game](./advanced-patterns.md) · [Organize a Large Game Project](./large-project-organization.md) | Content packs, code mods, feature-oriented project layout |
