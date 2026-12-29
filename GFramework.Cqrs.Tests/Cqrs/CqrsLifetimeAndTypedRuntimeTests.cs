@@ -397,6 +397,108 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         Assert.That(items, Is.EqualTo([1, 2]));
     }
 
+    /// <summary>
+    ///     Collectible assembly handlers registered via explicit typed helpers dispatch polymorphically
+    ///     (requests, notifications via <see cref="INotification" />, and streams) and still unload cleanly.
+    /// </summary>
+    [Test]
+    [NonParallelizable]
+    public void TypedRegistrationHelpers_CollectibleAssembly_DispatchesPolymorphicallyAndUnloadsCleanly()
+    {
+        var observed = new List<string>();
+        var probe = RegisterTypedCollectibleAndDispatchPolymorphically(observed);
+        Assert.That(observed, Is.EqualTo(["poly-ping"]));
+
+        for (var i = 0; i < 20 && probe.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(probe.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RegisterTypedCollectibleAndDispatchPolymorphically(List<string> observed)
+    {
+        var context = new AssemblyLoadContext("cqrs-typed-collectible-test", isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
+        var requestType = assembly.GetType(typeof(CollectibleProbeRequest).FullName!, throwOnError: true)!;
+        var requestHandlerType = assembly.GetType(typeof(CollectibleProbeRequestHandler).FullName!, throwOnError: true)!;
+        var notificationType = assembly.GetType(typeof(CollectibleObservedNotification).FullName!, throwOnError: true)!;
+        var notificationHandlerType =
+            assembly.GetType(typeof(CollectibleObservedNotificationHandler).FullName!, throwOnError: true)!;
+        var streamType = assembly.GetType(typeof(CollectibleProbeStreamRequest).FullName!, throwOnError: true)!;
+        var streamHandlerType = assembly.GetType(typeof(CollectibleProbeStreamHandler).FullName!, throwOnError: true)!;
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        InvokeAddCqrsRequestHandler(services, requestType, typeof(int), requestHandlerType);
+        InvokeAddCqrsNotificationHandler(services, notificationType, notificationHandlerType);
+        InvokeAddCqrsStreamRequestHandler(services, streamType, typeof(int), streamHandlerType);
+
+        using (var provider = services.BuildServiceProvider())
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            var request = (IRequest<int>)Activator.CreateInstance(requestType, 23)!;
+            var result = runtime.SendAsync(request, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            Assert.That(result, Is.EqualTo(23));
+
+            Action<string> callback = observed.Add;
+            var notification = (INotification)Activator.CreateInstance(notificationType, "poly-ping", callback)!;
+            runtime.PublishAsync(notification, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+
+            var streamRequest = (IStreamRequest<int>)Activator.CreateInstance(streamType, 3)!;
+            var items = DrainAsync(runtime.CreateStream(streamRequest, CancellationToken.None)).GetAwaiter().GetResult();
+            Assert.That(items, Is.EqualTo([1, 2, 3]));
+        }
+
+        var reference = new WeakReference(context);
+        context.Unload();
+        return reference;
+    }
+
+    private static void InvokeAddCqrsRequestHandler(
+        IServiceCollection services,
+        Type requestType,
+        Type responseType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsRequestHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 3);
+        _ = method.MakeGenericMethod(requestType, responseType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
+    }
+
+    private static void InvokeAddCqrsNotificationHandler(
+        IServiceCollection services,
+        Type notificationType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsNotificationHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 2);
+        _ = method.MakeGenericMethod(notificationType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
+    }
+
+    private static void InvokeAddCqrsStreamRequestHandler(
+        IServiceCollection services,
+        Type requestType,
+        Type responseType,
+        Type handlerType)
+    {
+        var method = typeof(CqrsServiceCollectionExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(static m => string.Equals(m.Name, nameof(CqrsServiceCollectionExtensions.AddCqrsStreamRequestHandler), StringComparison.Ordinal) &&
+                                m.GetGenericArguments().Length == 3);
+        _ = method.MakeGenericMethod(requestType, responseType, handlerType)
+            .Invoke(null, [services, ServiceLifetime.Singleton]);
+    }
+
     /// <summary>Collectible plugin registering a notification invoker for a shared non-collectible notification unloads cleanly.</summary>
     [Test]
     [NonParallelizable]
@@ -1189,6 +1291,9 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     /// <summary>Public notification used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeNotification(string Tag) : INotification;
 
+    /// <summary>Public notification with observation callback used to verify polymorphic collectible ALC delivery.</summary>
+    public sealed record CollectibleObservedNotification(string Tag, Action<string> OnHandled) : INotification;
+
     /// <summary>Public stream request used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeStreamRequest(int Count) : IStreamRequest<int>;
 
@@ -1208,6 +1313,18 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         /// <inheritdoc />
         public ValueTask Handle(CollectibleProbeNotification notification, CancellationToken cancellationToken) =>
             ValueTask.CompletedTask;
+    }
+
+    /// <summary>Public notification handler that records handled tags to verify polymorphic collectible delivery.</summary>
+    [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
+    public sealed class CollectibleObservedNotificationHandler : INotificationHandler<CollectibleObservedNotification>
+    {
+        /// <inheritdoc />
+        public ValueTask Handle(CollectibleObservedNotification notification, CancellationToken cancellationToken)
+        {
+            notification.OnHandled(notification.Tag);
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>Public stream handler used to exercise collectible ALC dispatch and unload safety.</summary>

@@ -186,6 +186,7 @@ internal static class GodotLoggerSettingsLoader
 
     private sealed class GodotLogLevelJsonConverter : JsonConverter<LogLevel>
     {
+        /// <inheritdoc />
         public override LogLevel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var numericValue))
@@ -207,17 +208,20 @@ internal static class GodotLoggerSettingsLoader
             return Parse(reader.GetString());
         }
 
+        /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, LogLevel value, JsonSerializerOptions options)
         {
             writer.WriteStringValue(value.ToString());
         }
 
+        /// <inheritdoc />
         public override LogLevel ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert,
             JsonSerializerOptions options)
         {
             return Parse(reader.GetString());
         }
 
+        /// <inheritdoc />
         public override void WriteAsPropertyName(Utf8JsonWriter writer, LogLevel value, JsonSerializerOptions options)
         {
             writer.WritePropertyName(value.ToString());

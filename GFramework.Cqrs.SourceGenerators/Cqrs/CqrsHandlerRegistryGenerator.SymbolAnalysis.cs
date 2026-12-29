@@ -106,4 +106,36 @@ public sealed partial class CqrsHandlerRegistryGenerator
     {
         return GetTypeSortKey(type).Replace("global::", string.Empty);
     }
+
+    private static bool CanReferenceFromGeneratedRegistry(Compilation compilation, ITypeSymbol type)
+    {
+        // Roslyn error symbols stringify to unresolved type names; emitting them via typeof(...) would turn
+        // an existing user-code error into a second generator-produced compile error instead of reporting GF_Cqrs_001.
+        if (type.TypeKind is TypeKind.Error or TypeKind.Dynamic)
+            return false;
+
+        switch (type)
+        {
+            case IArrayTypeSymbol arrayType:
+                return CanReferenceFromGeneratedRegistry(compilation, arrayType.ElementType);
+            case INamedTypeSymbol namedType:
+                if (!compilation.IsSymbolAccessibleWithin(namedType, compilation.Assembly, throughType: null))
+                    return false;
+
+                foreach (var typeArgument in namedType.TypeArguments)
+                {
+                    if (!CanReferenceFromGeneratedRegistry(compilation, typeArgument))
+                        return false;
+                }
+
+                return true;
+            case IPointerTypeSymbol:
+            case IFunctionPointerTypeSymbol:
+                return false;
+            case ITypeParameterSymbol:
+                return false;
+            default:
+                return true;
+        }
+    }
 }

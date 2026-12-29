@@ -37,21 +37,13 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <summary>
     ///     预先计算生成注册器需要的辅助分支，让主源码发射流程保持线性且避免重复扫描注册集合。
     /// </summary>
+    /// <param name="generationEnvironment">当前编译环境的运行时能力信息。</param>
     /// <param name="registrations">已整理并排序的 handler 注册描述。</param>
     /// <returns>当前生成输出需要启用的结构分支。</returns>
     private static GeneratedRegistrySourceShape CreateGeneratedRegistrySourceShape(
         GenerationEnvironment generationEnvironment,
         IReadOnlyList<ImplementationRegistrationSpec> registrations)
     {
-        var hasReflectedImplementationRegistrations = registrations.Any(static registration =>
-            !registration.ReflectedImplementationRegistrations.IsDefaultOrEmpty);
-        var hasPreciseReflectedRegistrations = registrations.Any(static registration =>
-            !registration.PreciseReflectedRegistrations.IsDefaultOrEmpty);
-        var hasReflectionTypeLookups = registrations.Any(static registration =>
-            !string.IsNullOrWhiteSpace(registration.ReflectionTypeMetadataName));
-        var hasExternalAssemblyTypeLookups = registrations.Any(static registration =>
-            registration.PreciseReflectedRegistrations.Any(static preciseRegistration =>
-                preciseRegistration.ServiceTypeArguments.Any(ContainsExternalAssemblyTypeLookup)));
         var requestInvokerEmissions = CreateRequestInvokerEmissions(
             generationEnvironment.SupportsRequestInvokerProvider,
             registrations);
@@ -63,10 +55,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
             registrations);
 
         return new GeneratedRegistrySourceShape(
-            hasReflectedImplementationRegistrations,
-            hasPreciseReflectedRegistrations,
-            hasReflectionTypeLookups,
-            hasExternalAssemblyTypeLookups,
             generationEnvironment.SupportsRequestInvokerProvider,
             requestInvokerEmissions,
             generationEnvironment.SupportsStreamInvokerProvider,
@@ -116,18 +104,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     directRegistration.HandlerInterfaceDisplayName,
                     methodIndex++));
             }
-
-            foreach (var reflectedRegistration in registration.ReflectedImplementationRegistrations)
-            {
-                if (reflectedRegistration.RequestInvokerRegistration is not { } requestInvokerRegistration)
-                    continue;
-
-                builder.Add(new RequestInvokerEmissionSpec(
-                    requestInvokerRegistration.RequestTypeDisplayName,
-                    requestInvokerRegistration.ResponseTypeDisplayName,
-                    reflectedRegistration.HandlerInterfaceDisplayName,
-                    methodIndex++));
-            }
         }
 
         return builder.ToImmutable();
@@ -167,18 +143,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     streamInvokerRegistration.RequestTypeDisplayName,
                     streamInvokerRegistration.ResponseTypeDisplayName,
                     directRegistration.HandlerInterfaceDisplayName,
-                    methodIndex++));
-            }
-
-            foreach (var reflectedRegistration in registration.ReflectedImplementationRegistrations)
-            {
-                if (reflectedRegistration.StreamInvokerRegistration is not { } streamInvokerRegistration)
-                    continue;
-
-                builder.Add(new StreamInvokerEmissionSpec(
-                    streamInvokerRegistration.RequestTypeDisplayName,
-                    streamInvokerRegistration.ResponseTypeDisplayName,
-                    reflectedRegistration.HandlerInterfaceDisplayName,
                     methodIndex++));
             }
         }
@@ -242,12 +206,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 sourceShape.SupportsDirectNotificationInvokerFactory);
         }
 
-        if (sourceShape.HasExternalAssemblyTypeLookups)
-        {
-            builder.AppendLine();
-            AppendReflectionHelpers(builder);
-        }
-
         builder.AppendLine("}");
     }
 
@@ -294,7 +252,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
     }
 
     /// <summary>
-    ///     发射注册器的 <c>Register</c> 方法，保持直接注册和反射注册之间的原始稳定排序。
+    ///     发射注册器的 <c>Register</c> 方法。
     /// </summary>
     private static void AppendRegisterMethod(
         StringBuilder builder,
@@ -302,6 +260,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         IReadOnlyList<ImplementationRegistrationSpec> registrations,
         GeneratedRegistrySourceShape sourceShape)
     {
+        _ = sourceShape;
         builder.Append(
             "    public void Register(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::");
         builder.Append(LoggingNamespace);
@@ -311,15 +270,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
         builder.AppendLine("            throw new global::System.ArgumentNullException(nameof(services));");
         builder.AppendLine("        if (logger is null)");
         builder.AppendLine("            throw new global::System.ArgumentNullException(nameof(logger));");
-        if (sourceShape.RequiresRegistryAssemblyVariable)
-        {
-            builder.AppendLine();
-            builder.Append("        var registryAssembly = typeof(global::");
-            builder.Append(GeneratedNamespace);
-            builder.Append('.');
-            builder.Append(GeneratedTypeName);
-            builder.AppendLine(").Assembly;");
-        }
 
         if (registrations.Count > 0)
             builder.AppendLine();
@@ -327,16 +277,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         for (var registrationIndex = 0; registrationIndex < registrations.Count; registrationIndex++)
         {
             var registration = registrations[registrationIndex];
-            if (!registration.ReflectedImplementationRegistrations.IsDefaultOrEmpty ||
-                !registration.PreciseReflectedRegistrations.IsDefaultOrEmpty)
-            {
-                AppendOrderedImplementationRegistrations(
-                    builder,
-                    registration,
-                    registrationIndex,
-                    generationEnvironment.AssemblyHandlerLifetime);
-            }
-            else if (!registration.DirectRegistrations.IsDefaultOrEmpty)
+            if (!registration.DirectRegistrations.IsDefaultOrEmpty)
             {
                 AppendDirectRegistrations(
                     builder,

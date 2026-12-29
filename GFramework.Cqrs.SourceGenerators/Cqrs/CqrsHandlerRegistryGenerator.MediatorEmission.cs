@@ -166,20 +166,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     directRegistration.HandlerInterfaceDisplayName,
                     methodIndex++));
             }
-
-            foreach (var reflectedRegistration in registration.ReflectedImplementationRegistrations)
-            {
-                if (reflectedRegistration.NotificationInvokerRegistration is not { } spec)
-                    continue;
-
-                if (!seen.Add(spec.NotificationTypeDisplayName))
-                    continue;
-
-                builder.Add(new NotificationInvokerEmissionSpec(
-                    spec.NotificationTypeDisplayName,
-                    reflectedRegistration.HandlerInterfaceDisplayName,
-                    methodIndex++));
-            }
         }
 
         return builder.ToImmutable();
@@ -294,17 +280,6 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     direct.RequestInvokerRegistration,
                     direct.StreamInvokerRegistration,
                     direct.NotificationInvokerRegistration,
-                    requests,
-                    streams,
-                    notifications);
-            }
-
-            foreach (var reflected in registration.ReflectedImplementationRegistrations)
-            {
-                CollectMediatorOverloads(
-                    reflected.RequestInvokerRegistration,
-                    reflected.StreamInvokerRegistration,
-                    reflected.NotificationInvokerRegistration,
                     requests,
                     streams,
                     notifications);

@@ -373,12 +373,14 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
     {
         private static int _invocationCount;
 
+        /// <summary>获取或设置管道行为被调用的次数。</summary>
         public static int InvocationCount
         {
             get => Volatile.Read(ref _invocationCount);
             set => Volatile.Write(ref _invocationCount, value);
         }
 
+        /// <inheritdoc />
         public ValueTask<string> Handle(
             GeneratedRequestInvokerRequest message,
             MessageHandlerDelegate<GeneratedRequestInvokerRequest, string> next,
@@ -394,17 +396,20 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
         ICqrsRequestInvokerProvider,
         IEnumeratesCqrsRequestInvokerDescriptors
     {
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient<IRequestHandler<GeneratedRequestInvokerRequest, string>, GeneratedRequestInvokerRequestHandler>();
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)
         {
             descriptor = null;
             return false;
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsRequestInvokerDescriptorEntry> GetDescriptors() => [];
     }
 
@@ -423,11 +428,13 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
                 typeof(IRequestHandler<GeneratedRequestInvokerRequest, string>),
                 InvokeSecond);
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient<IRequestHandler<GeneratedRequestInvokerRequest, string>, GeneratedRequestInvokerRequestHandler>();
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(GeneratedRequestInvokerRequest) && responseType == typeof(string))
@@ -440,6 +447,7 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
             return false;
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsRequestInvokerDescriptorEntry> GetDescriptors() =>
         [
             new(typeof(GeneratedRequestInvokerRequest), typeof(string), FirstDescriptor),
@@ -468,11 +476,13 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
                 typeof(IStreamRequestHandler<GeneratedStreamInvokerRequest, int>),
                 InvokeSecond);
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient<IStreamRequestHandler<GeneratedStreamInvokerRequest, int>, GeneratedStreamInvokerRequestHandler>();
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(GeneratedStreamInvokerRequest) && responseType == typeof(int))
@@ -485,6 +495,7 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
             return false;
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsStreamInvokerDescriptorEntry> GetDescriptors() =>
         [
             new(typeof(GeneratedStreamInvokerRequest), typeof(int), FirstDescriptor),
@@ -529,11 +540,13 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
                 typeof(IRequestHandler<GeneratedRequestInvokerRequest, string>),
                 InvokeValid);
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient<IRequestHandler<GeneratedRequestInvokerRequest, string>, GeneratedRequestInvokerRequestHandler>();
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(GeneratedRequestInvokerRequest) && responseType == typeof(string))
@@ -546,6 +559,7 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
             return false;
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsRequestInvokerDescriptorEntry> GetDescriptors() =>
         [
             new(typeof(GeneratedRequestInvokerRequest), typeof(string), MismatchedDescriptor),
@@ -574,11 +588,13 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
                 typeof(IStreamRequestHandler<GeneratedStreamInvokerRequest, int>),
                 InvokeValid);
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient<IStreamRequestHandler<GeneratedStreamInvokerRequest, int>, GeneratedStreamInvokerRequestHandler>();
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(GeneratedStreamInvokerRequest) && responseType == typeof(int))
@@ -591,6 +607,7 @@ internal sealed class CqrsGeneratedRequestInvokerProviderTests
             return false;
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsStreamInvokerDescriptorEntry> GetDescriptors() =>
         [
             new(typeof(GeneratedStreamInvokerRequest), typeof(int), MismatchedDescriptor),

@@ -382,12 +382,14 @@ public sealed class CqrsAotTypedDispatchTests
 
     private sealed class UnregisteredBindingRequestHandler : IRequestHandler<UnregisteredBindingRequest, int>
     {
+        /// <inheritdoc />
         public ValueTask<int> Handle(UnregisteredBindingRequest request, CancellationToken cancellationToken) =>
             ValueTask.FromResult(1);
     }
 
     private sealed class UnregisteredBindingStreamHandler : IStreamRequestHandler<UnregisteredBindingStream, int>
     {
+        /// <inheritdoc />
         public async IAsyncEnumerable<int> Handle(
             UnregisteredBindingStream request,
             [EnumeratorCancellation] CancellationToken cancellationToken)

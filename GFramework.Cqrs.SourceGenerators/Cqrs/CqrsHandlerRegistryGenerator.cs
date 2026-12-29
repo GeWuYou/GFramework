@@ -215,7 +215,8 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    ///     将单个实现类型的 handler 接口拆分为直接注册、实现类型反射注册、精确反射注册与不可静态表示四类结果。
+    ///     分析单个实现类型的 handler 接口，所有可静态引用的接口归入直接注册；
+    ///     任一不可直接引用（不可访问的实现类型或消息类型）的 handler 将被标记以便报告 <c>GF_Cqrs_001</c>。
     /// </summary>
     private static HandlerCandidateAnalysis CreateHandlerCandidateAnalysis(
         Compilation compilation,
@@ -226,10 +227,6 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
         var implementationLogName = GetLogDisplayName(type);
         var canReferenceImplementation = CanReferenceFromGeneratedRegistry(compilation, type);
         var registrations = ImmutableArray.CreateBuilder<HandlerRegistrationSpec>(handlerInterfaces.Length);
-        var reflectedImplementationRegistrations =
-            ImmutableArray.CreateBuilder<ReflectedImplementationRegistrationSpec>(handlerInterfaces.Length);
-        var preciseReflectedRegistrations =
-            ImmutableArray.CreateBuilder<PreciseReflectedRegistrationSpec>(handlerInterfaces.Length);
         string? unsupportedHandlerTypeMetadataName = null;
         foreach (var handlerInterface in handlerInterfaces)
         {
@@ -239,9 +236,7 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
                     canReferenceImplementation,
                     implementationTypeDisplayName,
                     implementationLogName,
-                    registrations,
-                    reflectedImplementationRegistrations,
-                    preciseReflectedRegistrations))
+                    registrations))
             {
                 continue;
             }
@@ -256,15 +251,12 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
             implementationTypeDisplayName,
             implementationLogName,
             registrations.ToImmutable(),
-            reflectedImplementationRegistrations.ToImmutable(),
-            preciseReflectedRegistrations.ToImmutable(),
-            canReferenceImplementation ? null : GetReflectionTypeMetadataName(type),
             unsupportedHandlerTypeMetadataName,
             explicitLifetime);
     }
 
     /// <summary>
-    ///     尝试为单个 handler 接口选择可静态生成的注册表示。
+    ///     尝试为单个 handler 接口添加纯静态零反射的直接注册描述。
     /// </summary>
     private static bool TryAddStaticHandlerRegistration(
         Compilation compilation,
@@ -272,51 +264,25 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
         bool canReferenceImplementation,
         string implementationTypeDisplayName,
         string implementationLogName,
-        ImmutableArray<HandlerRegistrationSpec>.Builder registrations,
-        ImmutableArray<ReflectedImplementationRegistrationSpec>.Builder reflectedImplementationRegistrations,
-        ImmutableArray<PreciseReflectedRegistrationSpec>.Builder preciseReflectedRegistrations)
+        ImmutableArray<HandlerRegistrationSpec>.Builder registrations)
     {
-        var canReferenceHandlerInterface = CanReferenceFromGeneratedRegistry(compilation, handlerInterface);
-        if (canReferenceImplementation && canReferenceHandlerInterface)
-        {
-            registrations.Add(new HandlerRegistrationSpec(
-                handlerInterface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                implementationTypeDisplayName,
-                GetLogDisplayName(handlerInterface),
-                implementationLogName,
-                TryCreateRequestInvokerRegistrationSpec(handlerInterface, out var requestInvokerRegistration)
-                    ? requestInvokerRegistration
-                    : null,
-                TryCreateStreamInvokerRegistrationSpec(handlerInterface, out var streamInvokerRegistration)
-                    ? streamInvokerRegistration
-                    : null,
-                TryCreateNotificationInvokerRegistrationSpec(handlerInterface, out var notificationInvokerRegistration)
-                    ? notificationInvokerRegistration
-                    : null));
-            return true;
-        }
-
-        if (!canReferenceImplementation && canReferenceHandlerInterface)
-        {
-            reflectedImplementationRegistrations.Add(new ReflectedImplementationRegistrationSpec(
-                handlerInterface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                GetLogDisplayName(handlerInterface),
-                TryCreateRequestInvokerRegistrationSpec(handlerInterface, out var requestInvokerRegistration)
-                    ? requestInvokerRegistration
-                    : null,
-                TryCreateStreamInvokerRegistrationSpec(handlerInterface, out var streamInvokerRegistration)
-                    ? streamInvokerRegistration
-                    : null,
-                TryCreateNotificationInvokerRegistrationSpec(handlerInterface, out var notificationInvokerRegistration)
-                    ? notificationInvokerRegistration
-                    : null));
-            return true;
-        }
-
-        if (!TryCreatePreciseReflectedRegistration(compilation, handlerInterface, out var preciseReflectedRegistration))
+        if (!canReferenceImplementation || !CanReferenceFromGeneratedRegistry(compilation, handlerInterface))
             return false;
 
-        preciseReflectedRegistrations.Add(preciseReflectedRegistration);
+        registrations.Add(new HandlerRegistrationSpec(
+            handlerInterface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            implementationTypeDisplayName,
+            GetLogDisplayName(handlerInterface),
+            implementationLogName,
+            TryCreateRequestInvokerRegistrationSpec(handlerInterface, out var requestInvokerRegistration)
+                ? requestInvokerRegistration
+                : null,
+            TryCreateStreamInvokerRegistrationSpec(handlerInterface, out var streamInvokerRegistration)
+                ? streamInvokerRegistration
+                : null,
+            TryCreateNotificationInvokerRegistrationSpec(handlerInterface, out var notificationInvokerRegistration)
+                ? notificationInvokerRegistration
+                : null));
         return true;
     }
 
@@ -476,9 +442,6 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
                 candidate.ImplementationTypeDisplayName,
                 candidate.ImplementationLogName,
                 candidate.Registrations,
-                candidate.ReflectedImplementationRegistrations,
-                candidate.PreciseReflectedRegistrations,
-                candidate.ReflectionTypeMetadataName,
                 candidate.UnsupportedHandlerTypeMetadataName,
                 candidate.ExplicitLifetime));
         }

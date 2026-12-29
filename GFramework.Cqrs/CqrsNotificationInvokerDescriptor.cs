@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
+using GFramework.Cqrs.Internal;
 
 namespace GFramework.Cqrs;
 
@@ -15,6 +16,7 @@ public sealed class CqrsNotificationInvokerDescriptor
         Type handlerType,
         Type enumerableHandlerType,
         Delegate invoker,
+        Action registerTypedBinding,
         bool isDirectHandlerInvocation = false)
     {
         ArgumentNullException.ThrowIfNull(handlerType);
@@ -24,6 +26,7 @@ public sealed class CqrsNotificationInvokerDescriptor
         HandlerType = handlerType;
         EnumerableHandlerType = enumerableHandlerType;
         Invoker = invoker;
+        RegisterTypedBinding = registerTypedBinding;
         IsDirectHandlerInvocation = isDirectHandlerInvocation;
         InvokerMethod = invoker.Method;
     }
@@ -61,6 +64,15 @@ public sealed class CqrsNotificationInvokerDescriptor
         get;
     }
 
+    /// <summary>
+    ///     Registers the pure <c>TNotification</c> typed binding factory in the unload-safe weak cache without
+    ///     referencing the generated registry or handler type.
+    /// </summary>
+    internal Action RegisterTypedBinding
+    {
+        get;
+    }
+
     /// <summary>Creates AOT-safe generated metadata from a typed static method group without reflective binding.</summary>
     /// <typeparam name="TNotification">The concrete notification type.</typeparam>
     /// <param name="handlerType">The canonical notification handler service type.</param>
@@ -70,7 +82,11 @@ public sealed class CqrsNotificationInvokerDescriptor
         Type handlerType,
         Func<object, object, CancellationToken, ValueTask> invoker)
         where TNotification : INotification =>
-        new(handlerType, typeof(IEnumerable<INotificationHandler<TNotification>>), invoker);
+        new(
+            handlerType,
+            typeof(IEnumerable<INotificationHandler<TNotification>>),
+            invoker,
+            CqrsDispatcher.RegisterTypedNotificationDispatchBinding<TNotification>);
 
     /// <summary>
     ///     Creates generated metadata marked as a pure direct <c>INotificationHandler&lt;TNotification&gt;.Handle</c>
@@ -89,5 +105,6 @@ public sealed class CqrsNotificationInvokerDescriptor
             handlerType,
             typeof(IEnumerable<INotificationHandler<TNotification>>),
             invoker,
+            CqrsDispatcher.RegisterTypedNotificationDispatchBinding<TNotification>,
             isDirectHandlerInvocation: true);
 }

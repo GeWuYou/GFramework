@@ -15,7 +15,8 @@ public sealed class CqrsRequestInvokerDescriptor
         Type handlerType,
         Delegate invoker,
         Type interfaceHandlerType,
-        Func<Type, Delegate, object> bindingBoxFactory)
+        Func<Type, Delegate, object> bindingBoxFactory,
+        Action registerTypedBinding)
     {
         ArgumentNullException.ThrowIfNull(handlerType);
         ArgumentNullException.ThrowIfNull(invoker);
@@ -26,6 +27,7 @@ public sealed class CqrsRequestInvokerDescriptor
         InvokerMethod = invoker.Method;
         InterfaceHandlerType = interfaceHandlerType;
         BindingBoxFactory = bindingBoxFactory;
+        RegisterTypedBinding = registerTypedBinding;
     }
 
     /// <summary>The handler service type resolved from the current provider for every invocation.</summary>
@@ -58,6 +60,15 @@ public sealed class CqrsRequestInvokerDescriptor
         get;
     }
 
+    /// <summary>
+    ///     Registers the pure <c>(TRequest, TResponse)</c> typed binding factory in the unload-safe weak cache without
+    ///     referencing the generated registry or handler type.
+    /// </summary>
+    internal Action RegisterTypedBinding
+    {
+        get;
+    }
+
     /// <summary>Creates AOT-safe generated metadata from a typed static method group without reflective binding.</summary>
     /// <typeparam name="TRequest">The concrete request type.</typeparam>
     /// <typeparam name="TResponse">The response type.</typeparam>
@@ -72,5 +83,6 @@ public sealed class CqrsRequestInvokerDescriptor
             handlerType,
             invoker,
             typeof(IRequestHandler<TRequest, TResponse>),
-            CqrsDispatcher.CreateGeneratedRequestDispatchBindingBox<TRequest, TResponse>);
+            CqrsDispatcher.CreateGeneratedRequestDispatchBindingBox<TRequest, TResponse>,
+            CqrsDispatcher.RegisterTypedRequestDispatchBinding<TRequest, TResponse>);
 }

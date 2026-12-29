@@ -33,7 +33,7 @@ public class RequestDepthBenchmarks
     {
         var services = new ServiceCollection();
         services.AddScopedCqrsRuntime();
-        services.AddScoped<IRequestHandler<Probe, int>, Handler>();
+        services.AddCqrsRequestHandler<Probe, int, Handler>(ServiceLifetime.Scoped);
         for (var i = 0; i < Depth; i++)
             services.AddSingleton<IPipelineBehavior<Probe, int>>(new Layer());
         _provider = services.BuildServiceProvider();

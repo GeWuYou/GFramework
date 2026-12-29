@@ -15,13 +15,12 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     登记编译期闭合的请求分发绑定工厂，使多态 <see cref="ICqrsRuntime.SendAsync{TResponse}" />
     ///     无需反射即可命中该请求/响应类型对。
+    ///     底层使用 <see cref="WeakTypePairCache{TValue}" />（基于 <see cref="ConditionalWeakTable{TKey, TValue}" />），
+    ///     因此 collectible <see cref="System.Runtime.Loader.AssemblyLoadContext" /> 类型既可正常分发又不会阻止卸载。
     /// </summary>
     internal static void RegisterTypedRequestDispatchBinding<TRequest, TResponse>()
         where TRequest : IRequest<TResponse>
     {
-        if (IsCollectibleType(typeof(TRequest)) || IsCollectibleType(typeof(TResponse)))
-            return;
-
         _ = TypedRequestBindingFactories.GetOrAdd(
             typeof(TRequest),
             typeof(TResponse),
@@ -31,13 +30,11 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     登记编译期闭合的流式请求分发绑定工厂，使多态 <see cref="ICqrsRuntime.CreateStream{TResponse}" />
     ///     无需反射即可命中该流式请求/响应类型对。
+    ///     底层使用 <see cref="WeakTypePairCache{TValue}" />，保持 collectible 类型可分发且可卸载。
     /// </summary>
     internal static void RegisterTypedStreamDispatchBinding<TRequest, TResponse>()
         where TRequest : IStreamRequest<TResponse>
     {
-        if (IsCollectibleType(typeof(TRequest)) || IsCollectibleType(typeof(TResponse)))
-            return;
-
         _ = TypedStreamBindingFactories.GetOrAdd(
             typeof(TRequest),
             typeof(TResponse),
@@ -46,13 +43,11 @@ internal sealed partial class CqrsDispatcher
 
     /// <summary>
     ///     登记编译期闭合的通知分发绑定工厂，使通过基类或接口发布通知时无需反射即可解析处理器集合。
+    ///     底层使用 <see cref="WeakKeyCache{TKey, TValue}" />，保持 collectible 类型可分发且可卸载。
     /// </summary>
     internal static void RegisterTypedNotificationDispatchBinding<TNotification>()
         where TNotification : INotification
     {
-        if (IsCollectibleType(typeof(TNotification)))
-            return;
-
         _ = TypedNotificationBindingFactories.GetOrAdd(
             typeof(TNotification),
             static _ => CreateTypedNotificationDispatchBinding<TNotification>);
@@ -682,7 +677,10 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(descriptor);
 
         if (IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
+        {
+            descriptor.RegisterTypedBinding();
             return;
+        }
 
         _ = GeneratedRequestInvokers.GetOrAdd(
             requestType,
@@ -708,7 +706,10 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(descriptor);
 
         if (IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
+        {
+            descriptor.RegisterTypedBinding();
             return;
+        }
 
         _ = GeneratedStreamInvokers.GetOrAdd(
             requestType,
@@ -731,11 +732,13 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(notificationType);
         ArgumentNullException.ThrowIfNull(descriptor);
 
-        // Skip global caching when the invoker originates from a collectible assembly so a
-        // shared non-collectible notification type key never pins a plugin AssemblyLoadContext.
+        // Skip global caching of the generated invoker delegate when it originates from a collectible assembly so a
+        // shared non-collectible notification type key never pins a plugin AssemblyLoadContext; instead register the
+        // unload-safe typed binding factory referencing only TNotification.
         if (IsCollectibleType(notificationType) ||
             IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
         {
+            descriptor.RegisterTypedBinding();
             return;
         }
 

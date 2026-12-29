@@ -226,10 +226,10 @@ public sealed class GeneratorIncrementalCachingTests
     }
 
     /// <summary>
-    ///     验证 <see cref="CqrsHandlerRegistryGenerator" /> 在包含直接注册与精确反射泛型注册时仍能于无关编辑后命中增量缓存。
+    ///     验证 <see cref="CqrsHandlerRegistryGenerator" /> 在包含顶层与嵌套泛型响应处理器时仍能于无关编辑后命中增量缓存。
     /// </summary>
     [Test]
-    public void CqrsHandlerRegistryGenerator_Should_Cache_Output_On_Unrelated_Edit_Including_PreciseReflectedRegistration()
+    public void CqrsHandlerRegistryGenerator_Should_Cache_Output_On_Unrelated_Edit_Including_Nested_Generic_Response()
     {
         var contractsTree = CSharpSyntaxTree.ParseText(CqrsContractsSource, path: "Contracts.cs");
         var handlersTree = CSharpSyntaxTree.ParseText(
@@ -248,15 +248,15 @@ public sealed class GeneratorIncrementalCachingTests
                     public ValueTask<int> Handle(PublicQuery request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
                 }
 
-                public sealed class PrivateContainer
+                public sealed class NestedContainer
                 {
-                    private sealed record SecretPayload<T>(T Value);
-                    private sealed record SecretQuery() : IRequest<List<SecretPayload<int>>>;
+                    internal sealed record NestedPayload<T>(T Value);
+                    internal sealed record NestedQuery() : IRequest<List<NestedPayload<int>>>;
 
-                    private sealed class SecretQueryHandler : IRequestHandler<SecretQuery, List<SecretPayload<int>>>
+                    internal sealed class NestedQueryHandler : IRequestHandler<NestedQuery, List<NestedPayload<int>>>
                     {
-                        public ValueTask<List<SecretPayload<int>>> Handle(SecretQuery request, CancellationToken cancellationToken) =>
-                            ValueTask.FromResult(new List<SecretPayload<int>>());
+                        public ValueTask<List<NestedPayload<int>>> Handle(NestedQuery request, CancellationToken cancellationToken) =>
+                            ValueTask.FromResult(new List<NestedPayload<int>>());
                     }
                 }
             }
