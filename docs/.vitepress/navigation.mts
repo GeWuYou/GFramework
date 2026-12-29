@@ -197,7 +197,6 @@ export const DOC_SECTIONS: readonly DocSection[] = [
         items: [
           ['Game 概览', 'Game Overview', 'game/index'],
           ['类型化游戏配置', 'Typed Game Configuration', 'game/config-system'],
-          ['VS Code 配置工具', 'VS Code Configuration Tool', 'game/config-tool'],
           ['DLC 与资料型模组', 'DLC & Data Mods', 'game/content-packs'],
           ['代码模组与 Harmony', 'Code Mods & Harmony', 'game/code-mods']
         ]
@@ -371,7 +370,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     routePrefixes: ['analyzers/', 'tools/'],
     items: [
       ['静态分析器与代码修复', 'Roslyn Analyzers & CodeFixes', 'analyzers/index'],
-      ['开发工具集（VS Code 与 CLI）', 'Developer Tools (VS Code & CLI)', 'tools/index']
+      ['开发工具集（CLI 与版本注入）', 'Developer Tools (CLI & Build Version)', 'tools/index']
     ]
   },
   {
@@ -591,7 +590,7 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
         { text: language === 0 ? '抽象契约包' : 'Abstractions', link: link('abstractions/index') },
         { text: language === 0 ? '源码生成器' : 'Source Generators', link: link('source-generators/index') },
         { text: language === 0 ? '静态分析器与代码修复' : 'Analyzers & CodeFixes', link: link('analyzers/index') },
-        { text: language === 0 ? '开发工具集（VS Code 与 CLI）' : 'Developer Tools', link: link('tools/index') },
+        { text: language === 0 ? '开发工具集（CLI 与版本注入）' : 'Developer Tools', link: link('tools/index') },
         { text: language === 0 ? '常见问题（FAQ）' : 'FAQ', link: link('faq') },
         { text: language === 0 ? '故障排查' : 'Troubleshooting', link: link('troubleshooting') },
         { text: language === 0 ? '参与贡献' : 'Contributing', link: link('contributing') },

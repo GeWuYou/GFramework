@@ -38,7 +38,7 @@ Instead of loading the entire documentation site, fetch only the topic bundle ma
 | `core` | `/GFramework/llms-core.txt` | `/GFramework/zh-CN/llms-core.txt` | `Architecture`, DI, lifecycle, `ICqrsRuntime`, `IEventBus`, state machines, coroutines, resource leases, pause stack, and `Core.Abstractions` |
 | `game` | `/GFramework/llms-game.txt` | `/GFramework/zh-CN/llms-game.txt` | Typed YAML/Schema configs, content packs, code mods, versioned saves, `StorageSnapshot`, UI/scene/input routing, `Gameplay.*`, and `Game.Abstractions` |
 | `godot` | `/GFramework/llms-godot.txt` | `/GFramework/zh-CN/llms-godot.txt` | `GodotGameHost`, main-thread `IGameDispatcher`, native UI/scenes/splash, InputMap, signals, settings, and all three Godot project tutorials |
-| `tooling` | `/GFramework/llms-tooling.txt` | `/GFramework/zh-CN/llms-tooling.txt` | All Roslyn source generators, `GeWuYou.GFramework.Analyzers` (`GF_*` rules), `gframework-game-tools`, VS Code config tool, API map, FAQ, and troubleshooting |
+| `tooling` | `/GFramework/llms-tooling.txt` | `/GFramework/zh-CN/llms-tooling.txt` | All Roslyn source generators, `GeWuYou.GFramework.Analyzers` (`GF_*` rules), `gframework-game-tools`, API map, FAQ, and troubleshooting |
 | `networking-ecs` | `/GFramework/llms-networking-ecs.txt` | `/GFramework/zh-CN/llms-networking-ecs.txt` | Host seat authority, zero-reflection codecs, Godot ENet, Steamworks transport & lobbies, Arch ECS systems, and multiplayer practices |
 
 ## Per-Page Markdown Mirrors & HTML Discovery {#mirrors}

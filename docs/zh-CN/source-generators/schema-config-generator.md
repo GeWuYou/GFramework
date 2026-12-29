@@ -17,7 +17,7 @@ difficulty: "intermediate"
 
 Schema 配置生成器在编译期将游戏项目中的 `*.schema.json` 文件转换为强类型 C# 配置模型、主键查询表包装器、可选二级精确索引、`YamlConfigLoader` 注册扩展以及项目级 `GeneratedConfigCatalog`。
 
-该生成器与运行时 `YamlConfigLoader` 以及 VS Code 配置工具共享同一套受控 JSON Schema 子集，确保不受支持的 Schema 形状在编译期即刻失败，避免工具链、生成代码与运行时之间发生语义漂移。
+该生成器与运行时 `YamlConfigLoader` 共享同一套受控 JSON Schema 子集，确保不受支持的 Schema 形状在编译期即刻失败，避免生成代码与运行时之间发生语义漂移。
 
 ## 安装与 MSBuild 输入 {#inputs}
 
@@ -159,5 +159,4 @@ Schema 属性键会归一化为 PascalCase C# 标识符（例如 `max_hp` → `M
 ## 相关文档 {#related}
 
 - [类型化游戏配置](../game/config-system.md)
-- [VS Code 配置工具](../game/config-tool.md)
 - [DLC 与资料型模组](../game/content-packs.md)

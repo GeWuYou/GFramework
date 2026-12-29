@@ -1,11 +1,10 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.0.0 (zero-dependency Python 3.11+ installable wheel and declarative gft CLI), MSBuild build-version injection, and the VS Code configuration extension."
+description: "Use gframework-game-tools 2.0.0 (zero-dependency Python 3.11+ installable wheel and declarative gft CLI) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
-  - "gframework-config-tool"
   - "GeWuYou.GFramework.Godot"
-host: "VS Code & Python 3.11+"
+host: "Python 3.11+ & .NET 10"
 key_apis:
   - "gft"
   - "game_tools.toml"
@@ -25,10 +24,9 @@ difficulty: "intermediate"
 
 # Developer tools {#overview}
 
-GFramework provides two companion developer tools that remain completely decoupled from your runtime C# dependencies:
+GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-1. **`tools/gframework-game-tools` (`2.0.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
-2. **`tools/gframework-config-tool`** — A VS Code extension for browsing, validating, and visually editing YAML + JSON Schema game configuration files.
+- **`tools/gframework-game-tools` (`2.0.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
 
 ## GFramework Game Tools (`2.0.0`) {#game-tools}
 
@@ -227,25 +225,10 @@ using GFramework.Godot.Versioning;
 var label = GameVersionFormatter.FormatDisplay(BuildVersionInfo.Version, BuildVersionInfo.GitCommitShort);
 ```
 
-## VS Code Configuration Tool (`gframework-config-tool`) {#config-tool}
-
-`tools/gframework-config-tool` is a VS Code extension for browsing, validating, and visually editing YAML game configuration backed by GFramework's JSON Schema subset.
-
-### Setup and workflow {#config-tool-setup}
-
-1. Install from the Visual Studio Marketplace: [GFramework Config Tool](https://marketplace.visualstudio.com/items?itemName=GeWuYou.gframework-config-tool).
-2. Open your game project root in VS Code with both `config/` (YAML data) and `schemas/` (`*.schema.json` definitions) present.
-3. Use the **GFramework Config** tree view to inspect domains, records, and schema definitions:
-   - Edit individual records through the generated form UI or open the underlying YAML directly.
-   - Use **batch scalar editing** to update top-level scalar or scalar-array fields across multiple records in the same config domain.
-   - Catch constraint, format, enum, and `x-gframework-ref-table` cross-reference issues before running `dotnet build`.
-
-For the full schema contract, YAML layout, and hot-reload workflow, see [VS Code Configuration Tool](../game/config-tool.md) and [Schema Config Generator](../source-generators/schema-config-generator.md).
-
 ## Related pages {#related}
 
 <NextStepCards :columns="2" :items='[
-  {"title":"VS Code Configuration Tool","description":"Detailed guide to form editing, schema validation, and batch operations.","href":"/game/config-tool","badge":"Game"},
+  {"title":"Typed Game Configuration","description":"Define YAML tables validated by JSON Schema with compile-time source generation.","href":"/game/config-system","badge":"Game"},
   {"title":"Schema Config Generator","description":"Compile JSON schemas into strongly typed C# config tables and catalogs.","href":"/source-generators/schema-config-generator","badge":"Generator"},
   {"title":"Roslyn Analyzers","description":"Enforce file sizes, layer boundaries, and lifecycle safety at compile time.","href":"/analyzers/","badge":"Analyzers"},
   {"title":"Development Environment","description":"Set up .NET 10, Godot 4.8, Python 3.11+, and Bun locally.","href":"/contributor/development-environment","badge":"Contributor"}

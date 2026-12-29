@@ -17,7 +17,7 @@ difficulty: "intermediate"
 
 The schema config generator turns `*.schema.json` files in your game project into strongly typed C# configuration models, keyed table wrappers, optional secondary lookup indexes, `YamlConfigLoader` registration extensions, and a project-wide `GeneratedConfigCatalog`.
 
-It shares the same validated schema subset across three layers—runtime `YamlConfigLoader`, compile-time `SchemaConfigGenerator`, and the VS Code configuration extension—so invalid schema shapes fail fast at build time rather than drifting silently between tools and runtime.
+It shares the same validated schema subset across runtime `YamlConfigLoader` and compile-time `SchemaConfigGenerator`, so invalid schema shapes fail fast at build time rather than drifting silently between generated code and runtime.
 
 ## Installation and MSBuild inputs {#inputs}
 
@@ -159,5 +159,4 @@ Schema property keys are normalized to PascalCase C# identifiers (for example `m
 ## Related pages {#related}
 
 - [Typed game configuration](../game/config-system.md)
-- [VS Code configuration tool](../game/config-tool.md)
 - [DLC and data mods](../game/content-packs.md)

@@ -32,7 +32,7 @@ GFramework 的公开文档以 **Godot 官方文档** 的清晰度、同理心与
 | **入门 / Getting Started** | `getting-started/*`、`guides/migration-v4` | 3 分钟心智模型、包安装、可运行的最小游戏循环、v4 升级入口 | “它适合我的游戏吗？怎么 5 分钟跑起来？” |
 | **教程 / Tutorials** | `tutorials/*` | 循序渐进的动手实战，带读者从零搭出完整可运行的游戏切片 | “怎么把这些模块串成一个真正的 Godot 4 / .NET 游戏？” |
 | **手册 / Manual** | `core/*`、`game/*`、`godot/*`、`ecs/*`、`networking/*`、`guides/*` | 按游戏开发工作流组织的概念与特性深度指南 | “存档、输入手感、状态机、UI 焦点恢复具体怎么设计和取舍？” |
-| **参考 / Reference** | `abstractions/*`、`analyzers/*`、`source-generators/*`、`config-tool/*` | 抽象契约、包矩阵、分析器诊断与 CodeFix、源码生成器规则、工具参考 | “这个诊断码是什么意思？这个生成器有哪些属性与限制？” |
+| **参考 / Reference** | `abstractions/*`、`analyzers/*`、`source-generators/*`、`tools/*` | 抽象契约、包矩阵、分析器诊断与 CodeFix、源码生成器规则、开发工具参考 | “这个诊断码是什么意思？这个生成器有哪些属性与限制？” |
 
 每篇公开页面应归属以下 5 种 `doc_type` 之一，并遵循对应的写作重心：
 

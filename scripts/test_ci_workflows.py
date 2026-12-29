@@ -84,7 +84,7 @@ class ReleaseTests(unittest.TestCase):
                               ("v0.1.0-beta.1", "0.1.0-beta.1"), ("v1.2.3+build-x.1", "1.2.3+build-x.1")):
             with self.subTest(tag=tag):
                 self.assertEqual(version(tag), expected)
-        for tag in ("gframework-config-tool-v1.2.3", "example", "vnext", "v1.2", "v01.2.3",
+        for tag in ("custom-tool-v1.2.3", "example", "vnext", "v1.2", "v01.2.3",
                     "v1.2.3-beta.01", "v1.2.3-", "v1.2.3\n", "v1.2.3;echo bad"):
             with self.subTest(tag=tag):
                 self.assertIsNone(version(tag))
@@ -96,11 +96,11 @@ class ReleaseTests(unittest.TestCase):
             "1.2.3": {"publish", "license-compliance"},
             # Docs workflow may enter its cheap version gate, but does not deploy a prerelease.
             "v1.2.3-beta.1": {"publish", "license-compliance", "publish-docs"},
-            "gframework-config-tool-v1.2.3": {"publish-vscode-extension"},
+            "custom-tool-v1.2.3": set(),
             "unrelated": set(),
         }
         filters = {}
-        for name in ("publish", "license-compliance", "publish-docs", "publish-vscode-extension"):
+        for name in ("publish", "license-compliance", "publish-docs"):
             text = (ROOT / f".github/workflows/{name}.yml").read_text()
             block = re.search(r"(?m)^    tags:\n((?:      - [^\n]+\n)+)", text)[1]
             filters[name] = re.findall(r"- '([^']+)'", block)
@@ -112,7 +112,7 @@ class ReleaseTests(unittest.TestCase):
     def test_docs_deploy_gate_only_accepts_stable_lowercase_v_tags(self):
         for tag, expected in (("v1.2.3", "true"), ("v1.2.3+build-x", "true"),
                               ("v1.2.3-beta.1", "false"), ("V1.2.3", "false"),
-                              ("1.2.3", "false"), ("gframework-config-tool-v1.2.3", "false")):
+                              ("1.2.3", "false"), ("custom-tool-v1.2.3", "false")):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as folder:
                 output = Path(folder) / "outputs"
                 subprocess.run(["python3", "scripts/ci_release_tag.py", tag], cwd=ROOT,
@@ -146,7 +146,7 @@ class ReleaseTests(unittest.TestCase):
     def test_reports_are_guarded_and_summary_cannot_be_skipped(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("name: CI Result\n    if: always()", text)
-        self.assertIn("needs: [impact, governance, megalinter, build-and-test, config-tool, docs, codeql]", text)
+        self.assertIn("needs: [impact, governance, megalinter, build-and-test, docs, codeql]", text)
         self.assertEqual(text.count("if: always() && steps.tests.outputs.ran_tests == 'true'"), 3)
         codeql = (ROOT / ".github/workflows/codeql.yml").read_text()
         self.assertIn("  workflow_call:", codeql)
@@ -156,16 +156,13 @@ class ReleaseTests(unittest.TestCase):
     def test_docs_use_the_shared_pinned_bun_toolchain(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         docs = workflow.split("\n  docs:\n", 1)[1].split("\n  codeql:\n", 1)[0]
-        tool = workflow.split("\n  config-tool:\n", 1)[1].split("\n  docs:\n", 1)[0]
         self.assertIn("npm install --global bun@1.4.4", docs)
         self.assertNotIn("uses: oven-sh/setup-bun@", docs)
-        self.assertIn("npm install --global bun@1.4.4", tool)
-        self.assertNotIn("uses: oven-sh/setup-bun@", tool)
         self.assertNotIn("bun-version: latest", docs)
 
     def test_ci_verifies_api_docs_unconditionally_and_runs_docs_tests(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        build_and_test = workflow.split("\n  build-and-test:\n", 1)[1].split("\n  config-tool:\n", 1)[0]
+        build_and_test = workflow.split("\n  build-and-test:\n", 1)[1].split("\n  docs:\n", 1)[0]
         docs = workflow.split("\n  docs:\n", 1)[1].split("\n  codeql:\n", 1)[0]
 
         expected_step = (

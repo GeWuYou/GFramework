@@ -109,11 +109,11 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 
 当前仓库包含多类 Roslyn 增量源码生成器：
 
-- `LoggerGenerator` (`[Log]`): 自动生成日志字段和日志辅助方法。
 - `PriorityGenerator` (`[Priority]`): 生成优先级比较相关实现。
 - `EnumExtensionsGenerator` (`[GenerateEnumExtensions]`): 生成枚举扩展能力。
-- `ContextAwareGenerator` (`[ContextAware]`): 自动实现 `IContextAware` 相关样板逻辑。
 - `CqrsHandlerRegistryGenerator`: 为消费端程序集生成零反射 CQRS handler 注册表与强类型调用描述符，运行时通过 `AddCqrsHandlers(CqrsRegistration.CreateRegistry())` 或显式 `AddCqrsRequestHandler<...>()` 接入，彻底移除运行时反射扫描回退（不可访问处理器在编译期报 `GF_Cqrs_001`）。
+- `SchemaConfigGenerator` / `SettingsDataGenerator`: 为配置 Schema 与 `[GenerateSettingsData]` 设置数据模型生成强类型代码。
+- `Godot.SourceGenerators`: 提供 `[SceneTree]`、`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`InputActions`、`AudioBuses`、`LayerNames` 与 `PoLocalizationGenerator`（`LocalizationKeys` / `TypedLocalizationAccessor`）等 Godot 编译期生成能力。
 
 这些生成器的目标是减少重复代码，同时保持框架层 API 的一致性与可维护性。
 
