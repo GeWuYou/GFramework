@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 344 |
+| 已记录类型数 | 347 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -33,7 +33,7 @@ generated: true
 | [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 11 |
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
-| [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 11 |
+| [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
 | [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 6 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
@@ -47,7 +47,7 @@ generated: true
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 78 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 79 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -555,24 +555,36 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotAudioServiceOptions()` | — |
+| 构造函数 | `GodotAudioServiceOptions()` | 使用与默认 `AudioBusMap` 对齐的参数初始化 `GodotAudioServiceOptions`。 |
+| 构造函数 | `GodotAudioServiceOptions(AudioBusMap busMap)` | 基于指定的声明式 `AudioBusMap` 初始化 `GodotAudioServiceOptions`， 自动对齐总线名称、静音底噪下限（默认 `-72f`）、环境音通道开关及默认声道组目标总线。 |
 | 属性 | `bool EnableAmbientChannel { get; set; }` | 获取或设置是否启用独立环境音铺底播放器，默认 `true`。 |
 | 属性 | `bool EnableSpatial2DPool { get; set; }` | 获取或设置是否启用 2D 立体声声像池（基于 `AudioStreamPlayer2D`），开启后 `GodotAudioService.PlayCueAt(string, Vector2, Vector2, AudioSpatialOptions, float)` 将在世界坐标处渲染左右声像。 默认为 `false`。 |
 | 属性 | `float AmbientFadeInRate { get; set; }` | 获取或设置环境音进入时的淡入速率（每秒线性增益增长量），默认 `1.4f`。 |
 | 属性 | `float AmbientFadeOutRate { get; set; }` | 获取或设置环境音切轨时的淡出速率（每秒线性增益衰减量），默认 `2.2f`。 |
 | 属性 | `float DefaultCrossfadeSeconds { get; set; }` | 获取或设置双声道 BGM 默认交叉淡入淡出时长（秒），默认 `0.85f`。 |
 | 属性 | `float DefaultStopFadeSeconds { get; set; }` | 获取或设置 BGM 淡出至静音的默认时长（秒），默认 `0.25f`。 |
-| 属性 | `float SilentDb { get; set; }` | 获取或设置静音底噪分贝下限（dB），默认 `-72f`。 |
+| 属性 | `float SilentDb { get; set; }` | 获取或设置静音底噪分贝下限（dB），默认 `AudioBusMap.DefaultSilentDb`（`-72f`）。 |
 | 属性 | `float Spatial2DMaxDistance { get; set; }` | 获取或设置 2D 空间音效池播放器的最大听距（像素，默认 `2000f`）。 |
 | 属性 | `float Spatial2DPanningStrength { get; set; }` | 获取或设置 2D 空间音效池播放器的立体声声像强度（默认 `1f`）。 |
 | 属性 | `float StreamLivenessWatchdogIntervalSeconds { get; set; }` | 获取或设置活跃 BGM / 环境音流保活看门狗巡检周期（秒）；不大于 `0f` 时禁用自动巡检（默认 `0f`）。 |
 | 属性 | `IList<AudioVoiceGroupConfig> VoiceGroups { get; set; }` | 获取或设置音效声道组配置列表；默认包含 `AudioVoiceGroups.Combat`(8)、 `AudioVoiceGroups.Interface`(2) 与 `AudioVoiceGroups.Priority`(2)。 |
 | 属性 | `int Spatial2DPoolSize { get; set; }` | 获取或设置 2D 空间音效池容量（默认 `8`）。 |
-| 属性 | `string AmbientBusName { get; set; }` | 获取或设置环境音铺底总线名称，默认 `"Ambient"`。 |
-| 属性 | `string MasterBusName { get; set; }` | 获取或设置主总线名称，默认 `"Master"`。 |
-| 属性 | `string MusicBusName { get; set; }` | 获取或设置背景音乐总线名称，默认 `"Music"`。 |
-| 属性 | `string Spatial2DBusName { get; set; }` | 获取或设置 2D 空间音效池默认路由总线（默认 `"SFX"`）。 |
+| 属性 | `string AmbientBusName { get; set; }` | 获取或设置环境音铺底总线名称，默认 `AudioBusMap.DefaultAmbientBus`（`"Ambient"`）。 |
+| 属性 | `string MasterBusName { get; set; }` | 获取或设置主总线名称，默认 `AudioBusMap.DefaultMasterBus`（`"Master"`）。 |
+| 属性 | `string MusicBusName { get; set; }` | 获取或设置背景音乐总线名称，默认 `AudioBusMap.DefaultBgmBus`（`"Music"`）。 |
+| 属性 | `string Spatial2DBusName { get; set; }` | 获取或设置 2D 空间音效池默认路由总线（默认 `AudioBusMap.DefaultSfxBus`，即 `"SFX"`）。 |
 | 属性 | `uint PitchRngSeed { get; set; }` | 获取或设置确定性音高抖动随机发生器的非零种子，默认 `0x13579BDFu`。 |
+| 方法 | `GodotAudioServiceOptions ApplyBusMap(AudioBusMap busMap)` | 将指定 `AudioBusMap` 中的主总线、音乐、音效、界面音效、环境音总线名称、静音底噪与环境管理开关同步应用到当前选项。 返回：当前选项实例，便于链式配置。 |
+| 方法 | `GodotAudioServiceOptions FromBusMap(AudioBusMap busMap)` | 基于指定 `AudioBusMap` 构造一份总线与静音阈值完全对齐的 `GodotAudioServiceOptions` 实例。 返回：配置完成的服务选项实例。 |
+| 方法 | `void Reset()` | 将所有音频服务选项重置为框架默认值。 |
+| 字段 | `const float DefaultAmbientFadeInRate` | 默认环境音淡入速率（每秒线性增益增长量）。 |
+| 字段 | `const float DefaultAmbientFadeOutRate` | 默认环境音淡出速率（每秒线性增益衰减量）。 |
+| 字段 | `const float DefaultCrossfadeDurationSeconds` | 默认双声道 BGM 交叉淡入淡出时长（秒）。 |
+| 字段 | `const float DefaultSpatial2DMaxDistance` | 默认 2D 空间音效最大听距（像素）。 |
+| 字段 | `const float DefaultSpatial2DPanningStrength` | 默认 2D 空间音效立体声声像强度。 |
+| 字段 | `const float DefaultStopFadeDurationSeconds` | 默认 BGM 淡出至静音时长（秒）。 |
+| 字段 | `const int DefaultSpatial2DPoolSize` | 默认 2D 空间音效池容量。 |
+| 字段 | `const uint DefaultPitchRngSeed` | 默认确定性音高抖动随机发生器种子。 |
 
 ### `GodotSynchronizedMusicController` {#type-gframework-godot-audio-godotsynchronizedmusiccontroller}
 
@@ -1594,30 +1606,20 @@ Godot 运行时性能监控适配节点： 驱动 `IRuntimePerformanceMonitor` �
 
 `public static class NodeExtensions`
 
-节点扩展方法类，提供对Godot节点的扩展功能
+Godot 节点运行时扩展方法，提供空安全有效性判定、异步就绪等待、子树查询与延迟调用辅助。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool IsInvalidNode(Node? node)` | 检查节点是否无效： 1. 为 `null`，或者 2. Godot 实例已被释放，或者 3. 已加入删除队列，或者 4. 尚未加入 SceneTree 返回 `true` 表示该节点不可用。 返回：节点不可用时返回 `true`。 |
 | 方法 | `bool IsValidNode(Node? node)` | 检查节点是否有效： 1. 非 `null` 2. Godot 实例仍然存在（未被释放） 3. 未加入删除队列 4. 已经加入 SceneTree 返回：节点有效且在场景树中时返回 `true`。 |
-| 方法 | `Node GetRootNodeX(Node node)` | 获取场景树的根节点的第一个子节点 返回：根节点的第一个子节点 |
-| 方法 | `T GetOrCreateNode<T>(Node node, string path)` | 获取指定路径的节点，如果不存在则创建一个新的节点 返回：找到的现有节点或新创建的节点 |
-| 方法 | `T OfType<T>(Node? node)` | 将指定节点转换为目标类型T 返回：转换后的目标类型节点 |
-| 方法 | `T? FindChildX<T>(Node node, string name, bool recursive)` | 查找指定名称的子节点并将其转换为指定类型 返回：找到的子节点转换为指定类型后的结果，如果未找到或转换失败则返回null |
-| 方法 | `T? GetParentX<T>(Node node)` | 获取父节点并将其转换为指定类型 返回：父节点转换为指定类型后的结果，如果转换失败则返回null |
-| 方法 | `Task AddChildXAsync(Node parent, Node child)` | 异步添加子节点并等待其准备就绪 返回：异步任务 |
-| 方法 | `Task WaitUntilReadyAsync(Node node)` | 如果节点尚未完成就绪，则等待 `SignalName.Ready` 信号； 若节点已就绪、已失效、已加入删除队列或在就绪前离开场景树，则立即返回而不永久挂起。 返回：表示异步操作的任务。 |
-| 方法 | `void DisableInput(Node node)` | 禁用节点所在场景树的输入处理功能 |
-| 方法 | `void EnableInput(Node node)` | 启用节点所在场景树的输入处理功能 |
-| 方法 | `void ForEachChild<T>(Node node, Action<T> action)` | 遍历节点的所有子节点，并对指定类型的子节点执行特定操作 |
-| 方法 | `void FreeX(Node? node)` | 立即释放节点资源，不等待下一帧 |
-| 方法 | `void LogNodePath(Node node)` | 打印节点的路径信息到控制台 |
-| 方法 | `void Paused(Node node, bool paused)` | 设置节点所在场景树的暂停状态 |
-| 方法 | `void PrintTreeX(Node node, string indent)` | 以树形结构递归打印节点及其所有子节点的名称 |
-| 方法 | `void QueueFreeX(Node? node)` | 安全地将节点加入删除队列，在下一帧开始时释放节点资源 |
-| 方法 | `void SafeCallDeferred(Node? node, string method)` | 安全地延迟调用指定方法，确保节点有效后再执行 |
-| 方法 | `void SetInputAsHandled(Node node)` | 将当前节点的输入事件标记为已处理，防止事件继续向父节点传播。 |
-| 方法 | `void WaitUntilReady(Node node, Action callback)` | 如果节点尚未完成就绪，则等待 `SignalName.Ready` 信号后执行回调函数。 若节点已就绪则立即执行回调；若节点已失效、已加入删除队列或在就绪前离开场景树，则直接跳过回调而不永久挂起。 |
+| 方法 | `T GetOrCreateNode<T>(Node node, string path)` | 获取指定路径的节点，如果不存在则创建一个新的节点并作为子节点加入。 返回：找到的现有节点或新创建的节点。 |
+| 方法 | `T OfType<T>(Node? node)` | 将指定有效节点转换为目标类型 `T`。 返回：转换后的目标类型节点。 |
+| 方法 | `Task WaitUntilReadyAsync(Node node, CancellationToken cancellationToken)` | 如果节点尚未完成就绪，则等待 `SignalName.Ready` 信号； 若节点已就绪、已失效、已加入删除队列或在就绪前离开场景树，则立即返回而不永久挂起。 返回：表示异步等待完成的任务。 |
+| 方法 | `void DisableInput(Node node)` | 禁用节点所在场景树根视口的 GUI 输入处理。 |
+| 方法 | `void EnableInput(Node node)` | 启用节点所在场景树根视口的 GUI 输入处理。 |
+| 方法 | `void ForEachChild<T>(Node node, Action<T> action)` | 遍历节点的所有直接子节点，并对指定类型的子节点执行特定操作。 |
+| 方法 | `void SafeCallDeferred(Node? node, string method)` | 安全地延迟调用指定方法，确保节点有效后再执行。 |
+| 方法 | `void SetInputAsHandled(Node node)` | 将当前节点所属视口的输入事件标记为已处理，防止事件继续传播。 |
 
 ### `SubscriptionExtensions` {#type-gframework-godot-extensions-subscriptionextensions}
 
@@ -1668,6 +1670,7 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 | 属性 | `bool SyncDefaultThemeFallback { get; }` | 指示在 `GodotGameHost._Ready()` 应用窗口主题时是否同步写入 Godot 默认主题回退字体，默认 `true`。 |
 | 属性 | `double ReconcileFocusIntervalSeconds { get; set; }` | 获取或设置定期校正窗口焦点状态的轮询间隔（秒，默认 `0` 表示禁用）。 当运行在无头显示服务器（`DisplayServer.GetName() == "headless"`）下时自动禁用以避免无意义轮询。 |
 | 属性 | `GodotHostLifecycle Lifecycle { get; }` | 获取宿主生命周期协调器。 |
+| 属性 | `GodotUiInputBridge? UiInputBridge { get; }` | 获取当前挂载在 `GodotGameHost.UiRoot` 下的 `GodotUiInputBridge` 实例；未挂载或已卸载时返回 `null`。 |
 | 属性 | `GodotUiRoot UiRoot { get; }` | 获取由宿主创建并借出给 UI 服务的原生 UI 挂载根节点。 |
 | 属性 | `IGameDispatcher Dispatcher { get; }` | 获取绑定到 Godot 主线程的框架调度器。 |
 | 属性 | `IReadOnlyCollection<StringName> HeldActionsToReleaseOnFocusLoss { get; set; }` | 获取或设置在窗口失去应用焦点时需要自动释放按住状态的输入动作集合，避免 Alt+Tab 切出导致方向键/技能键卡住。 |
@@ -1751,6 +1754,7 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 | 字段 | `static readonly StringName ReconcileFocusIntervalSeconds` | — |
 | 字段 | `static readonly StringName SceneMountRoot` | — |
 | 字段 | `static readonly StringName SyncDefaultThemeFallback` | — |
+| 字段 | `static readonly StringName UiInputBridge` | — |
 | 字段 | `static readonly StringName UiRoot` | — |
 
 ### `GodotGameHost.SignalName` {#type-gframework-godot-host-godotgamehost-signalname}
@@ -1804,7 +1808,19 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, bool wireInputBridge)` | 注册调度器及统一停止的运行时模块。传入帷幕时启用转场，并自动装配暂停处理器与可选输入桥接。 返回：包含运行时模块的原集合。 |
+| 方法 | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, GodotRuntimeOptions? options)` | 注册调度器及统一停止的运行时模块。传入帷幕时启用转场，并自动装配暂停处理器与可选输入桥接。 返回：包含运行时模块的原集合。 |
+
+### `GodotRuntimeOptions` {#type-gframework-godot-host-godotruntimeoptions}
+
+`public sealed class GodotRuntimeOptions`
+
+配置 `GodotRuntimeExtensions.AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain, bool, GodotRuntimeOptions)` 的运行时桥接选项， 支持声明式开关与定制 `GodotUiInputBridge`，无需在启动后按节点名称检索或移除桥接节点。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotRuntimeOptions()` | — |
+| 属性 | `bool WireUiInputBridge { get; set; }` | 获取或设置是否在运行时初始化阶段自动在 `GodotUiRoot` 下装配 `GodotUiInputBridge`， 默认值为 `true`。 |
+| 属性 | `GodotUiInputBridgeOptions UiInputBridge { get; set; }` | 获取或设置自动装配 `GodotUiInputBridge` 时应用的输入桥接配置选项。 |
 
 ### `GodotThemeSync` {#type-gframework-godot-host-godotthemesync}
 
@@ -1851,6 +1867,17 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 | --- | --- | --- |
 | 构造函数 | `HostShutdownEventArgs(int exitCode)` | 包含宿主优雅关闭完成时的最终退出码信息的事件参数。 |
 | 属性 | `int ExitCode { get; }` | 获取宿主优雅关闭完成时的最终退出码。 |
+
+### `IGodotUiInputBridgeAccessor` {#type-gframework-godot-host-igodotuiinputbridgeaccessor}
+
+`public interface IGodotUiInputBridgeAccessor`
+
+为依赖注入消费者提供对运行时自动装配 `GodotUiInputBridge` 的强类型访问， 消除通过硬编码节点名 `"GodotUiInputBridge"` 在场景树中检索桥接节点的需求。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsAttached { get; }` | 获取一个值，指示当前是否已挂载有效的 `GodotUiInputBridge` 实例。 |
+| 属性 | `GodotUiInputBridge? Current { get; }` | 获取当前已挂载到宿主的 `GodotUiInputBridge` 实例；未启用自动装配、尚未初始化、无原生宿主或已停机时为 `null`。 |
 
 ## `GFramework.Godot.Input` {#ns-gframework-godot-input}
 
@@ -2882,32 +2909,50 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 `public class AudioBusMap`
 
-音频总线映射设置，定义了游戏中不同音频类型的 Godot 总线名称、基准增益偏移与静音阈值。
+音频总线映射设置，统一声明游戏中主总线、音乐、音效、界面音效与环境音的 Godot 总线路由、基准增益偏移与静音阈值。
 
-> 当 `AudioBusMap.SfxTargets` 非空时，音效滑块将同步驱动该集合中的所有总线及各自 `AudioBusTarget.BaseDb`； 否则回退到单一总线 `AudioBusMap.Sfx` 与 `AudioBusMap.SfxBaseDb`，保持与旧版配置完全兼容。
+> 当 `AudioBusMap.BgmTargets`、`AudioBusMap.SfxTargets`、`AudioBusMap.UiTargets` 或 `AudioBusMap.AmbientTargets` 非空时， 对应滑块将同步驱动该集合中的所有总线及各自 `AudioBusTarget.BaseDb`； 否则回退到对应的单一总线名称与基准增益偏移。通过 `AudioBusMap.ToAudioServiceOptions()` 或 `GodotAudioServiceOptions.FromBusMap(AudioBusMap)` 可直接复用同一份声明式路由配置驱动 `GodotAudioService`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `AudioBusMap()` | — |
-| 属性 | `bool ManageAmbientBus { get; init; }` | 指示音频设置应用器是否接管 `AudioBusMap.Ambient` 总线音量，默认值为 `true`。 设为 `false` 时将静默跳过环境总线更新，不报错也不影响其他总线。 |
-| 属性 | `bool MuteBusWhenSilent { get; set; }` | 当目标总线线性音量低于或等于 `AudioBusMap.SilenceLinearThreshold` 时，是否同步设置总线静音标志，默认值为 `false`（仅应用静音底噪分贝，保留游戏外部独立静音开关语义）。 |
+| 属性 | `bool ManageAmbientBus { get; set; }` | 指示音频设置应用器是否接管 `AudioBusMap.Ambient` / `AudioBusMap.AmbientTargets` 总线音量，默认值为 `true`。 设为 `false` 时将静默跳过环境总线更新，不报错也不影响其他总线。 |
+| 属性 | `bool MuteBusWhenSilent { get; set; }` | 当目标总线线性音量低于或等于 `AudioBusMap.SilenceLinearThreshold` 时，是否同步设置总线静音标志， 默认值为 `false`（仅应用静音底噪分贝，保留游戏外部独立静音开关语义）。 |
 | 属性 | `float AmbientBaseDb { get; set; }` | 独立环境底噪总线在满音量时的基准分贝偏移（dB），默认值为 `0f`。 |
 | 属性 | `float BgmBaseDb { get; set; }` | 背景音乐总线在满音量时的基准分贝偏移（dB），默认值为 `0f`。 |
 | 属性 | `float MasterBaseDb { get; set; }` | 主音频总线在满音量时的基准分贝偏移（dB），默认值为 `0f`。 |
 | 属性 | `float SfxBaseDb { get; set; }` | 默认单一音效总线在满音量时的基准分贝偏移（dB），默认值为 `0f`。 |
-| 属性 | `float SilenceLinearThreshold { get; set; }` | 判定为静音的线性音量阈值，低于或等于该值时直接钳制到 `AudioBusMap.SilentDb`，默认值为 `0.0001f`。 |
-| 属性 | `float SilentDb { get; set; }` | 静音底噪分贝下限（dB），默认值为 `-80f`。 |
+| 属性 | `float SilenceLinearThreshold { get; set; }` | 判定为静音的线性音量阈值，低于或等于该值时直接钳制到 `AudioBusMap.SilentDb`，默认值为 `AudioBusMap.DefaultSilenceLinearThreshold`（`0.0001f`）。 |
+| 属性 | `float SilentDb { get; set; }` | 静音底噪分贝下限（dB），默认值为 `AudioBusMap.DefaultSilentDb`（`-72f`）。 |
 | 属性 | `float UiBaseDb { get; set; }` | 独立界面交互音效总线在满音量时的基准分贝偏移（dB），默认值为 `0f`。 |
-| 属性 | `IList<AudioBusTarget> BgmTargets { get; set; }` | 非空时替代单个 Bgm 总线，可同步驱动多条音乐及环境总线。 |
+| 属性 | `IList<AudioBusTarget> AmbientTargets { get; set; }` | 多环境音总线目标列表；在 `AudioBusMap.ManageAmbientBus` 为 `true` 且列表非空时替代单个 `AudioBusMap.Ambient` 总线。 |
+| 属性 | `IList<AudioBusTarget> BgmTargets { get; set; }` | 多音乐总线目标列表；非空时替代单个 `AudioBusMap.Bgm` 总线，可同步驱动多条音乐或分层音轨总线。 |
 | 属性 | `IList<AudioBusTarget> SfxTargets { get; set; }` | 多音效总线目标列表（例如同时驱动 `UI`、`Weapons`、`Ambient` 等总线）。 为空时自动回退到单一总线 `AudioBusMap.Sfx` 与 `AudioBusMap.SfxBaseDb`。 |
-| 属性 | `string Ambient { get; set; }` | 可选的独立环境底噪总线名称，默认值为 `"Ambient"`；若总线未在 Godot 音频布局中配置或已包含于 `AudioBusMap.BgmTargets` / `AudioBusMap.SfxTargets`，应用时会自动跳过。 |
-| 属性 | `string Bgm { get; set; }` | 背景音乐总线名称，默认值为 `"Music"`（与 `GodotAudioServiceOptions.MusicBusName` 对齐）。 |
-| 属性 | `string Master { get; set; }` | 主音频总线名称，默认值为 `"Master"`。 |
-| 属性 | `string Sfx { get; set; }` | 默认单一音效总线名称，默认值为 `"SFX"`（当 `AudioBusMap.SfxTargets` 为空时生效）。 |
-| 属性 | `string Ui { get; set; }` | 可选的独立界面交互音效总线名称，默认值为 `"UI"`；若总线未在 Godot 音频布局中配置或已包含于 `AudioBusMap.SfxTargets`，应用时会自动跳过。 |
-| 方法 | `IReadOnlyList<AudioBusTarget> GetEffectiveBgmTargets()` | 获取本次应用的音乐总线目标。 返回：自定义目标快照或单个默认音乐总线。 |
+| 属性 | `IList<AudioBusTarget> UiTargets { get; set; }` | 多界面音效总线目标列表；非空时替代单个 `AudioBusMap.Ui` 总线。 |
+| 属性 | `string Ambient { get; set; }` | 可选的独立环境底噪总线名称，默认值为 `AudioBusMap.DefaultAmbientBus`（`"Ambient"`）； 若总线未在 Godot 音频布局中配置或已包含于 `AudioBusMap.BgmTargets` / `AudioBusMap.SfxTargets` / `AudioBusMap.UiTargets`，应用时会自动跳过。 |
+| 属性 | `string Bgm { get; set; }` | 背景音乐总线名称，默认值为 `AudioBusMap.DefaultBgmBus`（`"Music"`）。 |
+| 属性 | `string Master { get; set; }` | 主音频总线名称，默认值为 `AudioBusMap.DefaultMasterBus`（`"Master"`）。 |
+| 属性 | `string Sfx { get; set; }` | 默认单一音效总线名称，默认值为 `AudioBusMap.DefaultSfxBus`（`"SFX"`，当 `AudioBusMap.SfxTargets` 为空时生效）。 |
+| 属性 | `string Ui { get; set; }` | 可选的独立界面交互音效总线名称，默认值为 `AudioBusMap.DefaultUiBus`（`"UI"`）； 若总线未在 Godot 音频布局中配置或已包含于 `AudioBusMap.SfxTargets` / `AudioBusMap.BgmTargets`，应用时会自动跳过。 |
+| 方法 | `AudioBusTarget GetEffectiveMasterTarget()` | 获取本次应用的主音频总线目标。 返回：主音频总线目标。 |
+| 方法 | `GodotAudioServiceOptions ToAudioServiceOptions()` | 基于当前总线路由与静音下限构造与之对齐的 `GodotAudioServiceOptions` 实例。 返回：总线名称、静音下限、环境通道开关与默认声道组路由均与当前映射对齐的服务选项。 |
+| 方法 | `IReadOnlyList<AudioBusTarget> GetEffectiveAmbientTargets()` | 获取当前生效的环境音总线目标只读快照；当 `AudioBusMap.ManageAmbientBus` 为 `false` 时返回空集合。 返回：受管环境音总线目标快照。 |
+| 方法 | `IReadOnlyList<AudioBusTarget> GetEffectiveBgmTargets()` | 获取本次应用的音乐总线目标只读快照。 返回：自定义目标快照或单个默认音乐总线。 |
 | 方法 | `IReadOnlyList<AudioBusTarget> GetEffectiveSfxTargets()` | 获取当前生效的音效总线目标只读快照。 返回：当 `AudioBusMap.SfxTargets` 非空时返回其副本，否则返回仅包含 `AudioBusMap.Sfx` 与 `AudioBusMap.SfxBaseDb` 的单元素集合。 |
-| 方法 | `void Reset()` | 重置音频总线映射设置为默认值。 |
+| 方法 | `IReadOnlyList<AudioBusTarget> GetEffectiveUiTargets()` | 获取当前生效的界面音效总线目标只读快照。 返回：当 `AudioBusMap.UiTargets` 非空时返回其副本；否则在 `AudioBusMap.Ui` 非空白时返回单元素集合，空白时返回空集合。 |
+| 方法 | `string GetPrimaryAmbientBusName()` | 解析环境音声道的首选非空白总线名称（优先取 `AudioBusMap.AmbientTargets` 首项，其次 `AudioBusMap.Ambient`，最后回退到 `AudioBusMap.DefaultAmbientBus`）。 返回：环境音总线名称。 |
+| 方法 | `string GetPrimaryBgmBusName()` | 解析音乐声道的首选非空白总线名称（优先取 `AudioBusMap.BgmTargets` 首项，其次 `AudioBusMap.Bgm`，最后回退到 `AudioBusMap.DefaultBgmBus`）。 返回：音乐总线名称。 |
+| 方法 | `string GetPrimaryMasterBusName()` | 解析主总线的首选非空白名称（空白时回退到 `AudioBusMap.DefaultMasterBus`）。 返回：主总线名称。 |
+| 方法 | `string GetPrimarySfxBusName()` | 解析音效声道的首选非空白总线名称（优先取 `AudioBusMap.SfxTargets` 首项，其次 `AudioBusMap.Sfx`，最后回退到 `AudioBusMap.DefaultSfxBus`）。 返回：音效总线名称。 |
+| 方法 | `string GetPrimaryUiBusName()` | 解析界面音效声道的首选非空白总线名称（优先取 `AudioBusMap.UiTargets` 首项，其次 `AudioBusMap.Ui`，空白时回退到主音效总线）。 返回：界面音效总线名称。 |
+| 方法 | `void Reset()` | 重置所有音频总线映射设置为默认值。 |
+| 字段 | `const float DefaultSilenceLinearThreshold` | 默认静音判定线性音量阈值（`0.0001f`）。 |
+| 字段 | `const float DefaultSilentDb` | 默认静音底噪分贝下限（dB），统一为 `-72f`（与 `GodotAudioServiceOptions.SilentDb` 保持一致）。 |
+| 字段 | `const string DefaultAmbientBus` | 默认环境底噪总线名称（`"Ambient"`）。 |
+| 字段 | `const string DefaultBgmBus` | 默认背景音乐音频总线名称（`"Music"`）。 |
+| 字段 | `const string DefaultMasterBus` | 默认主音频总线名称（`"Master"`）。 |
+| 字段 | `const string DefaultSfxBus` | 默认音效音频总线名称（`"SFX"`）。 |
+| 字段 | `const string DefaultUiBus` | 默认界面交互音效总线名称（`"UI"`）。 |
 
 ### `AudioBusTarget` {#type-gframework-godot-setting-data-audiobustarget}
 
@@ -4639,6 +4684,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `GodotUiInputBridgeController Controller { get; }` | — |
 | 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | — |
+| 属性 | `IReadOnlyList<string>? NavigationActions { get; set; }` | — |
 | 属性 | `IUiService Service { get; set; }` | — |
 | 属性 | `string CancelAction { get; set; }` | — |
 | 属性 | `string ConfirmAction { get; set; }` | — |
@@ -4649,9 +4695,11 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `float ShapeAxis(float rawValue)` | — |
 | 方法 | `string ResolveGlyphKey(string actionName)` | — |
 | 方法 | `Vector2 ShapeStick(Vector2 rawInput)` | — |
+| 方法 | `void _ExitTree()` | — |
 | 方法 | `void _Input(InputEvent inputEvent)` | — |
 | 方法 | `void _Ready()` | — |
 | 方法 | `void _UnhandledInput(InputEvent inputEvent)` | — |
+| 方法 | `void ApplyOptions(GodotUiInputBridgeOptions options)` | 将声明式 `GodotUiInputBridgeOptions` 应用到当前输入桥接实例。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
@@ -4674,13 +4722,16 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName _UnhandledInput` | — |
 | 字段 | `static readonly StringName CaptureCurrentFocusOwner` | — |
 | 字段 | `static readonly StringName ForwardBufferedActions` | — |
+| 字段 | `static readonly StringName GetEffectiveNavigationActions` | — |
 | 字段 | `static readonly StringName IsFocusableControl` | — |
 | 字段 | `static readonly StringName IsFocusRecoveryTrigger` | — |
+| 字段 | `static readonly StringName NotifyExitedTree` | — |
 | 字段 | `static readonly StringName ResolveGlyphKey` | — |
 | 字段 | `static readonly StringName ShapeAxis` | — |
 | 字段 | `static readonly StringName ShapeStick` | — |
@@ -4703,6 +4754,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _cachedCancelActionName` | — |
 | 字段 | `static readonly StringName _cachedConfirmAction` | — |
 | 字段 | `static readonly StringName _cachedConfirmActionName` | — |
+| 字段 | `static readonly StringName _cachedNavigationActions` | — |
 | 字段 | `static readonly StringName CancelAction` | — |
 | 字段 | `static readonly StringName ConfirmAction` | — |
 | 字段 | `static readonly StringName CurrentControllerFamily` | — |
@@ -4751,6 +4803,32 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `string ResolveGlyphKey(string actionName)` | 按当前活跃控制器家族解析指定动作的按键图标键。 返回：解析得到的图标键。 |
 | 方法 | `Vector2 ShapeStick(Vector2 rawInput)` | 使用当前配置的死区与响应曲线参数整形二维摇杆向量。 返回：整形后的二维摇杆向量。 |
 | 事件 | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | 当活跃控制器家族发生变化时触发。 |
+
+### `GodotUiInputBridgeOptions` {#type-gframework-godot-ui-godotuiinputbridgeoptions}
+
+`public sealed class GodotUiInputBridgeOptions`
+
+声明式配置 `GodotUiInputBridge` 的语义输入动作、导航焦点恢复、世界输入门控、摇杆死区与宿主执行边界。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotUiInputBridgeOptions()` | — |
+| 属性 | `Action<Func<Task>>? RunAction { get; set; }` | 获取或设置宿主异步 UI 动作执行边界；留空时若 `sceneRoot` 为 `GodotGameHost` 则自动接入 `GodotGameHost.RequestAction(Func<Task>)`，否则使用默认的异常观测执行器。 |
+| 属性 | `Action<GodotUiInputBridge>? Configure { get; set; }` | 获取或设置在 `GodotUiInputBridge` 创建并应用基础选项后于 Godot 主线程执行的类型化配置回调， 可用于配置 `GodotUiInputBridge.GlyphResolver` 或订阅设备切换事件，无需按节点名称查找场景树。 |
+| 属性 | `Action<string, double>? RecordBufferedInput { get; set; }` | 获取或设置解耦的输入缓冲记录回调（参数依次为动作名称与单调时间戳秒数）。 |
+| 属性 | `bool DispatchInInputPhase { get; set; }` | 获取或设置是否在 `_Input` 优先阶段拦截活动视图捕获的 Confirm / Cancel 动作，默认 `true`。 |
+| 属性 | `bool EnableFocusRecovery { get; set; }` | 获取或设置在视口无活动焦点控件时是否启用自动焦点恢复，默认 `true`。 |
+| 属性 | `bool GateWorldInput { get; set; }` | 获取或设置在可见模态/阻断视图打开期间是否屏蔽未处理的世界输入事件，默认 `true`。 |
+| 属性 | `float? StickInnerDeadzone { get; set; }` | 获取或设置可选的摇杆内圈死区阈值覆盖值。 |
+| 属性 | `float? StickOuterThreshold { get; set; }` | 获取或设置可选的摇杆外圈饱和阈值覆盖值。 |
+| 属性 | `float? StickResponseExponent { get; set; }` | 获取或设置可选的摇杆响应曲线指数覆盖值。 |
+| 属性 | `Func<Control?>? FocusRecoveryFallback { get; set; }` | 获取或设置最近聚焦控件失效时使用的可选回退焦点解析委托。 |
+| 属性 | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | 获取或设置解耦的土狼时间/动作窗口准入判定委托。 |
+| 属性 | `Func<Task>? UnhandledCancelAsync { get; set; }` | 获取或设置当前无任何 UI 视图消费 Cancel 时的异步回退回调（例如打开玩法暂停菜单）。 |
+| 属性 | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | 获取或设置需要在非重复按下时转发给 `GodotUiInputBridgeOptions.RecordBufferedInput` 的缓冲动作集合。 |
+| 属性 | `IReadOnlyList<string>? NavigationActions { get; set; }` | 获取或设置触发自动焦点恢复的导航动作名称集合；为 `null` 时使用内置默认导航动作 （`ui_up`、`ui_down`、`ui_left`、`ui_right`、`ui_focus_next`、`ui_focus_prev`、`ui_accept`）。 传入空集合时禁用基于动作的焦点恢复触发。 |
+| 属性 | `string CancelAction { get; set; }` | 获取或设置用于 Back / Cancel 语义分发的原生输入动作名称，默认 `"ui_cancel"`。 |
+| 属性 | `string ConfirmAction { get; set; }` | 获取或设置用于 Confirm 语义分发的原生输入动作名称，默认 `"ui_accept"`。 |
 
 ### `GodotUiLayoutMeasure` {#type-gframework-godot-ui-godotuilayoutmeasure}
 
@@ -4824,7 +4902,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `UiRoute RegisterGodotRetained(UiRegistry registry, string routeKey, Control instance, UiRouteOptions? options)` | 注册一个保留实例的常驻 Godot 控件路由：关闭/弹出时仅隐藏并暂停交互而不执行 `Node.QueueFree()`， 再次打开时复用同一控件实例。 返回：已注册的无参 `UiRoute` 定义，可直接传入 `IUiService` 打开。 |
+| 方法 | `UiRoute RegisterGodotRetained(UiRegistry registry, string routeKey, Control instance, UiRouteOptions? options, bool ownsControl)` | 注册一个保留实例的常驻 Godot 控件路由：关闭/弹出时仅隐藏并暂停交互而不执行 `Node.QueueFree()`， 再次打开时复用同一控件实例。 返回：已注册的无参 `UiRoute` 定义，可直接传入 `IUiService` 打开。 |
 | 方法 | `void RegisterGodot(UiRegistry registry, UiRoute route, Func<UiViewContext, Control> create)` | — |
 | 方法 | `void RegisterGodot(UiRegistry registry, UiRoute route, IServiceProvider services, Func<IServiceProvider, UiViewContext, Control> create)` | — |
 | 方法 | `void RegisterGodot<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Func<TArgs, UiViewContext, Control> create)` | — |
@@ -4839,8 +4917,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void RegisterGodotDialogScene<TControl, TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, IServiceProvider services, Action<TControl, IServiceProvider, TArgs, UiDialogContext<TResult>> bind)` | — |
 | 方法 | `void RegisterGodotDialogScene<TControl, TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<TControl, UiDialogContext<TResult>> bind)` | — |
 | 方法 | `void RegisterGodotDialogScene<TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<Control, UiDialogContext<TResult>>? bind)` | — |
-| 方法 | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Control instance, Action<UiViewContext>? onBind)` | 将现成 `Control` 实例注册到指定的无参保留路由上；关闭/弹出时仅隐藏而不销毁。 |
-| 方法 | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Control instance, Action<TArgs, UiViewContext>? onBind)` | 将现成 `Control` 实例注册到指定的强类型参数保留路由上；关闭/弹出时仅隐藏而不销毁。 |
+| 方法 | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Control instance, Action<UiViewContext>? onBind, bool ownsControl)` | 将现成 `Control` 实例注册到指定的无参保留路由上；关闭/弹出时仅隐藏而不销毁。 |
+| 方法 | `void RegisterGodotRetained(UiRegistry registry, UiRoute route, Func<UiViewContext, Control> create, Action<Control, UiViewContext>? onRebind, bool ownsControl)` | 注册一个按需创建并保留实例的无参 Godot 控件路由：首次打开时调用工厂创建控件，关闭/弹出时隐藏保留， 停机时按 `ownsControl` 决定是否释放该控件（默认由框架拥有并释放）。 |
+| 方法 | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Control instance, Action<TArgs, UiViewContext>? onBind, bool ownsControl)` | 将现成 `Control` 实例注册到指定的强类型参数保留路由上；关闭/弹出时仅隐藏而不销毁。 |
+| 方法 | `void RegisterGodotRetained<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Func<TArgs, UiViewContext, Control> create, Action<Control, TArgs, UiViewContext>? onRebind, bool ownsControl)` | 注册一个按需创建并保留实例的强类型参数 Godot 控件路由：首次打开时调用工厂创建控件，关闭/弹出时隐藏保留， 停机时按 `ownsControl` 决定是否释放该控件（默认由框架拥有并释放）。 |
 | 方法 | `void RegisterGodotScene(UiRegistry registry, UiRoute route, PackedScene scene, Action<Control, UiViewContext>? bind)` | — |
 | 方法 | `void RegisterGodotScene<TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<Control, TArgs, UiViewContext>? bind)` | — |
 | 方法 | `void RegisterGodotScene<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<TControl, TArgs, UiViewContext> bind)` | — |
@@ -4856,6 +4936,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `GodotUiRoot()` | — |
 | 属性 | `bool EnableModalFocusTrap { get; set; }` | 获取或设置是否在存在活动可见模态视图时启用 Tab / Shift+Tab 模态焦点陷阱（默认 `true`）。 |
+| 属性 | `GodotUiInputBridge? InputBridge { get; set; }` | 获取或设置关联到当前 UI 根节点的 `GodotUiInputBridge` 实例（由 `GodotRuntimeExtensions.AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain, bool, GodotRuntimeOptions)` 自动写入， 也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。当底层原生节点已释放或已入删除队列时自动返回 `null`。 |
 | 属性 | `GodotUiRootOptions Options { get; set; }` | 获取或设置模态遮罩样式与点击关闭策略配置。 |
 | 属性 | `IUiService? UiService { get; set; }` | 获取或设置可选关联的 `IUiService`；当遮罩点击关闭开启且未设置自定义回调时用于执行返回关闭。 |
 | 属性 | `Node? SceneMountRoot { get; set; }` | 获取或设置可选的场景挂载根节点（例如 `GodotGameHost` 的 `SceneMountRoot`）， 用于在所有模态关闭且原焦点失效时安全回退恢复玩法 HUD 焦点。 |
@@ -4893,6 +4974,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ClearOwnedInputBridge` | — |
 | 字段 | `static readonly StringName ClearRouteScrim` | — |
 | 字段 | `static readonly StringName FindTopVisibleControl` | — |
 | 字段 | `static readonly StringName FindTopVisibleModalControl` | — |
@@ -4905,7 +4987,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _inputBridge` | — |
 | 字段 | `static readonly StringName EnableModalFocusTrap` | — |
+| 字段 | `static readonly StringName InputBridge` | — |
+| 字段 | `static readonly StringName RawInputBridge` | — |
 | 字段 | `static readonly StringName SceneMountRoot` | — |
 
 ### `GodotUiRoot.SignalName` {#type-gframework-godot-ui-godotuiroot-signalname}
@@ -4952,6 +5037,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `GodotUiView(Control control, UiRouteOptions options)` | — |
 | 构造函数 | `GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey)` | — |
 | 属性 | `bool IsAlive { get; }` | 继承自基类或接口文档。 |
+| 属性 | `bool OwnsControl { get; }` | — |
 | 属性 | `bool RetainInstance { get; }` | — |
 | 属性 | `Control Control { get; }` | — |
 | 属性 | `string? RouteKey { get; }` | — |

@@ -3,7 +3,7 @@ title: "Godot 宿主装配"
 description: "在 Godot 主线程启动 GFramework 服务、使用 GodotGameHost 管理优雅退出，并运行隔离验收测试。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotAcceptance"]
 difficulty: "intermediate"
 ---
 
@@ -72,14 +72,17 @@ public partial class MyGameHost : GodotGameHost
 
 ### 使用 `AddGodotGameRuntime` 统一注册运行时服务
 
-在唯一组合根中调用 `services.AddGodotGameRuntime(dispatcher, routes, uiRoot, factory, sceneRoot, curtain, skipAnimation)`，替代原先分散的调度器、`AddGameUi`、`AddGameScenes` 与转场协调器注册。
+在唯一组合根中调用 `services.AddGodotGameRuntime(dispatcher, routes, uiRoot, factory, sceneRoot, curtain, skipAnimation, options)`，替代原先分散的调度器、`AddGameUi`、`AddGameScenes` 与转场协调器注册。
 
-- `AddGodotGameRuntime` 内部通过 `GameRuntimeModule` 组合各项服务，停机时按确定性的生命周期顺序统一停止 UI、场景与转场帷幕。
+- `AddGodotGameRuntime` 内部通过 `GameRuntimeModule` 组合各项服务，停机时按确定性的生命周期顺序统一停止 UI、场景、暂停处理器、输入桥接与转场帷幕。
+- 通过 `GodotRuntimeOptions` 声明式控制是否自动装配输入桥接（`WireUiInputBridge`，默认 `true`），并通过 `GodotUiInputBridgeOptions` 配置 `CancelAction`、`ConfirmAction`、`NavigationActions`、`EnableFocusRecovery`、`UnhandledCancelAsync`、`RunAction` 与 `Configure`。
+- 未显式指定 `UiInputBridge.RunAction` 且 `sceneRoot` 继承自 `GodotGameHost` 时，UI 动作默认自动接入 `GodotGameHost.RequestAction` 受控互斥边界；可通过强类型属性（`GodotGameHost.UiInputBridge`、`GodotUiRoot.InputBridge`）或 DI（`IGodotUiInputBridgeAccessor`）直接访问桥接节点，无需按字符串名称在场景树中查找。
 - 接入前请移除原先单独登记的调度器、`AddGameUi`、`AddGameScenes` 与对应转场注册；UI 或场景服务重复注册会抛出 `InvalidOperationException`，且校验在副本上执行，不会留下半成品注册。
 - 业务服务、设置模型、存档仓库与领域对象仍由应用自行显式登记。
 
 ```csharp
 using GFramework.Godot.Host;
+using GFramework.Godot.UI;
 using Microsoft.Extensions.DependencyInjection;
 
 services.AddGodotGameRuntime(
@@ -89,7 +92,18 @@ services.AddGodotGameRuntime(
     sceneFactory,
     sceneRoot,
     curtain: transitionCurtain,
-    skipAnimation: isHeadless);
+    skipAnimation: isHeadless,
+    options: new GodotRuntimeOptions
+    {
+        WireUiInputBridge = true,
+        UiInputBridge = new GodotUiInputBridgeOptions
+        {
+            CancelAction = "ui_cancel",
+            ConfirmAction = "ui_accept",
+            EnableFocusRecovery = true,
+            UnhandledCancelAsync = openPauseMenuAsync,
+        },
+    });
 ```
 
 ### 就绪状态、关闭确认与致命故障处理
@@ -160,7 +174,9 @@ var exitCode = await GodotAcceptance.RunAsync(
 | --- | --- | --- | --- |
 | `GodotGameHost` | `GFramework.Godot.Host` | Godot 主线程 | 继承 `Control` 并实现 `ISceneRoot`；持有 `SceneMountRoot`、`UiRoot` 与 `Lifecycle`。 |
 | `GodotHostLifecycle` | `GFramework.Godot.Host` | 宿主 `SynchronizationContext`（引擎无关） | 纯托管协调器，可在单元测试中直接复用。 |
-| `GodotRuntimeExtensions` | `GFramework.Godot.Host` | 组合根配置阶段 | 注册 `GameRuntimeModule`，按序停止 UI、场景与转场服务。 |
+| `GodotRuntimeExtensions` | `GFramework.Godot.Host` | 组合根配置阶段 | 注册 `GameRuntimeModule` 与 `IGodotUiInputBridgeAccessor`，按序停止 UI、场景、转场与输入桥接服务。 |
+| `GodotRuntimeOptions` | `GFramework.Godot.Host` | 组合根配置阶段 | 声明式开关并配置 `GodotUiInputBridge`（`WireUiInputBridge`、`UiInputBridge`）。 |
+| `IGodotUiInputBridgeAccessor` | `GFramework.Godot.Host` | 线程安全只读 | 向依赖注入消费者提供运行时自动装配 `GodotUiInputBridge` 的强类型访问（`Current`、`IsAttached`）。 |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot 主线程 | 静态工具，同步窗口主题与 `ThemeDB` 默认字体回退。 |
 | `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot 主线程 | 调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
 | `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot 主线程 | 按序执行开发探测脚本、截图、UI 审计与状态导出并写入 `GodotDevScriptReport`。 |

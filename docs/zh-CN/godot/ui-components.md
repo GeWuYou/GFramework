@@ -3,7 +3,7 @@ title: "Godot UI 输入与组件"
 description: "用 GodotUiInputBridge 解决手柄焦点恢复、控制器家族识别与动态按键字形，用 GodotSafeAreaContainer 适配异形屏，并组合多语言绑定、确认框、轻提示、浮层与无障碍动效。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
 difficulty: "intermediate"
 ---
 
@@ -92,7 +92,7 @@ public static class UiInputBridgeSetup
 
 ### 核心输入子组件说明 {#input-subcomponents}
 
-- **自动焦点恢复（`EnableFocusRecovery`）**：当玩家按下任意默认导航动作（`ui_up` / `ui_down` / `ui_left` / `ui_right` / `ui_focus_next` / `ui_focus_prev` / `ui_accept`）而 `GuiGetFocusOwner()` 为空时，自动把焦点恢复给最近一次有效的焦点控件；若该控件已离树或不可见，则回退到 `FocusRecoveryFallback`，并消费本次导航输入防止焦点“跳过第一项”。
+- **自动焦点恢复（`EnableFocusRecovery` 与 `NavigationActions`）**：当玩家按下任意导航动作（默认 `ui_up` / `ui_down` / `ui_left` / `ui_right` / `ui_focus_next` / `ui_focus_prev` / `ui_accept`，可通过 `NavigationActions` 或 `GodotUiInputBridgeOptions.NavigationActions` 自定义）而 `GuiGetFocusOwner()` 为空时，自动把焦点恢复给最近一次有效的焦点控件；若该控件已离树或不可见，则回退到 `FocusRecoveryFallback`，并消费本次导航输入防止焦点“跳过第一项”。使用 `AddGodotGameRuntime` 装配时，可通过 `GodotRuntimeOptions.UiInputBridge` 声明式配置全部属性（含 `Configure` 回调），并通过 `GodotGameHost.UiInputBridge`、`GodotUiRoot.InputBridge` 或 `IGodotUiInputBridgeAccessor` 类型化访问实例。
 - **控制器家族识别（`GodotControllerFamilyDetector`）**：根据手柄名称与 SDL GUID 自动区分 `KeyboardMouse`、`Xbox`、`PlayStation`、`Nintendo`、`SteamDeck` 与 `GenericGamepad`；同时实现 `IInputDeviceTracker`，方便纯 C# 层读取 `CurrentDevice`。
 - **径向/单轴摇杆死区整形（`GodotStickDeadzoneShaper`）**：提供 `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` 与保持方向角精度的二维径向死区 `ShapeStick(rawInput, ...)`，也可直接调用 `bridge.ShapeStick(raw)` 复用桥接器配置。
 - **解耦的输入缓冲与土狼时间钩子**：不引入任何额外包依赖，通过 `BufferedActions`、`RecordBufferedInput`（`Action<string, double>`）与 `ShouldAllowCoyoteAction`（`Func<string, bool>`）即可对接你的输入缓冲或动作窗口判定系统，且内置去重协调器确保同一次物理按键在 `_Input` 与 `_UnhandledInput` 间只通知一次。

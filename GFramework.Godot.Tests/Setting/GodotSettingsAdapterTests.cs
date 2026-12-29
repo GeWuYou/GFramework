@@ -34,34 +34,17 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
-    ///     验证音频设置适配器正确暴露数据、类型，并能重置底层音频设置。
+    ///     验证音频设置适配器正确暴露数据、类型，并能重置底层音频设置与 <see cref="AudioBusMap" /> 全部配置项。
     /// </summary>
     [Test]
     public void GodotAudioSettings_ShouldExposeDataAndResetModelData()
     {
-        var audioData = new AudioSettings
-        {
-            MasterVolume = 0.25f,
-            BgmVolume = 0.35f,
-            SfxVolume = 0.45f,
-        };
+        var audioData = new AudioSettings { MasterVolume = 0.25f, BgmVolume = 0.35f, SfxVolume = 0.45f };
         var model = new Mock<ISettingsModel>();
         model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
 
-        var busMap = new AudioBusMap
-        {
-            Master = "CustomMaster",
-            MasterBaseDb = -1f,
-            Bgm = "CustomBgm",
-            BgmBaseDb = -7f,
-            Sfx = "CustomSfx",
-            SfxBaseDb = -3f,
-            SfxTargets = [new AudioBusTarget("UI", -3f), new AudioBusTarget("Weapons", -5f)],
-            SilentDb = -72f,
-            SilenceLinearThreshold = 0.001f,
-        };
+        var busMap = CreateMutatedBusMap();
         var adapter = new GodotAudioSettings(model.Object, busMap);
-
         Assert.Multiple(() =>
         {
             Assert.That(adapter.Data, Is.SameAs(audioData));
@@ -70,23 +53,115 @@ public sealed class GodotSettingsAdapterTests
 
         adapter.Reset();
         busMap.Reset();
-
         Assert.Multiple(() =>
         {
-            Assert.That(audioData.MasterVolume, Is.EqualTo(1.0f));
-            Assert.That(audioData.BgmVolume, Is.EqualTo(0.8f));
-            Assert.That(audioData.SfxVolume, Is.EqualTo(0.8f));
-            Assert.That(busMap.Master, Is.EqualTo("Master"));
-            Assert.That(busMap.MasterBaseDb, Is.EqualTo(0f));
-            Assert.That(busMap.Bgm, Is.EqualTo("Music"));
-            Assert.That(busMap.BgmBaseDb, Is.EqualTo(0f));
-            Assert.That(busMap.Sfx, Is.EqualTo("SFX"));
-            Assert.That(busMap.SfxBaseDb, Is.EqualTo(0f));
-            Assert.That(busMap.Ui, Is.EqualTo("UI"));
-            Assert.That(busMap.Ambient, Is.EqualTo("Ambient"));
-            Assert.That(busMap.SfxTargets, Is.Empty);
-            Assert.That(busMap.SilentDb, Is.EqualTo(-80f));
-            Assert.That(busMap.SilenceLinearThreshold, Is.EqualTo(0.0001f));
+            Assert.That((audioData.MasterVolume, audioData.BgmVolume, audioData.SfxVolume), Is.EqualTo((1.0f, 0.8f, 0.8f)));
+            Assert.That((busMap.Master, busMap.MasterBaseDb, busMap.Bgm, busMap.BgmBaseDb), Is.EqualTo(("Master", 0f, "Music", 0f)));
+            Assert.That((busMap.Sfx, busMap.SfxBaseDb, busMap.Ui, busMap.UiBaseDb), Is.EqualTo(("SFX", 0f, "UI", 0f)));
+            Assert.That((busMap.Ambient, busMap.AmbientBaseDb, busMap.ManageAmbientBus, busMap.MuteBusWhenSilent), Is.EqualTo(("Ambient", 0f, true, false)));
+            Assert.That((busMap.BgmTargets.Count, busMap.SfxTargets.Count, busMap.UiTargets.Count, busMap.AmbientTargets.Count), Is.EqualTo((0, 0, 0, 0)));
+            Assert.That((busMap.SilentDb, busMap.SilenceLinearThreshold), Is.EqualTo((-72f, 0.0001f)));
+        });
+    }
+
+    private static AudioBusMap CreateMutatedBusMap() => new()
+    {
+        Master = "CustomMaster",
+        MasterBaseDb = -1f,
+        Bgm = "CustomBgm",
+        BgmBaseDb = -7f,
+        Sfx = "CustomSfx",
+        SfxBaseDb = -3f,
+        Ui = "CustomUi",
+        UiBaseDb = -2f,
+        Ambient = "CustomAmbient",
+        AmbientBaseDb = -5f,
+        ManageAmbientBus = false,
+        MuteBusWhenSilent = true,
+        BgmTargets = [new AudioBusTarget("MusicA", -2f)],
+        SfxTargets = [new AudioBusTarget("UI", -3f), new AudioBusTarget("Weapons", -5f)],
+        UiTargets = [new AudioBusTarget("MenuUi", -1f)],
+        AmbientTargets = [new AudioBusTarget("Weather", -4f)],
+        SilentDb = -60f,
+        SilenceLinearThreshold = 0.001f,
+    };
+
+    /// <summary>
+    ///     验证 <see cref="AudioBusMap" /> 声明式 <see cref="AudioBusMap.UiTargets" /> 与 <see cref="AudioBusMap.AmbientTargets" />
+    ///     路由、<see cref="AudioBusMap.ManageAmbientBus" /> 运行期可变切换以及对 <c>Master</c> 总线的防劫持保护。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_Should_ApplyDeclarativeUiAndAmbientTargetsAndRespectMutableManageAmbientBus()
+    {
+        var audioData = new AudioSettings
+        {
+            MasterVolume = 1.0f,
+            BgmVolume = 1.0f,
+            SfxVolume = 1.0f,
+            UiVolume = 0.5f,
+            AmbientVolume = 0.5f,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            UiTargets = [new AudioBusTarget("HudUi", -2f), new AudioBusTarget("DialogUi", -4f)],
+            AmbientTargets = [new AudioBusTarget("Weather", -6f), new AudioBusTarget("Master", -30f)],
+            ManageAmbientBus = false,
+        };
+        var backend = new FakeAudioBackend(["Master", "Music", "SFX", "HudUi", "DialogUi", "Weather"]);
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        var halfDb = 20f * MathF.Log10(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("HudUi"), Is.EqualTo(-2f + halfDb).Within(0.01f));
+            Assert.That(backend.GetVolumeDb("DialogUi"), Is.EqualTo(-4f + halfDb).Within(0.01f));
+            Assert.That(backend.WasWritten("Weather"), Is.False);
+            Assert.That(backend.GetVolumeDb("Master"), Is.EqualTo(0f).Within(0.01f));
+        });
+
+        // 运行期开启 ManageAmbientBus 后，Weather 被更新而 Master 仍受防劫持保护。
+        busMap.ManageAmbientBus = true;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("Weather"), Is.EqualTo(-6f + halfDb).Within(0.01f));
+            Assert.That(backend.GetVolumeDb("Master"), Is.EqualTo(0f).Within(0.01f));
+        });
+    }
+
+    /// <summary>验证 <see cref="AudioBusMap.UiTargets" /> 包含主总线时被防劫持跳过，既不覆写 Master 音量也不撤销 Master 静音。</summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_UiTargets_Should_NeverHijackMasterVolumeOrMute()
+    {
+        var audioData = new AudioSettings
+        {
+            MasterVolume = 1.0f,
+            MasterMuted = true,
+            UiVolume = 0.5f,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            UiTargets = [new AudioBusTarget("HudUi", -2f), new AudioBusTarget("Master", -30f)],
+        };
+        var backend = new FakeAudioBackend(["Master", "Music", "SFX", "HudUi"]);
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        var halfDb = 20f * MathF.Log10(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("HudUi"), Is.EqualTo(-2f + halfDb).Within(0.01f));
+            Assert.That(backend.GetVolumeDb("Master"), Is.EqualTo(0f).Within(0.01f));
+            Assert.That(backend.GetMuted("Master"), Is.True);
         });
     }
 

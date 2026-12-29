@@ -81,7 +81,7 @@ Pick the overload that matches your route signature (all overloads also have `IS
 | Parameterless `UiDialogRoute<TResult>` | `RegisterGodotDialogScene<TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TResult>(route, scene, bind)` | `RegisterGodotDialog<TResult>(route, create)` |
 | Typed `UiDialogRoute<TArgs, TResult>` | `RegisterGodotDialogScene<TArgs, TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TArgs, TResult>(route, scene, bind)` | `RegisterGodotDialog<TArgs, TResult>(route, create)` |
 | Built-in `UiDialogRoute<ConfirmDialogArgs, bool>` / `<ConfirmDialogArgs, ConfirmDialogChoice>` | — | `RegisterGodotConfirmDialog(route, options)` |
-| Retained `UiRoute` / `UiRoute<TArgs>` | — | `RegisterGodotRetained(routeKey, instance, options)` / `RegisterGodotRetained(route, instance, onBind)` |
+| Retained `UiRoute` / `UiRoute<TArgs>` | — | `RegisterGodotRetained(routeKey, instance, options, ownsControl)` / `RegisterGodotRetained(route, instance, onBind, ownsControl)` / `RegisterGodotRetained(route, create, onRebind, ownsControl)` |
 
 You can also let C# infer generic type parameters by explicitly typing your lambda parameters, such as `(QuickStartPage page, int args, UiViewContext context) => ...`.
 
@@ -96,7 +96,7 @@ The factory checks the instantiated root type on every open and runs your bindin
 For heavy panels opened repeatedly where preserving scroll state or child widget state matters (such as inventory or settings overlays), register the route with `UiRegistry.RegisterRetained(...)` (for factory-created views) or `RegisterGodotRetained(...)` (for a pre-existing `Control`); `UiRegistry.Register(...)` rejects routes with `RetainInstance = true` so retained views always receive live close contexts and per-open rebinding:
 
 - **Close / pop semantics**: Calling `BackAsync()`, `CloseAsync()`, or `ClearAsync()` runs `SetActive(false)`, `SetVisible(false)`, and `CloseAsync()` and releases any pause lease **without** detaching or calling `QueueFree()`. Reopening reuses the same instance, keeps captured `UiViewContext.CloseAsync` callbacks targeting the currently active open handle, and runs the per-open `onBind` / `RegisterRetained` rebind callback with fresh arguments and a fresh `UiViewContext`.
-- **Ownership & shutdown cleanup**: A caller-supplied `Control` registered via `RegisterGodotRetained` stays caller-owned—during `UiService.StopAsync()`, the host detaches it from `GodotUiRoot`, restores its authored `MouseFilter` and `FocusMode`, and hides it without calling `QueueFree()`. Factory-created views registered via `RegisterRetained` are detached and freed by `UiService` during shutdown.
+- **Ownership & shutdown cleanup**: Pre-existing `Control` instances registered via `RegisterGodotRetained(..., instance, ..., ownsControl: false)` (the default) stay caller-owned—during `UiService.StopAsync()`, the host detaches the control from `GodotUiRoot`, restores its authored `MouseFilter` and `FocusMode`, and hides it without calling `QueueFree()`. Pass `ownsControl: true` (or use the lazy factory `RegisterGodotRetained(route, create, onRebind, ownsControl: true)` overloads) to transfer ownership so `UiService.StopAsync()` safely frees the control via `QueueFree()` (including framework-owned pre-created controls that were never opened, while guarding against already-freed or already-queued nodes). Inspect ownership at runtime through `GodotUiView.OwnsControl`.
 - **Constraints**: Retained routes force `AllowMultiple = false` and cannot be combined with single-shot `UiDialogRoute` definitions.
 
 ## Open pages, dialogs & input navigation {#navigation}
@@ -105,7 +105,7 @@ Pages and dialogs are regular `Control` scenes. Pages close themselves through `
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
 
-When composing the runtime via `AddGodotGameRuntime(...)`, automatic wiring (`wireInputBridge: true`, the default) attaches a `GodotUiInputBridge` beneath `GodotUiRoot` (with `_Input`-phase priority, `ui_cancel` / `ui_accept` dispatch, and world input gating) and wires `GodotUiRoot.UiService` and `GodotPauseHandler` automatically. Pass `wireInputBridge: false` if your host mounts and configures its own `GodotUiInputBridge` manually to avoid attaching a duplicate bridge. See [UI Input & Components: Input bridge, focus recovery & controller glyphs](./ui-components.md#input-bridge) for full setup and examples.
+When composing the runtime via `AddGodotGameRuntime(..., options)`, automatic wiring (`GodotRuntimeOptions.WireUiInputBridge = true`, the default) attaches a `GodotUiInputBridge` beneath `GodotUiRoot` (configured through `GodotRuntimeOptions.UiInputBridge`, hooking `RunAction` into `GodotGameHost.RequestAction` by default) and exposes typed access via `GodotUiRoot.InputBridge`, `GodotGameHost.UiInputBridge`, and `IGodotUiInputBridgeAccessor`. Pass `options: new GodotRuntimeOptions { WireUiInputBridge = false }` if your host mounts and configures its own `GodotUiInputBridge` manually to avoid attaching a duplicate bridge. See [UI Input & Components: Input bridge, focus recovery & controller glyphs](./ui-components.md#input-bridge) for full setup and examples.
 
 ## View lifecycle, activation & initial focus {#view-lifecycle}
 

@@ -128,26 +128,82 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, warnIfMissing: true, ownedMutedBuses);
         }
 
-        if (!string.IsNullOrWhiteSpace(map.Ui) &&
-            !ContainsBusName(sfxTargets, map.Ui) &&
-            !ContainsBusName(bgmTargets, map.Ui))
+        var masterIdx = string.IsNullOrWhiteSpace(map.Master) ? -1 : backend.GetBusIndex(map.Master);
+        var uiTargets = map.GetEffectiveUiTargets();
+        ApplyUiTargets(settings, map, backend, logger, fallbackWarning, bgmTargets, sfxTargets, uiTargets, masterIdx, ownedMutedBuses);
+        ApplyAmbientTargets(settings, map, backend, logger, fallbackWarning, bgmTargets, sfxTargets, uiTargets, masterIdx, ownedMutedBuses);
+    }
+
+    private static void ApplyUiTargets(
+        AudioSettings settings,
+        AudioBusMap map,
+        IGodotAudioBackend backend,
+        ILogger? logger,
+        Action<string>? fallbackWarning,
+        IReadOnlyList<AudioBusTarget> bgmTargets,
+        IReadOnlyList<AudioBusTarget> sfxTargets,
+        IReadOnlyList<AudioBusTarget> uiTargets,
+        int masterIdx,
+        HashSet<int> ownedMutedBuses)
+    {
+        var warnMissingUi = map.UiTargets is { Count: > 0 };
+        foreach (var target in uiTargets)
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
+            if (string.IsNullOrWhiteSpace(target.Name) ||
+                string.Equals(target.Name, map.Master, StringComparison.Ordinal) ||
+                ContainsBusName(sfxTargets, target.Name) ||
+                ContainsBusName(bgmTargets, target.Name))
+            {
+                continue;
+            }
+
+            var uiIdx = backend.GetBusIndex(target.Name);
+            if (uiIdx >= 0 && uiIdx == masterIdx)
+            {
+                continue;
+            }
+
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.UiVolume, forceMute: false, warnIfMissing: warnMissingUi, ownedMutedBuses);
+        }
+    }
+
+    private static void ApplyAmbientTargets(
+        AudioSettings settings,
+        AudioBusMap map,
+        IGodotAudioBackend backend,
+        ILogger? logger,
+        Action<string>? fallbackWarning,
+        IReadOnlyList<AudioBusTarget> bgmTargets,
+        IReadOnlyList<AudioBusTarget> sfxTargets,
+        IReadOnlyList<AudioBusTarget> uiTargets,
+        int masterIdx,
+        HashSet<int> ownedMutedBuses)
+    {
+        var ambientTargets = map.GetEffectiveAmbientTargets();
+        if (ambientTargets.Count == 0)
+        {
+            return;
         }
 
-        if (map.ManageAmbientBus &&
-            !string.IsNullOrWhiteSpace(map.Ambient) &&
-            !string.Equals(map.Ambient, map.Master, StringComparison.Ordinal) &&
-            !string.Equals(map.Ambient, map.Ui, StringComparison.Ordinal) &&
-            !ContainsBusName(bgmTargets, map.Ambient) &&
-            !ContainsBusName(sfxTargets, map.Ambient))
+        var warnMissingAmbient = map.AmbientTargets is { Count: > 0 };
+        foreach (var target in ambientTargets)
         {
-            var ambientIdx = backend.GetBusIndex(map.Ambient);
-            var masterIdx = string.IsNullOrWhiteSpace(map.Master) ? -1 : backend.GetBusIndex(map.Master);
-            if (ambientIdx >= 0 && ambientIdx != masterIdx)
+            if (string.IsNullOrWhiteSpace(target.Name) ||
+                string.Equals(target.Name, map.Master, StringComparison.Ordinal) ||
+                ContainsBusName(bgmTargets, target.Name) ||
+                ContainsBusName(sfxTargets, target.Name) ||
+                ContainsBusName(uiTargets, target.Name))
             {
-                ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
+                continue;
             }
+
+            var ambientIdx = backend.GetBusIndex(target.Name);
+            if (ambientIdx >= 0 && ambientIdx == masterIdx)
+            {
+                continue;
+            }
+
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.AmbientVolume, forceMute: false, warnIfMissing: warnMissingAmbient, ownedMutedBuses);
         }
     }
 
@@ -179,7 +235,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             backend,
             logger,
             fallbackWarning,
-            new AudioBusTarget(map.Master, map.MasterBaseDb),
+            map.GetEffectiveMasterTarget(),
             settings.MasterVolume,
             forceMute,
             warnIfMissing: true,

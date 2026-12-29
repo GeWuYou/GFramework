@@ -14,7 +14,7 @@ namespace GFramework.Godot.Host;
 ///     <see cref="ISceneRoot" /> 场景挂载、<see cref="GodotUiRoot" /> 借用与回收以及 <see cref="GodotHostLifecycle" /> 生命周期观测。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
-public abstract partial class GodotGameHost : Control, ISceneRoot
+public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostActionBoundary
 {
     private bool _postStartupTriggered;
     private bool _hostSubscriptionsAttached;
@@ -56,6 +56,11 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     ///     获取由宿主创建并借出给 UI 服务的原生 UI 挂载根节点。
     /// </summary>
     protected GodotUiRoot UiRoot { get; private set; } = null!;
+
+    /// <summary>
+    ///     获取当前挂载在 <see cref="UiRoot" /> 下的 <see cref="GodotUiInputBridge" /> 实例；未挂载或已卸载时返回 <see langword="null" />。
+    /// </summary>
+    public GodotUiInputBridge? UiInputBridge => GodotObject.IsInstanceValid(UiRoot) ? UiRoot.InputBridge : null;
 
     /// <summary>
     ///     获取用于挂载游戏玩法场景的暂停感知容器节点（默认 <see cref="Node.ProcessModeEnum.Pausable" />），
@@ -231,6 +236,32 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     /// <returns>满足准入条件并已调度时返回 <see langword="true" />。</returns>
     protected bool RequestAction(Func<Task> action) => Lifecycle.TryRequestAction(action);
 
+    /// <inheritdoc />
+    bool IGodotHostActionBoundary.TryRequestHostAction(Func<Task> action) => RequestAction(action);
+
+    /// <inheritdoc />
+    void IGodotHostActionBoundary.ObserveUiAction(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        _ = ObserveUiActionAsync(action);
+    }
+
+    private async Task ObserveUiActionAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // 对话框或停机取消属于预期控制流，不触发宿主致命故障退出。
+        }
+        catch (Exception ex)
+        {
+            await Lifecycle.ObserveAsync(() => Task.FromException(ex)).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>
     ///     创建宿主用于承载玩法场景的暂停感知容器节点（默认 <see cref="Node.ProcessModeEnum.Pausable" />）。
     /// </summary>
@@ -331,6 +362,9 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     {
         if (GodotObject.IsInstanceValid(UiRoot))
         {
+            UiRoot.SceneMountRoot = null;
+            UiRoot.UiService = null;
+            UiRoot.InputBridge = null;
             if (UiRoot.IsInsideTree())
             {
                 UiRoot.QueueFree();

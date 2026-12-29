@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Godot.Audio;
+using GFramework.Godot.Setting.Data;
 using NUnit.Framework;
 
 namespace GFramework.Godot.Tests.Audio;
@@ -157,6 +158,86 @@ public sealed class AudioRuntimeEnhancementsTests
             Assert.That(rightL, Is.LessThan(1e-6));
             Assert.That(stereoPcm.Length % 4, Is.Zero);
             Assert.That(stereoPcm.Length, Is.EqualTo(leftInterleaved.Length * 2));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="AudioBusMap" /> 与 <see cref="GodotAudioServiceOptions" /> 的 <c>-72f</c> 静音底噪对齐、
+    ///     声明式总线路由同步与 <see cref="AudioBusMap.ManageAmbientBus" /> 可变性。
+    /// </summary>
+    [Test]
+    public void AudioBusMapAndGodotAudioServiceOptions_Should_AlignSilentDbAndSyncRoutes()
+    {
+        var defaultMap = new AudioBusMap();
+        var defaultOptions = new GodotAudioServiceOptions();
+        defaultMap.ManageAmbientBus = false;
+
+        var customMap = new AudioBusMap
+        {
+            Master = "RootMaster",
+            BgmTargets = [new AudioBusTarget("OstMain", -2f), new AudioBusTarget("OstLayer", -4f)],
+            SfxTargets = [new AudioBusTarget("CombatSfx", -1f), new AudioBusTarget("WorldSfx", -3f)],
+            UiTargets = [new AudioBusTarget("MenuUi", 0f)],
+            Ambient = "EnvBed",
+            ManageAmbientBus = false,
+            SilentDb = -66f,
+        };
+        var synced = customMap.ToAudioServiceOptions();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((defaultMap.SilentDb, defaultOptions.SilentDb, defaultMap.ManageAmbientBus), Is.EqualTo((-72f, -72f, false)));
+            Assert.That((synced.MasterBusName, synced.MusicBusName, synced.AmbientBusName, synced.Spatial2DBusName), Is.EqualTo(("RootMaster", "OstMain", "EnvBed", "CombatSfx")));
+            Assert.That((synced.SilentDb, synced.EnableAmbientChannel), Is.EqualTo((-66f, false)));
+            Assert.That(synced.VoiceGroups.Select(static g => (g.Name, g.PreferredBusName)), Is.EqualTo(((string, string)[])
+            [
+                (AudioVoiceGroups.Combat, "CombatSfx"),
+                (AudioVoiceGroups.Interface, "MenuUi"),
+                (AudioVoiceGroups.Priority, "CombatSfx"),
+            ]));
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotAudioServiceOptions.Reset" /> 完整恢复全部总线、静音底噪、淡入淡出与空间池默认值。</summary>
+    [Test]
+    public void GodotAudioServiceOptions_Reset_Should_RestoreAllDefaults()
+    {
+        var options = new GodotAudioServiceOptions
+        {
+            MasterBusName = "CustomMaster",
+            MusicBusName = "CustomMusic",
+            AmbientBusName = "CustomAmbient",
+            SilentDb = -60f,
+            DefaultCrossfadeSeconds = 2.5f,
+            DefaultStopFadeSeconds = 1.2f,
+            AmbientFadeOutRate = 5f,
+            AmbientFadeInRate = 4f,
+            EnableAmbientChannel = false,
+            PitchRngSeed = 42u,
+            EnableSpatial2DPool = true,
+            Spatial2DPoolSize = 16,
+            Spatial2DBusName = "CustomSfx",
+            Spatial2DMaxDistance = 4096f,
+            Spatial2DPanningStrength = 0.5f,
+            StreamLivenessWatchdogIntervalSeconds = 3f,
+            VoiceGroups = [new AudioVoiceGroupConfig(AudioVoiceGroups.Combat, 1, "CustomSfx")],
+        };
+
+        options.Reset();
+        Assert.Multiple(() =>
+        {
+            Assert.That((options.MasterBusName, options.MusicBusName, options.AmbientBusName, options.Spatial2DBusName), Is.EqualTo(("Master", "Music", "Ambient", "SFX")));
+            Assert.That((options.SilentDb, options.EnableAmbientChannel, options.EnableSpatial2DPool), Is.EqualTo((-72f, true, false)));
+            Assert.That((options.DefaultCrossfadeSeconds, options.DefaultStopFadeSeconds), Is.EqualTo((GodotAudioServiceOptions.DefaultCrossfadeDurationSeconds, GodotAudioServiceOptions.DefaultStopFadeDurationSeconds)));
+            Assert.That((options.AmbientFadeOutRate, options.AmbientFadeInRate), Is.EqualTo((GodotAudioServiceOptions.DefaultAmbientFadeOutRate, GodotAudioServiceOptions.DefaultAmbientFadeInRate)));
+            Assert.That((options.PitchRngSeed, options.Spatial2DPoolSize, options.Spatial2DMaxDistance, options.Spatial2DPanningStrength, options.StreamLivenessWatchdogIntervalSeconds),
+                Is.EqualTo((GodotAudioServiceOptions.DefaultPitchRngSeed, GodotAudioServiceOptions.DefaultSpatial2DPoolSize, GodotAudioServiceOptions.DefaultSpatial2DMaxDistance, GodotAudioServiceOptions.DefaultSpatial2DPanningStrength, 0f)));
+            Assert.That(options.VoiceGroups.Select(static g => (g.Name, g.PreferredBusName)), Is.EqualTo(((string, string)[])
+            [
+                (AudioVoiceGroups.Combat, "SFX"),
+                (AudioVoiceGroups.Interface, "UI"),
+                (AudioVoiceGroups.Priority, "SFX"),
+            ]));
         });
     }
 
