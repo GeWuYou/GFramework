@@ -1,7 +1,10 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Core.Abstractions.Pause;
+using GFramework.Core.Architectures;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Godot.Localization;
 using GFramework.Game.Abstractions.Runtime;
@@ -126,5 +129,276 @@ public sealed class GodotRuntimeExtensionsTests
         Assert.That(all.GetApplicator<GodotGraphicsSettings>(), Is.Not.Null);
         Assert.That(all.GetApplicator<GodotInputBindingsSettings>(), Is.Not.Null);
         Assert.That(all.GetApplicator<GodotLocalizationSettings>(), Is.Not.Null);
+    }
+
+    /// <summary>验证桥接组件从工作线程启动与销毁时，暂停处理器与输入桥接的所有回调均派发到调度器宿主线程且销毁幂等。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task GodotRuntimeBridgeLifecycle_Should_MarshalInitializeAndDestroyOntoDispatcherThread()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var pauseManager = new Mock<IPauseStackManager>();
+        var pauseHandler = Mock.Of<IPauseHandler>();
+        var callThreads = new List<(string Step, int ThreadId)>();
+        var dispatchCountBeforeSecondDestroy = 0;
+
+        var lifecycle = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle(
+            dispatcher,
+            pauseManager.Object,
+            () =>
+            {
+                callThreads.Add(("resolvePause", Environment.CurrentManagedThreadId));
+                return pauseHandler;
+            },
+            () =>
+            {
+                callThreads.Add(("attachBridge", Environment.CurrentManagedThreadId));
+                return () => callThreads.Add(("detachBridge", Environment.CurrentManagedThreadId));
+            });
+
+        pauseManager
+            .Setup(m => m.RegisterHandler(pauseHandler))
+            .Callback(() => callThreads.Add(("registerPause", Environment.CurrentManagedThreadId)));
+        pauseManager
+            .Setup(m => m.UnregisterHandler(pauseHandler))
+            .Callback(() => callThreads.Add(("unregisterPause", Environment.CurrentManagedThreadId)));
+
+        await Task.Run(() => lifecycle.InitializeAsync()).ConfigureAwait(false);
+        await Task.Run(() => lifecycle.DestroyAsync().AsTask()).ConfigureAwait(false);
+        dispatchCountBeforeSecondDestroy = dispatcher.InvokeCount;
+        await Task.Run(() => lifecycle.DestroyAsync().AsTask()).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(callThreads.Select(item => item.Step), Is.EqualTo((string[])
+            [
+                "resolvePause",
+                "registerPause",
+                "attachBridge",
+                "unregisterPause",
+                "detachBridge",
+            ]));
+            Assert.That(callThreads.TrueForAll(item => item.ThreadId == dispatcher.ThreadId), Is.True);
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(dispatchCountBeforeSecondDestroy));
+            pauseManager.Verify(m => m.RegisterHandler(pauseHandler), Times.Once);
+            pauseManager.Verify(m => m.UnregisterHandler(pauseHandler), Times.Once);
+        });
+    }
+
+    /// <summary>验证注销暂停处理器抛出已释放或非预期异常时，输入桥接仍会在宿主线程执行解绑。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task GodotRuntimeBridgeLifecycle_Should_StillDetachBridgeWhenPauseUnregisterThrows()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var pauseHandler = Mock.Of<IPauseHandler>();
+
+        var disposedPause = new Mock<IPauseStackManager>();
+        disposedPause
+            .Setup(m => m.UnregisterHandler(pauseHandler))
+            .Throws(new ObjectDisposedException("pause"));
+        var detachedOnDisposed = -1;
+        var disposedLifecycle = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle(
+            dispatcher,
+            disposedPause.Object,
+            () => pauseHandler,
+            () => () => detachedOnDisposed = Environment.CurrentManagedThreadId);
+        await disposedLifecycle.InitializeAsync().ConfigureAwait(false);
+        await Task.Run(() => disposedLifecycle.DestroyAsync().AsTask()).ConfigureAwait(false);
+
+        var failingPause = new Mock<IPauseStackManager>();
+        failingPause
+            .Setup(m => m.UnregisterHandler(pauseHandler))
+            .Throws(new InvalidOperationException("unregister-boom"));
+        var detachedOnFailure = -1;
+        var failingLifecycle = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle(
+            dispatcher,
+            failingPause.Object,
+            () => pauseHandler,
+            () => () => detachedOnFailure = Environment.CurrentManagedThreadId);
+        await failingLifecycle.InitializeAsync().ConfigureAwait(false);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Task.Run(() => failingLifecycle.DestroyAsync().AsTask())).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(detachedOnDisposed, Is.EqualTo(dispatcher.ThreadId));
+            Assert.That(error?.Message, Is.EqualTo("unregister-boom"));
+            Assert.That(detachedOnFailure, Is.EqualTo(dispatcher.ThreadId));
+        });
+    }
+
+    /// <summary>验证预取消令牌不会派发到宿主线程，且部分初始化失败后销毁仍会在宿主线程回滚注销暂停处理器。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task GodotRuntimeBridgeLifecycle_Should_RollbackPauseHandlerOnPartialInitFailure_AndRespectPreCancellation()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync().ConfigureAwait(false);
+
+        var pauseManager = new Mock<IPauseStackManager>();
+        var pauseHandler = Mock.Of<IPauseHandler>();
+        var unregisteredThread = -1;
+        pauseManager
+            .Setup(m => m.UnregisterHandler(pauseHandler))
+            .Callback(() => unregisteredThread = Environment.CurrentManagedThreadId);
+
+        var lifecycle = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle(
+            dispatcher,
+            pauseManager.Object,
+            () => pauseHandler,
+            () => throw new InvalidOperationException("bridge-attach-boom"));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => lifecycle.InitializeAsync(cancelled.Token)).ConfigureAwait(false);
+        Assert.That(dispatcher.InvokeCount, Is.Zero);
+
+        var initError = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Task.Run(() => lifecycle.InitializeAsync(CancellationToken.None), CancellationToken.None)).ConfigureAwait(false);
+        await Task.Run(() => lifecycle.DestroyAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(initError?.Message, Is.EqualTo("bridge-attach-boom"));
+            Assert.That(unregisteredThread, Is.EqualTo(dispatcher.ThreadId));
+            pauseManager.Verify(m => m.RegisterHandler(pauseHandler), Times.Once);
+            pauseManager.Verify(m => m.UnregisterHandler(pauseHandler), Times.Once);
+        });
+    }
+
+    /// <summary>验证存在异步前置组件切换线程后，Architecture 会在启动阶段经调度器派发桥接组件初始化并安全完成销毁。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task AddGodotGameRuntime_ArchitectureLifecycle_Should_DispatchBridgeStartupAcrossAsyncPreComponent()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var arch = new BridgeDispatchTestArchitecture(dispatcher);
+
+        await arch.InitializeAsync().ConfigureAwait(false);
+        var startupDispatchCount = dispatcher.InvokeCount;
+        var startupCallbackThreads = dispatcher.SnapshotCallbackThreads();
+        await arch.DestroyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            // 仅在 InitializeAsync 期间断言调度次数，避免 DestroyAsync 中暂停管理器的释放调用掩盖桥接启动派发缺失。
+            Assert.That(startupDispatchCount, Is.EqualTo(1));
+            Assert.That(startupCallbackThreads, Is.EqualTo((int[])[dispatcher.ThreadId]));
+            Assert.That(arch.PreComponentCompletedOnThreadId, Is.Not.EqualTo(dispatcher.ThreadId));
+        });
+    }
+
+    /// <summary>模拟 Godot 单一主线程的专用调度器，确保回调线程与 ThreadPool 工作线程严格区分。</summary>
+    private sealed class DedicatedThreadGameDispatcher : IGameDispatcher, IDisposable
+    {
+        private readonly BlockingCollection<Action> _queue = [];
+        private readonly ConcurrentQueue<int> _callbackThreads = [];
+        private readonly Thread _thread;
+        private int _invokeCount;
+        private int _disposed;
+
+        /// <summary>创建并启动专用调度线程。</summary>
+        public DedicatedThreadGameDispatcher()
+        {
+            _thread = new Thread(RunLoop)
+            {
+                IsBackground = true,
+                Name = "DedicatedTestHostThread",
+            };
+            _thread.Start();
+        }
+
+        /// <summary>获取专用宿主线程的托管线程标识。</summary>
+        public int ThreadId => _thread.ManagedThreadId;
+
+        /// <summary>获取累计派发调用次数。</summary>
+        public int InvokeCount => Volatile.Read(ref _invokeCount);
+
+        /// <summary>获取已执行回调所在的托管线程标识快照。</summary>
+        /// <returns>按执行顺序记录的线程标识数组。</returns>
+        public int[] SnapshotCallbackThreads() => [.. _callbackThreads];
+
+        /// <inheritdoc />
+        public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            cancellationToken.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref _invokeCount);
+            if (Environment.CurrentManagedThreadId == _thread.ManagedThreadId)
+            {
+                _callbackThreads.Enqueue(Environment.CurrentManagedThreadId);
+                return callback();
+            }
+
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _queue.Add(() =>
+            {
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _callbackThreads.Enqueue(Environment.CurrentManagedThreadId);
+                    callback().GetAwaiter().GetResult();
+                    tcs.TrySetResult();
+                }
+                catch (OperationCanceledException ex)
+                {
+                    tcs.TrySetCanceled(ex.CancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            }, CancellationToken.None);
+            return tcs.Task;
+        }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            _queue.CompleteAdding();
+            _thread.Join();
+            _queue.Dispose();
+        }
+
+        private void RunLoop()
+        {
+            foreach (var work in _queue.GetConsumingEnumerable())
+            {
+                work();
+            }
+        }
+    }
+
+    private sealed class YieldingAsyncPreComponent(Action<int> onCompletedThread) : IAsyncInitializable
+    {
+        public async Task InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(static () => Task.Yield(), cancellationToken).ConfigureAwait(false);
+            onCompletedThread(Environment.CurrentManagedThreadId);
+        }
+    }
+
+    private sealed class BridgeDispatchTestArchitecture(IGameDispatcher dispatcher) : Architecture
+    {
+        public int PreComponentCompletedOnThreadId { get; private set; } = -1;
+
+        protected override void ConfigureServices(IServiceCollection services)
+        {
+            services.AddComponent(
+                _ => new YieldingAsyncPreComponent(id => PreComponentCompletedOnThreadId = id),
+                order: 10);
+            services.AddGodotGameRuntime(
+                dispatcher,
+                new UiRegistry(),
+                Mock.Of<IUiHost>(),
+                Mock.Of<ISceneFactory>(),
+                Mock.Of<ISceneRoot>());
+        }
     }
 }

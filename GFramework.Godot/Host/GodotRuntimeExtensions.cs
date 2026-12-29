@@ -67,6 +67,7 @@ public static class GodotRuntimeExtensions
         ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, bool wireInputBridge = true)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(dispatcher);
         // 先在描述符副本上执行模块自身的校验。任一登记被拒绝时，调用方可继续使用原集合。
         IServiceCollection pending = new ServiceCollection();
         foreach (var descriptor in services)
@@ -85,14 +86,13 @@ public static class GodotRuntimeExtensions
                 runtime.AddSceneTransitionCoordinator(curtain, skipAnimation, dispatcher);
             }
 
-            runtime.AddComponent(provider => new GodotRuntimeBridgeLifecycle(
+            runtime.AddComponent(provider => GodotRuntimeBridgeLifecycle.CreateForRuntime(
+                dispatcher,
                 uiRoot,
                 sceneRoot,
+                uiService: provider.GetRequiredService<IUiService>(),
                 wireInputBridge,
-                provider.GetRequiredService<IUiService>(),
-                provider.GetService<IPauseStackManager>(),
-                provider.GetService<GodotPauseHandler>(),
-                provider.GetService<ILogger<GodotPauseHandler>>()), order: 25);
+                provider), order: 25);
         }));
 
         for (var index = services.Count; index < pending.Count; index++)
@@ -155,93 +155,145 @@ public static class GodotRuntimeExtensions
 
     /// <summary>
     ///     管理 Godot 原生 <see cref="GodotPauseHandler" /> 与可选 <see cref="GodotUiInputBridge" /> 的自动装配与清理；
-    ///     在无引擎单元测试（传入模拟宿主接口）下安全退化为空操作。
+    ///     初始化与销毁均经由 <see cref="IGameDispatcher" /> 派发回宿主线程，避免前置或停机异步延续落到工作线程后
+    ///     触发引擎场景树原生线程断言。在无引擎单元测试（传入模拟宿主接口）下安全退化为空操作。
     /// </summary>
-    private sealed class GodotRuntimeBridgeLifecycle(
-        IUiHost uiRoot,
-        ISceneRoot sceneRoot,
-        bool wireInputBridge,
-        IUiService uiService,
+    /// <param name="dispatcher">绑定到 Godot 宿主线程的框架调度器。</param>
+    /// <param name="pauseManager">可选暂停栈管理器；为空时不注册暂停处理器。</param>
+    /// <param name="resolvePauseHandler">在宿主线程上解析或创建暂停处理器的工厂委托。</param>
+    /// <param name="attachInputBridge">在宿主线程上挂载可选输入桥接并返回其解绑回调的工厂委托。</param>
+    internal sealed class GodotRuntimeBridgeLifecycle(
+        IGameDispatcher dispatcher,
         IPauseStackManager? pauseManager,
-        GodotPauseHandler? existingPauseHandler,
-        ILogger<GodotPauseHandler>? pauseLogger) : IAsyncInitializable, IAsyncDestroyable
+        Func<IPauseHandler?> resolvePauseHandler,
+        Func<Action?> attachInputBridge) : IAsyncInitializable, IAsyncDestroyable
     {
-        private GodotPauseHandler? _registeredPauseHandler;
-        private GodotUiInputBridge? _ownedInputBridge;
+        private readonly IGameDispatcher _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        private readonly IPauseStackManager? _pauseManager = pauseManager;
+        private readonly Func<IPauseHandler?> _resolvePauseHandler = resolvePauseHandler ?? throw new ArgumentNullException(nameof(resolvePauseHandler));
+        private readonly Func<Action?> _attachInputBridge = attachInputBridge ?? throw new ArgumentNullException(nameof(attachInputBridge));
+        private IPauseHandler? _registeredPauseHandler;
+        private Action? _detachOwnedBridge;
+
+        /// <summary>
+        ///     为 <see cref="AddGodotGameRuntime(IServiceCollection, IGameDispatcher, UiRegistry, IUiHost, ISceneFactory, ISceneRoot, ISceneTransitionCurtain?, bool, bool)" />
+        ///     构造绑定宿主节点的运行时桥接生命周期组件。
+        /// </summary>
+        /// <param name="dispatcher">绑定到 Godot 宿主线程的框架调度器。</param>
+        /// <param name="uiRoot">借用的 UI 宿主。</param>
+        /// <param name="sceneRoot">借用的场景根。</param>
+        /// <param name="uiService">运行时 UI 服务。</param>
+        /// <param name="wireInputBridge">为 <see langword="true" /> 时自动在 <see cref="GodotUiRoot" /> 下创建并挂载 <see cref="GodotUiInputBridge" />。</param>
+        /// <param name="provider">用于解析可选暂停服务与日志器的服务提供者。</param>
+        /// <returns>配置完成的生命周期组件实例。</returns>
+        public static GodotRuntimeBridgeLifecycle CreateForRuntime(
+            IGameDispatcher dispatcher,
+            IUiHost uiRoot,
+            ISceneRoot sceneRoot,
+            IUiService uiService,
+            bool wireInputBridge,
+            IServiceProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(dispatcher);
+            ArgumentNullException.ThrowIfNull(provider);
+            var pauseManager = provider.GetService<IPauseStackManager>();
+            var existingPauseHandler = provider.GetService<GodotPauseHandler>();
+            var pauseLogger = provider.GetService<ILogger<GodotPauseHandler>>();
+            return new GodotRuntimeBridgeLifecycle(
+                dispatcher,
+                pauseManager,
+                resolvePauseHandler: () => ResolvePauseHandlerIfLive(uiRoot, sceneRoot, existingPauseHandler, pauseLogger),
+                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, uiService, wireInputBridge));
+        }
 
         /// <inheritdoc />
         public Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WirePauseHandlerIfLive();
-            WireInputBridgeIfLive();
-            return Task.CompletedTask;
+            return _dispatcher.InvokeAsync(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // 先记录已注册的暂停处理器再挂载输入桥接，确保挂载抛错时后续 DestroyAsync 仍能回滚注销。
+                if (_pauseManager is not null && _resolvePauseHandler() is { } handler)
+                {
+                    _pauseManager.RegisterHandler(handler);
+                    _registeredPauseHandler = handler;
+                }
+
+                _detachOwnedBridge = _attachInputBridge();
+                return Task.CompletedTask;
+            }, cancellationToken);
         }
 
         /// <inheritdoc />
-        public ValueTask DestroyAsync()
+        public async ValueTask DestroyAsync()
         {
-            if (_registeredPauseHandler is not null && pauseManager is not null)
+            var handler = Interlocked.Exchange(ref _registeredPauseHandler, value: null);
+            var detachBridge = Interlocked.Exchange(ref _detachOwnedBridge, value: null);
+            if (handler is null && detachBridge is null)
+            {
+                return;
+            }
+
+            // Architecture 在异步组件销毁链中使用 ConfigureAwait(false)，必须显式切回宿主线程再注销与移除子节点。
+            await _dispatcher.InvokeAsync(() =>
             {
                 try
                 {
-                    pauseManager.UnregisterHandler(_registeredPauseHandler);
+                    if (handler is not null && _pauseManager is not null)
+                    {
+                        try
+                        {
+                            _pauseManager.UnregisterHandler(handler);
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            // 停机阶段暂停管理器可能已先释放。
+                        }
+                    }
                 }
-                catch (ObjectDisposedException)
+                finally
                 {
-                    // 停机阶段暂停管理器可能已先释放。
+                    detachBridge?.Invoke();
                 }
 
-                _registeredPauseHandler = null;
-            }
-
-            if (_ownedInputBridge is not null)
-            {
-                DetachOwnedInputBridge(_ownedInputBridge);
-                _ownedInputBridge = null;
-            }
-
-            return ValueTask.CompletedTask;
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Node hierarchy.")]
-        private void WirePauseHandlerIfLive()
+        private static GodotPauseHandler? ResolvePauseHandlerIfLive(
+            IUiHost uiRoot,
+            ISceneRoot sceneRoot,
+            GodotPauseHandler? existingPauseHandler,
+            ILogger<GodotPauseHandler>? pauseLogger)
         {
-            if (pauseManager is null)
-            {
-                return;
-            }
-
             if (existingPauseHandler is not null)
             {
-                pauseManager.RegisterHandler(existingPauseHandler);
-                _registeredPauseHandler = existingPauseHandler;
-                return;
+                return existingPauseHandler;
             }
 
             var tree = ResolveSceneTree(uiRoot) ?? ResolveSceneTree(sceneRoot);
             if (tree is null)
             {
-                return;
+                return null;
             }
 
-            var handler = new GodotPauseHandler(tree, pauseLogger);
-            pauseManager.RegisterHandler(handler);
-            _registeredPauseHandler = handler;
+            return new GodotPauseHandler(tree, pauseLogger);
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
-        private void WireInputBridgeIfLive()
+        private static Action? WireInputBridgeIfLive(IUiHost uiRoot, IUiService uiService, bool wireInputBridge)
         {
             if (uiRoot is not GodotUiRoot godotUiRoot || !GodotObject.IsInstanceValid(godotUiRoot))
             {
-                return;
+                return null;
             }
 
             godotUiRoot.UiService ??= uiService;
             if (!wireInputBridge)
             {
-                return;
+                return null;
             }
 
             var bridge = new GodotUiInputBridge
@@ -253,7 +305,7 @@ public static class GodotRuntimeExtensions
                 RunAction = RunObservedUiAction,
             };
             godotUiRoot.AddChild(bridge);
-            _ownedInputBridge = bridge;
+            return () => DetachOwnedInputBridge(bridge);
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
@@ -275,6 +327,10 @@ public static class GodotRuntimeExtensions
                 return;
             }
 
+            // 在离树与延迟释放前切断回调与服务引用，避免停机尾帧触发残留悬空调用。
+            bridge.UnhandledCancelAsync = null;
+            bridge.Service = null!;
+            bridge.RunAction = null!;
             bridge.GetParent()?.RemoveChild(bridge);
             if (!bridge.IsQueuedForDeletion())
             {
