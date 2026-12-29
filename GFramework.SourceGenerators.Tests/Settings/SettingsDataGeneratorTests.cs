@@ -525,6 +525,40 @@ public sealed class SettingsDataGeneratorTests
         Assert.That((int)clone.Level, Is.EqualTo(12));
     }
 
+    /// <summary>验证手动提供 public object Clone() 且未显式声明 : ICloneable 的设置类仍实现 ICloneable 并调用自定义克隆逻辑。</summary>
+    [Test]
+    public void ManualObjectCloneWithoutICloneableDeclaration_Should_StillImplementICloneable()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using System;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class CustomObjectCloneSettings : ISettingsData
+                {
+                    public int Value { get; set; } = 10;
+
+                    public object Clone() => new CustomObjectCloneSettings { Value = Value + 100 };
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var type = assembly.GetType("SampleApp.CustomObjectCloneSettings")!;
+        dynamic instance = Activator.CreateInstance(type)!;
+        instance.Value = 23;
+
+        Assert.That(instance is ICloneable, Is.True);
+        var cloned = ((ICloneable)instance).Clone();
+        Assert.That(cloned.GetType(), Is.EqualTo(type));
+        Assert.That((int)((dynamic)cloned).Value, Is.EqualTo(123));
+    }
+
     private static (Compilation OutputCompilation, IReadOnlyList<Diagnostic> Diagnostics) RunGenerator(string source)
     {
         var contractsTree = CSharpSyntaxTree.ParseText(SettingsContractsStub);

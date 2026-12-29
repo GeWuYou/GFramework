@@ -184,7 +184,7 @@ public sealed partial class SettingsDataGenerator
             sb.AppendLine();
         }
 
-        if (model.ImplementICloneable)
+        if (model.EmitExplicitICloneableMethod)
         {
             AppendIndent(sb, indent);
             sb.AppendLine("/// <inheritdoc />");
