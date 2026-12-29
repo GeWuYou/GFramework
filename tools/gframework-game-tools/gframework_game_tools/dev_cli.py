@@ -649,10 +649,15 @@ def run_check(
         gate_steps.append(("check-ui-layout", lambda: _run_gate_step("check-ui-layout", lambda: gate_cli.run_check_ui_layout(cfg))))
     if cfg.gates.audio.enabled:
         gate_steps.append(("check-audio", lambda: _run_gate_step("check-audio", lambda: gate_cli.run_check_audio(cfg))))
+    post_restore_steps: list[tuple[str, Any]] = []
     for extra in cfg.gates.extra:
         if extra.release_only and not release:
             continue
-        gate_steps.append((f"extra:{extra.name}", lambda g=extra: _run_extra_gate(cfg, g)))
+        step = (f"extra:{extra.name}", lambda g=extra: _run_extra_gate(cfg, g))
+        if extra.after_restore:
+            post_restore_steps.append(step)
+        else:
+            gate_steps.append(step)
 
     development.execute_check_steps(gate_steps, parallel=parallel)
     if gates_only:
@@ -664,6 +669,10 @@ def run_check(
         for rid in cfg.export.release_restore_runtimes:
             run_restore(cfg, "ExportRelease", rid, False, timeout, dotnet_env=dotnet_env)
     run_restore(cfg, "Release", None, False, timeout, dotnet_env=dotnet_env)
+    # These hooks need restored NuGet assets and must run before build;
+    # --gates-only intentionally returns above without running them.
+    if post_restore_steps:
+        development.execute_check_steps(post_restore_steps, parallel=parallel)
     run_build(cfg, timeout, dotnet_env=dotnet_env)
     run_test(cfg, timeout, dotnet_env=dotnet_env)
     run_import(cfg, timeout, dotnet_env=dotnet_env)

@@ -138,16 +138,16 @@ class ConfigSchemaAndDiscoveryTests(unittest.TestCase):
 
 class GftCliSubcommandTests(unittest.TestCase):
     def test_version_subcommand_text_and_json(self) -> None:
-        self.assertEqual(__version__, "2.1.0")
+        self.assertEqual(__version__, "2.1.1")
         rc, out, err = _run_cli(["version"])
         self.assertEqual(rc, 0, err)
-        self.assertIn("2.1.0", out)
+        self.assertIn("2.1.1", out)
 
         rc_json, out_json, err_json = _run_cli(["version", "--json"])
         self.assertEqual(rc_json, 0, err_json)
         payload = json.loads(out_json)
         self.assertEqual(payload["package"], "gframework-game-tools")
-        self.assertEqual(payload["version"], "2.1.0")
+        self.assertEqual(payload["version"], "2.1.1")
 
     def test_check_file_size_honors_config_limits_and_allowlist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -372,6 +372,86 @@ class GftCliSubcommandTests(unittest.TestCase):
                     "restore:ExportRelease:win-x64",
                     "restore:ExportRelease:linux-x64",
                     "restore:Release:None",
+                    "build",
+                    "test",
+                    "import",
+                    "smoke",
+                ],
+            )
+
+    def test_check_extra_gate_after_restore_ordering_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(config.ConfigError):
+                config.parse_config_dict(
+                    {
+                        "project": {"name": "Sample"},
+                        "gates": {
+                            "extra": [
+                                {"name": "bad", "command": ["echo", "hi"], "after_restore": "yes"},
+                            ]
+                        },
+                    },
+                    root=root,
+                )
+
+            cfg_path = root / "game_tools.toml"
+            cfg_path.write_text(
+                '[project]\nname = "Sample"\n\n'
+                '[gates]\nfile_size = false\nlocalization = false\n\n'
+                '[[gates.extra]]\n'
+                'name = "pre-hook"\n'
+                'command = ["{python}", "-c", "pass"]\n\n'
+                '[[gates.extra]]\n'
+                'name = "post-hook"\n'
+                'command = ["{python}", "-c", "pass"]\n'
+                'after_restore = true\n',
+                encoding="utf-8",
+            )
+            cfg = config.load_config(cfg_path)
+            self.assertFalse(cfg.gates.extra[0].after_restore)
+            self.assertTrue(cfg.gates.extra[1].after_restore)
+
+            # --gates-only must run pre-restore extra gates and skip after_restore extra gates.
+            gates_only_calls: list[str] = []
+            with mock.patch.object(
+                dev_cli,
+                "_run_extra_gate",
+                side_effect=lambda c, g: gates_only_calls.append(f"extra:{g.name}"),
+            ):
+                rc_only = dev_cli.run_check(cfg, gates_only=True, timeout=60)
+            self.assertEqual(rc_only, 0)
+            self.assertEqual(gates_only_calls, ["extra:pre-hook"])
+
+            # Full check must run after_restore extra gates strictly after restore and before build.
+            full_calls: list[str] = []
+            with (
+                mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {})),
+                mock.patch.object(
+                    dev_cli,
+                    "_run_extra_gate",
+                    side_effect=lambda c, g: full_calls.append(f"extra:{g.name}"),
+                ),
+                mock.patch.object(dev_cli, "run_doctor", side_effect=lambda c: full_calls.append("doctor") or 0),
+                mock.patch.object(
+                    dev_cli,
+                    "run_restore",
+                    side_effect=lambda c, conf, rid, *a, **kw: full_calls.append(f"restore:{conf}:{rid}") or 0,
+                ),
+                mock.patch.object(dev_cli, "run_build", side_effect=lambda c, *a, **kw: full_calls.append("build") or 0),
+                mock.patch.object(dev_cli, "run_test", side_effect=lambda c, *a, **kw: full_calls.append("test") or 0),
+                mock.patch.object(dev_cli, "run_import", side_effect=lambda c, *a, **kw: full_calls.append("import") or 0),
+                mock.patch.object(dev_cli, "run_smoke", side_effect=lambda c, *a, **kw: full_calls.append("smoke") or 0),
+            ):
+                rc_full = dev_cli.run_check(cfg, release=False, timeout=60)
+            self.assertEqual(rc_full, 0)
+            self.assertEqual(
+                full_calls,
+                [
+                    "extra:pre-hook",
+                    "doctor",
+                    "restore:Release:None",
+                    "extra:post-hook",
                     "build",
                     "test",
                     "import",

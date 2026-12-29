@@ -18,7 +18,7 @@ Starting in `v5.1.0`, `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.
 - `ai/capability-map.json`: machine-readable capability map validated by CI against compiled Release API metadata, listing exact `packageId`, `entryTypes`, headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
 - `skills/gframework-*/SKILL.md`: focused `agentskills.io`-compliant consumer skills for Godot runtime/UI, persistence/saves, engine-free gameplay determinism, and source generators/analyzers.
 
-Pair these NuGet-bundled assets with `gframework-game-tools 2.1.0` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:
+Pair these NuGet-bundled assets with `gframework-game-tools 2.1.1` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:
 
 ```bash
 # 1. Discover installed capabilities and XML docs offline (reads Godot .godot/mono/temp/obj/project.assets.json and lockfiles)

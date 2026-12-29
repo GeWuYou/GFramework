@@ -211,7 +211,7 @@ internal sealed class MyConsoleArchitecture : Architecture
 | Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot.All`, `Godot`, `Godot.Acceptance`, `Godot.Testing`, `Godot.Yaml`, `Godot.Vfx`, and `Godot.Networking` |
 | Source generators & analyzers | `netstandard2.0` (compile-time only) | Zero runtime DLLs; run inside Roslyn during build |
 | Building this repository / running `Samples/` | .NET SDK `10.0.403` (or newer patch in the `10.0.4xx` band) | Enforced by repository root `global.json` (`rollForward: "latestPatch"`) |
-| Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (`gframework-game-tools 2.1.0` / `gft` CLI) | Optional; see [Developer Tools](../tools/index.md) |
+| Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (`gframework-game-tools 2.1.1` / `gft` CLI) | Optional; see [Developer Tools](../tools/index.md) |
 
 ## Upgrading from Godot 4.7 / 1.x {#migration-godot-4-8}
 

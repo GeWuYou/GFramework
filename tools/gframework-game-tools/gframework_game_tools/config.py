@@ -279,7 +279,7 @@ def _parse_extra_gates(raw: Mapping[str, Any]) -> tuple[ExtraGateConfig, ...]:
     seen_names: set[str] = set()
     for idx, item in enumerate(raw_extra):
         tbl = _expect_table(item, f"gates.extra[{idx}]")
-        _reject_unknown_keys(tbl, {"name", "command", "release_only", "timeout"}, f"gates.extra[{idx}]")
+        _reject_unknown_keys(tbl, {"name", "command", "release_only", "timeout", "after_restore"}, f"gates.extra[{idx}]")
         if "name" not in tbl or "command" not in tbl:
             raise ConfigError(f"gates.extra[{idx}] requires both 'name' and 'command'.")
         name = _expect_str(tbl["name"], f"gates.extra[{idx}].name")
@@ -292,6 +292,7 @@ def _parse_extra_gates(raw: Mapping[str, Any]) -> tuple[ExtraGateConfig, ...]:
             command=command,
             release_only=_expect_bool(tbl.get("release_only", False), f"gates.extra[{idx}].release_only"),
             timeout=_expect_int(tbl.get("timeout", 300), f"gates.extra[{idx}].timeout", min_value=1),
+            after_restore=_expect_bool(tbl.get("after_restore", False), f"gates.extra[{idx}].after_restore"),
         ))
     return tuple(out)
 

@@ -1,6 +1,6 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 2.1.0（零强制外部依赖的 Python 3.11+ 标准安装 wheel、声明式 gft CLI、离线 NuGet AI 发现与技能同步）与 MSBuild 构建版本注入。"
+description: "使用 gframework-game-tools 2.1.1（零强制外部依赖的 Python 3.11+ 标准安装 wheel、声明式 gft CLI、离线 NuGet AI 发现与技能同步）与 MSBuild 构建版本注入。"
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -29,17 +29,17 @@ difficulty: "intermediate"
 
 GFramework 提供与 C# 运行时完全解耦的配套开发工具：
 
-- **`tools/gframework-game-tools`（`2.1.0`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖离线 NuGet API 发现（`gft api search/show`）与有界 `AGENTS.md` / `.agents/skills/gframework-*` 同步（`gft ai sync`）、工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、自定义导出预设版本注入与布局校验、多域 gettext `.po` / 字体字形 / 强类型键静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁、发行版裁剪与 Conventional Commits 自动打标。
+- **`tools/gframework-game-tools`（`2.1.1`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖离线 NuGet API 发现（`gft api search/show`）与有界 `AGENTS.md` / `.agents/skills/gframework-*` 同步（`gft ai sync`）、工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、自定义导出预设版本注入与布局校验、多域 gettext `.po` / 字体字形 / 强类型键静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁、发行版裁剪与 Conventional Commits 自动打标。
 
-## GFramework 游戏开发工具箱（`2.1.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`2.1.1`） {#game-tools}
 
-`tools/gframework-game-tools` 在运行期**仅依赖 Python 3.11+ 标准库**（零强制第三方包）。从 `2.0.0` 起（并在 `2.1.0` 扩展离线 AI 发现与技能同步能力），工具箱以标准 wheel（`gframework_game_tools-2.1.0-py3-none-any.whl`）随 GFramework GitHub Release 一并发布，并通过项目根目录的 `game_tools.toml` 与 `gft` 命令驱动所有常规工作流；游戏仓库只需维护项目配置与少量领域自定义脚本，不再需要在每个项目中复制一整份 `dev.py` 与 `auto_tag.py`。
+`tools/gframework-game-tools` 在运行期**仅依赖 Python 3.11+ 标准库**（零强制第三方包）。从 `2.0.0` 起（并在 `2.1.1` 扩展离线 AI 发现与技能同步能力），工具箱以标准 wheel（`gframework_game_tools-2.1.1-py3-none-any.whl`）随 GFramework GitHub Release 一并发布，并通过项目根目录的 `game_tools.toml` 与 `gft` 命令驱动所有常规工作流；游戏仓库只需维护项目配置与少量领域自定义脚本，不再需要在每个项目中复制一整份 `dev.py` 与 `auto_tag.py`。
 
 ### 安装与快速开始 {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.1.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools 包"]
+    REL["GitHub Release (gframework_game_tools-2.1.1-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools 包"]
     TOML["游戏仓库 game_tools.toml"] --> CLI
     CLI --> WORKFLOW["api / ai sync / check / build / test / import / smoke / export / auto-tag"]
 ```
@@ -49,7 +49,7 @@ flowchart LR
 ```bash
 # 校验下载的 wheel 摘要并离线安装
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.1.0-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.1.1-py3-none-any.whl
 
 # 或在 GFramework 源码仓库中以可编辑模式安装
 python3 -m pip install -e tools/gframework-game-tools
@@ -109,6 +109,17 @@ command = ["{python}", "scripts/custom_audit.py", "--check"]
 release_only = false
 timeout = 120
 
+[[gates.extra]]
+name = "ai-sync-check"
+command = ["gft", "ai", "sync", "--check"]
+after_restore = true
+timeout = 60
+```
+
+> **说明：** 标记为 `after_restore = true` 的扩展门禁会在 `gft check` 完成 `gft restore` 后立即执行（确保冷缓存 CI 已还原 NuGet 资产），并会在 `gft check --gates-only` 模式下有意跳过。若需在非完整 `gft check` 流程中单独校验 AI 上下文同步，请直接执行 `gft ai sync --check`。
+
+```toml
+
 [export]
 default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
@@ -163,18 +174,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### 从 `vendor.py` 迁移与遗留兼容 {#vendoring}
 
-从 `1.7.0` 及更早版本的源码 vendor 布局迁移到 `2.1.0`：
+从 `1.7.0` 及更早版本的源码 vendor 布局迁移到 `2.1.1`：
 
-1. 在本地或 CI 环境安装 `gframework_game_tools-2.1.0-py3-none-any.whl`。
+1. 在本地或 CI 环境安装 `gframework_game_tools-2.1.1-py3-none-any.whl`。
 2. 在游戏仓库根目录新增 `game_tools.toml`，将原有 `dev.py` 中的项目路径、门禁配置、导出预设与自定义检查迁移至 `[project]`、`[gates]`、`[[gates.extra]]` 和 `[export]`。
 3. 删除仓库内复用的 `scripts/gframework_game_tools/` 目录与重复样板脚本，将 CI 与本地入口切换为 `gft check` / `gft export` / `gft auto-tag`。
 
-对于尚未切换到 wheel 的离线仓库，遗留的 `vendor.py` 仍保持兼容（需显式匹配版本号 `2.1.0`）：
+对于尚未切换到 wheel 的离线仓库，遗留的 `vendor.py` 仍保持兼容（需显式匹配版本号 `2.1.1`）：
 
 ```bash
 # 遗留兼容：同步或校验本地 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 2.1.0
-python3 vendor.py /path/to/game/scripts --version 2.1.0 --check
+python3 vendor.py /path/to/game/scripts --version 2.1.1
+python3 vendor.py /path/to/game/scripts --version 2.1.1 --check
 ```
 
 若修改了 `tools/gframework-game-tools` 中的共享模块，请先运行其完整单元测试：
@@ -188,7 +199,7 @@ python3 -m unittest discover -p "test_*.py" -v
 不要直接在游戏仓库中魔改工具箱源码；若仍在使用 `vendor.py`，`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的模块（`2.1.0`） {#modules}
+### 包含的模块（`2.1.1`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
