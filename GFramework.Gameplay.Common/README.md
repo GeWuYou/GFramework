@@ -8,7 +8,7 @@
 
 - **层级玩法标签**：`GameplayTag`、`GameplayTagSet`（O(1) 计数叠加）与 `GameplayTagQuery` / `GameplayTagQueryBuilder`（`RequireAll` / `RequireAny` / `BlockAny` 与嵌套布尔组合）。
 - **确定性随机、哈希与洗牌**：`DeterministicSeed`、`DeterministicStateHasher`（流式 FNV-1a 64 位）、`DeterministicRandom`（`Fork` / `Derive` / `NextRange` / `Pick` / `Shuffle` / `PickWeightedIndex`）与支持快照恢复的 `ShuffleBag<T>`。
-- **规则与调试工具**：零反射 NativeAOT `EmbeddedRules.ReadJson<T>(..., JsonTypeInfo<T>)`、`EventBuffer`、`BoundedExpressionEvaluator`（支持自定义数值/字符串函数与 `TryValidate`）、`SlashCommandRegistry`、`FrameBudgetOptions.ForRefreshRate` 与 `FeedbackDensityGovernor`。
+- **规则与调试工具**：零反射 NativeAOT `EmbeddedRules.ReadJson<T>(..., JsonTypeInfo<T>)`、`EventBuffer`、`BoundedExpressionEvaluator`（支持自定义数值/字符串函数与 `TryValidate`）、`SlashCommandRegistry`、`FrameBudgetOptions.ForRefreshRate`、`FeedbackDensityGovernor` 与 `DirtyFlushDebouncePolicy`（脏态防抖/节流刷盘窗口策略）。
 
 可独立安装在任意纯 C# 领域工程中，不依赖引擎、DI 容器或 `GeWuYou.GFramework.Core`。
 
@@ -20,7 +20,7 @@ Standalone, engine-free, DI-free gameplay primitives for .NET 10 (`IsAotCompatib
 
 - **Hierarchical gameplay tags**: `GameplayTag`, O(1) ref-counted `GameplayTagSet`, and composable `GameplayTagQuery` / `GameplayTagQueryBuilder` (`RequireAll`, `RequireAny`, `BlockAny`, nested predicates).
 - **Deterministic randomness & hashing**: `DeterministicSeed`, `DeterministicStateHasher` (streaming FNV-1a 64-bit), `DeterministicRandom` (`Fork`, `Derive`, `NextRange`, `Pick`, `Shuffle`, `PickWeightedIndex`), and snapshot-capable `ShuffleBag<T>`.
-- **Rules & runtime helpers**: reflection-free NativeAOT `EmbeddedRules.ReadJson<T>(..., JsonTypeInfo<T>)`, `EventBuffer`, `BoundedExpressionEvaluator` (custom numeric/string resolvers & `TryValidate`), `SlashCommandRegistry`, `FrameBudgetOptions.ForRefreshRate`, and `FeedbackDensityGovernor`.
+- **Rules & runtime helpers**: reflection-free NativeAOT `EmbeddedRules.ReadJson<T>(..., JsonTypeInfo<T>)`, `EventBuffer`, `BoundedExpressionEvaluator` (custom numeric/string resolvers & `TryValidate`), `SlashCommandRegistry`, `FrameBudgetOptions.ForRefreshRate`, `FeedbackDensityGovernor`, and `DirtyFlushDebouncePolicy` (deterministic dirty-flush debounce & throttle policy).
 
 Install directly into any pure C# project with zero engine or container setup.
 
