@@ -111,11 +111,7 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
     /// <summary>Locks protect mutations only; publish reads an immutable sorted snapshot lock-free.</summary>
     private sealed class Channel<T>(Action<int> countChanged)
     {
-#if NET9_0_OR_GREATER
         private readonly System.Threading.Lock _gate = new();
-#else
-        private readonly object _gate = new();
-#endif
         private readonly List<Registration<T>> _registrations = [];
         private volatile Registration<T>[] _snapshot = [];
         private bool _removed;

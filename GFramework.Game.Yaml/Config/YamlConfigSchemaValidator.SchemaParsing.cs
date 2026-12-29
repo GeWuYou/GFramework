@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载 JSON Schema 节点解析与不支持关键字预检逻辑。

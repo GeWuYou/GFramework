@@ -3,7 +3,7 @@
 
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载条件对象 schema（if/then/else）与内联目标字段一致性校验逻辑。

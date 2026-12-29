@@ -24,11 +24,7 @@ public sealed class InMemorySteamLeaderboardClient(
     Func<ulong>? localSteamIdProvider = null,
     Func<string>? localPersonaNameProvider = null) : ISteamLeaderboardClient
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly Func<bool> _availabilityProbe = availabilityProbe ?? (static () => true);
     private readonly Func<ulong> _localSteamIdProvider = localSteamIdProvider ?? (static () => 76561199000000001UL);
     private readonly Func<string> _localPersonaNameProvider = localPersonaNameProvider ?? (static () => "MockPlayer");

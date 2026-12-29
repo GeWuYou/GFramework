@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using GFramework.Game.Abstractions.Config;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载 YAML 节点与对象结构关键字运行时校验逻辑。

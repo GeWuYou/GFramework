@@ -3,9 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-#if NET9_0_OR_GREATER
 using System.Threading;
-#endif
 
 namespace GFramework.Networking.Authority;
 
@@ -18,11 +16,7 @@ namespace GFramework.Networking.Authority;
 /// </remarks>
 public sealed class PeerSeatRateLimiter
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
 
     private readonly Dictionary<int, long> _lastAcceptedTicksBySeat = [];
     private readonly long _cooldownTicks;

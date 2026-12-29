@@ -4,11 +4,11 @@
 using System.IO;
 using GFramework.Core.Abstractions.Events;
 using GFramework.Game.Abstractions.Config;
-using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Godot.Extensions;
 using FileAccess = Godot.FileAccess;
 
-namespace GFramework.Godot.Config;
+namespace GFramework.Godot.Yaml.Config;
 
 /// <summary>
 ///     为 Godot 运行时提供 YAML 配置加载适配层。

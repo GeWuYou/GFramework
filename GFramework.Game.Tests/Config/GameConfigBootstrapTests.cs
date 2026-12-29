@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Config.Generated;
 using NUnit.Framework;
 

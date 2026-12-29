@@ -44,7 +44,7 @@ public class SchemaConfigGeneratorSnapshotTests
                                                     }
                                                 }
 
-                                                namespace GFramework.Game.Config
+                                                namespace GFramework.Game.Yaml.Config
                                                 {
                                                     public sealed class YamlConfigLoader
                                                     {

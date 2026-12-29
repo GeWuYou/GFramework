@@ -5,7 +5,7 @@ using System.IO;
 using GFramework.Godot.Extensions;
 using FileAccess = Godot.FileAccess;
 
-namespace GFramework.Godot.Config;
+namespace GFramework.Godot.Yaml.Config;
 
 /// <summary>
 ///     抽象 <see cref="GodotYamlConfigLoader" /> 与具体宿主环境之间的 Godot 路径和文件访问边界。

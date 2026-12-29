@@ -1,7 +1,7 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using GFramework.Gameplay.Common;
 using GFramework.Gameplay.Common.Commands;
 using GFramework.Gameplay.Grid;

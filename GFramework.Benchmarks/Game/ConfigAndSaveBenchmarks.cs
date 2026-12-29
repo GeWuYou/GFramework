@@ -13,6 +13,7 @@ using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Config;
+using GFramework.Game.Yaml.Config;
 using GFramework.Game.Data;
 using RuntimeJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 

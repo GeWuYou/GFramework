@@ -109,18 +109,16 @@ public sealed class SettingsSystem : ISettingsSystem
     }
 
     /// <summary>Publishes application results while allowing independent applicators to continue after failure.</summary>
-    /// <param name="section">Settings applicator.</param>
+    /// <param name="applicator">Settings applicator.</param>
     /// <param name="cancellationToken">Cancels admission or a cancellable applicator.</param>
-    private async Task<Exception?> TryApplyAsync(ISettingsSection section, CancellationToken cancellationToken)
+    private async Task<Exception?> TryApplyAsync(IApplyAbleSettings applicator, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (section is not IApplyAbleSettings applicator)
-            return null;
-        ObserverNotification.Notify(_publishEvent, (object)new SettingsApplyingEvent<ISettingsSection>(section), _observerLogger);
+        ObserverNotification.Notify(_publishEvent, (object)new SettingsApplyingEvent<IApplyAbleSettings>(applicator), _observerLogger);
         try
         {
             await _dispatcher.InvokeAsync(() => applicator.ApplyAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            ObserverNotification.Notify(_publishEvent, (object)new SettingsAppliedEvent<ISettingsSection>(section, success: true), _observerLogger);
+            ObserverNotification.Notify(_publishEvent, (object)new SettingsAppliedEvent<IApplyAbleSettings>(applicator, success: true), _observerLogger);
             return null;
         }
         catch (OperationCanceledException)
@@ -129,7 +127,7 @@ public sealed class SettingsSystem : ISettingsSystem
         }
         catch (Exception exception)
         {
-            ObserverNotification.Notify(_publishEvent, (object)new SettingsAppliedEvent<ISettingsSection>(section, success: false, exception), _observerLogger);
+            ObserverNotification.Notify(_publishEvent, (object)new SettingsAppliedEvent<IApplyAbleSettings>(applicator, success: false, exception), _observerLogger);
             return exception;
         }
     }

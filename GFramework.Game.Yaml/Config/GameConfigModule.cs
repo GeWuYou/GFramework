@@ -9,7 +9,7 @@ using GFramework.Core.Architectures;
 using GFramework.Game.Abstractions.Config;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>Describes a game configuration registry and one asynchronous initial-load participant.</summary>
 /// <remarks>The module is instance-bound. Initial load precedes normal components through explicit order -100.</remarks>

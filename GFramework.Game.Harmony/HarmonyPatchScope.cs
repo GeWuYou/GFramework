@@ -14,11 +14,7 @@ internal sealed class HarmonyPatchScope : IModPatchService, IGameModServiceScope
 {
     private readonly HarmonyEngine _engine;
     private readonly object _owner;
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private bool _closed;
     private bool _failed;
 

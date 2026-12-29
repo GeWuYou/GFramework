@@ -44,11 +44,7 @@ public sealed class SceneTransitionCoordinator(
     private readonly PauseGroup _pauseGroup = pauseGroup;
     private readonly AsyncLocal<bool> _inTransition = new();
     private readonly CancellationTokenSource _stopCts = new();
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _queueLock = new();
-#else
-    private readonly object _queueLock = new();
-#endif
     private Task _tail = Task.CompletedTask;
     private Task? _stopTask;
     private volatile bool _stopping;

@@ -25,7 +25,6 @@ public static class ObserverNotification
     {
         if (observers is null)
             return;
-#if NET9_0_OR_GREATER
         foreach (var entry in Delegate.EnumerateInvocationList(observers))
         {
             try
@@ -37,19 +36,6 @@ public static class ObserverNotification
                 Report(error, logger, reportError);
             }
         }
-#else
-        foreach (var entry in observers.GetInvocationList())
-        {
-            try
-            {
-                ((Action<T>)entry)(value);
-            }
-            catch (Exception error)
-            {
-                Report(error, logger, reportError);
-            }
-        }
-#endif
     }
 
     /// <summary>Notifies each direct event subscriber, preserving sender and payload identity.</summary>
@@ -65,7 +51,6 @@ public static class ObserverNotification
     {
         if (observers is null)
             return;
-#if NET9_0_OR_GREATER
         foreach (var entry in Delegate.EnumerateInvocationList(observers))
         {
             try
@@ -77,19 +62,6 @@ public static class ObserverNotification
                 Report(error, logger, reportError);
             }
         }
-#else
-        foreach (var entry in observers.GetInvocationList())
-        {
-            try
-            {
-                ((EventHandler<TEventArgs>)entry)(sender, args);
-            }
-            catch (Exception error)
-            {
-                Report(error, logger, reportError);
-            }
-        }
-#endif
     }
 
     /// <summary>Contains diagnostic failures as well; diagnostics must never veto a committed operation.</summary>

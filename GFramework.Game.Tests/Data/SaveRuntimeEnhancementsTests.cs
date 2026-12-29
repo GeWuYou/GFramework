@@ -539,9 +539,9 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
-    /// <summary>验证 GuardedSaveWorkflow 保持 v4.0.0 具体 GuardedDocumentSlot 属性兼容，并通过 ProfileDocumentSlot/CheckpointDocumentSlot 暴露抽象接口槽。</summary>
+    /// <summary>验证 GuardedSaveWorkflow 直接通过 ProfileSlot 与 CheckpointSlot 暴露抽象接口槽。</summary>
     [Test]
-    public void GuardedSaveWorkflow_SlotProperties_Should_PreserveConcreteCompatibilityAndExposeInterfaceSlots()
+    public void GuardedSaveWorkflow_SlotProperties_Should_ExposeInterfaceSlotsDirectly()
     {
         var storage = new InMemoryStorage();
         using var concreteProfile = new GuardedDocumentSlot<VersionedDoc>(storage, "p.json", SerializeUtf8, ParseUtf8);
@@ -551,14 +551,12 @@ public sealed class SaveRuntimeEnhancementsTests
             concreteCheckpoint,
             ownsSlots: false);
 
-        GuardedDocumentSlot<VersionedDoc> legacyProfileSlot = concreteWorkflow.ProfileSlot;
-        GuardedDocumentSlot<VersionedDoc> legacyCheckpointSlot = concreteWorkflow.CheckpointSlot;
+        IGuardedDocumentSlot<VersionedDoc> profileSlot = concreteWorkflow.ProfileSlot;
+        IGuardedDocumentSlot<VersionedDoc> checkpointSlot = concreteWorkflow.CheckpointSlot;
         Assert.Multiple(() =>
         {
-            Assert.That(legacyProfileSlot, Is.SameAs(concreteProfile));
-            Assert.That(legacyCheckpointSlot, Is.SameAs(concreteCheckpoint));
-            Assert.That(concreteWorkflow.ProfileDocumentSlot, Is.SameAs(concreteProfile));
-            Assert.That(concreteWorkflow.CheckpointDocumentSlot, Is.SameAs(concreteCheckpoint));
+            Assert.That(profileSlot, Is.SameAs(concreteProfile));
+            Assert.That(checkpointSlot, Is.SameAs(concreteCheckpoint));
         });
 
         var customProfile = new FakeGuardedSlot<VersionedDoc>();
@@ -566,10 +564,8 @@ public sealed class SaveRuntimeEnhancementsTests
         using var customWorkflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(customProfile, customCheckpoint);
         Assert.Multiple(() =>
         {
-            Assert.That(customWorkflow.ProfileDocumentSlot, Is.SameAs(customProfile));
-            Assert.That(customWorkflow.CheckpointDocumentSlot, Is.SameAs(customCheckpoint));
-            Assert.That(() => customWorkflow.ProfileSlot, Throws.InvalidOperationException);
-            Assert.That(() => customWorkflow.CheckpointSlot, Throws.InvalidOperationException);
+            Assert.That(customWorkflow.ProfileSlot, Is.SameAs(customProfile));
+            Assert.That(customWorkflow.CheckpointSlot, Is.SameAs(customCheckpoint));
         });
     }
 

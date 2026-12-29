@@ -11,6 +11,7 @@ using GFramework.Game.Abstractions.Modding;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Content;
+using GFramework.Game.Yaml.Content;
 using GFramework.Game.Modding;
 
 namespace GFramework.Game.Tests.Modding;
@@ -186,7 +187,8 @@ public sealed class GameModHostTests
         using var workspace = new ModWorkspace();
         workspace.AddMod("alpha", "one");
         var custom = new EngineHostContext();
-        var game = custom.LoadFromAssemblyPath(typeof(GameModHost).Assembly.Location);
+        var modding = custom.LoadFromAssemblyPath(typeof(GameModHost).Assembly.Location);
+        var game = custom.LoadFromAssemblyPath(typeof(ContentPackDiscovery).Assembly.Location);
         var contracts = custom.LoadFromAssemblyPath(typeof(IGameMod).Assembly.Location);
         var contextType = contracts.GetType(typeof(IGameModContext).FullName!, throwOnError: true)!;
         Assert.That(contextType.GetProperty("Services")!.PropertyType, Is.Not.SameAs(typeof(IServiceProvider)),
@@ -206,13 +208,13 @@ public sealed class GameModHostTests
             .Single(static method => string.Equals(method.Name, "Resolve", StringComparison.Ordinal) &&
                                      method.GetParameters().Length == 3);
         var plan = resolveMethod.Invoke(null, [packages, profile, compatibility])!;
-        var options = Activator.CreateInstance(game.GetType(typeof(GameModHostOptions).FullName!, throwOnError: true)!)!;
+        var options = Activator.CreateInstance(modding.GetType(typeof(GameModHostOptions).FullName!, throwOnError: true)!)!;
         options.GetType().GetProperty("GameId")!.SetValue(options, "test");
         options.GetType().GetProperty("CodeApiVersion")!.SetValue(options, "1.0.0");
         var trust = options.GetType().GetProperty("TrustPolicy")!;
         var stamp = Expression.Parameter(trust.PropertyType.GetGenericArguments()[0], "stamp");
         trust.SetValue(options, Expression.Lambda(trust.PropertyType, Expression.Constant(true), stamp).Compile());
-        var hostType = game.GetType(typeof(GameModHost).FullName!, throwOnError: true)!;
+        var hostType = modding.GetType(typeof(GameModHost).FullName!, throwOnError: true)!;
         var host = await InvokeResultAsync(hostType.GetMethod("PrepareAsync")!.Invoke(null,
             [plan, options, (object)CancellationToken.None])!).ConfigureAwait(false);
         try

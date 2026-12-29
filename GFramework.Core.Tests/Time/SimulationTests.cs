@@ -3,7 +3,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using GFramework.Gameplay.Common;
 using GFramework.Gameplay.Grid;
 

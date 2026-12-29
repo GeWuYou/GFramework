@@ -3,7 +3,7 @@
 
 using System.IO;
 
-namespace GFramework.Godot.Config;
+namespace GFramework.Godot.Yaml.Config;
 
 /// <summary>
 ///     描述一个 Godot YAML 配置表在资源目录中的来源信息。

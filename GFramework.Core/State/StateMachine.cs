@@ -25,11 +25,7 @@ public partial class StateMachine : IStateMachine, IAsyncDestroyable
     /// </summary>
     public const int DefaultMaxQueuedTransitionDepth = 32;
 
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly AsyncLocal<CallbackScope?> _callbackScope = new();
     private readonly Dictionary<Type, IState> _states = [];

@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Config;
 using YamlDotNet.Serialization.NamingConventions;
 using YamlDotNet.Serialization;
 
-namespace GFramework.Game.Config;
+namespace GFramework.Game.Yaml.Config;
 
 /// <summary>
 ///     承载 YAML 配置热重载文件监听与增量刷新会话实现。
@@ -59,13 +59,7 @@ public sealed partial class YamlConfigLoader
             new(StringComparer.Ordinal);
 
         private readonly IDeserializer _deserializer;
-#if NET9_0_OR_GREATER
-        // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
         private readonly Lock _gate = new();
-#else
-        // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
-        private readonly object _gate = new();
-#endif
         private readonly string _normalizedRootPath;
         private readonly Action<string>? _onTableReloaded;
         private readonly Action<string, Exception>? _onTableReloadFailed;

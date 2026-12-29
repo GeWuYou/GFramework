@@ -10,11 +10,7 @@ internal sealed class SceneOperationQueue(IGameDispatcher dispatcher)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly AsyncLocal<bool> _executing = new();
-#if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _stopLock = new();
-#else
-    private readonly object _stopLock = new();
-#endif
     private volatile bool _stopping;
     private Task? _stop;
 

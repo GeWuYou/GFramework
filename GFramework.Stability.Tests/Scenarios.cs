@@ -10,7 +10,7 @@ using Arch.Core;
 using GFramework.Benchmarks.Core;
 using GFramework.Core.Events;
 using GFramework.Core.Pool;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using GFramework.Ecs.Arch;
 using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Game.Abstractions.Data;

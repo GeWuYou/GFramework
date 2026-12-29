@@ -3,9 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-#if NET9_0_OR_GREATER
 using System.Threading;
-#endif
 using GFramework.Networking.Abstractions.Authority;
 
 namespace GFramework.Networking.Authority;
@@ -21,11 +19,7 @@ namespace GFramework.Networking.Authority;
 /// </remarks>
 public sealed class SeatCommandSequenceGuard<TVerdict>
 {
-#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
-#else
-    private readonly object _gate = new();
-#endif
 
     private readonly Dictionary<int, SeatSequenceEntry> _entries = [];
     private long _nextAcceptToken;

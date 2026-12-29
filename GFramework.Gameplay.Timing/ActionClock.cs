@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     确定性回合制 / ATB 能量条行动时钟调度器：

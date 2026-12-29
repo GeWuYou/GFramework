@@ -72,7 +72,7 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine();
         builder.AppendLine("        /// <summary>");
         builder.AppendLine(
-            "        ///     Gets the runtime registration name used by <see cref=\"global::GFramework.Game.Config.YamlConfigLoader\" />.");
+            "        ///     Gets the runtime registration name used by <see cref=\"global::GFramework.Game.Yaml.Config.YamlConfigLoader\" />.");
         builder.AppendLine("        /// </summary>");
         builder.AppendLine("        public string TableName { get; }");
         builder.AppendLine();
@@ -234,7 +234,7 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine(
             "    /// <param name=\"options\">Optional aggregate registration filters and comparer overrides. When null, every generated table remains eligible.</param>");
         builder.AppendLine(
-            "    /// <returns>A deterministic metadata snapshot in the same order used by <see cref=\"GeneratedConfigRegistrationExtensions.RegisterAllGeneratedConfigTables(global::GFramework.Game.Config.YamlConfigLoader, GeneratedConfigRegistrationOptions?)\" />.</returns>");
+            "    /// <returns>A deterministic metadata snapshot in the same order used by <see cref=\"GeneratedConfigRegistrationExtensions.RegisterAllGeneratedConfigTables(global::GFramework.Game.Yaml.Config.YamlConfigLoader, GeneratedConfigRegistrationOptions?)\" />.</returns>");
         builder.AppendLine(
             "    public static global::System.Collections.Generic.IReadOnlyList<TableMetadata> GetTablesForRegistration(GeneratedConfigRegistrationOptions? options = null)");
         builder.AppendLine("    {");
@@ -431,8 +431,8 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine(
             "    /// <exception cref=\"global::System.ArgumentNullException\">When <paramref name=\"loader\"/> is null.</exception>");
         builder.AppendLine(
-            "    public static global::GFramework.Game.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(");
-        builder.AppendLine("        this global::GFramework.Game.Config.YamlConfigLoader loader)");
+            "    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(");
+        builder.AppendLine("        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (loader is null)");
         builder.AppendLine("        {");
@@ -464,8 +464,8 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine(
             "    /// <exception cref=\"global::System.ArgumentNullException\">When <paramref name=\"loader\"/> is null.</exception>");
         builder.AppendLine(
-            "    public static global::GFramework.Game.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(");
-        builder.AppendLine("        this global::GFramework.Game.Config.YamlConfigLoader loader,");
+            "    public static global::GFramework.Game.Yaml.Config.YamlConfigLoader RegisterAllGeneratedConfigTables(");
+        builder.AppendLine("        this global::GFramework.Game.Yaml.Config.YamlConfigLoader loader,");
         builder.AppendLine("        GeneratedConfigRegistrationOptions? options)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (loader is null)");

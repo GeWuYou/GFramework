@@ -7,14 +7,9 @@
     <!-- import parent: https://docs.microsoft.com/en-us/visualstudio/msbuild/customize-your-build -->
     <PropertyGroup>
         <TargetFramework>netstandard2.0</TargetFramework>
-        <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+        <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
         <EmbedUntrackedSources>true</EmbedUntrackedSources>
-        <!--
-        we use a higher version than supported by the target framework to have nullable types and other nice features
-        (a lot of features get polyfilled by Meziantou.Polyfill)
-        however we need to be careful with the available features!
-        -->
-        <LangVersion>preview</LangVersion>
+        <LangVersion>latest</LangVersion>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Meziantou.Polyfill"/>

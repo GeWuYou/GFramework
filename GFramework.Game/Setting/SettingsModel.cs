@@ -38,15 +38,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     private readonly ConcurrentDictionary<Type, ISettingsData> _data = new();
     private readonly ConcurrentDictionary<Type, Func<ISettingsData, ISettingsData>> _cloners = new();
     private readonly ConcurrentDictionary<Type, Dictionary<int, ISettingsMigration>> _migrationCache = new();
-#if NET9_0_OR_GREATER
-    // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _migrationMapLock = new();
     private readonly System.Threading.Lock _saveCoalesceLock = new();
-#else
-    // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
-    private readonly object _migrationMapLock = new();
-    private readonly object _saveCoalesceLock = new();
-#endif
     private readonly ConcurrentDictionary<(Type type, int from), ISettingsMigration> _migrations = new();
     private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
     private readonly AsyncLocal<bool> _inSaveExecution = new();
@@ -584,19 +577,15 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     private static ISettingsData ApplySettingsMigration(ISettingsMigration migration, ISettingsData currentData)
     {
         var fromVersion = currentData.Version;
-        var migrated = migration.Migrate(currentData);
-        if (migrated is not ISettingsData migratedData)
+        var migrated = migration.Migrate(currentData) ?? throw new InvalidOperationException(
+            string.Create(CultureInfo.InvariantCulture, $"Settings migration for {migration.SettingsType.Name} from version {fromVersion} must return a non-null {nameof(ISettingsData)} instance."));
+
+        if (!migration.SettingsType.IsInstanceOfType(migrated))
         {
             throw new InvalidOperationException(
-                string.Create(CultureInfo.InvariantCulture, $"Settings migration for {migration.SettingsType.Name} from version {fromVersion} must return {nameof(ISettingsData)}."));
+                string.Create(CultureInfo.InvariantCulture, $"Settings migration for {migration.SettingsType.Name} from version {fromVersion} returned incompatible data type {migrated.GetType().Name}."));
         }
 
-        if (!migration.SettingsType.IsInstanceOfType(migratedData))
-        {
-            throw new InvalidOperationException(
-                string.Create(CultureInfo.InvariantCulture, $"Settings migration for {migration.SettingsType.Name} from version {fromVersion} returned incompatible data type {migratedData.GetType().Name}."));
-        }
-
-        return migratedData;
+        return migrated;
     }
 }

@@ -3,7 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using GFramework.Gameplay.Common;
 using GFramework.Gameplay.Grid;
 using NUnit.Framework;

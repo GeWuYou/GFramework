@@ -32,7 +32,10 @@
         <ProjectReference Include="..\GFramework.Ecs.Arch\GFramework.Ecs.Arch.csproj" />
         <ProjectReference Include="..\GFramework.Game.Abstractions\GFramework.Game.Abstractions.csproj" />
         <ProjectReference Include="..\GFramework.Game\GFramework.Game.csproj" />
+        <ProjectReference Include="..\GFramework.Game.Modding\GFramework.Game.Modding.csproj" />
         <ProjectReference Include="..\GFramework.Game.Yaml\GFramework.Game.Yaml.csproj" />
+        <ProjectReference Include="..\GFramework.Gameplay.Common\GFramework.Gameplay.Common.csproj" />
+        <ProjectReference Include="..\GFramework.Gameplay.Timing\GFramework.Gameplay.Timing.csproj" />
         <ProjectReference Include="..\GFramework.Gameplay.Stats\GFramework.Gameplay.Stats.csproj" />
     </ItemGroup>
 

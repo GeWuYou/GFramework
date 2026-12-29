@@ -3,7 +3,7 @@
 
 using System;
 
-namespace GFramework.Core.Time;
+namespace GFramework.Gameplay.Timing;
 
 /// <summary>
 ///     提供确定性的固定步长模拟时钟累加器，支持单次推进步数上限、时间倍率、暂停与状态重置。

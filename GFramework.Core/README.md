@@ -10,7 +10,7 @@
 - **事件与响应式状态**：同步 `IEventBus` / `EventBus`、实例级 `EasyEvents`（v4.0 已移除静态全局总线）、`BindableProperty<T>`、`PriorityEvent<T>`、`FilterableEvent<T>` 与 `WeakEvent<T>`。
 - **层级状态机（HFSM）**：`StateMachine` 支持 `IHierarchicalState` 父子状态、类型化载荷（`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`）、安全重入 `QueueTransition`、显式自转换与可取消 `StopAsync(CancellationToken)`。
 - **本地化运行时**：`LocalizationManager` 支持可插拔 `ILocalizationTableSource`（文件/内存/JSON）、BCP-47 回退链、CLDR 复数规则与无锁不可变快照热重载。
-- **对象池与协程**：通用泛型 `ObjectPool<T>` / `PooledObject<T>`、`StringBuilderPool.RentScoped`、`FixedTimestepClock`（转发自 `Gameplay.Timing`），以及池化 `ValueTask` 等待与分组时间倍率协程调度器。
+- **对象池与协程**：通用泛型 `ObjectPool<T>` / `PooledObject<T>`、`StringBuilderPool.RentScoped`，以及池化 `ValueTask` 等待与分组时间倍率协程调度器（确定性模拟步长与动作手感原语请按需安装 `GeWuYou.GFramework.Gameplay.Timing`）。
 - **运行时诊断**：`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`FrameTimeHistogram` 与受字节预算约束的 `ZipDiagnosticBundleWriter`。
 
 本包自动引入 `GeWuYou.GFramework.Core.Abstractions`；仅需共享接口的类库可直接引用契约包，需要枚举/优先级代码生成时另装 `GeWuYou.GFramework.Core.SourceGenerators`。
@@ -25,7 +25,7 @@ A lightweight, NativeAOT-compatible (`IsAotCompatible`) game runtime built on st
 - **Events & reactive state**: synchronous `IEventBus` / `EventBus`, instance-scoped `EasyEvents` (static global events removed in v4.0), `BindableProperty<T>`, `PriorityEvent<T>`, `FilterableEvent<T>`, and `WeakEvent<T>`.
 - **Hierarchical state machine (HFSM)**: `StateMachine` with `IHierarchicalState`, typed payloads (`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`), re-entrant `QueueTransition`, opt-in self-transitions, and cancellable `StopAsync(CancellationToken)`.
 - **Localization**: `LocalizationManager` with pluggable `ILocalizationTableSource` (file/memory/JSON), BCP-47 fallback chains, CLDR pluralization, and lock-free immutable snapshot reloads.
-- **Object pools & coroutines**: generic `ObjectPool<T>` / `PooledObject<T>`, `StringBuilderPool.RentScoped`, `FixedTimestepClock` (forwarded from `Gameplay.Timing`), and pooled `ValueTask` coroutine waits with per-group time scales.
+- **Object pools & coroutines**: generic `ObjectPool<T>` / `PooledObject<T>`, `StringBuilderPool.RentScoped`, and pooled `ValueTask` coroutine waits with per-group time scales (for deterministic step clocks and action-feel primitives, add `GeWuYou.GFramework.Gameplay.Timing`).
 - **Diagnostics**: `RuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `FrameTimeHistogram`, and budget-bounded `ZipDiagnosticBundleWriter`.
 
 Transitively brings in `GeWuYou.GFramework.Core.Abstractions`. Reference the abstractions package directly in shared libraries, and add `GeWuYou.GFramework.Core.SourceGenerators` for enum/priority code generation.

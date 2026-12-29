@@ -4,7 +4,7 @@
 -->
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <AssemblyName>FixturePrivate</AssemblyName>
         <RootNamespace>FixturePrivate</RootNamespace>
         <AssemblyVersion>2.0.0.0</AssemblyVersion>

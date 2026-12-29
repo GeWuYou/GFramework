@@ -18,9 +18,9 @@ public interface ISettingsChangedEvent
     }
 
     /// <summary>
-    ///     获取变更的设置实例
+    ///     获取变更的设置实例（批量事件中可为 <see langword="null" />）
     /// </summary>
-    ISettingsSection Settings
+    object? Settings
     {
         get;
     }
