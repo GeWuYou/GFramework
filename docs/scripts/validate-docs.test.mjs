@@ -609,14 +609,14 @@ test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnos
     const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
     assert.deepEqual(ok.errors, [])
 
-    // Now inject retired package, removed APIs inside code fence, and renamed diagnostic ID
+    // Now inject retired package, removed APIs inside code fence, retired tooling, and renamed diagnostic ID
     writeText(
       join(docsRoot, 'guide.md'),
       makePage({
         body: [
           '# Guide {#guide}',
           '',
-          'Install `GeWuYou.GFramework.Core.SourceGenerators.Abstractions`.',
+          'Install `GeWuYou.GFramework.Core.SourceGenerators.Abstractions` or `gframework-config-tool`.',
           '',
           '```csharp',
           'public sealed class LegacyHost : AbstractArchitecture { }',
@@ -633,6 +633,10 @@ test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnos
     assert.ok(
       failed.errors.some(e => e.includes('docs/guide.md') && e.includes('GeWuYou.GFramework.Core.SourceGenerators.Abstractions')),
       `Expected retired package error in docs/guide.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('gframework-config-tool')),
+      `Expected retired tooling error in docs/guide.md, got: ${failed.errors.join('; ')}`
     )
     assert.ok(
       failed.errors.some(e => e.includes('CLAUDE.md') && e.includes('Core.SourceGenerators.Abstractions')),

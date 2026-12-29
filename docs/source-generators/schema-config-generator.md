@@ -159,5 +159,4 @@ Schema property keys are normalized to PascalCase C# identifiers (for example `m
 ## Related pages {#related}
 
 - [Typed game configuration](../game/config-system.md)
-- [VS Code configuration tool](../game/config-tool.md)
 - [DLC and data mods](../game/content-packs.md)

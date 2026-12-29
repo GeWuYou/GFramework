@@ -197,7 +197,6 @@ export const DOC_SECTIONS: readonly DocSection[] = [
         items: [
           ['Game 概览', 'Game Overview', 'game/index'],
           ['类型化游戏配置', 'Typed Game Configuration', 'game/config-system'],
-          ['VS Code 配置工具', 'VS Code Configuration Tool', 'game/config-tool'],
           ['DLC 与资料型模组', 'DLC & Data Mods', 'game/content-packs'],
           ['代码模组与 Harmony', 'Code Mods & Harmony', 'game/code-mods']
         ]

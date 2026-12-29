@@ -60,7 +60,7 @@ flowchart TD
 
 | 任务 | 指南 | 核心公开 API |
 | --- | --- | --- |
-| 定义并加载类型化 YAML 配置表 | [类型化配置](./config-system.md) · [VS Code 配置工具](./config-tool.md) | `YamlConfigLoader`、`ConfigRegistry`、`GameConfigBootstrap` |
+| 定义并加载类型化 YAML 配置表 | [类型化配置](./config-system.md) | `YamlConfigLoader`、`ConfigRegistry`、`GameConfigBootstrap` |
 | 通过 DLC 与资料型模组扩展内容 | [DLC 与资料型模组](./content-packs.md) | `ContentPackDiscovery`、`ContentPackResolver`、`ContentCatalogLoader` |
 | 加载可信桌面 DLL 代码模组 | [代码模组与 Harmony](./code-mods.md) | `IGameMod`、`GameModHost`、`HarmonyModExtension` |
 | 持久化版本化文档与多槽位存档 | [数据与版本化存档](./data.md) | `VersionedDocumentStore<T>`、`GuardedDocumentSlot<T>`、`GuardedSaveWorkflow`、`SaveCatalogStore<TEntry, TPayload>` |

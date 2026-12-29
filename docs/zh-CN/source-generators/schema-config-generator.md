@@ -159,5 +159,4 @@ Schema 属性键会归一化为 PascalCase C# 标识符（例如 `max_hp` → `M
 ## 相关文档 {#related}
 
 - [类型化游戏配置](../game/config-system.md)
-- [VS Code 配置工具](../game/config-tool.md)
 - [DLC 与资料型模组](../game/content-packs.md)

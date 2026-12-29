@@ -66,15 +66,14 @@ The [v1.1.0 guide landing page](https://github.com/GeWuYou/GFramework/blob/v1.1.
 | Native Arch ECS lifecycle and frame telemetry | [Arch ECS](../ecs/index.md) |
 | Compile-time enum, config, CQRS, and Godot code generation | [Source Generators](../source-generators/index.md) |
 | Compile-time size, layer, composition-root, and lifecycle rules | [Roslyn Analyzers](../analyzers/index.md) |
-| Companion VS Code config tool and Python Godot dev toolkit | [Developer Tools](../tools/index.md) |
+| Companion Python Godot dev toolkit (`gft`) and build-version injection | [Developer Tools](../tools/index.md) |
 
 Browse [runnable examples](../tutorials/index.md), review [AI & LLM Docs Guide](../ai-docs.md), or consult [troubleshooting](../troubleshooting.md) when diagnosing an issue.
 
 ## Standalone Development Tools {#game-tools}
 
-GFramework provides two companion developer tools that stay completely decoupled from your runtime C# packages:
+GFramework provides companion developer tooling that stays completely decoupled from your runtime C# packages:
 
 - **Godot Game Tools (`tools/gframework-game-tools`)**: A zero-dependency Python 3.11+ installable wheel and declarative `gft` CLI for pinned `.NET`/Godot toolchain resolution, isolated Linux Xvfb capture and UI readability audits, export stamping, multi-domain `.po` localization catalog tooling, auto-tagging, and snapshot releases.
-- **VS Code Configuration Tool (`gframework-config-tool`)**: Visual schema-driven YAML editor for game configuration tables.
 
 See [Developer Tools](../tools/index.md) for wheel installation, `game_tools.toml` setup, `gft` CLI usage, and module documentation, or view the [tool source directory](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools).
