@@ -561,6 +561,42 @@ class AiSyncAndBudgetTests(unittest.TestCase):
                 rc_chk, _, err_chk = _run_cli(["--root", str(repo), "ai", "sync", "--check"])
                 self.assertEqual(rc_chk, 0, err_chk)
 
+    def test_repo_shipped_ai_capability_map_and_skills_sync_within_budget(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        cap_map = repo_root / "ai" / "capability-map.json"
+        skills_src = repo_root / "ai" / "skills"
+        self.assertTrue(cap_map.is_file(), f"Expected shipped capability map at {cap_map}")
+        self.assertTrue(skills_src.is_dir(), f"Expected shipped skills dir at {skills_src}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            rc, out, err = _run_cli([
+                "--root", str(workspace),
+                "ai", "sync",
+                "--capability-map", str(cap_map),
+                "--skills-source", str(skills_src),
+                "--json",
+            ])
+            self.assertEqual(rc, 0, err)
+            payload = json.loads(out)
+            self.assertLessEqual(payload["blockBytes"], 4096)
+            self.assertEqual(
+                sorted(payload["skillsAdded"]),
+                [
+                    "gframework-gameplay-determinism",
+                    "gframework-godot-runtime",
+                    "gframework-persistence-saves",
+                    "gframework-sourcegen-analyzers",
+                ],
+            )
+            rc_chk, _, err_chk = _run_cli([
+                "--root", str(workspace),
+                "ai", "sync", "--check",
+                "--capability-map", str(cap_map),
+                "--skills-source", str(skills_src),
+            ])
+            self.assertEqual(rc_chk, 0, err_chk)
+
 
 class AiEditorCliTests(unittest.TestCase):
     def test_ai_editor_help_status_install_and_call_wiring(self) -> None:

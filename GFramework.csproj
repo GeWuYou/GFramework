@@ -30,6 +30,14 @@
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>
         <None Include="packaging/_._" Pack="true" PackagePath="lib/net10.0/_._"/>
+        <None Include="ai\capability-map.json"
+              Pack="true"
+              PackagePath="ai"
+              Visible="false"/>
+        <None Include="ai\skills\**\*.md"
+              Pack="true"
+              PackagePath="skills/%(RecursiveDir)%(Filename)%(Extension)"
+              Visible="false"/>
     </ItemGroup>
 
     <!-- 聚合核心模块；保持默认元包零 YamlDotNet 反射依赖且 AOT 洁净 -->

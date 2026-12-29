@@ -75,6 +75,14 @@
               Pack="true"
               PackagePath="presets"
               Visible="false"/>
+        <None Include="..\ai\capability-map.json"
+              Pack="true"
+              PackagePath="ai"
+              Visible="false"/>
+        <None Include="..\ai\skills\**\*.md"
+              Pack="true"
+              PackagePath="skills/%(RecursiveDir)%(Filename)%(Extension)"
+              Visible="false"/>
         <None Include="README.md" Pack="true" PackagePath=""/>
     </ItemGroup>
 

@@ -1,6 +1,6 @@
 ---
 title: GFramework
-description: 面向 C# 与 Godot 4.8 .NET 游戏开发的模块化开源框架 v5.0.0——.NET 10 NativeAOT 核心、零反射 CQRS 与全异步存储、Godot.All、Godot.Acceptance、Game.Modding 与 7 项 Roslyn 自动修复。
+description: 面向 C# 与 Godot 4.8 .NET 游戏开发的模块化开源框架 v5.1.0——.NET 10 NativeAOT 核心、零反射 CQRS 与全异步存储、Godot.All、Godot.Acceptance、Game.Modding、8 项 Roslyn 自动修复与随 NuGet 分发的离线 AI 技能。
 layout: page
 sidebar: false
 ---

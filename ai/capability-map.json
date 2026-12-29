@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "capabilities": [
+    {
+      "id": "core-architecture",
+      "domain": "Core",
+      "intent": "Composition root, DI wiring, and ordered Initialize/Destroy lifecycle",
+      "packageId": "GeWuYou.GFramework.Core",
+      "entryTypes": [
+        "GFramework.Core.Architectures.Architecture",
+        "GFramework.Core.Architectures.ArchitectureConfiguration",
+        "GFramework.Core.Architectures.ArchitectureServiceCollectionExtensions"
+      ],
+      "headlessEscapeHatch": "Construct Architecture subclasses in plain C# unit tests via TestArchitectureHarness without Godot.",
+      "neverHandRoll": [
+        "Global service locators or static singletons",
+        "Injecting IServiceProvider into domain services"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "core-events-state",
+      "domain": "Core",
+      "intent": "Typed event bus, reactive properties, HFSM state machines, coroutines, and pause stack",
+      "packageId": "GeWuYou.GFramework.Core",
+      "entryTypes": [
+        "GFramework.Core.Events.EventBus",
+        "GFramework.Core.Property.BindableProperty<T>",
+        "GFramework.Core.State.StateMachine",
+        "GFramework.Core.Coroutine.CoroutineScheduler",
+        "GFramework.Core.Pause.PauseStackManager"
+      ],
+      "headlessEscapeHatch": "All Core primitives run directly in net10.0 tests with ManualTimeSource.",
+      "neverHandRoll": [
+        "Ad-hoc static event brokers without IDisposable unregistration",
+        "Boolean pause flags scattered across gameplay systems"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "testing-doubles",
+      "domain": "Testing",
+      "intent": "Deterministic unit-test harness, manual clock, and in-memory storage doubles",
+      "packageId": "GeWuYou.GFramework.Testing",
+      "entryTypes": [
+        "GFramework.Testing.Architectures.TestArchitectureHarness",
+        "GFramework.Testing.Time.ManualTimeSource",
+        "GFramework.Testing.Storage.InMemoryStorage"
+      ],
+      "headlessEscapeHatch": "Designed specifically for zero-engine NUnit tests with zero wall-clock sleeps.",
+      "neverHandRoll": [
+        "Task.Delay or DateTime.UtcNow polling inside gameplay unit tests",
+        "Temp-directory filesystem mocks when InMemoryStorage suffices"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "game-versioned-saves",
+      "domain": "Persistence",
+      "intent": "Atomic versioned saves, migration chains, save catalogs, and guarded workflows",
+      "packageId": "GeWuYou.GFramework.Game",
+      "entryTypes": [
+        "GFramework.Game.Data.VersionedDocumentStore<T>",
+        "GFramework.Game.Data.SaveCatalogStore<TEntry, TPayload>",
+        "GFramework.Game.Data.GuardedSaveWorkflow<TProfile, TCheckpoint>",
+        "GFramework.Game.Storage.ScopedStorage"
+      ],
+      "headlessEscapeHatch": "Pair VersionedDocumentStore<T> and GuardedSaveWorkflow with InMemoryStorage in plain C# tests.",
+      "neverHandRoll": [
+        "Direct System.IO.File.WriteAllText/WriteAllBytes save writes",
+        "Unversioned JSON save files without migration and backup guards"
+      ],
+      "skill": "gframework-persistence-saves"
+    },
+    {
+      "id": "game-settings-persistence",
+      "domain": "Persistence",
+      "intent": "Single-layer UTF-8 settings persistence with coalesced async flush and IAsyncDisposable shutdown",
+      "packageId": "GeWuYou.GFramework.Game",
+      "entryTypes": [
+        "GFramework.Game.Data.UnifiedSettingsDataRepository",
+        "GFramework.Game.Setting.SettingsModel<TRepository>"
+      ],
+      "headlessEscapeHatch": "Back UnifiedSettingsDataRepository with InMemoryStorage and source-generated JsonTypeInfo in unit tests.",
+      "neverHandRoll": [
+        "Custom ConfigFile or raw JSON settings writers without flush coalescing"
+      ],
+      "skill": "gframework-persistence-saves"
+    },
+    {
+      "id": "gameplay-autosave-debounce",
+      "domain": "Persistence",
+      "intent": "Engine-free dirty-state debounce and max-delay cap for coalesced autosaves",
+      "packageId": "GeWuYou.GFramework.Gameplay.Common",
+      "entryTypes": [
+        "GFramework.Gameplay.Common.Persistence.DirtyFlushDebouncePolicy",
+        "GFramework.Gameplay.Common.Persistence.DirtyFlushDebounceOptions"
+      ],
+      "headlessEscapeHatch": "Drive Advance(deltaSeconds) deterministically with no timers, threads, or engine nodes.",
+      "neverHandRoll": [
+        "Ad-hoc autosave float timers, max-wait counters, and re-entrant flush flags"
+      ],
+      "skill": "gframework-persistence-saves"
+    },
+    {
+      "id": "game-content-yaml-config",
+      "domain": "Content",
+      "intent": "Schema-validated YAML data tables and layered content pack resolution",
+      "packageId": "GeWuYou.GFramework.Game.Yaml",
+      "entryTypes": [
+        "GFramework.Game.Yaml.Config.YamlConfigLoader",
+        "GFramework.Game.Yaml.Config.YamlConfigTextValidator"
+      ],
+      "headlessEscapeHatch": "Load and validate YAML tables in pure C# tests alongside Game.SourceGenerators schemas.",
+      "neverHandRoll": [
+        "Untyped Dictionary<string, object> YAML/JSON balance table parsers"
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "id": "gameplay-tags-stats-timing",
+      "domain": "Gameplay",
+      "intent": "Engine-free gameplay tags, modifier stat containers, input buffers, and coyote time",
+      "packageId": "GeWuYou.GFramework.Gameplay.Common",
+      "entryTypes": [
+        "GFramework.Gameplay.Common.GameplayTag",
+        "GFramework.Gameplay.Common.GameplayTagSet",
+        "GFramework.Gameplay.Common.GameplayTagQuery"
+      ],
+      "headlessEscapeHatch": "Zero engine dependencies; unit-test directly in net10.0.",
+      "neverHandRoll": [
+        "String-splitting tag hierarchies or ad-hoc stat modifier recomputation loops"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "gameplay-stats",
+      "domain": "Gameplay",
+      "intent": "Zero-allocation stat modifier evaluation and immutable stat snapshots",
+      "packageId": "GeWuYou.GFramework.Gameplay.Stats",
+      "entryTypes": [
+        "GFramework.Gameplay.Stats.StatContainer",
+        "GFramework.Gameplay.Stats.StatContainerSnapshot"
+      ],
+      "headlessEscapeHatch": "Pure C# deterministic stat evaluation with no engine runtime required.",
+      "neverHandRoll": [
+        "Mutable stacked buff multipliers recalculated with LINQ every frame"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "gameplay-timing",
+      "domain": "Gameplay",
+      "intent": "Action-feel input buffering and coyote-time forgiveness windows",
+      "packageId": "GeWuYou.GFramework.Gameplay.Timing",
+      "entryTypes": [
+        "GFramework.Gameplay.Timing.InputBuffer",
+        "GFramework.Gameplay.Timing.InputBuffer<TAction>",
+        "GFramework.Gameplay.Timing.CoyoteTime"
+      ],
+      "headlessEscapeHatch": "Advance timers deterministically via fixed delta steps in unit tests.",
+      "neverHandRoll": [
+        "Scattered float countdown timers for buffered jump/attack inputs"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "gameplay-grid",
+      "domain": "Gameplay",
+      "intent": "Spatial hash grids, line of sight, visibility masks, and reusable A*/flow-field pathfinding",
+      "packageId": "GeWuYou.GFramework.Gameplay.Grid",
+      "entryTypes": [
+        "GFramework.Gameplay.Grid.HierarchicalGridPathfinder",
+        "GFramework.Gameplay.Grid.FlatAStarWorkspace",
+        "GFramework.Gameplay.Grid.UniformSpatialHashGrid<TItem>",
+        "GFramework.Gameplay.Grid.GridVisibilityMask"
+      ],
+      "headlessEscapeHatch": "Pure C# grid queries and workspace reuse with zero Godot dependency.",
+      "neverHandRoll": [
+        "Per-query allocating A* dictionaries or O(n^2) broadphase scans"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "godot-host-storage-l10n",
+      "domain": "Godot",
+      "intent": "Godot 4.8 architecture host, main-thread dispatcher, user:// storage, and localization service",
+      "packageId": "GeWuYou.GFramework.Godot",
+      "entryTypes": [
+        "GFramework.Godot.Host.GodotGameHost",
+        "GFramework.Godot.Host.GodotRuntimeOptions",
+        "GFramework.Godot.Storage.GodotFileStorage",
+        "GFramework.Godot.Localization.GodotLocalizationService"
+      ],
+      "headlessEscapeHatch": "Keep domain logic behind IStorage, IGameDispatcher, and pure C# models; mount GodotGameHost only in the shell.",
+      "neverHandRoll": [
+        "Raw System.IO.File writes under user:// instead of GodotFileStorage",
+        "Hardcoded translation key strings instead of generated LocalizationKeys"
+      ],
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "godot-ui-components",
+      "domain": "Godot UI",
+      "intent": "Toast notifications, anchored popovers, tactile button feedback, safe-area containers, and UI audio binding",
+      "packageId": "GeWuYou.GFramework.Godot",
+      "entryTypes": [
+        "GFramework.Godot.UI.GodotToastStack",
+        "GFramework.Godot.UI.GodotAnchoredPopover",
+        "GFramework.Godot.UI.GodotButtonFeedback",
+        "GFramework.Godot.UI.GodotSafeAreaContainer",
+        "GFramework.Godot.Audio.GodotUiAudioBinder"
+      ],
+      "headlessEscapeHatch": "Test presentation state transitions in pure C# models and verify layout with Godot.Acceptance UI probes.",
+      "neverHandRoll": [
+        "Custom floating toast stacks or viewport-clamped tooltip popovers",
+        "Manual hover/press scale tweens or inline Control theme overrides"
+      ],
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "godot-acceptance",
+      "domain": "Godot QA",
+      "intent": "Isolated headless acceptance harness, scripted dev probes, debug console, and UI readability audit",
+      "packageId": "GeWuYou.GFramework.Godot.Acceptance",
+      "entryTypes": [
+        "GFramework.Godot.Acceptance.GodotAcceptance",
+        "GFramework.Godot.Acceptance.GodotDevScriptRunner",
+        "GFramework.Godot.Acceptance.GodotUiReadabilityProbe",
+        "GFramework.Godot.Acceptance.GodotDebugConsoleOverlay"
+      ],
+      "headlessEscapeHatch": "Run acceptance scripts via `gft smoke`, `gft dev-probe`, and `gft audit` under isolated Xvfb.",
+      "neverHandRoll": [
+        "Ad-hoc CLI flag parsers that mutate live user:// saves during smoke tests"
+      ],
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "analyzers-and-sourcegen",
+      "domain": "Compile-Time",
+      "intent": "Roslyn analyzers, presets (GodotGameStrict/GodotStrict/CoreAot), 8 CodeFixes, and zero-DLL source generators",
+      "packageId": "GeWuYou.GFramework.Analyzers",
+      "entryTypes": [],
+      "headlessEscapeHatch": "Runs automatically during `dotnet build` with zero runtime payload.",
+      "neverHandRoll": [
+        "Manual GetNode string lookups, raw Input action strings, or raw localization keys"
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "id": "cqrs-pipeline",
+      "domain": "CQRS",
+      "intent": "Zero-reflection NativeAOT request/notification/stream dispatch with behavior pipelines",
+      "packageId": "GeWuYou.GFramework.Cqrs",
+      "entryTypes": [
+        "GFramework.Cqrs.CqrsRuntimeModule",
+        "GFramework.Cqrs.CqrsRuntimeFactory",
+        "GFramework.Cqrs.CqrsServiceCollectionExtensions"
+      ],
+      "headlessEscapeHatch": "Register generated CqrsRegistration.CreateRegistry() directly on ServiceCollection in unit tests.",
+      "neverHandRoll": [
+        "Reflection-based MediatR assembly scanning that breaks NativeAOT"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for small prototypes or simple direct method calls where request/handler indirection adds ceremony without pipeline value.",
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "id": "godot-vfx",
+      "domain": "Godot VFX",
+      "intent": "Pooled VFX budgets, hitstop, camera trauma, and combat-feel choreography",
+      "packageId": "GeWuYou.GFramework.Godot.Vfx",
+      "entryTypes": [
+        "GFramework.Godot.Vfx.Choreography.CombatFeelCoordinator",
+        "GFramework.Godot.Vfx.Choreography.HitstopController",
+        "GFramework.Godot.Vfx.Choreography.CameraTraumaController",
+        "GFramework.Godot.Vfx.Pooling.GodotVfxService"
+      ],
+      "headlessEscapeHatch": "Unit-test HitstopController, CameraTraumaController, and CombatFeelCoordinator without Godot nodes.",
+      "neverHandRoll": [
+        "Unbounded per-hit Instantiate() particle bursts or global Engine.TimeScale leaks"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for UI-only or turn-based tools that do not need action hitstop, camera shake, or pooled particle budgets.",
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "game-modding",
+      "domain": "Modding",
+      "intent": "Isolated AssemblyLoadContext code-mod admission and hosting",
+      "packageId": "GeWuYou.GFramework.Game.Modding",
+      "entryTypes": [
+        "GFramework.Game.Modding.GameModHost",
+        "GFramework.Game.Modding.CodeModAdmission"
+      ],
+      "headlessEscapeHatch": "Validate mod admission policies in pure C# tests.",
+      "neverHandRoll": [
+        "Unsafe Assembly.LoadFrom into the default load context"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for pure NativeAOT builds or games that only need data-only YAML content packs.",
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "id": "ecs-arch",
+      "domain": "ECS",
+      "intent": "Multi-phase Arch ECS runtime integration and command-buffer scheduling",
+      "packageId": "GeWuYou.GFramework.Ecs.Arch",
+      "entryTypes": [
+        "GFramework.Ecs.Arch.ArchRuntime"
+      ],
+      "headlessEscapeHatch": "Run ArchRuntime worlds directly in plain C# benchmarks and tests.",
+      "neverHandRoll": [
+        "Custom archetype/chunk ECS loops when ArchRuntime is installed"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip when entity counts are small and plain C# models or Godot nodes are simpler to maintain.",
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "networking-multiplayer",
+      "domain": "Networking",
+      "intent": "Host seat authority, zero-reflection codecs, ENet/LAN transport, and Steamworks lobbies/cloud",
+      "packageId": "GeWuYou.GFramework.Networking",
+      "entryTypes": [
+        "GFramework.Networking.Authority.HostSeatAuthority",
+        "GFramework.Networking.Transport.PeerReconnectCoordinator",
+        "GFramework.Networking.Transport.InMemoryPeerTransportHub<TEnvelope>"
+      ],
+      "headlessEscapeHatch": "Simulate multi-peer sessions deterministically with InMemoryPeerTransportHub<TEnvelope>.",
+      "neverHandRoll": [
+        "Custom reconnect sequence tracking or reflection-based packet serializers"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for offline single-player games; add GeWuYou.GFramework.Godot.Networking or Networking.Steam only when multiplayer or Steam APIs are needed.",
+      "skill": "gframework-gameplay-determinism"
+    }
+  ]
+}

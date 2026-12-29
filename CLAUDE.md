@@ -32,7 +32,7 @@ GFramework.Core.SourceGenerators ─→ SourceGenerators.Common
 GFramework.Game.SourceGenerators ─→ SourceGenerators.Common
 GFramework.Godot.SourceGenerators ─→ SourceGenerators.Common
 GFramework.Cqrs.SourceGenerators ─→ SourceGenerators.Common
-GFramework.Analyzers ─→ Roslyn standalone analyzers & 7 CodeFixes
+GFramework.Analyzers ─→ Roslyn standalone analyzers, 8 CodeFixes & passive NuGet AI SSOT/skills
 ```
 
 - **Abstractions projects** (`net10.0`): 只包含接口和契约定义，不承载运行时实现逻辑。
@@ -127,7 +127,8 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 - `GFramework.Godot` / `GFramework.Godot.Acceptance` / `GFramework.Godot.All`: 提供与 Godot 4.8 运行时集成的适配实现、验收工具与一站式元包。
 - `GFramework.Ecs.Arch`: 提供 ECS Architecture 相关扩展。
 - `GFramework.Core.SourceGenerators` / `GFramework.Game.SourceGenerators` / `GFramework.Godot.SourceGenerators` /
-  `GFramework.Cqrs.SourceGenerators` / `GFramework.SourceGenerators.Common` 与 `GFramework.Analyzers`: 提供零运行时 DLL 的编译期代码生成、97 条统一 `GF_*` 诊断与 7 项 Roslyn CodeFix。
+  `GFramework.Cqrs.SourceGenerators` / `GFramework.SourceGenerators.Common` 与 `GFramework.Analyzers`: 提供零运行时 DLL 的编译期代码生成、99 条统一 `GF_*` 诊断、8 项 Roslyn CodeFix 及随 NuGet 被动打包的 `ai/capability-map.json` 与 `ai/skills/`。
+- `tools/gframework-game-tools` (`2.1.0`): 纯 Python 3.11+ 标准库 `gft` CLI，提供 `gft api search/show` 离线 NuGet API 检索与 `gft ai sync [--check]` AI 索引与技能同步。
 
 这种结构的核心设计目标是让抽象稳定、实现可替换、引擎集成隔离、生成器能力可独立演进。
 

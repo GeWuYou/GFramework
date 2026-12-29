@@ -28,6 +28,7 @@ GLOBAL_INPUTS = {
     "scripts/benchmark_compare.py", "scripts/coverage_report.py", "scripts/validate-test-categories.py",
     "scripts/test_benchmark_compare.py", "scripts/test_ci_impact.py", "scripts/test_ci_run.py",
     "scripts/test_ci_workflows.py", "scripts/test_coverage_report.py", "scripts/test_validate_test_categories.py",
+    "ai/capability-map.json",
 }
 LINT_SUFFIXES = {".cs", ".json", ".yaml", ".yml", ".csproj", ".props", ".targets"}
 

@@ -1,0 +1,44 @@
+---
+name: gframework-persistence-saves
+description: Use when implementing game saves, profile catalogs, schema migrations, user settings, autosave debouncing, or storage backends with GFramework (IStorage, GodotFileStorage, VersionedDocumentStore, GuardedSaveWorkflow, DirtyFlushDebouncePolicy).
+---
+
+# GFramework Persistence, Saves & Settings
+
+## Mandatory Discovery First
+
+Verify exact method signatures from the installed GFramework packages before writing persistence code:
+
+```bash
+gft api search "storage"
+gft api show VersionedDocumentStore --signatures
+gft api show DirtyFlushDebouncePolicy --signatures
+```
+
+## Non-Negotiable Persistence Rules
+
+1. **Never Write Raw Files Directly (`GF_Godot_006`)**
+   - Do **not** call `System.IO.File.WriteAllText*`, `WriteAllBytes*`, `WriteAllLines*`, `AppendAll*`, `Create`, `Copy`, `Delete`, `Move`, `Replace`, or writable `File.Open*` in game runtime code.
+   - Route all runtime persistence through async-only `IStorage`:
+     - Godot runtime shell: `GFramework.Godot.Storage.GodotFileStorage` (`user://...` atomic temp-write + rename).
+     - Namespaced isolation: wrap with `new ScopedStorage(innerStorage, "saves")` (or `"settings"`).
+     - Unit tests: `GFramework.Testing.Storage.InMemoryStorage` (or `GFramework.Game.Storage.InMemoryStorage`).
+   - Only exempt test/acceptance harnesses in `.editorconfig` (`[tests/**.cs]`, `[game/acceptance/**.cs]`) where raw file fixtures are required.
+
+2. **Versioned Saves & Migrations (`GeWuYou.GFramework.Game`)**
+   - Single structured document: `VersionedDocumentStore<T>` with explicit schema version, `JsonTypeInfo<T>` (source-generated `JsonSerializerContext` for NativeAOT), and ordered migration steps.
+   - Multi-slot save management: `SaveCatalogStore<TEntry, TPayload>` for catalog index + per-slot payloads.
+   - End-to-end load/save/backup/fingerprint guard: `GuardedSaveWorkflow<TProfile, TCheckpoint>` so corrupt saves, schema downgrades, and interrupted writes are handled safely instead of silently overwritten.
+   - Use first-class `IStorage` snapshot APIs (`ReadSnapshotAsync` / `WriteSnapshotAsync` / `ExistsAsync`) — GFramework v5+ `IStorage` is async-only with zero synchronous wrappers.
+
+3. **Settings Lifecycle (`UnifiedSettingsDataRepository` + `SettingsModel`)**
+   - Use `SettingsModel<UnifiedSettingsDataRepository>` for single-layer UTF-8 settings persistence with coalesced writes and deterministic `IAsyncDisposable` flush on shutdown.
+   - Generate typed settings boilerplate with `[GenerateSettingsData]` from `GeWuYou.GFramework.Game.SourceGenerators`.
+
+4. **Coalesced Autosave Debouncing (`DirtyFlushDebouncePolicy`)**
+   - Never hand-roll ad-hoc autosave float timers, max-wait accumulators, or re-entrant flush flags.
+   - Use `GFramework.Gameplay.Common.Persistence.DirtyFlushDebouncePolicy` + `DirtyFlushDebounceOptions` (`DebounceSeconds`, `MaxDelaySeconds`):
+     - Call `MarkDirty()` on state mutation.
+     - Advance deterministically via `Advance(deltaSeconds)` (returns `true` when ready to flush).
+     - Bracket async saves with `BeginFlush()` and `CompleteFlush(succeeded)` so mutations arriving mid-save re-arm cleanly and failed flushes retry without data loss.
+     - Call `RequestImmediateFlush()` on pause/quit checkpoints.

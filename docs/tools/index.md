@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.0.0 (zero-dependency Python 3.11+ installable wheel and declarative gft CLI) and MSBuild build-version injection."
+description: "Use gframework-game-tools 2.1.0 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -10,6 +10,9 @@ key_apis:
   - "game_tools.toml"
   - "gframework_game_tools.config"
   - "gframework_game_tools.cli"
+  - "gframework_game_tools.ai_discovery"
+  - "gframework_game_tools.ai_query"
+  - "gframework_game_tools.ai_sync"
   - "gframework_game_tools.auto_tag_cli"
   - "gframework_game_tools.toolchain"
   - "gframework_game_tools.audit"
@@ -26,19 +29,19 @@ difficulty: "intermediate"
 
 GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-- **`tools/gframework-game-tools` (`2.0.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
+- **`tools/gframework-game-tools` (`2.1.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering offline NuGet API discovery (`gft api search/show`) and bounded `AGENTS.md` / `.agents/skills/gframework-*` synchronization (`gft ai sync`), toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / typed-key reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
 
-## GFramework Game Tools (`2.0.0`) {#game-tools}
+## GFramework Game Tools (`2.1.0`) {#game-tools}
 
-`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0`, it ships as a standard wheel (`gframework_game_tools-2.0.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded in `2.1.0` with offline AI discovery & skill sync), it ships as a standard wheel (`gframework_game_tools-2.1.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
 ### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.0.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    REL["GitHub Release (gframework_game_tools-2.1.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
     TOML["Game Repo game_tools.toml"] --> CLI
-    CLI --> WORKFLOW["check / build / test / import / smoke / export / auto-tag"]
+    CLI --> WORKFLOW["api / ai sync / check / build / test / import / smoke / export / auto-tag"]
 ```
 
 Download the wheel and checksum file from a GFramework GitHub Release, or install directly from a local checkout:
@@ -46,7 +49,7 @@ Download the wheel and checksum file from a GFramework GitHub Release, or instal
 ```bash
 # Verify the wheel digest and install offline
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.1.0-py3-none-any.whl
 
 # Or install in editable mode from this repository
 python3 -m pip install -e tools/gframework-game-tools
@@ -139,6 +142,13 @@ gft export-smoke --artifact artifacts/exports/linux-x64/MyGame.x86_64
 gft edition-strip --out-dir artifacts/demo-stripped
 gft auto-tag --dry-run
 
+# Offline NuGet API discovery, AI index/skill sync, and isolated AI editor bridge
+gft api search "storage"
+gft api show GodotFileStorage --signatures
+gft ai sync
+gft ai sync --check
+gft ai-editor status
+
 # Individual quality gates and procedural chrome baking
 gft check-file-size --report
 gft check-localization --json
@@ -153,18 +163,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### Migrating from `vendor.py` and legacy compatibility {#vendoring}
 
-To migrate a repository from `1.7.0` or earlier vendored copies to `2.0.0`:
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.1.0`:
 
-1. Install `gframework_game_tools-2.0.0-py3-none-any.whl` in local development and CI environments.
+1. Install `gframework_game_tools-2.1.0-py3-none-any.whl` in local development and CI environments.
 2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[gates]`, `[[gates.extra]]`, and `[export]`.
 3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check`, `gft export`, and `gft auto-tag`.
 
-For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.0.0`:
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.1.0`:
 
 ```bash
 # Legacy compatibility: sync or verify a vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 2.0.0
-python3 vendor.py /path/to/game/scripts --version 2.0.0 --check
+python3 vendor.py /path/to/game/scripts --version 2.1.0
+python3 vendor.py /path/to/game/scripts --version 2.1.0 --check
 ```
 
 When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
@@ -178,10 +188,11 @@ python3 -m unittest discover -p "test_*.py" -v
 Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`2.0.0`) {#modules}
+### Included modules (`2.1.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
+| `ai_discovery`, `ai_query`, `ai_sync` | Offline NuGet package graph discovery (including Godot `.godot/mono/temp/obj/project.assets.json`), `ai/capability-map.json` + XML-doc search/show (`gft api`), optional `dnx dotnet-inspect --signatures`, and bounded `<= 4 KB` `AGENTS.md` + `.agents/skills/gframework-*` sync (`gft ai sync [--check]`) | Rejects mixed-version conflicts and symlinks; add `gft ai sync --check` to `[[gates.extra]]` so AI guidance never drifts from pinned NuGet packages. |
 | `config`, `config_models` | Declarative `game_tools.toml` discovery, typed dataclasses, and strict schema validation | Walks upward to the Git root and rejects unknown keys, invalid types, or unpinned Godot versions at load time. |
 | `cli`, `dev_cli`, `gate_cli` | Unified `gft` CLI entrypoint, build/test/import/smoke/export orchestration, and built-in gate runners | Holds a single checkout session lock across native preparation and launch, reaps owned process trees on interruption, and runs `[[gates.extra]]` hooks. |
 | `auto_tag_cli` | Reusable Conventional Commits SemVer auto-tagging engine and stdlib GitHub REST client | Supports `--dry-run`, custom `tag_prefix`, `pre_1_0` policy, and both `github` and `local` immutable tag providers. |
@@ -199,7 +210,7 @@ Do not patch toolkit source files directly inside downstream game repositories; 
 | `localization` | Multi-domain `.po` catalog manifest loader, cross-file deduplication, locale/domain/placeholder parity checks, canonical `Ordinal` sorting, flat-to-split migration, and `project.godot` `locale/translations` sync | Keeps Godot `.po` localization catalogs deterministic and free of merge conflicts or missing keys. |
 | `font_glyph_check` | Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and bundled font stack glyph coverage checker | Catches missing glyphs and disallowed emoji across `.po` files and extra rule strings in CI without native font libraries. |
 | `dev_probe` | Isolated Linux Xvfb scripted development probe runner (`--dev-script` / `--dev-script-file`) and `GodotDevScriptReport` v1 verification | Executes non-interactive scripted debug commands, captures, and state dumps deterministically. |
-| `localization_ref_check` | Config-driven static C#/JSON localization key reference, format-arity, interpolated-template, enum-family, opt-in unused-key (`L10N106`), UI probe prefix-sync gate, and `cli_main` | Detects unresolved keys, placeholder count mismatches, and stale raw-key probe regexes before runtime. |
+| `localization_ref_check` | Config-driven static C#/JSON localization key reference (including generated `LocalizationKeys.*` / `TypedLocalizationAccessor` usage), format-arity, interpolated-template, enum-family, opt-in unused-key (`L10N106`), UI probe prefix-sync gate, and `cli_main` | Detects unresolved keys, placeholder count mismatches, and stale raw-key probe regexes while treating generated typed key calls as first-class references. |
 | `localization_hygiene` | Static C# UI hardcoded text literal (`L10N201`) and `.po` leading/trailing whitespace parity (`L10N202`) gate | Supports `l10n-hygiene:ignore` exemptions, `register_rule` / `extra_rules` custom rule plug-ins, and `cli_main`. |
 | `png_io` | Stdlib-only 8-bit PNG reader (`read_png`) and writer (`write_png`, `PngImage`) | Decodes RGB/RGBA/Grayscale/Grayscale+Alpha/Indexed (with `PLTE`/`tRNS`) PNGs with zero external packages. |
 | `ui_theme_gate` | Static `.tscn`/`.tres` theme discipline gate (`THEME001` inline overrides, `THEME002` unknown `theme_type_variation`, `THEME003` min font size) | Supports `register_rule` / `extra_rules` custom rule plug-ins alongside `check_ui_theme_gate` and `cli_main`. |

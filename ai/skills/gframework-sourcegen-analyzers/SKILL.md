@@ -1,0 +1,54 @@
+---
+name: gframework-sourcegen-analyzers
+description: Use when configuring GFramework Roslyn source generators, analyzer presets (GodotGameStrict/GodotStrict/CoreAot), CodeFixes, schema-driven YAML configs, typed .po localization keys, or gft AI context sync.
+---
+
+# GFramework Source Generators, Analyzers & AI Tooling
+
+## Mandatory Discovery First
+
+Query installed APIs and keep project AI instructions synchronized with the exact pinned NuGet version:
+
+```bash
+gft api search "<query>"
+gft api show <TypeOrMember> --signatures
+gft ai sync            # Updates bounded AGENTS.md index + .agents/skills/gframework-*
+gft ai sync --check    # Enforces zero drift in CI / [[gates.extra]]
+```
+
+## Zero-Runtime-DLL Source Generators
+
+All `GeWuYou.GFramework.*.SourceGenerators` packages target `netstandard2.0` and emit `internal` attributes via `RegisterPostInitializationOutput` — zero generator DLLs leak into game runtime outputs. Install generators only in consumer projects (or transitively via `GeWuYou.GFramework.Godot.All`):
+
+- **`GeWuYou.GFramework.Core.SourceGenerators`**: `[Priority]`, `[GenerateEnumExtensions]`.
+- **`GeWuYou.GFramework.Cqrs.SourceGenerators`**: generates zero-reflection `CqrsRegistration.CreateRegistry()` for `services.AddCqrsHandlers(...)` (inaccessible handlers fail at compile time with `GF_Cqrs_001`).
+- **`GeWuYou.GFramework.Game.SourceGenerators`**: `SchemaConfigGenerator` (JSON Schema -> typed YAML config tables & catalogs) and `SettingsDataGenerator` (`[GenerateSettingsData]`).
+- **`GeWuYou.GFramework.Godot.SourceGenerators`**: `[SceneTree]`, `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `InputActions`, `AudioBuses`, `LayerNames`, and `PoLocalizationGenerator` (`LocalizationKeys` + `TypedLocalizationAccessor`).
+
+## Roslyn Analyzers & Presets (`GeWuYou.GFramework.Analyzers`)
+
+Opt into a preset via MSBuild property (in `Directory.Build.props` or `.csproj`):
+
+```xml
+<PropertyGroup>
+  <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
+</PropertyGroup>
+```
+
+| Preset | Intended Target | Highlights |
+| --- | --- | --- |
+| `GodotGameStrict` | Full Godot 4.8 + NativeAOT games | Promotes `GF_Det_001`, `GF_Godot_001`–`006`, reflection guards, and lifecycle rules to `error` |
+| `GodotStrict` | Godot presentation projects | Warns on anchor presets (`GF_Godot_001`), raw input (`GF_Godot_002`), inline themes (`GF_Godot_003`), hot-path allocations/loads (`GF_Godot_004`), hardcoded l10n keys (`GF_Godot_005`), and raw `File` writes (`GF_Godot_006`) |
+| `CoreAot` | Pure C# / NativeAOT libraries | Enforces zero-reflection boundaries and `GF_Det_001` determinism |
+
+### Built-in CodeFixes (8)
+
+Let IDE / `dotnet format analyzers` auto-fix common violations instead of suppressing rules:
+- `GF_Life_001` (resource lease disposal) & `GF_Life_002` (discarded `IUnRegister`/`IDisposable` handles)
+- `GF_Det_001` (non-deterministic clock/RNG)
+- `GF_Godot_001` (anchor preset), `GF_Godot_002` (hardcoded `Input` action -> `InputActions.*`), `GF_Godot_005` (hardcoded localization key -> `LocalizationKeys.*`)
+- `ConfigureAwait(false)` and missing `partial` modifier fixes.
+
+### Keeping `gft` Gates Aligned
+
+Configure `game_tools.toml` so `gft check` runs `gft check-localization --check-unused-keys` and `[[gates.extra]]` runs `gft ai sync --check`. Never edit `.agents/skills/gframework-*` manually in downstream repos — update GFramework and re-run `gft ai sync`.

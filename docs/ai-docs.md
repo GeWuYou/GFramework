@@ -3,13 +3,34 @@ title: "AI & LLM Docs Guide"
 description: "Consume GFramework documentation with locale-isolated llms.txt, six modular low-token bundles, source-expanded Markdown mirrors, llms-manifest.json, and Context7."
 packages: ["GeWuYou.GFramework"]
 host: "AI Agents, IDE Assistants & MCP Clients"
-key_apis: ["llms.txt", "llms-full.txt", "llms-manifest.json", "context7.json"]
+key_apis: ["llms.txt", "llms-full.txt", "llms-manifest.json", "context7.json", "gft api", "gft ai sync"]
 difficulty: "beginner"
 ---
 
 # AI & LLM Docs Guide {#overview}
 
 Every build of the GFramework documentation site compiles clean, locale-isolated, source-expanded Markdown artifacts directly from source files—eliminating HTML navigation noise, unexpanded code directives, and cross-locale token waste.
+
+## Offline NuGet AI Discovery (`gft api` & `gft ai sync`) {#offline-ai-discovery}
+
+Starting in `v5.1.0`, `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively pack two version-pinned AI assets inside the `.nupkg` (zero `buildTransitive` writes to your repository):
+
+- `ai/capability-map.json`: machine-readable capability map validated by CI against compiled Release API metadata, listing exact `packageId`, `entryTypes`, headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
+- `skills/gframework-*/SKILL.md`: focused `agentskills.io`-compliant consumer skills for Godot runtime/UI, persistence/saves, engine-free gameplay determinism, and source generators/analyzers.
+
+Pair these NuGet-bundled assets with `gframework-game-tools 2.1.0` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:
+
+```bash
+# 1. Discover installed capabilities and XML docs offline (reads Godot .godot/mono/temp/obj/project.assets.json and lockfiles)
+gft api search "storage"
+gft api show GodotFileStorage --signatures   # Uses optional `dnx dotnet-inspect` on PATH when available
+
+# 2. Sync a bounded <= 4 KB index into AGENTS.md and copy skills into .agents/skills/gframework-*
+gft ai sync
+
+# 3. Enforce zero drift in CI or game_tools.toml [[gates.extra]]
+gft ai sync --check
+```
 
 ## Choose the Right Ingestion Endpoint {#endpoints}
 
