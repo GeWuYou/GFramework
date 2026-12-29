@@ -168,6 +168,27 @@ def bake_nine_slice(spec: NineSliceBakeSpec) -> PngImage:
     return PngImage(width=spec.width, height=spec.height, pixels=bytes(pixels))
 
 
+def _resolve_output_path(output_dir: Path, asset_name: str) -> tuple[str, Path]:
+    if not isinstance(asset_name, str) or not asset_name.strip():
+        raise ValueError("NineSliceBakeSpec.name must be a non-empty relative asset name.")
+    normalized = asset_name.strip().replace("\\", "/")
+    filename = normalized if normalized.endswith(".png") else f"{normalized}.png"
+    raw_path = Path(filename)
+    if raw_path.is_absolute() or (len(filename) >= 2 and filename[1] == ":"):
+        raise ValueError(f"Asset name '{asset_name}' must be relative, not absolute.")
+    if any(part in ("..", "") for part in raw_path.parts):
+        raise ValueError(f"Asset name '{asset_name}' cannot contain parent directory traversal ('..').")
+    resolved_out = output_dir.resolve()
+    resolved_dest = (resolved_out / raw_path).resolve()
+    try:
+        resolved_dest.relative_to(resolved_out)
+    except ValueError as exc:
+        raise ValueError(f"Asset name '{asset_name}' escapes output directory '{resolved_out}'.") from exc
+    if resolved_dest == resolved_out:
+        raise ValueError(f"Asset name '{asset_name}' must resolve to a file inside '{resolved_out}'.")
+    return raw_path.as_posix(), resolved_dest
+
+
 def bake_chrome_batch(
     specs: Sequence[NineSliceBakeSpec],
     output_dir: Path,
@@ -175,12 +196,13 @@ def bake_chrome_batch(
     manifest_path: Path | None = None,
 ) -> list[dict[str, object]]:
     """Bake a sequence of 9-slice chrome PNGs into ``output_dir`` and optionally emit a JSON margin manifest."""
-    output_dir.mkdir(parents=True, exist_ok=True)
+    resolved_out = output_dir.resolve()
+    resolved_out.mkdir(parents=True, exist_ok=True)
+    planned = [(spec, *_resolve_output_path(resolved_out, spec.name)) for spec in specs]
     records: list[dict[str, object]] = []
-    for spec in specs:
+    for spec, filename, dest in planned:
         image = bake_nine_slice(spec)
-        filename = spec.name if spec.name.endswith(".png") else f"{spec.name}.png"
-        dest = output_dir / filename
+        dest.parent.mkdir(parents=True, exist_ok=True)
         write_png(dest, image, include_alpha=True)
         ml, mt, mr, mb = spec.recommended_margins()
         records.append({

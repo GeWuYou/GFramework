@@ -10,3 +10,4 @@
  GF_SettingsData_003 | GFramework.SourceGenerators.Settings | Error    | SettingsDataDiagnostics
  GF_SettingsData_004 | GFramework.SourceGenerators.Settings | Error    | SettingsDataDiagnostics
  GF_SettingsData_005 | GFramework.SourceGenerators.Settings | Error    | SettingsDataDiagnostics
+ GF_SettingsData_006 | GFramework.SourceGenerators.Settings | Error    | SettingsDataDiagnostics

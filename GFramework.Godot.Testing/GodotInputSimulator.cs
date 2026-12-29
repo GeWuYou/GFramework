@@ -68,7 +68,7 @@ public sealed class GodotInputSimulator(IHeadlessSceneDriver driver, IInputEvent
         {
             for (var i = 0; i < holdFrames; i++)
             {
-                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(false);
+                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(true);
             }
         }
         finally
@@ -101,7 +101,7 @@ public sealed class GodotInputSimulator(IHeadlessSceneDriver driver, IInputEvent
         {
             for (var i = 0; i < holdFrames; i++)
             {
-                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(false);
+                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(true);
             }
         }
         finally
@@ -169,7 +169,7 @@ public sealed class GodotInputSimulator(IHeadlessSceneDriver driver, IInputEvent
         {
             for (var i = 0; i < holdFrames; i++)
             {
-                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(false);
+                await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(true);
             }
         }
         finally

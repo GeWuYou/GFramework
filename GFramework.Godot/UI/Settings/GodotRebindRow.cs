@@ -71,6 +71,7 @@ public partial class GodotRebindRow : VBoxContainer
         _controller.StateChanged += (_, _) => RefreshDisplay();
         _controller.RebindCommitted += (_, args) => RebindCommitted?.Invoke(this, args);
         _controller.ConflictDetected += (_, args) => ConflictDetected?.Invoke(this, args);
+        VisibilityChanged += OnVisibilityChanged;
 
         RefreshDisplay();
     }
@@ -137,9 +138,32 @@ public partial class GodotRebindRow : VBoxContainer
     }
 
     /// <inheritdoc />
+    public override void _Notification(int what)
+    {
+        base._Notification(what);
+        if ((what == NotificationVisibilityChanged || what == NotificationExitTree) &&
+            _controller.IsListening &&
+            !IsVisibleInTree())
+        {
+            _controller.Cancel();
+        }
+    }
+
+    /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
-        if (!_controller.IsListening || @event is null || !IsCaptureCandidate(@event))
+        if (!_controller.IsListening)
+        {
+            return;
+        }
+
+        if (!IsVisibleInTree())
+        {
+            _controller.Cancel();
+            return;
+        }
+
+        if (@event is null || !IsCaptureCandidate(@event))
         {
             return;
         }
@@ -233,6 +257,14 @@ public partial class GodotRebindRow : VBoxContainer
         InputEventJoypadButton joyButton => joyButton.Pressed,
         _ => false,
     };
+
+    private void OnVisibilityChanged()
+    {
+        if (_controller.IsListening && !IsVisibleInTree())
+        {
+            _controller.Cancel();
+        }
+    }
 
     private void OnBindingButtonPressed()
     {

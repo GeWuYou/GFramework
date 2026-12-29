@@ -187,6 +187,21 @@ class BakeUiChromeTests(unittest.TestCase):
             self.assertEqual(payload["verdict"], "pass")
             self.assertTrue((out_dir / "btn_normal.png").is_file())
 
+    def test_bake_chrome_batch_rejects_traversal_and_absolute_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "out"
+            sentinel = root / "existing.png"
+            sentinel.write_bytes(b"KEEP_ME")
+
+            for bad_name in ("../existing", "../existing.png", str(sentinel), "sub/../../existing"):
+                with self.assertRaises(ValueError):
+                    bake_ui_chrome.bake_chrome_batch(
+                        [bake_ui_chrome.NineSliceBakeSpec(name=bad_name, width=16, height=16, supersample=1)],
+                        out_dir,
+                    )
+            self.assertEqual(sentinel.read_bytes(), b"KEEP_ME")
+
 
 class UiLayoutGuardsTests(unittest.TestCase):
     def test_detects_uil001_uil002_uil003_uil004_and_respects_ignore(self) -> None:

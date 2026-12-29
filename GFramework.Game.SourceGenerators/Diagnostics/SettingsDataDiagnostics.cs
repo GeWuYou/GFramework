@@ -67,4 +67,16 @@ public static class SettingsDataDiagnostics
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>
+    ///     设置类型（或其基类）包含 <see langword="required" /> 成员，但无参构造函数未标注 <c>[SetsRequiredMembers]</c>，
+    ///     导致生成的 <c>Clone()</c> / <c>Reset()</c> 无法通过 <c>new T()</c> 合法构造实例。
+    /// </summary>
+    public static readonly DiagnosticDescriptor RequiredMembersNotSupported = new(
+        "GF_SettingsData_006",
+        "Required members require [SetsRequiredMembers] on parameterless constructor",
+        "Type '{0}' decorated with [GenerateSettingsData] declares or inherits required member '{1}' without a parameterless constructor annotated with [SetsRequiredMembers]; remove 'required', add [SetsRequiredMembers], or implement Clone() and Reset() manually",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

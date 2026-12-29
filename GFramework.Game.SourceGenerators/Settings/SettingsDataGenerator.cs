@@ -106,6 +106,17 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
     {
         var options = ParseAttributeOptions(attribute);
         var existingMembers = AnalyzeExistingMembers(symbol);
+        if ((!existingMembers.HasClone || !existingMembers.HasReset) &&
+            TryFindUnsatisfiedRequiredMember(symbol, out var requiredMemberName))
+        {
+            return SettingsDataModel.FromDiagnostics(
+                DiagnosticInfo.Create(
+                    SettingsDataDiagnostics.RequiredMembersNotSupported,
+                    classSyntax.Identifier.GetLocation(),
+                    symbol.Name,
+                    requiredMemberName));
+        }
+
         var validateCopyPlans = !existingMembers.HasCopyFrom || !existingMembers.HasReset;
         var (properties, propertyDiagnostics) = CollectSettingsProperties(
             symbol,
@@ -127,7 +138,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
             SchemaVersion: options.Version,
             GenerateVersion: options.GenerateVersion && !existingMembers.HasVersion,
             GenerateLastModified: options.GenerateLastModified && !existingMembers.HasLastModified,
-            ImplementICloneable: options.ImplementICloneable && !ImplementsICloneable(symbol),
+            ImplementICloneable: options.ImplementICloneable && !HasManualICloneableImplementation(symbol),
             HasWritableVersion: existingMembers.HasWritableVersion,
             HasWritableLastModified: existingMembers.HasWritableLastModified,
             HasManualLoadFrom: existingMembers.HasLoadFrom,
@@ -151,12 +162,27 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static bool ImplementsICloneable(INamedTypeSymbol symbol)
+    private static bool HasManualICloneableImplementation(INamedTypeSymbol symbol)
     {
-        foreach (var iface in symbol.AllInterfaces)
+        foreach (var member in symbol.GetMembers())
         {
-            if (iface.SpecialType == SpecialType.None &&
-                string.Equals(iface.ToDisplayString(), "System.ICloneable", StringComparison.Ordinal))
+            if (member is not IMethodSymbol { IsStatic: false, Parameters.Length: 0 } method)
+            {
+                continue;
+            }
+
+            if (method.MethodKind == MethodKind.ExplicitInterfaceImplementation &&
+                method.ExplicitInterfaceImplementations.Any(static impl =>
+                    string.Equals(impl.ContainingType.ToDisplayString(), "System.ICloneable", StringComparison.Ordinal) &&
+                    string.Equals(impl.Name, "Clone", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+
+            if (method.MethodKind == MethodKind.Ordinary &&
+                method.DeclaredAccessibility == Accessibility.Public &&
+                string.Equals(method.Name, "Clone", StringComparison.Ordinal) &&
+                method.ReturnType.SpecialType == SpecialType.System_Object)
             {
                 return true;
             }
@@ -165,19 +191,69 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol symbol)
+    private static bool TryFindUnsatisfiedRequiredMember(INamedTypeSymbol symbol, out string memberName)
+    {
+        var ctor = GetAccessibleParameterlessConstructor(symbol);
+        if (ctor is not null && HasSetsRequiredMembersAttribute(ctor))
+        {
+            memberName = string.Empty;
+            return false;
+        }
+
+        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false, IsRequired: true } reqProp)
+                {
+                    memberName = reqProp.Name;
+                    return true;
+                }
+
+                if (member is IFieldSymbol { IsStatic: false, IsRequired: true } reqField)
+                {
+                    memberName = reqField.Name;
+                    return true;
+                }
+            }
+        }
+
+        memberName = string.Empty;
+        return false;
+    }
+
+    private static bool HasSetsRequiredMembersAttribute(IMethodSymbol ctor)
+    {
+        foreach (var attr in ctor.GetAttributes())
+        {
+            if (string.Equals(
+                    attr.AttributeClass?.ToDisplayString(),
+                    "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute",
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IMethodSymbol? GetAccessibleParameterlessConstructor(INamedTypeSymbol symbol)
     {
         foreach (var ctor in symbol.InstanceConstructors)
         {
             if (ctor.Parameters.Length == 0 &&
                 ctor.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Private)
             {
-                return true;
+                return ctor;
             }
         }
 
-        return false;
+        return null;
     }
+
+    private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol symbol) =>
+        GetAccessibleParameterlessConstructor(symbol) is not null;
 
     private static bool TryBuildContainingTypes(
         INamedTypeSymbol symbol,
@@ -809,6 +885,11 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
     private static string GetTypeKeyword(INamedTypeSymbol symbol)
     {
+        if (symbol.TypeKind == TypeKind.Interface)
+        {
+            return "interface";
+        }
+
         if (symbol.IsRecord)
         {
             return symbol.TypeKind == TypeKind.Struct ? "record struct" : "record";

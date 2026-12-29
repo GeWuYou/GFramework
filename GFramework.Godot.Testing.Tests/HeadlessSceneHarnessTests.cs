@@ -1,7 +1,10 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Godot.Testing;
 using Godot;
@@ -83,5 +86,105 @@ public sealed class HeadlessSceneHarnessTests
             Assert.That(sink.Records.Count(static r => r.Kind == SimulatedInputKind.JoypadButtonRelease), Is.EqualTo(1));
             Assert.That(sink.Records.Any(static r => r.Kind == SimulatedInputKind.MouseMotion && r.Position == new Vector2(200f, 150f)), Is.True);
         });
+    }
+
+    /// <summary>验证异步帧步进、条件谓词检查与输入释放均保留调用方同步上下文（保障 Godot 主线程安全）。</summary>
+    [Test]
+    public async Task HarnessAndInputSimulator_Should_PreserveCallerSynchronizationContext()
+    {
+        var driver = new AsyncYieldingSceneDriver();
+        var observedContexts = new List<SynchronizationContext?>();
+        var sink = new ContextTrackingInputSink(observedContexts);
+        var customContext = new InlineTrackingSynchronizationContext();
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            using var harness = new HeadlessSceneHarness(driver, sink);
+
+            await harness.StepFramesAsync(2);
+            observedContexts.Add(SynchronizationContext.Current);
+
+            await harness.StepPhysicsFramesAsync(1);
+            observedContexts.Add(SynchronizationContext.Current);
+
+            var wait = await harness.StepUntilAsync(
+                () =>
+                {
+                    observedContexts.Add(SynchronizationContext.Current);
+                    return driver.ProcessFrameCount >= 4;
+                },
+                maxFrames: 5);
+            Assert.That(wait.ConditionMet, Is.True);
+
+            await harness.Input.TapKeyAsync(Key.Space, holdFrames: 1);
+            await harness.Input.ClickMouseAsync(new Vector2(10f, 20f), holdFrames: 1);
+            await harness.Input.TapActionAsync("ui_accept", holdFrames: 1);
+
+            Assert.That(observedContexts, Is.Not.Empty);
+            Assert.That(observedContexts.TrueForAll(ctx => ReferenceEquals(ctx, customContext)), Is.True);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    private sealed class AsyncYieldingSceneDriver : IHeadlessSceneDriver
+    {
+        public long ProcessFrameCount
+        {
+            get; private set;
+        }
+
+        public long PhysicsFrameCount
+        {
+            get; private set;
+        }
+
+        public double ElapsedSeconds
+        {
+            get; private set;
+        }
+
+        public async Task StepProcessFrameAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(() => { }, cancellationToken).ConfigureAwait(false);
+            ProcessFrameCount++;
+            ElapsedSeconds += 1.0 / 60.0;
+        }
+
+        public async Task StepPhysicsFrameAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(() => { }, cancellationToken).ConfigureAwait(false);
+            PhysicsFrameCount++;
+            ElapsedSeconds += 1.0 / 60.0;
+        }
+
+        public bool TryMountNode(Node node) => false;
+
+        public Node? FindNode(string nodePath) => null;
+    }
+
+    private sealed class ContextTrackingInputSink(List<SynchronizationContext?> observed) : IInputEventSink
+    {
+        public void Dispatch(SimulatedInputRecord record) => observed.Add(SynchronizationContext.Current);
+    }
+
+    private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var prev = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(prev);
+            }
+        }
     }
 }

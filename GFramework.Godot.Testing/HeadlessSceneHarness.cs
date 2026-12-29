@@ -65,7 +65,7 @@ public sealed class HeadlessSceneHarness : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(frameCount);
         for (var i = 0; i < frameCount; i++)
         {
-            await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(false);
+            await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(true);
         }
     }
 
@@ -79,7 +79,7 @@ public sealed class HeadlessSceneHarness : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(frameCount);
         for (var i = 0; i < frameCount; i++)
         {
-            await _driver.StepPhysicsFrameAsync(cancellationToken).ConfigureAwait(false);
+            await _driver.StepPhysicsFrameAsync(cancellationToken).ConfigureAwait(true);
         }
     }
 
@@ -107,7 +107,7 @@ public sealed class HeadlessSceneHarness : IDisposable
 
         for (var frame = 1; frame <= maxFrames; frame++)
         {
-            await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(false);
+            await _driver.StepProcessFrameAsync(cancellationToken).ConfigureAwait(true);
             if (predicate())
             {
                 return new SceneWaitResult(

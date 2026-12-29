@@ -5735,6 +5735,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `RebindRowController Controller { get; }` | 获取内部纯逻辑改键控制器。 |
 | 属性 | `string ActionName { get; }` | 获取目标动作名称。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
+| 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
 | 方法 | `void BeginListening()` | 进入监听状态等待下一次输入。 |
 | 方法 | `void CancelConflict()` | 取消挂起的冲突提示。 |
 | 方法 | `void CancelListening()` | 取消当前监听状态。 |
@@ -5765,6 +5766,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Input` | — |
+| 字段 | `static readonly StringName _Notification` | — |
 | 字段 | `static readonly StringName BeginListening` | — |
 | 字段 | `static readonly StringName BuildMainRow` | — |
 | 字段 | `static readonly StringName CancelConflict` | — |
@@ -5772,6 +5774,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName ConfirmConflictSwap` | — |
 | 字段 | `static readonly StringName IsCaptureCandidate` | — |
 | 字段 | `static readonly StringName OnBindingButtonPressed` | — |
+| 字段 | `static readonly StringName OnVisibilityChanged` | — |
 | 字段 | `static readonly StringName RefreshDisplay` | — |
 | 字段 | `static readonly StringName ResetToDefault` | — |
 

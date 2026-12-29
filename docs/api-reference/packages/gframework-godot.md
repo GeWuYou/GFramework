@@ -5467,6 +5467,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Property | `RebindRowController Controller { get; }` | — |
 | Property | `string ActionName { get; }` | — |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
+| Method | `void _Notification(int what)` | Inherited documentation. |
 | Method | `void BeginListening()` | — |
 | Method | `void CancelConflict()` | — |
 | Method | `void CancelListening()` | — |
@@ -5499,6 +5500,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
+| Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName BeginListening` | Cached name for the 'BeginListening' method. |
 | Field | `static readonly StringName BuildMainRow` | Cached name for the 'BuildMainRow' method. |
 | Field | `static readonly StringName CancelConflict` | Cached name for the 'CancelConflict' method. |
@@ -5506,6 +5508,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ConfirmConflictSwap` | Cached name for the 'ConfirmConflictSwap' method. |
 | Field | `static readonly StringName IsCaptureCandidate` | Cached name for the 'IsCaptureCandidate' method. |
 | Field | `static readonly StringName OnBindingButtonPressed` | Cached name for the 'OnBindingButtonPressed' method. |
+| Field | `static readonly StringName OnVisibilityChanged` | Cached name for the 'OnVisibilityChanged' method. |
 | Field | `static readonly StringName RefreshDisplay` | Cached name for the 'RefreshDisplay' method. |
 | Field | `static readonly StringName ResetToDefault` | Cached name for the 'ResetToDefault' method. |
 

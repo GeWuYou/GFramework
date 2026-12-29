@@ -403,6 +403,128 @@ public sealed class SettingsDataGeneratorTests
         Assert.That((float)settings.Matrix["sfx"][0].Volume, Is.EqualTo(0.7f));
     }
 
+    /// <summary>验证基类已实现 ICloneable 时派生设置类重新显式实现 ICloneable，避免多态 Clone 返回基类实例。</summary>
+    [Test]
+    public void DerivedSettingsWithICloneableBase_Should_ReimplementICloneableToReturnDerivedType()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using System;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public class BaseCloneableSettings : ICloneable
+                {
+                    public int BaseValue { get; set; } = 1;
+                    public object Clone() => new BaseCloneableSettings { BaseValue = BaseValue };
+                }
+
+                [GenerateSettingsData]
+                public sealed partial class DerivedCloneableSettings : BaseCloneableSettings, ISettingsData
+                {
+                    public string Label { get; set; } = "derived";
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var derivedType = assembly.GetType("SampleApp.DerivedCloneableSettings")!;
+        dynamic instance = Activator.CreateInstance(derivedType)!;
+        instance.BaseValue = 42;
+        instance.Label = "updated";
+
+        var clonedViaInterface = ((ICloneable)instance).Clone();
+        Assert.That(clonedViaInterface.GetType(), Is.EqualTo(derivedType));
+        Assert.That((int)((dynamic)clonedViaInterface).BaseValue, Is.EqualTo(42));
+        Assert.That((string)((dynamic)clonedViaInterface).Label, Is.EqualTo("updated"));
+    }
+
+    /// <summary>验证含 required 成员且无 [SetsRequiredMembers] 构造器触发 GF_SettingsData_006，标注后可正常编译执行。</summary>
+    [Test]
+    public void RequiredMembers_Should_ReportDiagnostic006UnlessSetsRequiredMembersIsPresent()
+    {
+        var (_, badDiagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class RequiredBadSettings : ISettingsData
+                {
+                    public required string ProfileId { get; set; }
+                }
+            }
+            """);
+        Assert.That(badDiagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_006", StringComparison.Ordinal)), Is.True);
+
+        var (goodCompilation, goodDiagnostics) = RunGenerator(
+            """
+            using System.Diagnostics.CodeAnalysis;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class RequiredGoodSettings : ISettingsData
+                {
+                    [SetsRequiredMembers]
+                    public RequiredGoodSettings()
+                    {
+                        ProfileId = "default";
+                    }
+
+                    public required string ProfileId { get; set; }
+                }
+            }
+            """);
+        Assert.That(goodDiagnostics, Is.Empty);
+        var assembly = EmitAndLoad(goodCompilation);
+        var type = assembly.GetType("SampleApp.RequiredGoodSettings")!;
+        dynamic instance = Activator.CreateInstance(type)!;
+        instance.ProfileId = "custom";
+        dynamic clone = instance.Clone();
+        Assert.That((string)clone.ProfileId, Is.EqualTo("custom"));
+        instance.Reset();
+        Assert.That((string)instance.ProfileId, Is.EqualTo("default"));
+    }
+
+    /// <summary>验证嵌套在 partial interface 内的设置类正确保留 interface 容器声明并编译运行。</summary>
+    [Test]
+    public void NestedInsidePartialInterface_Should_CompileAndExecute()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public partial interface ISettingsContainer
+                {
+                    [GenerateSettingsData]
+                    public sealed partial class NestedInterfaceSettings : ISettingsData
+                    {
+                        public int Level { get; set; } = 5;
+                    }
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var nestedType = assembly.GetType("SampleApp.ISettingsContainer+NestedInterfaceSettings")!;
+        dynamic instance = Activator.CreateInstance(nestedType)!;
+        instance.Level = 12;
+        dynamic clone = instance.Clone();
+        Assert.That((int)clone.Level, Is.EqualTo(12));
+    }
+
     private static (Compilation OutputCompilation, IReadOnlyList<Diagnostic> Diagnostics) RunGenerator(string source)
     {
         var contractsTree = CSharpSyntaxTree.ParseText(SettingsContractsStub);
