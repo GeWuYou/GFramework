@@ -13,7 +13,7 @@ Install the prebuilt wheel attached to a GFramework GitHub Release (or build loc
 python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
 
 # Or install directly from this directory in editable mode
-python3 -m pip install --no-build-isolation --no-deps -e tools/gframework-game-tools
+python3 -m pip install -e tools/gframework-game-tools
 
 # Verify CLI installation
 gft --version

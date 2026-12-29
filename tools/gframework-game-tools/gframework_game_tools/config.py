@@ -233,21 +233,36 @@ def _unpack_gate_section(raw_gates: Mapping[str, Any], key: str, default_enabled
     raise ConfigError(f"'gates.{key}' must be a boolean or a TOML table.")
 
 
+def _expect_command_argv(value: Any, label: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"'{label}' must be a non-empty list of command argument strings.")
+    argv: list[str] = []
+    for idx, item in enumerate(value):
+        if not isinstance(item, str):
+            raise ConfigError(f"'{label}[{idx}]' must be a string.")
+        argv.append(item)
+    if not argv[0].strip():
+        raise ConfigError(f"'{label}[0]' (executable) must not be empty.")
+    return tuple(argv)
+
+
 def _parse_file_size_gate(raw_gates: Mapping[str, Any]) -> FileSizeGateConfig:
     enabled, tbl = _unpack_gate_section(raw_gates, "file_size", default_enabled=True)
     _reject_unknown_keys(tbl, {"enabled", "baseline", "no_baseline", "limits", "excluded_prefixes", "allowlist"}, "gates.file_size")
     baseline = _expect_optional_str(tbl.get("baseline"), "gates.file_size.baseline")
-    limits = dict(DEFAULT_LIMITS)
+    limit_overrides: dict[str, int] = {}
     if "limits" in tbl:
         for cat, ceiling in _expect_table(tbl["limits"], "gates.file_size.limits").items():
             if cat not in DEFAULT_LIMITS:
                 raise ConfigError(f"Unsupported file_size category '{cat}'. Expected one of: {', '.join(sorted(DEFAULT_LIMITS))}.")
-            limits[cat] = _expect_int(ceiling, f"gates.file_size.limits.{cat}", min_value=1)
+            limit_overrides[cat] = _expect_int(ceiling, f"gates.file_size.limits.{cat}", min_value=1)
+    limits = {**DEFAULT_LIMITS, **limit_overrides}
     return FileSizeGateConfig(
         enabled=enabled,
         baseline=baseline,
         no_baseline=_expect_bool(tbl.get("no_baseline", baseline is None), "gates.file_size.no_baseline"),
         limits=limits,
+        limit_overrides=limit_overrides,
         excluded_prefixes=_expect_str_tuple(tbl["excluded_prefixes"], "gates.file_size.excluded_prefixes") if "excluded_prefixes" in tbl else EXCLUDED_PREFIXES,
         allowlist=_expect_str_tuple(tbl["allowlist"], "gates.file_size.allowlist") if "allowlist" in tbl else (),
     )
@@ -270,9 +285,7 @@ def _parse_extra_gates(raw: Mapping[str, Any]) -> tuple[ExtraGateConfig, ...]:
         if name in seen_names:
             raise ConfigError(f"Duplicate [[gates.extra]] gate name: {name!r}.")
         seen_names.add(name)
-        command = _expect_str_tuple(tbl["command"], f"gates.extra[{idx}].command")
-        if not command:
-            raise ConfigError(f"gates.extra[{idx}].command must not be empty.")
+        command = _expect_command_argv(tbl["command"], f"gates.extra[{idx}].command")
         out.append(ExtraGateConfig(
             name=name,
             command=command,

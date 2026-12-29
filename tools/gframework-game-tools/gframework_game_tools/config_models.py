@@ -58,6 +58,7 @@ class FileSizeGateConfig:
     baseline: str | None = None
     no_baseline: bool = True
     limits: Mapping[str, int] = field(default_factory=lambda: dict(DEFAULT_LIMITS))
+    limit_overrides: Mapping[str, int] = field(default_factory=dict)
     excluded_prefixes: tuple[str, ...] = EXCLUDED_PREFIXES
     allowlist: tuple[str, ...] = ()
 

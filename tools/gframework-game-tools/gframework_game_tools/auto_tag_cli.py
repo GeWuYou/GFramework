@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from .release import STABLE_TAG_RE, calculate_release, stable_tag_regex, stable_tags
+from .release import STABLE_TAG_RE, Version, calculate_release, stable_tag_regex, stable_tags
 
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -226,11 +226,17 @@ def auto_tag(
         raise AutoTagError(f"Revision {short_sha} has ambiguous stable tags: {', '.join(pointing)}")
     if len(pointing) == 1:
         existing_local = pointing[0]
+        existing_ver = Version.parse(existing_local[len(tag_prefix):])
+        if release_mode == "promote_1_0_0" and existing_ver.major == 0:
+            raise AutoTagError(
+                f"Revision {short_sha} already carries pre-1.0 stable tag {existing_local}; "
+                f"create a new commit before promoting to {tag_prefix}1.0.0."
+            )
         return {
             "created": False,
             "status": "already_tagged",
             "tag": existing_local,
-            "version": existing_local[len(tag_prefix):],
+            "version": existing_ver.text(),
             "revision": full_sha,
             "short_sha": short_sha,
             "latest_tag": existing_local,

@@ -82,7 +82,8 @@ def run_check_file_size(
             print(f"{quality.DEFAULT_BASELINE_REL}:1:1: SIZE004 Missing baseline file '{baseline_path}'.", file=sys.stderr)
             return 2
         baseline_data = quality.load_baseline(baseline_path)
-        baseline_data["limits"] = limits
+        if fs_cfg is not None and fs_cfg.limit_overrides:
+            baseline_data["limits"] = {**baseline_data["limits"], **fs_cfg.limit_overrides}
 
     if tighten:
         baseline_data = quality.tighten_baseline(scan, baseline_data)

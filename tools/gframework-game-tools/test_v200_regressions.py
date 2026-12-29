@@ -111,7 +111,22 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
             self.assertIsNotNone(spawned[0].poll(), "Child process survived KeyboardInterrupt")
             self.assertEqual(len(finished_calls), 1)
 
-            # Case 2: Exception in runtime.started must still stop/reap child and skip runtime.finished.
+            # Case 2: RuntimeError in runtime.refresh must stop/reap child and call runtime.finished.
+            spawned.clear()
+            finished_calls.clear()
+            with (
+                mock.patch.object(subprocess, "Popen", side_effect=track_popen),
+                mock.patch.object(runtime, "started", return_value={"instance": "test-2"}),
+                mock.patch.object(runtime, "refresh", side_effect=RuntimeError("refresh failed")),
+                mock.patch.object(runtime, "finished", side_effect=lambda _r, rec: finished_calls.append(rec)),
+            ):
+                with self.assertRaises(RuntimeError):
+                    dev_cli.execute_owned(cfg, sleeper, {}, "run-refresh-fail", 0, kind="run")
+            self.assertEqual(len(spawned), 1)
+            self.assertIsNotNone(spawned[0].poll(), "Child process survived runtime.refresh failure")
+            self.assertEqual(len(finished_calls), 1)
+
+            # Case 3: Exception in runtime.started must still stop/reap child and skip runtime.finished.
             spawned.clear()
             finished_calls.clear()
             with (
@@ -124,6 +139,28 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
             self.assertEqual(len(spawned), 1)
             self.assertIsNotNone(spawned[0].poll(), "Child process survived runtime.started failure")
             self.assertEqual(len(finished_calls), 0)
+
+            # Case 4: Second KeyboardInterrupt during wait inside _stop_owned_process must force-kill and reap.
+            proc = real_popen(sleeper, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            real_wait = proc.wait
+            wait_calls = {"n": 0}
+
+            def interrupted_once_wait(timeout=None):
+                wait_calls["n"] += 1
+                if wait_calls["n"] == 1:
+                    raise KeyboardInterrupt("second ctrl-c during wait")
+                return real_wait(timeout=timeout)
+
+            try:
+                with mock.patch.object(proc, "wait", side_effect=interrupted_once_wait):
+                    dev_cli._stop_owned_process(proc)
+                self.assertIsNotNone(proc.poll(), "Child process survived second KeyboardInterrupt")
+            finally:
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
 
 
 class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
@@ -245,6 +282,59 @@ class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
             self.assertEqual(rc_cli_strict, 1)
             self.assertEqual(json.loads(out_cli_strict)["diagnostics"][0]["code"], "SIZE001")
 
+    def test_file_size_preserves_baseline_limits_when_toml_omits_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "medium.py").write_text("x = 1\n" * 20, encoding="utf-8")
+            (root / "scripts" / "file-size-baseline.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "limits": {"script_py": 15, "test_py": 800, "art_py": 800, "shader": 300},
+                    "files": {},
+                }),
+                encoding="utf-8",
+            )
+            cfg_path = root / "game_tools.toml"
+            cfg_path.write_text(
+                '[project]\nname = "Sample"\n\n'
+                '[gates.file_size]\n'
+                'enabled = true\n'
+                'baseline = "scripts/file-size-baseline.json"\n',
+                encoding="utf-8",
+            )
+            # Baseline file ceiling (15) must NOT be overwritten by DEFAULT_LIMITS (600).
+            rc_fail, out_fail, _ = _run_cli(["--config", str(cfg_path), "check-file-size", "--json"])
+            self.assertEqual(rc_fail, 1)
+            diags = json.loads(out_fail)["diagnostics"]
+            self.assertEqual(diags[0]["code"], "SIZE001")
+            self.assertIn("ceiling 15", diags[0]["message"])
+
+    def test_extra_gate_command_preserves_raw_whitespace_and_empty_arguments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict(
+                {
+                    "project": {"name": "Sample"},
+                    "gates": {
+                        "extra": [{
+                            "name": "preserve-args",
+                            "command": ["python3", "-c", "  keep spaces  ", ""],
+                        }]
+                    },
+                },
+                root=root,
+            )
+            self.assertEqual(cfg.gates.extra[0].command, ("python3", "-c", "  keep spaces  ", ""))
+            with self.assertRaises(config.ConfigError):
+                config.parse_config_dict(
+                    {
+                        "project": {"name": "Sample"},
+                        "gates": {"extra": [{"name": "bad-exec", "command": ["   ", "arg"]}]},
+                    },
+                    root=root,
+                )
+
 
 class ReleaseConfigAndRemoteAutoTagTests(unittest.TestCase):
     def test_release_settings_prefix_pre_1_0_false_and_local_provider(self) -> None:
@@ -287,6 +377,22 @@ class ReleaseConfigAndRemoteAutoTagTests(unittest.TestCase):
             # Unsupported provider is rejected during config parsing.
             with self.assertRaises(config.ConfigError):
                 config.parse_config_dict({"project": {"name": "Sample"}, "release": {"provider": "gitea"}}, root=root)
+
+    def test_promote_1_0_0_rejects_commit_with_pre_1_0_tag_and_is_idempotent_on_1_0_0(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _git_commit(root, "a.txt", "1\n", "feat: initial")
+            subprocess.run(["git", "tag", "v0.2.0"], cwd=root, check=True)
+            with self.assertRaises(auto_tag_cli.AutoTagError) as ctx:
+                auto_tag_cli.auto_tag(root, release_mode="promote_1_0_0", dry_run=True)
+            self.assertIn("v0.2.0", str(ctx.exception))
+
+            _git_commit(root, "b.txt", "2\n", "chore: ready for v1")
+            subprocess.run(["git", "tag", "v1.0.0"], cwd=root, check=True)
+            receipt = auto_tag_cli.auto_tag(root, release_mode="promote_1_0_0", dry_run=True)
+            self.assertEqual(receipt["status"], "already_tagged")
+            self.assertEqual(receipt["tag"], "v1.0.0")
 
     def test_remote_auto_tag_creation_idempotency_conflict_race_and_readback_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

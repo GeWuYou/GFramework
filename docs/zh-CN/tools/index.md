@@ -51,7 +51,7 @@ sha256sum -c gframework_game_tools.sha256
 python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
 
 # 或在 GFramework 源码仓库中以可编辑模式安装
-python3 -m pip install --no-build-isolation --no-deps -e tools/gframework-game-tools
+python3 -m pip install -e tools/gframework-game-tools
 
 # 验证命令行入口
 gft --version

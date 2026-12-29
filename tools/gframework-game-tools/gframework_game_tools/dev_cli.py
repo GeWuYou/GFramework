@@ -91,32 +91,63 @@ def execute(
     return proc.stdout
 
 
-def _stop_owned_process(proc: subprocess.Popen[str]) -> None:
-    """Terminate and reap an owned child process (and its POSIX session group) safely."""
-    if proc.poll() is not None:
-        return
+def _signal_posix_group(pid: int, sig: int) -> bool:
+    try:
+        os.killpg(pid, sig)
+        return True
+    except (ProcessLookupError, OSError):
+        return False
+
+
+def _force_kill_owned(proc: subprocess.Popen[str]) -> None:
     if os.name != "nt":
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        except OSError:
-            proc.terminate()
+        if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
     else:
-        proc.terminate()
+        if proc.poll() is None:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=5,
+            )
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
     try:
         proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        if os.name != "nt":
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+
+def _stop_owned_process(proc: subprocess.Popen[str]) -> None:
+    """Terminate and reap an owned child process tree safely, even under repeated interrupts."""
+    if os.name != "nt":
+        signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
+        if not signaled and proc.poll() is None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                return
+                proc.terminate()
             except OSError:
-                proc.kill()
-        else:
-            proc.kill()
-        proc.wait(timeout=5)
+                pass
+    elif proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        if proc.poll() is None:
+            proc.wait(timeout=5)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        _force_kill_owned(proc)
+        return
+    if proc.poll() is None:
+        _force_kill_owned(proc)
 
 
 def execute_owned(
@@ -172,17 +203,16 @@ def execute_owned(
                     break
                 time.sleep(0.2)
             proc.wait(timeout=10)
-        except BaseException:
-            _stop_owned_process(proc)
-            raise
         finally:
-            _stop_owned_process(proc)
-            if reader is not None:
-                reader.join(timeout=5)
-            if proc.stdout is not None:
-                proc.stdout.close()
-            if receipt is not None:
-                runtime.finished(cfg.root, receipt)
+            try:
+                _stop_owned_process(proc)
+                if reader is not None:
+                    reader.join(timeout=5)
+            finally:
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if receipt is not None:
+                    runtime.finished(cfg.root, receipt)
 
     output = "".join(chunks)
     log_path.write_text(output, encoding="utf-8")
