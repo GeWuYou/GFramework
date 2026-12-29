@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Gameplay.Common` |
 | 程序集 | `GFramework.Gameplay.Common` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 3 |
-| 已记录类型数 | 24 |
+| 命名空间数 | 4 |
+| 已记录类型数 | 26 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -28,6 +28,7 @@ generated: true
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
+| [`GFramework.Gameplay.Common.Persistence`](#ns-gframework-gameplay-common-persistence) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
 
@@ -480,3 +481,54 @@ generated: true
 | 属性 | `int SparseEntityThreshold { get; init; }` | 获取或设置稀疏实体数量下限；不高于该值时实体负载贡献为 `0`。默认 `6`。 |
 | 属性 | `int SparseEventsPerWindow { get; init; }` | 获取或设置稀疏事件速率下限（窗口内事件数）；不高于该值时事件负载贡献为 `0`。默认 `12`。 |
 | 方法 | `void Validate(string paramName)` | 校验配置参数的合法性；当任一阈值或时长非法时抛出异常。 |
+
+## `GFramework.Gameplay.Common.Persistence` {#ns-gframework-gameplay-common-persistence}
+
+### `DirtyFlushDebounceOptions` {#type-gframework-gameplay-common-persistence-dirtyflushdebounceoptions}
+
+`public sealed class DirtyFlushDebounceOptions`
+
+配置 `DirtyFlushDebouncePolicy` 的脏态防抖静默期、最小刷盘间隔与最大脏态滞留时长。
+
+> 该值对象位于零引擎、零 DI 依赖的 `GFramework.Gameplay.Common` 程序集中， 可直接在纯领域层（`GF_Arch_001` 合规）内与 `DirtyFlushDebouncePolicy` 配合使用。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DirtyFlushDebounceOptions(double IdleSeconds, double MinIntervalSeconds, double MaxDirtyAgeSeconds)` | 配置 `DirtyFlushDebouncePolicy` 的脏态防抖静默期、最小刷盘间隔与最大脏态滞留时长。 |
+| 属性 | `double IdleSeconds { get; init; }` | 自最近一次脏标记后需静默等待的秒数（默认 `2.0` 秒），用于在高频连续变更期间合并写入。 |
+| 属性 | `double MaxDirtyAgeSeconds { get; init; }` | 数据处于脏状态的最长等待秒数（默认 `30.0` 秒；设为 `0` 表示不启用饥饿逃生超时）， 防止持续高频变更导致脏状态无限期无法刷盘。 |
+| 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规刷盘预约之间的最小间隔秒数（默认 `5.0` 秒），用于限制持久化写入频率。 |
+| 方法 | `void Validate(string paramName)` | 校验所有时间窗参数均为有限非负数；当任一参数非法时抛出异常。 |
+
+### `DirtyFlushDebouncePolicy` {#type-gframework-gameplay-common-persistence-dirtyflushdebouncepolicy}
+
+`public sealed class DirtyFlushDebouncePolicy`
+
+纯托管、零依赖、确定性且零分配的脏态防抖刷盘策略状态机： 统一管理脏修订号追踪、防抖静默窗、最小刷盘间隔节流、最大脏龄饥饿逃生、高优先级直通以及在途刷盘成败回收。
+
+> 本类型位于零引擎、零 DI 的 `GFramework.Gameplay.Common` 程序集中，严格遵守纯领域层隔离边界 （`GF_Arch_001`），可直接嵌入无头模拟、单元测试或独立纯 C# 核心库，而不引入任何文件 I/O、异步调度器或宿主容器依赖。
+> 在完整游戏运行时中，本策略与 `GFramework.Game.Data.GuardedSaveWorkflow<TProfile, TCheckpoint>` 形成职责互补：前者在纯领域层负责确定性的“何时值得刷盘、当前应刷哪一修订号、失败后如何安全重试”窗口决策， 后者在应用/数据层负责双槽守卫落盘、指纹校验、代际隔离与并发队列编排。
+> 本类型非线程安全；如在多线程环境中访问，请由调用方在外层同步。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DirtyFlushDebouncePolicy(DirtyFlushDebounceOptions? options)` | 使用可选防抖配置初始化脏态防抖策略状态机。 |
+| 属性 | `bool HasFlushedRevision { get; }` | 获取是否已有至少一次成功落盘的修订号记录。 |
+| 属性 | `bool HasInFlightRevision { get; }` | 获取当前是否存在已预约但尚未收到成败通知的在途刷盘修订号。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在尚未预约刷盘的脏状态。 |
+| 属性 | `bool PendingHighPriorityFlush { get; }` | 获取当前脏状态是否带有绕过静默期与最小间隔的高优先级刷盘标记。 |
+| 属性 | `DirtyFlushDebounceOptions? Options { get; set; }` | 获取或设置当前生效的防抖与节流配置；为 `null` 时表示无延迟立即刷盘模式。 |
+| 属性 | `double DirtyAgeSeconds { get; }` | 获取当前脏周期自首次变脏以来累计滞留的秒数。 |
+| 属性 | `double IdleElapsedSeconds { get; }` | 获取自最近一次脏标记以来已经过的静默秒数。 |
+| 属性 | `double SinceLastFlushSeconds { get; }` | 获取自最近一次预约刷盘以来经过的秒数；在首次预约刷盘前（或 `DirtyFlushDebouncePolicy.Reset()` 后）为 `double.PositiveInfinity`，使首次常规刷盘不受最小间隔阻塞。 |
+| 属性 | `long DirtyRevision { get; }` | 获取当前待刷盘脏状态对应的修订号。 |
+| 属性 | `long InFlightRevision { get; }` | 获取当前在途刷盘对应的修订号；无在途刷盘时为 `0`。 |
+| 属性 | `long LastFlushedRevision { get; }` | 获取最近一次已确认成功落盘的修订号；尚未成功落盘时为 `0`。 |
+| 方法 | `bool ShouldFlush(double deltaSeconds)` | 先按给定时间步长推进计时器，再无副作用地判断当前是否满足刷盘条件（不消耗脏标记，便于纯判定与测试）。 返回：当前满足刷盘条件返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryReserveFlush(out long revision)` | 预约当前脏修订号进入在途刷盘状态；既可在 `DirtyFlushDebouncePolicy.ShouldFlush(double)` 返回 `true` 后调用， 也可在切场景、退出或显式保存时直接预约当前脏修订号而不等待防抖窗口结束。 返回：成功预约返回 `true`；无有效脏修订号、已落盘或同版本/更新版本已在途时返回 `false`。 |
+| 方法 | `long MarkDirty(bool highPriority)` | 由策略内部分配下一个严格单调递增的修订号并标记状态为脏。 返回：本次分配的新修订号。 |
+| 方法 | `void MarkDirty(long revision, bool highPriority)` | 使用显式单调修订号标记状态已变脏；若该修订号不高于已成功落盘的 `DirtyFlushDebouncePolicy.LastFlushedRevision`， 则自动短路跳过，避免触发重复持久化。 |
+| 方法 | `void NotifyFlushFailed(long revision)` | 通知指定修订号的刷盘操作失败：清理匹配的在途状态，并在不存在更新的脏标记、在途修订号或已成功落盘修订号时， 安全恢复脏状态以允许后续重试，避免旧失败覆盖更新的脏修订号。 |
+| 方法 | `void NotifyFlushSucceeded(long revision)` | 通知指定修订号的刷盘操作已成功提交：清理匹配的在途状态、单调推进 `DirtyFlushDebouncePolicy.LastFlushedRevision`， 并在当前脏修订号已被覆盖时清理过期脏标记。 |
+| 方法 | `void Reset()` | 将策略状态完整重置回初始干净态，同时保留当前 `DirtyFlushDebouncePolicy.Options` 并将 `DirtyFlushDebouncePolicy.SinceLastFlushSeconds` 恢复为 `double.PositiveInfinity`。 |
+| 方法 | `void Step(double deltaSeconds)` | 按确定性时间步长推进内部计时器。 |
