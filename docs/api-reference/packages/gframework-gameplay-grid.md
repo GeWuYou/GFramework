@@ -157,6 +157,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Method | `bool HasLineOfSight(GridPoint from, GridPoint to, Func<int, int, bool> isOpaque, bool supercover)` | — |
 | Method | `bool TraceLine(GridPoint from, GridPoint to, Span<GridPoint> buffer, out int count)` | — |
+| Method | `void ComputeFieldOfView(GridPoint origin, float radius, GridRect bounds, Func<int, int, bool> isOpaque, Action<int, int> markVisible)` | — |
 | Method | `void ComputeFieldOfView(GridPoint origin, int radius, GridRect bounds, Func<int, int, bool> isOpaque, Action<int, int> markVisible)` | — |
 
 ### `GridPoint` {#type-gframework-gameplay-grid-gridpoint}
@@ -221,7 +222,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void MarkVisible(int x, int y)` | — |
 | Method | `void Reset()` | — |
 | Method | `void RestoreState(GridVisibilityMaskState state)` | — |
+| Method | `void RevealCircle(float cx, float cy, float radius)` | — |
 | Method | `void RevealCircle(GridPoint origin, int radius)` | — |
+| Method | `void RevealFieldOfView(GridPoint origin, float radius, Func<int, int, bool> isOpaque)` | — |
 | Method | `void RevealFieldOfView(GridPoint origin, int radius, Func<int, int, bool> isOpaque)` | — |
 
 ### `GridVisibilityMaskState` {#type-gframework-gameplay-grid-gridvisibilitymaskstate}
@@ -320,7 +323,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `UniformSpatialHashGrid(float cellSize, int bucketCount, int initialCapacity)` | — |
 | Property | `float CellSize { get; }` | — |
 | Property | `int Count { get; }` | — |
+| Method | `int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)` | — |
 | Method | `int QueryRadius(float centerX, float centerY, float radius, ICollection<TItem> results)` | — |
+| Method | `int QueryRadius(float centerX, float centerY, float radius, Span<TItem> destination)` | — |
 | Method | `int QueryRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Insert(TItem item, float x, float y)` | — |

@@ -11,6 +11,7 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
 {
     private readonly Dictionary<Control, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _input = [];
     private readonly Node.ProcessModeEnum _processMode;
+    private readonly bool _ownsControl;
     private bool _disposed;
     private bool _active;
 
@@ -19,12 +20,34 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <param name="options">Registered route policy.</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public GodotUiView(Control control, UiRouteOptions options)
+        : this(control, options, ownsControl: true, routeKey: null)
+    {
+    }
+
+    /// <summary>Creates a native view wrapper with explicit ownership and route key metadata.</summary>
+    /// <param name="control">Target Godot Control instance.</param>
+    /// <param name="options">Registered route policy.</param>
+    /// <param name="ownsControl">When <see langword="false" />, disposing the view hides and restores authored input without calling <see cref="Node.QueueFree" />.</param>
+    /// <param name="routeKey">Optional stable route key used for per-route scrim and diagnostics resolution.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    public GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey = null)
     {
         Control = control ?? throw new ArgumentNullException(nameof(control));
         Options = options ?? throw new ArgumentNullException(nameof(options));
+        _ownsControl = ownsControl;
+        RouteKey = routeKey;
         _processMode = control.ProcessMode;
         control.Hide();
     }
+
+    /// <summary>Gets the optional route key associated with this native view.</summary>
+    public string? RouteKey
+    {
+        get;
+    }
+
+    /// <summary>Gets whether this view retains its Control instance instead of freeing it on close.</summary>
+    public bool RetainInstance => Options.RetainInstance || !_ownsControl;
 
     /// <summary>Gets the owned native view for mounting and native focus handling.</summary>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
@@ -143,10 +166,38 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         if (_disposed)
             return ValueTask.CompletedTask;
         _disposed = true;
+        if (!_ownsControl)
+        {
+            RestoreAuthoredInput();
+            if (GodotObject.IsInstanceValid(Control) && !Control.IsQueuedForDeletion())
+            {
+                Control.Visible = false;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
         _input.Clear();
         if (GodotObject.IsInstanceValid(Control) && !Control.IsQueuedForDeletion())
             Control.QueueFree();
         return ValueTask.CompletedTask;
+    }
+
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    private void RestoreAuthoredInput()
+    {
+        foreach (var pair in _input)
+        {
+            if (!GodotObject.IsInstanceValid(pair.Key))
+            {
+                continue;
+            }
+
+            pair.Key.MouseFilter = pair.Value.Mouse;
+            pair.Key.FocusMode = pair.Value.Focus;
+        }
+
+        _input.Clear();
     }
     /// <summary>Visits native controls in pre-order using an explicit stack without recursive iterator allocations.</summary>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]

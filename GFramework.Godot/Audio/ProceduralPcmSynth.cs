@@ -33,6 +33,26 @@ public sealed class ProceduralPcmSynth
     }
 
     /// <summary>
+    ///     判断配方中是否存在配置了非零立体声声像（<see cref="ProceduralSfxLayer.Pan" />）的声学层。
+    /// </summary>
+    /// <param name="recipe">分层音效配方。</param>
+    /// <returns>需要立体声渲染时返回 <see langword="true" />。</returns>
+    public static bool RequiresStereo(ProceduralSfxRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        for (var i = 0; i < recipe.Layers.Count; i++)
+        {
+            var layer = recipe.Layers[i];
+            if (layer is not null && float.IsFinite(layer.Pan) && MathF.Abs(layer.Pan) > 1e-4f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     ///     按给定配方确定性渲染归一化浮点单声道采样缓冲区。
     /// </summary>
     /// <param name="recipe">分层音效配方。</param>
@@ -41,24 +61,7 @@ public sealed class ProceduralPcmSynth
     /// <exception cref="ArgumentOutOfRangeException">配方时长、峰值上限或采样容量非法时抛出。</exception>
     public float[] RenderSamples(ProceduralSfxRecipe recipe)
     {
-        ArgumentNullException.ThrowIfNull(recipe);
-        if (!float.IsFinite(recipe.DurationSeconds) || recipe.DurationSeconds <= 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(recipe), "Recipe duration must be a finite positive number.");
-        }
-
-        if (!float.IsFinite(recipe.PeakCeiling) || recipe.PeakCeiling <= 0f || recipe.PeakCeiling > 0.98f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(recipe), "PeakCeiling must be within (0, 0.98].");
-        }
-
-        var expectedSamples = (double)SampleRate * recipe.DurationSeconds;
-        if (expectedSamples > Array.MaxLength / 2)
-        {
-            throw new ArgumentOutOfRangeException(nameof(recipe), "Recipe sample buffer exceeds PCM16 capacity.");
-        }
-
-        var totalSamples = Math.Max(1, (int)Math.Round(expectedSamples, MidpointRounding.AwayFromZero));
+        var totalSamples = ValidateRecipeAndComputeSampleCount(recipe, bytesPerFrame: 2);
         var mix = new float[totalSamples];
         var rngState = recipe.Seed == 0u ? 0x9E3779B9u : recipe.Seed;
         var firstActiveSample = totalSamples;
@@ -78,6 +81,43 @@ public sealed class ProceduralPcmSynth
     }
 
     /// <summary>
+    ///     按给定配方确定性渲染交错排列的归一化浮点立体声采样缓冲区（<c>[L0, R0, L1, R1, ...]</c>），
+    ///     并按等功率声像律将每层的 <see cref="ProceduralSfxLayer.Pan" /> 分配至左右声道。
+    /// </summary>
+    /// <param name="recipe">分层音效配方。</param>
+    /// <returns>长度为 <c>帧数 * 2</c> 的交错立体声浮点采样数组。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="recipe" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">配方时长、峰值上限或采样容量非法时抛出。</exception>
+    public float[] RenderStereoSamples(ProceduralSfxRecipe recipe)
+    {
+        var totalFrames = ValidateRecipeAndComputeSampleCount(recipe, bytesPerFrame: 4);
+        var left = new float[totalFrames];
+        var right = new float[totalFrames];
+        var rngState = recipe.Seed == 0u ? 0x9E3779B9u : recipe.Seed;
+        var firstActiveSample = totalFrames;
+
+        foreach (var layer in recipe.Layers)
+        {
+            if (layer is null)
+            {
+                continue;
+            }
+
+            MixStereoLayer(left, right, layer, recipe.DurationSeconds, ref rngState, ref firstActiveSample);
+        }
+
+        FinalizeStereoMix(left, right, recipe, firstActiveSample);
+        var interleaved = new float[totalFrames * 2];
+        for (var i = 0; i < totalFrames; i++)
+        {
+            interleaved[i * 2] = left[i];
+            interleaved[(i * 2) + 1] = right[i];
+        }
+
+        return interleaved;
+    }
+
+    /// <summary>
     ///     按给定配方确定性渲染并编码为小端单声道 PCM16 字节数组（保留配方 <see cref="ProceduralSfxRecipe.PeakCeiling" /> 内的完整动态范围）。
     /// </summary>
     /// <param name="recipe">分层音效配方。</param>
@@ -94,6 +134,45 @@ public sealed class ProceduralPcmSynth
         return bytes;
     }
 
+    /// <summary>
+    ///     按给定配方确定性渲染并编码为交错小端立体声 PCM16 字节数组（每帧 4 字节：左声道 16 位 + 右声道 16 位）。
+    /// </summary>
+    /// <param name="recipe">分层音效配方。</param>
+    /// <returns>交错小端立体声 PCM16 字节序列。</returns>
+    public byte[] RenderStereoPcm16(ProceduralSfxRecipe recipe)
+    {
+        var samples = RenderStereoSamples(recipe);
+        var bytes = new byte[samples.Length * 2];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            ProceduralAudio.WriteSample(bytes, i, Math.Clamp(samples[i], -1f, 1f));
+        }
+
+        return bytes;
+    }
+
+    private int ValidateRecipeAndComputeSampleCount(ProceduralSfxRecipe recipe, int bytesPerFrame)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (!float.IsFinite(recipe.DurationSeconds) || recipe.DurationSeconds <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), "Recipe duration must be a finite positive number.");
+        }
+
+        if (!float.IsFinite(recipe.PeakCeiling) || recipe.PeakCeiling <= 0f || recipe.PeakCeiling > 0.98f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), "PeakCeiling must be within (0, 0.98].");
+        }
+
+        var expectedSamples = (double)SampleRate * recipe.DurationSeconds;
+        if (expectedSamples > Array.MaxLength / bytesPerFrame)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), "Recipe sample buffer exceeds PCM16 capacity.");
+        }
+
+        return Math.Max(1, (int)Math.Round(expectedSamples, MidpointRounding.AwayFromZero));
+    }
+
     private void MixLayer(
         float[] mix,
         ProceduralSfxLayer layer,
@@ -101,11 +180,59 @@ public sealed class ProceduralPcmSynth
         ref uint rngState,
         ref int firstActiveSample)
     {
-        var delaySec = float.IsFinite(layer.DelaySeconds) && layer.DelaySeconds > 0f ? layer.DelaySeconds : 0f;
-        var startIndex = (int)(delaySec * SampleRate);
-        if (startIndex >= mix.Length)
+        var rendered = RenderLayerBuffer(mix.Length, layer, totalDurationSec, ref rngState, ref firstActiveSample, out var startIndex);
+        if (rendered is null)
         {
             return;
+        }
+
+        for (var i = 0; i < rendered.Length; i++)
+        {
+            mix[startIndex + i] += rendered[i];
+        }
+    }
+
+    private void MixStereoLayer(
+        float[] left,
+        float[] right,
+        ProceduralSfxLayer layer,
+        float totalDurationSec,
+        ref uint rngState,
+        ref int firstActiveSample)
+    {
+        var rendered = RenderLayerBuffer(left.Length, layer, totalDurationSec, ref rngState, ref firstActiveSample, out var startIndex);
+        if (rendered is null)
+        {
+            return;
+        }
+
+        // 等功率立体声声像律：pan = -1 全左 (1, 0)，pan = 0 居中 (sqrt(2)/2, sqrt(2)/2)，pan = +1 全右 (0, 1)。
+        var pan = float.IsFinite(layer.Pan) ? Math.Clamp(layer.Pan, -1f, 1f) : 0f;
+        var angle = (pan + 1f) * (MathF.PI * 0.25f);
+        var leftGain = MathF.Cos(angle);
+        var rightGain = MathF.Sin(angle);
+
+        for (var i = 0; i < rendered.Length; i++)
+        {
+            var sample = rendered[i];
+            left[startIndex + i] += sample * leftGain;
+            right[startIndex + i] += sample * rightGain;
+        }
+    }
+
+    private float[]? RenderLayerBuffer(
+        int mixLength,
+        ProceduralSfxLayer layer,
+        float totalDurationSec,
+        ref uint rngState,
+        ref int firstActiveSample,
+        out int startIndex)
+    {
+        var delaySec = float.IsFinite(layer.DelaySeconds) && layer.DelaySeconds > 0f ? layer.DelaySeconds : 0f;
+        startIndex = (int)(delaySec * SampleRate);
+        if (startIndex >= mixLength)
+        {
+            return null;
         }
 
         if (startIndex < firstActiveSample)
@@ -116,7 +243,7 @@ public sealed class ProceduralPcmSynth
         var requestedDur = float.IsFinite(layer.DurationSeconds) && layer.DurationSeconds > 0f
             ? layer.DurationSeconds
             : MathF.Max(0.005f, totalDurationSec - delaySec);
-        var layerCount = Math.Min(mix.Length - startIndex, Math.Max(1, (int)(requestedDur * SampleRate)));
+        var layerCount = Math.Min(mixLength - startIndex, Math.Max(1, (int)(requestedDur * SampleRate)));
         var layerBuf = new float[layerCount];
 
         switch (layer.Waveform)
@@ -140,10 +267,7 @@ public sealed class ProceduralPcmSynth
             ApplyBiquad(layerBuf, layer.FilterType, layer.FilterFrequencyHz, layer.FilterQ);
         }
 
-        for (var i = 0; i < layerCount; i++)
-        {
-            mix[startIndex + i] += layerBuf[i];
-        }
+        return layerBuf;
     }
 
     private void RenderOscOrNoiseLayer(float[] buffer, ProceduralSfxLayer layer, ref uint rngState)
@@ -253,6 +377,55 @@ public sealed class ProceduralPcmSynth
 
         RemoveDcAndFade(mix, firstActiveSample);
         NormalizeAndSoftClip(mix, recipe);
+    }
+
+    private void FinalizeStereoMix(float[] left, float[] right, ProceduralSfxRecipe recipe, int firstActiveSample)
+    {
+        EnsureFiniteSamples(left);
+        EnsureFiniteSamples(right);
+        if (recipe.GlobalHighPassHz > 0f)
+        {
+            ApplyBiquad(left, ProceduralFilterType.HighPass, recipe.GlobalHighPassHz, 0.707f);
+            ApplyBiquad(right, ProceduralFilterType.HighPass, recipe.GlobalHighPassHz, 0.707f);
+            EnsureFiniteSamples(left);
+            EnsureFiniteSamples(right);
+        }
+
+        RemoveDcAndFade(left, firstActiveSample);
+        RemoveDcAndFade(right, firstActiveSample);
+        NormalizeAndSoftClipStereo(left, right, recipe);
+    }
+
+    private static void NormalizeAndSoftClipStereo(float[] left, float[] right, ProceduralSfxRecipe recipe)
+    {
+        var peak = 0f;
+        var sqSum = 0d;
+        for (var i = 0; i < left.Length; i++)
+        {
+            var ls = left[i];
+            var rs = right[i];
+            if (!float.IsFinite(ls) || !float.IsFinite(rs))
+            {
+                throw new InvalidOperationException("Procedural audio synthesis produced a non-finite sample.");
+            }
+
+            peak = MathF.Max(peak, MathF.Max(MathF.Abs(ls), MathF.Abs(rs)));
+            sqSum += ((double)ls * ls) + ((double)rs * rs);
+        }
+
+        if (peak <= 0f || (peak <= 1e-7f && peak <= recipe.PeakCeiling))
+        {
+            return;
+        }
+
+        // 左右声道共用同一缩放因子，确保立体声声像平衡不被独立归一化破坏。
+        var scale = ComputeTargetScale(left.Length * 2, sqSum, peak, recipe);
+        var tanhNorm = MathF.Tanh(1.05f);
+        for (var i = 0; i < left.Length; i++)
+        {
+            left[i] = Math.Clamp(MathF.Tanh(left[i] * scale * 1.05f) / tanhNorm, -recipe.PeakCeiling, recipe.PeakCeiling);
+            right[i] = Math.Clamp(MathF.Tanh(right[i] * scale * 1.05f) / tanhNorm, -recipe.PeakCeiling, recipe.PeakCeiling);
+        }
     }
 
     private static void EnsureFiniteSamples(float[] samples)

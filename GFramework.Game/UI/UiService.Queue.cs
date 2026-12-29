@@ -75,6 +75,19 @@ public sealed partial class UiService
     /// <summary>Limits inline close permission to the view whose semantic callback is still executing.</summary>
     private bool IsOwnAction(UiInstanceHandle handle) => _actionScope.Value is { Active: true } scope && scope.Handle == handle;
 
+    /// <summary>Gets the active inline action handle when executing inside a semantic view action callback.</summary>
+    private bool TryGetOwnActionHandle(out UiInstanceHandle handle)
+    {
+        if (_actionScope.Value is { Active: true } scope)
+        {
+            handle = scope.Handle;
+            return true;
+        }
+
+        handle = default;
+        return false;
+    }
+
     /// <summary>Allows a semantic callback to close itself while preserving the host dispatcher after context-free awaits.</summary>
     private async Task<UiOperationResult> RunOwnActionCloseAsync(Func<Task<UiOperationResult>> close,
         CancellationToken cancellationToken)

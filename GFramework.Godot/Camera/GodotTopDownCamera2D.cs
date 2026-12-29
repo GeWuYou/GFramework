@@ -29,6 +29,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     private bool _mouseInWindow = true;
     private bool _hasMouseMovedInViewport;
     private float _edgePanHoldTime;
+    private float _edgePanCooldownRemaining;
     private Tween? _panTween;
     private Window? _boundWindow;
 
@@ -61,6 +62,49 @@ public partial class GodotTopDownCamera2D : Camera2D
     {
         get => _edgePanSuppressed;
         set => _edgePanSuppressed = value;
+    }
+
+    /// <summary>获取当前生效的平移速度倍率（只读探测属性，便于测试与诊断）。</summary>
+    public float PanSpeedScale => _panSpeedScale;
+
+    /// <summary>获取当前生效的缩放速度倍率（只读探测属性，便于测试与诊断）。</summary>
+    public float ZoomSpeedScale => _zoomSpeedScale;
+
+    /// <summary>获取当前相机输入是否处于阻塞状态（只读探测属性）。</summary>
+    public bool IsInputBlocked => _inputBlocked;
+
+    /// <summary>获取当前是否正处于中键或右键拖拽平移状态（只读探测属性）。</summary>
+    public bool IsDragging => _middleDragging || _rightDragging;
+
+    /// <summary>获取跳转聚焦后剩余的边缘滚动冷却时间（秒，只读探测属性）。</summary>
+    public float EdgePanCooldownRemaining => _edgePanCooldownRemaining;
+
+    /// <summary>获取当前边缘滚动连续驻留坡道计时（秒，只读探测属性）。</summary>
+    public float EdgePanHoldTime => _edgePanHoldTime;
+
+    /// <summary>获取指针当前是否位于窗口内（只读探测属性）。</summary>
+    public bool IsMouseInWindow => _mouseInWindow;
+
+    /// <summary>获取当前是否存在正在运行的平滑运镜补间（只读探测属性）。</summary>
+    public bool HasSmoothPanTween => _panTween is not null && GodotObject.IsInstanceValid(_panTween);
+
+    /// <summary>计算推进 <paramref name="deltaSeconds" /> 后的剩余跳转后边缘滚动冷却时间（纯托管静态方法，便于单元测试）。</summary>
+    /// <param name="currentCooldownSeconds">当前剩余冷却秒数。</param>
+    /// <param name="deltaSeconds">帧时间增量（秒）。</param>
+    /// <returns>推进后的剩余冷却秒数（不小于 <c>0f</c>）。</returns>
+    public static float ComputePostJumpCooldownRemaining(float currentCooldownSeconds, float deltaSeconds)
+    {
+        if (!float.IsFinite(currentCooldownSeconds) || currentCooldownSeconds <= 0f)
+        {
+            return 0f;
+        }
+
+        if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0f)
+        {
+            return currentCooldownSeconds;
+        }
+
+        return MathF.Max(0f, currentCooldownSeconds - deltaSeconds);
     }
 
     /// <summary>按世界像素跨度计算自适应最小缩放下限（纯托管静态方法，便于单元测试）。</summary>
@@ -294,11 +338,34 @@ public partial class GodotTopDownCamera2D : Camera2D
     /// <summary>将相机瞬间移动至目标世界坐标并夹取到边界内。</summary>
     /// <param name="worldPos">目标世界坐标。</param>
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
-    public void CenterAtWorld(Vector2 worldPos)
+    public void CenterAtWorld(Vector2 worldPos) => CenterAtWorld(worldPos, edgePanCooldownSeconds: 0f);
+
+    /// <summary>
+    ///     将相机瞬间移动至目标世界坐标并夹取到边界内，同时可选触发一段跳转后边缘滚动冷却时间，
+    ///     防止点击小地图或快捷键跳转时因指针停留在屏幕边缘而立即漂移。
+    /// </summary>
+    /// <param name="worldPos">目标世界坐标。</param>
+    /// <param name="edgePanCooldownSeconds">跳转后抑制边缘滚动的冷却时长（秒；非正数不触发冷却）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
+    public void CenterAtWorld(Vector2 worldPos, float edgePanCooldownSeconds)
     {
         CancelSmoothPan();
         Position = worldPos;
         ClampToBounds();
+        TriggerEdgePanCooldown(edgePanCooldownSeconds);
+    }
+
+    /// <summary>手动触发一段边缘滚动抑制冷却并重置边缘坡道计时。</summary>
+    /// <param name="cooldownSeconds">冷却秒数（非正数或非有限值忽略）。</param>
+    public void TriggerEdgePanCooldown(float cooldownSeconds)
+    {
+        if (!float.IsFinite(cooldownSeconds) || cooldownSeconds <= 0f)
+        {
+            return;
+        }
+
+        _edgePanCooldownRemaining = MathF.Max(_edgePanCooldownRemaining, cooldownSeconds);
+        _edgePanHoldTime = 0f;
     }
 
     /// <summary>平滑缓动平移至目标世界坐标（玩家手动平移或拖拽会自动中止）。</summary>
@@ -397,13 +464,18 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree frame loop.")]
     public override void _Process(double delta)
     {
+        var dt = (float)delta;
+        if (_edgePanCooldownRemaining > 0f)
+        {
+            _edgePanCooldownRemaining = ComputePostJumpCooldownRemaining(_edgePanCooldownRemaining, dt);
+        }
+
         if (_inputBlocked)
         {
             _edgePanHoldTime = 0f;
             return;
         }
 
-        var dt = (float)delta;
         var arrowDir = ReadArrowPanDirection();
         if (arrowDir != Vector2.Zero)
         {
@@ -519,6 +591,12 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
     private void UpdateEdgePan(float dt)
     {
+        if (_edgePanCooldownRemaining > 0f)
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
         if (!_edgePanEnabled || _edgePanSuppressed || !_mouseInWindow || !_hasMouseMovedInViewport || _middleDragging || _rightDragging)
         {
             _edgePanHoldTime = 0f;

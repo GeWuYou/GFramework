@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Core.Abstractions.Pause;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Godot.Localization;
 using GFramework.Game.Abstractions.Runtime;
@@ -35,9 +36,29 @@ public sealed class GodotRuntimeExtensionsTests
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);
         Assert.That(provider.GetRequiredService<IGameDispatcher>(), Is.SameAs(dispatcher));
+        Assert.That(provider.GetRequiredService<IPauseStackManager>(), Is.Not.Null);
         Assert.That(provider.GetRequiredService<IUiService>(), Is.SameAs(provider.GetRequiredService<IUiService>()));
         Assert.That(provider.GetRequiredService<ISceneRouter>(), Is.SameAs(provider.GetRequiredService<ISceneRouter>()));
         Assert.That(provider.GetService<ISceneTransitionCoordinator>(), Is.Null);
+    }
+
+    /// <summary>验证 AddGodotGameRuntime 支持显式关闭 wireInputBridge 并自动装配 IPauseStackManager。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
+    [Test]
+    public async Task RegistersRuntimeWithWireInputBridgeDisabled()
+    {
+        var services = new ServiceCollection();
+        services.AddGodotGameRuntime(
+            new InlineGameDispatcher(),
+            new UiRegistry(),
+            Mock.Of<IUiHost>(),
+            Mock.Of<ISceneFactory>(),
+            Mock.Of<ISceneRoot>(),
+            wireInputBridge: false);
+        var provider = services.BuildServiceProvider();
+        await using var lifetime = provider.ConfigureAwait(false);
+        Assert.That(provider.GetService<IPauseStackManager>(), Is.Not.Null);
+        Assert.That(provider.GetRequiredService<IUiService>(), Is.Not.Null);
     }
 
     /// <summary>可选转场由同一容器管理，验收模式只跳过动画。</summary>

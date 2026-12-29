@@ -1982,8 +1982,10 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PauseStackManager(ILogger? logger)` | 暂停栈管理器实现，用于管理游戏中的暂停状态。 支持多组暂停、嵌套暂停、以及暂停状态的通知机制。 |
+| 方法 | `bool Acquire(string key, PauseGroup group)` | 以幂等键方式获取指定暂停组的暂停请求；若同一键已处于活跃状态，则不重复叠加暂停深度并返回 `false`。 返回：新建暂停条目返回 `true`；若该键已处于活跃状态返回 `false`。 |
 | 方法 | `bool IsPaused(PauseGroup group)` | 查询指定暂停组当前是否处于暂停状态。 返回：如果该组处于暂停状态则返回true，否则返回false。 |
 | 方法 | `bool Pop(PauseToken token)` | 弹出指定的暂停请求。 返回：如果成功弹出则返回true，否则返回false。 |
+| 方法 | `bool Release(string key)` | 按键释放通过 `PauseStackManager.Acquire(string, PauseGroup)` 获取的暂停请求；重复释放或未知键安全返回 `false`。 返回：成功释放返回 `true`；未找到对应活跃键返回 `false`。 |
 | 方法 | `IDisposable PauseScope(string reason, PauseGroup group)` | 创建一个暂停作用域，支持 using 语法自动管理暂停生命周期。 返回：表示暂停作用域的 IDisposable 对象。 |
 | 方法 | `int GetPauseDepth(PauseGroup group)` | 获取指定暂停组的暂停深度（即嵌套暂停的层数）。 返回：暂停深度，0表示未暂停。 |
 | 方法 | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | 获取指定暂停组的所有暂停原因。 返回：包含所有暂停原因的只读列表。 |

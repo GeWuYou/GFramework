@@ -17,7 +17,7 @@ Embedded JSON data and event buffers.
 | Assembly | `GFramework.Gameplay.Common` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 4 |
-| Documented Types | 23 |
+| Documented Types | 27 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 15 |
+| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Diagnostics`](#ns-gframework-gameplay-common-diagnostics) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
@@ -41,10 +41,31 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | — |
+| Method | `bool TryEvaluateWithResolvers(string expression, out double value, out string? error, BoundedExpressionResolvers resolvers, int maxDepth, int maxTokens)` | — |
+| Method | `bool TryValidate(string expression, out string? error, int maxDepth, int maxTokens, bool allowCustomFunctions)` | — |
+| Method | `double Evaluate(string expression, Func<string, double?>? variableResolver, BoundedExpressionFunctionResolver? functionResolver, BoundedExpressionStringFunctionResolver? stringFunctionResolver, int maxDepth, int maxTokens)` | — |
 | Method | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | — |
 | Method | `double Evaluate(string expression, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | — |
 | Field | `const int DefaultMaxDepth` | — |
 | Field | `const int DefaultMaxTokens` | — |
+
+### `BoundedExpressionFunctionResolver` {#type-gframework-gameplay-common-boundedexpressionfunctionresolver}
+
+`public delegate double? BoundedExpressionFunctionResolver(string name, ReadOnlySpan<double> arguments)`
+
+### `BoundedExpressionResolvers` {#type-gframework-gameplay-common-boundedexpressionresolvers}
+
+`public readonly struct BoundedExpressionResolvers`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `BoundedExpressionFunctionResolver? FunctionResolver { get; init; }` | — |
+| Property | `BoundedExpressionStringFunctionResolver? StringFunctionResolver { get; init; }` | — |
+| Property | `Func<string, double?>? VariableResolver { get; init; }` | — |
+
+### `BoundedExpressionStringFunctionResolver` {#type-gframework-gameplay-common-boundedexpressionstringfunctionresolver}
+
+`public delegate double? BoundedExpressionStringFunctionResolver(string name, ReadOnlySpan<string> arguments)`
 
 ### `DeterministicRandom` {#type-gframework-gameplay-common-deterministicrandom}
 
@@ -57,6 +78,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `DeterministicRandom(ulong seed)` | — |
 | Method | `bool NextChance(double probability)` | — |
 | Method | `bool NextChance(float probability)` | — |
+| Method | `DeterministicRandom Derive(string salt)` | — |
+| Method | `DeterministicRandom Fork(ulong salt)` | — |
 | Method | `DeterministicRandomState CaptureState()` | — |
 | Method | `double NextDouble()` | — |
 | Method | `double NextRange(double minInclusive, double maxExclusive)` | — |
@@ -100,6 +123,29 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `ulong FromString64(ReadOnlySpan<char> text)` | — |
 | Method | `ulong FromString64(string? text)` | — |
 | Method | `ulong Mix64(ulong value)` | — |
+
+### `DeterministicStateHasher` {#type-gframework-gameplay-common-deterministicstatehasher}
+
+`public struct DeterministicStateHasher`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DeterministicStateHasher()` | — |
+| Constructor | `DeterministicStateHasher(ulong initialSeed)` | — |
+| Property | `ulong Value { get; }` | — |
+| Method | `void Add(bool value)` | — |
+| Method | `void Add(byte value)` | — |
+| Method | `void Add(double value)` | — |
+| Method | `void Add(float value)` | — |
+| Method | `void Add(int value)` | — |
+| Method | `void Add(long value)` | — |
+| Method | `void Add(ReadOnlySpan<char> value)` | — |
+| Method | `void Add(string? value)` | — |
+| Method | `void Add(uint value)` | — |
+| Method | `void Add(ulong value)` | — |
+| Method | `void AddBytes(ReadOnlySpan<byte> bytes)` | — |
+| Method | `void Reset()` | — |
+| Field | `const ulong OffsetBasis` | — |
 
 ### `EmbeddedRules` {#type-gframework-gameplay-common-embeddedrules}
 
@@ -344,10 +390,13 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SlashCommandRegistry()` | — |
+| Property | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | — |
 | Property | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | — |
 | Method | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | — |
+| Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> Complete(string? prefix)` | — |
+| Method | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> CompleteArguments(string? input)` | — |
 | Method | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | — |
 | Method | `SlashCommandResult Execute(string? input)` | — |

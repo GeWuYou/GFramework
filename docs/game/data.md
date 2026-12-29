@@ -234,9 +234,62 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 ### Higher-level workflows: `SaveCatalogStore` & `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
 
-- **`SaveCatalogStore<TEntry, TPayload>`**: coordinates a catalog index document plus per-slot payload files with transactional rollback. Every `slotId` must map to a unique normalized `payloadKey`; if writing the catalog fails or is canceled, both the in-memory entry and previous payload snapshot are rolled back.
-- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**: built for roguelike/campaign loops that combine a permanent profile with frequent mid-run checkpoints. `EnqueueAutoSave` coalesces bursts and drains sequentially; `BeginSessionAsync` bumps the session generation to invalidate stale queued saves; `SettleAsync` commits the profile under its fingerprint first and then cleans up the settled checkpoint—retaining pending cleanup state for `RetryPendingCheckpointCleanupAsync` if a transient I/O error occurs so a newer run's checkpoint is never deleted by mistake.
-- **Offloading large save serialization**: set `VersionedDocumentStore<T>.OffloadSerialization = true` to run your serialization delegate on the thread pool so large saves don't stall the render frame (your caller must not mutate the object until saving finishes).
+- **`SaveCatalogStore<TEntry, TPayload>`**: coordinates a catalog index document plus per-slot payload files with transactional rollback. Every `slotId` must map to a unique normalized `payloadKey`; if writing the catalog fails or is canceled, both the in-memory entry and previous payload snapshot are rolled back. Set `OffloadSerialization = true` to forward background serialization to both the catalog slot and per-slot payload stores.
+- **Zero-UTF-16 byte pipelines & single-file migrations**: `VersionedDocumentStore<T>` and `GuardedDocumentSlot<T>` provide `IStorageBackup` + `ReadOnlyMemory<byte>` constructors that bypass UTF-16 `string` intermediate allocations, and accept an optional `SaveMigrationGraph` (with `TargetVersion` and `VersionPropertyName`) to migrate older JSON payloads in memory while preserving the on-disk fingerprint for guarded write-back.
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>` (interface slots & debounced retries)**: accepts `IGuardedDocumentSlot<T>` (while preserving concrete `GuardedDocumentSlot<T>` constructor and `ProfileSlot`/`CheckpointSlot` property compatibility, and exposing `ProfileDocumentSlot`/`CheckpointDocumentSlot` for custom interface implementations) for roguelike/campaign loops combining a permanent profile with mid-run checkpoints. Pairing `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` with `CanSavePredicate` and `TryStepAutoSave` provides idle coalescing, minimum-interval throttling, max-dirty-age anti-starvation, revision short-circuiting, and automatic dirty-state restoration when a write fails or conflicts; critical milestones can bypass debounce timers via `TryFlushAutoSaveImmediate`.
+
+```csharp
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Storage;
+
+var storage = new InMemoryStorage();
+var migrations = new SaveMigrationGraph(
+[
+    new SaveMigrationStep(1, 2, "Add default score field", static (block, _) =>
+    {
+        var next = block.Clone();
+        next.Version = 2;
+        next.Data["score"] = 0;
+        return Task.FromResult(next);
+    }),
+]);
+
+using var profileSlot = new GuardedDocumentSlot<ProfileDoc>(
+    storage,
+    "profile.json",
+    SerializeProfileUtf8,
+    ParseProfileUtf8,
+    migrationGraph: migrations);
+using var checkpointSlot = new GuardedDocumentSlot<RunCheckpoint>(
+    storage,
+    "checkpoint.json",
+    SerializeCheckpointUtf8,
+    ParseCheckpointUtf8);
+
+using var workflow = new GuardedSaveWorkflow<ProfileDoc, RunCheckpoint>(
+    profileSlot,
+    checkpointSlot,
+    new AutoSaveDebounceOptions(IdleSeconds: 2.0, MinIntervalSeconds: 5.0, MaxDirtyAgeSeconds: 30.0),
+    canSavePredicate: () => !isTransitioningScene);
+
+await workflow.LoadAllAsync().ConfigureAwait(false);
+workflow.MarkAutoSaveDirty(revision: state.Revision);
+
+// Drive debounced saves in your update loop; failed/conflicted writes stay dirty for automatic retry
+if (workflow.TryStepAutoSave(deltaSeconds, () => state.CaptureCheckpoint(), out var saveTask))
+{
+    await saveTask.ConfigureAwait(false);
+}
+
+// Critical milestones (boss kill, focus loss) bypass debounce timers immediately
+if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var urgentTask, revision: state.Revision))
+{
+    await urgentTask.ConfigureAwait(false);
+}
+```
+
+- **Offloading large save serialization**: set `OffloadSerialization = true` on `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, or `SaveCatalogStore<TEntry, TPayload>` to run your serialization delegate on the thread pool so large saves don't stall the render frame (your caller must not mutate the object until saving finishes).
 - **Read-only latch on corrupt settings**: configuring `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` on `UnifiedSettingsDataRepository` locks the repository read-only (`IsReadOnlyLatched == true`) on corrupt loads so auto-saves cannot clobber the broken file until the player confirms recovery via `ClearReadOnlyLatch(...)` (see [Player Settings](./setting.md)).
 
 ## Common pitfalls {#common-pitfalls}

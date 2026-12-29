@@ -218,6 +218,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `TimedEffectSnapshot(TKey Key, int Stacks, int MaxStacks, double RemainingSeconds, double IntervalSeconds, double IntervalAccumulatorSeconds)` | — |
+| Property | `bool DecayStacksOnTick { get; init; }` | — |
 | Property | `double IntervalAccumulatorSeconds { get; init; }` | — |
 | Property | `double IntervalSeconds { get; init; }` | — |
 | Property | `double RemainingSeconds { get; init; }` | — |
@@ -232,6 +233,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Field | `AddStackAndRefresh` | — |
+| Field | `DecayStacksOnTick` | — |
 | Field | `ExtendDuration` | — |
 | Field | `RefreshDuration` | — |
 | Field | `Replace` | — |
@@ -246,6 +248,8 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Property | `int ActiveCount { get; }` | — |
 | Method | `bool HasEffect(TKey key)` | — |
 | Method | `bool Remove(TKey key)` | — |
+| Method | `bool TryAdjustStacks(TKey key, int delta)` | — |
+| Method | `bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)` | — |
 | Method | `double GetRemaining(TKey key)` | — |
 | Method | `int GetStacks(TKey key)` | — |
 | Method | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | — |

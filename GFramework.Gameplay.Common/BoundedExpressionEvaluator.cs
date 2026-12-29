@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace GFramework.Gameplay.Common;
 
@@ -11,7 +12,8 @@ namespace GFramework.Gameplay.Common;
 ///     纯 C#、AOT 兼容且带语法深度与词元数量上限的轻量数学/比较/布尔表达式求值器。
 ///     支持数值字面量、命名变量、四则与取模运算（<c>+ - * / %</c>）、一元 <c>+ - !</c>、
 ///     比较运算（<c>== != &lt; &lt;= &gt; &gt;=</c>）、逻辑运算（<c>&amp;&amp; ||</c>）、
-///     三元条件（<c>?:</c>）以及内置函数（<c>min</c>、<c>max</c>、<c>clamp</c>、<c>abs</c>、<c>floor</c>、<c>ceil</c>、<c>round</c>）。
+///     三元条件（<c>?:</c>）、内置函数（<c>min</c>、<c>max</c>、<c>clamp</c>、<c>abs</c>、<c>floor</c>、<c>ceil</c>、<c>round</c>）
+///     以及可选自定义数值函数与字符串参数函数扩展。
 /// </summary>
 public static class BoundedExpressionEvaluator
 {
@@ -58,12 +60,46 @@ public static class BoundedExpressionEvaluator
         int maxDepth = DefaultMaxDepth,
         int maxTokens = DefaultMaxTokens)
     {
+        return Evaluate(
+            expression,
+            variableResolver,
+            functionResolver: null,
+            stringFunctionResolver: null,
+            maxDepth,
+            maxTokens);
+    }
+
+    /// <summary>
+    ///     使用自定义变量、数值函数与字符串参数函数解析委托对表达式求值。
+    /// </summary>
+    /// <param name="expression">待求值的表达式文本。</param>
+    /// <param name="variableResolver">可选变量解析回调。</param>
+    /// <param name="functionResolver">可选自定义数值函数解析回调。</param>
+    /// <param name="stringFunctionResolver">可选自定义字符串参数函数解析回调。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <returns>求值结果。</returns>
+    public static double Evaluate(
+        string expression,
+        Func<string, double?>? variableResolver,
+        BoundedExpressionFunctionResolver? functionResolver,
+        BoundedExpressionStringFunctionResolver? stringFunctionResolver = null,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDepth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxTokens, 1);
 
         var tokens = Tokenize(expression, maxTokens);
-        var parser = new Parser(tokens, variableResolver, maxDepth);
+        var parser = new Parser(
+            tokens,
+            variableResolver,
+            functionResolver,
+            stringFunctionResolver,
+            maxDepth,
+            validateOnly: false,
+            allowCustomFunctions: true);
         var value = parser.ParseRoot();
         if (!double.IsFinite(value))
         {
@@ -105,6 +141,89 @@ public static class BoundedExpressionEvaluator
         }
     }
 
+    /// <summary>
+    ///     使用组合解析器尝试对表达式求值，捕获语法错误、未知变量/函数、除零或超限异常并返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="expression">待求值的表达式文本。</param>
+    /// <param name="value">成功时输出结果值；失败时为 <c>0</c>。</param>
+    /// <param name="error">失败时输出错误描述；成功时为 <see langword="null" />。</param>
+    /// <param name="resolvers">变量与自定义函数解析器集合。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <returns>求值成功返回 <see langword="true" />。</returns>
+    public static bool TryEvaluateWithResolvers(
+        string expression,
+        out double value,
+        out string? error,
+        BoundedExpressionResolvers resolvers,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens)
+    {
+        try
+        {
+            value = Evaluate(
+                expression,
+                resolvers.VariableResolver,
+                resolvers.FunctionResolver,
+                resolvers.StringFunctionResolver,
+                maxDepth,
+                maxTokens);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            value = 0.0;
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     对表达式执行静态语法、词元预算与嵌套深度校验（不触发任何变量或自定义函数求值副作用）。
+    /// </summary>
+    /// <param name="expression">待校验的表达式文本。</param>
+    /// <param name="error">校验失败时输出错误描述；成功时为 <see langword="null" />。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <param name="allowCustomFunctions">
+    ///     为 <see langword="true" /> 时允许语法合法的自定义函数与字符串参数函数调用；
+    ///     为 <see langword="false" /> 时仅允许内置数学函数及其固定参数个数。
+    /// </param>
+    /// <returns>表达式语法与预算合法返回 <see langword="true" />。</returns>
+    public static bool TryValidate(
+        string expression,
+        out string? error,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens,
+        bool allowCustomFunctions = true)
+    {
+        try
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+            ArgumentOutOfRangeException.ThrowIfLessThan(maxDepth, 1);
+            ArgumentOutOfRangeException.ThrowIfLessThan(maxTokens, 1);
+
+            var tokens = Tokenize(expression, maxTokens);
+            var parser = new Parser(
+                tokens,
+                resolver: null,
+                functionResolver: null,
+                stringFunctionResolver: null,
+                maxDepth,
+                validateOnly: true,
+                allowCustomFunctions);
+            _ = parser.ParseRoot();
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     private static List<Token> Tokenize(string text, int maxTokens)
     {
         var tokens = new List<Token>(16);
@@ -132,6 +251,11 @@ public static class BoundedExpressionEvaluator
     private static Token ReadNextToken(string text, ref int index)
     {
         var ch = text[index];
+        if (ch is '"' or '\'')
+        {
+            return ReadStringLiteral(text, ref index);
+        }
+
         if (char.IsDigit(ch) || (ch == '.' && index + 1 < text.Length && char.IsDigit(text[index + 1])))
         {
             return ReadNumber(text, ref index);
@@ -143,6 +267,45 @@ public static class BoundedExpressionEvaluator
         }
 
         return ReadOperator(text, ref index);
+    }
+
+    private static Token ReadStringLiteral(string text, ref int index)
+    {
+        var quote = text[index++];
+        var sb = new StringBuilder();
+        while (index < text.Length)
+        {
+            var ch = text[index++];
+            if (ch == quote)
+            {
+                return new Token(TokenKind.String, sb.ToString(), 0.0);
+            }
+
+            if (ch == '\\')
+            {
+                if (index >= text.Length)
+                {
+                    throw new FormatException("Unterminated escape sequence in string literal.");
+                }
+
+                var escaped = text[index++];
+                sb.Append(escaped switch
+                {
+                    '\\' => '\\',
+                    '"' => '"',
+                    '\'' => '\'',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    _ => escaped,
+                });
+                continue;
+            }
+
+            sb.Append(ch);
+        }
+
+        throw new FormatException("Unterminated string literal in expression.");
     }
 
     private static Token ReadNumber(string text, ref int index)
@@ -237,6 +400,7 @@ public static class BoundedExpressionEvaluator
     {
         End,
         Number,
+        String,
         Identifier,
         Plus,
         Minus,
@@ -261,7 +425,14 @@ public static class BoundedExpressionEvaluator
 
     private readonly record struct Token(TokenKind Kind, string Text, double NumberValue);
 
-    private sealed class Parser(List<Token> tokens, Func<string, double?>? resolver, int maxDepth)
+    private sealed class Parser(
+        List<Token> tokens,
+        Func<string, double?>? resolver,
+        BoundedExpressionFunctionResolver? functionResolver,
+        BoundedExpressionStringFunctionResolver? stringFunctionResolver,
+        int maxDepth,
+        bool validateOnly,
+        bool allowCustomFunctions)
     {
         private int _pos;
         private int _depth;
@@ -270,7 +441,7 @@ public static class BoundedExpressionEvaluator
 
         public double ParseRoot()
         {
-            var result = ParseTernary(evaluate: true);
+            var result = ParseTernary(evaluate: !validateOnly);
             if (Current.Kind != TokenKind.End)
             {
                 throw new FormatException($"Unexpected token '{Current.Text}'.");
@@ -496,6 +667,11 @@ public static class BoundedExpressionEvaluator
 
         private double ParseFunctionCall(string name, bool evaluate)
         {
+            if (Current.Kind == TokenKind.String)
+            {
+                return ParseStringFunctionCall(name, evaluate);
+            }
+
             var args = new List<double>(3);
             if (!Match(TokenKind.RParen))
             {
@@ -508,47 +684,145 @@ public static class BoundedExpressionEvaluator
                 Expect(TokenKind.RParen, $"Expected ')' after arguments to '{name}'.");
             }
 
-            return EvaluateFunction(name, args, evaluate);
+            return EvaluateNumericFunction(name, args, evaluate);
         }
 
-        private static double EvaluateFunction(string name, List<double> args, bool evaluate)
+        private double ParseStringFunctionCall(string name, bool evaluate)
+        {
+            var args = new List<string>(2);
+            do
+            {
+                if (Current.Kind != TokenKind.String)
+                {
+                    throw new FormatException($"Expected string literal argument for function '{name}'.");
+                }
+
+                args.Add(Current.Text);
+                _pos++;
+            }
+            while (Match(TokenKind.Comma));
+
+            Expect(TokenKind.RParen, $"Expected ')' after string arguments to '{name}'.");
+
+            if (validateOnly)
+            {
+                if (!allowCustomFunctions)
+                {
+                    throw new FormatException($"String-argument function '{name}' is not allowed in built-in-only validation.");
+                }
+
+                return 0.0;
+            }
+
+            if (!evaluate)
+            {
+                return 0.0;
+            }
+
+            if (stringFunctionResolver is null)
+            {
+                throw new FormatException($"Unsupported string function '{name}' with {args.Count} argument(s).");
+            }
+
+            var resolved = stringFunctionResolver(name, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(args));
+            if (!resolved.HasValue)
+            {
+                throw new FormatException($"Unsupported string function '{name}' with {args.Count} argument(s).");
+            }
+
+            if (!double.IsFinite(resolved.Value))
+            {
+                throw new FormatException($"Function '{name}' returned a non-finite value.");
+            }
+
+            return resolved.Value;
+        }
+
+        private double EvaluateNumericFunction(string name, List<double> args, bool evaluate)
+        {
+            if (TryEvaluateBuiltIn(name, args, evaluate, out var builtInValue))
+            {
+                return builtInValue;
+            }
+
+            if (validateOnly)
+            {
+                if (!allowCustomFunctions)
+                {
+                    throw new FormatException($"Unsupported function '{name}' with {args.Count} argument(s).");
+                }
+
+                return 0.0;
+            }
+
+            if (functionResolver is not null)
+            {
+                if (!evaluate)
+                {
+                    return 0.0;
+                }
+
+                var resolved = functionResolver(name, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(args));
+                if (resolved.HasValue)
+                {
+                    if (!double.IsFinite(resolved.Value))
+                    {
+                        throw new FormatException($"Function '{name}' returned a non-finite value.");
+                    }
+
+                    return resolved.Value;
+                }
+            }
+
+            throw new FormatException($"Unsupported function '{name}' with {args.Count} argument(s).");
+        }
+
+        private static bool TryEvaluateBuiltIn(string name, List<double> args, bool evaluate, out double result)
         {
             if (string.Equals(name, "abs", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return evaluate ? Math.Abs(args[0]) : 0.0;
+                result = evaluate ? Math.Abs(args[0]) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "floor", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return evaluate ? Math.Floor(args[0]) : 0.0;
+                result = evaluate ? Math.Floor(args[0]) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "ceil", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return evaluate ? Math.Ceiling(args[0]) : 0.0;
+                result = evaluate ? Math.Ceiling(args[0]) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "round", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return evaluate ? Math.Round(args[0], MidpointRounding.AwayFromZero) : 0.0;
+                result = evaluate ? Math.Round(args[0], MidpointRounding.AwayFromZero) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "min", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
             {
-                return evaluate ? Math.Min(args[0], args[1]) : 0.0;
+                result = evaluate ? Math.Min(args[0], args[1]) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "max", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
             {
-                return evaluate ? Math.Max(args[0], args[1]) : 0.0;
+                result = evaluate ? Math.Max(args[0], args[1]) : 0.0;
+                return true;
             }
 
             if (string.Equals(name, "clamp", StringComparison.OrdinalIgnoreCase) && args.Count == 3)
             {
-                return evaluate ? Math.Clamp(args[0], args[1], args[2]) : 0.0;
+                result = evaluate ? Math.Clamp(args[0], args[1], args[2]) : 0.0;
+                return true;
             }
 
-            throw new FormatException($"Unsupported function '{name}' with {args.Count} argument(s).");
+            result = 0.0;
+            return false;
         }
 
         private void EnterDepth()

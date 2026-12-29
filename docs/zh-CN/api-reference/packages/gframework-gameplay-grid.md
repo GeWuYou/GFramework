@@ -171,6 +171,7 @@ generated: true
 | --- | --- | --- |
 | 方法 | `bool HasLineOfSight(GridPoint from, GridPoint to, Func<int, int, bool> isOpaque, bool supercover)` | 检测从 `from` 中心到 `to` 中心是否存在未被遮挡的直线视线。 起点与终点自身均不调用 `isOpaque`（允许站在遮挡格内或看到目标/墙体表面）； 当 `from` 等于 `to` 时立即返回 `true`。 返回：中间路径无阻挡返回 `true`，否则返回 `false`。 |
 | 方法 | `bool TraceLine(GridPoint from, GridPoint to, Span<GridPoint> buffer, out int count)` | 使用标准 8 邻接 Bresenham 算法将从 `from` 到 `to` （包含起点与终点两端）的直线单元格依次写入 `buffer`。 返回：缓冲区足够容纳整条线段返回 `true`，否则返回 `false`。 |
+| 方法 | `void ComputeFieldOfView(GridPoint origin, float radius, GridRect bounds, Func<int, int, bool> isOpaque, Action<int, int> markVisible)` | 使用八象限递归阴影投射计算以 `origin` 为中心、精确浮点欧氏半径不超过 `radius` 的视野范围。 |
 | 方法 | `void ComputeFieldOfView(GridPoint origin, int radius, GridRect bounds, Func<int, int, bool> isOpaque, Action<int, int> markVisible)` | 使用八象限递归阴影投射计算以 `origin` 为中心、欧氏半径不超过 `radius` 的视野范围。 |
 
 ### `GridPoint` {#type-gframework-gameplay-grid-gridpoint}
@@ -241,7 +242,9 @@ generated: true
 | 方法 | `void MarkVisible(int x, int y)` | 标记单个坐标在当前帧可见（并永久记录为已探索）。 |
 | 方法 | `void Reset()` | 重置全部单元格为未探索状态。 |
 | 方法 | `void RestoreState(GridVisibilityMaskState state)` | 从先前导出的状态快照恢复全部单元格的可见与已探索状态。 在修改任何内部状态前会完整校验快照尺寸、数组长度与枚举值合法性。 |
+| 方法 | `void RevealCircle(float cx, float cy, float radius)` | 直接揭示以连续浮点坐标 `(cx, cy)` 为圆心、精确浮点欧氏半径为 `radius` 的无遮挡圆盘区域。 |
 | 方法 | `void RevealCircle(GridPoint origin, int radius)` | 直接揭示以 `origin` 为圆心的无遮挡欧氏圆盘区域。 |
+| 方法 | `void RevealFieldOfView(GridPoint origin, float radius, Func<int, int, bool> isOpaque)` | 基于遮挡谓词以精确浮点欧氏半径投射阴影视野，将可见格标记为 `VisibilityCellState.Visible`。 |
 | 方法 | `void RevealFieldOfView(GridPoint origin, int radius, Func<int, int, bool> isOpaque)` | 基于遮挡谓词投射阴影视野，将可见格标记为 `VisibilityCellState.Visible`。 |
 
 ### `GridVisibilityMaskState` {#type-gframework-gameplay-grid-gridvisibilitymaskstate}
@@ -351,19 +354,21 @@ generated: true
 
 `public sealed class UniformSpatialHashGrid<TItem>`
 
-零稳态分配的二维均匀空间哈希网格：使用代际清空的桶头数组与扁平侵入式链表节点数组， 支持连续二维坐标下每帧高频重建与半径/矩形邻近实体查询。
+零稳态分配的二维均匀空间哈希网格：使用代际清空的桶头/桶尾数组与扁平侵入式链表节点数组， 支持连续二维坐标下每帧高频重建、单格确定性 FIFO 顺序以及零分配半径/矩形邻近实体查询。
 
-> 本类型不是线程安全的；预热容量后，每帧 `UniformSpatialHashGrid<T>.Clear()`、`UniformSpatialHashGrid<T>.Insert(T, float, float)` 与查询均不产生托管堆分配。
+> 本类型不是线程安全的；预热容量后，每帧 `UniformSpatialHashGrid<T>.Clear()`、`UniformSpatialHashGrid<T>.Insert(T, float, float)` 与所有查询重载均不产生托管堆分配。 同一单元格内按确定性 FIFO 插入顺序返回命中项。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `UniformSpatialHashGrid(float cellSize, int bucketCount, int initialCapacity)` | 使用单元格尺寸、哈希桶数量与初始条目容量初始化均匀空间哈希网格。 |
 | 属性 | `float CellSize { get; }` | 获取空间网格单元格边长。 |
 | 属性 | `int Count { get; }` | 获取当前帧已插入的条目总数。 |
+| 方法 | `int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)` | 零堆分配地查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的所有实体并按确定性 FIFO 顺序回调 `visitor`。 返回：本次查询命中的实体总数。 |
 | 方法 | `int QueryRadius(float centerX, float centerY, float radius, ICollection<TItem> results)` | 查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的所有实体并写入 `results`。 返回：本次查询追加的命中实体数。 |
+| 方法 | `int QueryRadius(float centerX, float centerY, float radius, Span<TItem> destination)` | 零堆分配地查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的实体，并按确定性 FIFO 顺序写入调用方 `destination` 切片（写满即停止）。 返回：实际写入 `destination` 的实体数（不超过 `destination.Length`）。 |
 | 方法 | `int QueryRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)` | 查询落在轴对齐矩形 `[minX, maxX] × [minY, maxY]` 内的所有实体并写入 `results`。 返回：本次查询追加的命中实体数；矩形倒置（`maxX < minX` 或 `maxY < minY`）时返回 `0`。 |
 | 方法 | `void Clear()` | 以 `O(1)` 代际递增清空当前帧索引（当条目为引用类型时清理引用避免内存滞留）。 |
-| 方法 | `void Insert(TItem item, float x, float y)` | 将指定实体插入其世界坐标 `(x, y)` 对应的空间哈希桶。 |
+| 方法 | `void Insert(TItem item, float x, float y)` | 将指定实体按确定性 FIFO 顺序追加至其世界坐标 `(x, y)` 对应的空间哈希桶。 |
 
 ### `VisibilityCellState` {#type-gframework-gameplay-grid-visibilitycellstate}
 

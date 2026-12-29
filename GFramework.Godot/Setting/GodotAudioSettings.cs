@@ -161,11 +161,19 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
         }
 
-        if (!string.IsNullOrWhiteSpace(map.Ambient) &&
+        if (map.ManageAmbientBus &&
+            !string.IsNullOrWhiteSpace(map.Ambient) &&
+            !string.Equals(map.Ambient, map.Master, StringComparison.Ordinal) &&
+            !string.Equals(map.Ambient, map.Ui, StringComparison.Ordinal) &&
             !ContainsBusName(bgmTargets, map.Ambient) &&
             !ContainsBusName(sfxTargets, map.Ambient))
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
+            var ambientIdx = backend.GetBusIndex(map.Ambient);
+            var masterIdx = string.IsNullOrWhiteSpace(map.Master) ? -1 : backend.GetBusIndex(map.Master);
+            if (ambientIdx >= 0 && ambientIdx != masterIdx)
+            {
+                ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
+            }
         }
     }
 

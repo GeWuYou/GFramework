@@ -24,6 +24,8 @@ public sealed partial class UiService : IUiService
     private readonly ILogger _logger;
     private readonly List<IUiGuard> _guards;
     private readonly List<Entry> _entries = [];
+    private readonly Dictionary<string, IUiView> _retainedViews = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UiInstanceHandle> _activeRetainedHandles = new(StringComparer.Ordinal);
     private readonly AsyncLocal<bool> _executing = new();
     private readonly AsyncLocal<ActionScope?> _actionScope = new();
 #if NET9_0_OR_GREATER
@@ -173,7 +175,35 @@ public sealed partial class UiService : IUiService
             });
             return _stopTask ??= AppendAsync(async _ =>
             {
-                await CloseAllCoreAsync([.. _entries]).ConfigureAwait(true);
+                var errors = new List<Exception>();
+                try
+                {
+                    await CloseAllCoreAsync([.. _entries], disposeRetained: true).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+
+                try
+                {
+                    await DisposeRetainedViewsAsync().ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+
+                if (errors.Count == 1)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+                }
+
+                if (errors.Count > 1)
+                {
+                    throw new AggregateException("UI service shutdown encountered multiple cleanup failures.", errors);
+                }
+
                 return true;
             }, CancellationToken.None);
         }

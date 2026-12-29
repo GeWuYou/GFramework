@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using GFramework.Gameplay.Common.Commands;
+using GFramework.Godot.Input;
 
 namespace GFramework.Godot.Testing;
 
@@ -29,6 +30,8 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private bool _outputViewDirty;
     private Control? _previousFocusOwner;
     private PanelContainer? _panel;
+    private VBoxContainer? _quickDockHost;
+    private Control? _mountedQuickDock;
     private Label? _titleLabel;
     private RichTextLabel? _outputView;
     private LineEdit? _inputEdit;
@@ -53,12 +56,14 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     /// <summary>获取当前历史命令列表只读视图。</summary>
     public IReadOnlyList<string> CommandHistory => _history;
 
-    /// <summary>使用新选项配置控制台，并刷新文案与导出按钮可用状态。</summary>
+    /// <summary>使用新选项配置控制台，并刷新面板样式、快捷停靠插槽、文案与导出按钮可用状态。</summary>
     /// <param name="options">控制台配置。</param>
     public void Configure(GodotDebugConsoleOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         Layer = _options.Layer;
+        ApplyPanelStyle();
+        ApplyQuickDockSlot();
         ApplyLabels(_options.Labels);
     }
 
@@ -422,25 +427,50 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return @event.IsActionPressed(ResolveToggleActionName(_options.ToggleActionName));
         }
 
-        var isFunctionToggle = keyEvent.Keycode == Key.F10 || keyEvent.PhysicalKeycode == Key.F10;
-        if (isFunctionToggle)
+        var isTextInputFocused = GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit;
+        return IsDefaultToggleKey(
+            keyEvent.Keycode,
+            keyEvent.PhysicalKeycode,
+            keyEvent.KeyLabel,
+            keyEvent.Unicode,
+            Visible,
+            isTextInputFocused);
+    }
+
+    /// <summary>
+    ///     判定默认控制台切换快捷键（<c>`</c>、<c>~</c>、<c>F10</c> 及中文 IME 常见全角点 <c>·</c>），
+    ///     当控制台未打开且焦点位于外部文本输入控件时抑制字符切换键以免打断输入（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="keycode">逻辑键码。</param>
+    /// <param name="physicalKeycode">物理键码。</param>
+    /// <param name="keyLabel">键盘布局标签键码。</param>
+    /// <param name="unicode">事件 Unicode 码点。</param>
+    /// <param name="isConsoleOpen">控制台当前是否处于打开状态。</param>
+    /// <param name="isTextInputFocused">当前焦点是否位于外部文本输入控件。</param>
+    /// <returns>应切换控制台显隐状态时返回 <see langword="true" />。</returns>
+    internal static bool IsDefaultToggleKey(
+        Key keycode,
+        Key physicalKeycode,
+        Key keyLabel,
+        long unicode,
+        bool isConsoleOpen,
+        bool isTextInputFocused)
+    {
+        if (GodotImeKeyHelper.MatchesKey(keycode, physicalKeycode, Key.F10, keyLabel))
         {
             return true;
         }
 
-        var isBacktickToggle = keyEvent.Keycode == Key.Quoteleft || keyEvent.PhysicalKeycode == Key.Quoteleft;
-        if (!isBacktickToggle)
+        var isBacktickOrTilde =
+            GodotImeKeyHelper.MatchesKey(keycode, physicalKeycode, Key.Quoteleft, keyLabel) ||
+            GodotImeKeyHelper.MatchesKey(keycode, physicalKeycode, Key.Asciitilde, keyLabel) ||
+            unicode is '`' or '~' or '\u00B7';
+        if (!isBacktickOrTilde)
         {
             return false;
         }
 
-        // 控制台未打开且焦点位于外部文本输入控件时，不抢占反引号键以免打断正常输入。
-        if (!Visible && GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit)
-        {
-            return false;
-        }
-
-        return true;
+        return isConsoleOpen || !isTextInputFocused;
     }
 
     private bool HandleOpenKeyInput(InputEventKey keyEvent)
@@ -530,7 +560,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             CustomMinimumSize = new Vector2(480f, 260f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        panel.AddThemeStyleboxOverride(CachedNames.Panel, CreateDefaultPanelStyle());
+        panel.AddThemeStyleboxOverride(CachedNames.Panel, _options.PanelStyle ?? CreateDefaultPanelStyle());
         inputShield.AddChild(panel);
         _panel = panel;
 
@@ -543,9 +573,61 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         panel.AddChild(rootCol);
 
         rootCol.AddChild(BuildHeaderRow());
+        _quickDockHost = new VBoxContainer
+        {
+            Name = "QuickDockHost",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Visible = false,
+        };
+        rootCol.AddChild(_quickDockHost);
+        ApplyQuickDockSlot();
         rootCol.AddChild(BuildOutputView());
         rootCol.AddChild(BuildSuggestionList());
         rootCol.AddChild(BuildInputEdit());
+    }
+
+    private void ApplyPanelStyle()
+    {
+        if (_panel is not null && GodotObject.IsInstanceValid(_panel))
+        {
+            _panel.AddThemeStyleboxOverride(CachedNames.Panel, _options.PanelStyle ?? CreateDefaultPanelStyle());
+        }
+    }
+
+    private void ApplyQuickDockSlot()
+    {
+        if (_quickDockHost is null || !GodotObject.IsInstanceValid(_quickDockHost))
+        {
+            return;
+        }
+
+        if (_mountedQuickDock is not null &&
+            !ReferenceEquals(_mountedQuickDock, _options.QuickDockSlot) &&
+            GodotObject.IsInstanceValid(_mountedQuickDock) &&
+            _mountedQuickDock.GetParent() == _quickDockHost)
+        {
+            _quickDockHost.RemoveChild(_mountedQuickDock);
+        }
+
+        _mountedQuickDock = _options.QuickDockSlot;
+        if (_mountedQuickDock is not null && GodotObject.IsInstanceValid(_mountedQuickDock))
+        {
+            if (_mountedQuickDock.GetParent() is { } oldParent && oldParent != _quickDockHost)
+            {
+                oldParent.RemoveChild(_mountedQuickDock);
+            }
+
+            if (_mountedQuickDock.GetParent() != _quickDockHost)
+            {
+                _quickDockHost.AddChild(_mountedQuickDock);
+            }
+
+            _quickDockHost.Visible = true;
+        }
+        else
+        {
+            _quickDockHost.Visible = false;
+        }
     }
 
     private HBoxContainer BuildHeaderRow()
@@ -686,7 +768,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return [];
         }
 
-        var matches = _options.Registry.Complete(rawInput);
+        var matches = _options.Registry.Complete(rawInput, _options.CommandVisibilityFilter);
         var list = new List<GodotDebugConsoleSuggestion>(matches.Count);
         for (var i = 0; i < matches.Count; i++)
         {

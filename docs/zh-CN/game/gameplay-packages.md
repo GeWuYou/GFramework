@@ -72,7 +72,8 @@ bool eligible = canCleanse.Matches(actorTags); // true（Burn 匹配祖先标签
 .NET 的 `string.GetHashCode()` 每次重启进程都会随机化，不能拿来做关卡种子；`System.Random` 也不支持把内部状态直接序列化进局内断点存档。
 
 - **`DeterministicSeed`**：基于 `FNV-1a` + `Murmur3`/`SplitMix64` 的稳定种子派生（`FromString`、`FromString64`、`Combine`、`Combine64`），跨重启、跨平台输出完全一致。
-- **`DeterministicRandom`**：基于 SplitMix64 的轻量 PRNG，提供零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`，以及贴合玩法的 `NextRange`、`NextChance`、`Pick`、`Shuffle`、`PickWeightedIndex`，并可通过 `CaptureState()` / `RestoreState(...)` 无损存入断点存档。
+- **`DeterministicRandom`**：基于 SplitMix64 的轻量 PRNG，提供零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`、不改父状态的纯子流派生 `Fork(ulong salt)` / `Derive(string salt)`，以及贴合玩法的 `NextRange`、`NextChance`、`Pick`、`Shuffle`、`PickWeightedIndex`，并可通过 `CaptureState()` / `RestoreState(...)` 无损存入断点存档。
+- **`DeterministicStateHasher`**：零堆分配的流式 FNV-1a 64 位值类型哈希器（`Add(int/long/ulong/float/double/bool/ReadOnlySpan<char>)`、`Value`），对 `-0.0` 与 `NaN` 浮点执行规范化并对字符串加长度前缀防拼接碰撞，适合回放与状态脱同步校验。
 - **`ShuffleBag<T>`**：无放回抽取袋（特别适合随机 BGM、语音台词、Roguelike 遭遇池），支持 `avoidConsecutiveRepeat: true` 防止跨轮连续抽到同一项，同样支持完整状态快照恢复。
 
 ```csharp
@@ -107,7 +108,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 - **`EmbeddedRules`**：通过 `ReadBytes`、`ReadJson<T>` 与 AOT 友好的 `ReadJsonWithTypeInfo<T>` 读取程序集内嵌规则资源。
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**：通过 `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按 30/60/120/144 Hz 屏幕自动推导帧预算降级与恢复阈值。
-- **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，防止畸形模组公式打爆栈或 CPU。
+- **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，支持自定义数值函数（`BoundedExpressionFunctionResolver`）、字符串字面量参数函数（`BoundedExpressionStringFunctionResolver`）与静态语法预算校验 `TryValidate(expression, out error)`，防止畸形模组公式打爆栈或 CPU。
 - **`SlashCommandRegistry`**：斜杠命令解析与自动补全注册表，支持隐藏命令（`IsHidden`）与参数补全（`ArgumentCompleter`）。
 
 ## 有状态属性容器与求值（`GFramework.Gameplay.Stats`） {#stats}
@@ -179,7 +180,7 @@ if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
 
 - **`FixedTimestepClock`**：把可变渲染帧间隔切片为固定逻辑步长（如 `1.0 / 60.0`），通过 `MaxStepsPerAdvance` 与 `FixedTimestepOverflow`（`DropOverflow`、`KeepOneStep`、`ClampBeforeAdvance`）防止卡顿后的死亡螺旋，并暴露 `[0, 1]` 的 `InterpolationAlpha` 给渲染插值。支持 `CaptureState()` / `RestoreState(...)`。
 - **`CooldownSet<TKey>`**：确定性管理技能或交互冷却（`Start`、`StartOrExtend`、`Reduce`、`Tick` 与快照恢复），稳态 `Tick` 零堆分配。
-- **`TimedEffectTracker<TKey>`**：管理带层数上限、叠加策略（`RefreshDuration`、`ExtendDuration`、`AddStackAndRefresh`、`Replace`）与周期性 DoT/HoT 触发回调的状态效果，支持无损快照恢复。
+- **`TimedEffectTracker<TKey>`**：管理带层数上限、叠加策略（`RefreshDuration`、`ExtendDuration`、`AddStackAndRefresh`、`Replace`、`DecayStacksOnTick` 周期逐层衰减）、动态调层 `TryAdjustStacks(key, delta)` 与周期性 DoT/HoT 触发回调的状态效果，支持无损快照恢复。
 - **`ActionClock<TActorId>`**：回合制 / ATB 能量条调度器，按单位速度累积能量至 `ActionThreshold`，内置确定性平局决胜与 `PeekTurnOrder` 行动顺序前瞻。
 
 ```csharp
@@ -220,8 +221,8 @@ int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 做战棋、塔防、生存建造或大群割草游戏时，每帧分配一堆列表和坐标对象会让 GC 卡成幻灯片。`GFramework.Gameplay.Grid` 面向热路径设计了一套零稳态分配的网格基建：
 
 - **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`WriteNeighbors(Span<GridPoint>)` 零分配按右、左、下、上写入）、连续几何重叠分离与预计算圆盘行跨度。
-- **`UniformSpatialHashGrid<TItem>`**：使用代际递增的桶头数组与扁平节点数组实现 **`O(1)` 清空**与**零稳态分配**半径/矩形邻近实体查询（`QueryRadius`、`QueryRect`），非常适合大群弹幕、仇恨扫描或群体推挤。
-- **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
+- **`UniformSpatialHashGrid<TItem>`**：使用代际递增的桶头/桶尾数组与扁平节点数组实现 **`O(1)` 清空**、**单格确定性 FIFO 顺序**与**零稳态分配**半径/矩形邻近实体查询（除 `ICollection<TItem>` 外还提供零分配 `Action<TItem>` 访问器与 `Span<TItem>` 切片 `QueryRadius` 重载），非常适合大群弹幕、仇恨扫描或群体推挤。
+- **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（含精确浮点半径 `RevealFieldOfView(GridPoint, float, ...)` 与连续圆心 `RevealCircle(float cx, float cy, float radius)`）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
 - **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 支持中心差分方向烘焙与加权增量流场松弛。
 
 ```csharp

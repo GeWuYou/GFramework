@@ -32,6 +32,9 @@ public sealed class CombatFeelCoordinator(
         set;
     }
 
+    /// <summary>获取或设置是否允许触发顿帧效果（默认 <see langword="true" />；关闭时跳过所有顿帧请求而不影响震屏）。</summary>
+    public bool HitstopEnabled { get; set; } = true;
+
     /// <summary>获取或设置玩家自定义屏幕震动倍率（夹取至 <c>[0, 1]</c>，默认 <c>1.0f</c>）。</summary>
     public float ScreenShakeScale
     {
@@ -52,14 +55,33 @@ public sealed class CombatFeelCoordinator(
     ///     触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤，并按需请求顿帧。
     /// </summary>
     /// <param name="traumaAmount">期望叠加的镜头创伤值（<c>0..1</c>）。</param>
+    /// <param name="hitstopSeconds">可选顿帧时长（秒）。</param>
+    /// <param name="hitstopTimeScale">顿帧期间的时间缩放。</param>
+    /// <param name="eventWeight">计入反馈拥挤度窗口的事件权重。</param>
+    public void TriggerImpact(
+        float traumaAmount,
+        double hitstopSeconds,
+        float hitstopTimeScale,
+        int eventWeight) =>
+        TriggerImpact(traumaAmount, hitstopSeconds, hitstopTimeScale, eventWeight, maxTraumaCap: null);
+
+    /// <summary>
+    ///     触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤（可选受 <paramref name="maxTraumaCap" /> 上限约束），
+    ///     并在 <see cref="HitstopEnabled" /> 开启时按需请求顿帧。
+    /// </summary>
+    /// <param name="traumaAmount">期望叠加的镜头创伤值（<c>0..1</c>）。</param>
     /// <param name="hitstopSeconds">可选顿帧时长（秒，默认 <c>0</c> 不触发顿帧）。</param>
     /// <param name="hitstopTimeScale">顿帧期间的时间缩放（默认 <c>0f</c> 完全静止）。</param>
     /// <param name="eventWeight">计入反馈拥挤度窗口的事件权重（默认 <c>1</c>）。</param>
+    /// <param name="maxTraumaCap">
+    ///     可选本次打击允许推升的最高创伤上限（<c>[0, 1]</c>）；若当前创伤已高于该上限，则本次打击不会额外推高也不会降低现有创伤。
+    /// </param>
     public void TriggerImpact(
         float traumaAmount,
         double hitstopSeconds = 0.0,
         float hitstopTimeScale = 0f,
-        int eventWeight = 1)
+        int eventWeight = 1,
+        float? maxTraumaCap = null)
     {
         if (eventWeight > 0)
         {
@@ -68,12 +90,25 @@ public sealed class CombatFeelCoordinator(
 
         // 高密场景下自动柔和衰减单次创伤增量，避免满屏震动失控。
         var densityScale = Math.Clamp(1.0f - (0.65f * _density.Density), 0.25f, 1.0f);
-        if (traumaAmount > 0f && _screenShakeScale > 0f)
+        if (traumaAmount > 0f && float.IsFinite(traumaAmount) && _screenShakeScale > 0f)
         {
-            _trauma.AddTrauma(traumaAmount, ReducedMotion, densityScale);
+            if (maxTraumaCap.HasValue)
+            {
+                var cap = float.IsFinite(maxTraumaCap.Value) ? Math.Clamp(maxTraumaCap.Value, 0f, 1f) : 1f;
+                var headroom = MathF.Max(0f, cap - _trauma.Trauma);
+                var cappedDelta = MathF.Min(traumaAmount * densityScale, headroom);
+                if (cappedDelta > 0f)
+                {
+                    _trauma.AddTrauma(cappedDelta, ReducedMotion, densityScale: 1f);
+                }
+            }
+            else
+            {
+                _trauma.AddTrauma(traumaAmount, ReducedMotion, densityScale);
+            }
         }
 
-        if (hitstopSeconds > 0.0)
+        if (HitstopEnabled && hitstopSeconds > 0.0)
         {
             _hitstop.Request(hitstopSeconds, hitstopTimeScale, ReducedMotion);
         }

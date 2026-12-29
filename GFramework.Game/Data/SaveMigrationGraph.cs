@@ -89,6 +89,26 @@ public sealed class SaveMigrationGraph
         return result.AsReadOnly();
     }
 
+    /// <summary>Infers the highest declared destination schema version across registered edges, or null when empty.</summary>
+    internal int? InferHighestTargetVersion()
+    {
+        if (_steps.Count == 0)
+        {
+            return null;
+        }
+
+        var highest = 0;
+        foreach (var step in _steps.Values)
+        {
+            if (step.ToVersion > highest)
+            {
+                highest = step.ToVersion;
+            }
+        }
+
+        return highest > 0 ? highest : null;
+    }
+
     /// <summary>Executes only the planned edges on private block copies and verifies every declared output version.</summary>
     internal static async Task<SaveDataBlock> ConvertAsync(SaveDataBlock source,
         IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)

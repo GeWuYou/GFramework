@@ -204,7 +204,7 @@ public partial class CharacterThumbnailBaker : Node
 
 ### Throttled refresh controller (`ThrottledSubViewportController`) {#throttled-subviewport}
 
-For minimaps, radar panels, or secondary previews that need periodic animation without burning 60–120 FPS, `ThrottledSubViewportController` paces `SubViewport.UpdateMode.Once` at a target frequency (e.g., 15–20 Hz), halts cleanly when `IsPaused = true`, and forces an immediate redraw via `MarkDirty()`:
+For minimaps, radar panels, or secondary previews that need periodic animation without burning 60–120 FPS, `ThrottledSubViewportController` paces `SubViewport.UpdateMode.Once` at a target frequency (e.g., 15–20 Hz), halts cleanly when `IsPaused = true`, forces immediate redraws via `MarkDirty()`, optionally switches idle/paused children to `ProcessModeEnum.Disabled` via `ToggleChildrenProcessModeWhenIdle = true` (restoring `ActiveChildProcessMode` when turned back off), and tracks active offscreen viewports via thread-safe `ThrottledSubViewportController.ActiveViewportCount` (call `Dispose()` on teardown):
 
 ```csharp
 using GFramework.Godot.Rendering;
@@ -235,7 +235,7 @@ public partial class MinimapRefreshDriver : Node
 
 ## Single-draw-call 2D instancing (`GodotMultiMesh2DBuffer`) {#multimesh-buffer}
 
-When hundreds or thousands of bullets, range rings, or simple unit markers are active at once, use `GFramework.Godot.Vfx.Rendering.GodotMultiMesh2DBuffer` from `GeWuYou.GFramework.Godot.Vfx`. It manages power-of-two capacity growth around a 2D `MultiMesh` with a simple `BeginFrame()` → `Push(...)` → `Flush()` loop:
+When hundreds or thousands of bullets, range rings, or simple unit markers are active at once, use `GFramework.Godot.Vfx.Rendering.GodotMultiMesh2DBuffer` from `GeWuYou.GFramework.Godot.Vfx`. It packs transforms, optional colors, and custom data into a contiguous `float[]` and uploads them in a single `MultiMesh.Buffer` assignment on `Flush()`, while supporting explicit `CustomAabb` overrides (resetting to default bounds when set back to `null`) and floor-bounded shrinking (`ShrinkFloorCapacity`, `ShrinkHysteresisFrames`, `TrimExcess()`):
 
 ```csharp
 using System.Collections.Generic;

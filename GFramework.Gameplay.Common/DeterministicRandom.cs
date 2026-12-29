@@ -61,6 +61,29 @@ public sealed class DeterministicRandom
     }
 
     /// <summary>
+    ///     基于当前状态与 64 位盐值派生一个统计独立的确定性子随机流（不修改当前发生器的内部状态，
+    ///     因此以任意顺序派生多个子流均产生完全一致的结果）。
+    /// </summary>
+    /// <param name="salt">用于隔离不同子系统、区块或实体的 64 位盐值。</param>
+    /// <returns>新的确定性子伪随机数发生器实例。</returns>
+    public DeterministicRandom Fork(ulong salt)
+    {
+        return new DeterministicRandom(DeterministicSeed.Combine64(_state, salt));
+    }
+
+    /// <summary>
+    ///     基于当前状态与语义字符串盐值派生一个统计独立的确定性子随机流（不修改当前发生器的内部状态）。
+    /// </summary>
+    /// <param name="salt">语义盐值标签（如子系统名、关卡名或实体键）。</param>
+    /// <returns>新的确定性子伪随机数发生器实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="salt" /> 为 <see langword="null" /> 时抛出。</exception>
+    public DeterministicRandom Derive(string salt)
+    {
+        ArgumentNullException.ThrowIfNull(salt);
+        return Fork(DeterministicSeed.FromString64(salt));
+    }
+
+    /// <summary>
     ///     生成下一个均匀分布的 64 位无符号随机整数。
     /// </summary>
     /// <returns>64 位无符号随机值。</returns>

@@ -29,6 +29,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     private readonly ActionPressCoordinator _actionCoordinator = new();
     private string? _cachedCancelAction;
     private StringName? _cachedCancelActionName;
+    private string? _cachedConfirmAction;
+    private StringName? _cachedConfirmActionName;
     private WeakReference<Control>? _lastFocusedControl;
 
     /// <summary>Gets the underlying pure controller owning device state, glyph resolution, and action hooks.</summary>
@@ -37,8 +39,34 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     /// <summary>Gets or sets the service belonging to this scene tree.</summary>
     public IUiService Service { get; set; } = null!;
 
-    /// <summary>Gets or sets the native action name used for Back.</summary>
+    /// <summary>Gets or sets the native action name used for Back/Cancel.</summary>
     public string CancelAction { get; set; } = "ui_cancel";
+
+    /// <summary>Gets or sets the native action name used for semantic UI Confirm dispatch (default <c>"ui_accept"</c>).</summary>
+    public string ConfirmAction { get; set; } = "ui_accept";
+
+    /// <summary>
+    ///     Gets or sets whether Confirm/Cancel UI dispatch runs at <see cref="_Input" /> priority ahead of world handlers
+    ///     when an active UI view captures that action.
+    /// </summary>
+    public bool DispatchInInputPhase
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     Gets or sets whether unhandled world pointer and gameplay action events are gated while any visible UI view
+    ///     declares <see cref="UiRouteOptions.Modal" />, <see cref="UiRouteOptions.BlocksWorldPointerInput" />, or
+    ///     <see cref="UiRouteOptions.BlocksWorldActionInput" /> (default <see langword="true" />).
+    /// </summary>
+    public bool GateWorldInput { get; set; } = true;
+
+    /// <summary>Gets whether visible UI views currently block world pointer input.</summary>
+    public bool IsWorldPointerInputBlocked => ShouldBlockWorldPointerInput(Service?.Snapshot);
+
+    /// <summary>Gets whether visible UI views currently block world gameplay action input.</summary>
+    public bool IsWorldActionInputBlocked => ShouldBlockWorldActionInput(Service?.Snapshot);
 
     /// <summary>Gets or sets the host's action boundary, which must observe the supplied task.</summary>
     public Action<Func<Task>> RunAction { get; set; } = null!;
@@ -159,7 +187,91 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             TryGrabFallbackFocusControl);
     }
 
-    /// <summary>Tracks active input device family, remembers focus ownership, and forwards buffered/recovery input.</summary>
+    /// <summary>
+    ///     判定当前 UI 快照中是否存在阻断世界指针输入的可见视图（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="snapshot">UI 服务快照。</param>
+    /// <returns>需要阻断世界指针输入时返回 <see langword="true" />。</returns>
+    public static bool ShouldBlockWorldPointerInput(UiSnapshot? snapshot)
+    {
+        if (snapshot is null || snapshot.Views.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < snapshot.Views.Count; i++)
+        {
+            var view = snapshot.Views[i];
+            if (view.Visible && (view.Options.Modal || view.Options.BlocksWorldPointerInput))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     判定当前 UI 快照中是否存在阻断世界玩法动作输入的可见视图（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="snapshot">UI 服务快照。</param>
+    /// <returns>需要阻断世界动作输入时返回 <see langword="true" />。</returns>
+    public static bool ShouldBlockWorldActionInput(UiSnapshot? snapshot)
+    {
+        if (snapshot is null || snapshot.Views.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < snapshot.Views.Count; i++)
+        {
+            var view = snapshot.Views[i];
+            if (view.Visible && (view.Options.Modal || view.Options.BlocksWorldActionInput))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     判定当前 UI 快照中是否存在可接收指定语义动作的活动可见视图（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="snapshot">UI 服务快照。</param>
+    /// <param name="action">语义 UI 动作。</param>
+    /// <returns>存在捕获该动作的活动视图返回 <see langword="true" />。</returns>
+    public static bool HasCapturingView(UiSnapshot? snapshot, UiInputAction action)
+    {
+        if (snapshot is null || snapshot.IsStopping || snapshot.Views.Count == 0)
+        {
+            return false;
+        }
+
+        var requiredMask = action switch
+        {
+            UiInputAction.Cancel => UiInputActionMask.Cancel,
+            UiInputAction.Confirm => UiInputActionMask.Confirm,
+            _ => UiInputActionMask.None,
+        };
+        if (requiredMask == UiInputActionMask.None)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < snapshot.Views.Count; i++)
+        {
+            var view = snapshot.Views[i];
+            if (view.Visible && view.Active && view.Options.CapturedActions.HasFlag(requiredMask))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Tracks active input device family, remembers focus ownership, and forwards buffered/recovery/priority UI input.</summary>
     /// <param name="inputEvent">Native input event.</param>
     public override void _Input(InputEvent inputEvent)
     {
@@ -167,36 +279,139 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         CaptureCurrentFocusOwner();
         ForwardBufferedActions(inputEvent);
 
+        if (DispatchInInputPhase && TryDispatchSemanticUiAction(inputEvent, requireCapturingView: true))
+        {
+            return;
+        }
+
         if (EnableFocusRecovery && IsFocusRecoveryTrigger(inputEvent) && TryRecoverFocus())
         {
             GetViewport()?.SetInputAsHandled();
         }
     }
 
-    /// <summary>Dispatches one non-repeated Cancel after native GUI controls have had their turn.</summary>
+    /// <summary>Dispatches non-repeated Cancel/Confirm after native GUI controls have had their turn, and gates blocked world input.</summary>
     /// <param name="inputEvent">Native input event.</param>
     public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (Service is null || RunAction is null || string.IsNullOrWhiteSpace(CancelAction))
-            return;
-
-        if (!string.Equals(_cachedCancelAction, CancelAction, StringComparison.Ordinal))
+        if (TryDispatchSemanticUiAction(inputEvent, requireCapturingView: false))
         {
-            _cachedCancelAction = CancelAction;
-            _cachedCancelActionName = new StringName(CancelAction);
+            return;
         }
 
-        if (!inputEvent.IsActionPressed(_cachedCancelActionName!) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
-            return;
-        if (!_actionCoordinator.ShouldDispatchUnhandledAction(Controller, inputEvent, CancelAction, Time.GetTicksMsec() / 1000.0))
-            return;
-
-        GetViewport()?.SetInputAsHandled();
-        RunAction(async () =>
+        if (GateWorldInput && ShouldSwallowWorldEvent(inputEvent))
         {
-            if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) && UnhandledCancelAsync is not null)
-                await UnhandledCancelAsync().ConfigureAwait(true);
-        });
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    private bool TryDispatchSemanticUiAction(InputEvent inputEvent, bool requireCapturingView)
+    {
+        if (Service is null || RunAction is null || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
+        {
+            return false;
+        }
+
+        var snapshot = Service.Snapshot;
+        if (TryMatchAction(inputEvent, CancelAction, ref _cachedCancelAction, ref _cachedCancelActionName))
+        {
+            if (requireCapturingView && !HasCapturingView(snapshot, UiInputAction.Cancel))
+            {
+                return false;
+            }
+
+            if (!_actionCoordinator.ShouldDispatchUnhandledAction(Controller, inputEvent, CancelAction, Time.GetTicksMsec() / 1000.0))
+            {
+                return false;
+            }
+
+            GetViewport()?.SetInputAsHandled();
+            RunAction(async () =>
+            {
+                if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) && UnhandledCancelAsync is not null)
+                {
+                    await UnhandledCancelAsync().ConfigureAwait(true);
+                }
+            });
+            return true;
+        }
+
+        if (TryMatchAction(inputEvent, ConfirmAction, ref _cachedConfirmAction, ref _cachedConfirmActionName) &&
+            HasCapturingView(snapshot, UiInputAction.Confirm))
+        {
+            var focusOwner = GetViewport()?.GuiGetFocusOwner();
+            if (ShouldDeferConfirmToFocusedControl(focusOwner, isPriorityInputPhase: requireCapturingView))
+            {
+                return false;
+            }
+
+            if (!_actionCoordinator.ShouldDispatchUnhandledAction(Controller, inputEvent, ConfirmAction, Time.GetTicksMsec() / 1000.0))
+            {
+                return false;
+            }
+
+            GetViewport()?.SetInputAsHandled();
+            RunAction(async () => _ = await Service.DispatchActionAsync(UiInputAction.Confirm).ConfigureAwait(true));
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool ShouldDeferConfirmToFocusedControl(Control? focusOwner, bool isPriorityInputPhase)
+    {
+        if (focusOwner is null || !IsInstanceValid(focusOwner))
+        {
+            return false;
+        }
+
+        if (focusOwner is LineEdit or TextEdit or CodeEdit)
+        {
+            return true;
+        }
+
+        // 在 _Input 优先阶段，允许已聚焦的原生按钮或可接受确认键的交互控件先执行原生激活；
+        // 若未被原生控件消费，将在 _UnhandledInput 阶段回退到语义 Confirm 分发。
+        return isPriorityInputPhase &&
+               focusOwner is BaseButton { Disabled: false } or SpinBox or Slider or Tree or ItemList;
+    }
+
+    private static bool TryMatchAction(
+        InputEvent inputEvent,
+        string? actionName,
+        ref string? cachedName,
+        ref StringName? cachedStringName)
+    {
+        if (string.IsNullOrWhiteSpace(actionName))
+        {
+            return false;
+        }
+
+        if (!string.Equals(cachedName, actionName, StringComparison.Ordinal))
+        {
+            cachedName = actionName;
+            cachedStringName = new StringName(actionName);
+        }
+
+        return inputEvent.IsActionPressed(cachedStringName!);
+    }
+
+    private bool ShouldSwallowWorldEvent(InputEvent inputEvent)
+    {
+        var snapshot = Service?.Snapshot;
+        if (ShouldBlockWorldPointerInput(snapshot) &&
+            inputEvent is InputEventMouseButton or InputEventMouseMotion or InputEventScreenTouch or InputEventScreenDrag)
+        {
+            return true;
+        }
+
+        if (ShouldBlockWorldActionInput(snapshot) &&
+            inputEvent is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private void TrackControllerFamily(InputEvent inputEvent)

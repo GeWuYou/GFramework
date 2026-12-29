@@ -20,6 +20,7 @@ public partial class GodotFpsOverlay : CanvasLayer
     private Label? _label;
     private double _elapsed;
     private double _lastDisplayedFps = -1;
+    private string? _lastDisplayedText;
     private bool _overlayVisible;
     private IRuntimePerformanceMonitor? _performanceMonitor;
     private bool _showDetailedMetrics;
@@ -28,6 +29,8 @@ public partial class GodotFpsOverlay : CanvasLayer
     private StyleBox? _panelStyle;
     private int _fontSize = 13;
     private Color _fontColor = new(0.92f, 0.96f, 0.90f, 0.95f);
+    private Func<double, RuntimePerformanceSnapshot?, bool, string>? _customFormatter;
+    private Func<string?>? _extraLinesProvider;
 
     /// <summary>
     ///     获取或设置帧率文本刷新周期（秒），默认 <c>0.25</c> 秒。
@@ -104,8 +107,36 @@ public partial class GodotFpsOverlay : CanvasLayer
     /// </summary>
     public Func<double, RuntimePerformanceSnapshot?, bool, string>? CustomFormatter
     {
-        get;
-        set;
+        get => _customFormatter;
+        set
+        {
+            _customFormatter = value;
+            _lastDisplayedFps = -1;
+            _lastDisplayedText = null;
+            if (_overlayVisible)
+            {
+                RefreshDisplay();
+            }
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置可选的附加诊断行提供器；当返回非空白文本时将自动以换行方式追加在帧率文本下方。
+    ///     修改或清空该属性会自动失效文本缓存并刷新显示。
+    /// </summary>
+    public Func<string?>? ExtraLinesProvider
+    {
+        get => _extraLinesProvider;
+        set
+        {
+            _extraLinesProvider = value;
+            _lastDisplayedFps = -1;
+            _lastDisplayedText = null;
+            if (_overlayVisible)
+            {
+                RefreshDisplay();
+            }
+        }
     }
 
     /// <summary>
@@ -175,6 +206,7 @@ public partial class GodotFpsOverlay : CanvasLayer
         _performanceMonitor = monitor;
         _showDetailedMetrics = showDetailedMetrics;
         _lastDisplayedFps = -1;
+        _lastDisplayedText = null;
         if (_overlayVisible)
         {
             RefreshDisplay();
@@ -213,6 +245,36 @@ public partial class GodotFpsOverlay : CanvasLayer
         return string.Create(
             CultureInfo.InvariantCulture,
             $"{baseText} | avg {snapshot.AverageFrameMs:0.0}ms p95 {snapshot.P95FrameMs:0.0}ms W:{snapshot.TotalAlertCount}");
+    }
+
+    /// <summary>
+    ///     组合主帧率文本（可选使用自定义格式化器）与可选附加诊断行（纯托管辅助方法，便于单元测试）。
+    /// </summary>
+    /// <param name="framesPerSecond">当前帧率。</param>
+    /// <param name="snapshot">可选性能快照。</param>
+    /// <param name="showDetails">是否展示详细帧耗时与告警计数。</param>
+    /// <param name="customFormatter">可选自定义主行格式化器。</param>
+    /// <param name="extraLines">可选附加多行文本；为空或全空白时忽略。</param>
+    /// <returns>最终用于展示的角标文本。</returns>
+    public static string FormatOverlayText(
+        double framesPerSecond,
+        RuntimePerformanceSnapshot? snapshot,
+        bool showDetails,
+        Func<double, RuntimePerformanceSnapshot?, bool, string>? customFormatter = null,
+        string? extraLines = null)
+    {
+        var primary = customFormatter is not null
+            ? customFormatter(framesPerSecond, snapshot, showDetails)
+            : FormatDiagnosticFps(framesPerSecond, snapshot, showDetails);
+        if (string.IsNullOrWhiteSpace(extraLines))
+        {
+            return primary;
+        }
+
+        var trimmedExtra = extraLines.TrimEnd('\r', '\n');
+        return string.IsNullOrEmpty(primary)
+            ? trimmedExtra
+            : $"{primary}\n{trimmedExtra}";
     }
 
     private void EnsureLabel()
@@ -321,27 +383,22 @@ public partial class GodotFpsOverlay : CanvasLayer
         var snapshot = _performanceMonitor is not null && _showDetailedMetrics
             ? _performanceMonitor.CaptureSnapshot()
             : null;
-        if (CustomFormatter is not null)
-        {
-            _lastDisplayedFps = fps;
-            SetLabelTextAndResize(CustomFormatter(fps, snapshot, _showDetailedMetrics));
-            return;
-        }
-
-        if (snapshot is not null)
-        {
-            _lastDisplayedFps = fps;
-            SetLabelTextAndResize(FormatDiagnosticFps(fps, snapshot, showDetails: true));
-            return;
-        }
-
-        if (Math.Abs(fps - _lastDisplayedFps) < 0.5)
+        var extraProvider = ExtraLinesProvider;
+        if (CustomFormatter is null && snapshot is null && extraProvider is null && Math.Abs(fps - _lastDisplayedFps) < 0.5)
         {
             return;
         }
 
+        var extraLines = extraProvider?.Invoke();
+        var text = FormatOverlayText(fps, snapshot, _showDetailedMetrics, CustomFormatter, extraLines);
         _lastDisplayedFps = fps;
-        SetLabelTextAndResize(FormatFps(fps));
+        if (string.Equals(text, _lastDisplayedText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastDisplayedText = text;
+        SetLabelTextAndResize(text);
     }
 
     private void SetLabelTextAndResize(string text)

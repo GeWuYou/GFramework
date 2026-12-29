@@ -82,7 +82,11 @@ public sealed class GodotAnalyzersTests
         var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotControlAnchorAnalyzer>(
             [("GodotStubs.cs", GodotStubs), ("SampleOverlay.cs", source)]);
 
-        Assert.That(diagnostics.Select(static d => d.Id), Is.EqualTo((string[])[AnalyzerDiagnosticIds.BareSetAnchorsPreset]));
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics.Select(static d => d.Id), Is.EqualTo((string[])[AnalyzerDiagnosticIds.BareSetAnchorsPreset]));
+            Assert.That(diagnostics[0].GetMessage(), Does.Contain("GodotControlAnchors.Pin*"));
+        });
     }
 
     /// <summary>

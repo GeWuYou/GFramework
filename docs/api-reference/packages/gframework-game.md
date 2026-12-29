@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 14 |
-| Documented Types | 83 |
+| Documented Types | 86 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 32 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
@@ -224,6 +224,18 @@ Discovers package descriptors without enabling them or loading native resources.
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
+### `AutoSaveDebounceOptions` {#type-gframework-game-data-autosavedebounceoptions}
+
+`public sealed class AutoSaveDebounceOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AutoSaveDebounceOptions(double IdleSeconds, double MinIntervalSeconds, double MaxDirtyAgeSeconds)` | — |
+| Property | `double IdleSeconds { get; init; }` | — |
+| Property | `double MaxDirtyAgeSeconds { get; init; }` | — |
+| Property | `double MinIntervalSeconds { get; init; }` | — |
+| Method | `void Validate(string paramName)` | — |
+
 ### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
 
 `public sealed class ContentSaveIssue`
@@ -339,12 +351,19 @@ Read-only source content differences supplied to pure document recovery during p
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
-| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
-| Property | `DocumentLoadStatus Status { get; }` | — |
-| Property | `T? Value { get; }` | — |
-| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
-| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Constructor | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
+| Property | `bool AllowLossyAutoMigration { get; set; }` | — |
+| Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
+| Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
+| Property | `int? TargetVersion { get; set; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string VersionPropertyName { get; set; }` | — |
+| Property | `T? Value { get; }` | Inherited documentation. |
+| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
@@ -364,17 +383,29 @@ Read-only source content differences supplied to pure document recovery during p
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | — |
+| Constructor | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, AutoSaveDebounceOptions? debounceOptions, Func<bool>? canSavePredicate, bool ownsSlots)` | — |
+| Constructor | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | — |
+| Property | `AutoSaveDebounceOptions? AutoSaveDebounce { get; set; }` | — |
 | Property | `bool AnyRequiresRecovery { get; }` | — |
 | Property | `bool CheckpointRequiresRecovery { get; }` | — |
 | Property | `bool HasPendingCheckpointCleanup { get; }` | — |
 | Property | `bool HasValidCheckpoint { get; }` | — |
+| Property | `bool IsAutoSaveDirty { get; }` | — |
 | Property | `bool ProfileRequiresRecovery { get; }` | — |
+| Property | `Func<bool>? CanSavePredicate { get; set; }` | — |
 | Property | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
 | Property | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
+| Property | `IGuardedDocumentSlot<TCheckpoint> CheckpointDocumentSlot { get; }` | — |
+| Property | `IGuardedDocumentSlot<TProfile> ProfileDocumentSlot { get; }` | — |
 | Property | `long CheckpointGeneration { get; }` | — |
+| Property | `long LastFlushedAutoSaveRevision { get; }` | — |
 | Property | `Task PendingAutoSaveTask { get; }` | — |
 | Property | `TCheckpoint? Checkpoint { get; }` | — |
 | Property | `TProfile? Profile { get; }` | — |
+| Method | `bool ShouldFlushAutoSave(double deltaSeconds)` | — |
+| Method | `bool TryEnqueueAutoSave(TCheckpoint checkpoint, long revision, out Task autoSaveTask, bool highPriority, Action<DocumentSaveResult>? onCompleted)` | — |
+| Method | `bool TryFlushAutoSaveImmediate(Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, long? revision, Action<DocumentSaveResult>? onCompleted)` | — |
+| Method | `bool TryStepAutoSave(double deltaSeconds, Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -384,6 +415,8 @@ Read-only source content differences supplied to pure document recovery during p
 | Method | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+| Method | `void MarkAutoSaveDirty(bool highPriority)` | — |
+| Method | `void MarkAutoSaveDirty(long revision, bool highPriority)` | — |
 
 ### `GuardedSettlementResult` {#type-gframework-game-data-guardedsettlementresult}
 
@@ -396,6 +429,19 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `bool ProfileSaved { get; }` | — |
 | Property | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | — |
 | Property | `DocumentSaveResult ProfileSaveResult { get; init; }` | — |
+
+### `IGuardedDocumentSlot<T>` {#type-gframework-game-data-iguardeddocumentslot-1}
+
+`public interface IGuardedDocumentSlot<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
+| Property | `DocumentLoadStatus Status { get; }` | — |
+| Property | `T? Value { get; }` | — |
+| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
 
@@ -514,6 +560,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
+| Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
 | Property | `IReadOnlyList<TEntry> Entries { get; }` | — |
 | Method | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -672,6 +719,15 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Method | `void Dispose(bool disposing)` | — |
 | Method | `void RegisterDataType(IDataLocation location, Type type)` | — |
 
+### `VersionedDocumentStore` {#type-gframework-game-data-versioneddocumentstore}
+
+`public static class VersionedDocumentStore`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `VersionedDocumentStore<T> CreateFromBackup<T>(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Method | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
 
 `public sealed class VersionedDocumentStore<T>`
@@ -679,7 +735,12 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
+| Constructor | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `int? TargetVersion { get; set; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string VersionPropertyName { get; set; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
@@ -855,6 +916,7 @@ Composes game services through standard DI without requiring framework component
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service with a deferred route configuration callback that receives the built `IServiceProvider`. Returns: The same collection. |
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service; its native host and dispatcher remain owned by the caller. Returns: The same collection. |
 | Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher)` | Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation. Returns: The same collection. |
+| Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher, bool pauseDuringTransition, PauseGroup pauseGroup)` | Registers one cross-layer scene transition coordinator with optional pause-stack integration during transitions, respecting an explicitly registered implementation. Returns: The same collection. |
 
 ### `InlineGameDispatcher` {#type-gframework-game-runtime-inlinegamedispatcher}
 
@@ -931,11 +993,13 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher)` | — |
+| Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher, IPauseStackManager? pauseManager, PauseGroup pauseGroup)` | — |
 | Property | `bool IsTransitioning { get; }` | Inherited documentation. |
 | Method | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
 | Method | `Task<TResult> RunAsync<TResult>(Func<CancellationToken, Task<TResult>> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
+| Event | `event Action<bool>? TransitioningChanged` | Inherited documentation. |
 
 ### `SceneTransitionPipeline` {#type-gframework-game-scene-scenetransitionpipeline}
 
@@ -1249,6 +1313,8 @@ Registers typed view factories at the composition root. A service takes a stable
 | Method | `UiRegistry Register<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, Func<TArgs, UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a dialog whose view submits a typed result through its explicit context. Returns: This registry for composition. |
 | Method | `UiRegistry Register<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory)` | Registers a page or window with typed arguments and an instance-specific close context. Returns: This registry for composition. |
 | Method | `UiRegistry Register<TResult>(UiDialogRoute<TResult> route, Func<UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a parameterless dialog whose view submits a typed result through its explicit context. Returns: This registry for composition. |
+| Method | `UiRegistry RegisterRetained(UiRoute route, Func<UiViewContext, CancellationToken, Task<IUiView>> factory, Func<IUiView, UiViewContext, CancellationToken, Task>? onRebind)` | Registers a parameterless retained page or window whose single view instance is hidden on close and reused on subsequent opens. Returns: This registry for composition. |
+| Method | `UiRegistry RegisterRetained<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory, Func<IUiView, TArgs, UiViewContext, CancellationToken, Task>? onRebind)` | Registers a retained page or window whose single view instance is hidden on close and reused on subsequent opens, forcing `UiRouteOptions.RetainInstance` to `true` and `UiRouteOptions.AllowMultiple` to `false` in the stored route policy. Returns: This registry for composition. |
 
 ### `UiService` {#type-gframework-game-ui-uiservice}
 

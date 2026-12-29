@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
@@ -365,6 +366,391 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
                 outputDirectoryOverride);
             Callable.From(() => onCompleted(result)).CallDeferred();
         });
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包：自动预留单调导出水位、采集引擎日志增量与历史会话、
+    ///     按体积预算写出压缩包并在成功后内部提交水位游标（无需调用方手动维护序号与偏移量）。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀（如 <c>"diag"</c>）。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点；提供时同步告警水位与性能日志目录。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径（便于无头测试）。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        DateTime? generatedUtc = null)
+    {
+        return ExportBundleWithWatermark(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            generatedUtc);
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）：
+    ///     自动预留水位、采集引擎日志增量与历史会话、按体积预算写出压缩包并在成功后提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        DateTime? generatedUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(entryFactory);
+        if (IsDisposed)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, 0);
+        }
+
+        var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
+        var stampUtc = (generatedUtc ?? DateTime.UtcNow).ToUniversalTime();
+        var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
+
+        List<DiagnosticBundleEntry> entries;
+        try
+        {
+            entries = [.. entryFactory(previousWatermark) ?? []];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or ObjectDisposedException)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex);
+        }
+
+        AppendEngineAndRecentSessionEntries(
+            entries,
+            monitorNode,
+            logsDirectoryOverride,
+            previousWatermark.LastEngineLogByteOffset,
+            out var currentLogByteLength,
+            out var logDeltaSlice);
+        AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+        AppendDeltaEventsEntryIfMissing(entries, deltaEvents);
+        AppendPerfWarningsEntryIfMissing(entries, monitorNode);
+
+        var result = ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride);
+        if (result.Succeeded)
+        {
+            CommitWatermarkForExportedEntries(
+                exportIndex,
+                stampUtc,
+                previousWatermark,
+                alertSequence,
+                hitchSequence,
+                eventSequence,
+                currentLogByteLength,
+                entries,
+                budgetOptions,
+                result.FilePath);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包：自动预留水位、非阻塞刷盘性能日志并采集引擎日志增量、
+    ///     在后台线程按体积预算写出压缩包，并在成功后自动提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        return ExportBundleWithWatermarkAsync(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）：
+    ///     自动预留水位、非阻塞采集引擎日志增量并在后台线程写出预算压缩包，成功后内部提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public async Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entryFactory);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsDisposed)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, 0);
+        }
+
+        var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
+        var stampUtc = DateTime.UtcNow;
+        var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
+
+        List<DiagnosticBundleEntry> entries;
+        try
+        {
+            entries = [.. entryFactory(previousWatermark) ?? []];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or ObjectDisposedException)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex);
+        }
+
+        var (currentLogByteLength, logDeltaSlice) = await AppendEngineAndRecentSessionEntriesAsync(
+            entries,
+            monitorNode,
+            logsDirectoryOverride,
+            previousWatermark.LastEngineLogByteOffset,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+        AppendDeltaEventsEntryIfMissing(entries, deltaEvents);
+        AppendPerfWarningsEntryIfMissing(entries, monitorNode);
+
+        var result = await Task.Run(
+            () => ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride),
+            cancellationToken).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            CommitWatermarkForExportedEntries(
+                exportIndex,
+                stampUtc,
+                previousWatermark,
+                alertSequence,
+                hitchSequence,
+                eventSequence,
+                currentLogByteLength,
+                entries,
+                budgetOptions,
+                result.FilePath);
+        }
+
+        return result;
+    }
+
+    private static (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
+        DiagnosticExportWatermarkSnapshot previousWatermark,
+        GodotPerformanceMonitorNode? monitorNode,
+        DiagnosticEventEntry[] deltaEvents)
+    {
+        var alertSequence = monitorNode is not null
+            ? Math.Max(previousWatermark.LastExportedAlertSequence, monitorNode.Monitor.CaptureSnapshot().TotalAlertCount)
+            : previousWatermark.LastExportedAlertSequence;
+        var hitchSequence = previousWatermark.LastExportedHitchSequence;
+        var eventSequence = deltaEvents.Length > 0
+            ? Math.Max(previousWatermark.LastExportedEventSequence, deltaEvents[^1].Sequence)
+            : previousWatermark.LastExportedEventSequence;
+        return (alertSequence, hitchSequence, eventSequence);
+    }
+
+    private static void AppendLogDeltaEntryIfMissing(List<DiagnosticBundleEntry> entries, string logDeltaSlice)
+    {
+        if (string.IsNullOrEmpty(logDeltaSlice) || HasEntryPath(entries, "godot_engine_delta.log"))
+        {
+            return;
+        }
+
+        entries.Add(new DiagnosticBundleEntry("godot_engine_delta.log", logDeltaSlice));
+    }
+
+    private static void AppendDeltaEventsEntryIfMissing(
+        List<DiagnosticBundleEntry> entries,
+        DiagnosticEventEntry[] deltaEvents)
+    {
+        if (deltaEvents.Length == 0 || HasEntryPath(entries, "diagnostic_events.log"))
+        {
+            return;
+        }
+
+        var sb = new StringBuilder(deltaEvents.Length * 64);
+        for (var i = 0; i < deltaEvents.Length; i++)
+        {
+            var ev = deltaEvents[i];
+            sb.Append(CultureInfo.InvariantCulture, $"#{ev.Sequence} [{ev.TimestampUtc:O}] [{ev.Severity}] [{ev.Category}] {ev.Message}\n");
+        }
+
+        entries.Add(new DiagnosticBundleEntry("diagnostic_events.log", sb.ToString()));
+    }
+
+    private static void AppendPerfWarningsEntryIfMissing(
+        List<DiagnosticBundleEntry> entries,
+        GodotPerformanceMonitorNode? monitorNode)
+    {
+        if (monitorNode is null || HasEntryPath(entries, "perf_warnings.log"))
+        {
+            return;
+        }
+
+        var lines = monitorNode.GetBufferedWarningLines();
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        entries.Add(new DiagnosticBundleEntry("perf_warnings.log", string.Join('\n', lines)));
+    }
+
+    private void CommitWatermarkForExportedEntries(
+        int exportIndex,
+        DateTime stampUtc,
+        DiagnosticExportWatermarkSnapshot previousWatermark,
+        long alertSequence,
+        long hitchSequence,
+        long eventSequence,
+        long currentLogByteLength,
+        List<DiagnosticBundleEntry> plannedEntries,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string archivePath)
+    {
+        var committedAlertSequence = alertSequence;
+        var committedEventSequence = eventSequence;
+        var committedLogOffset = currentLogByteLength;
+
+        if (budgetOptions is not null && !string.IsNullOrWhiteSpace(archivePath) && File.Exists(archivePath))
+        {
+            var exportedLengths = ReadArchiveEntryLengths(archivePath);
+            if (committedLogOffset > previousWatermark.LastEngineLogByteOffset &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "godot_engine_delta.log"))
+            {
+                committedLogOffset = previousWatermark.LastEngineLogByteOffset;
+            }
+
+            if (committedEventSequence > previousWatermark.LastExportedEventSequence &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "diagnostic_events.log"))
+            {
+                committedEventSequence = previousWatermark.LastExportedEventSequence;
+            }
+
+            if (committedAlertSequence > previousWatermark.LastExportedAlertSequence &&
+                HasEntryPath(plannedEntries, "perf_warnings.log") &&
+                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "perf_warnings.log"))
+            {
+                committedAlertSequence = previousWatermark.LastExportedAlertSequence;
+            }
+        }
+
+        _ = Watermark.Commit(
+            exportIndex,
+            stampUtc,
+            committedAlertSequence,
+            hitchSequence,
+            committedEventSequence,
+            committedLogOffset);
+    }
+
+    private static Dictionary<string, long> ReadArchiveEntryLengths(string archivePath)
+    {
+        var lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        using var archive = ZipFile.OpenRead(archivePath);
+        foreach (var entry in archive.Entries)
+        {
+            lengths[entry.FullName] = entry.Length;
+        }
+
+        return lengths;
+    }
+
+    private static bool WasEntryPreservedUntrimmed(
+        List<DiagnosticBundleEntry> plannedEntries,
+        Dictionary<string, long> exportedLengths,
+        string targetPath)
+    {
+        var normalizedTarget = ZipDiagnosticBundleWriter.NormalizeEntryPath(targetPath);
+        for (var i = 0; i < plannedEntries.Count; i++)
+        {
+            if (TryNormalizeEntryPath(plannedEntries[i].EntryPath, out var normalized) &&
+                string.Equals(normalized, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                var expectedBytes = Encoding.UTF8.GetByteCount(plannedEntries[i].Content ?? string.Empty);
+                return exportedLengths.TryGetValue(normalizedTarget, out var actualBytes) &&
+                       actualBytes >= expectedBytes;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasEntryPath(List<DiagnosticBundleEntry> entries, string targetPath)
+    {
+        var normalizedTarget = ZipDiagnosticBundleWriter.NormalizeEntryPath(targetPath);
+        foreach (var entry in entries)
+        {
+            if (TryNormalizeEntryPath(entry.EntryPath, out var normalized) &&
+                string.Equals(normalized, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryNormalizeEntryPath(string? entryPath, out string normalized)
+    {
+        if (string.IsNullOrWhiteSpace(entryPath))
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        try
+        {
+            normalized = ZipDiagnosticBundleWriter.NormalizeEntryPath(entryPath);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            normalized = string.Empty;
+            return false;
+        }
     }
 
     /// <inheritdoc />

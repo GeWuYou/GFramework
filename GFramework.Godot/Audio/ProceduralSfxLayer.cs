@@ -28,6 +28,12 @@ public sealed class ProceduralSfxLayer
     /// <summary>获取或设置层线性增益权重，默认 <c>0.5f</c>。</summary>
     public float Gain { get; init; } = 0.5f;
 
+    /// <summary>获取或设置层立体声声像位置（<c>-1f</c> 全左，<c>0f</c> 居中，<c>+1f</c> 全右，默认 <c>0f</c>）。</summary>
+    public float Pan
+    {
+        get; init;
+    }
+
     /// <summary>获取或设置起始频率（Hz），默认 <c>440f</c>。</summary>
     public float StartFrequencyHz { get; init; } = 440f;
 
