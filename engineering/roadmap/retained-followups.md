@@ -4,7 +4,7 @@
 
 ## 配置系统
 
-状态：deferred。独立 VS Code 扩展 `gframework-config-tool` 已移除，后续不再维护三端重复校验实现。
+状态：deferred。启动条件：出现具体且可复用的 Schema 约束扩展需求，且收益超过 Runtime 与 Generator 双端语义维护成本。独立 VS Code 扩展 `gframework-config-tool` 已移除，后续不再维护三端重复校验实现。
 
 - 保留 Runtime 与 Generator 的闭合对象和单一 items 形状边界；oneOf/anyOf、开放对象和 tuple 形状不能单端静默接受。
 - 当前已有 `GameConfigBootstrap`、`GameConfigModule`、`GeneratedConfigCatalog` 和只读索引支持。
