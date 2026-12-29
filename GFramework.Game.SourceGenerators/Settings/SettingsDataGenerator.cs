@@ -412,7 +412,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         var nonNullableType = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
         var fullTypeName = nonNullableType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-        if (IsDirectCopySafeType(nonNullableType))
+        if (IsDirectCopySafeType(nonNullableType, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)))
         {
             plan = CreateSimplePlan(SettingsPropertyCopyKind.Direct, fullTypeName);
             unsupportedType = null;
@@ -501,9 +501,27 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
             return TryBuildDictionaryCopyPlan(named, fullTypeName, targetSymbol, compilation, activeTypes, out plan, out unsupportedType);
         }
 
+        if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+            named.TypeArguments.Length == 1 &&
+            named.TypeArguments[0] is INamedTypeSymbol nullableInner &&
+            HasTypedCloneMethod(nullableInner, targetSymbol, compilation))
+        {
+            plan = CreateSimplePlan(
+                SettingsPropertyCopyKind.TypedClone,
+                fullTypeName,
+                isValueType: true,
+                isNullableValueType: true);
+            unsupportedType = null;
+            return true;
+        }
+
         if (HasTypedCloneMethod(named, targetSymbol, compilation))
         {
-            plan = CreateSimplePlan(SettingsPropertyCopyKind.TypedClone, fullTypeName);
+            plan = CreateSimplePlan(
+                SettingsPropertyCopyKind.TypedClone,
+                fullTypeName,
+                isValueType: named.IsValueType,
+                isNullableValueType: false);
             unsupportedType = null;
             return true;
         }
@@ -569,7 +587,11 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static CopyValuePlan CreateSimplePlan(SettingsPropertyCopyKind kind, string fullTypeName)
+    private static CopyValuePlan CreateSimplePlan(
+        SettingsPropertyCopyKind kind,
+        string fullTypeName,
+        bool isValueType = false,
+        bool isNullableValueType = false)
     {
         return new CopyValuePlan(
             kind,
@@ -579,31 +601,110 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
             string.Empty,
             string.Empty,
             ElementPlan: null,
-            KeyPlan: null);
+            KeyPlan: null,
+            IsValueType: isValueType,
+            IsNullableValueType: isNullableValueType);
     }
 
-    private static bool IsDirectCopySafeType(ITypeSymbol type)
+    private static bool IsDirectCopySafeType(ITypeSymbol type, HashSet<ITypeSymbol> visitedStructs)
     {
-        if (type.IsValueType || type.SpecialType == SpecialType.System_String)
+        var nonNullable = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        if (nonNullable.SpecialType is SpecialType.System_String
+            or SpecialType.System_Boolean
+            or SpecialType.System_Char
+            or SpecialType.System_SByte
+            or SpecialType.System_Byte
+            or SpecialType.System_Int16
+            or SpecialType.System_UInt16
+            or SpecialType.System_Int32
+            or SpecialType.System_UInt32
+            or SpecialType.System_Int64
+            or SpecialType.System_UInt64
+            or SpecialType.System_Decimal
+            or SpecialType.System_Single
+            or SpecialType.System_Double
+            or SpecialType.System_IntPtr
+            or SpecialType.System_UIntPtr
+            or SpecialType.System_DateTime)
         {
             return true;
         }
 
-        if (type is ITypeParameterSymbol tp)
+        if (nonNullable.TypeKind == TypeKind.Enum)
         {
-            return tp.HasValueTypeConstraint;
+            return true;
         }
 
-        if (type is INamedTypeSymbol named)
+        if (nonNullable is ITypeParameterSymbol tp)
         {
-            var display = named.OriginalDefinition.ToDisplayString();
-            return display is "System.Uri"
-                or "System.Version"
-                or "System.Type"
-                or "System.Globalization.CultureInfo";
+            return tp.HasUnmanagedTypeConstraint;
         }
 
-        return false;
+        if (nonNullable is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && named.TypeArguments.Length == 1)
+        {
+            return IsDirectCopySafeType(named.TypeArguments[0], visitedStructs);
+        }
+
+        if (IsKnownImmutableType(named))
+        {
+            return true;
+        }
+
+        // 对自定义 struct 递归检查全部实例字段，防止含 List/数组/可变引用的 struct 被浅拷贝共享。
+        return named.IsValueType && IsStructDirectCopySafe(named, visitedStructs);
+    }
+
+    private static bool IsKnownImmutableType(INamedTypeSymbol named)
+    {
+        var display = named.OriginalDefinition.ToDisplayString();
+        return display is "System.Uri"
+            or "System.Version"
+            or "System.Type"
+            or "System.DateTimeOffset"
+            or "System.TimeSpan"
+            or "System.Guid"
+            or "System.DateOnly"
+            or "System.TimeOnly"
+            or "System.Half"
+            or "System.Int128"
+            or "System.UInt128"
+            or "System.Numerics.Vector2"
+            or "System.Numerics.Vector3"
+            or "System.Numerics.Vector4"
+            or "System.Numerics.Quaternion"
+            or "System.Numerics.Matrix3x2"
+            or "System.Numerics.Matrix4x4";
+    }
+
+    private static bool IsStructDirectCopySafe(INamedTypeSymbol structType, HashSet<ITypeSymbol> visitedStructs)
+    {
+        if (!visitedStructs.Add(structType))
+        {
+            return true;
+        }
+
+        try
+        {
+            foreach (var member in structType.GetMembers())
+            {
+                if (member is IFieldSymbol { IsStatic: false } field &&
+                    !IsDirectCopySafeType(field.Type, visitedStructs))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            visitedStructs.Remove(structType);
+        }
     }
 
     private static bool HasTypedCloneMethod(
@@ -611,7 +712,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         INamedTypeSymbol targetSymbol,
         Compilation compilation)
     {
-        if (type.IsValueType || type.SpecialType == SpecialType.System_String)
+        if (type.SpecialType == SpecialType.System_String)
         {
             return false;
         }

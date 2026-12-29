@@ -316,6 +316,93 @@ public sealed class SettingsDataGeneratorTests
         Assert.That((string)instance.@event, Is.EqualTo("default-event"));
     }
 
+    /// <summary>验证含可变引用字段的 struct 若未实现强类型 Clone() 会触发 GF_SettingsData_005，避免浅拷贝共享引用。</summary>
+    [Test]
+    public void StructWithMutableFieldWithoutClone_Should_ReportDiagnostic005()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using System.Collections.Generic;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public struct LeakyStruct
+                {
+                    public List<string> Items { get; set; }
+                }
+
+                [GenerateSettingsData]
+                public sealed partial class StructSettings : ISettingsData
+                {
+                    public LeakyStruct Entry { get; set; } = new() { Items = new List<string> { "a" } };
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_005", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证安全纯值 struct、带强类型 Clone() 的可变 struct 以及多层嵌套集合均可正确递归深拷贝。</summary>
+    [Test]
+    public void SafeStructCloneableStructAndMultiLevelCollections_Should_DeepCloneCorrectly()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using System.Collections.Generic;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public readonly struct RangeSpec
+                {
+                    public float Min { get; init; }
+                    public float Max { get; init; }
+                    public string Label { get; init; }
+                }
+
+                public struct CloneableTagSet
+                {
+                    public List<string> Tags { get; set; }
+                    public CloneableTagSet Clone() => new() { Tags = Tags is null ? null! : new List<string>(Tags) };
+                }
+
+                [GenerateSettingsData]
+                public sealed partial class LeafChannel : ISettingsData
+                {
+                    public float Volume { get; set; } = 0.5f;
+                }
+
+                [GenerateSettingsData]
+                public sealed partial class ComplexSettings : ISettingsData
+                {
+                    public RangeSpec Range { get; set; } = new() { Min = 0f, Max = 1f, Label = "vol" };
+                    public CloneableTagSet PrimaryTags { get; set; } = new() { Tags = new List<string> { "init" } };
+                    public CloneableTagSet? OptionalTags { get; set; } = new CloneableTagSet { Tags = new List<string> { "opt" } };
+                    public Dictionary<string, List<LeafChannel>> Matrix { get; set; } = new()
+                    {
+                        ["sfx"] = new List<LeafChannel> { new() { Volume = 0.7f } },
+                    };
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var type = assembly.GetType("SampleApp.ComplexSettings")!;
+        dynamic settings = Activator.CreateInstance(type)!;
+        dynamic clone = settings.Clone();
+
+        clone.PrimaryTags.Tags.Add("mutated");
+        clone.OptionalTags.Tags.Add("mutated");
+        clone.Matrix["sfx"][0].Volume = 0.1f;
+
+        Assert.That((int)settings.PrimaryTags.Tags.Count, Is.EqualTo(1));
+        Assert.That((int)settings.OptionalTags.Tags.Count, Is.EqualTo(1));
+        Assert.That((float)settings.Matrix["sfx"][0].Volume, Is.EqualTo(0.7f));
+    }
+
     private static (Compilation OutputCompilation, IReadOnlyList<Diagnostic> Diagnostics) RunGenerator(string source)
     {
         var contractsTree = CSharpSyntaxTree.ParseText(SettingsContractsStub);

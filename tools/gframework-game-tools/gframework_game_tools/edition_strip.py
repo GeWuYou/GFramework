@@ -244,15 +244,15 @@ def _read_pck(path: Path) -> tuple[_PckHeader, list[_PckEntry]]:
     if len(blob) < 20 or blob[:4] != PCK_MAGIC:
         raise ValueError(f"'{path}' is not a valid Godot GDPC .pck archive.")
     pack_version, maj, minor, patch = struct.unpack_from("<4I", blob, 4)
-    if pack_version not in (2, 3):
-        raise ValueError(f"Unsupported Godot PCK format version {pack_version} (expected 2 or 3).")
+    if pack_version not in (2, 3, 4):
+        raise ValueError(f"Unsupported Godot PCK format version {pack_version} (expected 2, 3, or 4).")
 
     pos = 20
     flags, file_base = struct.unpack_from("<IQ", blob, pos)
     if flags & 1:
         raise ValueError(f"Encrypted Godot PCK directories are not supported: '{path}'.")
     pos += 12
-    if pack_version == 3:
+    if pack_version >= 3:
         dir_offset = struct.unpack_from("<Q", blob, pos)[0]
         pos = dir_offset
     else:
@@ -316,7 +316,8 @@ def _write_pck(dst: Path, header: _PckHeader, entries: Sequence[_PckEntry]) -> N
     out = bytearray()
     out.extend(PCK_MAGIC)
     out.extend(struct.pack("<4I", 2, header.engine_major, header.engine_minor, header.engine_patch))
-    out.extend(struct.pack("<IQ", header.flags, file_base))
+    # 清除独立归档无需的 PACK_REL_FILEBASE 标志位，输出标准 Godot 4 兼容 PCK v2 布局。
+    out.extend(struct.pack("<IQ", header.flags & ~2, file_base))
     out.extend(b"\x00" * (PCK_HEADER_RESERVED_INTS * 4))
     out.extend(struct.pack("<I", len(entries)))
 

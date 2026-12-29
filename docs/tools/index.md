@@ -86,7 +86,7 @@ Never patch vendored files directly in a game repository without mirroring the c
 | `bake_ui_chrome` | Deterministic 4× supersampled procedural 9-slice UI chrome baker | Generates anti-aliased rounded 9-slice PNGs and margin manifests with stdlib only, passing `ui_chrome_gate` out of the box. |
 | `ui_layout_guards` | Static `.tscn`/C# UI layout regression guards (`UIL001`–`UIL004`) | Flags oversized fixed minimum sizes, unwrapped long labels, nested `ScrollContainer`s, and C# layout thrash with `ui-layout:ignore` exemptions. |
 | `audio_gate` | Pure-stdlib WAV/OGG/MP3 acoustic and cue-manifest quality gate (`AUD001`–`AUD006`) | Validates sample rate, channels, duration, clipping, silence floor, DC offset, size budgets (skipping full decode on oversized files), and manifest integrity; supports `register_rule`. |
-| `edition_strip` | Policy-free build-time allowlist stripper for JSON, plain `msgid`/`msgstr` `.po`, and Godot 4 GDPC v2/v3 `.pck` archives | Enforces contained relative paths so outputs never overwrite sources, and rejects unsupported `msgctxt`/`msgid_plural` `.po` catalogs rather than silently dropping translations. |
+| `edition_strip` | Policy-free build-time allowlist stripper for JSON, plain `msgid`/`msgstr` `.po`, and Godot 4 GDPC v2/v3/v4 `.pck` archives | Enforces contained relative paths so outputs never overwrite sources, and rejects unsupported `msgctxt`/`msgid_plural` or kept `fuzzy` `.po` entries rather than silently dropping markers or translations. |
 
 ## MSBuild Build Version Injection (`BuildVersionInfo`) {#build-version-info}
 

@@ -8,8 +8,11 @@ import contextlib
 import io
 import json
 import math
+import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -520,9 +523,10 @@ class EditionStripTests(unittest.TestCase):
                 directory.extend(hashlib.md5(data).digest())
                 directory.extend(struct.pack("<I", 0))
 
+            minor_by_ver = {2: 4, 3: 5, 4: 8}
             blob = bytearray()
             blob.extend(b"GDPC")
-            blob.extend(struct.pack("<4I", version, 4, 8 if version == 3 else 4, 0))
+            blob.extend(struct.pack("<4I", version, 4, minor_by_ver[version], 0))
             if version == 2:
                 header_size = 4 + 16 + 12 + 64
                 file_base = align(header_size + len(directory), 32)
@@ -532,11 +536,11 @@ class EditionStripTests(unittest.TestCase):
                 blob.extend(b"\x00" * (file_base - len(blob)))
                 blob.extend(payload)
             else:
-                # Godot 4.5+ PCK v3: header (with dir_offset after payload) -> aligned payload -> directory
+                # Godot 4.5+ PCK v3/v4: header (with PACK_REL_FILEBASE & dir_offset) -> aligned payload -> directory
                 header_size = 4 + 16 + 12 + 8 + 64
                 file_base = align(header_size, 32)
                 dir_offset = align(file_base + len(payload), 32)
-                blob.extend(struct.pack("<IQQ", 0, file_base, dir_offset))
+                blob.extend(struct.pack("<IQQ", 2, file_base, dir_offset))
                 blob.extend(b"\x00" * 64)
                 blob.extend(b"\x00" * (file_base - len(blob)))
                 blob.extend(payload)
@@ -579,10 +583,10 @@ class EditionStripTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sample_files = [
-                ("res://base/core.json", b'{"edition":"core","items":[1,2,3]}'),
-                ("res://dlc/boss.bin", b"\xDE\xAD\xBE\xEF" * 17),
+                ("base/core.json", b'{"edition":"core","items":[1,2,3]}'),
+                ("dlc/boss.bin", b"\xDE\xAD\xBE\xEF" * 17),
             ]
-            for version, expected_minor in ((2, 4), (3, 8)):
+            for version, expected_minor in ((2, 4), (3, 5), (4, 8)):
                 src_pck = root / f"in_v{version}.pck"
                 dst_pck = root / f"out_v{version}.pck"
                 src_pck.write_bytes(build_independent_pck(version, sample_files))
@@ -596,7 +600,70 @@ class EditionStripTests(unittest.TestCase):
 
                 header_ver, extracted = parse_independent_pck_v2(dst_pck.read_bytes())
                 self.assertEqual(header_ver, (2, 4, expected_minor, 0))
-                self.assertEqual(extracted, {"res://base/core.json": b'{"edition":"core","items":[1,2,3]}'})
+                self.assertEqual(extracted, {"base/core.json": b'{"edition":"core","items":[1,2,3]}'})
+
+    def test_strip_pck_roundtrip_with_live_godot_engine_when_available(self) -> None:
+        godot_bin = os.environ.get("GODOT_BIN") or shutil.which("godot") or shutil.which("godot4")
+        if not godot_bin or not Path(godot_bin).is_file():
+            self.skipTest("Set GODOT_BIN or install godot on PATH to run live Godot PCK verification.")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "proj"
+            proj.mkdir()
+            (proj / "project.godot").write_text(
+                'config_version=5\n\n[application]\nconfig/name="pck_verify"\n',
+                encoding="utf-8",
+            )
+            (proj / "a.json").write_text('{"keep":1}', encoding="utf-8")
+            (proj / "b.json").write_text('{"drop":2}', encoding="utf-8")
+            (proj / "pack.gd").write_text(
+                "extends SceneTree\n"
+                "func _init():\n"
+                "    var args = OS.get_cmdline_user_args()\n"
+                "    var packer = PCKPacker.new()\n"
+                "    if packer.pck_start(args[0]) != OK:\n"
+                "        quit(1)\n"
+                '    packer.add_file("res://base/a.json", "res://a.json")\n'
+                '    packer.add_file("res://dlc/b.json", "res://b.json")\n'
+                "    packer.flush(true)\n"
+                "    quit(0)\n",
+                encoding="utf-8",
+            )
+            (proj / "verify.gd").write_text(
+                "extends SceneTree\n"
+                "func _init():\n"
+                "    var args = OS.get_cmdline_user_args()\n"
+                "    var ok = ProjectSettings.load_resource_pack(args[0], true)\n"
+                '    var has_a = FileAccess.file_exists("res://base/a.json")\n'
+                '    var has_b = FileAccess.file_exists("res://dlc/b.json")\n'
+                '    var content = FileAccess.get_file_as_string("res://base/a.json")\n'
+                '    quit(0 if (ok and has_a and not has_b and content == \'{"keep":1}\') else 3)\n',
+                encoding="utf-8",
+            )
+
+            real_pck = root / "real_godot.pck"
+            stripped_pck = root / "stripped_godot.pck"
+            pack_proc = subprocess.run(
+                [godot_bin, "--headless", "--path", str(proj), "--script", "res://pack.gd", "--", str(real_pck)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(pack_proc.returncode, 0, pack_proc.stdout + pack_proc.stderr)
+
+            stats = edition_strip.strip_pck_archive(real_pck, stripped_pck, allowed_patterns=("base/*",))
+            self.assertEqual(stats, {"kept": 1, "removed": 1})
+
+            verify_proc = subprocess.run(
+                [godot_bin, "--headless", "--path", str(proj), "--script", "res://verify.gd", "--", str(stripped_pck)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(verify_proc.returncode, 0, verify_proc.stdout + verify_proc.stderr)
 
 
 if __name__ == "__main__":

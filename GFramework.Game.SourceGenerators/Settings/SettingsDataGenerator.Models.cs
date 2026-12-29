@@ -31,7 +31,9 @@ public sealed partial class SettingsDataGenerator
         string ArrayCreationBaseType,
         string ArrayCreationRankSuffix,
         CopyValuePlan? ElementPlan,
-        CopyValuePlan? KeyPlan)
+        CopyValuePlan? KeyPlan,
+        bool IsValueType = false,
+        bool IsNullableValueType = false)
     {
         public bool RequiresDeepElementClone =>
             ElementPlan is { Kind: not SettingsPropertyCopyKind.Direct } ||

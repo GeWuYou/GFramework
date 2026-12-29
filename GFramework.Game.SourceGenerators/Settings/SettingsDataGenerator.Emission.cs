@@ -345,8 +345,21 @@ public sealed partial class SettingsDataGenerator
                 break;
 
             case SettingsPropertyCopyKind.TypedClone:
-                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
-                    .Append(" is null ? null! : ").Append(sourceExpr).AppendLine(".Clone();");
+                if (plan.IsNullableValueType)
+                {
+                    sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                        .Append(".HasValue ? ").Append(sourceExpr).AppendLine(".Value.Clone() : null;");
+                }
+                else if (plan.IsValueType)
+                {
+                    sb.Append(targetExpr).Append(" = ").Append(sourceExpr).AppendLine(".Clone();");
+                }
+                else
+                {
+                    sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                        .Append(" is null ? null! : ").Append(sourceExpr).AppendLine(".Clone();");
+                }
+
                 break;
 
             default:

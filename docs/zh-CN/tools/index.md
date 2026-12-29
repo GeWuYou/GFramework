@@ -86,7 +86,7 @@ python3 -m unittest discover
 | `bake_ui_chrome` | 确定性 4× 超采样程序化九宫格 UI 边框 PNG 烘焙器 | 仅用标准库生成抗锯齿圆角九宫格边框与边距清单 JSON，产物直接通过 `ui_chrome_gate` 校验。 |
 | `ui_layout_guards` | 静态 `.tscn`/C# UI 布局回归门禁（`UIL001`–`UIL004`） | 拦截超大固定最小尺寸、未换行长标签、嵌套 `ScrollContainer` 与 C# 布局抖动写入，支持 `ui-layout:ignore`。 |
 | `audio_gate` | 纯标准库 WAV/OGG/MP3 声学与音效清单质量门禁（`AUD001`–`AUD006`） | 校验采样率、声道、时长、削波、静音底噪、直流偏移、预算体积（超限文件直接跳过全量解码）及清单引用一致性，支持 `register_rule`。 |
-| `edition_strip` | 策略无关的构建期白名单裁剪器（JSON、纯 `msgid`/`msgstr` `.po` 与 Godot 4 GDPC v2/v3 `.pck`） | 严格校验相对路径防越界与防覆盖源文件，对含 `msgctxt`/`msgid_plural` 的 `.po` 显式报错拒绝静默丢翻。 |
+| `edition_strip` | 策略无关的构建期白名单裁剪器（JSON、纯 `msgid`/`msgstr` `.po` 与 Godot 4 GDPC v2/v3/v4 `.pck`） | 严格校验相对路径防越界与防覆盖源文件，对含 `msgctxt`/`msgid_plural` 或被保留的 `fuzzy` 条目显式报错拒绝静默丢翻。 |
 
 ## MSBuild 构建版本信息注入（`BuildVersionInfo`） {#build-version-info}
 
