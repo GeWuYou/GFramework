@@ -201,8 +201,10 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         Action<DocumentSaveResult>? onCompleted,
         out bool enqueued)
     {
-        TaskCompletionSource tcs;
+        Task batchTask;
+        bool shouldStartDrain;
         long batchId;
+        TaskCompletionSource? batchTcs;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -213,20 +215,46 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             }
 
             enqueued = true;
-            if (_activeBatchTcs is not null)
-            {
-                _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted);
-                return _pendingAutoSave;
-            }
-
-            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            batchId = ++_activeBatchId;
-            _activeBatchTcs = tcs;
-            _pendingAutoSave = tcs.Task;
+            batchTask = EnqueueAutoSaveLocked(
+                expectedGeneration,
+                checkpoint,
+                onCompleted,
+                out shouldStartDrain,
+                out batchId,
+                out batchTcs);
         }
 
-        _ = DrainAutoSaveAsync(batchId, tcs, expectedGeneration, checkpoint, onCompleted);
-        return tcs.Task;
+        if (shouldStartDrain && batchTcs is not null)
+        {
+            _ = DrainAutoSaveAsync(batchId, batchTcs, expectedGeneration, checkpoint, onCompleted);
+        }
+
+        return batchTask;
+    }
+
+    private Task EnqueueAutoSaveLocked(
+        long expectedGeneration,
+        TCheckpoint checkpoint,
+        Action<DocumentSaveResult>? onCompleted,
+        out bool shouldStartDrain,
+        out long batchId,
+        out TaskCompletionSource? batchTcs)
+    {
+        if (_activeBatchTcs is not null)
+        {
+            _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted);
+            shouldStartDrain = false;
+            batchId = 0;
+            batchTcs = null;
+            return _pendingAutoSave;
+        }
+
+        batchTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        batchId = ++_activeBatchId;
+        _activeBatchTcs = batchTcs;
+        _pendingAutoSave = batchTcs.Task;
+        shouldStartDrain = true;
+        return batchTcs.Task;
     }
 
     /// <summary>

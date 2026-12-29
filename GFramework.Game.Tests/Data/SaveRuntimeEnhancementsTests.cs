@@ -431,6 +431,58 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
+    /// <summary>验证阻塞期间高并发入队的自动存档全部写盘失败时，最新排队的派发序号始终与全局序号一致并可靠恢复脏态允许重试。</summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_ConcurrentFailedAutoSaves_Should_PreserveDirtyStateForRetryAsync()
+    {
+        for (var iteration = 0; iteration < 16; iteration++)
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var checkpointSlot = new FakeGuardedSlot<VersionedDoc>
+            {
+                PauseCurrentSave = gate,
+                NextSaveStatus = DocumentSaveStatus.WriteFailed,
+            };
+
+            using var workflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(new FakeGuardedSlot<VersionedDoc>(), checkpointSlot);
+            _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+            Assert.That(workflow.TryEnqueueAutoSave(new VersionedDoc(3, "Blocked", 1), revision: 1, out var batchTask, highPriority: true), Is.True);
+
+            using var startSignal = new ManualResetEventSlim(initialState: false);
+            var racers = new Task[12];
+            for (var i = 0; i < racers.Length; i++)
+            {
+                var rev = i + 2;
+                racers[i] = Task.Run(() =>
+                {
+                    startSignal.Wait();
+                    var name = string.Create(CultureInfo.InvariantCulture, $"Race-{rev}");
+                    workflow.TryEnqueueAutoSave(new VersionedDoc(3, name, rev), revision: rev, out _, highPriority: true);
+                });
+            }
+
+            startSignal.Set();
+            await Task.WhenAll(racers).ConfigureAwait(false);
+            gate.TrySetResult();
+            await batchTask.ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workflow.IsAutoSaveDirty, Is.True);
+                Assert.That(workflow.LastFlushedAutoSaveRevision, Is.Zero);
+            });
+
+            checkpointSlot.NextSaveStatus = DocumentSaveStatus.Saved;
+            Assert.That(workflow.TryFlushAutoSaveImmediate(() => new VersionedDoc(3, "Recovered", 99), out var retryTask), Is.True);
+            await retryTask.ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(workflow.IsAutoSaveDirty, Is.False);
+                Assert.That(workflow.LastFlushedAutoSaveRevision, Is.InRange(2, 13));
+            });
+        }
+    }
+
     /// <summary>验证 SaveCatalogStore.OffloadSerialization 将后台序列化配置透传至目录与槽位载荷写入。</summary>
     [Test]
     public async Task SaveCatalogStore_OffloadSerialization_Should_PassThroughToCatalogAndPayloadAsync()

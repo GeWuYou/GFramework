@@ -312,58 +312,73 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
-        long dispatchId;
+        bool shouldStartDrain;
+        long batchId;
+        TaskCompletionSource? batchTcs;
+        Action<DocumentSaveResult> trackedCallback;
         lock (_autoSaveSync)
         {
-            if (_disposed || Volatile.Read(ref _checkpointGeneration) != capturedGeneration)
+            if (!TryReserveTrackedDispatchLocked(capturedGeneration, targetRevision, out var dispatchId))
             {
                 autoSaveTask = Task.CompletedTask;
                 return false;
             }
 
-            if (_hasFlushedRevision && targetRevision == _lastFlushedRevision)
-            {
-                if (_dirtyRevision == targetRevision)
-                {
-                    _isAutoSaveDirty = false;
-                    _pendingHighPriorityFlush = false;
-                }
+            // 在同一把 _autoSaveSync 锁内原子分配 dispatchId 并写入队列或启动批次，
+            // 保证排队槽位中的快照始终与最新 _autoSaveDispatchSequence 严格对应，
+            // 防止并发调用交错导致旧 dispatchId 覆盖新 dispatchId 后失败无法恢复脏标记。
+            trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, dispatchId, onCompleted);
+            autoSaveTask = EnqueueAutoSaveLocked(
+                capturedGeneration,
+                checkpoint,
+                trackedCallback,
+                out shouldStartDrain,
+                out batchId,
+                out batchTcs);
+        }
 
-                autoSaveTask = Task.CompletedTask;
-                return false;
-            }
+        if (shouldStartDrain && batchTcs is not null)
+        {
+            _ = DrainAutoSaveAsync(batchId, batchTcs, capturedGeneration, checkpoint, trackedCallback);
+        }
 
-            // 仅清除当前修订号的待派发脏标记，真正的“已成功落盘修订号”延迟到 SaveAsync 返回 Saved 时再提交，
-            // 以确保 WriteFailed 或 Conflict 结果可自动恢复脏态并允许后续安全重试。
+        return true;
+    }
+
+    private bool TryReserveTrackedDispatchLocked(long capturedGeneration, long targetRevision, out long dispatchId)
+    {
+        if (_disposed || Volatile.Read(ref _checkpointGeneration) != capturedGeneration)
+        {
+            dispatchId = 0;
+            return false;
+        }
+
+        if (_hasFlushedRevision && targetRevision == _lastFlushedRevision)
+        {
             if (_dirtyRevision == targetRevision)
             {
                 _isAutoSaveDirty = false;
                 _pendingHighPriorityFlush = false;
-                _idleElapsedSeconds = 0.0;
-                _dirtyAgeSeconds = 0.0;
             }
 
-            dispatchId = ++_autoSaveDispatchSequence;
-            _inFlightRevision = targetRevision;
-            _hasInFlightRevision = true;
-            _sinceLastFlushSeconds = 0.0;
-        }
-
-        var trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, dispatchId, onCompleted);
-        autoSaveTask = EnqueueAutoSaveForGeneration(capturedGeneration, checkpoint, trackedCallback, out var enqueued);
-        if (!enqueued)
-        {
-            lock (_autoSaveSync)
-            {
-                if (_hasInFlightRevision && _inFlightRevision == targetRevision)
-                {
-                    _hasInFlightRevision = false;
-                }
-            }
-
+            dispatchId = 0;
             return false;
         }
 
+        // 仅清除当前修订号的待派发脏标记，真正的“已成功落盘修订号”延迟到 SaveAsync 返回 Saved 时再提交，
+        // 以确保 WriteFailed 或 Conflict 结果可自动恢复脏态并允许后续安全重试。
+        if (_dirtyRevision == targetRevision)
+        {
+            _isAutoSaveDirty = false;
+            _pendingHighPriorityFlush = false;
+            _idleElapsedSeconds = 0.0;
+            _dirtyAgeSeconds = 0.0;
+        }
+
+        dispatchId = ++_autoSaveDispatchSequence;
+        _inFlightRevision = targetRevision;
+        _hasInFlightRevision = true;
+        _sinceLastFlushSeconds = 0.0;
         return true;
     }
 

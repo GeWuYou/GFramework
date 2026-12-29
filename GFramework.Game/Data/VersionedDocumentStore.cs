@@ -113,6 +113,25 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
     }
 
+    /// <summary>
+    ///     使用已校验的底层存储、文本或 UTF-8 编解码委托对以及可选迁移图初始化单文件版本化文档存储实例。
+    /// </summary>
+    /// <param name="backup">必填底层无损快照存储实现。</param>
+    /// <param name="storage">可选底层 <see cref="IStorage" /> 实现；为 <see langword="null" /> 时默认删除操作需要通过 <paramref name="deleteOverride" /> 提供。</param>
+    /// <param name="key">文档对应的存储键或路径，不能为空或空白。</param>
+    /// <param name="serializeText">文本序列化委托；与 <paramref name="parseText" /> 成对提供，且与 UTF-8 委托对互斥。</param>
+    /// <param name="parseText">文本解析委托；与 <paramref name="serializeText" /> 成对提供，且与 UTF-8 委托对互斥。</param>
+    /// <param name="serializeUtf8">UTF-8 字节序列化委托；与 <paramref name="parseUtf8" /> 成对提供，且与文本委托对互斥。</param>
+    /// <param name="parseUtf8">UTF-8 字节解析委托；与 <paramref name="serializeUtf8" /> 成对提供，且与文本委托对互斥。</param>
+    /// <param name="logger">可选日志记录器，为空时回退至空日志器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    /// <param name="migrationGraph">可选版本迁移有向图。</param>
+    /// <remarks>
+    ///     调用方（公共构造函数或 <see cref="VersionedDocumentStore" /> 工厂方法）必须保证恰好提供一组非空编解码委托：
+    ///     要么同时提供 <paramref name="serializeText" /> 与 <paramref name="parseText" /> 并将 UTF-8 委托置为 <see langword="null" />，
+    ///     要么同时提供 <paramref name="serializeUtf8" /> 与 <paramref name="parseUtf8" /> 并将文本委托置为 <see langword="null" />。
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="key" /> 为空或空白时抛出。</exception>
     internal VersionedDocumentStore(
         IStorageBackup backup,
         IStorage? storage,
@@ -999,6 +1018,13 @@ public static class VersionedDocumentStore
             migrationGraph);
     }
 
+    /// <summary>
+    ///     校验传入的 <see cref="IStorage" /> 实例同时实现 <see cref="IStorageBackup" /> 并返回该无损快照接口。
+    /// </summary>
+    /// <param name="storage">待校验的底层存储实现。</param>
+    /// <returns>转换后的 <see cref="IStorageBackup" /> 实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="storage" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="storage" /> 未实现 <see cref="IStorageBackup" /> 时抛出。</exception>
     internal static IStorageBackup RequireBackup(IStorage storage)
     {
         ArgumentNullException.ThrowIfNull(storage);
