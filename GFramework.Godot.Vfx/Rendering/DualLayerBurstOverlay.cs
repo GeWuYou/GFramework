@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using GFramework.Godot.UI;
 using GFramework.Godot.Vfx.Pooling;
+using GFramework.Godot.Vfx.Shaders;
 using Godot;
 
 namespace GFramework.Godot.Vfx.Rendering;
@@ -19,6 +20,7 @@ namespace GFramework.Godot.Vfx.Rendering;
 public partial class DualLayerBurstOverlay : Node2D
 {
     private readonly List<ActiveBurst> _activeBursts = [];
+    private readonly Stack<ShaderMaterial> _idleGlowMaterials = [];
     private Node2D? _alphaLayer;
     private Node2D? _additiveLayer;
     private CanvasItemMaterial? _additiveMaterial;
@@ -37,8 +39,54 @@ public partial class DualLayerBurstOverlay : Node2D
         }
     }
 
+    /// <summary>
+    ///     获取或设置爆发位置所使用的坐标系（默认 <see cref="VfxCoordinateSpace.Local" />；
+    ///     设为 <see cref="VfxCoordinateSpace.Global" /> 时通过 <see cref="Node2D.GlobalPosition" /> 定位）。
+    /// </summary>
+    public VfxCoordinateSpace CoordinateSpace { get; set; } = VfxCoordinateSpace.Local;
+
+    /// <summary>
+    ///     获取或设置是否在 <see cref="_Process" /> 中自动推进爆发动画（默认 <see langword="true" />）；
+    ///     设为 <see langword="false" /> 时可由外部确定性或顿帧时钟显式调用 <see cref="Step(double)" /> 驱动。
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置加法层默认是否使用 <see cref="GodotVisualShaders.CreateDualLayerGlowMaterial" /> 着色器爆发模式（默认 <see langword="false" /> 使用常规加法混合材质）。
+    /// </summary>
+    public bool UseDualLayerGlowShader
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取当前处于活跃播放状态的爆发特效数量。</summary>
     public int ActiveBurstCount => _activeBursts.Count;
+
+    /// <summary>
+    ///     解析单次爆发请求是否启用双层加法自发光着色器模式（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="spec">爆发规格。</param>
+    /// <param name="overlayDefaultUseGlowShader">覆盖层默认着色器开关。</param>
+    /// <returns>启用着色器爆发模式返回 <see langword="true" />。</returns>
+    public static bool ResolveUseGlowShader(DualLayerBurstSpec spec, bool overlayDefaultUseGlowShader)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return spec.UseGlowShader ?? overlayDefaultUseGlowShader;
+    }
+
+    /// <summary>
+    ///     计算着色器爆发模式下当前帧应当写入 <c>intensity</c> uniform 的安全衰减亮度值（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="baseIntensity">规格配置的基础辉光强度。</param>
+    /// <param name="additiveOpacity">当前采样时刻的加法层不透明度。</param>
+    /// <returns>有限非负的实时辉光强度。</returns>
+    public static float EvaluateGlowShaderIntensity(float baseIntensity, float additiveOpacity)
+    {
+        var safeBase = float.IsFinite(baseIntensity) && baseIntensity > 0f ? baseIntensity : 1.2f;
+        var safeOpacity = float.IsFinite(additiveOpacity) ? Math.Clamp(additiveOpacity, 0f, 1f) : 0f;
+        return safeBase * safeOpacity;
+    }
 
     /// <summary>
     ///     计算指定存活时刻下双层爆发特效的缩放与不透明度曲线采样（纯托管静态方法，便于单元测试）。
@@ -97,6 +145,15 @@ public partial class DualLayerBurstOverlay : Node2D
     public override void _ExitTree()
     {
         Clear();
+        while (_idleGlowMaterials.Count > 0)
+        {
+            var mat = _idleGlowMaterials.Pop();
+            if (GodotObject.IsInstanceValid(mat))
+            {
+                mat.Dispose();
+            }
+        }
+
         _alphaPool?.Dispose();
         _alphaPool = null;
         _additivePool?.Dispose();
@@ -125,39 +182,12 @@ public partial class DualLayerBurstOverlay : Node2D
         }
 
         EnsureLayersAndPools();
-        if (_alphaPool is null || _additivePool is null)
+        if (!TryAcquireBurstSprites(spec, out var alphaSprite, out var additiveSprite, out var glowMaterial))
         {
             return false;
         }
 
-        Sprite2D? alphaSprite = null;
-        Sprite2D? additiveSprite = null;
-        if (spec.AlphaTexture is not null)
-        {
-            alphaSprite = _alphaPool.Acquire(spec.AlphaTexture, spec.Position, visible: true);
-            if (alphaSprite is null)
-            {
-                return false;
-            }
-        }
-
-        if (spec.AdditiveTexture is not null)
-        {
-            additiveSprite = _additivePool.Acquire(spec.AdditiveTexture, spec.Position, visible: true);
-            if (additiveSprite is null)
-            {
-                if (alphaSprite is not null)
-                {
-                    _alphaPool.Release(alphaSprite);
-                }
-
-                return false;
-            }
-
-            additiveSprite.Material = _additiveMaterial;
-        }
-
-        var burst = new ActiveBurst(spec, alphaSprite, additiveSprite);
+        var burst = new ActiveBurst(spec, alphaSprite, additiveSprite, glowMaterial);
         ApplySample(burst, EvaluateBurstSample(
             0.0,
             spec.DurationSeconds,
@@ -166,6 +196,57 @@ public partial class DualLayerBurstOverlay : Node2D
             spec.AdditiveScaleMultiplier,
             GodotUiMotion.GlobalReducedMotion));
         _activeBursts.Add(burst);
+        return true;
+    }
+
+    private bool TryAcquireBurstSprites(
+        DualLayerBurstSpec spec,
+        out Sprite2D? alphaSprite,
+        out Sprite2D? additiveSprite,
+        out ShaderMaterial? glowMaterial)
+    {
+        alphaSprite = null;
+        additiveSprite = null;
+        glowMaterial = null;
+        if (_alphaPool is null || _additivePool is null)
+        {
+            return false;
+        }
+
+        if (spec.AlphaTexture is not null)
+        {
+            alphaSprite = _alphaPool.Acquire(spec.AlphaTexture, visible: true);
+            if (alphaSprite is null)
+            {
+                return false;
+            }
+        }
+
+        if (spec.AdditiveTexture is not null)
+        {
+            additiveSprite = _additivePool.Acquire(spec.AdditiveTexture, visible: true);
+            if (additiveSprite is null)
+            {
+                if (alphaSprite is not null)
+                {
+                    _alphaPool.Release(alphaSprite);
+                    alphaSprite = null;
+                }
+
+                return false;
+            }
+
+            if (ResolveUseGlowShader(spec, UseDualLayerGlowShader))
+            {
+                glowMaterial = AcquireGlowMaterial(spec);
+                additiveSprite.Material = glowMaterial;
+            }
+            else
+            {
+                additiveSprite.Material = _additiveMaterial;
+            }
+        }
+
         return true;
     }
 
@@ -183,16 +264,35 @@ public partial class DualLayerBurstOverlay : Node2D
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (_activeBursts.Count == 0 || !double.IsFinite(delta) || delta <= 0.0)
+        if (!AutoUpdate)
         {
             return;
         }
 
-        var reducedMotion = GodotUiMotion.GlobalReducedMotion;
+        Step(delta, GodotUiMotion.GlobalReducedMotion);
+    }
+
+    /// <summary>使用外部已缩放的帧增量推进所有活跃爆发动画并回收过期实例。</summary>
+    /// <param name="scaledDelta">帧时间增量（秒）。</param>
+    public void Step(double scaledDelta)
+    {
+        Step(scaledDelta, GodotUiMotion.GlobalReducedMotion);
+    }
+
+    /// <summary>使用外部已缩放的帧增量与显式减少动态标志推进所有活跃爆发动画并回收过期实例。</summary>
+    /// <param name="scaledDelta">帧时间增量（秒）。</param>
+    /// <param name="reducedMotion">是否以减少动态模式评估动画曲线。</param>
+    public void Step(double scaledDelta, bool reducedMotion)
+    {
+        if (_activeBursts.Count == 0 || !double.IsFinite(scaledDelta) || scaledDelta <= 0.0)
+        {
+            return;
+        }
+
         for (var i = _activeBursts.Count - 1; i >= 0; i--)
         {
             var burst = _activeBursts[i];
-            burst.AgeSeconds += delta;
+            burst.AgeSeconds += scaledDelta;
             var sample = EvaluateBurstSample(
                 burst.AgeSeconds,
                 burst.Spec.DurationSeconds,
@@ -245,6 +345,36 @@ public partial class DualLayerBurstOverlay : Node2D
         }
     }
 
+    private ShaderMaterial AcquireGlowMaterial(DualLayerBurstSpec spec)
+    {
+        ShaderMaterial? material = null;
+        while (_idleGlowMaterials.Count > 0)
+        {
+            var candidate = _idleGlowMaterials.Pop();
+            if (GodotObject.IsInstanceValid(candidate))
+            {
+                material = candidate;
+                break;
+            }
+        }
+
+        material ??= GodotVisualShaders.CreateDualLayerGlowMaterial();
+        var coreColor = spec.GlowCoreColor ?? new Color(
+            Math.Clamp(spec.AdditiveColor.R + 0.35f, 0f, 1f),
+            Math.Clamp(spec.AdditiveColor.G + 0.35f, 0f, 1f),
+            Math.Clamp(spec.AdditiveColor.B + 0.35f, 0f, 1f),
+            spec.AdditiveColor.A);
+        var coreRadius = float.IsFinite(spec.GlowCoreRadius) ? Math.Clamp(spec.GlowCoreRadius, 0.05f, 0.6f) : 0.22f;
+        var softness = float.IsFinite(spec.GlowSoftness) ? Math.Clamp(spec.GlowSoftness, 0.2f, 4.0f) : 1.8f;
+
+        material.SetShaderParameter(GodotVisualShaders.Uniforms.CoreColor, coreColor);
+        material.SetShaderParameter(GodotVisualShaders.Uniforms.HaloColor, spec.AdditiveColor);
+        material.SetShaderParameter(GodotVisualShaders.Uniforms.CoreRadius, coreRadius);
+        material.SetShaderParameter(GodotVisualShaders.Uniforms.Softness, softness);
+        material.SetShaderParameter(GodotVisualShaders.Uniforms.Intensity, EvaluateGlowShaderIntensity(spec.GlowIntensity, 1f));
+        return material;
+    }
+
     private void ReleaseBurst(ActiveBurst burst)
     {
         if (burst.AlphaSprite is not null)
@@ -254,16 +384,27 @@ public partial class DualLayerBurstOverlay : Node2D
 
         if (burst.AdditiveSprite is not null)
         {
+            if (GodotObject.IsInstanceValid(burst.AdditiveSprite))
+            {
+                burst.AdditiveSprite.Material = null;
+            }
+
             _additivePool?.Release(burst.AdditiveSprite);
+        }
+
+        if (burst.GlowMaterial is not null && GodotObject.IsInstanceValid(burst.GlowMaterial))
+        {
+            _idleGlowMaterials.Push(burst.GlowMaterial);
         }
     }
 
-    private static void ApplySample(ActiveBurst burst, DualLayerBurstSample sample)
+    private void ApplySample(ActiveBurst burst, DualLayerBurstSample sample)
     {
         var spec = burst.Spec;
+        var useGlobal = CoordinateSpace == VfxCoordinateSpace.Global;
         if (burst.AlphaSprite is not null && GodotObject.IsInstanceValid(burst.AlphaSprite))
         {
-            burst.AlphaSprite.Position = spec.Position;
+            ApplySpritePosition(burst.AlphaSprite, spec.Position, useGlobal);
             burst.AlphaSprite.Rotation = spec.RotationRadians;
             burst.AlphaSprite.Scale = new Vector2(sample.AlphaScale, sample.AlphaScale);
             burst.AlphaSprite.Modulate = new Color(
@@ -275,24 +416,52 @@ public partial class DualLayerBurstOverlay : Node2D
 
         if (burst.AdditiveSprite is not null && GodotObject.IsInstanceValid(burst.AdditiveSprite))
         {
-            burst.AdditiveSprite.Position = spec.Position;
+            ApplySpritePosition(burst.AdditiveSprite, spec.Position, useGlobal);
             burst.AdditiveSprite.Rotation = spec.RotationRadians;
             burst.AdditiveSprite.Scale = new Vector2(sample.AdditiveScale, sample.AdditiveScale);
-            burst.AdditiveSprite.Modulate = new Color(
-                spec.AdditiveColor.R,
-                spec.AdditiveColor.G,
-                spec.AdditiveColor.B,
-                spec.AdditiveColor.A * sample.AdditiveOpacity);
+            if (burst.GlowMaterial is not null && GodotObject.IsInstanceValid(burst.GlowMaterial))
+            {
+                burst.AdditiveSprite.Modulate = Colors.White;
+                burst.GlowMaterial.SetShaderParameter(
+                    GodotVisualShaders.Uniforms.Intensity,
+                    EvaluateGlowShaderIntensity(spec.GlowIntensity, sample.AdditiveOpacity));
+            }
+            else
+            {
+                burst.AdditiveSprite.Modulate = new Color(
+                    spec.AdditiveColor.R,
+                    spec.AdditiveColor.G,
+                    spec.AdditiveColor.B,
+                    spec.AdditiveColor.A * sample.AdditiveOpacity);
+            }
         }
     }
 
-    private sealed class ActiveBurst(DualLayerBurstSpec spec, Sprite2D? alphaSprite, Sprite2D? additiveSprite)
+    private static void ApplySpritePosition(Sprite2D sprite, Vector2 position, bool useGlobal)
+    {
+        if (useGlobal)
+        {
+            sprite.GlobalPosition = position;
+        }
+        else
+        {
+            sprite.Position = position;
+        }
+    }
+
+    private sealed class ActiveBurst(
+        DualLayerBurstSpec spec,
+        Sprite2D? alphaSprite,
+        Sprite2D? additiveSprite,
+        ShaderMaterial? glowMaterial)
     {
         public DualLayerBurstSpec Spec { get; } = spec;
 
         public Sprite2D? AlphaSprite { get; } = alphaSprite;
 
         public Sprite2D? AdditiveSprite { get; } = additiveSprite;
+
+        public ShaderMaterial? GlowMaterial { get; } = glowMaterial;
 
         public double AgeSeconds
         {

@@ -19,11 +19,13 @@ namespace GFramework.Game.Data;
 /// </remarks>
 /// <param name="store">底层版本化文档存储协调器。</param>
 /// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
-public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>
+public sealed partial class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>, IAsyncDisposable
     where T : class
 {
     private readonly VersionedDocumentStore<T> _store = store ?? throw new ArgumentNullException(nameof(store));
+    private readonly Lock _observedSync = new();
     private DocumentLoadResult<T>? _observed;
+    private long _observedGeneration;
 
     /// <summary>
     ///     使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。
@@ -159,19 +161,20 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     public string BackupSidecarKey => _store.BackupSidecarKey;
 
     /// <inheritdoc />
-    public DocumentLoadStatus Status => _observed?.Status ?? DocumentLoadStatus.ReadFailed;
+    public DocumentLoadStatus Status => GetObservedSnapshot()?.Status ?? DocumentLoadStatus.ReadFailed;
 
     /// <inheritdoc />
-    public T? Value => _observed?.Value;
+    public T? Value => GetObservedSnapshot()?.Value;
 
     /// <inheritdoc />
-    public DocumentLoadResult<T>? Observed => _observed;
+    public DocumentLoadResult<T>? Observed => GetObservedSnapshot();
 
     /// <inheritdoc />
     public async Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken = default)
     {
-        _observed = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
-        return _observed;
+        var loaded = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
+        SetObservedSnapshot(loaded);
+        return loaded;
     }
 
     /// <summary>
@@ -191,21 +194,30 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (_observed is null || Status == DocumentLoadStatus.ReadFailed)
+        var observed = GetObservedSnapshot();
+        if (!CanWriteDocument(data))
+        {
+            return new DocumentSaveResult(
+                DocumentSaveStatus.WriteFailed,
+                Fingerprint: observed?.Fingerprint,
+                Error: new InvalidOperationException("Save operation was rejected by CanWritePredicate."));
+        }
+
+        if (observed is null || observed.Status == DocumentLoadStatus.ReadFailed)
         {
             return new DocumentSaveResult(DocumentSaveStatus.WriteFailed);
         }
 
-        if (!_observed.CanWriteWithoutConfirmation && !(confirmRecovery && _observed.RequiresRecoveryConfirmation))
+        if (!observed.CanWriteWithoutConfirmation && !(confirmRecovery && observed.RequiresRecoveryConfirmation))
         {
-            return new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: _observed.Fingerprint);
+            return new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: observed.Fingerprint);
         }
 
-        var result = await _store.SaveGuardedAsync(data, _observed, confirmRecovery, cancellationToken)
+        var result = await _store.SaveGuardedAsync(data, observed, confirmRecovery, cancellationToken)
             .ConfigureAwait(false);
         if (result.Status == DocumentSaveStatus.Saved)
         {
-            _observed = new DocumentLoadResult<T>(DocumentLoadStatus.Valid, data, result.Fingerprint);
+            SetObservedSnapshot(new DocumentLoadResult<T>(DocumentLoadStatus.Valid, data, result.Fingerprint));
         }
 
         return result;
@@ -216,24 +228,81 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
-        if (_observed is not { Fingerprint.Length: > 0 } ||
-            !(_observed.IsValid || (confirmRecovery && _observed.RequiresRecoveryConfirmation)))
+        var observed = GetObservedSnapshot();
+        if (observed is not { Fingerprint.Length: > 0 } ||
+            !(observed.IsValid || (confirmRecovery && observed.RequiresRecoveryConfirmation)))
         {
             return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
         }
 
-        var result = await _store.DeleteGuardedAsync(_observed, cancellationToken).ConfigureAwait(false);
+        var result = await _store.DeleteGuardedAsync(observed, cancellationToken).ConfigureAwait(false);
         if (result.Succeeded)
         {
-            _observed = new DocumentLoadResult<T>(DocumentLoadStatus.Missing, default);
+            SetObservedSnapshot(new DocumentLoadResult<T>(DocumentLoadStatus.Missing, default));
         }
 
         return result;
     }
 
+    private DocumentLoadResult<T>? GetObservedSnapshot()
+    {
+        lock (_observedSync)
+        {
+            return _observed;
+        }
+    }
+
+    private (DocumentLoadResult<T>? Observed, long Generation) CaptureObservedState()
+    {
+        lock (_observedSync)
+        {
+            return (_observed, _observedGeneration);
+        }
+    }
+
+    private void SetObservedSnapshot(DocumentLoadResult<T> observed)
+    {
+        lock (_observedSync)
+        {
+            _observed = observed;
+            _observedGeneration++;
+        }
+    }
+
+    private bool TryCommitObservedIfUnchanged(
+        DocumentLoadResult<T> expectedObserved,
+        long expectedGeneration,
+        DocumentLoadResult<T> nextObserved)
+    {
+        lock (_observedSync)
+        {
+            if (_observedGeneration != expectedGeneration || !ReferenceEquals(_observed, expectedObserved))
+            {
+                return false;
+            }
+
+            _observed = nextObserved;
+            _observedGeneration++;
+            return true;
+        }
+    }
+
+    private bool IsObservedUnchanged(
+        DocumentLoadResult<T> expectedObserved,
+        long expectedGeneration,
+        out DocumentLoadResult<T>? currentObserved)
+    {
+        lock (_observedSync)
+        {
+            currentObserved = _observed;
+            return _observedGeneration == expectedGeneration && ReferenceEquals(_observed, expectedObserved);
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
+        DisposeCoalescingSync();
         _store.Dispose();
     }
 }

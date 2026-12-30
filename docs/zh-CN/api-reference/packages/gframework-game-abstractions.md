@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 16 |
-| 已记录类型数 | 123 |
+| 已记录类型数 | 124 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-abstractions)或 IDE IntelliSense。
@@ -37,7 +37,7 @@ generated: true
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 26 |
@@ -1196,6 +1196,20 @@ generated: true
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 保存所有设置 返回：表示异步操作的任务 |
 | 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 立即停止接收新的合并设置写入请求，等待初始化与最后一批待写修订落盘。 返回：在宿主退出前需要等待完成的异步任务。 |
 | 方法 | `void DiscardPending()` | 放弃尚未落盘的挂起设置修订标记，允许后续停止或释放流程跳过失败重试。 |
+
+### `SettingsShutdownFlushResult` {#type-gframework-game-abstractions-setting-settingsshutdownflushresult}
+
+`public readonly struct SettingsShutdownFlushResult`
+
+表示宿主退出阶段执行设置停止与重试冲刷后的结构化结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsShutdownFlushResult(bool Succeeded, int Attempts, bool SkippedDueToWriteProtection, Exception? LastError)` | 表示宿主退出阶段执行设置停止与重试冲刷后的结构化结果。 |
+| 属性 | `bool SkippedDueToWriteProtection { get; init; }` | 是否因读取失败写保护锁存而安全跳过磁盘写入。 |
+| 属性 | `bool Succeeded { get; init; }` | 设置是否在退出前成功落盘（或因处于只读保护态安全跳过）。 |
+| 属性 | `Exception? LastError { get; init; }` | 全部重试失败时的最近一次异常；成功或跳过时为 `null`。 |
+| 属性 | `int Attempts { get; init; }` | 实际执行的落盘尝试次数（写保护跳过时为 `0`）。 |
 
 ## `GFramework.Game.Abstractions.Setting.Data` {#ns-gframework-game-abstractions-setting-data}
 

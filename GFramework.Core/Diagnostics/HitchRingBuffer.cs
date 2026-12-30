@@ -39,6 +39,20 @@ public sealed class HitchRingBuffer<TSample>
     public int Capacity => _ring.Length;
 
     /// <summary>
+    ///     获取当前缓冲区内保留的样本条数（不超过 <see cref="Capacity" />）。
+    /// </summary>
+    public int Count
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _count;
+            }
+        }
+    }
+
+    /// <summary>
     ///     获取自创建或清空以来累计写入的总样本数（等价于最新序列号）。
     /// </summary>
     public long TotalRecordedCount

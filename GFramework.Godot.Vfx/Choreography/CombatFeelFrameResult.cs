@@ -4,7 +4,7 @@
 namespace GFramework.Godot.Vfx.Choreography;
 
 /// <summary>
-///     <see cref="CombatFeelCoordinator.Step" /> 返回的单帧打击感综合结果（含缩放后的模拟增量、顿帧状态、镜头震动与拥挤度）。
+///     <see cref="CombatFeelCoordinator.Step(double, int)" /> 返回的单帧打击感综合结果（含缩放后的模拟增量、顿帧状态、镜头震动与拥挤度）。
 /// </summary>
 /// <param name="EffectiveTimeScale">本帧受顿帧调节后的时间缩放（<c>[0, 1]</c>）。</param>
 /// <param name="ScaledSimulationDelta">经过顿帧缩放后的模拟时间增量（秒）。</param>

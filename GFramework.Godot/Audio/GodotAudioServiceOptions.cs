@@ -108,11 +108,58 @@ public sealed class GodotAudioServiceOptions
     /// </summary>
     public uint PitchRngSeed { get; set; } = DefaultPitchRngSeed;
 
+    private Spatial2DPoolMode _spatial2DPoolMode = Spatial2DPoolMode.Disabled;
+    private int _playbackHistoryCapacity;
+
+    /// <summary>
+    ///     获取或设置 2D 空间与立体声声像（<see cref="AudioStreamPlayer2D" />）声道池分配模式；
+    ///     默认 <see cref="Spatial2DPoolMode.Disabled" />，与 <see cref="EnableSpatial2DPool" /> 保持双向同步。
+    /// </summary>
+    public Spatial2DPoolMode Spatial2DPoolMode
+    {
+        get => _spatial2DPoolMode;
+        set => _spatial2DPoolMode = value;
+    }
+
     /// <summary>
     ///     获取或设置是否启用 2D 立体声声像池（基于 <see cref="AudioStreamPlayer2D" />），开启后 <see cref="GodotAudioService.PlayCueAt(string, Vector2, Vector2, AudioSpatialOptions?, float)" /> 将在世界坐标处渲染左右声像。
-    ///     默认为 <see langword="false" />。
+    ///     默认为 <see langword="false" />；设为 <see langword="true" /> 时若当前为 <see cref="Spatial2DPoolMode.Disabled" /> 将切换为 <see cref="Spatial2DPoolMode.Eager" />，
+    ///     若已配置为 <see cref="Spatial2DPoolMode.LazyOnDemand" /> 则保持按需懒加载模式。
     /// </summary>
     public bool EnableSpatial2DPool
+    {
+        get => _spatial2DPoolMode != Spatial2DPoolMode.Disabled;
+        set
+        {
+            if (!value)
+            {
+                _spatial2DPoolMode = Spatial2DPoolMode.Disabled;
+            }
+            else if (_spatial2DPoolMode == Spatial2DPoolMode.Disabled)
+            {
+                _spatial2DPoolMode = Spatial2DPoolMode.Eager;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置可选有界音频播放历史环形缓冲区容量（默认 <c>0</c> 表示禁用以保持零额外开销）。
+    /// </summary>
+    public int PlaybackHistoryCapacity
+    {
+        get => _playbackHistoryCapacity;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _playbackHistoryCapacity = value;
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置可选同音效滑动去重窗口时长（毫秒，默认 <c>0</c> 表示禁用）；
+    ///     非零时在窗口期内仅允许严格更高优先级的同标识音效打断放行。
+    /// </summary>
+    public ulong PerFrameCueDedupWindowMsec
     {
         get;
         set;
@@ -198,6 +245,9 @@ public sealed class GodotAudioServiceOptions
         EnableAmbientChannel = true;
         PitchRngSeed = DefaultPitchRngSeed;
         EnableSpatial2DPool = false;
+        Spatial2DPoolMode = Spatial2DPoolMode.Disabled;
+        PlaybackHistoryCapacity = 0;
+        PerFrameCueDedupWindowMsec = 0UL;
         Spatial2DPoolSize = DefaultSpatial2DPoolSize;
         Spatial2DBusName = AudioBusMap.DefaultSfxBus;
         Spatial2DMaxDistance = DefaultSpatial2DMaxDistance;

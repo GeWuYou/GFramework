@@ -20,6 +20,10 @@ public sealed class GodotSprite2DPool : IDisposable
 {
     private readonly Node _parent;
     private readonly Func<Sprite2D> _factory;
+    private readonly bool _preserveMaterial;
+    private readonly bool _preserveRegion;
+    private readonly Action<Sprite2D>? _onAcquire;
+    private readonly Action<Sprite2D>? _onReset;
     private readonly Sprite2DPoolTracker<Sprite2D> _tracker;
 
     /// <summary>初始化 <see cref="Sprite2D" /> 对象池。</summary>
@@ -29,14 +33,35 @@ public sealed class GodotSprite2DPool : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="parent" /> 为 <see langword="null" /> 时抛出。</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCapacity" /> 小于 1 时抛出。</exception>
     public GodotSprite2DPool(Node parent, int maxCapacity = 64, Func<Sprite2D>? factory = null)
+        : this(
+            parent,
+            new GodotSprite2DPoolOptions
+            {
+                MaxCapacity = maxCapacity,
+                Factory = factory,
+            })
+    {
+    }
+
+    /// <summary>使用完整选项初始化 <see cref="Sprite2D" /> 对象池（支持保留材质/图集区域及借出与归还生命周期回调）。</summary>
+    /// <param name="parent">用于挂载池化 <see cref="Sprite2D" /> 子节点的父节点。</param>
+    /// <param name="options">对象池行为与回调配置。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="parent" /> 或 <paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="GodotSprite2DPoolOptions.MaxCapacity" /> 小于 1 时抛出。</exception>
+    public GodotSprite2DPool(Node parent, GodotSprite2DPoolOptions options)
     {
         ArgumentNullException.ThrowIfNull(parent);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxCapacity, 1);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxCapacity, 1, nameof(options));
 
         _parent = parent;
-        _factory = factory ?? CreateDefaultSprite;
+        _factory = options.Factory ?? CreateDefaultSprite;
+        _preserveMaterial = options.PreserveMaterial;
+        _preserveRegion = options.PreserveRegion;
+        _onAcquire = options.OnAcquire;
+        _onReset = options.OnReset;
         _tracker = new Sprite2DPoolTracker<Sprite2D>(
-            maxCapacity,
+            options.MaxCapacity,
             CreateAndAttachSprite,
             IsSpriteUsable,
             ResetSpriteForIdle,
@@ -45,6 +70,12 @@ public sealed class GodotSprite2DPool : IDisposable
 
     /// <summary>获取对象池允许的最大实例容量。</summary>
     public int MaxCapacity => _tracker.MaxCapacity;
+
+    /// <summary>获取借出与归还空闲复位时是否保留节点上的 <see cref="CanvasItem.Material" />。</summary>
+    public bool PreserveMaterial => _preserveMaterial;
+
+    /// <summary>获取借出与归还空闲复位时是否保留节点上的 <see cref="Sprite2D.RegionEnabled" /> 配置。</summary>
+    public bool PreserveRegion => _preserveRegion;
 
     /// <summary>获取当前已借出且处于活跃状态的 <see cref="Sprite2D" /> 数量。</summary>
     public int ActiveCount => _tracker.ActiveCount;
@@ -89,10 +120,19 @@ public sealed class GodotSprite2DPool : IDisposable
         sprite.Scale = Vector2.One;
         sprite.Modulate = Colors.White;
         sprite.SelfModulate = Colors.White;
-        sprite.RegionEnabled = false;
-        sprite.Material = null;
+        if (!_preserveRegion)
+        {
+            sprite.RegionEnabled = false;
+        }
+
+        if (!_preserveMaterial)
+        {
+            sprite.Material = null;
+        }
+
         sprite.Texture = texture;
         sprite.Visible = visible;
+        _onAcquire?.Invoke(sprite);
         return sprite;
     }
 
@@ -150,7 +190,7 @@ public sealed class GodotSprite2DPool : IDisposable
         return GodotObject.IsInstanceValid(sprite) && !sprite.IsQueuedForDeletion();
     }
 
-    private static void ResetSpriteForIdle(Sprite2D sprite)
+    private void ResetSpriteForIdle(Sprite2D sprite)
     {
         if (!GodotObject.IsInstanceValid(sprite))
         {
@@ -159,12 +199,32 @@ public sealed class GodotSprite2DPool : IDisposable
 
         sprite.Visible = false;
         sprite.Texture = null;
-        sprite.Material = null;
+        if (!_preserveMaterial)
+        {
+            sprite.Material = null;
+        }
+
         sprite.Modulate = Colors.White;
         sprite.SelfModulate = Colors.White;
         sprite.Rotation = 0f;
         sprite.Scale = Vector2.One;
-        sprite.RegionEnabled = false;
+        if (!_preserveRegion)
+        {
+            sprite.RegionEnabled = false;
+        }
+
+        _onReset?.Invoke(sprite);
+    }
+
+    /// <summary>
+    ///     根据对象池保留策略解析标准借出/复位阶段是否应清空材质与图集区域（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="options">对象池选项。</param>
+    /// <returns>是否应清空材质以及是否应关闭图集区域。</returns>
+    internal static (bool ShouldClearMaterial, bool ShouldClearRegion) ResolveResetActions(GodotSprite2DPoolOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return (!options.PreserveMaterial, !options.PreserveRegion);
     }
 
     private static void DisposeSpriteNode(Sprite2D sprite)

@@ -49,7 +49,7 @@ public static class YamlConfigTextValidator
     /// <exception cref="GFramework.Game.Abstractions.Config.ConfigLoadException">当 schema 文件不可用，或 YAML 内容与 schema 不匹配时抛出。</exception>
     /// <exception cref="OperationCanceledException">当 <paramref name="cancellationToken" /> 已被触发时抛出。</exception>
     /// <remarks>
-    ///     异步加载 schema（调用 <see cref="YamlConfigSchemaValidator.LoadAsync" />）后同步执行校验，适合 I/O 密集场景；
+    ///     异步加载 schema（调用 <see cref="YamlConfigSchemaValidator.LoadAsync(string, string, CancellationToken)" />）后同步执行校验，适合 I/O 密集场景；
     ///     校验本身不涉及异步操作。
     /// </remarks>
     public static async Task ValidateAsync(

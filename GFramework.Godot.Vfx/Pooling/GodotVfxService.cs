@@ -52,6 +52,23 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
     }
 
     /// <summary>
+    ///     获取或设置激活特效实例位置时使用的坐标系（默认 <see cref="VfxCoordinateSpace.Local" />，写入 <see cref="Node2D.Position" />；
+    ///     设为 <see cref="VfxCoordinateSpace.Global" /> 时写入 <see cref="Node2D.GlobalPosition" />）。
+    /// </summary>
+    public VfxCoordinateSpace CoordinateSpace { get; set; } = VfxCoordinateSpace.Local;
+
+    /// <summary>
+    ///     获取或设置是否在 <see cref="_Process" /> 中自动推进特效模拟时钟并回收过期实例（默认 <see langword="true" />）；
+    ///     设为 <see langword="false" /> 时可由外部暂停/顿帧时钟显式调用 <see cref="Step(double)" /> 驱动。
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>
+    ///     获取当前已累计的特效模拟时长（秒）。
+    /// </summary>
+    public double ElapsedSimulationSeconds => _elapsedSimMsec / 1000.0;
+
+    /// <summary>
     ///     获取全局最大活跃特效槽位容量。
     /// </summary>
     public int Capacity => _budgetPool.Capacity;
@@ -169,10 +186,21 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (double.IsFinite(delta) && delta > 0d)
+        if (!AutoUpdate)
         {
-            _elapsedSimMsec += delta * 1000d;
+            return;
         }
+
+        Step(delta);
+    }
+
+    /// <summary>
+    ///     使用外部已缩放的模拟帧时间增量推进特效时钟并回收所有已过期实例（适合与顿帧/暂停时钟精确同步）。
+    /// </summary>
+    /// <param name="scaledDelta">经时间缩放/顿帧调节后的帧增量（秒）。</param>
+    public void Step(double scaledDelta)
+    {
+        _elapsedSimMsec = AdvanceSimulationMsec(_elapsedSimMsec, scaledDelta);
 
         if (_isMutating)
         {
@@ -193,6 +221,30 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
             _isMutating = false;
         }
     }
+
+    /// <summary>
+    ///     推进模拟时钟毫秒累计值（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="currentMsec">当前累计毫秒数。</param>
+    /// <param name="scaledDeltaSeconds">帧增量时间（秒）。</param>
+    /// <returns>更新后的累计毫秒数。</returns>
+    internal static double AdvanceSimulationMsec(double currentMsec, double scaledDeltaSeconds)
+    {
+        if (!double.IsFinite(scaledDeltaSeconds) || scaledDeltaSeconds <= 0d)
+        {
+            return currentMsec;
+        }
+
+        return currentMsec + (scaledDeltaSeconds * 1000d);
+    }
+
+    /// <summary>
+    ///     判断给定坐标系枚举是否应写入世界坐标 <see cref="Node2D.GlobalPosition" />（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="coordinateSpace">坐标系枚举。</param>
+    /// <returns>使用世界坐标返回 <see langword="true" />。</returns>
+    internal static bool ShouldUseGlobalPosition(VfxCoordinateSpace coordinateSpace) =>
+        coordinateSpace == VfxCoordinateSpace.Global;
 
     private ulong CurrentClockMsec()
     {
@@ -243,7 +295,7 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
                 return false;
             }
 
-            ApplyTransformAndActivate(rented, in request, in decision);
+            ApplyTransformAndActivate(rented, in request, in decision, CoordinateSpace);
             instance = rented;
             return true;
         }
@@ -288,13 +340,23 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
     private static void ApplyTransformAndActivate(
         GodotVfxInstance instance,
         in VfxSpawnRequest request,
-        in VfxBudgetDecision decision)
+        in VfxBudgetDecision decision,
+        VfxCoordinateSpace coordinateSpace)
     {
         var posX = float.IsFinite(request.PositionX) ? request.PositionX : 0f;
         var posY = float.IsFinite(request.PositionY) ? request.PositionY : 0f;
         var rot = float.IsFinite(request.RotationRadians) ? request.RotationRadians : 0f;
         var scale = float.IsFinite(request.Scale) && request.Scale > 0f ? request.Scale : 1f;
-        instance.Position = new Vector2(posX, posY);
+        var pos = new Vector2(posX, posY);
+        if (ShouldUseGlobalPosition(coordinateSpace))
+        {
+            instance.GlobalPosition = pos;
+        }
+        else
+        {
+            instance.Position = pos;
+        }
+
         instance.Rotation = rot;
         instance.Scale = new Vector2(scale, scale);
         instance.Visible = true;

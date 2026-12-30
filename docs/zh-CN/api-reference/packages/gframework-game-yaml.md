@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game.Yaml` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 2 |
-| 已记录类型数 | 9 |
+| 已记录类型数 | 11 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-yaml)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 8 |
+| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 10 |
 | [`GFramework.Game.Yaml.Content`](#ns-gframework-game-yaml-content) | 1 |
 
 ## `GFramework.Game.Yaml.Config` {#ns-gframework-game-yaml-config}
@@ -81,6 +81,38 @@ generated: true
 | 方法 | `void StartHotReload(YamlConfigHotReloadOptions? options)` | — |
 | 方法 | `void StopHotReload()` | — |
 
+### `IReadOnlyFileProvider` {#type-gframework-game-yaml-config-ireadonlyfileprovider}
+
+`public interface IReadOnlyFileProvider`
+
+抽象只读配置目录与文本文件访问边界，使 `YamlConfigLoader` 既可读取常规物理文件系统， 也可直接读取打包资源容器（如 Godot 导出 `.pck` 内的 `res://` 虚拟文件系统）而无需先复制到磁盘缓存。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool SupportsFileSystemWatching { get; }` | 获取一个值，指示底层文件源是否对应可由 `FileSystemWatcher` 直接监听的常规物理文件系统。 |
+| 方法 | `bool DirectoryExists(string directoryPath)` | 检查指定目录是否存在且可访问。 返回：存在返回 `true`；否则返回 `false`。 |
+| 方法 | `bool FileExists(string filePath)` | 检查指定文件是否存在。 返回：存在返回 `true`；否则返回 `false`。 |
+| 方法 | `IEnumerable<string> EnumerateFiles(string directoryPath)` | 枚举指定目录顶层的全部文件路径（不含子目录）。 返回：目录顶层文件路径序列。 |
+| 方法 | `string CombinePath(string rootPath, string relativePath)` | 将配置根目录与相对路径组合为当前文件提供器可识别的完整路径。 返回：组合后的完整路径。 |
+| 方法 | `Task<string> ReadAllTextAsync(string filePath, CancellationToken cancellationToken)` | 异步读取指定文件的完整 UTF-8 文本内容。 返回：文件完整文本内容。 |
+
+### `PhysicalFileProvider` {#type-gframework-game-yaml-config-physicalfileprovider}
+
+`public sealed class PhysicalFileProvider`
+
+基于托管物理文件系统（`Directory` / `File`）的默认 `IReadOnlyFileProvider` 实现。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PhysicalFileProvider()` | — |
+| 属性 | `bool SupportsFileSystemWatching { get; }` | 继承自基类或接口文档。 |
+| 属性 | `PhysicalFileProvider Instance { get; }` | 获取无状态的默认物理文件提供器共享实例。 |
+| 方法 | `bool DirectoryExists(string directoryPath)` | 继承自基类或接口文档。 |
+| 方法 | `bool FileExists(string filePath)` | 继承自基类或接口文档。 |
+| 方法 | `IEnumerable<string> EnumerateFiles(string directoryPath)` | 继承自基类或接口文档。 |
+| 方法 | `string CombinePath(string rootPath, string relativePath)` | 继承自基类或接口文档。 |
+| 方法 | `Task<string> ReadAllTextAsync(string filePath, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+
 ### `YamlConfigHotReloadOptions` {#type-gframework-game-yaml-config-yamlconfighotreloadoptions}
 
 `public sealed class YamlConfigHotReloadOptions`
@@ -102,8 +134,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `YamlConfigLoader(string rootPath)` | 使用指定配置根目录创建 YAML 配置加载器。 |
+| 构造函数 | `YamlConfigLoader(string rootPath)` | 使用指定配置根目录创建 YAML 配置加载器（默认使用 `PhysicalFileProvider.Instance`）。 |
+| 构造函数 | `YamlConfigLoader(string rootPath, IReadOnlyFileProvider fileProvider)` | 使用指定配置根目录与自定义只读文件提供器创建 YAML 配置加载器， 支持直接从只读虚拟文件系统（如打包资源归档或内存测试替身）加载 YAML 与 JSON Schema 而无需磁盘缓存拷贝。 |
 | 属性 | `int RegistrationCount { get; }` | 获取当前已注册的配置表定义数量。 |
+| 属性 | `IReadOnlyFileProvider FileProvider { get; }` | 获取当前加载器使用的只读文件提供器。 |
 | 属性 | `string RootPath { get; }` | 获取配置根目录。 |
 | 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string>? onTableReloaded, Action<string, Exception>? onTableReloadFailed, TimeSpan? debounceDelay)` | 启用开发期热重载。 该能力会监听已注册配置表对应的配置目录和 schema 文件，并在检测到文件变更后按表粒度重新加载。 重载失败时会保留注册表中的旧表，避免开发期错误配置直接破坏当前运行时状态。 返回：用于停止热重载监听的注销句柄。 |
 | 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | 启用开发期热重载，并通过选项对象集中配置回调和防抖行为。 该入口用于减少继续堆叠位置参数重载的需要， 也为未来扩展过滤策略或日志钩子预留稳定形态。 返回：用于停止热重载监听的注销句柄。 |

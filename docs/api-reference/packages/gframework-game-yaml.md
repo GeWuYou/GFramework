@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Yaml` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 2 |
-| Documented Types | 9 |
+| Documented Types | 11 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-yaml) or IDE IntelliSense for those XML notes.
@@ -25,7 +25,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 8 |
+| [`GFramework.Game.Yaml.Config`](#ns-gframework-game-yaml-config) | 10 |
 | [`GFramework.Game.Yaml.Content`](#ns-gframework-game-yaml-content) | 1 |
 
 ## `GFramework.Game.Yaml.Config` {#ns-gframework-game-yaml-config}
@@ -79,6 +79,34 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Method | `void StartHotReload(YamlConfigHotReloadOptions? options)` | Starts explicit development hot reload after initial load. |
 | Method | `void StopHotReload()` | Stops the current watcher without disposing the registry owner. |
 
+### `IReadOnlyFileProvider` {#type-gframework-game-yaml-config-ireadonlyfileprovider}
+
+`public interface IReadOnlyFileProvider`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool SupportsFileSystemWatching { get; }` | — |
+| Method | `bool DirectoryExists(string directoryPath)` | — |
+| Method | `bool FileExists(string filePath)` | — |
+| Method | `IEnumerable<string> EnumerateFiles(string directoryPath)` | — |
+| Method | `string CombinePath(string rootPath, string relativePath)` | — |
+| Method | `Task<string> ReadAllTextAsync(string filePath, CancellationToken cancellationToken)` | — |
+
+### `PhysicalFileProvider` {#type-gframework-game-yaml-config-physicalfileprovider}
+
+`public sealed class PhysicalFileProvider`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PhysicalFileProvider()` | — |
+| Property | `bool SupportsFileSystemWatching { get; }` | Inherited documentation. |
+| Property | `PhysicalFileProvider Instance { get; }` | — |
+| Method | `bool DirectoryExists(string directoryPath)` | Inherited documentation. |
+| Method | `bool FileExists(string filePath)` | Inherited documentation. |
+| Method | `IEnumerable<string> EnumerateFiles(string directoryPath)` | Inherited documentation. |
+| Method | `string CombinePath(string rootPath, string relativePath)` | Inherited documentation. |
+| Method | `Task<string> ReadAllTextAsync(string filePath, CancellationToken cancellationToken)` | Inherited documentation. |
+
 ### `YamlConfigHotReloadOptions` {#type-gframework-game-yaml-config-yamlconfighotreloadoptions}
 
 `public sealed class YamlConfigHotReloadOptions`
@@ -97,7 +125,9 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `YamlConfigLoader(string rootPath)` | — |
+| Constructor | `YamlConfigLoader(string rootPath, IReadOnlyFileProvider fileProvider)` | — |
 | Property | `int RegistrationCount { get; }` | — |
+| Property | `IReadOnlyFileProvider FileProvider { get; }` | — |
 | Property | `string RootPath { get; }` | — |
 | Method | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string>? onTableReloaded, Action<string, Exception>? onTableReloadFailed, TimeSpan? debounceDelay)` | — |
 | Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | — |

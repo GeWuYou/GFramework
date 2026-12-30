@@ -290,51 +290,53 @@ public sealed class VersionedDocumentStoreTests
     public async Task GuardedDocumentSlot_Should_TrackObservedFingerprintAcrossLoadSaveAndDelete()
     {
         var storage = new InMemoryStorage();
-        using var slot = new GuardedDocumentSlot<ProfileDoc>(
+        var slot = new GuardedDocumentSlot<ProfileDoc>(
             storage,
             DocumentKey,
             static doc => JsonSerializer.Serialize(doc),
             static raw => JsonSerializer.Deserialize<ProfileDoc>(raw) is { Version: 2 } doc
                 ? DocumentParseResult.Valid(doc)
                 : DocumentParseResult.IncompatibleVersion<ProfileDoc>());
-
-        // 未加载前不允许保存。
-        var unloadedSave = await slot.SaveAsync(new ProfileDoc(2, "Early")).ConfigureAwait(false);
-        Assert.That(unloadedSave.Status, Is.EqualTo(DocumentSaveStatus.WriteFailed));
-
-        var missing = await slot.LoadAsync().ConfigureAwait(false);
-        Assert.That(missing.Status, Is.EqualTo(DocumentLoadStatus.Missing));
-
-        var saved = await slot.SaveAsync(new ProfileDoc(2, "Alpha")).ConfigureAwait(false);
-        Assert.Multiple(() =>
+        await using (slot.ConfigureAwait(false))
         {
-            Assert.That(saved.Succeeded, Is.True);
-            Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Valid));
-            Assert.That(slot.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
-        });
+            // 未加载前不允许保存。
+            var unloadedSave = await slot.SaveAsync(new ProfileDoc(2, "Early")).ConfigureAwait(false);
+            Assert.That(unloadedSave.Status, Is.EqualTo(DocumentSaveStatus.WriteFailed));
 
-        // 外部改写后删除与保存均被拒绝。
-        await storage.WriteSnapshotAsync(
-            DocumentKey,
-            new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":2,"Name":"External"}"""))).ConfigureAwait(false);
-        var conflictDelete = await slot.DeleteObservedAsync().ConfigureAwait(false);
-        var conflictSave = await slot.SaveAsync(new ProfileDoc(2, "Stale")).ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(conflictDelete.Succeeded, Is.False);
-            Assert.That(conflictDelete.Conflict, Is.True);
-            Assert.That(conflictSave.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
-        });
+            var missing = await slot.LoadAsync().ConfigureAwait(false);
+            Assert.That(missing.Status, Is.EqualTo(DocumentLoadStatus.Missing));
 
-        // 重新加载后允许守卫删除，状态复位为 Missing。
-        await slot.LoadAsync().ConfigureAwait(false);
-        var deleted = await slot.DeleteObservedAsync().ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(deleted.Succeeded, Is.True);
-            Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Missing));
-            Assert.That(slot.Value, Is.Null);
-        });
+            var saved = await slot.SaveAsync(new ProfileDoc(2, "Alpha")).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved.Succeeded, Is.True);
+                Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Valid));
+                Assert.That(slot.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
+            });
+
+            // 外部改写后删除与保存均被拒绝。
+            await storage.WriteSnapshotAsync(
+                DocumentKey,
+                new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":2,"Name":"External"}"""))).ConfigureAwait(false);
+            var conflictDelete = await slot.DeleteObservedAsync().ConfigureAwait(false);
+            var conflictSave = await slot.SaveAsync(new ProfileDoc(2, "Stale")).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(conflictDelete.Succeeded, Is.False);
+                Assert.That(conflictDelete.Conflict, Is.True);
+                Assert.That(conflictSave.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+            });
+
+            // 重新加载后允许守卫删除，状态复位为 Missing。
+            await slot.LoadAsync().ConfigureAwait(false);
+            var deleted = await slot.DeleteObservedAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(deleted.Succeeded, Is.True);
+                Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Missing));
+                Assert.That(slot.Value, Is.Null);
+            });
+        }
     }
 
     /// <summary>
@@ -349,7 +351,7 @@ public sealed class VersionedDocumentStoreTests
             new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes("{corrupt")),
             CancellationToken.None);
 
-        using var slot = new GuardedDocumentSlot<ProfileDoc>(
+        var slot = new GuardedDocumentSlot<ProfileDoc>(
             storage,
             DocumentKey,
             static doc => JsonSerializer.Serialize(doc),
@@ -360,19 +362,21 @@ public sealed class VersionedDocumentStoreTests
                     ? DocumentParseResult.Valid(doc)
                     : DocumentParseResult.Corrupt<ProfileDoc>("Corrupt payload.");
             });
+        await using (slot.ConfigureAwait(false))
+        {
+            var loaded = await slot.LoadAsync().ConfigureAwait(false);
+            Assert.That(loaded.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
 
-        var loaded = await slot.LoadAsync();
-        Assert.That(loaded.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
+            var rejected = await slot.DeleteObservedAsync().ConfigureAwait(false);
+            Assert.That(rejected.Succeeded, Is.False);
+            Assert.That(rejected.Conflict, Is.True);
+            Assert.That(await storage.ExistsAsync(DocumentKey).ConfigureAwait(false), Is.True);
 
-        var rejected = await slot.DeleteObservedAsync();
-        Assert.That(rejected.Succeeded, Is.False);
-        Assert.That(rejected.Conflict, Is.True);
-        Assert.That(await storage.ExistsAsync(DocumentKey), Is.True);
-
-        var confirmed = await slot.DeleteObservedAsync(confirmRecovery: true);
-        Assert.That(confirmed.Succeeded, Is.True);
-        Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Missing));
-        Assert.That(await storage.ExistsAsync(DocumentKey), Is.False);
+            var confirmed = await slot.DeleteObservedAsync(confirmRecovery: true).ConfigureAwait(false);
+            Assert.That(confirmed.Succeeded, Is.True);
+            Assert.That(slot.Status, Is.EqualTo(DocumentLoadStatus.Missing));
+            Assert.That(await storage.ExistsAsync(DocumentKey).ConfigureAwait(false), Is.False);
+        }
     }
 
     private static VersionedDocumentStore<ProfileDoc> CreateStore(IStorage storage)

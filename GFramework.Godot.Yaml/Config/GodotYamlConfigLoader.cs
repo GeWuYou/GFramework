@@ -12,8 +12,9 @@ namespace GFramework.Godot.Yaml.Config;
 
 /// <summary>
 ///     为 Godot 运行时提供 YAML 配置加载适配层。
-///     编辑器态优先直接把项目目录交给 <see cref="YamlConfigLoader" />，
-///     导出态则把显式声明的 YAML 与 schema 文本同步到运行时缓存目录后再加载。
+///     编辑器态与普通物理目录优先直接交给 <see cref="YamlConfigLoader" />（支持热重载）；
+///     导出态默认通过 <see cref="GodotReadOnlyFileProvider" /> 直接读取 <c>res://</c> YAML 与 schema 文本（零 <c>user://</c> 磁盘拷贝），
+///     仅当显式启用 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" /> 时才回退到同步至运行时缓存目录后加载。
 /// </summary>
 public sealed class GodotYamlConfigLoader : IConfigLoader
 {
@@ -37,7 +38,9 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     ///     当 Godot 特殊路径无法被全局化为非空绝对路径时抛出。
     /// </exception>
     /// <remarks>
-    ///     构造完成后，加载器会根据当前环境决定直接读取 <see cref="SourceRootPath" />，还是先同步到
+    ///     构造完成后，加载器会根据当前环境决定：编辑器/物理目录直接访问 <see cref="SourceRootPath" />，
+    ///     导出态默认通过 <see cref="GodotReadOnlyFileProvider" /> 直读 <see cref="SourceRootPath" />，
+    ///     仅当显式启用 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" /> 时才先同步到
     ///     <see cref="RuntimeCacheRootPath" /> 再交给底层 <see cref="YamlConfigLoader" />。
     ///     只有源根目录可直接作为普通文件系统目录访问时，<see cref="CanEnableHotReload" /> 才会返回
     ///     <see langword="true" />。
@@ -64,7 +67,8 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     /// <remarks>
     ///     该重载用于把与 Godot 引擎强耦合的环境行为收敛到可替换委托中。
     ///     编辑器态下，<c>res://</c> 可以被全局化后直接交给底层 <see cref="YamlConfigLoader" />；
-    ///     导出态下，则需要先同步到 <c>user://</c> 缓存再切换到普通文件系统路径。
+    ///     导出态默认经由 <see cref="GodotReadOnlyFileProvider" /> 直读 <c>res://</c>，
+    ///     仅在显式开启 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" /> 时才先同步到 <c>user://</c> 缓存。
     /// </remarks>
     internal GodotYamlConfigLoader(
         GodotYamlConfigLoaderOptions options,
@@ -86,10 +90,14 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
         _options = options;
         _environment = environment;
         LoaderRootPath = ResolveLoaderRootPath();
+        IReadOnlyFileProvider? fileProvider = UsesDirectFileProvider
+            ? new GodotReadOnlyFileProvider(_environment)
+            : null;
         _loader = new YamlConfigLoader(
             LoaderRootPath,
             () => CanEnableHotReload,
-            HotReloadUnavailableMessage);
+            HotReloadUnavailableMessage,
+            fileProvider);
         options.ConfigureLoader?.Invoke(_loader);
     }
 
@@ -104,12 +112,17 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     public string RuntimeCacheRootPath => _options.RuntimeCacheRootPath;
 
     /// <summary>
-    ///     获取底层 <see cref="YamlConfigLoader" /> 实际使用的普通文件系统根目录。
+    ///     获取底层 <see cref="YamlConfigLoader" /> 实际使用的根目录（编辑器/物理路径为绝对路径，导出直读模式为 <c>res://</c> 源路径，缓存模式为缓存目录路径）。
     /// </summary>
     public string LoaderRootPath
     {
         get;
     }
+
+    /// <summary>
+    ///     获取一个值，指示当前实例在导出态是否直接通过 <see cref="GodotReadOnlyFileProvider" /> 读取 <c>res://</c> 而跳过 <c>user://</c> 磁盘缓存拷贝。
+    /// </summary>
+    public bool UsesDirectFileProvider => !CanEnableHotReload && !_options.UseRuntimeCache;
 
     /// <summary>
     ///     获取底层 <see cref="YamlConfigLoader" /> 实例。
@@ -119,7 +132,7 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     ///     该实例仅应用于补充注册表定义或检查注册状态。
     ///     不要直接调用 <see cref="YamlConfigLoader.LoadAsync(GFramework.Game.Abstractions.Config.IConfigRegistry,System.Threading.CancellationToken)" />
     ///     或 <see cref="YamlConfigLoader.EnableHotReload(GFramework.Game.Abstractions.Config.IConfigRegistry,YamlConfigHotReloadOptions?)" />；
-    ///     应分别改为调用 <see cref="LoadAsync" /> 与 <see cref="EnableHotReload" />，以确保 Godot 适配层先执行缓存同步并维持
+    ///     应分别改为调用 <see cref="LoadAsync" /> 与 <see cref="EnableHotReload" />，以确保 Godot 适配层先完成路径校验或可选缓存同步并维持
     ///     <see cref="CanEnableHotReload" /> 守卫。
     /// </remarks>
     public YamlConfigLoader Loader => _loader;
@@ -131,21 +144,21 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
 
     /// <summary>
     ///     执行 Godot 场景下的配置加载。
-    ///     当源目录无法直接作为普通文件系统目录访问时，加载器会先把显式声明的 YAML 与 schema 文本同步到运行时缓存，
-    ///     再委托底层 <see cref="YamlConfigLoader" /> 完成解析与注册。
+    ///     当源目录无法直接作为普通文件系统目录访问时：默认校验声明的表路径并通过 <see cref="GodotReadOnlyFileProvider" />
+    ///     直接从 <c>res://</c> 读取 YAML 与 schema 文本（零 <c>user://</c> 缓存拷贝）；
+    ///     仅当显式启用 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" /> 时，才会先把声明的文本资产同步到运行时缓存后再加载。
     /// </summary>
     /// <param name="registry">用于接收配置表的注册表。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>表示加载流程的异步任务。</returns>
     /// <exception cref="ArgumentNullException">当 <paramref name="registry" /> 为 <see langword="null" /> 时抛出。</exception>
     /// <exception cref="ConfigLoadException">
-    ///     当缓存同步、配置文件读取、schema 读取或底层 YAML 加载失败时抛出。
+    ///     当路径校验、可选缓存同步、配置文件读取、schema 读取或底层 YAML 加载失败时抛出。
     /// </exception>
     /// <remarks>
-    ///     运行时缓存同步阶段刻意保持同步执行。
-    ///     原因在于默认宿主环境可能需要通过 Godot 的目录和文件访问 API 读取 <c>res://</c> 资源，
-    ///     而这些访问边界目前仅以同步委托形式暴露；同时底层 <see cref="YamlConfigLoader" /> 也要求缓存文件在开始读取前已经完整落盘。
-    ///     这意味着当实例无法直接访问源目录时，调用线程会在进入真正的异步 YAML 解析前承担一次文件系统同步成本。
+    ///     导出态默认启用零拷贝直读（<see cref="UsesDirectFileProvider" /> 为 <see langword="true" />），在调用线程经由 Godot
+    ///     只读文件提供器直接读取 <c>res://</c> 原始字节并解码，无需写入 <c>user://</c>；
+    ///     若显式启用 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" />，缓存同步阶段将同步执行以确保所有缓存文件在底层加载器扫描前完整落盘。
     /// </remarks>
     public async Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken = default)
     {
@@ -153,10 +166,17 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
 
         if (!CanEnableHotReload)
         {
-            // Runtime cache preparation must finish before the underlying loader starts enumerating files.
-            // This step intentionally stays synchronous because the default Godot environment exposes
-            // directory enumeration and file reads through synchronous engine/file-system APIs only.
-            SynchronizeRuntimeCache(cancellationToken);
+            if (_options.UseRuntimeCache)
+            {
+                // Runtime cache preparation must finish before the underlying loader starts enumerating files.
+                // This step intentionally stays synchronous because the default Godot environment exposes
+                // directory enumeration and file reads through synchronous engine/file-system APIs only.
+                SynchronizeRuntimeCache(cancellationToken);
+            }
+            else
+            {
+                ValidateDeclaredTableSources();
+            }
         }
 
         await _loader.LoadAsync(registry, cancellationToken).ConfigureAwait(false);
@@ -170,7 +190,7 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     /// <returns>用于停止监听的注销句柄。</returns>
     /// <exception cref="ArgumentNullException">当 <paramref name="registry" /> 为 <see langword="null" /> 时抛出。</exception>
     /// <exception cref="InvalidOperationException">
-    ///     当当前实例必须通过运行时缓存访问配置源，无法直接监听真实源目录时抛出。
+    ///     当源根目录无法直接作为普通文件系统目录监听（导出态只读直读或运行时缓存模式）时抛出。
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     ///     当 <paramref name="options" /> 的防抖延迟小于 <see cref="TimeSpan.Zero" /> 时，
@@ -178,8 +198,7 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     /// </exception>
     /// <remarks>
     ///     调用前应先检查 <see cref="CanEnableHotReload" />。
-    ///     当 <see cref="SourceRootPath" /> 只能通过缓存同步访问时，拒绝启用热重载是为了避免监听缓存副本后误导调用方，
-    ///     让其误以为源目录改动会被自动反映到运行时。
+    ///     在导出包内直接通过只读提供器读取 <c>res://</c> 或启用运行时缓存副本时，无法针对打包归档或缓存副本监听真实源目录改动，因此拒绝启用热重载。
     /// </remarks>
     public IDisposable EnableHotReload(
         IConfigRegistry registry,
@@ -202,7 +221,21 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
             return EnsureAbsolutePath(SourceRootPath, nameof(GodotYamlConfigLoaderOptions.SourceRootPath));
         }
 
-        return EnsureAbsolutePath(RuntimeCacheRootPath, nameof(GodotYamlConfigLoaderOptions.RuntimeCacheRootPath));
+        return _options.UseRuntimeCache
+            ? EnsureAbsolutePath(RuntimeCacheRootPath, nameof(GodotYamlConfigLoaderOptions.RuntimeCacheRootPath))
+            : SourceRootPath;
+    }
+
+    private void ValidateDeclaredTableSources()
+    {
+        foreach (var source in _options.TableSources)
+        {
+            _ = NormalizeRelativePath(source.ConfigRelativePath);
+            if (!string.IsNullOrEmpty(source.SchemaRelativePath))
+            {
+                _ = NormalizeRelativePath(source.SchemaRelativePath);
+            }
+        }
     }
 
     private bool UsesSourceDirectoryDirectly(string sourceRootPath)
