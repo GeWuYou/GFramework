@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.3.2 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, parallel DAG check, docs & export hygiene gates, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
+description: "Use gframework-game-tools 2.4.0 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, unified QA gates, declarative run-suite, parallel DAG check, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -31,19 +31,19 @@ difficulty: "intermediate"
 
 GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-- **`tools/gframework-game-tools` (`2.3.2`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` forensic hygiene (`gft check-export-hygiene`, `EXP001`–`EXP003`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio gates, and Conventional Commits auto-tagging.
+- **`tools/gframework-game-tools` (`2.4.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative `[suites.<name>]` test/simulation runners (`gft run-suite`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` / Windows `.ico` brand-icon hygiene (`gft check-export-hygiene`, `EXP001`–`EXP004`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio unified gates (`AUD001`–`AUD009`, `UIT001`–`UIT012`, `UIB001`–`UIB011`, `UIL001`–`UIL006`, `UIM001`–`UIM003`, `L10N201`–`L10N204`), and Conventional Commits auto-tagging.
 
-## GFramework Game Tools (`2.3.2`) {#game-tools}
+## GFramework Game Tools (`2.4.0`) {#game-tools}
 
-`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded in `2.3.0` / `2.3.2` with cgroup-aware parallel DAG checks, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.3.2-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded through `2.4.0` with cgroup-aware parallel DAG checks, declarative `[suites.<name>]` / `gft run-suite`, unified audio/UI/l10n/brand-icon QA gates, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.4.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
 ### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.3.2-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    REL["GitHub Release (gframework_game_tools-2.4.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
     TOML["Game Repo game_tools.toml"] --> CLI
-    CLI --> WORKFLOW["api / ai sync / check --parallel / check-docs / audit / export / auto-tag"]
+    CLI --> WORKFLOW["api / ai sync / check --parallel / run-suite / check-docs / audit / export / auto-tag"]
 ```
 
 Download the wheel and checksum file from a GFramework GitHub Release, or install directly from a local checkout:
@@ -51,7 +51,7 @@ Download the wheel and checksum file from a GFramework GitHub Release, or instal
 ```bash
 # Verify the wheel digest and install offline
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.3.2-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.4.0-py3-none-any.whl
 
 # Or install in editable mode from this repository
 python3 -m pip install -e tools/gframework-game-tools
@@ -142,11 +142,32 @@ timeout = 60
 default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
 
+[suites.balance_soak]
+description = "Headless NUnit balance simulation suite"
+category = "BalanceSim"
+out_dir = "artifacts/balance"
+report_dir_env = "BALANCE_REPORT_DIR"
+expected_files = ["summary.md"]
+
 [release]
 pre_1_0 = true
 tag_prefix = "v"
 provider = "github"
 ```
+
+#### Unified v2.4.0 QA gate rules & declarative suites {#v240-gates}
+
+All `2.4.0` additions remain opt-in and preserve existing rule IDs with zero mandatory external Python packages:
+
+| Surface | New Rule IDs / Subcommand | Highlights |
+| --- | --- | --- |
+| Audio (`[gates.audio]`) | `AUD007`–`AUD009` | Pure-Python Radix-2 FFT spectral centroid, narrowband tonal spike, final-1ms tail click, and loop-seam RMS checks (`AUD007`); SHA-256 asset ledger parity (`AUD008`); strictly opt-in `ffmpeg` EBU R128 LUFS / True Peak (`AUD009`, `ffmpeg_missing_behavior = "skip" \| "error"`). |
+| UI Theme (`[gates.ui_theme]`) | `UIT007`–`UIT012` | Upgraded multi-file `tokens_files`, multi-line `AddThemeConstantOverride`, target-typed `Color`, prefix allowlist + denylist; required `EmptyPanel` / `StyleBoxEmpty` & variations (`UIT007`), `SystemFont` ban (`UIT008`), nested `FontVariation` ban (`UIT009`), `.ttf.import`/`.otf.import` determinism (`UIT010`), BBCode `[font_size=N]` floor (`UIT011`), and `DrawString` / `DrawMultilineString` floor (`UIT012`). |
+| UI Chrome (`[gates.ui_chrome]`) | `UIB009`–`UIB011` | `png_io` 9-slice 4-edge visibility delta, H/V symmetry diff, and interior ornament clearance (`UIB009`); `StyleBoxFlat` minimum border width floor (`UIB010`); `.png.import` `mipmaps/generate=false` guard (`UIB011`). |
+| UI Layout (`[gates.ui_layout]`) | `UIL005`–`UIL006` | C# `ScrollContainer` inner `MarginContainer` `margin_right` floor (`UIL005`) and raw `CreateTween()` ban outside `tween_facade_files` (`UIL006`). |
+| Localization Hygiene (`[gates.l10n_hygiene]`) | `L10N204` | Declarative `.po` `banned_patterns` (table or array-of-tables with `locales`, `domains`, `ignore_case`, `message`, and `# l10n-hygiene:ignore`). |
+| Export Hygiene (`[gates.export_hygiene]`) | `EXP004` | Pure-stdlib Windows `.ico` multi-frame parser (`parse_ico_resolutions`, BMP + PNG-in-ICO, default `[16, 32, 48, 256]`) and `project.godot` brand-icon validation (`forbid_default_icon_svg = true`). |
+| Declarative Suites (`[suites.<name>]`) | `gft run-suite` | Run NUnit `category` / custom `filter` suites (with TRX execution check) or custom `command` suites (`{python}`, `{dotnet}`, `{root}`, `{out_dir}`), `--list --json`, `--env KEY=VALUE`, and `expected_files` verification. |
 
 #### Documentation budget options (`[gates.docs]`) {#docs-gate-budgets}
 
@@ -172,6 +193,8 @@ gft restore --configuration Release
 gft build
 gft test
 gft test --category BalanceSim
+gft run-suite --list --json
+gft run-suite balance_soak --env SIM_SEED=42
 gft import
 gft smoke
 gft audit --resolution 1280x720
@@ -214,18 +237,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### Migrating from `vendor.py` and legacy compatibility {#vendoring}
 
-To migrate a repository from `1.7.0` or earlier vendored copies to `2.3.2`:
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.4.0`:
 
-1. Install `gframework_game_tools-2.3.2-py3-none-any.whl` in local development and CI environments.
-2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[check]`, `[gates]`, `[[gates.extra]]`, and `[export]`.
-3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check --parallel`, `gft export`, and `gft auto-tag`.
+1. Install `gframework_game_tools-2.4.0-py3-none-any.whl` in local development and CI environments.
+2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[check]`, `[gates]`, `[[gates.extra]]`, `[suites.<name>]`, and `[export]`.
+3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check --parallel`, `gft run-suite`, `gft export`, and `gft auto-tag`.
 
-For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.3.2`:
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.4.0`:
 
 ```bash
 # Legacy compatibility: sync or verify a vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 2.3.2
-python3 vendor.py /path/to/game/scripts --version 2.3.2 --check
+python3 vendor.py /path/to/game/scripts --version 2.4.0
+python3 vendor.py /path/to/game/scripts --version 2.4.0 --check
 ```
 
 When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
@@ -239,12 +262,12 @@ python3 -m unittest discover -p "test_*.py" -v
 Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`2.3.2`) {#modules}
+### Included modules (`2.4.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
 | `docs_gate` | Pure-stdlib documentation hygiene gate (`DOC001`–`DOC006`) for Markdown relative links/anchors and inline backtick repo paths (`[gates.docs].skip_dir_segments` skips configured ephemeral directories such as `/.godot/`, `/bin/`, `/obj/` for inline backtick repo paths only; broken Markdown relative links pointing to missing files inside skipped directories still trigger `DOC001`), root/nested `AGENTS.md` and `companion_files` byte/line budgets (`max_lines`, `max_nested_agents_bytes`, `max_nested_agents_lines`, `companion_files`), declarative `[[gates.docs.ssot]]` parity, dual-CI wheel & `.editorconfig` parity, orphan/archive/wall-of-text topology, and offline AI index verification | Runs in `<1s` via `gft check-docs`; pair with `gft ai sync --check --offline` in docs-only CI without needing NuGet restore. |
-| `export_hygiene_gate` | Static `export_presets.cfg` validation (`EXP001`), forbidden export artifact leak checks (`EXP002`), and pure-Python GDPC v2/v3/v4 `.pck` forensic entry parser (`EXP003`, `parse_gdpc_entries`) | Exposed as `gft check-export-hygiene` and `[gates.export_hygiene]` to catch debug symbols, internal docs, or stripped-content leaks before shipping. |
+| `export_hygiene_gate` | Static `export_presets.cfg` validation (`EXP001`), forbidden export artifact leak checks (`EXP002`), pure-Python GDPC v2/v3/v4 `.pck` forensic entry parser (`EXP003`, `parse_gdpc_entries`), and Windows `.ico` multi-frame + `project.godot` brand-icon validation (`EXP004`, `parse_ico_resolutions`) | Exposed as `gft check-export-hygiene` and `[gates.export_hygiene]` to catch debug symbols, internal docs, stripped-content leaks, placeholder icons, or incomplete `.ico` assets before shipping. |
 | `ai_discovery`, `ai_query`, `ai_sync` | Offline NuGet package graph discovery (including Godot `.godot/mono/temp/obj/project.assets.json`), `ai/capability-map.json` + XML-doc search/show (`gft api`), optional `dnx dotnet-inspect --signatures`, and bounded `<= 4 KB` `AGENTS.md` + `.agents/skills/gframework-*` sync (`gft ai sync [--check]`) | Rejects mixed-version conflicts and symlinks; add `gft ai sync --check` to `[[gates.extra]]` so AI guidance never drifts from pinned NuGet packages. |
 | `config`, `config_models` | Declarative `game_tools.toml` discovery, typed dataclasses, and strict schema validation | Walks upward to the Git root and rejects unknown keys, invalid types, or unpinned Godot versions at load time. |
 | `cli`, `dev_cli`, `gate_cli` | Unified `gft` CLI entrypoint, build/test/import/smoke/export orchestration, and built-in gate runners | Holds a single checkout session lock across native preparation and launch, reaps owned process trees on interruption, and runs `[[gates.extra]]` hooks. |
@@ -258,19 +281,19 @@ Do not patch toolkit source files directly inside downstream game repositories; 
 | `snapshot`, `snapshot_gitea`, `snapshot_release` | Windows x64 bundle verification, zip packaging, Gitea V4 Actions Artifact upload/pruning, and immutable tag/release publishing | Expose the shared `snapshot_cli_main` entrypoint from your game's release script. |
 | `ai_editor` | Optional pinned Godot AI add-on setup, checkout-local editor settings, and verified MCP bridge | Keeps AI editor tooling isolated per worktree instead of mutating global user editor settings. |
 | `audit` | Isolated Xvfb UI readability audit runner, `UiAuditManifest` v1 verification, and Markdown report generation | Validates UI readability, clipping, and layout captures automatically during headless runs. |
-| `test_runners` | NUnit `Category=` suite runner (balance-sim / fuzz) and dual-process headless networking smoke helper | Coordinates server + client headless processes for automated multiplayer smoke verification. |
+| `test_runners` | NUnit `Category=` / custom `--filter` suite runner (backing `[suites.<name>]` and `gft run-suite`) and dual-process headless networking smoke helper | Coordinates TRX-verified balance/fuzz/targeted suites and server + client headless multiplayer smoke runs. |
 | `po_codec` | Pure-Python GNU gettext `.po` parser, canonical UTF-8 serializer, `.NET` composite format validator, and Han character detector | Validates `{0}` / `{1:N0}` placeholder integrity across translations without external gettext binaries. |
 | `localization` | Multi-domain `.po` catalog manifest loader, cross-file deduplication, locale/domain/placeholder parity checks, canonical `Ordinal` sorting, flat-to-split migration, and `project.godot` `locale/translations` sync | Keeps Godot `.po` localization catalogs deterministic and free of merge conflicts or missing keys. |
 | `font_glyph_check` | Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and bundled font stack glyph coverage checker | Catches missing glyphs and disallowed emoji across `.po` files and extra rule strings in CI without native font libraries. |
 | `dev_probe` | Isolated Linux Xvfb scripted development probe runner (`--dev-script` / `--dev-script-file`) and `GodotDevScriptReport` v1 verification | Executes non-interactive scripted debug commands, captures, and state dumps deterministically. |
 | `localization_ref_check` | Config-driven static C#/JSON localization key reference (including generated `LocalizationKeys.*` / `TypedLocalizationAccessor` usage), format-arity, interpolated-template, enum-family, opt-in unused-key (`L10N106`), UI probe prefix-sync gate, and `cli_main` | Detects unresolved keys, placeholder count mismatches, and stale raw-key probe regexes while treating generated typed key calls as first-class references. |
-| `localization_hygiene` | Static C# UI hardcoded text literal (`L10N201`) and `.po` leading/trailing whitespace parity (`L10N202`) gate | Supports `l10n-hygiene:ignore` exemptions, `register_rule` / `extra_rules` custom rule plug-ins, and `cli_main`. |
+| `localization_hygiene` | Static C# UI hardcoded text (`L10N201`), `.po` whitespace parity (`L10N202`), hardcoded CJK (`L10N203`), and declarative `.po` `banned_patterns` (`L10N204`) gate | Supports `l10n-hygiene:ignore` exemptions, `register_rule` / `extra_rules` custom rule plug-ins, and `cli_main`. |
 | `png_io` | Stdlib-only 8-bit PNG reader (`read_png`) and writer (`write_png`, `PngImage`) | Decodes RGB/RGBA/Grayscale/Grayscale+Alpha/Indexed (with `PLTE`/`tRNS`) PNGs with zero external packages. |
-| `ui_theme_gate` | Static `.tscn`/`.tres` theme discipline gate (`THEME001` inline overrides, `THEME002` unknown `theme_type_variation`, `THEME003` min font size) | Supports `register_rule` / `extra_rules` custom rule plug-ins alongside `check_ui_theme_gate` and `cli_main`. |
-| `ui_chrome_gate` | Static and `png_io`-backed UI border/chrome safety gate (`UIB001`–`UIB005`) | Supports `register_rule` / `extra_rules` custom rule plug-ins and verifies 9-slice margins, transparent outer borders, and ScrollContainer clipping. |
+| `ui_theme_gate` | Static `.tscn`/`.tres`/`.import`/C# theme discipline gate (`THEME001`–`THEME003`, `UIT001`–`UIT012`) | Checks inline overrides, tokens, facades, inline colors, `EmptyPanel`, `SystemFont`, nested `FontVariation`, font import determinism, BBCode & `DrawString` font floors, plus `register_rule` / `extra_rules`. |
+| `ui_chrome_gate` | Static and `png_io`-backed UI border/chrome craft gate (`UIB001`–`UIB011`) | Verifies 9-slice margins, transparent outer borders, button-state parity, 4-edge visibility/symmetry/ornament clearance, `StyleBoxFlat` border floor, `.png.import` mipmaps, and ScrollContainer clipping. |
 | `bake_ui_chrome` | Deterministic 4× supersampled procedural 9-slice UI chrome baker | Generates anti-aliased rounded 9-slice PNGs and margin manifests with stdlib only, passing `ui_chrome_gate` out of the box. |
-| `ui_layout_guards` | Static `.tscn`/C# UI layout regression guards (`UIL001`–`UIL004`) | Flags oversized fixed minimum sizes, unwrapped long labels, nested `ScrollContainer`s, and C# layout thrash with `ui-layout:ignore` exemptions. |
-| `audio_gate` | Pure-stdlib WAV/OGG/MP3 acoustic and cue-manifest quality gate (`AUD001`–`AUD006`) aligned with `AudioCueCatalog` (`cues` with `cueId`/`id`, plus `bgm` and `ambient` sections with `trackId` and `path`/`paths`/`variants`) | Validates sample rate, channels, duration, clipping, silence floor, DC offset, size budgets (skipping full decode on oversized files), manifest integrity, and cross-section orphan checks (`cues` + `bgm` + `ambient`); supports `register_rule`. |
+| `ui_layout_guards` | Static `.tscn`/C# UI layout & modal-input regression guards (`UIL001`–`UIL006`, `UIM001`–`UIM003`) | Flags oversized min sizes, unwrapped labels, nested `ScrollContainer`s, C# layout thrash, scroll inner right-padding, raw `CreateTween()`, and modal/ESC input guards with `ui-layout:ignore`. |
+| `audio_gate` | Pure-stdlib WAV/OGG/MP3 acoustic, FFT spectral, SHA-256 ledger, opt-in `ffmpeg` EBU R128 LUFS, and `AudioCueCatalog` manifest gate (`AUD001`–`AUD009`) | Validates sample rate, channels, duration, clipping, silence floor, DC offset, Radix-2 FFT spectral centroid/narrowband/tail-click/loop-seam, SHA-256 ledger, opt-in LUFS/True Peak, and cross-section manifest orphans. |
 | `edition_strip` | Policy-free build-time allowlist stripper for JSON, plain `msgid`/`msgstr` `.po`, and Godot 4 GDPC v2/v3/v4 `.pck` archives | Enforces contained relative paths so outputs never overwrite sources, and rejects unsupported `msgctxt`/`msgid_plural` or kept `fuzzy` `.po` entries rather than silently dropping markers or translations. |
 
 ## MSBuild Build Version Injection (`BuildVersionInfo`) {#build-version-info}

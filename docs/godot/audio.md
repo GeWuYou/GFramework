@@ -3,7 +3,7 @@ title: "Godot Audio Service & Procedural SFX"
 description: "Manage grouped voice pools, multi-variant manifests, procedural SFX, and 2D spatial attenuation with GodotAudioService, bind UI hover/focus/click audio via GodotUiAudioBinder, and sync volumes through GodotAudioSettings."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
+key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
 difficulty: "intermediate"
 ---
 
@@ -111,6 +111,7 @@ Instead of hardcoding dozens of `.wav` paths in C#, declare them in `audio_manif
 - Trigger cues with `PlayCue("WeaponFire")` (or via the engine-agnostic `IAudioCuePlayer.PlaySfx("WeaponFire", options)`) to get non-repeating variant selection, pitch/volume jitter, and rate limiting automatically.
 - On scene transitions or cutscene skips, call `FadeOutVoiceGroup(AudioVoiceGroups.Combat, fadeSeconds: 0.25f)` to smoothly fade out active voices (including matching 2D spatial voices) without hard pops.
 - `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` performs an equal-power crossfade by default, or pass `BgmTransitionMode.FadeOutGapFadeIn` for a fade-out → silence gap → fade-in transition.
+- **Per-frame deduplication, multi-channel ambience & playback telemetry**: Pair `AudioCueFrameDeduplicator` to coalesce simultaneous same-frame triggers, `AudioAmbientChannelManager` (`AudioTrackGainMode`) to layer independent ambient stems, `Spatial2DPoolMode` for 2D pool dispatch policy, and `AudioPlaybackHistoryBuffer` (`AudioPlaybackRecord`, `AudioVoiceDispatchedEventArgs`) for deterministic headless telemetry assertions.
 
 ## Procedural synthesis & missing-asset fallback {#procedural-sfx}
 

@@ -23,6 +23,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from gframework_game_tools import (
+    __version__,
     audio_gate,
     cli,
     config,
@@ -174,6 +175,9 @@ def _write_minimal_po_manifest(root: Path, *, en_body: str, zh_body: str, domain
 
 
 class AudioGateV240Tests(unittest.TestCase):
+    def test_version_is_2_4_0(self) -> None:
+        self.assertEqual(__version__, "2.4.0")
+
     def test_aud007_spectral_centroid_narrowband_tail_click_and_loop_seam(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

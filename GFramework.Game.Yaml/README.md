@@ -6,7 +6,7 @@
 
 为 `GeWuYou.GFramework.Game` 提供可选的 YAML 配置表加载、JSON Schema 校验、开发期热重载与多内容包 YAML 补丁覆盖能力。
 
-- `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`（`GFramework.Game.Yaml.Config`）
+- `YamlConfigLoader`、`IReadOnlyFileProvider` / `PhysicalFileProvider`、`GameConfigBootstrap` 与 `GameConfigModule`（`GFramework.Game.Yaml.Config`）
 - `YamlConfigSchemaValidator` 与跨表引用完整性校验
 - `ContentCatalogLoader` 多内容包 YAML 补丁合并（`GFramework.Game.Yaml.Content`）
 
@@ -18,7 +18,7 @@
 
 Optional YAML table loading, JSON Schema validation, hot reload, and multi-pack YAML content patching for `GeWuYou.GFramework.Game`.
 
-- `YamlConfigLoader`, `GameConfigBootstrap`, and `GameConfigModule` (`GFramework.Game.Yaml.Config`)
+- `YamlConfigLoader`, `IReadOnlyFileProvider` / `PhysicalFileProvider`, `GameConfigBootstrap`, and `GameConfigModule` (`GFramework.Game.Yaml.Config`)
 - `YamlConfigSchemaValidator` with cross-table reference validation
 - `ContentCatalogLoader` for multi-pack YAML content patching (`GFramework.Game.Yaml.Content`)
 

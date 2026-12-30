@@ -715,8 +715,8 @@ class ExtraRulesAndPromotedStaticGatesTests(unittest.TestCase):
                 self.assertEqual(rc_drift, 1)
                 self.assertFalse(json.loads(out_drift)["inSync"])
 
-    def test_version_is_2_3_2(self) -> None:
-        self.assertEqual(__version__, "2.3.2")
+    def test_version_is_2_4_0(self) -> None:
+        self.assertEqual(__version__, "2.4.0")
 
     def test_positional_backward_compatibility_for_extended_dataclasses(self) -> None:
         th = ui_theme_gate.UiThemeGateConfig(("game",), ("game/t.tres",), 0, 12)

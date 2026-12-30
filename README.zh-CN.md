@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.3.0`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.4.0`）。**
 
 把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身、8 项 Roslyn 自动修复及随 NuGet 分发的离线 AI 技能之上。
 
@@ -36,12 +36,12 @@
 
 ---
 
-## v5.3.0 核心升级
+## v5.4.0 核心升级
 
-- **`gframework-game-tools 2.3.2`（`gft` CLI）、并行 DAG 检查与 `gft check-docs`**：完整暴露 `gft audit`、`gft dev-probe`、`gft check-font-glyphs`、`gft test --category`、`gft net-smoke`、`gft snapshot`、`gft editor --ai`、`gft check-export-hygiene`（内置纯 Python GDPC v2/v3/v4 `.pck` 取证解析器）与纯标准库 `gft check-docs`（`DOC001`–`DOC006`，配合 `gft ai sync --check --offline` 锁文件离线回退）；内置 cgroup 感知三阶段并行 DAG `gft check --parallel`（`--fast`、`--only`、`--skip`）、声明式 TOML `extra_rules` 钩子及升级后的 UI/本地化静态门禁。
-- **手柄、设置分段控制器与人体工学规则**：纯 C# `GamepadStickMath`、`DisplayErgonomicsRules`、`LocaleDetectionRules` 与 `LocalizedDataText` 搭配 `Audio/Display/Controls/Accessibility/LocalizationSettingsSectionController`（`LocalizationSettingsOptions`），以及 Godot 侧 `GodotGamepadInputHelper`、`GodotInputDeviceHysteresisTracker`、`GodotGamepadGlyphFormatting`、`GodotInputActionLabelCache` 与 `ScopedInputBindingsApplicator`。
-- **Godot 运行时、持久化、字体排版、VFX 与验收探针 v2**：新增 `CoalescingDocumentWriter<T>`、`VersionedDocumentStore<T>` `.corrupt`/`.bak` 侧车、`SaveCatalogStoreCodec<TEntry, TPayload>` / `SaveCatalogHeader`、引用计数 `SharedPauseScope`、`GodotStyleBoxTextureSpec`/`GodotStyleBoxEmptySpec`、`GodotCjkFontAtlasManager`、`GodotFailureOverlay`、`GodotWorldTextControlLayer`、`GodotSprite2DPool`、`ProceduralVfxMeshBuilder`、`DualLayerBurstOverlay`、`UiAuditMatrix` 与 `GodotDiagnosticsRootScope`。
-- **分析器白名单、源生成器加固与 AI 新鲜度校验**：为 `GF_Det_001` / `GF_Godot_003` / `GF_Godot_004` / `GF_Godot_006`（补齐 `FileStream` 与可写 `Godot.FileAccess`）新增 `.editorconfig` 作用域白名单；`[SceneTree]`/`[GetNode]` 支持继承场景合并与按需符号解析，`.po` 生成器支持 `msgctxt`/复数/命名占位符，同步更新 NuGet AI 能力地图/技能与 `docs/scripts/validate-docs.mjs` `AGENTS.md` 新鲜度检查。
+- **`gframework-game-tools 2.4.0`（`gft` CLI）与统一质量门禁**：新增声明式 `[suites.<name>]` 与 `gft run-suite`（支持 NUnit `category`/`filter` 或自定义命令套件及 TRX/报告核验），并扩展零外部依赖可选门禁：`AUD007`–`AUD009`（纯 Python Radix-2 FFT 频谱、SHA-256 账本、可选 `ffmpeg` EBU R128 LUFS）、`UIT007`–`UIT012`（主题/字体确定性与 BBCode/Canvas 字号下限）、`UIB009`–`UIB011`（九宫格像素工艺、边框下限、`.png.import` mipmap）、`UIL005`–`UIL006`（滚动内边距与缓动门面守卫）、`L10N204`（`.po` 禁用词正则）与 `EXP004`（Windows `.ico` 多分辨率与 `project.godot` 品牌图标）。
+- **Godot UI、设置外壳、输入桥接与排版**：新增 `IUiService.MountExternalViewAsync` / `MountExternalControlAsync`（`UiStackSnapshot`、`IsOpen`、`CloseByRouteKeyAsync`）、零轮询 `UiFocusPolicy.GamepadOnly`、`GodotSettingsShell`（`SettingsCloseDecision`）、`GodotTooltipOverlay`、`GodotConfirmDialog`、`ModalWidthTier`、`GodotUiThemeExtensions`、`GodotTextScaleCoordinator` 与 `TechStackSplashCanvas`。
+- **持久化、设置生命周期、零拷贝 YAML 与玩法原语**：新增 `GuardedDocumentSlot<T>` 合并写盘与显式 `GuardedDocumentRecoveryDecision<T>`、多槽合并写盘 `GuardedSaveWorkflow`、`SettingsSystem` / `SettingsDiagnosticSnapshot` / `SettingsShutdownFlushResult`、`InputBindingStore.MergeDefaultSnapshot`、`IReadOnlyFileProvider` / `GodotReadOnlyFileProvider`（导出包零拷贝直读 `res://` YAML）、`StatTraceBuilder` / `StatTraceBuffer16`/`32` 与携带元数据的 `TimedEffectTracker<TKey, TMetadata>`。
+- **核心诊断、Godot 音频、渲染、相机与 VFX**：新增零分配 `ExclusiveScopeTracker` 与 `EmaHitchDetector`、`AudioAmbientChannelManager` / `AudioCueFrameDeduplicator` / `AudioPlaybackHistoryBuffer` / `Spatial2DPoolMode`、`SubViewportBakeGate`、`CameraInputModifiers` / `TopDownCameraProbeSnapshot`、`EngineGaugePeakTracker`、`DirectionalKickSpring`、`ProceduralVfxTextureFactory`、`GodotSprite2DPoolOptions`、`FloatingTextStyleOverride` 及同步更新的 NuGet AI 技能。
 
 从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 
@@ -60,7 +60,7 @@
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
 | **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.3.2`（`gft` CLI） |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.4.0`（`gft` CLI） |
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 
