@@ -72,6 +72,8 @@ def run_nunit_category_suite(
     if expected_files and out_dir is None:
         raise ToolError("expected_files requires a non-empty out_dir.")
     run_env = dict(environment)
+    if env_overrides:
+        run_env.update(env_overrides)
     resolved_out: Path | None = None
     contained_expected: list[tuple[str, Path]] = []
     if out_dir is not None:
@@ -83,17 +85,15 @@ def run_nunit_category_suite(
             rel_part = Path(norm_name)
             if not norm_name.strip() or rel_part.is_absolute() or norm_name.startswith("/") or ".." in rel_part.parts:
                 raise ToolError(f"expected_files entry {name!r} must be a relative path inside {resolved_out}.")
-            target_path = (resolved_out / rel_part).resolve()
-            if not target_path.is_relative_to(resolved_out) or target_path == resolved_out:
+            named_path = resolved_out / rel_part
+            if not named_path.parent.resolve().is_relative_to(resolved_out) or named_path == resolved_out:
                 raise ToolError(f"expected_files entry {name!r} resolves outside out_dir {resolved_out}.")
-            contained_expected.append((name, target_path))
-        for _name, target_path in contained_expected:
-            target_path.unlink(missing_ok=True)
+            contained_expected.append((name, named_path))
+        for _name, named_path in contained_expected:
+            if named_path.is_symlink() or named_path.is_file():
+                named_path.unlink(missing_ok=True)
         if report_dir_env:
             run_env[report_dir_env] = str(resolved_out)
-
-    if env_overrides:
-        run_env.update(env_overrides)
 
     suite_label = label or (category.lower() if category.strip() else "suite")
     with tempfile.TemporaryDirectory(prefix="gframework-nunit-") as results_raw:
@@ -126,8 +126,12 @@ def run_nunit_category_suite(
         if require_executed_tests:
             _verify_trx_executed_tests(results_dir / trx_name, suite_label)
 
-    if contained_expected:
-        missing = [name for name, target_path in contained_expected if not target_path.is_file()]
+    if contained_expected and resolved_out is not None:
+        missing = [
+            name
+            for name, named_path in contained_expected
+            if not (named_path.is_file() and named_path.resolve().is_relative_to(resolved_out))
+        ]
         if missing:
             raise ToolError(f"{suite_label} completed without expected report file(s) in {resolved_out}: {', '.join(missing)}")
     return resolved_out

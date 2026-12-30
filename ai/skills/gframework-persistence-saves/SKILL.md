@@ -32,10 +32,10 @@ gft api show DirtyFlushDebouncePolicy --signatures
    - End-to-end load/save/backup/fingerprint guard: `GuardedSaveWorkflow<TProfile, TCheckpoint>` (plus multi-slot coalescing/debounce) so corrupt saves, schema downgrades, and interrupted writes are handled safely instead of silently overwritten.
    - Use first-class `IStorage` snapshot APIs (`ReadSnapshotAsync` / `WriteSnapshotAsync` / `ExistsAsync`) — GFramework v5+ `IStorage` is async-only with zero synchronous wrappers; configure Godot storage roots via `GodotFileStorageOptions` / `GodotRelativeKeyRoot`.
 
-3. **Settings Lifecycle, Section Controllers & Zero-Copy YAML (`UnifiedSettingsDataRepository` + `SettingsModel`)**
+3. **Settings Lifecycle, Section Controllers & Direct `res://` YAML (`UnifiedSettingsDataRepository` + `SettingsModel`)**
    - Use `SettingsModel<UnifiedSettingsDataRepository>` + `SettingsSystem` (`SettingsDiagnosticSnapshot`, `SettingsShutdownFlushResult`, `GodotSettingsOptions`) for single-layer UTF-8 settings persistence with coalesced writes, read-only corrupt latching, and deterministic `IAsyncDisposable` flush on shutdown.
    - Reuse built-in section controllers (`AudioSettingsSectionController`, `DisplaySettingsSectionController`, `ControlsSettingsSectionController`, `AccessibilitySettingsSectionController`, `LocalizationSettingsSectionController` with `LocalizationSettingsOptions`) and `InputBindingStore.MergeDefaultSnapshot` instead of hand-rolling per-tab draft/commit/rollback logic.
-   - Generate typed settings boilerplate with `[GenerateSettingsData]` from `GeWuYou.GFramework.Game.SourceGenerators`; load read-only YAML configs via `IReadOnlyFileProvider` (`PhysicalFileProvider` / `GodotReadOnlyFileProvider` for zero-copy `res://` exported reads).
+   - Generate typed settings boilerplate with `[GenerateSettingsData]` from `GeWuYou.GFramework.Game.SourceGenerators`; load read-only YAML configs via `IReadOnlyFileProvider` (`PhysicalFileProvider` / `GodotReadOnlyFileProvider` for direct exported `res://` reads without `user://` disk cache copies).
 
 4. **Coalesced Autosave Debouncing (`DirtyFlushDebouncePolicy`)**
    - Never hand-roll ad-hoc autosave float timers, max-wait accumulators, or re-entrant flush flags.

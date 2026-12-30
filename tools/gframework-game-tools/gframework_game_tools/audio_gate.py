@@ -406,12 +406,16 @@ def _check_sha256_ledger(
                 expected_map[item["path"].strip().replace("\\", "/").lstrip("/")] = item["sha256"].strip().lower()
         elif isinstance(raw.get("assets"), dict):
             for k, v in raw["assets"].items():
-                if isinstance(k, str) and isinstance(v, str):
-                    expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
+                if not isinstance(k, str) or not isinstance(v, str) or not v.strip():
+                    diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", f"Ledger assets[{k!r}] requires a non-empty string sha256 digest."))
+                    continue
+                expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
         else:
             for k, v in raw.items():
-                if isinstance(k, str) and isinstance(v, str):
-                    expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
+                if not isinstance(k, str) or not isinstance(v, str) or not v.strip():
+                    diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", f"Ledger entry {k!r} requires a non-empty string sha256 digest."))
+                    continue
+                expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
     else:
         diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", "SHA-256 ledger root must be a JSON object."))
         return 0
@@ -517,14 +521,17 @@ def _check_ffmpeg_lufs(
                 "AUD009",
                 f"Integrated loudness {integrated:.1f} LUFS exceeds maximum {cfg.max_integrated_lufs:.1f} LUFS.",
             ))
-        if cfg.max_true_peak_dbtp is not None and p_matches:
-            true_peak = float(p_matches[-1])
-            if true_peak > cfg.max_true_peak_dbtp:
-                diags.append(AudioDiagnostic(
-                    rel,
-                    "AUD009",
-                    f"True peak {true_peak:.1f} dBTP exceeds maximum {cfg.max_true_peak_dbtp:.1f} dBTP.",
-                ))
+        if cfg.max_true_peak_dbtp is not None:
+            if not p_matches:
+                diags.append(AudioDiagnostic(rel, "AUD009", "ffmpeg EBU R128 output did not include true peak (Peak: ... dBFS) required by max_true_peak_dbtp."))
+            else:
+                true_peak = float(p_matches[-1])
+                if true_peak > cfg.max_true_peak_dbtp:
+                    diags.append(AudioDiagnostic(
+                        rel,
+                        "AUD009",
+                        f"True peak {true_peak:.1f} dBTP exceeds maximum {cfg.max_true_peak_dbtp:.1f} dBTP.",
+                    ))
     return analyzed, 0
 
 

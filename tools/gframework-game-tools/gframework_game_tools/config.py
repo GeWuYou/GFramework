@@ -385,6 +385,14 @@ def _parse_docs_ssot_rules(raw: Any) -> tuple[DocsSsotRule, ...]:
     return tuple(rules)
 
 
+def _expect_raw_str(value: Any, label: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"'{label}' must be a string.")
+    if not allow_empty and not value:
+        raise ConfigError(f"'{label}' must be a non-empty string.")
+    return value
+
+
 def _parse_banned_patterns(raw: Any) -> tuple[BannedPatternRule, ...]:
     rules: list[BannedPatternRule] = []
     allowed = {"name", "pattern", "locales", "domains", "ignore_case", "message"}
@@ -396,7 +404,7 @@ def _parse_banned_patterns(raw: Any) -> tuple[BannedPatternRule, ...]:
             if "pattern" not in tbl:
                 raise ConfigError(f"{label} requires 'pattern'.")
             name = _expect_str(tbl.get("name", f"rule-{idx + 1}"), f"{label}.name")
-            pattern = _expect_str(tbl["pattern"], f"{label}.pattern")
+            pattern = _expect_raw_str(tbl["pattern"], f"{label}.pattern")
             try:
                 re.compile(pattern)
             except re.error as exc:
@@ -415,7 +423,7 @@ def _parse_banned_patterns(raw: Any) -> tuple[BannedPatternRule, ...]:
             name = _expect_str(rule_key, "gates.l10n_hygiene.banned_patterns key")
             label = f"gates.l10n_hygiene.banned_patterns.{name}"
             if isinstance(val, str):
-                pattern = _expect_str(val, label)
+                pattern = _expect_raw_str(val, label)
                 try:
                     re.compile(pattern)
                 except re.error as exc:
@@ -425,7 +433,7 @@ def _parse_banned_patterns(raw: Any) -> tuple[BannedPatternRule, ...]:
                 _reject_unknown_keys(val, allowed - {"name"}, label)
                 if "pattern" not in val:
                     raise ConfigError(f"{label} requires 'pattern'.")
-                pattern = _expect_str(val["pattern"], f"{label}.pattern")
+                pattern = _expect_raw_str(val["pattern"], f"{label}.pattern")
                 try:
                     re.compile(pattern)
                 except re.error as exc:
@@ -908,7 +916,7 @@ def _parse_suites(raw: Mapping[str, Any]) -> dict[str, SuiteConfig]:
         env_map: dict[str, str] = {}
         if "env" in tbl:
             for ek, ev in _expect_table(tbl["env"], f"{label}.env").items():
-                env_map[_expect_str(ek, f"{label}.env key")] = _expect_str(ev, f"{label}.env.{ek}", allow_empty=True)
+                env_map[_expect_str(ek, f"{label}.env key")] = _expect_raw_str(ev, f"{label}.env.{ek}", allow_empty=True)
         expected_files = (
             _expect_str_tuple(tbl["expected_files"], f"{label}.expected_files", allow_single_str=True)
             if "expected_files" in tbl

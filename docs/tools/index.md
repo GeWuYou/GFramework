@@ -143,7 +143,8 @@ default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
 
 [suites.balance_soak]
-description = "Headless NUnit balance simulation suite"
+description = "Headless NUnit balance simulation suite (writes summary.md into BALANCE_REPORT_DIR)"
+project = "tests/MyGame.Balance.Tests/MyGame.Balance.Tests.csproj"
 category = "BalanceSim"
 out_dir = "artifacts/balance"
 report_dir_env = "BALANCE_REPORT_DIR"
@@ -166,7 +167,7 @@ All `2.4.0` additions remain opt-in and preserve existing rule IDs with zero man
 | UI Chrome (`[gates.ui_chrome]`) | `UIB009`–`UIB011` | `png_io` 9-slice 4-edge visibility delta, H/V symmetry diff, and interior ornament clearance (`UIB009`); `StyleBoxFlat` minimum border width floor (`UIB010`); `.png.import` `mipmaps/generate=false` guard (`UIB011`). |
 | UI Layout (`[gates.ui_layout]`) | `UIL005`–`UIL006` | C# `ScrollContainer` inner `MarginContainer` `margin_right` floor (`UIL005`) and raw `CreateTween()` ban outside `tween_facade_files` (`UIL006`). |
 | Localization Hygiene (`[gates.l10n_hygiene]`) | `L10N204` | Declarative `.po` `banned_patterns` (table or array-of-tables with `locales`, `domains`, `ignore_case`, `message`, and `# l10n-hygiene:ignore`). |
-| Export Hygiene (`[gates.export_hygiene]`) | `EXP004` | Pure-stdlib Windows `.ico` multi-frame parser (`parse_ico_resolutions`, BMP + PNG-in-ICO, default `[16, 32, 48, 256]`) and `project.godot` brand-icon validation (`forbid_default_icon_svg = true`). |
+| Export Hygiene (`[gates.export_hygiene]`) | `EXP004` | Pure-stdlib Windows `.ico` multi-frame parser (`parse_ico_resolutions`, BMP + PNG-in-ICO, default `[16, 32, 48, 256]`) and `project.godot` brand-icon validation (enable via `check_brand_icons = true` or `require_project_godot_icons = true`; rejects `res://icon.svg` by default via `forbid_default_icon_svg = true`). |
 | Declarative Suites (`[suites.<name>]`) | `gft run-suite` | Run NUnit `category` / custom `filter` suites (with TRX execution check) or custom `command` suites (`{python}`, `{dotnet}`, `{root}`, `{out_dir}`), `--list --json`, `--env KEY=VALUE`, and `expected_files` verification. |
 
 #### Documentation budget options (`[gates.docs]`) {#docs-gate-budgets}

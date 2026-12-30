@@ -31,9 +31,9 @@ _FLAT_STYLEBOX_EXPR_RE = re.compile(
     r"\bnew\s+StyleBoxFlat\b|\b(?:CreateFlatBox|CreateFlatCard|CreateBadgePill|CreateFloatingIsland)\s*\("
 )
 _CS_BORDER_WIDTH_ASSIGN_RE = re.compile(
-    r"\bBorderWidth(?:Left|Top|Right|Bottom)\s*=\s*(\d+(?:\.\d+)?)"
+    r"\bBorderWidth(?:Left|Top|Right|Bottom)\s*=\s*(\d(?:_?\d)*(?:\.\d(?:_?\d)*)?)(?=\s*(?:[,;}\)]|$))"
 )
-_CS_SET_BORDER_ALL_RE = re.compile(r"\bSetBorderWidthAll\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
+_CS_SET_BORDER_ALL_RE = re.compile(r"\bSetBorderWidthAll\s*\(\s*(\d(?:_?\d)*(?:\.\d(?:_?\d)*)?)\s*\)")
 _MARGIN_EDGES = ("left", "top", "right", "bottom")
 _BUTTON_STATES = ("normal", "hover", "pressed", "disabled")
 _CHROME_IGNORE_MARKER = "ui-chrome:ignore"
@@ -169,10 +169,10 @@ def _check_nine_slice_pixel_craft(
         if cfg.min_edge_visibility_delta is not None:
             pad = 1 if spec.require_transparent_outer_border else 0
             edge_regions = {
-                "left": (range(pad, max(pad + 1, ml)), range(mt, h - mb)),
-                "right": (range(min(w - pad - 1, w - mr), w - pad), range(mt, h - mb)),
-                "top": (range(ml, w - mr), range(pad, max(pad + 1, mt))),
-                "bottom": (range(ml, w - mr), range(min(h - pad - 1, h - mb), h - pad)),
+                "left": (range(pad, min(w, max(pad + 1, ml))), range(mt, h - mb)),
+                "right": (range(max(0, min(w - pad - 1, w - mr)), max(0, w - pad)), range(mt, h - mb)),
+                "top": (range(ml, w - mr), range(pad, min(h, max(pad + 1, mt)))),
+                "bottom": (range(ml, w - mr), range(max(0, min(h - pad - 1, h - mb)), max(0, h - pad))),
             }
             for edge_name, (xs, ys) in edge_regions.items():
                 max_delta = 0.0
@@ -220,28 +220,38 @@ def _check_nine_slice_pixel_craft(
                         f"9-slice interior clearance band ({clr}px) has {intruding} high-contrast ornament pixel(s) bleeding into stretchable center.",
                     ))
 
-    # 2. Horizontal & vertical symmetry diff across the 9-slice frame
+    # 2. Horizontal & vertical symmetry diff across the 9-slice frame (O(1) accumulator memory)
     if cfg.max_symmetry_diff is not None:
-        h_diffs: list[float] = []
+        h_sum = 0.0
+        h_count = 0
         for y in range(h):
             for x in range(w // 2):
                 mx = w - 1 - x
                 o1 = (y * w + x) * 4
                 o2 = (y * w + mx) * 4
-                h_diffs.append(
-                    (abs(px[o1] - px[o2]) + abs(px[o1 + 1] - px[o2 + 1]) + abs(px[o1 + 2] - px[o2 + 2]) + abs(px[o1 + 3] - px[o2 + 3])) / 4.0
-                )
-        v_diffs: list[float] = []
+                h_sum += (
+                    abs(px[o1] - px[o2])
+                    + abs(px[o1 + 1] - px[o2 + 1])
+                    + abs(px[o1 + 2] - px[o2 + 2])
+                    + abs(px[o1 + 3] - px[o2 + 3])
+                ) / 4.0
+                h_count += 1
+        v_sum = 0.0
+        v_count = 0
         for y in range(h // 2):
             my = h - 1 - y
             for x in range(w):
                 o1 = (y * w + x) * 4
                 o2 = (my * w + x) * 4
-                v_diffs.append(
-                    (abs(px[o1] - px[o2]) + abs(px[o1 + 1] - px[o2 + 1]) + abs(px[o1 + 2] - px[o2 + 2]) + abs(px[o1 + 3] - px[o2 + 3])) / 4.0
-                )
-        mean_h = sum(h_diffs) / len(h_diffs) if h_diffs else 0.0
-        mean_v = sum(v_diffs) / len(v_diffs) if v_diffs else 0.0
+                v_sum += (
+                    abs(px[o1] - px[o2])
+                    + abs(px[o1 + 1] - px[o2 + 1])
+                    + abs(px[o1 + 2] - px[o2 + 2])
+                    + abs(px[o1 + 3] - px[o2 + 3])
+                ) / 4.0
+                v_count += 1
+        mean_h = h_sum / h_count if h_count else 0.0
+        mean_v = v_sum / v_count if v_count else 0.0
         if mean_h > cfg.max_symmetry_diff or mean_v > cfg.max_symmetry_diff:
             diags.append(UiChromeDiagnostic(
                 spec.rel_path,
@@ -604,7 +614,7 @@ def _check_cs_border_floor(
             clean = strip_cs_comments(raw)
             for rx in (_CS_BORDER_WIDTH_ASSIGN_RE, _CS_SET_BORDER_ALL_RE):
                 for m in rx.finditer(clean):
-                    val = float(m.group(1))
+                    val = float(m.group(1).replace("_", ""))
                     if 0.0 < val < cfg.min_stylebox_border_width:
                         ln = clean.count("\n", 0, m.start()) + 1
                         if 1 <= ln <= len(raw_lines) and _CHROME_IGNORE_MARKER in raw_lines[ln - 1]:

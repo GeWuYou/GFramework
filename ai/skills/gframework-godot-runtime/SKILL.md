@@ -49,4 +49,4 @@ Install the unified meta-package in consumer Godot 4.8 (`net10.0`) game projects
    - Dispose every `IEventBus` subscription, `BindableProperty` registration, pause scope, and `IResourceHandle<T>` deterministically (`GF_Life_001`, `GF_Life_002`).
 
 5. **Headless Acceptance & QA (`GeWuYou.GFramework.Godot.Acceptance` + `gft 2.4.0`)**
-   - Use `GodotAcceptance`, `GodotDiagnosticsRootScope`, `GodotDevScriptRunner`, `GodotUiReadabilityProbe`, `UiAuditMatrix`, and `GodotDebugConsoleOverlay` via `gft smoke`, `gft audit`, `gft dev-probe`, `gft net-smoke`, `gft run-suite`, and `gft editor --ai` under isolated Xvfb instead of mutating live `user://` data.
+   - Use `GodotAcceptance`, `GodotDiagnosticsRootScope`, `GodotDevScriptRunner`, `GodotUiReadabilityProbe`, `UiAuditMatrix`, and `GodotDebugConsoleOverlay` via `gft smoke`, `gft audit`, `gft dev-probe`, `gft net-smoke`, and `gft editor --ai` under isolated Xvfb instead of mutating live `user://` data; run declarative NUnit/custom test suites via `gft run-suite`.

@@ -359,6 +359,12 @@ class AudioGateV240Tests(unittest.TestCase):
             fail_diags, _ = audio_gate.check_audio_gate(root, pass_cfg, ffmpeg_runner=loud_runner)
             self.assertEqual([d.code for d in fail_diags], ["AUD009", "AUD009"])
 
+            # Missing Peak in ffmpeg output must fail when max_true_peak_dbtp is configured
+            no_peak_diags, _ = audio_gate.check_audio_gate(
+                root, pass_cfg, ffmpeg_runner=lambda _cmd: (0, "Summary:\n  I: -16.0 LUFS\n")
+            )
+            self.assertEqual([d.code for d in no_peak_diags], ["AUD009"])
+
             # Oversized asset must be skipped by SHA-256 ledger hashing and ffmpeg LUFS pass
             called_oversized: list[list[str]] = []
             ledger = root / "game/assets/audio/ledger.json"
@@ -593,6 +599,8 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
                 '        s.SetBorderWidthAll(1);\n'
                 '        s.SetBorderWidthAll(2);\n'
                 '        s.BorderWidthBottom = 0;\n'
+                '        s.BorderWidthLeft = 1 << 2;\n'
+                '        s.BorderWidthRight = 1_0;\n'
                 '    }\n'
                 '}\n',
                 encoding="utf-8",
@@ -669,19 +677,23 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
             ui_dir.mkdir(parents=True, exist_ok=True)
             (ui_dir / "BadScrollPanel.cs").write_text(
                 'public class BadScrollPanel {\n'
+                '    private MarginContainer _fieldInner;\n'
                 '    void Build() {\n'
                 '        var sc = new ScrollContainer();\n'
                 '        var mc = new MarginContainer();\n'
                 '        sc.AddChild(mc);\n'
+                '        sc.AddChild(this._fieldInner);\n'
                 '        mc.AddThemeConstantOverride("margin_right", 8);\n'
                 '        mc.AddThemeConstantOverride(\n'
                 '            "margin_right",\n'
                 '            10\n'
                 '        );\n'
+                '        this._fieldInner.AddThemeConstantOverride("margin_right", 6);\n'
                 '        mc.AddThemeConstantOverride("margin_right", 16);\n'
                 '        mc.AddThemeConstantOverride("margin_right", 4); // ui-layout:ignore\n'
                 '        var footer = new MarginContainer();\n'
                 '        footer.AddThemeConstantOverride("margin_right", 4);\n'
+                '        var hint = "CreateTween() in a string literal is fine";\n'
                 '        var tw = CreateTween();\n'
                 '    }\n'
                 '}\n',
@@ -712,7 +724,7 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
             )
             diags, _ = ui_layout_guards.check_ui_layout_guards(root, cfg)
             pairs = [(d.path, d.code) for d in diags]
-            self.assertEqual(pairs.count(("game/ui/BadScrollPanel.cs", "UIL005")), 2)
+            self.assertEqual(pairs.count(("game/ui/BadScrollPanel.cs", "UIL005")), 3)
             self.assertEqual(pairs.count(("game/ui/BadScrollPanel.cs", "UIL006")), 1)
             self.assertNotIn(("game/ui/UiMotionFacade.cs", "UIL006"), pairs)
             self.assertNotIn(("game/ui/PlainMargin.cs", "UIL005"), pairs)
@@ -907,10 +919,18 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             listed = json.loads(buf.getvalue())
             self.assertEqual([s["name"] for s in listed["suites"]], ["sim_soak"])
 
-            # 2. Run custom command suite with --env override
+            # 2. Run custom command suite with --env override + verify symlink cleanup does NOT delete target file
+            soak_out = root / "artifacts/soak"
+            soak_out.mkdir(parents=True, exist_ok=True)
+            history_file = soak_out / "history.json"
+            history_file.write_text('{"keep": true}', encoding="utf-8")
+            (soak_out / "summary.json").symlink_to(history_file)
+
             rc = cli.main(["--root", str(root), "run-suite", "sim_soak", "--env", "SIM_SEED=42"])
             self.assertEqual(rc, 0)
-            summary = json.loads((root / "artifacts/soak/summary.json").read_text(encoding="utf-8"))
+            self.assertTrue(history_file.is_file())
+            self.assertEqual(json.loads(history_file.read_text(encoding="utf-8")), {"keep": True})
+            summary = json.loads((soak_out / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary, {"seed": "42"})
 
             # 3. Missing expected_files raises failure exit
@@ -1092,6 +1112,23 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             payload2 = json.loads(out2.getvalue())
             self.assertEqual([d["code"] for d in payload2["diagnostics"]], ["L10N204"])
             self.assertIn("Use final copy", payload2["diagnostics"][0]["message"])
+
+            # Preserve significant leading/trailing whitespace in env values and banned_patterns regexes
+            self._write_base_toml(
+                root,
+                '[gates.l10n_hygiene]\n'
+                'enabled = true\n'
+                'manifest = "scripts/localization/domains.json"\n'
+                '[gates.l10n_hygiene.banned_patterns]\n'
+                'trailing_space = " $"\n\n'
+                '[suites.ws_env]\n'
+                'command = ["{python}", "-c", "pass"]\n'
+                '[suites.ws_env.env]\n'
+                'PADDED = " world "\n',
+            )
+            ws_cfg = config.load_config(root)
+            self.assertEqual(ws_cfg.gates.l10n_hygiene.banned_patterns[0].pattern, " $")
+            self.assertEqual(ws_cfg.suites["ws_env"].env["PADDED"], " world ")
 
 
 if __name__ == "__main__":

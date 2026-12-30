@@ -32,7 +32,7 @@ _TOKEN_DECL_RE = re.compile(
 _CS_FONT_SIZE_OV_RE = re.compile(r"\bAddThemeFontSizeOverride\s*\(")
 _CS_FONT_OV_RE = re.compile(r"\bAddThemeFontOverride\s*\(")
 _CS_CONST_OV_CALL_RE = re.compile(r"\bAddThemeConstantOverride\s*\(")
-_CS_INT_LITERAL_RE = re.compile(r"^-?\d+$")
+_CS_INT_LITERAL_RE = re.compile(r"^-?\d(?:_?\d)*$")
 _CS_NEW_STYLEBOX_RE = re.compile(r"\bnew\s+StyleBox(?:Flat|Texture|Empty|Line)\b")
 _CS_TARGET_STYLEBOX_RE = re.compile(
     r"\bStyleBox[A-Za-z0-9_]*\??\s+[A-Za-z0-9_]+\s*(?:\([^)]*\)\s*=>|(?:=|=>))\s*new\s*\("
@@ -480,7 +480,7 @@ def _check_cs_theme_rules(
                     if font_size_expr is None and len(args) >= 6:
                         font_size_expr = args[5].strip()
                     if font_size_expr and _CS_INT_LITERAL_RE.fullmatch(font_size_expr):
-                        px = int(font_size_expr)
+                        px = int(font_size_expr.replace("_", ""))
                         if px < cfg.min_canvas_draw_string_font_size_px:
                             ln = code.count("\n", 0, m.start()) + 1
                             if not is_ignored(ln):

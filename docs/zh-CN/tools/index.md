@@ -143,7 +143,8 @@ default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
 
 [suites.balance_soak]
-description = "无头 NUnit 数值平衡模拟套件"
+description = "无头 NUnit 数值平衡模拟套件（测试需向 BALANCE_REPORT_DIR 输出 summary.md）"
+project = "tests/MyGame.Balance.Tests/MyGame.Balance.Tests.csproj"
 category = "BalanceSim"
 out_dir = "artifacts/balance"
 report_dir_env = "BALANCE_REPORT_DIR"
@@ -166,7 +167,7 @@ provider = "github"
 | UI 边框（`[gates.ui_chrome]`） | `UIB009`–`UIB011` | 基于 `png_io` 的九宫格四边可见度对比、水平/垂直对称度差值与内部装饰留白检查（`UIB009`）；`StyleBoxFlat` 最小边框宽度下限（`UIB010`）；`.png.import` `mipmaps/generate=false` 守卫（`UIB011`）。 |
 | UI 布局（`[gates.ui_layout]`） | `UIL005`–`UIL006` | C# `ScrollContainer` 内层 `MarginContainer` `margin_right` 留白下限（`UIL005`）与 `tween_facade_files` 之外禁用裸 `CreateTween()`（`UIL006`）。 |
 | 本地化卫生（`[gates.l10n_hygiene]`） | `L10N204` | 声明式 `.po` `banned_patterns` 禁用词正则（支持表或数组表，按 `locales`/`domains`/`ignore_case` 过滤并尊重 `# l10n-hygiene:ignore`）。 |
-| 导出卫生（`[gates.export_hygiene]`） | `EXP004` | 纯标准库 Windows `.ico` 多帧分辨率解析（`parse_ico_resolutions`，兼容 BMP 与 PNG-in-ICO，默认 `[16, 32, 48, 256]`）与 `project.godot` 品牌图标核验（`forbid_default_icon_svg = true`）。 |
+| 导出卫生（`[gates.export_hygiene]`） | `EXP004` | 纯标准库 Windows `.ico` 多帧分辨率解析（`parse_ico_resolutions`，兼容 BMP 与 PNG-in-ICO，默认 `[16, 32, 48, 256]`）与 `project.godot` 品牌图标核验（通过 `check_brand_icons = true` 或 `require_project_godot_icons = true` 启用，默认通过 `forbid_default_icon_svg = true` 拦截占位图标）。 |
 | 声明式套件（`[suites.<name>]`） | `gft run-suite` | 统一驱动 NUnit `category` / 自定义 `filter` 套件（含 TRX 执行数核验）或自定义 `command` 套件（支持 `{python}`、`{dotnet}`、`{root}`、`{out_dir}`），提供 `--list --json`、`--env KEY=VALUE` 与 `expected_files` 产物校验。 |
 
 #### 文档与指令预算配置（`[gates.docs]`） {#docs-gate-budgets}

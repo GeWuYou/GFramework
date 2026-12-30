@@ -539,7 +539,7 @@
     {
       "id": "godot-yaml-config",
       "domain": "Content",
-      "intent": "Zero-copy Godot res:// and user:// YAML config loading adapter with packed-resource read-only file provider",
+      "intent": "Direct Godot res:// and user:// YAML config loading adapter without user:// disk cache copies",
       "packageId": "GeWuYou.GFramework.Godot.Yaml",
       "entryTypes": [
         "GFramework.Godot.Yaml.Config.GodotYamlConfigLoader",

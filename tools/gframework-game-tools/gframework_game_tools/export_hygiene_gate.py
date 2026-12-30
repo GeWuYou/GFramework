@@ -482,6 +482,16 @@ def _resolve_res_path(root: Path, godot_project_dir: str, raw_val: str) -> tuple
         gdir = godot_project_dir.strip().replace("\\", "/").strip("/")
         rel = f"{gdir}/{sub}" if (gdir and gdir != ".") else sub
         return rel, root / rel
+    raw_path = Path(cleaned)
+    if raw_path.is_absolute():
+        resolved_root = root.resolve()
+        resolved_target = raw_path.resolve()
+        display = (
+            resolved_target.relative_to(resolved_root).as_posix()
+            if resolved_target.is_relative_to(resolved_root)
+            else str(raw_path)
+        )
+        return display, raw_path
     rel = cleaned.lstrip("/")
     return rel, root / rel
 

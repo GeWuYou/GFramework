@@ -51,9 +51,11 @@ _SCROLL_DECL_RE = re.compile(
 _MARGIN_DECL_RE = re.compile(
     r"(?:\bMarginContainer\??\s+([A-Za-z_]\w*)\b|\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+MarginContainer\b)"
 )
-_ADD_CHILD_CALL_RE = re.compile(r"(?:([A-Za-z_]\w*)\s*\.\s*)?AddChild\s*\(\s*([A-Za-z_]\w*)\s*[,)]")
+_ADD_CHILD_CALL_RE = re.compile(
+    r"(?:(?P<parent>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*)?AddChild\s*\(\s*(?P<child>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*[,)]"
+)
 _MARGIN_RIGHT_RECV_CALL_RE = re.compile(
-    r'\b([A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
+    r'\b(?P<recv>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
 )
 _RAW_CREATE_TWEEN_RE = re.compile(r"\bCreateTween\s*\(")
 
@@ -443,14 +445,16 @@ def _scan_cs_file(
             inherits_scroll = bool(_SCROLL_INHERIT_RE.search(clean))
             inner_margin_vars: set[str] = set()
             for am in _ADD_CHILD_CALL_RE.finditer(clean):
-                parent_var, child_var = am.group(1), am.group(2)
-                if child_var not in margin_vars:
+                raw_parent, raw_child = am.group("parent"), am.group("child")
+                parent_leaf = raw_parent.rsplit(".", 1)[-1] if raw_parent else None
+                child_leaf = raw_child.rsplit(".", 1)[-1]
+                if child_leaf not in margin_vars:
                     continue
-                if parent_var in scroll_vars or (inherits_scroll and parent_var in (None, "this")):
-                    inner_margin_vars.add(child_var)
+                if parent_leaf in scroll_vars or (inherits_scroll and raw_parent in (None, "this")):
+                    inner_margin_vars.add(child_leaf)
             if inner_margin_vars:
                 for match in _MARGIN_RIGHT_RECV_CALL_RE.finditer(clean):
-                    recv = match.group(1)
+                    recv = match.group("recv").rsplit(".", 1)[-1]
                     if recv not in inner_margin_vars:
                         continue
                     pad = int(match.group(2))
@@ -465,11 +469,12 @@ def _scan_cs_file(
                             f"ScrollContainer inner MarginContainer '{recv}' margin_right ({pad}px) is below minimum {cfg.min_cs_scroll_inner_right_padding}px (scrollbar clearance).",
                         ))
 
-    # UIL006: Raw CreateTween() guard outside configured UI motion facade files
+    # UIL006: Raw CreateTween() guard outside configured UI motion facade files (ignoring string literals)
     if cfg is not None and cfg.forbid_raw_create_tween:
         if rel not in set(cfg.tween_facade_files):
-            for match in _RAW_CREATE_TWEEN_RE.finditer(clean):
-                line_no = clean.count("\n", 0, match.start()) + 1
+            code_no_strings = _strip_cs_string_literals(clean)
+            for match in _RAW_CREATE_TWEEN_RE.finditer(code_no_strings):
+                line_no = code_no_strings.count("\n", 0, match.start()) + 1
                 if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
                     continue
                 diags.append(UiLayoutDiagnostic(

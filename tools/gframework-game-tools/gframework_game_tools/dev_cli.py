@@ -862,14 +862,21 @@ def run_suite(
                     raise ToolError(
                         f"suite-{suite.name} expected_files entry {expected!r} must be a relative path inside {resolved_out}."
                     )
-                target_path = (resolved_out / exp_rel).resolve()
-                if not target_path.is_relative_to(resolved_out) or target_path == resolved_out:
+                named_path = resolved_out / exp_rel
+                parent_resolved = named_path.parent.resolve()
+                if not parent_resolved.is_relative_to(resolved_out):
                     raise ToolError(
-                        f"suite-{suite.name} expected_files entry {expected!r} resolves outside out_dir {resolved_out}."
+                        f"suite-{suite.name} expected_files entry {expected!r} escapes out_dir {resolved_out} via parent symlink."
                     )
-                contained_expected.append((expected, target_path))
-            for _expected, target_path in contained_expected:
-                target_path.unlink(missing_ok=True)
+                if named_path == resolved_out:
+                    raise ToolError(
+                        f"suite-{suite.name} expected_files entry {expected!r} must name a file inside out_dir {resolved_out}."
+                    )
+                contained_expected.append((expected, named_path))
+            for _expected, named_path in contained_expected:
+                # Unlink the named path itself (never resolve() target) so a symlink removes only the link.
+                if named_path.is_symlink() or named_path.is_file():
+                    named_path.unlink(missing_ok=True)
             if suite.report_dir_env:
                 merged_env[suite.report_dir_env] = str(resolved_out)
         base_env.update(merged_env)
@@ -887,7 +894,11 @@ def run_suite(
             argv.append(expanded)
         execute(cfg, argv, base_env, f"suite-{suite.name}", effective_timeout)
         if contained_expected:
-            missing = [name for name, target_path in contained_expected if not target_path.is_file()]
+            missing = [
+                name
+                for name, named_path in contained_expected
+                if not (named_path.is_file() and named_path.resolve().is_relative_to(resolved_out))
+            ]
             if missing:
                 raise ToolError(
                     f"suite-{suite.name} completed without expected file(s) in {resolved_out}: {', '.join(missing)}"
