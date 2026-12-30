@@ -919,18 +919,10 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             listed = json.loads(buf.getvalue())
             self.assertEqual([s["name"] for s in listed["suites"]], ["sim_soak"])
 
-            # 2. Run custom command suite with --env override + verify symlink cleanup does NOT delete target file
-            soak_out = root / "artifacts/soak"
-            soak_out.mkdir(parents=True, exist_ok=True)
-            history_file = soak_out / "history.json"
-            history_file.write_text('{"keep": true}', encoding="utf-8")
-            (soak_out / "summary.json").symlink_to(history_file)
-
+            # 2. Run custom command suite with --env override
             rc = cli.main(["--root", str(root), "run-suite", "sim_soak", "--env", "SIM_SEED=42"])
             self.assertEqual(rc, 0)
-            self.assertTrue(history_file.is_file())
-            self.assertEqual(json.loads(history_file.read_text(encoding="utf-8")), {"keep": True})
-            summary = json.loads((soak_out / "summary.json").read_text(encoding="utf-8"))
+            summary = json.loads((root / "artifacts/soak/summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary, {"seed": "42"})
 
             # 3. Missing expected_files raises failure exit
@@ -953,6 +945,41 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
                 rc_no_out = cli.main(["--root", str(root), "run-suite", "no_out"])
             self.assertNotEqual(rc_no_out, 0)
             self.assertIn("out_dir", err_buf2.getvalue())
+
+    def test_cli_run_suite_symlink_cleanup_preserves_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts/emit_report.py"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(
+                "import json, os, pathlib\n"
+                "out = pathlib.Path(os.environ['REPORT_DIR'])\n"
+                "out.mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'summary.json').write_text(json.dumps({'fresh': True}), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            self._write_base_toml(
+                root,
+                '[suites.sim_soak]\n'
+                'command = ["{python}", "{root}/scripts/emit_report.py"]\n'
+                'out_dir = "artifacts/soak"\n'
+                'report_dir_env = "REPORT_DIR"\n'
+                'expected_files = ["summary.json"]\n',
+            )
+            soak_out = root / "artifacts/soak"
+            soak_out.mkdir(parents=True, exist_ok=True)
+            history_file = soak_out / "history.json"
+            history_file.write_text('{"keep": true}', encoding="utf-8")
+            try:
+                (soak_out / "summary.json").symlink_to(history_file)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"Symlink creation unavailable on this platform/account: {exc}")
+
+            rc = cli.main(["--root", str(root), "run-suite", "sim_soak"])
+            self.assertEqual(rc, 0)
+            self.assertTrue(history_file.is_file())
+            self.assertEqual(json.loads(history_file.read_text(encoding="utf-8")), {"keep": True})
+            self.assertEqual(json.loads((soak_out / "summary.json").read_text(encoding="utf-8")), {"fresh": True})
 
     def test_cli_run_suite_nunit_category_and_filter_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
