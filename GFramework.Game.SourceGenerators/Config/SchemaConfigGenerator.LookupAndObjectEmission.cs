@@ -604,7 +604,7 @@ public sealed partial class SchemaConfigGenerator
         builder.Append(indent).Append("/// <summary>").AppendLine();
         if (isRoot)
         {
-            builder.Append(indent).Append("///     Auto-generated config type for schema file '").Append(fileName).Append("'.").AppendLine();
+            builder.Append(indent).Append("///     Auto-generated config type for schema file '").Append(EscapeXmlDocumentation(fileName)).Append("'.").AppendLine();
             builder.Append(indent).Append("///     ").Append(EscapeXmlDocumentation(description ?? title ?? "This type is generated from JSON schema so runtime loading and editor tooling can share the same contract.")).AppendLine();
         }
         else

@@ -41,9 +41,13 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        var schemaDirectory = context.AnalyzerConfigOptionsProvider
+            .Select(static (options, _) => ResolveConfiguredSchemaDirectory(options.GlobalOptions));
+
         var schemaFiles = context.AdditionalTextsProvider
             .Where(static file => file.Path.EndsWith(".schema.json", StringComparison.OrdinalIgnoreCase))
-            .Select(static (file, cancellationToken) => ParseSchema(file, cancellationToken));
+            .Combine(schemaDirectory)
+            .Select(static (pair, cancellationToken) => ParseSchema(pair.Left, pair.Right, cancellationToken));
 
         context.RegisterSourceOutput(schemaFiles, static (productionContext, result) =>
         {
@@ -58,13 +62,13 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             }
 
             productionContext.AddSource(
-                $"{result.Schema.ClassName}.g.cs",
+                $"{result.Schema.HintNamePrefix}{result.Schema.ClassName}.g.cs",
                 SourceText.From(GenerateConfigClass(result.Schema), Encoding.UTF8));
             productionContext.AddSource(
-                $"{result.Schema.TableName}.g.cs",
+                $"{result.Schema.HintNamePrefix}{result.Schema.TableName}.g.cs",
                 SourceText.From(GenerateTableClass(result.Schema), Encoding.UTF8));
             productionContext.AddSource(
-                $"{result.Schema.EntityName}ConfigBindings.g.cs",
+                $"{result.Schema.HintNamePrefix}{result.Schema.EntityName}ConfigBindings.g.cs",
                 SourceText.From(GenerateBindingsClass(result.Schema), Encoding.UTF8));
         });
 
@@ -94,10 +98,12 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     ///     解析单个 schema 文件。
     /// </summary>
     /// <param name="file">AdditionalFiles 中的 schema 文件。</param>
+    /// <param name="schemaDirectory">已规范化的 MSBuild schema 根目录相对路径。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>解析结果，包含 schema 模型或诊断。</returns>
     private static SchemaParseResult ParseSchema(
         AdditionalText file,
+        string schemaDirectory,
         CancellationToken cancellationToken)
     {
         if (!TryReadSchemaText(file, cancellationToken, out var text, out var diagnostic))
@@ -108,7 +114,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         try
         {
             var root = SimpleJsonParser.Parse(text!.ToString());
-            return ParseSchemaRoot(file.Path, root);
+            return ParseSchemaRoot(file.Path, root, schemaDirectory);
         }
         catch (SimpleJsonException exception)
         {
@@ -173,8 +179,12 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// </summary>
     /// <param name="filePath">Schema file path used for diagnostics and generated metadata.</param>
     /// <param name="root">Parsed root JSON element.</param>
+    /// <param name="schemaDirectory">Normalized MSBuild schema root directory.</param>
     /// <returns>Parsed schema model or the first schema diagnostic encountered.</returns>
-    private static SchemaParseResult ParseSchemaRoot(string filePath, SimpleJsonElement root)
+    private static SchemaParseResult ParseSchemaRoot(
+        string filePath,
+        SimpleJsonElement root,
+        string schemaDirectory)
     {
         if (!TryValidateSchemaRoot(filePath, root, out var diagnostic))
         {
@@ -213,7 +223,8 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             schemaObject,
             idProperty!,
             schemaBaseName,
-            configRelativePath.Path!));
+            configRelativePath.Path!,
+            schemaDirectory));
     }
 
     /// <summary>
@@ -294,6 +305,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="idProperty">Validated required key property.</param>
     /// <param name="schemaBaseName">Normalized schema base name.</param>
     /// <param name="configRelativePath">Resolved config-relative directory path.</param>
+    /// <param name="schemaDirectory">Normalized MSBuild schema root directory.</param>
     /// <returns>Completed schema file model used by source emission.</returns>
     private static SchemaFileSpec CreateSchemaFileSpec(
         string filePath,
@@ -302,10 +314,12 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         SchemaObjectSpec schemaObject,
         SchemaPropertySpec idProperty,
         string schemaBaseName,
-        string configRelativePath)
+        string configRelativePath,
+        string schemaDirectory)
     {
         return new SchemaFileSpec(
             Path.GetFileName(filePath),
+            GetHintNamePrefix(filePath, schemaDirectory),
             entityName,
             schemaObject.ClassName,
             $"{entityName}Table",
@@ -314,7 +328,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             idProperty.PropertyName,
             schemaBaseName,
             configRelativePath,
-            GetSchemaRelativePath(filePath),
+            GetSchemaRelativePath(filePath, schemaDirectory),
             TryGetMetadataString(root, "title"),
             TryGetMetadataString(root, "description"),
             schemaObject);

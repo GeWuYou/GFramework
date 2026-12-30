@@ -132,17 +132,40 @@ public sealed partial class SchemaConfigGenerator
         return Path.GetFileNameWithoutExtension(fileName);
     }
 
+    private const string DefaultSchemaDirectory = "schemas";
+    private const string SchemaDirectoryBuildPropertyKey = "build_property.GFrameworkConfigSchemaDirectory";
+
+    /// <summary>
+    ///     从 MSBuild <c>GFrameworkConfigSchemaDirectory</c> 属性解析并规范化 schema 根目录相对路径。
+    ///     未显式配置或包含非法路径段时回退到默认 <c>schemas</c>。
+    /// </summary>
+    /// <param name="globalOptions">Roslyn 提供的全局分析器配置选项。</param>
+    /// <returns>规范化后的 schema 根目录相对路径。</returns>
+    private static string ResolveConfiguredSchemaDirectory(
+        global::Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions globalOptions)
+    {
+        if (!globalOptions.TryGetValue(SchemaDirectoryBuildPropertyKey, out var configuredDirectory) ||
+            string.IsNullOrWhiteSpace(configuredDirectory))
+        {
+            return DefaultSchemaDirectory;
+        }
+
+        return NormalizeConfigRelativePath(configuredDirectory) ?? DefaultSchemaDirectory;
+    }
+
     /// <summary>
     ///     解析生成注册辅助时要使用的 schema 相对路径。
-    ///     生成器优先保留 `schemas/` 目录以下的相对路径，以便消费端默认约定和 MSBuild AdditionalFiles 约定保持一致。
+    ///     生成器优先保留 <paramref name="schemaDirectory" /> 目录以下的相对路径，
+    ///     以便消费端通过 <c>GFrameworkConfigSchemaDirectory</c> 自定义目录时运行时注册路径保持一致。
     /// </summary>
     /// <param name="path">Schema 文件路径。</param>
+    /// <param name="schemaDirectory">规范化后的 schema 根目录相对路径。</param>
     /// <returns>用于运行时注册的 schema 相对路径。</returns>
-    private static string GetSchemaRelativePath(string path)
+    private static string GetSchemaRelativePath(string path, string schemaDirectory)
     {
         var normalizedPath = path.Replace('\\', '/');
-        const string rootMarker = "schemas/";
-        const string nestedMarker = "/schemas/";
+        var rootMarker = $"{schemaDirectory}/";
+        var nestedMarker = $"/{schemaDirectory}/";
 
         if (normalizedPath.StartsWith(rootMarker, StringComparison.OrdinalIgnoreCase))
         {
@@ -155,7 +178,73 @@ public sealed partial class SchemaConfigGenerator
             return normalizedPath.Substring(nestedMarkerIndex + 1);
         }
 
-        return $"schemas/{Path.GetFileName(path)}";
+        return $"{schemaDirectory}/{Path.GetFileName(path)}";
+    }
+
+    /// <summary>
+    ///     根据 schema 文件相对于配置根目录的子目录路径构建 HintName 前缀，
+    ///     防止不同子目录下的同名 schema 在 <c>AddSource</c> 时发生 HintName 冲突。
+    /// </summary>
+    /// <param name="filePath">Schema 文件路径。</param>
+    /// <param name="schemaDirectory">规范化后的 schema 根目录相对路径。</param>
+    /// <returns>顶层 schema 返回空字符串；子目录 schema 返回带尾部点号的安全前缀。</returns>
+    private static string GetHintNamePrefix(string filePath, string schemaDirectory)
+    {
+        var normalizedPath = filePath.Replace('\\', '/');
+        var rootMarker = $"{schemaDirectory}/";
+        var nestedMarker = $"/{schemaDirectory}/";
+
+        string? relativeUnderRoot = null;
+        if (normalizedPath.StartsWith(rootMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            relativeUnderRoot = normalizedPath.Substring(rootMarker.Length);
+        }
+        else
+        {
+            var nestedMarkerIndex = normalizedPath.LastIndexOf(nestedMarker, StringComparison.OrdinalIgnoreCase);
+            if (nestedMarkerIndex >= 0)
+            {
+                relativeUnderRoot = normalizedPath.Substring(nestedMarkerIndex + nestedMarker.Length);
+            }
+            else if (!Path.IsPathRooted(normalizedPath))
+            {
+                relativeUnderRoot = normalizedPath;
+            }
+        }
+
+        if (string.IsNullOrEmpty(relativeUnderRoot))
+        {
+            return string.Empty;
+        }
+
+        var lastSlash = relativeUnderRoot!.LastIndexOf('/');
+        if (lastSlash <= 0)
+        {
+            return string.Empty;
+        }
+
+        var relativeDir = relativeUnderRoot.Substring(0, lastSlash);
+        var sanitizedSegments = relativeDir
+            .Split(['/'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(static segment => !string.Equals(segment, ".", StringComparison.Ordinal))
+            .Select(SanitizeHintNameSegment)
+            .Where(static segment => segment.Length > 0)
+            .ToArray();
+
+        return sanitizedSegments.Length == 0
+            ? string.Empty
+            : $"{string.Join(".", sanitizedSegments)}.";
+    }
+
+    private static string SanitizeHintNameSegment(string segment)
+    {
+        var builder = new StringBuilder(segment.Length);
+        foreach (var ch in segment)
+        {
+            builder.Append(char.IsLetterOrDigit(ch) || ch is '_' or '-' ? ch : '_');
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
@@ -418,7 +507,7 @@ public sealed partial class SchemaConfigGenerator
         return schemaType switch
         {
             "integer" when defaultElement.ValueKind == SimpleJsonValueKind.Number &&
-                           defaultElement.TryGetInt64(out var intValue) =>
+                           defaultElement.TryGetInt32(out var intValue) =>
                 $" = {intValue.ToString(CultureInfo.InvariantCulture)};",
             "number" when defaultElement.ValueKind == SimpleJsonValueKind.Number =>
                 $" = {defaultElement.GetDouble().ToString(CultureInfo.InvariantCulture)};",
@@ -450,7 +539,7 @@ public sealed partial class SchemaConfigGenerator
         {
             var literal = itemType switch
             {
-                "integer" when item.ValueKind == SimpleJsonValueKind.Number && item.TryGetInt64(out var intValue) =>
+                "integer" when item.ValueKind == SimpleJsonValueKind.Number && item.TryGetInt32(out var intValue) =>
                     intValue.ToString(CultureInfo.InvariantCulture),
                 "number" when item.ValueKind == SimpleJsonValueKind.Number =>
                     item.GetDouble().ToString(CultureInfo.InvariantCulture),

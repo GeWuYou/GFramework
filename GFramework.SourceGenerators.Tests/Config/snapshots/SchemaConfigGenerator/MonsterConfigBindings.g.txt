@@ -9,6 +9,8 @@ namespace GFramework.Game.Config.Generated;
 /// </summary>
 public static class MonsterConfigBindings
 {
+    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<global::GFramework.Game.Abstractions.Config.IConfigTable<int, MonsterConfig>, MonsterTable> TableWrapperCache = new();
+
     /// <summary>
     ///     Describes one schema property that declares <c>x-gframework-ref-table</c> metadata.
     /// </summary>
@@ -273,7 +275,8 @@ public static class MonsterConfigBindings
             throw new global::System.ArgumentNullException(nameof(registry));
         }
 
-        return new MonsterTable(registry.GetTable<int, MonsterConfig>(Metadata.TableName));
+        var innerTable = registry.GetTable<int, MonsterConfig>(Metadata.TableName);
+        return TableWrapperCache.GetValue(innerTable, static inner => new MonsterTable(inner));
     }
 
     /// <summary>
@@ -292,7 +295,7 @@ public static class MonsterConfigBindings
 
         if (registry.TryGetTable<int, MonsterConfig>(Metadata.TableName, out var innerTable) && innerTable is not null)
         {
-            table = new MonsterTable(innerTable);
+            table = TableWrapperCache.GetValue(innerTable, static inner => new MonsterTable(inner));
             return true;
         }
 
