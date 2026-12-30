@@ -255,6 +255,7 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 当背包变更、养成属性或高频局内进度短时间内连续触发保存时，可以用 `CoalescingDocumentWriter<T>` 把突发写入汇聚到单一的“最新快照优先（latest-wins）”后台通道中，既避免频繁写盘抖动，又不丢失最终状态：
 
 ```csharp
+using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
 
 using var slot = new GuardedDocumentSlot<ProfileDoc>(
@@ -266,6 +267,13 @@ using var slot = new GuardedDocumentSlot<ProfileDoc>(
     PreserveBackupSnapshot = true,
     PreserveCorruptSnapshot = true,
 };
+
+// 首次写入前必须先加载并校验槽位状态，让 GuardedDocumentSlot 建立当前指纹基线
+var loadResult = await slot.LoadAsync().ConfigureAwait(false);
+if (loadResult.Status is not (DocumentLoadStatus.Valid or DocumentLoadStatus.Missing))
+{
+    throw new InvalidOperationException($"档案槽位状态为 {loadResult.Status}，恢复确认前不可启动后台自动保存。");
+}
 
 await using var writer = CoalescingDocumentWriter.ForSlot(
     slot,

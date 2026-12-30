@@ -253,6 +253,7 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 When gameplay state updates rapidly (inventory edits, continuous progression stats, or frequent checkpoint triggers), use `CoalescingDocumentWriter<T>` to funnel bursts through a single latest-wins background channel without dropping the final state:
 
 ```csharp
+using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
 
 using var slot = new GuardedDocumentSlot<ProfileDoc>(
@@ -264,6 +265,13 @@ using var slot = new GuardedDocumentSlot<ProfileDoc>(
     PreserveBackupSnapshot = true,
     PreserveCorruptSnapshot = true,
 };
+
+// Always observe the slot before writing so GuardedDocumentSlot tracks the latest fingerprint
+var loadResult = await slot.LoadAsync().ConfigureAwait(false);
+if (loadResult.Status is not (DocumentLoadStatus.Valid or DocumentLoadStatus.Missing))
+{
+    throw new InvalidOperationException($"Cannot start background saves while profile status is {loadResult.Status}.");
+}
 
 await using var writer = CoalescingDocumentWriter.ForSlot(
     slot,

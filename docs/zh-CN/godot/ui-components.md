@@ -264,7 +264,7 @@ public static class TypographyAtlasSetup
         var hudCounterFont = GodotCjkFontAtlasManager.CreateOpenTypeVariation(
             uiFont,
             weight: 600f,
-            enableTabularNumerals: true);
+            tabularNumerals: true);
 
         var atlasManager = new GodotCjkFontAtlasManager(defaultGlyphsPerSlice: 16);
         atlasManager.EnqueuePoContent(poContent, fontSize: 16, font: uiFont);
