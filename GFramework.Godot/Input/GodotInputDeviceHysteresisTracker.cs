@@ -133,11 +133,13 @@ public sealed class GodotInputDeviceHysteresisTracker(GodotInputDeviceSwitchOpti
         {
             if (TryGetFirstConnectedPad(out var fallbackPadId, out var fallbackInfo))
             {
-                _currentDevice = new InputDeviceContext(InputDeviceKind.Gamepad, fallbackPadId, fallbackInfo.Name);
+                var fallbackName = fallbackInfo.Name.Length > 0 ? fallbackInfo.Name : "gamepad";
+                _ = TransitionDevice(new InputDeviceContext(InputDeviceKind.Gamepad, fallbackPadId, fallbackName));
                 SetControllerFamily(fallbackInfo.Family, fallbackPadId, fallbackInfo.Name);
             }
             else
             {
+                _ = TransitionDevice(new InputDeviceContext(InputDeviceKind.KeyboardMouse));
                 SetControllerFamily(ControllerGlyphFamily.Xbox, deviceIndex: null, deviceName: string.Empty);
             }
         }
@@ -244,17 +246,17 @@ public sealed class GodotInputDeviceHysteresisTracker(GodotInputDeviceSwitchOpti
 
     private bool TransitionDevice(InputDeviceContext next)
     {
-        var kindChanged = _currentDevice.DeviceKind != next.DeviceKind;
-        var indexChanged = _currentDevice.DeviceIndex != next.DeviceIndex;
-        var nameChanged = !string.Equals(_currentDevice.DeviceName, next.DeviceName, StringComparison.Ordinal);
+        var changed = _currentDevice.DeviceKind != next.DeviceKind
+            || _currentDevice.DeviceIndex != next.DeviceIndex
+            || !string.Equals(_currentDevice.DeviceName, next.DeviceName, StringComparison.Ordinal);
         _currentDevice = next;
-        if (kindChanged)
+        if (changed)
         {
             DeviceChanged?.Invoke(this, new InputDeviceChangedEventArgs(next));
             return true;
         }
 
-        return indexChanged || nameChanged;
+        return false;
     }
 
     private bool SetControllerFamily(ControllerGlyphFamily nextFamily, int? deviceIndex, string deviceName)

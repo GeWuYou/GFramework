@@ -634,7 +634,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `LocalizedDataText(IReadOnlyDictionary<string, string>? translations, string? defaultText)` | 使用多语言映射与可选默认回退文本初始化内联多语言数据文本。 |
-| 属性 | `bool IsEmpty { get; }` | 获取当前是否未包含任何有效译文与默认文本。 |
+| 属性 | `bool IsEmpty { get; }` | 获取当前是否未包含任何非空译文与默认文本。 |
 | 属性 | `IReadOnlyDictionary<string, string> Translations { get; }` | 获取所有已录入的语言键到译文的只读字典。 |
 | 属性 | `string DefaultText { get; }` | 获取显式配置的保底默认文本。 |
 | 方法 | `bool TryResolve(string? locale, string? fallbackLocale, out string text)` | 尝试解析指定语言或回退链路对应的有效文本。 返回：成功解析到非空文本返回 `true`；否则返回 `false`。 |

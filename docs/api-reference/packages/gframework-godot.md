@@ -1876,6 +1876,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
@@ -2824,11 +2826,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
-| Constructor | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
 | Property | `ILocalizationService? LocalizationService { get; }` | — |
 | Property | `ISettingsData Data { get; }` | Inherited documentation. |
 | Property | `LocalizationSettingsOptions? Options { get; }` | — |
 | Property | `Type DataType { get; }` | Inherited documentation. |
+| Method | `GodotLocalizationSettings CreateWithOptions(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Reset()` | Inherited documentation. |
 

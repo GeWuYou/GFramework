@@ -2003,6 +2003,8 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主键槽位 `0` 或次键槽位 `>= 1`）上执行无重复冲突互换重绑， 仅将实际变更的动作同步回底层 Godot `InputMap`。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出作用域内相对默认基线发生任意槽位变化（包含主绑定与副绑定）的完整绑定列表覆盖表。 返回：动作名称到完整绑定列表的只读字典。 |
+| 方法 | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | 应用全槽位（主绑定与副绑定）覆盖表并仅将实际变更的动作增量写回底层 Godot `InputMap`。 |
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将输入绑定草稿的当前快照原子同步回底层 `InputMap`。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
@@ -2108,15 +2110,15 @@ Godot 键盘按键键帽标签格式化与常用保留/修饰键分类辅助工�
 
 `public sealed class ScopedInputBindingsApplicator`
 
-受作用域保护的输入绑定应用器： 在向 `IInputBindingStore` 合并快照、应用差量覆盖或批量重置时，自动过滤受保护动作 （默认保护全部 `ui_*` 动作，如 `ui_accept`、`ui_cancel`）及超出白名单的动作， 确保游戏级键位配置绝不会静默破坏引擎内置 UI 导航键位。
+受作用域保护的输入绑定应用器： 在向 `IInputBindingStore` 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中构造并校验作用域内变更， 再以单次非破坏性合并写回底层存储，确保受保护动作（默认保护全部 `ui_*` 动作，如 `ui_accept`、`ui_cancel`） 在任何成功或失败路径下都绝不会被临时重置、篡改或发出瞬态重置事件。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ScopedInputBindingsApplicator(IInputBindingStore store, ScopedInputBindingsApplicatorOptions? options)` | 使用目标输入绑定存储与可选作用域配置初始化受保护应用器。 |
 | 属性 | `IInputBindingStore Store { get; }` | 获取底层输入绑定存储实例。 |
 | 方法 | `bool IsActionInScope(string? actionName)` | 判断指定动作名称是否处于当前应用器允许修改的作用域内（非受保护且在白名单内）。 返回：允许修改返回 `true`；受保护或超出白名单返回 `false`。 |
-| 方法 | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 仅将处于作用域内的差量覆盖应用到底层存储，自动剥离对受保护动作（如 `ui_accept`）的覆盖尝试， 并在应用期间完整保留所有受保护动作当前的绑定不被重置。 返回：实际传递给底层存储的合法作用域覆盖数量。 |
-| 方法 | `int MergeSnapshot(InputBindingSnapshot snapshot)` | 仅合并快照中处于作用域内的动作绑定，跳过受保护动作（如 `ui_accept`）与作用域外动作。 返回：实际纳入合并的动作数量。 |
+| 方法 | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 在隔离沙箱中基于作用域内默认基线先校验并计算最终覆盖快照，再以单次 `IInputBindingStore.MergeSnapshot(InputBindingSnapshot)` 仅更新作用域内动作：受保护动作（如 `ui_accept`）全程不被触碰、不被重置、也不会触发瞬态变更事件； 若任一作用域内绑定无效，将在修改底层存储前抛出异常以保持原子性。 返回：实际纳入作用域应用的合法覆盖数量。 |
+| 方法 | `int MergeSnapshot(InputBindingSnapshot snapshot)` | 先校验再合并快照中处于作用域内的动作绑定，跳过受保护动作（如 `ui_accept`）与作用域外动作。 返回：实际纳入合并的动作数量。 |
 | 方法 | `int ResetScopedActions()` | 仅重置作用域内的动作绑定，保持所有受保护动作（如 `ui_accept`）原样不变。 返回：已执行重置的作用域内动作数量。 |
 
 ### `ScopedInputBindingsApplicatorOptions` {#type-gframework-godot-input-scopedinputbindingsapplicatoroptions}
@@ -3041,16 +3043,14 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 将持久化的语言设置同步应用到统一的 `ILocalizationService` 与可选的 Godot 引擎语言回调。
 
-> 使用设置模型、语言映射表与可选 `LocalizationSettingsOptions` 初始化本地化设置应用器， 支持项目自定义默认语言回退与重置目标同时保持无参/既有构造行为完全不变。
-
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 使用设置模型、语言映射表、可选统一本地化服务与可选 Godot 语言回调初始化本地化设置应用器。 |
-| 构造函数 | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 将持久化的语言设置同步应用到统一的 `ILocalizationService` 与可选的 Godot 引擎语言回调。 |
 | 属性 | `ILocalizationService? LocalizationService { get; }` | 获取已绑定的统一本地化服务（若构造时提供）。 |
 | 属性 | `ISettingsData Data { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizationSettingsOptions? Options { get; }` | 获取可选的本地化设置配置选项（未提供时为 `null`）。 |
 | 属性 | `Type DataType { get; }` | 继承自基类或接口文档。 |
+| 方法 | `GodotLocalizationSettings CreateWithOptions(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 使用显式 `LocalizationSettingsOptions` 创建本地化设置应用器， 在不引入 3 参数可空构造重载歧义的前提下支持自定义默认语言回退与重置目标。 返回：配置了 `LocalizationSettingsOptions` 的本地化设置应用器实例。 |
 | 方法 | `Task ApplyAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Reset()` | 继承自基类或接口文档。 |
 

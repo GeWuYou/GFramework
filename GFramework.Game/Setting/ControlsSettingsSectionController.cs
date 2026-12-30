@@ -20,6 +20,7 @@ public sealed class ControlsSettingsSectionController
     private readonly Func<InputBindingDraft> _createDraft;
     private readonly Func<InputBindingSnapshot, CancellationToken, Task>? _onCommittedAsync;
     private InputBindingDraft _draft;
+    private bool _hasPendingCommitPersistence;
 
     /// <summary>
     ///     使用 <see cref="InputBindingStore" /> 与可选提交后持久化回调初始化控制设置分组控制器。
@@ -57,13 +58,14 @@ public sealed class ControlsSettingsSectionController
     /// <summary>获取当前活动的输入绑定事务草稿。</summary>
     public InputBindingDraft Draft => _draft;
 
-    /// <summary>获取当前草稿相对基线是否存在未提交键位变更。</summary>
-    public bool IsDirty => _draft.HasPendingChanges;
+    /// <summary>获取当前草稿相对基线是否存在未提交或尚未完成持久化回调的键位变更。</summary>
+    public bool IsDirty => _hasPendingCommitPersistence || _draft.HasPendingChanges;
 
     /// <summary>从底层存储重新拉取快照并开启新的键位编辑草稿会话。</summary>
     public void BeginEdit()
     {
         _draft = _createDraft() ?? throw new InvalidOperationException("Draft factory returned null.");
+        _hasPendingCommitPersistence = false;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -127,9 +129,23 @@ public sealed class ControlsSettingsSectionController
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>导出草稿相对默认基线的差量覆盖字典。</summary>
-    /// <returns>差量覆盖映射。</returns>
+    /// <summary>
+    ///     导出草稿相对默认基线的主绑定差量覆盖字典（仅覆盖主绑定槽位 <c>0</c>）。
+    ///     若需持久化副绑定变更，请使用 <see cref="ExportAllSlotOverrides" /> 或 <see cref="ExportSnapshot" />。
+    /// </summary>
+    /// <returns>主绑定差量覆盖映射。</returns>
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides() => _draft.ExportOverrides();
+
+    /// <summary>
+    ///     导出草稿相对默认基线的全槽位（主绑定与副绑定）差量覆盖字典，确保次键修改在持久化往返中完整保留。
+    /// </summary>
+    /// <returns>发生任意槽位变更的动作名称到完整绑定列表映射。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides() =>
+        _draft.ExportAllSlotOverrides();
+
+    /// <summary>导出草稿当前的完整输入绑定快照。</summary>
+    /// <returns>当前草稿快照。</returns>
+    public InputBindingSnapshot ExportSnapshot() => _draft.ExportSnapshot();
 
     /// <summary>校验草稿中每个动作是否均包含有效绑定（无 null 描述符）。</summary>
     /// <returns>校验错误列表；全部合法时返回空列表。</returns>
@@ -149,21 +165,27 @@ public sealed class ControlsSettingsSectionController
         return errors;
     }
 
-    /// <summary>提交草稿变更到底层存储，并触发可选异步持久化回调。</summary>
+    /// <summary>
+    ///     提交草稿变更到底层存储，并触发可选异步持久化回调。
+    ///     若持久化回调失败或被取消，控制器会保留待持久化脏态（<see cref="IsDirty" /> 仍为 <see langword="true" />），
+    ///     允许调用方直接重试 <see cref="CommitAsync" /> 而不会丢失持久化。
+    /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>存在变更并已提交返回 <see langword="true" />；无变更时返回 <see langword="false" />。</returns>
+    /// <returns>存在变更或待重试持久化并完成提交返回 <see langword="true" />；无变更时返回 <see langword="false" />。</returns>
     public async Task<bool> CommitAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var committed = _draft.Commit();
-        if (!committed)
+        var draftCommitted = _draft.Commit();
+        if (!draftCommitted && !_hasPendingCommitPersistence)
         {
             return false;
         }
 
         if (_onCommittedAsync is not null)
         {
+            _hasPendingCommitPersistence = true;
             await _onCommittedAsync(_draft.ExportSnapshot(), cancellationToken).ConfigureAwait(true);
+            _hasPendingCommitPersistence = false;
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -176,6 +198,7 @@ public sealed class ControlsSettingsSectionController
     public Task RevertAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        _hasPendingCommitPersistence = false;
         _draft.Rollback();
         StateChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;

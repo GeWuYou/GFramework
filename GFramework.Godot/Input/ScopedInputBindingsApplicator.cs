@@ -4,14 +4,15 @@
 using System;
 using System.Collections.Generic;
 using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Input;
 
 namespace GFramework.Godot.Input;
 
 /// <summary>
 ///     受作用域保护的输入绑定应用器：
-///     在向 <see cref="IInputBindingStore" /> 合并快照、应用差量覆盖或批量重置时，自动过滤受保护动作
-///     （默认保护全部 <c>ui_*</c> 动作，如 <c>ui_accept</c>、<c>ui_cancel</c>）及超出白名单的动作，
-///     确保游戏级键位配置绝不会静默破坏引擎内置 UI 导航键位。
+///     在向 <see cref="IInputBindingStore" /> 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中构造并校验作用域内变更，
+///     再以单次非破坏性合并写回底层存储，确保受保护动作（默认保护全部 <c>ui_*</c> 动作，如 <c>ui_accept</c>、<c>ui_cancel</c>）
+///     在任何成功或失败路径下都绝不会被临时重置、篡改或发出瞬态重置事件。
 /// </summary>
 public sealed class ScopedInputBindingsApplicator
 {
@@ -68,11 +69,12 @@ public sealed class ScopedInputBindingsApplicator
     }
 
     /// <summary>
-    ///     仅合并快照中处于作用域内的动作绑定，跳过受保护动作（如 <c>ui_accept</c>）与作用域外动作。
+    ///     先校验再合并快照中处于作用域内的动作绑定，跳过受保护动作（如 <c>ui_accept</c>）与作用域外动作。
     /// </summary>
     /// <param name="snapshot">待合并的输入绑定快照。</param>
     /// <returns>实际纳入合并的动作数量。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshot" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">作用域内包含非法绑定编码时在写回底层存储前抛出。</exception>
     public int MergeSnapshot(InputBindingSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -81,10 +83,13 @@ public sealed class ScopedInputBindingsApplicator
         for (var i = 0; i < snapshot.Actions.Count; i++)
         {
             var action = snapshot.Actions[i];
-            if (action is not null && IsActionInScope(action.ActionName))
+            if (action is null || !IsActionInScope(action.ActionName))
             {
-                filtered.Add(action);
+                continue;
             }
+
+            ValidateActionBindings(action.Bindings);
+            filtered.Add(action);
         }
 
         if (filtered.Count == 0)
@@ -97,57 +102,39 @@ public sealed class ScopedInputBindingsApplicator
     }
 
     /// <summary>
-    ///     仅将处于作用域内的差量覆盖应用到底层存储，自动剥离对受保护动作（如 <c>ui_accept</c>）的覆盖尝试，
-    ///     并在应用期间完整保留所有受保护动作当前的绑定不被重置。
+    ///     在隔离沙箱中基于作用域内默认基线先校验并计算最终覆盖快照，再以单次 <see cref="IInputBindingStore.MergeSnapshot" />
+    ///     仅更新作用域内动作：受保护动作（如 <c>ui_accept</c>）全程不被触碰、不被重置、也不会触发瞬态变更事件；
+    ///     若任一作用域内绑定无效，将在修改底层存储前抛出异常以保持原子性。
     /// </summary>
     /// <param name="overrides">待应用的差量覆盖字典。</param>
-    /// <returns>实际传递给底层存储的合法作用域覆盖数量。</returns>
+    /// <returns>实际纳入作用域应用的合法覆盖数量。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="overrides" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">作用域内包含非法绑定描述符或无法解析的 Godot 绑定编码时在修改底层存储前抛出。</exception>
     public int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)
     {
         ArgumentNullException.ThrowIfNull(overrides);
 
-        // 先捕获所有作用域外/受保护动作的当前绑定，防止底层无白名单存储的 ApplyOverrides 重置它们。
-        var snapshotBefore = _store.ExportSnapshot();
-        var preservedOutOfScope = new List<InputActionBinding>();
-        for (var i = 0; i < snapshotBefore.Actions.Count; i++)
-        {
-            var action = snapshotBefore.Actions[i];
-            if (!IsActionInScope(action.ActionName))
-            {
-                preservedOutOfScope.Add(action);
-            }
-        }
-
         var filtered = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal);
         foreach (var pair in overrides)
         {
-            if (pair.Value is not null && IsActionInScope(pair.Key))
+            if (pair.Value is null || !IsActionInScope(pair.Key))
             {
-                filtered[pair.Key] = pair.Value;
+                continue;
             }
+
+            ValidateBindingDescriptor(pair.Value);
+            filtered[pair.Key] = pair.Value;
         }
 
-        _store.ApplyOverrides(filtered);
+        // 在隔离沙箱中针对作用域内动作计算最终快照，避免对底层存储调用无作用域重置而破坏 ui_accept。
+        var scopedDefaults = CaptureScopedDefaultSnapshot();
+        var sandbox = new InputBindingStore(scopedDefaults);
+        sandbox.ApplyOverrides(filtered);
+        var scopedResult = sandbox.ExportSnapshot();
 
-        if (preservedOutOfScope.Count > 0)
+        if (scopedResult.Actions.Count > 0)
         {
-            // 若底层存储未配置相同白名单且重置了受保护动作，则仅对发生变化的受保护动作执行精准恢复。
-            var toRestore = new List<InputActionBinding>();
-            for (var i = 0; i < preservedOutOfScope.Count; i++)
-            {
-                var original = preservedOutOfScope[i];
-                var after = _store.GetBindings(original.ActionName);
-                if (!AreBindingSequencesEqual(original.Bindings, after.Bindings))
-                {
-                    toRestore.Add(original);
-                }
-            }
-
-            if (toRestore.Count > 0)
-            {
-                _store.MergeSnapshot(new InputBindingSnapshot(toRestore));
-            }
+            _store.MergeSnapshot(scopedResult);
         }
 
         return filtered.Count;
@@ -159,6 +146,17 @@ public sealed class ScopedInputBindingsApplicator
     /// <returns>已执行重置的作用域内动作数量。</returns>
     public int ResetScopedActions()
     {
+        if (TryCaptureDefaultSnapshotFromStore(out var defaultSnapshot))
+        {
+            var scopedDefaults = FilterToScopedActions(defaultSnapshot);
+            if (scopedDefaults.Actions.Count > 0)
+            {
+                _store.MergeSnapshot(scopedDefaults);
+            }
+
+            return scopedDefaults.Actions.Count;
+        }
+
         var snapshot = _store.ExportSnapshot();
         var count = 0;
         for (var i = 0; i < snapshot.Actions.Count; i++)
@@ -172,6 +170,99 @@ public sealed class ScopedInputBindingsApplicator
         }
 
         return count;
+    }
+
+    private InputBindingSnapshot CaptureScopedDefaultSnapshot()
+    {
+        if (TryCaptureDefaultSnapshotFromStore(out var defaultSnapshot))
+        {
+            return FilterToScopedActions(defaultSnapshot);
+        }
+
+        return FilterToScopedActions(_store.ExportSnapshot());
+    }
+
+    private bool TryCaptureDefaultSnapshotFromStore(out InputBindingSnapshot defaultSnapshot)
+    {
+        InputBindingDraft? draft = _store switch
+        {
+            GodotInputBindingStore godotStore => godotStore.CreateDraft(),
+            InputBindingStore memoryStore => memoryStore.CreateDraft(),
+            _ => null,
+        };
+
+        if (draft is null)
+        {
+            defaultSnapshot = null!;
+            return false;
+        }
+
+        draft.ResetAll();
+        defaultSnapshot = draft.ExportSnapshot();
+        return true;
+    }
+
+    private InputBindingSnapshot FilterToScopedActions(InputBindingSnapshot source)
+    {
+        var scoped = new List<InputActionBinding>(source.Actions.Count);
+        for (var i = 0; i < source.Actions.Count; i++)
+        {
+            var action = source.Actions[i];
+            if (action is not null && IsActionInScope(action.ActionName))
+            {
+                scoped.Add(action);
+            }
+        }
+
+        return new InputBindingSnapshot(scoped);
+    }
+
+    private static void ValidateActionBindings(IReadOnlyList<InputBindingDescriptor> bindings)
+    {
+        for (var i = 0; i < bindings.Count; i++)
+        {
+            var descriptor = bindings[i];
+            if (descriptor is not null)
+            {
+                ValidateBindingDescriptor(descriptor);
+            }
+        }
+    }
+
+    private static void ValidateBindingDescriptor(InputBindingDescriptor descriptor)
+    {
+        if (descriptor.BindingKind == InputBindingKind.Unbound)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(descriptor.Code))
+        {
+            throw new ArgumentException("Input binding code cannot be empty.", nameof(descriptor));
+        }
+
+        switch (descriptor.BindingKind)
+        {
+            case InputBindingKind.Key:
+                _ = GodotKeyboardBinding.Parse(descriptor.Code);
+                break;
+            case InputBindingKind.MouseButton:
+                var mouseRaw = GodotInputBindingCodec.ParseSingleSegment(descriptor.Code, "mouse");
+                if (mouseRaw == (int)MouseButton.None || !Enum.IsDefined((MouseButton)mouseRaw))
+                {
+                    throw new ArgumentException($"Binding code '{descriptor.Code}' is not a valid mouse button.", nameof(descriptor));
+                }
+
+                break;
+            case InputBindingKind.GamepadButton:
+                _ = GodotInputBindingCodec.ParseSingleSegment(descriptor.Code, "joy-button");
+                break;
+            case InputBindingKind.GamepadAxis:
+                _ = GodotInputBindingCodec.ParseJoyAxisCode(descriptor.Code);
+                break;
+            default:
+                throw new ArgumentException($"Unsupported binding kind '{descriptor.BindingKind}'.", nameof(descriptor));
+        }
     }
 
     private static string[] BuildCleanList(IReadOnlyCollection<string>? items)
@@ -210,28 +301,5 @@ public sealed class ScopedInputBindingsApplicator
         }
 
         return set.Count == 0 ? null : set;
-    }
-
-    private static bool AreBindingSequencesEqual(
-        IReadOnlyList<InputBindingDescriptor> left,
-        IReadOnlyList<InputBindingDescriptor> right)
-    {
-        if (left.Count != right.Count)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < left.Count; i++)
-        {
-            if (left[i].DeviceKind != right[i].DeviceKind ||
-                left[i].BindingKind != right[i].BindingKind ||
-                !string.Equals(left[i].Code, right[i].Code, StringComparison.Ordinal) ||
-                !Nullable.Equals(left[i].AxisDirection, right[i].AxisDirection))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

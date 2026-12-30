@@ -82,9 +82,14 @@ public sealed class InputBindingDraft
     /// <returns>当前草稿快照。</returns>
     public InputBindingSnapshot ExportSnapshot() => _working.ExportSnapshot();
 
-    /// <summary>导出草稿相对默认基线的差量覆盖表。</summary>
+    /// <summary>导出草稿相对默认基线的差量覆盖表（仅包含主绑定槽位差异）。</summary>
     /// <returns>仅包含与默认基线不同的动作主绑定。</returns>
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides() => _working.ExportOverrides();
+
+    /// <summary>导出草稿相对默认基线的所有槽位（含主绑定与副绑定）差量覆盖表。</summary>
+    /// <returns>发生任意槽位变更的动作名称到完整绑定列表映射。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides() =>
+        _working.ExportAllSlotOverrides();
 
     /// <summary>
     ///     将草稿当前状态提交到关联的父存储，并推进基线快照使 <see cref="HasPendingChanges" /> 归零。

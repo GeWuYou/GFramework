@@ -610,6 +610,7 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
 | Method | `void ResetAction(string actionName)` | — |
 | Method | `void ResetAll()` | — |
 | Method | `void Rollback()` | — |
@@ -627,7 +628,9 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
 | Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
-| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
+| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
@@ -904,9 +907,11 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Property | `bool IsDirty { get; }` | — |
 | Property | `InputBindingDraft Draft { get; }` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | — |
+| Method | `InputBindingSnapshot ExportSnapshot()` | — |
 | Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
 | Method | `IReadOnlyList<string> Validate()` | — |
 | Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |

@@ -162,7 +162,11 @@ public sealed class InputBindingStore : IInputBindingStore
         return result;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    ///     导出作用域内相对默认基线发生变更的主绑定差量覆盖表（仅覆盖主绑定槽位 <c>0</c>）。
+    ///     如需持久化副绑定或全槽位变更，请改用 <see cref="ExportAllSlotOverrides" /> 与 <see cref="ApplyAllSlotOverrides" />。
+    /// </summary>
+    /// <returns>动作名称到自定义主绑定描述的只读字典。</returns>
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
     {
         var overrides = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal);
@@ -190,6 +194,78 @@ public sealed class InputBindingStore : IInputBindingStore
         }
 
         return overrides;
+    }
+
+    /// <summary>
+    ///     导出作用域内相对默认基线发生任意槽位变化（包含主绑定、副绑定增删改与槽位顺序调整）的完整槽位覆盖表，
+    ///     避免仅导出主绑定时静默丢失副键重绑修改。
+    /// </summary>
+    /// <returns>动作名称到当前完整绑定序列的只读字典。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()
+    {
+        var overrides = new Dictionary<string, IReadOnlyList<InputBindingDescriptor>>(StringComparer.Ordinal);
+        foreach (var actionName in EnumerateScopedActionNames())
+        {
+            IReadOnlyList<InputBindingDescriptor> current = _currentBindings.TryGetValue(actionName, out var currentList)
+                ? currentList
+                : [];
+            IReadOnlyList<InputBindingDescriptor> defaults = _defaultBindings.TryGetValue(actionName, out var defaultList)
+                ? defaultList
+                : [];
+            if (!AreBindingListsEqual(current, defaults))
+            {
+                overrides[actionName] = [.. current];
+            }
+        }
+
+        return overrides;
+    }
+
+    /// <summary>
+    ///     应用由 <see cref="ExportAllSlotOverrides" /> 导出的完整多槽位覆盖表：
+    ///     先将作用域内动作恢复默认，再逐项恢复每个动作的完整主/副绑定列表，自动过滤非作用域动作、无效占位与保留键。
+    /// </summary>
+    /// <param name="slotOverrides">动作名称到完整绑定列表的映射。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="slotOverrides" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(slotOverrides);
+
+        var validEntries = new List<KeyValuePair<string, List<InputBindingDescriptor>>>();
+        HashSet<string>? preservedReservedActions = null;
+
+        foreach (var pair in slotOverrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
+            {
+                continue;
+            }
+
+            if (TrySanitizeSlotOverrideList(pair.Value, out var sanitized))
+            {
+                validEntries.Add(new KeyValuePair<string, List<InputBindingDescriptor>>(pair.Key, sanitized));
+            }
+            else
+            {
+                (preservedReservedActions ??= new HashSet<string>(StringComparer.Ordinal)).Add(pair.Key);
+            }
+        }
+
+        if (preservedReservedActions is not null && validEntries.Count == 0)
+        {
+            return;
+        }
+
+        var before = ExportSnapshot();
+        ResetScopedActionsToDefaults(preservedReservedActions);
+
+        for (var i = 0; i < validEntries.Count; i++)
+        {
+            var entry = validEntries[i];
+            _currentBindings[entry.Key] = entry.Value;
+        }
+
+        NotifyIfChanged(before);
     }
 
     /// <inheritdoc />
@@ -614,6 +690,40 @@ public sealed class InputBindingStore : IInputBindingStore
         }
 
         ownerBindings[conflictIndex] = replacement;
+    }
+
+    private bool TrySanitizeSlotOverrideList(
+        IReadOnlyList<InputBindingDescriptor> rawBindings,
+        out List<InputBindingDescriptor> sanitized)
+    {
+        sanitized = new List<InputBindingDescriptor>(rawBindings.Count);
+        var sawReserved = false;
+        for (var i = 0; i < rawBindings.Count; i++)
+        {
+            var candidate = rawBindings[i];
+            if (candidate is null || candidate.BindingKind == InputBindingKind.Unbound)
+            {
+                continue;
+            }
+
+            if (IsReservedBinding(candidate))
+            {
+                sawReserved = true;
+                continue;
+            }
+
+            if (!sanitized.Exists(existing => AreEquivalent(existing, candidate)))
+            {
+                sanitized.Add(candidate);
+                if (_singleBinding)
+                {
+                    break;
+                }
+            }
+        }
+
+        // 若调用方传入的绑定全部被保留键策略拒绝，则保留原动作既有绑定而非意外清空。
+        return !sawReserved || sanitized.Count > 0;
     }
 
     private void SetTargetBinding(List<InputBindingDescriptor> targetBindings, InputBindingDescriptor binding)

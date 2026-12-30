@@ -651,7 +651,8 @@ generated: true
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整绑定快照。 返回：当前草稿快照。 |
 | 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定绑定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内尝试为指定动作设置主绑定（遵循作用域、保留键与冲突互换策略）。 返回：重绑结果。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表（仅包含主绑定槽位差异）。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的所有槽位（含主绑定与副绑定）差量覆盖表。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
 | 方法 | `void ResetAction(string actionName)` | 将草稿中指定动作恢复为默认绑定。 |
 | 方法 | `void ResetAll()` | 将草稿中所有动作恢复为默认绑定。 |
 | 方法 | `void Rollback()` | 丢弃所有未提交编辑并将草稿还原至基线快照。 |
@@ -673,7 +674,9 @@ generated: true
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
 | 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主绑定槽位 `0` 或次绑定槽位 `>= 1`）上执行无重复冲突互换重绑： 当目标键被其他互斥动作的主绑定或次绑定占用时，将该冲突槽位与当前槽位旧绑定精确互换， 同时避免在源动作中遗留重复旧键，确保主/次键全局互斥清晰。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出作用域内相对默认基线发生变更的主绑定差量覆盖表（仅覆盖主绑定槽位 `0`）。 如需持久化副绑定或全槽位变更，请改用 `InputBindingStore.ExportAllSlotOverrides()` 与 `InputBindingStore.ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>>)`。 返回：动作名称到自定义主绑定描述的只读字典。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出作用域内相对默认基线发生任意槽位变化（包含主绑定、副绑定增删改与槽位顺序调整）的完整槽位覆盖表， 避免仅导出主绑定时静默丢失副键重绑修改。 返回：动作名称到当前完整绑定序列的只读字典。 |
+| 方法 | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | 应用由 `InputBindingStore.ExportAllSlotOverrides()` 导出的完整多槽位覆盖表： 先将作用域内动作恢复默认，再逐项恢复每个动作的完整主/副绑定列表，自动过滤非作用域动作、无效占位与保留键。 |
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
@@ -955,15 +958,17 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `ControlsSettingsSectionController(Func<InputBindingDraft> createDraft, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用自定义草稿工厂与可选提交回调初始化控制设置分组控制器（兼容 `GodotInputBindingStore.CreateDraft` 等任意后端）。 |
 | 构造函数 | `ControlsSettingsSectionController(InputBindingStore store, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用 `InputBindingStore` 与可选提交后持久化回调初始化控制设置分组控制器。 |
-| 属性 | `bool IsDirty { get; }` | 获取当前草稿相对基线是否存在未提交键位变更。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前草稿相对基线是否存在未提交或尚未完成持久化回调的键位变更。 |
 | 属性 | `InputBindingDraft Draft { get; }` | 获取当前活动的输入绑定事务草稿。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 查询草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
+| 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整输入绑定快照。 返回：当前草稿快照。 |
 | 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内为指定动作设置主绑定。 返回：重绑结果。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖字典。 返回：差量覆盖映射。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的主绑定差量覆盖字典（仅覆盖主绑定槽位 `0`）。 若需持久化副绑定变更，请使用 `ControlsSettingsSectionController.ExportAllSlotOverrides()` 或 `ControlsSettingsSectionController.ExportSnapshot()`。 返回：主绑定差量覆盖映射。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的全槽位（主绑定与副绑定）差量覆盖字典，确保次键修改在持久化往返中完整保留。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
 | 方法 | `IReadOnlyList<string> Validate()` | 校验草稿中每个动作是否均包含有效绑定（无 null 描述符）。 返回：校验错误列表；全部合法时返回空列表。 |
 | 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 回滚草稿中的所有未提交修改并恢复至编辑基线。 返回：已完成的异步任务。 |
-| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交草稿变更到底层存储，并触发可选异步持久化回调。 返回：存在变更并已提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交草稿变更到底层存储，并触发可选异步持久化回调。 若持久化回调失败或被取消，控制器会保留待持久化脏态（`ControlsSettingsSectionController.IsDirty` 仍为 `true`）， 允许调用方直接重试 `ControlsSettingsSectionController.CommitAsync(CancellationToken)` 而不会丢失持久化。 返回：存在变更或待重试持久化并完成提交返回 `true`；无变更时返回 `false`。 |
 | 方法 | `void BeginEdit()` | 从底层存储重新拉取快照并开启新的键位编辑草稿会话。 |
 | 方法 | `void ResetAction(string actionName)` | 将草稿中单个动作恢复为默认绑定。 |
 | 方法 | `void ResetToDefaults()` | 将草稿中全部动作恢复为默认绑定。 |
@@ -1052,7 +1057,7 @@ generated: true
 | 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | 设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用） |
 | 属性 | `bool IsAcceptingChanges { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsInitialized { get; }` | 继承自基类或接口文档。 |
-| 属性 | `TimeSpan DebounceInterval { get; set; }` | 获取或设置 `SettingsModel<T>.RequestSaveDebouncedAsync(CancellationToken)` 使用的默认防抖等待时间间隔（默认 `250ms`）。 设为 `TimeSpan.Zero` 时退化为立即合并写盘。 |
+| 属性 | `TimeSpan DebounceInterval { get; set; }` | 获取或设置 `SettingsModel<T>.RequestSaveDebouncedAsync(CancellationToken)` 使用的默认防抖等待时间间隔（默认 `250ms`）。 设为 `TimeSpan.Zero` 时退化为立即合并写盘，上限为 `int.MaxValue` 毫秒。 |
 | 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 继承自基类或接口文档。 |
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |

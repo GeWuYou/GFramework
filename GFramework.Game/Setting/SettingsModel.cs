@@ -49,6 +49,7 @@ public class SettingsModel<TRepository>(
     private readonly AsyncLocal<bool> _inSaveExecution = new();
 
     private const int DefaultDebounceIntervalMilliseconds = 250;
+    private const double MaxDebounceIntervalMilliseconds = int.MaxValue;
     private Task? _initializingTask;
     private TaskCompletionSource? _activeSaveCycle;
     private TaskCompletionSource? _activeDebounceCycle;
@@ -66,9 +67,9 @@ public class SettingsModel<TRepository>(
 
     /// <summary>
     ///     获取或设置 <see cref="RequestSaveDebouncedAsync(CancellationToken)" /> 使用的默认防抖等待时间间隔（默认 <c>250ms</c>）。
-    ///     设为 <see cref="TimeSpan.Zero" /> 时退化为立即合并写盘。
+    ///     设为 <see cref="TimeSpan.Zero" /> 时退化为立即合并写盘，上限为 <c>int.MaxValue</c> 毫秒。
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">传入负时间间隔时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">传入负时间间隔或超过 <c>int.MaxValue</c> 毫秒上限时抛出。</exception>
     public TimeSpan DebounceInterval
     {
         get
@@ -80,10 +81,7 @@ public class SettingsModel<TRepository>(
         }
         set
         {
-            if (value < TimeSpan.Zero)
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "Debounce interval cannot be negative.");
-            }
+            ValidateDebounceDelay(value, nameof(value));
 
             lock (_lifecycleLock)
             {
@@ -433,10 +431,7 @@ public class SettingsModel<TRepository>(
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay" /> 小于 <see cref="TimeSpan.Zero" /> 时抛出。</exception>
     public Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken = default)
     {
-        if (delay < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(delay), delay, "Debounce delay cannot be negative.");
-        }
+        ValidateDebounceDelay(delay, nameof(delay));
 
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -649,6 +644,25 @@ public class SettingsModel<TRepository>(
         {
             return;
         }
+        catch (Exception exception)
+        {
+            TaskCompletionSource? failedCompletion = null;
+            CancellationTokenSource? failedCts = null;
+            lock (_lifecycleLock)
+            {
+                if (_debounceGeneration == generation)
+                {
+                    failedCts = _debounceTimerCts;
+                    _debounceTimerCts = null;
+                    failedCompletion = _activeDebounceCycle;
+                    _activeDebounceCycle = null;
+                }
+            }
+
+            CancelAndDisposeTimerCts(failedCts);
+            failedCompletion?.TrySetException(exception);
+            return;
+        }
 
         Task? saveTask;
 
@@ -700,6 +714,17 @@ public class SettingsModel<TRepository>(
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private static void ValidateDebounceDelay(TimeSpan delay, string paramName)
+    {
+        if (delay < TimeSpan.Zero || delay.TotalMilliseconds > MaxDebounceIntervalMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                delay,
+                "Debounce delay must be between TimeSpan.Zero and TimeSpan.FromMilliseconds(int.MaxValue).");
+        }
     }
 
     private static void CancelAndDisposeTimerCts(CancellationTokenSource? cts)

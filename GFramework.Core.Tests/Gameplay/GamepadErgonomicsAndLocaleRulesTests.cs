@@ -177,4 +177,28 @@ public sealed class GamepadErgonomicsAndLocaleRulesTests
             Assert.That(defaultOnly.Resolve("ja"), Is.EqualTo("Fallback Name"));
         });
     }
+
+    /// <summary>验证空字符串或纯空白译文条目不会阻断二级回退语言匹配（应优先回退到 <c>"en"</c> 而非直接落到 <c>defaultText</c>）。</summary>
+    [Test]
+    public void LocalizedDataText_EmptyOrWhitespaceTranslation_ShouldFallbackToSecondaryLocaleBeforeDefaultText()
+    {
+        var text = LocalizedDataText.FromDictionary(
+            new Dictionary<string, string>(System.StringComparer.Ordinal)
+            {
+                ["ja"] = "",
+                ["fr"] = "   ",
+                ["en"] = "Sword",
+            },
+            defaultText: "Fallback");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(text.Resolve("ja", fallbackLocale: "en"), Is.EqualTo("Sword"));
+            Assert.That(text.Resolve("fr_FR", fallbackLocale: "en"), Is.EqualTo("Sword"));
+            Assert.That(text.Resolve("ja", fallbackLocale: "de"), Is.EqualTo("Fallback"));
+            Assert.That(
+                LocalizedDataText.FromDictionary(new Dictionary<string, string>(System.StringComparer.Ordinal) { ["ja"] = "  " }).IsEmpty,
+                Is.True);
+        });
+    }
 }

@@ -115,6 +115,58 @@ public sealed class GodotGamepadAndInputV53Tests
         });
     }
 
+    /// <summary>验证 <see cref="ScopedInputBindingsApplicator.ApplyOverrides" /> 在有效与非法覆盖路径下均绝不产生受保护动作的瞬态重置或变更事件。</summary>
+    [Test]
+    public void ScopedInputBindingsApplicator_ShouldValidateBeforeMutationAndNeverEmitProtectedReset()
+    {
+        var enter = GodotInputBindingStore.LogicalKey(Key.Enter);
+        var keyE = GodotInputBindingStore.LogicalKey(Key.E);
+        var keyF = GodotInputBindingStore.LogicalKey(Key.F);
+        var keySpace = GodotInputBindingStore.LogicalKey(Key.Space);
+
+        var store = new InputBindingStore(new InputBindingSnapshot(
+        [
+            new InputActionBinding("ui_accept", [enter]),
+            new InputActionBinding("interact", [keyE]),
+        ]));
+        // 先自定义 ui_accept 为 Space，验证作用域应用覆盖期间 ui_accept 绝不会被重置回 Enter。
+        store.MergeSnapshot(new InputBindingSnapshot([new InputActionBinding("ui_accept", [keySpace])]));
+
+        var applicator = new ScopedInputBindingsApplicator(
+            store,
+            new ScopedInputBindingsApplicatorOptions { AllowedActions = ["interact"] });
+
+        var observedUiAcceptCodesDuringEvents = new List<string>();
+        store.BindingsChanged += (_, _) =>
+            observedUiAcceptCodesDuringEvents.Add(store.GetBindings("ui_accept").Bindings[0].Code);
+
+        // 1. 合法覆盖：仅修改 interact，每次事件触发时 ui_accept 始终保持 Space（无瞬态重置回 Enter）。
+        var applied = applicator.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["interact"] = keyF,
+        });
+        Assert.Multiple(() =>
+        {
+            Assert.That(applied, Is.EqualTo(1));
+            Assert.That(observedUiAcceptCodesDuringEvents, Is.EqualTo((string[])[keySpace.Code]));
+            Assert.That(store.GetBindings("interact").Bindings[0].Code, Is.EqualTo(keyF.Code));
+        });
+
+        // 2. 非法玩法绑定：在触碰底层存储前抛出异常，ui_accept 与 interact 均不受影响且不触发任何 BindingsChanged。
+        observedUiAcceptCodesDuringEvents.Clear();
+        var invalidOverrides = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["interact"] = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:invalid", "Broken"),
+        };
+        _ = Assert.Throws<ArgumentException>(() => applicator.ApplyOverrides(invalidOverrides));
+        Assert.Multiple(() =>
+        {
+            Assert.That(observedUiAcceptCodesDuringEvents, Is.Empty);
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo(keySpace.Code));
+            Assert.That(store.GetBindings("interact").Bindings[0].Code, Is.EqualTo(keyF.Code));
+        });
+    }
+
     /// <summary>验证 4 槽位零分配手柄轮询辅助器能读取最强摇杆、八方向量化、按住状态与双阈值扳机迟滞边沿。</summary>
     [Test]
     public void GodotGamepadInputHelper_ShouldPollFourPadsAndEvaluateTriggerHysteresis()
@@ -193,7 +245,10 @@ public sealed class GodotGamepadAndInputV53Tests
         Assert.That(tracker.ProcessMouseMotion(12f, 0f), Is.True);
         Assert.That(tracker.CurrentDevice.DeviceKind, Is.EqualTo(InputDeviceKind.KeyboardMouse));
 
-        // 热插拔连接 Nintendo 手柄并拔出原 PlayStation 手柄后回退到剩余已连接手柄家族。
+        // 热插拔连接 Nintendo 手柄并拔出原 PlayStation 手柄后回退到剩余已连接手柄家族，同时更新 CurrentDevice 与观察者。
+        var deviceEvents = new List<InputDeviceContext>();
+        tracker.DeviceChanged += (_, args) => deviceEvents.Add(args.Device);
+
         tracker.HandleJoyConnectionChanged(1, connected: true, joyName: "Nintendo Switch Pro Controller");
         Assert.That(tracker.TryGetConnectedControllerFamily(1, out var pad1Family), Is.True);
         Assert.That(pad1Family, Is.EqualTo(ControllerGlyphFamily.Nintendo));
@@ -202,9 +257,21 @@ public sealed class GodotGamepadAndInputV53Tests
         tracker.HandleJoyConnectionChanged(0, connected: false);
         Assert.Multiple(() =>
         {
+            Assert.That(tracker.CurrentDevice.DeviceKind, Is.EqualTo(InputDeviceKind.Gamepad));
+            Assert.That(tracker.CurrentDevice.DeviceIndex, Is.EqualTo(1));
             Assert.That(tracker.ActiveControllerFamily, Is.EqualTo(ControllerGlyphFamily.Nintendo));
+            Assert.That(deviceEvents[^1].DeviceIndex, Is.EqualTo(1));
             Assert.That(familyTransitions, Does.Contain((ControllerGlyphFamily.Xbox, ControllerGlyphFamily.PlayStation)));
             Assert.That(familyTransitions, Does.Contain((ControllerGlyphFamily.PlayStation, ControllerGlyphFamily.Nintendo)));
+        });
+
+        // 拔出最后一个手柄后应回退至 KeyboardMouse 并广播 DeviceChanged。
+        tracker.HandleJoyConnectionChanged(1, connected: false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(tracker.CurrentDevice.DeviceKind, Is.EqualTo(InputDeviceKind.KeyboardMouse));
+            Assert.That(tracker.CurrentDevice.DeviceIndex, Is.Null);
+            Assert.That(deviceEvents[^1].DeviceKind, Is.EqualTo(InputDeviceKind.KeyboardMouse));
         });
     }
 
@@ -246,6 +313,14 @@ public sealed class GodotGamepadAndInputV53Tests
             Assert.That(
                 cache.SubstituteActionTokens("Unclosed %jump and %missing%", unboundFallback: "?"),
                 Is.EqualTo("Unclosed %jump and ?"));
+        });
+
+        // 自定义 formatter 委托在设备感知查询与 %ACTION% 替换中同样保持最高优先级。
+        using var customFormattedCache = new GodotInputActionLabelCache(store, formatter: static _ => "Custom");
+        Assert.Multiple(() =>
+        {
+            Assert.That(customFormattedCache.GetPrimaryLabel("jump", InputDeviceKind.Gamepad, ControllerGlyphFamily.PlayStation), Is.EqualTo("Custom"));
+            Assert.That(customFormattedCache.SubstituteActionTokens("Press %jump%", InputDeviceKind.Gamepad, ControllerGlyphFamily.PlayStation), Is.EqualTo("Press Custom"));
         });
     }
 

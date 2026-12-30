@@ -302,6 +302,16 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         return _state.ExportOverrides();
     }
 
+    /// <summary>
+    ///     导出作用域内相对默认基线发生任意槽位变化（包含主绑定与副绑定）的完整绑定列表覆盖表。
+    /// </summary>
+    /// <returns>动作名称到完整绑定列表的只读字典。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()
+    {
+        ReloadFromBackend();
+        return _state.ExportAllSlotOverrides();
+    }
+
     /// <inheritdoc />
     public void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)
     {
@@ -310,6 +320,28 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         ReloadFromBackend();
         var before = _state.ExportSnapshot();
         _state.ApplyOverrides(overrides);
+        var after = _state.ExportSnapshot();
+
+        if (!InputBindingStore.AreSnapshotsEqual(before, after))
+        {
+            ApplyChangedActions(before, after);
+            ReloadFromBackend();
+            NotifyIfChanged(before);
+        }
+    }
+
+    /// <summary>
+    ///     应用全槽位（主绑定与副绑定）覆盖表并仅将实际变更的动作增量写回底层 Godot <c>InputMap</c>。
+    /// </summary>
+    /// <param name="slotOverrides">动作名称到完整绑定列表的映射。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="slotOverrides" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(slotOverrides);
+
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
+        _state.ApplyAllSlotOverrides(slotOverrides);
         var after = _state.ExportSnapshot();
 
         if (!InputBindingStore.AreSnapshotsEqual(before, after))

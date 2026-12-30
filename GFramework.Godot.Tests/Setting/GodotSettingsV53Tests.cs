@@ -160,7 +160,7 @@ public sealed class GodotSettingsV53Tests
             ["Русский"] = "rus",
         });
 
-    /// <summary>验证 <see cref="GodotLocalizationSettings" /> 传入 <see cref="LocalizationSettingsOptions" /> 时按配置默认语言回退与重置。</summary>
+    /// <summary>验证 <see cref="GodotLocalizationSettings" /> 3 参数可空构造保持无歧义，且 <see cref="GodotLocalizationSettings.CreateWithOptions" /> 按配置默认语言回退与重置。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]
     public async Task GodotLocalizationSettings_WithOptions_ShouldUseConfiguredDefaultOnFallbackAndReset()
@@ -169,12 +169,16 @@ public sealed class GodotSettingsV53Tests
         var model = new Mock<ISettingsModel>(MockBehavior.Strict);
         model.Setup(static m => m.GetData<LocalizationSettings>()).Returns(data);
 
+        // 回归守卫：既有 3 参数调用 new GodotLocalizationSettings(model, map, null) 必须保持编译无歧义。
+        var legacyNullServiceApplicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), localizationService: null);
+        Assert.That(legacyNullServiceApplicator.Options, Is.Null);
+
         var service = new Mock<ITableLocalizationService>(MockBehavior.Strict);
         service.Setup(static s => s.SetLocale("zhs")).Returns(value: true);
 
         string? appliedLocale = null;
         var options = new LocalizationSettingsOptions { DefaultLanguage = "zh_CN" };
-        var applicator = new GodotLocalizationSettings(
+        var applicator = GodotLocalizationSettings.CreateWithOptions(
             model.Object,
             new LocalizationMap(),
             options,

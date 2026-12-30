@@ -15,6 +15,7 @@ public sealed class LocalizedDataText
 {
     private readonly Dictionary<string, string> _translations;
     private readonly string[] _orderedKeys;
+    private readonly string[] _nonEmptyKeys;
 
     /// <summary>
     ///     使用多语言映射与可选默认回退文本初始化内联多语言数据文本。
@@ -38,6 +39,10 @@ public sealed class LocalizedDataText
         }
 
         _orderedKeys = [.. _translations.Keys.Order(StringComparer.Ordinal)];
+        _nonEmptyKeys =
+        [
+            .. _orderedKeys.Where(key => !string.IsNullOrWhiteSpace(_translations[key])),
+        ];
         DefaultText = defaultText ?? string.Empty;
     }
 
@@ -50,8 +55,8 @@ public sealed class LocalizedDataText
         get;
     }
 
-    /// <summary>获取当前是否未包含任何有效译文与默认文本。</summary>
-    public bool IsEmpty => _translations.Count == 0 && DefaultText.Length == 0;
+    /// <summary>获取当前是否未包含任何非空译文与默认文本。</summary>
+    public bool IsEmpty => _nonEmptyKeys.Length == 0 && string.IsNullOrWhiteSpace(DefaultText);
 
     /// <summary>从单一固定文本创建不依赖语言键的 <see cref="LocalizedDataText" />。</summary>
     /// <param name="text">默认文本。</param>
@@ -96,36 +101,32 @@ public sealed class LocalizedDataText
     /// <returns>成功解析到非空文本返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
     public bool TryResolve(string? locale, string? fallbackLocale, out string text)
     {
-        if (_orderedKeys.Length > 0)
+        if (_nonEmptyKeys.Length > 0)
         {
             var matchedKey = LocaleDetectionRules.DetectBestLocale(
                 [locale, fallbackLocale],
-                _orderedKeys,
+                _nonEmptyKeys,
                 fallbackLocale: string.Empty);
 
             if (matchedKey.Length > 0 &&
                 _translations.TryGetValue(matchedKey, out var matchedText) &&
-                !string.IsNullOrEmpty(matchedText))
+                !string.IsNullOrWhiteSpace(matchedText))
             {
                 text = matchedText;
                 return true;
             }
         }
 
-        if (!string.IsNullOrEmpty(DefaultText))
+        if (!string.IsNullOrWhiteSpace(DefaultText))
         {
             text = DefaultText;
             return true;
         }
 
-        for (var i = 0; i < _orderedKeys.Length; i++)
+        if (_nonEmptyKeys.Length > 0)
         {
-            var candidate = _translations[_orderedKeys[i]];
-            if (!string.IsNullOrEmpty(candidate))
-            {
-                text = candidate;
-                return true;
-            }
+            text = _translations[_nonEmptyKeys[0]];
+            return true;
         }
 
         text = string.Empty;

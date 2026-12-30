@@ -22,6 +22,7 @@ public sealed class GodotInputActionLabelCache : IDisposable
     private readonly IInputBindingStore _store;
     private readonly ILocalizationService? _localization;
     private readonly Func<InputBindingDescriptor, string> _formatter;
+    private readonly bool _hasCustomFormatter;
     private readonly Func<Key, ILocalizationService?, string>? _localizedKeyFormatter;
     private readonly Dictionary<string, string> _cache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<string>> _allLabelsCache = new(StringComparer.Ordinal);
@@ -55,6 +56,7 @@ public sealed class GodotInputActionLabelCache : IDisposable
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _localization = localization;
         _localizedKeyFormatter = localizedKeyFormatter;
+        _hasCustomFormatter = formatter is not null;
         _formatter = formatter ?? DefaultFormatBinding;
         _store.BindingsChanged += OnBindingsChanged;
         _localization?.LocaleChanged += OnLocaleChanged;
@@ -378,6 +380,11 @@ public sealed class GodotInputActionLabelCache : IDisposable
 
     private string FormatBindingForDevice(InputBindingDescriptor binding, ControllerGlyphFamily family, bool compact)
     {
+        if (_hasCustomFormatter)
+        {
+            return _formatter(binding) ?? string.Empty;
+        }
+
         if (binding.BindingKind == InputBindingKind.Key && _localizedKeyFormatter is not null)
         {
             try

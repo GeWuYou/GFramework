@@ -118,6 +118,8 @@ public sealed class SettingsSectionControllersAndDebounceTests
         var audio = model.GetData<AudioSettings>();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => model.DebounceInterval = TimeSpan.FromMilliseconds(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => model.DebounceInterval = TimeSpan.MaxValue);
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = model.RequestSaveDebouncedAsync(TimeSpan.MaxValue));
 
         var tasks = new List<Task>();
         for (var i = 1; i <= 15; i++)
@@ -235,6 +237,65 @@ public sealed class SettingsSectionControllersAndDebounceTests
             Assert.That(bindingStore.GetBindings("move_down").Bindings[0].Code, Is.EqualTo("key:4194320"));
             Assert.That(bindingStore.GetBindings("move_up").Bindings[1].Code, Is.EqualTo("key:83"));
         });
+    }
+
+    /// <summary>验证控制设置分组控制器在持久化回调失败时保留脏态以便重试，并支持副绑定全槽位导出与恢复往返。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task ControlsSectionController_ShouldRetryFailedCommitAndRoundTripSecondarySlotOverrides()
+    {
+        var keyW = KeyBinding("key:87", "W");
+        var keyUp = KeyBinding("key:4194320", "Up");
+        var keyI = KeyBinding("key:73", "I");
+        var bindingStore = new InputBindingStore(new InputBindingSnapshot(
+        [
+            new InputActionBinding("move_up", [keyW, keyUp]),
+        ]));
+
+        var callbackAttempts = 0;
+        var shouldFail = true;
+        var controller = new ControlsSettingsSectionController(
+            bindingStore,
+            onCommittedAsync: (_, _) =>
+            {
+                callbackAttempts++;
+                if (shouldFail)
+                {
+                    throw new InvalidOperationException("Disk transiently unavailable");
+                }
+
+                return Task.CompletedTask;
+            });
+
+        // 仅修改副绑定 [W, Up] -> [W, I]：ExportAllSlotOverrides 必须捕获副键变更，而主绑定仍为 W。
+        var rebindResult = controller.RebindWithConflictSwap("move_up", keyI, slotIndex: 1);
+        var slotOverrides = controller.ExportAllSlotOverrides();
+        Assert.Multiple(() =>
+        {
+            Assert.That(rebindResult.Changed, Is.True);
+            Assert.That(controller.ExportOverrides(), Is.Empty);
+            Assert.That(slotOverrides.ContainsKey("move_up"), Is.True);
+            Assert.That(slotOverrides["move_up"].Select(static b => b.Code), Is.EqualTo((string[])["key:87", "key:73"]));
+        });
+
+        // 首次提交持久化失败时，IsDirty 必须保持 true，重试 CommitAsync 应重新调用回调并成功后归零。
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => controller.CommitAsync());
+        Assert.That(controller.IsDirty, Is.True);
+
+        shouldFail = false;
+        var retried = await controller.CommitAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(retried, Is.True);
+            Assert.That(callbackAttempts, Is.EqualTo(2));
+            Assert.That(controller.IsDirty, Is.False);
+        });
+
+        // 重置并重新应用全槽位覆盖，副绑定 I 完整还原。
+        bindingStore.ResetAll();
+        Assert.That(bindingStore.GetBindings("move_up").Bindings[1].Code, Is.EqualTo("key:4194320"));
+        bindingStore.ApplyAllSlotOverrides(slotOverrides);
+        Assert.That(bindingStore.GetBindings("move_up").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:87", "key:73"]));
     }
 
     /// <summary>验证无障碍与语言两个无头设置分组控制器的白名单校验、重置与提交契约。</summary>
