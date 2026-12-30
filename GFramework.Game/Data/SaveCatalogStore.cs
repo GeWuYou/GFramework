@@ -36,6 +36,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
     private readonly ILogger? _logger;
     private readonly GuardedDocumentSlot<SaveCatalogDocument<TEntry>> _catalogSlot;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly bool _supportsHeaderPersistence;
 
     private List<TEntry> _entries = [];
     private volatile IReadOnlyList<TEntry> _entriesSnapshot = [];
@@ -82,6 +83,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
                 getPayloadKey,
                 serializePayload,
                 parsePayload),
+            supportsHeaderPersistence: false,
             logger)
     {
     }
@@ -120,6 +122,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
                 getPayloadKey,
                 serializePayloadUtf8,
                 parsePayloadUtf8),
+            supportsHeaderPersistence: false,
             logger)
     {
     }
@@ -138,6 +141,16 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         string catalogKey,
         SaveCatalogStoreCodec<TEntry, TPayload> codec,
         ILogger? logger = null)
+        : this(storage, catalogKey, codec, supportsHeaderPersistence: true, logger)
+    {
+    }
+
+    private SaveCatalogStore(
+        IStorage storage,
+        string catalogKey,
+        SaveCatalogStoreCodec<TEntry, TPayload> codec,
+        bool supportsHeaderPersistence,
+        ILogger? logger)
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentException.ThrowIfNullOrWhiteSpace(catalogKey);
@@ -152,6 +165,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         _serializePayloadUtf8 = codec.SerializePayloadUtf8;
         _parsePayloadUtf8 = codec.ParsePayloadUtf8;
         _logger = logger;
+        _supportsHeaderPersistence = supportsHeaderPersistence;
 
         _catalogSlot = codec.SerializeCatalogUtf8 is not null
             ? new GuardedDocumentSlot<SaveCatalogDocument<TEntry>>(
@@ -173,6 +187,12 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     /// <summary>获取当前目录头部元数据的深拷贝副本。</summary>
     public SaveCatalogHeader Header => _headerSnapshot.Clone();
+
+    /// <summary>
+    ///     获取当前存储实例是否支持持久化 <see cref="SaveCatalogHeader" /> 目录头部元数据
+    ///     （使用 <see cref="SaveCatalogStoreCodec{TEntry, TPayload}" /> 构造时为 <see langword="true" />，使用旧版仅条目委托构造函数时为 <see langword="false" />）。
+    /// </summary>
+    public bool SupportsHeaderPersistence => _supportsHeaderPersistence;
 
     /// <summary>获取目录文档槽最近一次加载状态。</summary>
     public DocumentLoadStatus CatalogStatus => _catalogSlot.Status;

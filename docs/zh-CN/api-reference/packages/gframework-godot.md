@@ -923,12 +923,14 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `Rect2 WorldBounds { get; }` | 获取当前世界边界矩形。 |
 | 方法 | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | 判定当前帧是否应抑制屏幕边缘滚动（纯托管静态方法，便于单元测试）。 返回：应抑制边缘滚动时返回 `true`。 |
 | 方法 | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | 判定当前帧是否应抑制键盘平移（纯托管静态方法，便于单元测试）。 返回：应抑制键盘平移时返回 `true`。 |
+| 方法 | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | 判定当前帧是否应抑制平滑滚轮缩放（纯托管静态方法，便于单元测试）。 返回：输入阻塞或外部抑制闸门激活时返回 `true`。 |
 | 方法 | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | 夹取帧时间增量以防止断点恢复或长卡顿造成相机位置与缩放瞬移（纯托管静态方法，便于单元测试）。 返回：非负且不超过上限的帧时间增量。 |
 | 方法 | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | 按世界像素跨度计算自适应最小缩放下限（纯托管静态方法，便于单元测试）。 返回：位于 `[AbsoluteMinZoom, DefaultMinZoom]` 之间的缩放下限。 |
 | 方法 | `float ComputePostJumpCooldownRemaining(float currentCooldownSeconds, float deltaSeconds)` | 计算推进 `deltaSeconds` 后的剩余跳转后边缘滚动冷却时间（纯托管静态方法，便于单元测试）。 返回：推进后的剩余冷却秒数（不小于 `0f`）。 |
 | 方法 | `float StepExponentialZoom(float currentZoom, float targetZoom, float speed, float deltaSeconds, float snapThreshold)` | 使用帧率无关指数阻尼 `1 - exp(-speed * dt)` 推进平滑缩放倍率（纯托管静态方法，便于单元测试）。 返回：本帧平滑后的缩放倍率。 |
 | 方法 | `Rect2 GetVisibleWorldRect()` | 获取当前相机在世界坐标系中的可见矩形。 返回：世界坐标系可见矩形。 |
 | 方法 | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | 结合窗口焦点状态与实时鼠标按键物理状态消除粘滞拖拽（纯托管静态方法，便于单元测试）。 返回：修正后的拖拽状态三元组。 |
+| 方法 | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds)` | 评估单帧平滑滚轮缩放状态推进结果（纯托管静态方法，便于单元测试）： 当输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 `currentZoom`、 清除光标锚点标志，防止打开模态弹窗后镜头在背后继续缩放或漂移。 返回：包含本帧输出缩放 `NextZoom`、更新后目标缩放 `NextTargetZoom` 以及是否保留光标锚点 `KeepCursorAnchor` 的三元组。 |
 | 方法 | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | 将世界坐标夹取到含留白的世界边界内（纯托管静态方法，便于单元测试）。 返回：夹取后的世界坐标。 |
 | 方法 | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | 计算以屏幕光标为锚点从 `oldZoom` 缩放到 `newZoom` 后的新相机中心世界坐标， 使光标指向的世界点在缩放前后保持同一屏幕位置（纯托管静态方法，便于单元测试）。 返回：保持光标世界锚点不变的新相机世界坐标。 |
 | 方法 | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | 根据鼠标位置与视口尺寸计算归一化边缘滚动方向向量（纯托管静态方法，便于单元测试）。 返回：各分量在 `[-1, 1]` 范围内的边缘推力向量。 |
@@ -1011,6 +1013,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ShouldIgnoreWheelInput` | — |
 | 字段 | `static readonly StringName ShouldSuppressEdgePan` | — |
 | 字段 | `static readonly StringName ShouldSuppressKeyboardPan` | — |
+| 字段 | `static readonly StringName ShouldSuppressSmoothZoom` | — |
 | 字段 | `static readonly StringName SmoothMoveAndZoom` | — |
 | 字段 | `static readonly StringName SmoothPanToWorld` | — |
 | 字段 | `static readonly StringName StepExponentialZoom` | — |

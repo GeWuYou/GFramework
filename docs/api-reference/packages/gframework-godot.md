@@ -847,12 +847,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Rect2 WorldBounds { get; }` | — |
 | Method | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | — |
 | Method | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | — |
+| Method | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | — |
 | Method | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | — |
 | Method | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | — |
 | Method | `float ComputePostJumpCooldownRemaining(float currentCooldownSeconds, float deltaSeconds)` | — |
 | Method | `float StepExponentialZoom(float currentZoom, float targetZoom, float speed, float deltaSeconds, float snapThreshold)` | — |
 | Method | `Rect2 GetVisibleWorldRect()` | — |
 | Method | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | — |
+| Method | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds)` | — |
 | Method | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | — |
 | Method | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | — |
 | Method | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | — |
@@ -937,6 +939,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ShouldIgnoreWheelInput` | Cached name for the 'ShouldIgnoreWheelInput' method. |
 | Field | `static readonly StringName ShouldSuppressEdgePan` | Cached name for the 'ShouldSuppressEdgePan' method. |
 | Field | `static readonly StringName ShouldSuppressKeyboardPan` | Cached name for the 'ShouldSuppressKeyboardPan' method. |
+| Field | `static readonly StringName ShouldSuppressSmoothZoom` | Cached name for the 'ShouldSuppressSmoothZoom' method. |
 | Field | `static readonly StringName SmoothMoveAndZoom` | Cached name for the 'SmoothMoveAndZoom' method. |
 | Field | `static readonly StringName SmoothPanToWorld` | Cached name for the 'SmoothPanToWorld' method. |
 | Field | `static readonly StringName StepExponentialZoom` | Cached name for the 'StepExponentialZoom' method. |

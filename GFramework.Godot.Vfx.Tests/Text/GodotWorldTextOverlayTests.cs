@@ -92,4 +92,38 @@ public sealed class GodotWorldTextOverlayTests
             Assert.That(baselineNudged.Y, Is.GreaterThanOrEqualTo(110f - 1e-3f));
         });
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotWorldTextControlLayer.ComputeViewportSpaceDrawTransform" /> 能精确抵消父级 HUD
+    ///     平移与非均匀缩放画布变换，并在奇异或非有限变换输入下安全回退为单位矩阵。
+    /// </summary>
+    [Test]
+    public void ComputeViewportSpaceDrawTransform_Should_CancelControlCanvasTransformAndGuardSingularMatrices()
+    {
+        var translatedAndScaled = new Transform2D(
+            new Vector2(2f, 0f),
+            new Vector2(0f, 1.5f),
+            new Vector2(120f, 48f));
+        var drawTransform = GodotWorldTextControlLayer.ComputeViewportSpaceDrawTransform(translatedAndScaled);
+        var composed = translatedAndScaled * drawTransform;
+        var viewportPoint = new Vector2(360f, 210f);
+        var renderedViewportPoint = translatedAndScaled * (drawTransform * viewportPoint);
+
+        var singular = new Transform2D(Vector2.Zero, new Vector2(0f, 1f), new Vector2(10f, 20f));
+        var nonFinite = new Transform2D(new Vector2(float.NaN, 0f), new Vector2(0f, 1f), Vector2.Zero);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(renderedViewportPoint.X, Is.EqualTo(viewportPoint.X).Within(1e-4f));
+            Assert.That(renderedViewportPoint.Y, Is.EqualTo(viewportPoint.Y).Within(1e-4f));
+            Assert.That(composed.X.X, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(composed.X.Y, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(composed.Y.X, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(composed.Y.Y, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(composed.Origin.X, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(composed.Origin.Y, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(GodotWorldTextControlLayer.ComputeViewportSpaceDrawTransform(singular), Is.EqualTo(Transform2D.Identity));
+            Assert.That(GodotWorldTextControlLayer.ComputeViewportSpaceDrawTransform(nonFinite), Is.EqualTo(Transform2D.Identity));
+        });
+    }
 }

@@ -587,6 +587,7 @@ generated: true
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | 使用 `SaveCatalogStoreCodec<T1, T2>` 初始化支持可选目录头部元数据的多槽位存档目录存储器。 |
 | 属性 | `bool AllowLossyPayloadAutoMigration { get; set; }` | 获取或设置是否允许对槽位载荷自动执行有损或降级迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 `false`）。 |
+| 属性 | `bool SupportsHeaderPersistence { get; }` | 获取当前存储实例是否支持持久化 `SaveCatalogHeader` 目录头部元数据 （使用 `SaveCatalogStoreCodec<T1, T2>` 构造时为 `true`，使用旧版仅条目委托构造函数时为 `false`）。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
 | 属性 | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | 获取或设置用于判定目录条目是否被固定（不可被保留策略驱逐）的可选谓词；返回 `true` 的条目受保护不被驱逐。 |
 | 属性 | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | 获取或设置可选的保留驱逐排序比较器；较小（较旧）的未固定条目将优先被驱逐。 为 `null` 时按目录条目的登记先后顺序（FIFO）从最早条目开始驱逐。 |

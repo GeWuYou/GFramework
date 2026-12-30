@@ -538,6 +538,7 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | — |
 | Property | `bool AllowLossyPayloadAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool SupportsHeaderPersistence { get; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
 | Property | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | — |
 | Property | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | — |

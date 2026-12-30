@@ -82,12 +82,22 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>目录头部更新并持久化成功返回 <see langword="true" />。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="updateHeader" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="NotSupportedException">
+    ///     当前实例通过旧版仅条目委托构造函数创建（<see cref="SupportsHeaderPersistence" /> 为 <see langword="false" />），
+    ///     底层目录序列化器不会持久化 <see cref="SaveCatalogHeader" /> 时抛出。
+    /// </exception>
     public async Task<bool> UpdateCatalogHeaderAsync(
         Action<SaveCatalogHeader> updateHeader,
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(updateHeader);
+        if (!_supportsHeaderPersistence)
+        {
+            throw new NotSupportedException(
+                "Catalog header persistence is not supported when SaveCatalogStore is constructed with entries-only delegate constructors. " +
+                "Construct SaveCatalogStore with a SaveCatalogStoreCodec (for example, SaveCatalogStoreCodec.CreateJsonEnvelopeUtf8) to persist SaveCatalogHeader metadata.");
+        }
 
         using var gateLease = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         await EnsureCatalogLoadedLockedAsync(cancellationToken).ConfigureAwait(false);

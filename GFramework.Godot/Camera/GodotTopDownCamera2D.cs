@@ -189,6 +189,61 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     /// <summary>
+    ///     判定当前帧是否应抑制平滑滚轮缩放（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="isInputBlocked">是否处于显式输入阻塞态。</param>
+    /// <param name="externalGateSuppressed">外部抑制闸门回调是否返回 <see langword="true" />。</param>
+    /// <returns>输入阻塞或外部抑制闸门激活时返回 <see langword="true" />。</returns>
+    public static bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)
+    {
+        return isInputBlocked || externalGateSuppressed;
+    }
+
+    /// <summary>
+    ///     评估单帧平滑滚轮缩放状态推进结果（纯托管静态方法，便于单元测试）：
+    ///     当输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 <paramref name="currentZoom" />、
+    ///     清除光标锚点标志，防止打开模态弹窗后镜头在背后继续缩放或漂移。
+    /// </summary>
+    /// <param name="currentZoom">当前缩放倍率。</param>
+    /// <param name="targetZoom">排队中的平滑目标缩放倍率。</param>
+    /// <param name="useCursorAnchor">当前是否启用光标锚点缩放补偿。</param>
+    /// <param name="isInputBlocked">是否处于显式输入阻塞态。</param>
+    /// <param name="externalGateSuppressed">外部抑制闸门回调是否返回 <see langword="true" />。</param>
+    /// <param name="minZoom">允许的最小缩放倍率。</param>
+    /// <param name="maxZoom">允许的最大缩放倍率。</param>
+    /// <param name="smoothZoomSpeed">平滑指数缩放速率系数。</param>
+    /// <param name="deltaSeconds">夹取后的帧时间增量（秒）。</param>
+    /// <returns>
+    ///     包含本帧输出缩放 <c>NextZoom</c>、更新后目标缩放 <c>NextTargetZoom</c> 以及是否保留光标锚点 <c>KeepCursorAnchor</c> 的三元组。
+    /// </returns>
+    public static (float NextZoom, float NextTargetZoom, bool KeepCursorAnchor) ResolveSmoothZoomFrame(
+        float currentZoom,
+        float targetZoom,
+        bool useCursorAnchor,
+        bool isInputBlocked,
+        bool externalGateSuppressed,
+        float minZoom,
+        float maxZoom,
+        float smoothZoomSpeed,
+        float deltaSeconds)
+    {
+        if (ShouldSuppressSmoothZoom(isInputBlocked, externalGateSuppressed))
+        {
+            return (currentZoom, currentZoom, false);
+        }
+
+        var clampedTarget = Math.Clamp(targetZoom, minZoom, maxZoom);
+        if (MathF.Abs(clampedTarget - currentZoom) <= 0.0001f)
+        {
+            return (currentZoom, clampedTarget, false);
+        }
+
+        var nextZoom = StepExponentialZoom(currentZoom, clampedTarget, smoothZoomSpeed, deltaSeconds);
+        var keepAnchor = useCursorAnchor && MathF.Abs(clampedTarget - nextZoom) > 0.0001f;
+        return (nextZoom, clampedTarget, keepAnchor);
+    }
+
+    /// <summary>
     ///     判定当前帧是否应抑制键盘平移（纯托管静态方法，便于单元测试）。
     /// </summary>
     /// <param name="isInputBlocked">是否处于显式输入阻塞态。</param>
@@ -631,19 +686,16 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
 
         ReconcileStickyDragState();
-        UpdateSmoothZoom(dt);
 
         var externalSuppressed = IsExternallySuppressed();
-        if (_inputBlocked || externalSuppressed)
+        if (ShouldSuppressSmoothZoom(_inputBlocked, externalSuppressed))
         {
-            if (externalSuppressed)
-            {
-                ClearDragState();
-            }
-
-            _edgePanHoldTime = 0f;
+            ClearDragState();
+            SyncTargetZoom(Zoom.X);
             return;
         }
+
+        UpdateSmoothZoom(dt, externalSuppressed);
 
         var isTextInputFocused = GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit;
         if (!ShouldSuppressKeyboardPan(
@@ -743,7 +795,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Zoom and Position.")]
-    private void UpdateSmoothZoom(float dt)
+    private void UpdateSmoothZoom(float dt, bool externalSuppressed)
     {
         if (!_options.SmoothZoomEnabled || !_hasTargetZoom || HasSmoothPanTween)
         {
@@ -751,15 +803,24 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
 
         var currentZoom = Zoom.X;
-        var clampedTarget = Math.Clamp(_targetZoom, _minZoom, _options.MaxZoom);
-        if (MathF.Abs(clampedTarget - currentZoom) <= 0.0001f)
+        var (nextZoom, nextTargetZoom, keepCursorAnchor) = ResolveSmoothZoomFrame(
+            currentZoom,
+            _targetZoom,
+            _useCursorAnchorForSmoothZoom,
+            _inputBlocked,
+            externalSuppressed,
+            _minZoom,
+            _options.MaxZoom,
+            _options.SmoothZoomSpeed,
+            dt);
+        _targetZoom = nextTargetZoom;
+        if (MathF.Abs(nextZoom - currentZoom) <= 0.00001f)
         {
-            _useCursorAnchorForSmoothZoom = false;
+            _useCursorAnchorForSmoothZoom = keepCursorAnchor;
             return;
         }
 
-        var nextZoom = StepExponentialZoom(currentZoom, clampedTarget, _options.SmoothZoomSpeed, dt);
-        if (_useCursorAnchorForSmoothZoom && _options.ZoomTowardCursor && MathF.Abs(nextZoom - currentZoom) > 0.00001f)
+        if (_useCursorAnchorForSmoothZoom && _options.ZoomTowardCursor)
         {
             Position = ComputeCursorAnchoredZoomPosition(
                 Position,
@@ -771,10 +832,7 @@ public partial class GodotTopDownCamera2D : Camera2D
 
         Zoom = new Vector2(nextZoom, nextZoom);
         ClampToBounds();
-        if (MathF.Abs(clampedTarget - nextZoom) <= 0.0001f)
-        {
-            _useCursorAnchorForSmoothZoom = false;
-        }
+        _useCursorAnchorForSmoothZoom = keepCursorAnchor;
     }
 
     /// <summary>立即取消正在进行的平滑运镜或缩放补间。</summary>

@@ -154,6 +154,37 @@ public partial class GodotWorldTextControlLayer : Control
         Step(deltaSeconds);
     }
 
+    /// <summary>
+    ///     计算用于抵消当前控件画布全局变换（<see cref="CanvasItem.GetGlobalTransformWithCanvas" />）的绘制矩阵（纯托管静态方法，便于单元测试），
+    ///     使投影后的视口像素坐标直接在 1:1 视口坐标系下渲染，避免重复叠加父级 HUD 控件平移/缩放或世界画布相机变换。
+    /// </summary>
+    /// <param name="globalTransformWithCanvas">控件当前的画布全局变换矩阵。</param>
+    /// <returns>
+    ///     非奇异时返回 <paramref name="globalTransformWithCanvas" /> 的仿射逆矩阵；
+    ///     若变换矩阵包含非有限分量或行列式接近零（奇异变换），则安全回退为 <see cref="Transform2D.Identity" />。
+    /// </returns>
+    public static Transform2D ComputeViewportSpaceDrawTransform(Transform2D globalTransformWithCanvas)
+    {
+        if (!float.IsFinite(globalTransformWithCanvas.X.X) ||
+            !float.IsFinite(globalTransformWithCanvas.X.Y) ||
+            !float.IsFinite(globalTransformWithCanvas.Y.X) ||
+            !float.IsFinite(globalTransformWithCanvas.Y.Y) ||
+            !float.IsFinite(globalTransformWithCanvas.Origin.X) ||
+            !float.IsFinite(globalTransformWithCanvas.Origin.Y))
+        {
+            return Transform2D.Identity;
+        }
+
+        var determinant = (globalTransformWithCanvas.X.X * globalTransformWithCanvas.Y.Y) -
+                          (globalTransformWithCanvas.X.Y * globalTransformWithCanvas.Y.X);
+        if (!float.IsFinite(determinant) || MathF.Abs(determinant) <= 1e-6f)
+        {
+            return Transform2D.Identity;
+        }
+
+        return globalTransformWithCanvas.AffineInverse();
+    }
+
     /// <inheritdoc />
     public override void _Draw()
     {
@@ -171,7 +202,7 @@ public partial class GodotWorldTextControlLayer : Control
         var canvasTransform = WorldCanvasTransformProvider is not null
             ? WorldCanvasTransformProvider()
             : GetViewport()?.GetCanvasTransform() ?? Transform2D.Identity;
-        var clampBounds = ViewportClampRect ?? new Rect2(Vector2.Zero, Size);
+        var clampBounds = ViewportClampRect ?? (GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, Size));
         var stringOutlineSize = GodotWorldTextOverlay.ResolveStringOutlineSize(
             UseStringOutline,
             OutlineSizePx,
@@ -183,10 +214,19 @@ public partial class GodotWorldTextControlLayer : Control
             GodotWorldTextOverlay.GetFourWayOutlineOffsets(OutlineThicknessPx, outlineOffsets);
         }
 
-        var entries = _aggregator.Entries;
-        for (var i = 0; i < entries.Count; i++)
+        // 抵消当前 Control 及其父级 HUD/世界画布的全局变换，使投影后的视口像素坐标以 1:1 比例准确绘制。
+        DrawSetTransformMatrix(ComputeViewportSpaceDrawTransform(GetGlobalTransformWithCanvas()));
+        try
         {
-            DrawControlEntry(font, entries[i], canvasTransform, clampBounds, stringOutlineSize, outlineOffsets);
+            var entries = _aggregator.Entries;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                DrawControlEntry(font, entries[i], canvasTransform, clampBounds, stringOutlineSize, outlineOffsets);
+            }
+        }
+        finally
+        {
+            DrawSetTransformMatrix(Transform2D.Identity);
         }
     }
 

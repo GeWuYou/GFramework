@@ -1264,6 +1264,7 @@ generated: true
 | 属性 | `int OutlineSizePx { get; set; }` | 获取或设置原生描边像素宽度（默认 `2`）。 |
 | 属性 | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | 获取或设置需要避让的屏幕空间 HUD 矩形集合。 |
 | 属性 | `Rect2? ViewportClampRect { get; set; }` | 获取或设置可选的视口夹取矩形；为空时默认使用当前控件的可见矩形。 |
+| 方法 | `Transform2D ComputeViewportSpaceDrawTransform(Transform2D globalTransformWithCanvas)` | 计算用于抵消当前控件画布全局变换（`CanvasItem.GetGlobalTransformWithCanvas()`）的绘制矩阵（纯托管静态方法，便于单元测试）， 使投影后的视口像素坐标直接在 1:1 视口坐标系下渲染，避免重复叠加父级 HUD 控件平移/缩放或世界画布相机变换。 返回：非奇异时返回 `globalTransformWithCanvas` 的仿射逆矩阵； 若变换矩阵包含非有限分量或行列式接近零（奇异变换），则安全回退为 `Transform2D.Identity`。 |
 | 方法 | `void _Draw()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
@@ -1294,6 +1295,7 @@ generated: true
 | 字段 | `static readonly StringName _Draw` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ComputeViewportSpaceDrawTransform` | — |
 | 字段 | `static readonly StringName Step` | — |
 | 字段 | `static readonly StringName Update` | — |
 

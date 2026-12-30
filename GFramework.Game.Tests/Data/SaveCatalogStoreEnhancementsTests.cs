@@ -70,12 +70,73 @@ public sealed class SaveCatalogStoreEnhancementsTests
         _ = await reopened.LoadCatalogAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
         {
+            Assert.That(reopened.SupportsHeaderPersistence, Is.True);
             Assert.That(reopened.Header.FormatVersion, Is.EqualTo(2));
             Assert.That(reopened.Header.ActiveSlotId, Is.EqualTo("s1"));
             Assert.That(reopened.Header.UpdatedAtUtc, Is.EqualTo(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero)));
             Assert.That(reopened.Header.Metadata["region"], Is.EqualTo("eu"));
             Assert.That(reopened.FindEntry("s1")?.Label, Is.EqualTo("Legacy"));
         });
+    }
+
+    /// <summary>验证旧版仅条目委托构造函数不支持持久化目录头部，调用 UpdateCatalogHeaderAsync 时显式抛出 NotSupportedException。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task UpdateCatalogHeaderAsync_Should_ThrowNotSupportedExceptionForLegacyEntriesOnlyConstructors()
+    {
+        var storage = new InMemoryStorage();
+        using var textStore = new SaveCatalogStore<CatalogSlotEntry, SlotPayload>(
+            storage,
+            "saves/legacy_text_catalog.json",
+            static entries => JsonSerializer.Serialize(entries),
+            static text =>
+            {
+                var entries = JsonSerializer.Deserialize<List<CatalogSlotEntry>>(text);
+                return entries is not null
+                    ? DocumentParseResult.Valid(entries)
+                    : DocumentParseResult.Corrupt<List<CatalogSlotEntry>>("Null catalog entries.");
+            },
+            static entry => entry.SlotId,
+            static entry => entry.PayloadKey,
+            static payload => Encoding.UTF8.GetString(SerializePayloadUtf8(payload).Span),
+            static text => ParsePayloadUtf8(Encoding.UTF8.GetBytes(text)));
+
+        using var utf8Store = new SaveCatalogStore<CatalogSlotEntry, SlotPayload>(
+            storage,
+            "saves/legacy_utf8_catalog.json",
+            SerializeEntriesUtf8,
+            ParseEntriesUtf8,
+            static entry => entry.SlotId,
+            static entry => entry.PayloadKey,
+            SerializePayloadUtf8,
+            ParsePayloadUtf8);
+
+        var delegateInvoked = false;
+        var textException = Assert.ThrowsAsync<NotSupportedException>(() =>
+            textStore.UpdateCatalogHeaderAsync(header =>
+            {
+                delegateInvoked = true;
+                header.ActiveSlotId = "s1";
+            }));
+        var utf8Exception = Assert.ThrowsAsync<NotSupportedException>(() =>
+            utf8Store.UpdateCatalogHeaderAsync(header =>
+            {
+                delegateInvoked = true;
+                header.FormatVersion = 2;
+            }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(textStore.SupportsHeaderPersistence, Is.False);
+            Assert.That(utf8Store.SupportsHeaderPersistence, Is.False);
+            Assert.That(textException, Is.Not.Null);
+            Assert.That(utf8Exception, Is.Not.Null);
+            Assert.That(delegateInvoked, Is.False);
+            Assert.That(textStore.Header.ActiveSlotId, Is.Null);
+            Assert.That(utf8Store.Header.FormatVersion, Is.EqualTo(1));
+        });
+
+        await Task.CompletedTask.ConfigureAwait(false);
     }
 
     /// <summary>验证仅更新条目元数据与目录头部时不读取也不重写重型载荷文件，并拒绝偷偷篡改槽位标识或载荷键。</summary>

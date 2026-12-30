@@ -114,4 +114,58 @@ public sealed class GodotTopDownCameraV2Tests
             Assert.That(GodotTopDownCamera2D.ShouldSuppressEdgePan(isInputBlocked: false, edgePanEnabled: true, edgePanSuppressed: false, isHoveringBlockingGui: false, suppressOverGui: true, externalGateSuppressed: false), Is.False);
         });
     }
+
+    /// <summary>
+    ///     验证当相机输入被阻塞或外部抑制闸门（如模态弹窗）激活时，排队中的平滑滚轮缩放立即冻结并将目标缩放吸附回当前值，
+    ///     避免弹窗后镜头继续变化或关闭弹窗后继续补缩放。
+    /// </summary>
+    [Test]
+    public void ResolveSmoothZoomFrame_Should_FreezeAndSnapQueuedZoomWhenBlockedOrExternallySuppressed()
+    {
+        var blocked = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+            currentZoom: 1.25f,
+            targetZoom: 2.0f,
+            useCursorAnchor: true,
+            isInputBlocked: true,
+            externalGateSuppressed: false,
+            minZoom: 0.5f,
+            maxZoom: 3.0f,
+            smoothZoomSpeed: 12f,
+            deltaSeconds: 0.016f);
+
+        var externallySuppressed = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+            currentZoom: 1.25f,
+            targetZoom: 2.0f,
+            useCursorAnchor: true,
+            isInputBlocked: false,
+            externalGateSuppressed: true,
+            minZoom: 0.5f,
+            maxZoom: 3.0f,
+            smoothZoomSpeed: 12f,
+            deltaSeconds: 0.016f);
+
+        var (NextZoom, NextTargetZoom, KeepCursorAnchor) = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+            currentZoom: 1.25f,
+            targetZoom: 2.0f,
+            useCursorAnchor: true,
+            isInputBlocked: false,
+            externalGateSuppressed: false,
+            minZoom: 0.5f,
+            maxZoom: 3.0f,
+            smoothZoomSpeed: 12f,
+            deltaSeconds: 0.016f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressSmoothZoom(isInputBlocked: true, externalGateSuppressed: false), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressSmoothZoom(isInputBlocked: false, externalGateSuppressed: true), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressSmoothZoom(isInputBlocked: false, externalGateSuppressed: false), Is.False);
+
+            Assert.That(blocked, Is.EqualTo((1.25f, 1.25f, false)));
+            Assert.That(externallySuppressed, Is.EqualTo((1.25f, 1.25f, false)));
+            Assert.That(NextZoom, Is.GreaterThan(1.25f).And.LessThan(2.0f));
+            Assert.That(NextTargetZoom, Is.EqualTo(2.0f));
+            Assert.That(KeepCursorAnchor, Is.True);
+        });
+    }
 }

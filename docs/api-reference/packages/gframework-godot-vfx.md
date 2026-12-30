@@ -1171,6 +1171,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int OutlineSizePx { get; set; }` | — |
 | Property | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | — |
 | Property | `Rect2? ViewportClampRect { get; set; }` | — |
+| Method | `Transform2D ComputeViewportSpaceDrawTransform(Transform2D globalTransformWithCanvas)` | — |
 | Method | `void _Draw()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
@@ -1203,6 +1204,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Draw` | Cached name for the '_Draw' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ComputeViewportSpaceDrawTransform` | Cached name for the 'ComputeViewportSpaceDrawTransform' method. |
 | Field | `static readonly StringName Step` | Cached name for the 'Step' method. |
 | Field | `static readonly StringName Update` | Cached name for the 'Update' method. |
 
