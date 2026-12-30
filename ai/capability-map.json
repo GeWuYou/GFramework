@@ -335,5 +335,228 @@
       "whenNotToUse": "Skip for offline single-player games; add GeWuYou.GFramework.Godot.Networking or Networking.Steam only when multiplayer or Steam APIs are needed.",
       "skill": "gframework-gameplay-determinism"
     }
+  ],
+  "generatedSymbols": [
+    {
+      "name": "GFramework.Godot.Generated.AudioBuses",
+      "shortName": "AudioBuses",
+      "aliases": ["AudioBuses"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["default_bus_layout.tres"],
+      "summary": "Compile-time constants for every Godot audio bus declared in default_bus_layout.tres (including Master), eliminating hardcoded bus name strings.",
+      "members": [
+        { "kind": "field", "signature": "public const string Master = \"Master\"", "summary": "Always emitted for the root Master audio bus." },
+        { "kind": "field", "signature": "public const string <BusName>", "summary": "One compile-time constant per bus defined in default_bus_layout.tres." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.Generated.InputActions",
+      "shortName": "InputActions",
+      "aliases": ["InputActions"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["project.godot"],
+      "summary": "Compile-time constants for every [input] action in project.godot; paired with GF_Godot_002 analyzer and CodeFix.",
+      "members": [
+        { "kind": "field", "signature": "public const string <ActionName>", "summary": "One compile-time constant per input action declared under [input] in project.godot." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.Generated.LayerNames",
+      "shortName": "LayerNames",
+      "aliases": ["LayerNames"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["project.godot"],
+      "summary": "Compile-time layer name constants, 1-based layer indices (*Layer), and bitmasks (*Mask) generated from [layer_names] in project.godot.",
+      "members": [
+        { "kind": "field", "signature": "public const string <Name>", "summary": "Configured display name of the layer." },
+        { "kind": "field", "signature": "public const int <Name>Layer", "summary": "1-based layer index for Godot collision/render layer APIs." },
+        { "kind": "field", "signature": "public const uint <Name>Mask", "summary": "Bitmask (1u << (index - 1)) for Godot collision/render masks." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.Generated.LocalizationKeys",
+      "shortName": "LocalizationKeys",
+      "aliases": ["LocalizationKeys"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["localization/**/*.po"],
+      "summary": "Compile-time partial static class of typed localization key constants generated from .po catalogs; paired with GF_Godot_005 analyzer/CodeFix and extensible with partial stubs for stripped builds.",
+      "members": [
+        { "kind": "field", "signature": "public const string RawKeyPattern", "summary": "Generated regex matching unlocalized raw key prefixes for GodotUiReadabilityProbe." },
+        { "kind": "type", "signature": "public static partial class <Domain>", "summary": "Nested static partial classes grouping dotted keys by prefix (for example LocalizationKeys.L10n.MenuPlay)." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.Generated.TypedLocalizationAccessor",
+      "shortName": "TypedLocalizationAccessor",
+      "aliases": ["TypedLocalizationAccessor"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["localization/**/*.po"],
+      "summary": "Compile-time strongly-typed localization accessor generated from .po catalogs with format-argument arity checked at build time.",
+      "members": [
+        { "kind": "constructor", "signature": "TypedLocalizationAccessor(ILocalizationService localizationService)", "summary": "Wraps an ILocalizationService for strongly-typed key and formatted string lookups." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.SceneTreeAttribute",
+      "shortName": "SceneTreeAttribute",
+      "aliases": ["SceneTree", "[SceneTree]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["**/*.tscn"],
+      "summary": "Generates a strongly-typed lazy-cached Nodes accessor on a partial Godot.Node from its matching .tscn scene, resolving child scripts and instanced sub-scene root scripts.",
+      "members": [
+        { "kind": "constructor", "signature": "SceneTreeAttribute()", "summary": "Auto-matches the .tscn file by root script path or sibling snake_case filename." },
+        { "kind": "constructor", "signature": "SceneTreeAttribute(string scenePath)", "summary": "Binds to an explicit .tscn filename, relative path, or res:// path." },
+        { "kind": "property", "signature": "bool UniqueNamesOnly { get; set; } = true", "summary": "When true, emits only unique_name_in_owner nodes; when false, also emits direct children of the root." },
+        { "kind": "property", "signature": "SceneTreeNodes Nodes { get; }", "summary": "Generated lazy-cached strongly-typed node accessor container with ClearCache()." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.GetNodeAttribute",
+      "shortName": "GetNodeAttribute",
+      "aliases": ["GetNode", "[GetNode]", "NodeLookupMode"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["**/*.tscn (optional for compile-time validation)"],
+      "summary": "Injects typed Godot node fields during _Ready() with compile-time path and type validation against matching .tscn scenes.",
+      "members": [
+        { "kind": "constructor", "signature": "GetNodeAttribute()", "summary": "Infers unique-name node path from the field name." },
+        { "kind": "constructor", "signature": "GetNodeAttribute(string path)", "summary": "Uses an explicit node path (%UniqueName, relative, or absolute)." },
+        { "kind": "property", "signature": "string? Path { get; set; }", "summary": "Optional explicit node path." },
+        { "kind": "property", "signature": "bool Required { get; set; } = true", "summary": "Defaults to false on nullable fields (GetNodeOrNull) when unset." },
+        { "kind": "property", "signature": "NodeLookupMode Lookup { get; set; } = NodeLookupMode.Auto", "summary": "Lookup mode: Auto, UniqueName, RelativePath, or AbsolutePath." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.BindNodeSignalAttribute",
+      "shortName": "BindNodeSignalAttribute",
+      "aliases": ["BindNodeSignal", "[BindNodeSignal]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates deterministic signal subscription and unsubscription wiring between a Godot node field and a handler method.",
+      "members": [
+        { "kind": "constructor", "signature": "BindNodeSignalAttribute(string nodeFieldName, string signalName)", "summary": "Binds the annotated method to the specified signal on the named node field." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.AutoLoadAttribute",
+      "shortName": "AutoLoadAttribute",
+      "aliases": ["AutoLoad", "[AutoLoad]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["project.godot"],
+      "summary": "Generates typed AutoLoad singleton accessors validated against [autoload] entries in project.godot.",
+      "members": [
+        { "kind": "constructor", "signature": "AutoLoadAttribute(string name)", "summary": "Binds the Godot.Node class to the named AutoLoad entry in project.godot." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.UI.AutoSceneAttribute",
+      "shortName": "AutoSceneAttribute",
+      "aliases": ["AutoScene", "[AutoScene]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates ISceneBehavior wiring for a partial Godot.Node scene entry point.",
+      "members": [
+        { "kind": "constructor", "signature": "AutoSceneAttribute(string sceneKey)", "summary": "Associates the partial Godot.Node with a registered scene key." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Godot.SourceGenerators.Abstractions.UI.AutoRegisterExportedCollectionsAttribute",
+      "shortName": "AutoRegisterExportedCollectionsAttribute",
+      "aliases": ["AutoRegisterExportedCollections", "[AutoRegisterExportedCollections]", "RegisterExportedCollection", "[RegisterExportedCollection]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates boilerplate registration loops for Godot [Export] collections annotated with [RegisterExportedCollection].",
+      "members": [
+        { "kind": "constructor", "signature": "AutoRegisterExportedCollectionsAttribute()", "summary": "Enables generated collection registration on the partial class." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Core.SourceGenerators.Abstractions.PriorityAttribute",
+      "shortName": "PriorityAttribute",
+      "aliases": ["Priority", "[Priority]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Core.SourceGenerators",
+      "bundledIn": [],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates IPrioritized implementation returning a compile-time priority integer without reflection.",
+      "members": [
+        { "kind": "constructor", "signature": "PriorityAttribute(int priority)", "summary": "Sets the generated IPrioritized.Priority value." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Core.SourceGenerators.Abstractions.Enums.GenerateEnumExtensionsAttribute",
+      "shortName": "GenerateEnumExtensionsAttribute",
+      "aliases": ["GenerateEnumExtensions", "[GenerateEnumExtensions]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Core.SourceGenerators",
+      "bundledIn": [],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates allocation-free, NativeAOT-safe enum name, parsing, and flag helpers.",
+      "members": [
+        { "kind": "constructor", "signature": "GenerateEnumExtensionsAttribute()", "summary": "Emits fast switch-based enum helper methods alongside the enum." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Game.SourceGenerators.Abstractions.GenerateSettingsDataAttribute",
+      "shortName": "GenerateSettingsDataAttribute",
+      "aliases": ["GenerateSettingsData", "[GenerateSettingsData]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Game.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates settings section boilerplate, dirty notifications, and reset helpers for SettingsModel<T>.",
+      "members": [
+        { "kind": "constructor", "signature": "GenerateSettingsDataAttribute()", "summary": "Generates ISettingsSection implementation for the annotated partial settings data class." }
+      ],
+      "skill": "gframework-persistence-saves"
+    },
+    {
+      "name": "GFramework.Cqrs.Generated.CqrsRegistration",
+      "shortName": "CqrsRegistration",
+      "aliases": ["CqrsRegistration", "CreateRegistry"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Cqrs.SourceGenerators",
+      "bundledIn": [],
+      "requiredAdditionalFiles": [],
+      "summary": "Generates zero-reflection NativeAOT handler registry factory CqrsRegistration.CreateRegistry() for services.AddCqrsHandlers(...).",
+      "members": [
+        { "kind": "method", "signature": "public static ICqrsHandlerRegistry CreateRegistry()", "summary": "Creates the compile-time registered CQRS handler map with zero assembly scanning." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    }
   ]
 }

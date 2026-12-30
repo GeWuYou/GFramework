@@ -360,7 +360,11 @@ class ApiSearchAndShowTests(unittest.TestCase):
                 invoked_cmd = run_mock.call_args[0][0]
                 self.assertEqual(
                     invoked_cmd,
-                    ["dnx", "dotnet-inspect", "-y", "--", "type", "GFramework.Core.Architecture.Architecture", "--dll", dll_expected],
+                    [
+                        "dnx", "-y", "dotnet-inspect", "--", "member",
+                        "GFramework.Core.Architecture.Architecture",
+                        "--library", dll_expected, "--offline", "-v", "d",
+                    ],
                 )
 
                 # 2. Show method with missing dnx (graceful note, no crash)
@@ -433,6 +437,210 @@ class ApiSearchAndShowTests(unittest.TestCase):
                     self.assertEqual(payload["xmlId"], "T:GFramework.Gameplay.Grid.UniformSpatialHashGrid`1")
                     self.assertEqual(len(payload["members"]), 1)
                     self.assertTrue(any(c["id"] == "gameplay-grid" for c in payload["capabilities"]))
+
+    def test_api_shorthand_routes_symbol_directly_to_show_and_preserves_search_and_help(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, _ = _create_fake_workspace(Path(tmp))
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                rc, out, err = _run_cli(["--root", str(repo), "api", "Architecture", "--json"])
+                self.assertEqual(rc, 0, err)
+                payload = json.loads(out)
+                self.assertTrue(payload["found"])
+                self.assertEqual(payload["name"], "GFramework.Core.Architecture.Architecture")
+
+                rc_flag, out_flag, err_flag = _run_cli(["--root", str(repo), "api", "--json", "Architecture"])
+                self.assertEqual(rc_flag, 0, err_flag)
+                self.assertEqual(json.loads(out_flag)["name"], "GFramework.Core.Architecture.Architecture")
+
+                rc_search, out_search, err_search = _run_cli(["--root", str(repo), "api", "search", "Architecture", "--json"])
+                self.assertEqual(rc_search, 0, err_search)
+                self.assertIn("results", json.loads(out_search))
+
+                with self.assertRaises(SystemExit) as help_exc:
+                    _run_cli(["api", "--help"])
+                self.assertEqual(help_exc.exception.code, 0)
+
+    def test_api_show_signatures_retries_transient_lock_error_and_filters_godot_xml_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, nuget = _create_fake_workspace(Path(tmp))
+            core_xml = nuget / "gewuyou.gframework.core/5.1.0/lib/net10.0/GeWuYou.GFramework.Core.xml"
+            existing_xml = core_xml.read_text(encoding="utf-8")
+            godot_noise = (
+                '    <member name="T:GFramework.Godot.UI.SamplePopover">\n'
+                '      <summary>Sample popover.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Godot.UI.SamplePopover.Show(System.String)">\n'
+                '      <summary>Shows the popover.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Godot.UI.SamplePopover.GetGodotMethodList">\n'
+                '      <summary>Generated Godot metadata.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Godot.UI.SamplePopover.GetGodotPropertyList">\n'
+                '      <summary>Generated Godot metadata.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Godot.UI.SamplePopover.SaveGodotObjectData(Godot.Bridge.GodotSerializationInfo)">\n'
+                '      <summary>Generated Godot serialization.</summary>\n'
+                '    </member>\n'
+                '    <member name="M:GFramework.Godot.UI.SamplePopover.RestoreGodotObjectData(Godot.Bridge.GodotSerializationInfo)">\n'
+                '      <summary>Generated Godot serialization.</summary>\n'
+                '    </member>\n'
+                '    <member name="T:GFramework.Godot.UI.SamplePopover.MethodName">\n'
+                '      <summary>Generated method names.</summary>\n'
+                '    </member>\n'
+                '    <member name="F:GFramework.Godot.UI.SamplePopover.MethodName.Show">\n'
+                '      <summary>Generated method name field.</summary>\n'
+                '    </member>\n'
+            )
+            core_xml.write_text(existing_xml.replace("</members>", godot_noise + "  </members>"), encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                rc, out, err = _run_cli(["--root", str(repo), "api", "show", "SamplePopover", "--json"])
+                self.assertEqual(rc, 0, err)
+                payload = json.loads(out)
+                member_names = [m["name"] for m in payload["members"]]
+                self.assertEqual(member_names, ["Show"])
+                self.assertEqual(payload["members"][0]["signature"], "Show(string)")
+
+                # Search must also exclude Godot-generated noise types/methods
+                rc_s, out_s, err_s = _run_cli(["--root", str(repo), "api", "search", "GetGodotMethodList", "--json"])
+                self.assertEqual(rc_s, 0, err_s)
+                self.assertEqual(json.loads(out_s)["results"], [])
+
+                # Transient file lock failure retries once and succeeds
+                lock_fail = subprocess.CompletedProcess(
+                    args=["dnx"],
+                    returncode=1,
+                    stdout="",
+                    stderr="System.IO.IOException: The process cannot access the file because it is being used by another process.",
+                )
+                ok_proc = subprocess.CompletedProcess(args=["dnx"], returncode=0, stdout="| Show | void |", stderr="")
+                with (
+                    mock.patch.object(ai_query.shutil, "which", return_value="/usr/bin/dnx"),
+                    mock.patch.object(ai_query.time, "sleep") as sleep_mock,
+                    mock.patch.object(ai_query.subprocess, "run", side_effect=[lock_fail, ok_proc]) as run_mock,
+                ):
+                    rc_sig, out_sig, err_sig = _run_cli([
+                        "--root", str(repo), "api", "show", "SamplePopover", "--signatures", "--json",
+                    ])
+                self.assertEqual(rc_sig, 0, err_sig)
+                sig_payload = json.loads(out_sig)["signatures"]
+                self.assertTrue(sig_payload["available"])
+                self.assertEqual(run_mock.call_count, 2)
+                sleep_mock.assert_called_once()
+
+    def test_api_search_and_show_resolve_zero_dll_generated_symbols(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        cap_map = repo_root / "ai" / "capability-map.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, _ = _create_fake_workspace(Path(tmp))
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                for query, expected_name in (
+                    ("AudioBuses", "GFramework.Godot.Generated.AudioBuses"),
+                    ("InputActions", "GFramework.Godot.Generated.InputActions"),
+                    ("SceneTree", "GFramework.Godot.SourceGenerators.Abstractions.SceneTreeAttribute"),
+                    ("GetNode", "GFramework.Godot.SourceGenerators.Abstractions.GetNodeAttribute"),
+                    ("BindNodeSignal", "GFramework.Godot.SourceGenerators.Abstractions.BindNodeSignalAttribute"),
+                ):
+                    rc, out, err = _run_cli([
+                        "--root", str(repo), "api", "search", query,
+                        "--capability-map", str(cap_map), "--json",
+                    ])
+                    self.assertEqual(rc, 0, f"{query}: {err}")
+                    results = json.loads(out)["results"]
+                    hit = next((r for r in results if r.get("source") == "generated_symbol" and r.get("name") == expected_name), None)
+                    self.assertIsNotNone(hit, f"Expected generated_symbol {expected_name} for query {query}")
+                    self.assertTrue(hit["installed"], f"Expected {expected_name} installed via Godot.All")
+
+                for show_target, expected_name in (
+                    ("AudioBuses", "GFramework.Godot.Generated.AudioBuses"),
+                    ("[SceneTree]", "GFramework.Godot.SourceGenerators.Abstractions.SceneTreeAttribute"),
+                    ("LocalizationKeys.RawKeyPattern", "GFramework.Godot.Generated.LocalizationKeys"),
+                ):
+                    rc_sh, out_sh, err_sh = _run_cli([
+                        "--root", str(repo), "api", "show", show_target,
+                        "--capability-map", str(cap_map), "--json",
+                    ])
+                    self.assertEqual(rc_sh, 0, f"{show_target}: {err_sh}")
+                    sh_payload = json.loads(out_sh)
+                    self.assertTrue(sh_payload["found"])
+                    self.assertEqual(sh_payload["name"], expected_name)
+                    self.assertTrue(sh_payload["members"])
+
+    def test_stale_project_assets_older_than_lockfile_uses_lockfile_and_warns_without_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "post-pull-repo"
+            nuget = tmp_path / "nuget"
+            repo.mkdir()
+            nuget.mkdir()
+
+            # Pre-pull stale project.assets.json at 5.1.0
+            assets_path = repo / "game/.godot/mono/temp/obj/project.assets.json"
+            _write_json(
+                assets_path,
+                {
+                    "version": 3,
+                    "libraries": {
+                        "GeWuYou.GFramework.Godot.All/5.1.0": {"type": "package"},
+                        "GeWuYou.GFramework.Analyzers/5.1.0": {"type": "package"},
+                    },
+                    "project": {"restore": {"projectName": "SampleGame", "packagesPath": str(nuget)}},
+                },
+            )
+            os.utime(assets_path, (1_700_000_000, 1_700_000_000))
+
+            # Post-pull git-tracked lockfiles upgraded to 5.2.0 (newer mtime)
+            game_lock = repo / "game/packages.Release.lock.json"
+            (repo / "game/SampleGame.csproj").write_text("<Project />", encoding="utf-8")
+            _write_json(
+                game_lock,
+                {
+                    "version": 1,
+                    "dependencies": {
+                        "net10.0": {
+                            "GeWuYou.GFramework.Godot.All": {"type": "Direct", "resolved": "5.2.0"},
+                            "GeWuYou.GFramework.Analyzers": {"type": "Direct", "resolved": "5.2.0"},
+                        }
+                    },
+                },
+            )
+            os.utime(game_lock, (1_700_001_000, 1_700_001_000))
+
+            # Second project has only lockfile at 5.2.0
+            (repo / "tests/SampleGame.Tests").mkdir(parents=True)
+            (repo / "tests/SampleGame.Tests/SampleGame.Tests.csproj").write_text("<Project />", encoding="utf-8")
+            _write_json(
+                repo / "tests/SampleGame.Tests/packages.Release.lock.json",
+                {
+                    "version": 1,
+                    "dependencies": {
+                        "net10.0": {
+                            "GeWuYou.GFramework.Analyzers": {"type": "Direct", "resolved": "5.2.0"},
+                        }
+                    },
+                },
+            )
+
+            # Populate 5.2.0 metadata in NuGet cache
+            analyzers_dir = nuget / "gewuyou.gframework.analyzers" / "5.2.0"
+            _write_json(analyzers_dir / "ai/capability-map.json", {"schemaVersion": 1, "capabilities": []})
+            (analyzers_dir / "skills/gframework-demo").mkdir(parents=True)
+            (analyzers_dir / "skills/gframework-demo/SKILL.md").write_text("# Demo\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
+                graph = ai_discovery.discover_package_graph(repo)
+                self.assertEqual(graph.primary_version, "5.2.0")
+                self.assertEqual(graph.version_conflicts, {})
+                self.assertTrue(any("gft restore" in w for w in graph.warnings))
+
+                rc_sync, out_sync, err_sync = _run_cli(["--root", str(repo), "ai", "sync"])
+                self.assertEqual(rc_sync, 0, err_sync)
+                self.assertIn("gft restore", err_sync)
+
+                rc_chk, out_chk, err_chk = _run_cli(["--root", str(repo), "ai", "sync", "--check"])
+                self.assertEqual(rc_chk, 0, err_chk)
+                self.assertIn("PASS", out_chk)
+                self.assertIn("gft restore", err_chk)
 
 
 class AiSyncAndBudgetTests(unittest.TestCase):

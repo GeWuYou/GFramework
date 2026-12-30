@@ -12,10 +12,12 @@ namespace GFramework.Godot.SourceGenerators.Scene;
 /// <param name="IsUniqueName">是否启用了 <c>unique_name_in_owner</c>。</param>
 /// <param name="IsInstancedScene">该节点是否为外部实例化子场景。</param>
 /// <param name="ScriptResourcePath">节点挂载脚本的 <c>res://</c> 资源路径（如有）。</param>
+/// <param name="InstanceSceneResourcePath">节点实例化外部子场景的 <c>res://</c> 资源路径（如有）。</param>
 internal readonly record struct TscnNodeModel(
     string Name,
     string RelativePath,
     string GodotType,
     bool IsUniqueName,
     bool IsInstancedScene,
-    string? ScriptResourcePath);
+    string? ScriptResourcePath,
+    string? InstanceSceneResourcePath = null);

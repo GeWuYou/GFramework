@@ -483,7 +483,7 @@ public sealed class GodotOptInAnalyzersTests
             Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("IStorage"));
             Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("GodotFileStorage"));
             Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("VersionedDocumentStore<T>"));
-            Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("gft api IStorage"));
+            Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("gft api show IStorage"));
         });
     }
 }

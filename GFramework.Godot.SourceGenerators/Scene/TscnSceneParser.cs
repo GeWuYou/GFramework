@@ -34,6 +34,8 @@ internal static class TscnSceneParser
         var nodes = ImmutableArray.CreateBuilder<TscnNodeModel>();
         MutableNodeState? currentNode = null;
         string? rootScriptPath = null;
+        var rootGodotType = string.Empty;
+        string? rootInstanceScenePath = null;
 
         foreach (var line in text.Lines)
         {
@@ -43,7 +45,7 @@ internal static class TscnSceneParser
 
             if (trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
             {
-                FlushNode(ref currentNode, ref rootScriptPath, nodes);
+                FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, nodes);
                 HandleSectionHeader(trimmed, extResources, out currentNode);
                 continue;
             }
@@ -54,13 +56,15 @@ internal static class TscnSceneParser
             }
         }
 
-        FlushNode(ref currentNode, ref rootScriptPath, nodes);
+        FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, nodes);
 
         return new TscnSceneModel(
             normalizedFilePath,
             Path.GetFileName(file.Path),
             rootScriptPath,
-            new EquatableArray<TscnNodeModel>(nodes.ToImmutable()));
+            new EquatableArray<TscnNodeModel>(nodes.ToImmutable()),
+            rootGodotType,
+            rootInstanceScenePath);
     }
 
     /// <summary>
@@ -226,9 +230,18 @@ internal static class TscnSceneParser
 
         var hasParent = nodeAttrs.TryGetValue("parent", out var parent);
         nodeAttrs.TryGetValue("type", out var type);
-        var isInstance = inner.IndexOf("instance=", StringComparison.Ordinal) >= 0;
+        string? instanceScenePath = null;
+        var hasInstanceAttr = nodeAttrs.TryGetValue("instance", out var instanceExpr);
+        var isInstance = hasInstanceAttr || inner.IndexOf("instance=", StringComparison.Ordinal) >= 0;
+        if (hasInstanceAttr &&
+            TryExtractExtResourceId(instanceExpr!, out var instanceResId) &&
+            extResources.TryGetValue(instanceResId, out var resolvedInstancePath))
+        {
+            instanceScenePath = resolvedInstancePath;
+        }
+
         var relativePath = BuildRelativePath(name, hasParent ? parent : null);
-        currentNode = new MutableNodeState(name, relativePath, type ?? string.Empty, !hasParent, isInstance);
+        currentNode = new MutableNodeState(name, relativePath, type ?? string.Empty, !hasParent, isInstance, instanceScenePath);
     }
 
     private static string BuildRelativePath(string name, string? parent)
@@ -269,6 +282,8 @@ internal static class TscnSceneParser
     private static void FlushNode(
         ref MutableNodeState? currentNode,
         ref string? rootScriptPath,
+        ref string rootGodotType,
+        ref string? rootInstanceScenePath,
         ImmutableArray<TscnNodeModel>.Builder nodes)
     {
         if (currentNode is null)
@@ -277,6 +292,8 @@ internal static class TscnSceneParser
         if (currentNode.IsRoot)
         {
             rootScriptPath = currentNode.ScriptResourcePath;
+            rootGodotType = currentNode.GodotType;
+            rootInstanceScenePath = currentNode.InstanceSceneResourcePath;
         }
         else
         {
@@ -286,7 +303,8 @@ internal static class TscnSceneParser
                 currentNode.GodotType,
                 currentNode.IsUniqueName,
                 currentNode.IsInstancedScene,
-                currentNode.ScriptResourcePath));
+                currentNode.ScriptResourcePath,
+                currentNode.InstanceSceneResourcePath));
         }
 
         currentNode = null;
@@ -393,12 +411,14 @@ internal static class TscnSceneParser
     /// <param name="godotType">Godot 内置节点类型名。</param>
     /// <param name="isRoot">是否为场景根节点。</param>
     /// <param name="isInstancedScene">是否为外部实例化子场景节点。</param>
+    /// <param name="instanceSceneResourcePath">实例化子场景对应的 <c>res://</c> 资源路径（如有）。</param>
     private sealed class MutableNodeState(
         string name,
         string relativePath,
         string godotType,
         bool isRoot,
-        bool isInstancedScene)
+        bool isInstancedScene,
+        string? instanceSceneResourcePath)
     {
         /// <summary>获取节点名称。</summary>
         public string Name { get; } = name;
@@ -414,6 +434,9 @@ internal static class TscnSceneParser
 
         /// <summary>获取是否为实例化子场景。</summary>
         public bool IsInstancedScene { get; } = isInstancedScene;
+
+        /// <summary>获取实例化外部子场景的 <c>res://</c> 路径（如有）。</summary>
+        public string? InstanceSceneResourcePath { get; } = instanceSceneResourcePath;
 
         /// <summary>获取或设置是否启用场景唯一名。</summary>
         public bool IsUniqueName

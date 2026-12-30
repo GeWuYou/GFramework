@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 347 |
+| Documented Types | 348 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -47,7 +47,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 79 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 80 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -3679,6 +3679,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool DismissOnOutsideClick { get; set; }` | — |
 | Property | `float AnchorGap { get; set; }` | — |
 | Property | `float ViewportMargin { get; set; }` | — |
+| Property | `PopoverPlacement Placement { get; set; }` | — |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void Dismiss()` | — |
@@ -3725,6 +3726,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName AnchorGap` | Cached name for the 'AnchorGap' property. |
 | Field | `static readonly StringName DismissOnOutsideClick` | Cached name for the 'DismissOnOutsideClick' property. |
+| Field | `static readonly StringName Placement` | Cached name for the 'Placement' property. |
 | Field | `static readonly StringName ViewportMargin` | Cached name for the 'ViewportMargin' property. |
 
 ### `GodotAnchoredPopover.SignalName` {#type-gframework-godot-ui-godotanchoredpopover-signalname}
@@ -4627,6 +4629,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, float margin)` | — |
 | Method | `Rect2 ComputeClampedModalRect(Vector2 viewportSize, Vector2 preferredSize, Vector2 currentPosition, float margin, bool center)` | — |
 | Method | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, float margin, float gap)` | — |
+| Method | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, PopoverPlacement placement, float margin, float gap)` | — |
 | Method | `Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor)` | — |
 | Method | `Vector2 ResolveLogicalViewportSize(Control control)` | — |
 | Method | `void SyncWrappedLabelWidth(Label label, float targetWidth)` | — |
@@ -4865,6 +4868,17 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | --- | --- | --- |
 | Method | `Task CloseAsync(CancellationToken cancellationToken)` | Unsubscribes business events before the host detaches the scene. Returns: Cleanup completion. |
 | Method | `Task OpenAsync(CancellationToken cancellationToken)` | Prepares a mounted, hidden scene. Subscribe to business events here. Returns: Preparation completion. |
+
+### `PopoverPlacement` {#type-gframework-godot-ui-popoverplacement}
+
+`public enum PopoverPlacement`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AboveOrBelow` | — |
+| Field | `BelowOrAbove` | — |
+| Field | `LeftOrRight` | — |
+| Field | `RightOrLeft` | — |
 
 ### `SafeAreaInsets` {#type-gframework-godot-ui-safeareainsets}
 

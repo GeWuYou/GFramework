@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Offline game development helpers and declarative CLI toolkit for Python 3.11+."""
-__version__ = "2.1.1"
+__version__ = "2.2.0"

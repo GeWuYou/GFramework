@@ -23,7 +23,7 @@ gft api show DirtyFlushDebouncePolicy --signatures
      - Godot runtime shell: `GFramework.Godot.Storage.GodotFileStorage` (`user://...` atomic temp-write + rename).
      - Namespaced isolation: wrap with `new ScopedStorage(innerStorage, "saves")` (or `"settings"`).
      - Unit tests: `GFramework.Testing.Storage.InMemoryStorage` (or `GFramework.Game.Storage.InMemoryStorage`).
-   - Only exempt test/acceptance harnesses in `.editorconfig` (`[tests/**.cs]`, `[game/acceptance/**.cs]`) where raw file fixtures are required.
+   - `GF_Godot_006` intentionally guards both Godot shell projects and engine-free `*.Core` assemblies (where save services live). Exempt only legitimate non-runtime boundaries in `.editorconfig` (`[tests/**.cs]`, `[game/acceptance/**.cs]`, `[tools/**.cs]`), or set `<GFrameworkAnalyzerPreset>CoreAot</GFrameworkAnalyzerPreset>` on offline CLI tool projects under `tools/`.
 
 2. **Versioned Saves & Migrations (`GeWuYou.GFramework.Game`)**
    - Single structured document: `VersionedDocumentStore<T>` with explicit schema version, `JsonTypeInfo<T>` (source-generated `JsonSerializerContext` for NativeAOT), and ordered migration steps.

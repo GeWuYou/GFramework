@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.1.0`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.2.0`）。**
 
 把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身、8 项 Roslyn 自动修复及随 NuGet 分发的离线 AI 技能之上。
 
@@ -36,12 +36,12 @@
 
 ---
 
-## v5.1.0 核心升级
+## v5.2.0 核心升级
 
-- **离线 NuGet AI 能力地图与 `gft 2.1.0` 发现链路**：`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 被动随包分发 `ai/capability-map.json` 与 4 份 `agentskills.io` 消费端技能；`gframework-game-tools 2.1.0` 新增 `gft api search/show` 与 `gft ai sync [--check]`，让 AI 助手离线按锁定的精确版本检索 API。
-- **8 项 Roslyn 自动修复、99 条统一 `GF_*` 诊断与 `GodotGameStrict`**：新增 `GF_Godot_005`（硬编码本地化键检测与 `LocalizationKeys.*` 一键修复）、`GF_Godot_006`（运行时原始 `System.IO.File` 写入拦截）以及 `GF_Godot_004` 热路径 `GD.Load` / `ResourceLoader.Load` 检查，并与 `GodotGameStrict` / `GodotStrict` / `CoreAot` 预设无缝联动。
-- **无引擎依赖自动存档防抖（`DirtyFlushDebouncePolicy`）**：`GeWuYou.GFramework.Gameplay.Common` 提供确定性脏状态防抖、最长等待上限与可重入冲刷保护，与 `VersionedDocumentStore<T>`、`SaveCatalogStore` 和 `GuardedSaveWorkflow` 配套使用。
-- **`.NET 10` 单一 NativeAOT 基线与全异步 `IStorage`**：全部运行时与 `*.Abstractions` 包统一收敛为 `net10.0`，内置零反射 CQRS、一等 `StorageSnapshot`、`SettingsModel<UnifiedSettingsDataRepository>`、`Godot.Acceptance` 与 `Game.Modding`。
+- **离线 NuGet AI 能力地图与 `gft 2.2.0` 发现链路**：`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 被动随包分发 `ai/capability-map.json`（新增零运行时 DLL 源生成符号索引）与 4 份 `agentskills.io` 消费端技能；`gframework-game-tools 2.2.0` 新增 `gft api <Symbol>` 快捷查询、跨进程加锁的 `dotnet-inspect --library` IL 签名提取、Godot XML 噪声过滤、`git pull` 后过期 `project.assets.json` 自动回退锁文件及 `ExportRelease` 测试锁文件同步。
+- **Godot UI 与源码生成器人体工学增强**：`GodotAnchoredPopover` 与 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 新增 `PopoverPlacement`（`BelowOrAbove`、`AboveOrBelow`、`LeftOrRight`、`RightOrLeft`）支持上下与侧栏水平停靠；`[SceneTree]` 现已跟随 `instance=ExtResource(...)` 实例化子场景自动推导强类型 C# 根脚本或 Godot 内置节点类型，无需手写强转。
+- **8 项 Roslyn 自动修复、99 条统一 `GF_*` 诊断与 `GodotGameStrict`**：`GF_Godot_005`（硬编码本地化键检测与 `LocalizationKeys.*` 一键修复）、`GF_Godot_006`（运行时与 `*.Core` 原始 `System.IO.File` 写入拦截）以及 `GF_Godot_004` 热路径 `GD.Load` / `ResourceLoader.Load` 检查，与 `GodotGameStrict` / `GodotStrict` / `CoreAot` 预设无缝联动。
+- **无引擎依赖自动存档防抖与 `.NET 10` NativeAOT 基线**：`Gameplay.Common` 中的 `DirtyFlushDebouncePolicy` 与 `VersionedDocumentStore<T>`、`SaveCatalogStore`、`GuardedSaveWorkflow`、全异步 `IStorage`、`SettingsModel<UnifiedSettingsDataRepository>`、`Godot.Acceptance` 及 `Game.Modding` 协同工作。
 
 从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 
@@ -60,7 +60,7 @@
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
 | **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.1.1`（`gft` CLI） |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.2.0`（`gft` CLI） |
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 

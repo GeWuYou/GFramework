@@ -7,11 +7,11 @@ description: Use when configuring GFramework Roslyn source generators, analyzer 
 
 ## Mandatory Discovery First
 
-Query installed APIs and keep project AI instructions synchronized with the exact pinned NuGet version:
+Query installed APIs (including zero-DLL source-generated symbols like `AudioBuses`, `InputActions`, `LocalizationKeys.RawKeyPattern`, `[SceneTree]`, `[GetNode]`, and `[BindNodeSignal]`) and keep project AI instructions synchronized with the exact pinned NuGet version:
 
 ```bash
 gft api search "<query>"
-gft api show <TypeOrMember> --signatures
+gft api show <TypeOrMember> --signatures   # Shorthand: gft api <TypeOrMember>
 gft ai sync            # Updates bounded AGENTS.md index + .agents/skills/gframework-*
 gft ai sync --check    # Enforces zero drift in CI / [[gates.extra]]
 ```
@@ -23,7 +23,25 @@ All `GeWuYou.GFramework.*.SourceGenerators` packages target `netstandard2.0` and
 - **`GeWuYou.GFramework.Core.SourceGenerators`**: `[Priority]`, `[GenerateEnumExtensions]`.
 - **`GeWuYou.GFramework.Cqrs.SourceGenerators`**: generates zero-reflection `CqrsRegistration.CreateRegistry()` for `services.AddCqrsHandlers(...)` (inaccessible handlers fail at compile time with `GF_Cqrs_001`).
 - **`GeWuYou.GFramework.Game.SourceGenerators`**: `SchemaConfigGenerator` (JSON Schema -> typed YAML config tables & catalogs) and `SettingsDataGenerator` (`[GenerateSettingsData]`).
-- **`GeWuYou.GFramework.Godot.SourceGenerators`**: `[SceneTree]`, `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `InputActions`, `AudioBuses`, `LayerNames`, and `PoLocalizationGenerator` (`LocalizationKeys` + `TypedLocalizationAccessor`).
+- **`GeWuYou.GFramework.Godot.SourceGenerators`**: `[SceneTree]` (resolves child scripts and `instance=ExtResource(...)` instanced sub-scene root scripts/types without manual casts), `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `InputActions`, `AudioBuses`, `LayerNames`, and `PoLocalizationGenerator` (`LocalizationKeys` + `TypedLocalizationAccessor`).
+
+### Edition-Stripped / Demo Builds with `partial LocalizationKeys`
+
+Because `LocalizationKeys` and its nested domain classes are generated as `public static partial class`, builds that strip selected `.po` domains from `<AdditionalFiles>` (such as zero-spoiler Demo editions) can keep shared presentation code compiling without embedding stripped strings by adding a build-conditional stub file:
+
+```csharp
+#if MY_DEMO_BUILD
+namespace GFramework.Godot.Generated;
+
+public static partial class LocalizationKeys
+{
+    public static partial class EndGame
+    {
+        public const string FinalBossTitle = "";
+    }
+}
+#endif
+```
 
 ## Roslyn Analyzers & Presets (`GeWuYou.GFramework.Analyzers`)
 

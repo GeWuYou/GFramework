@@ -220,7 +220,7 @@ public static class AnalyzerDiagnostics
     public static readonly DiagnosticDescriptor HardcodedLocalizationKey = new(
         id: AnalyzerDiagnosticIds.HardcodedLocalizationKey,
         title: "Use generated LocalizationKeys constant instead of hardcoded string",
-        messageFormat: "Replace hardcoded localization key literal \"{0}\" with LocalizationKeys.{1}; run 'gft api ILocalizationService' for typed localization APIs",
+        messageFormat: "Replace hardcoded localization key literal \"{0}\" with LocalizationKeys.{1}; run 'gft api show ILocalizationService' for typed localization APIs",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -233,7 +233,7 @@ public static class AnalyzerDiagnostics
     public static readonly DiagnosticDescriptor RawFileWriteInGameCode = new(
         id: AnalyzerDiagnosticIds.RawFileWriteInGameCode,
         title: "Avoid raw System.IO.File writes in game code",
-        messageFormat: "Avoid direct 'System.IO.File.{0}' in game code; use IStorage, GodotFileStorage, or VersionedDocumentStore<T> instead (run 'gft api IStorage')",
+        messageFormat: "Avoid direct 'System.IO.File.{0}' in game code; use IStorage, GodotFileStorage, or VersionedDocumentStore<T> instead (run 'gft api show IStorage')",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,

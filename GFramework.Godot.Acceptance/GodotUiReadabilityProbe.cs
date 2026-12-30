@@ -73,9 +73,18 @@ public static class GodotUiReadabilityProbe
     ///     将多画面审计结果序列化并写入目标目录下的 <c>audit_manifest.json</c>。
     /// </summary>
     /// <param name="outputDirectory">输出目录。</param>
-    /// <param name="resolution">视口分辨率。</param>
+    /// <param name="resolution">
+    ///     渲染视口帧缓冲的像素尺寸（通常为 <c>viewport.GetTexture().GetImage().GetSize()</c>；
+    ///     当 <see cref="Window.ContentScaleFactor" /> 为 <c>1</c> 时与逻辑视口尺寸一致）。
+    ///     该值写入清单的 <c>Resolution</c>、<c>ViewportWidth</c> 与 <c>ViewportHeight</c> 字段。
+    /// </param>
     /// <param name="screens">各画面审计结果列表。</param>
     /// <returns>落盘后的 <c>audit_manifest.json</c> 完整路径。</returns>
+    /// <remarks>
+    ///     <see cref="InspectScreen" /> 使用 <see cref="Viewport.GetVisibleRect" /> 的逻辑坐标检测控件重叠与越界，
+    ///     并在采样帧缓冲像素对比度时自动按 <c>imageWidth / visibleRect.Size.X</c> 与 <c>imageHeight / visibleRect.Size.Y</c>
+    ///     将逻辑矩形映射至帧缓冲像素坐标。
+    /// </remarks>
     public static string WriteManifest(
         string outputDirectory,
         Vector2I resolution,

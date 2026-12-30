@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.1.1 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
+description: "Use gframework-game-tools 2.2.0 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -29,17 +29,17 @@ difficulty: "intermediate"
 
 GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-- **`tools/gframework-game-tools` (`2.1.1`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering offline NuGet API discovery (`gft api search/show`) and bounded `AGENTS.md` / `.agents/skills/gframework-*` synchronization (`gft ai sync`), toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / typed-key reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
+- **`tools/gframework-game-tools` (`2.2.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering offline NuGet API discovery (`gft api search/show`) and bounded `AGENTS.md` / `.agents/skills/gframework-*` synchronization (`gft ai sync`), toolchain pinning, parallel check steps, isolated Linux Xvfb UI audits, dev probes, custom export preset stamping and layout checks, multi-domain gettext `.po` / font / typed-key reference / hygiene checks, stdlib PNG I/O, 4× supersampled 9-slice chrome baking, UI theme/chrome/layout gates, audio quality gates, policy-free edition stripping, and Conventional Commits auto-tagging.
 
-## GFramework Game Tools (`2.1.1`) {#game-tools}
+## GFramework Game Tools (`2.2.0`) {#game-tools}
 
-`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded in `2.1.1` with offline AI discovery & skill sync), it ships as a standard wheel (`gframework_game_tools-2.1.1-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded in `2.2.0` with offline AI discovery & skill sync), it ships as a standard wheel (`gframework_game_tools-2.2.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
 ### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.1.1-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    REL["GitHub Release (gframework_game_tools-2.2.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
     TOML["Game Repo game_tools.toml"] --> CLI
     CLI --> WORKFLOW["api / ai sync / check / build / test / import / smoke / export / auto-tag"]
 ```
@@ -49,7 +49,7 @@ Download the wheel and checksum file from a GFramework GitHub Release, or instal
 ```bash
 # Verify the wheel digest and install offline
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.1.1-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.2.0-py3-none-any.whl
 
 # Or install in editable mode from this repository
 python3 -m pip install -e tools/gframework-game-tools
@@ -155,7 +155,8 @@ gft auto-tag --dry-run
 
 # Offline NuGet API discovery, AI index/skill sync, and isolated AI editor bridge
 gft api search "storage"
-gft api show GodotFileStorage --signatures
+gft api show GodotFileStorage --signatures   # Shorthand: gft api GodotFileStorage --signatures
+gft api search "SceneTree"
 gft ai sync
 gft ai sync --check
 gft ai-editor status
@@ -174,18 +175,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### Migrating from `vendor.py` and legacy compatibility {#vendoring}
 
-To migrate a repository from `1.7.0` or earlier vendored copies to `2.1.1`:
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.2.0`:
 
-1. Install `gframework_game_tools-2.1.1-py3-none-any.whl` in local development and CI environments.
+1. Install `gframework_game_tools-2.2.0-py3-none-any.whl` in local development and CI environments.
 2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[gates]`, `[[gates.extra]]`, and `[export]`.
 3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check`, `gft export`, and `gft auto-tag`.
 
-For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.1.1`:
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.2.0`:
 
 ```bash
 # Legacy compatibility: sync or verify a vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 2.1.1
-python3 vendor.py /path/to/game/scripts --version 2.1.1 --check
+python3 vendor.py /path/to/game/scripts --version 2.2.0
+python3 vendor.py /path/to/game/scripts --version 2.2.0 --check
 ```
 
 When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
@@ -199,7 +200,7 @@ python3 -m unittest discover -p "test_*.py" -v
 Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`2.1.1`) {#modules}
+### Included modules (`2.2.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |

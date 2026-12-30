@@ -59,6 +59,44 @@ _XML_PREFIX_TO_KIND: dict[str, str] = {
     "F": "field",
     "E": "event",
 }
+_GODOT_NOISE_NESTED_TYPES: frozenset[str] = frozenset({
+    "MethodName",
+    "PropertyName",
+    "SignalName",
+    "GodotInternal",
+})
+_GODOT_NOISE_MEMBER_NAMES: frozenset[str] = frozenset({
+    "GetGodotMethodList",
+    "GetGodotPropertyList",
+    "GetGodotSignalList",
+    "SaveGodotObjectData",
+    "RestoreGodotObjectData",
+    "HasGodotClassMethod",
+    "HasGodotClassSignal",
+    "HasGodotClassPropertyValue",
+    "InvokeGodotClassMethod",
+    "GetGodotClassPropertyValue",
+    "SetGodotClassPropertyValue",
+    "GetGodotPropertyDefaultValues",
+})
+_BUILTIN_CLR_TYPES: dict[str, str] = {
+    "System.Void": "void",
+    "System.Boolean": "bool",
+    "System.Byte": "byte",
+    "System.SByte": "sbyte",
+    "System.Char": "char",
+    "System.Decimal": "decimal",
+    "System.Double": "double",
+    "System.Single": "float",
+    "System.Int16": "short",
+    "System.UInt16": "ushort",
+    "System.Int32": "int",
+    "System.UInt32": "uint",
+    "System.Int64": "long",
+    "System.UInt64": "ulong",
+    "System.Object": "object",
+    "System.String": "string",
+}
 
 
 @dataclass(frozen=True)
@@ -85,6 +123,32 @@ class PackageGraph:
     primary_version: str | None
     capability_map_path: Path | None
     skills_source_dir: Path | None
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class GeneratedSymbolMember:
+    """Member description for a zero-DLL compile-time source-generated symbol."""
+
+    kind: str
+    signature: str
+    summary: str
+
+
+@dataclass(frozen=True)
+class GeneratedSymbolEntry:
+    """Compile-time source-generated type or attribute entry from ``ai/capability-map.json``."""
+
+    name: str
+    short_name: str
+    aliases: tuple[str, ...]
+    kind: str
+    package_id: str
+    bundled_in: tuple[str, ...]
+    required_additional_files: tuple[str, ...]
+    summary: str
+    members: tuple[GeneratedSymbolMember, ...]
+    skill: str = ""
 
 
 @dataclass(frozen=True)
@@ -253,7 +317,32 @@ def _collect_discovery_files(root: Path) -> tuple[list[Path], list[Path], list[P
         p.parent.relative_to(root).as_posix(),
         0 if p.name == "packages.Release.lock.json" else 1,
     ))
-    return godot_assets, obj_assets, lock_files
+    # Prefer packages.Release.lock.json per project directory when both Release and Debug lockfiles exist.
+    dedup_locks: list[Path] = []
+    seen_lock_dirs: set[Path] = set()
+    for lf in lock_files:
+        parent_resolved = lf.parent.resolve()
+        if parent_resolved in seen_lock_dirs:
+            continue
+        seen_lock_dirs.add(parent_resolved)
+        dedup_locks.append(lf)
+    return godot_assets, obj_assets, dedup_locks
+
+
+def _resolve_assets_project_dir(root: Path, assets_path: Path, data: dict[str, Any]) -> Path:
+    rel = assets_path.relative_to(root).as_posix()
+    if rel.endswith("/.godot/mono/temp/obj/project.assets.json") or rel == ".godot/mono/temp/obj/project.assets.json":
+        return assets_path.parents[4]
+    if rel.endswith("/obj/project.assets.json") or rel == "obj/project.assets.json":
+        return assets_path.parents[1]
+    restore = data.get("project", {}).get("restore", {})
+    if isinstance(restore, dict):
+        raw_proj = restore.get("projectPath")
+        if isinstance(raw_proj, str) and raw_proj.strip():
+            candidate = Path(raw_proj.strip()).parent
+            if candidate.is_dir():
+                return candidate
+    return assets_path.parent
 
 
 def _resolve_metadata_file(
@@ -313,7 +402,27 @@ def discover_package_graph(
     instance_sources: dict[tuple[str, str], list[str]] = {}
     assets_seen_project_pkg: set[tuple[str, str]] = set()
     discovered_files: list[str] = []
+    warnings: list[str] = []
     assets_packages_path: Path | None = None
+
+    # Pre-read lockfiles indexed by project directory so stale pre-restore project.assets.json files
+    # after `git pull` do not shadow newer git-tracked lockfiles or trigger false version conflicts.
+    lock_by_dir: dict[Path, tuple[Path, dict[str, str]]] = {}
+    parsed_locks: list[tuple[Path, str, list[tuple[str, str]]]] = []
+    for lock_file in lock_files:
+        rel_lock = lock_file.relative_to(resolved_root).as_posix()
+        try:
+            lock_data = json.loads(lock_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(lock_data, dict):
+            continue
+        lock_pairs = _extract_packages_from_lock(lock_data)
+        parsed_locks.append((lock_file, rel_lock, lock_pairs))
+        lock_by_dir[lock_file.parent.resolve()] = (
+            lock_file,
+            {pkg_id.lower(): ver for pkg_id, ver in lock_pairs},
+        )
 
     def record(pkg_id: str, version: str, project_name: str, rel_source: str, *, from_assets: bool) -> None:
         key = pkg_id.lower()
@@ -338,24 +447,34 @@ def discover_package_graph(
             continue
         if not isinstance(data, dict):
             continue
-        discovered_files.append(rel)
         if assets_packages_path is None:
             assets_packages_path = _extract_packages_path_from_assets(data)
+        assets_pairs = _extract_packages_from_assets(data)
+        proj_dir = _resolve_assets_project_dir(resolved_root, assets_file, data).resolve()
+        sibling_lock_info = lock_by_dir.get(proj_dir)
+        if sibling_lock_info is not None:
+            sibling_lock, lock_pkgs = sibling_lock_info
+            assets_pkgs = {pkg_id.lower(): ver for pkg_id, ver in assets_pairs}
+            try:
+                lock_newer = sibling_lock.stat().st_mtime > assets_file.stat().st_mtime
+            except OSError:
+                lock_newer = False
+            if lock_pkgs and lock_pkgs != assets_pkgs and lock_newer:
+                rel_lock = sibling_lock.relative_to(resolved_root).as_posix()
+                warnings.append(
+                    f"Stale project.assets.json ({rel}) is older than {rel_lock}; "
+                    "using lockfile versions. Run 'gft restore' to refresh local build assets."
+                )
+                continue
+        discovered_files.append(rel)
         project_name = _infer_assets_project_name(resolved_root, assets_file, data)
-        for pkg_id, ver in _extract_packages_from_assets(data):
+        for pkg_id, ver in assets_pairs:
             record(pkg_id, ver, project_name, rel, from_assets=True)
 
-    for lock_file in lock_files:
-        rel = lock_file.relative_to(resolved_root).as_posix()
-        try:
-            data = json.loads(lock_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if not isinstance(data, dict):
-            continue
+    for lock_file, rel, lock_pairs in parsed_locks:
         discovered_files.append(rel)
         project_name = _infer_lock_project_name(resolved_root, lock_file)
-        for pkg_id, ver in _extract_packages_from_lock(data):
+        for pkg_id, ver in lock_pairs:
             record(pkg_id, ver, project_name, rel, from_assets=False)
 
     if nuget_packages_dir is not None:
@@ -423,6 +542,7 @@ def discover_package_graph(
         primary_version=primary_version,
         capability_map_path=cap_path,
         skills_source_dir=skills_dir,
+        warnings=tuple(warnings),
     )
 
 
@@ -475,6 +595,62 @@ def load_capability_map(path: Path | None) -> list[CapabilityEntry]:
                 when_not_to_use=str(
                     item.get("whenNotToUse") or item.get("when_not_to_use") or ""
                 ).strip(),
+                skill=str(item.get("skill") or "").strip(),
+            )
+        )
+    return entries
+
+
+def load_generated_symbols(path: Path | None) -> list[GeneratedSymbolEntry]:
+    """Load zero-DLL compile-time generated symbol entries from ``ai/capability-map.json``."""
+    if path is None or not path.is_file():
+        return []
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return []
+    items = raw.get("generatedSymbols") or raw.get("generated_symbols") or []
+    if not isinstance(items, list):
+        return []
+
+    entries: list[GeneratedSymbolEntry] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        short_name = str(item.get("shortName") or item.get("short_name") or name.rsplit(".", 1)[-1]).strip()
+        raw_members = item.get("members") or []
+        members: list[GeneratedSymbolMember] = []
+        if isinstance(raw_members, list):
+            for mem in raw_members:
+                if not isinstance(mem, dict):
+                    continue
+                sig = str(mem.get("signature") or "").strip()
+                if not sig:
+                    continue
+                members.append(
+                    GeneratedSymbolMember(
+                        kind=str(mem.get("kind") or "member").strip(),
+                        signature=sig,
+                        summary=str(mem.get("summary") or "").strip(),
+                    )
+                )
+        entries.append(
+            GeneratedSymbolEntry(
+                name=name,
+                short_name=short_name,
+                aliases=_as_str_tuple(item.get("aliases")),
+                kind=str(item.get("kind") or "generated-type").strip(),
+                package_id=str(item.get("packageId") or item.get("package_id") or "").strip(),
+                bundled_in=_as_str_tuple(item.get("bundledIn") if "bundledIn" in item else item.get("bundled_in")),
+                required_additional_files=_as_str_tuple(
+                    item.get("requiredAdditionalFiles")
+                    if "requiredAdditionalFiles" in item
+                    else item.get("required_additional_files")
+                ),
+                summary=str(item.get("summary") or "").strip(),
+                members=tuple(members),
                 skill=str(item.get("skill") or "").strip(),
             )
         )
@@ -537,6 +713,82 @@ def _render_xml_inline(elem: ET.Element | None) -> str:
     return _WS_RE.sub(" ", "".join(parts)).strip()
 
 
+def _split_xml_type_list(text: str) -> list[str]:
+    parts: list[str] = []
+    depth_brace = 0
+    depth_bracket = 0
+    buf: list[str] = []
+    for ch in text:
+        if ch == "{":
+            depth_brace += 1
+        elif ch == "}":
+            depth_brace = max(0, depth_brace - 1)
+        elif ch == "[":
+            depth_bracket += 1
+        elif ch == "]":
+            depth_bracket = max(0, depth_bracket - 1)
+        if ch == "," and depth_brace == 0 and depth_bracket == 0:
+            parts.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _format_xml_type(raw: str) -> str:
+    s = raw.strip()
+    if not s:
+        return ""
+    by_ref = False
+    if s.endswith("@"):
+        by_ref = True
+        s = s[:-1]
+    array_suffix = ""
+    while True:
+        m_arr = re.search(r"(\[[,0-9:]*\])$", s)
+        if not m_arr:
+            break
+        array_suffix = ("[" + "," * m_arr.group(1).count(",") + "]") + array_suffix
+        s = s[: m_arr.start()]
+    m_mparam = re.fullmatch(r"``(\d+)", s)
+    if m_mparam:
+        idx = int(m_mparam.group(1))
+        res = ("TMethod" if idx == 0 else f"TMethod{idx + 1}") + array_suffix
+        return f"ref {res}" if by_ref else res
+    m_tparam = re.fullmatch(r"`(\d+)", s)
+    if m_tparam:
+        idx = int(m_tparam.group(1))
+        res = ("T" if idx == 0 else f"T{idx + 1}") + array_suffix
+        return f"ref {res}" if by_ref else res
+    brace_start = s.find("{")
+    if brace_start != -1 and s.endswith("}"):
+        outer = s[:brace_start]
+        inner = s[brace_start + 1 : -1]
+        args = [_format_xml_type(a) for a in _split_xml_type_list(inner)]
+        if outer == "System.Nullable" and len(args) == 1:
+            res = f"{args[0]}?{array_suffix}"
+            return f"ref {res}" if by_ref else res
+        short_outer = re.sub(r"`+\d+$", "", outer.rsplit(".", 1)[-1])
+        res = f"{short_outer}<{', '.join(args)}>{array_suffix}"
+        return f"ref {res}" if by_ref else res
+    if s in _BUILTIN_CLR_TYPES:
+        res = f"{_BUILTIN_CLR_TYPES[s]}{array_suffix}"
+        return f"ref {res}" if by_ref else res
+    short = re.sub(r"`+\d+$", "", s.rsplit(".", 1)[-1])
+    res = f"{short}{array_suffix}"
+    return f"ref {res}" if by_ref else res
+
+
+def _is_godot_generated_noise(kind: str, full_name: str, short_name: str, declaring_type: str) -> bool:
+    for path in (full_name, declaring_type):
+        if path and any(seg in _GODOT_NOISE_NESTED_TYPES for seg in path.split(".")):
+            return True
+    return kind == "method" and short_name in _GODOT_NOISE_MEMBER_NAMES
+
+
 def _parse_xml_member_id(xml_id: str) -> tuple[str, str, str, str, str]:
     if len(xml_id) < 3 or xml_id[1] != ":":
         return "member", xml_id, xml_id.rsplit(".", 1)[-1], "", xml_id
@@ -554,11 +806,16 @@ def _parse_xml_member_id(xml_id: str) -> tuple[str, str, str, str, str]:
         display_name = declaring_type.rsplit(".", 1)[-1] if declaring_type else "#ctor"
     else:
         display_name = member_name
-    signature = f"{display_name}({params_tail}" if sep else display_name
+    if sep:
+        raw_inner = params_tail[:-1] if params_tail.endswith(")") else params_tail
+        formatted_params = ", ".join(_format_xml_type(p) for p in _split_xml_type_list(raw_inner))
+        signature = f"{display_name}({formatted_params})"
+    else:
+        signature = display_name
     return kind, no_params, display_name, declaring_type, signature
 
 
-def load_xml_doc_members(graph: PackageGraph) -> list[XmlDocMember]:
+def load_xml_doc_members(graph: PackageGraph, *, include_generated_noise: bool = False) -> list[XmlDocMember]:
     """Parse XML documentation members across all resolved GFramework NuGet packages."""
     members: list[XmlDocMember] = []
     for pkg, dll_path, xml_path in iter_package_assemblies(graph):
@@ -579,6 +836,8 @@ def load_xml_doc_members(graph: PackageGraph) -> list[XmlDocMember]:
             if not xml_id:
                 continue
             kind, full_name, short_name, declaring_type, signature = _parse_xml_member_id(xml_id)
+            if not include_generated_noise and _is_godot_generated_noise(kind, full_name, short_name, declaring_type):
+                continue
             members.append(
                 XmlDocMember(
                     xml_id=xml_id,
@@ -616,6 +875,8 @@ __all__ = [
     "AI_INDEX_START",
     "CapabilityEntry",
     "GFRAMEWORK_PACKAGE_PREFIX",
+    "GeneratedSymbolEntry",
+    "GeneratedSymbolMember",
     "PREFERRED_METADATA_PACKAGES",
     "PackageGraph",
     "ResolvedPackage",
@@ -628,6 +889,7 @@ __all__ = [
     "is_gframework_package",
     "iter_package_assemblies",
     "load_capability_map",
+    "load_generated_symbols",
     "load_xml_doc_members",
     "render_ai_index_block",
     "run_ai_sync",

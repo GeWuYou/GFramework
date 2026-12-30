@@ -252,7 +252,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
 
         var selectedScene = matches[0];
         var godotTypeSet = new HashSet<string>(knownGodotTypes, StringComparer.Ordinal);
-        var properties = BuildNodeProperties(context, selectedScene, target.UniqueNamesOnly, nodeScripts, godotTypeSet);
+        var properties = BuildNodeProperties(context, selectedScene, scenes, target.UniqueNamesOnly, nodeScripts, godotTypeSet);
         var source = EmitSource(target, selectedScene, properties);
         context.AddSource(target.HintName, SourceText.From(source, Encoding.UTF8));
     }
@@ -324,6 +324,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
     private static List<GeneratedSceneNodeProperty> BuildNodeProperties(
         SourceProductionContext context,
         TscnSceneModel scene,
+        EquatableArray<TscnSceneModel> scenes,
         bool uniqueNamesOnly,
         EquatableArray<NodeScriptCandidate> nodeScripts,
         HashSet<string> godotTypes)
@@ -341,7 +342,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             var identifier = ResolveUniqueIdentifier(context, counts, scene.FilePath, node.Name, baseId);
             var fieldName = "_node_" + identifier;
             var lookupPath = node.IsUniqueName ? "%" + node.Name : node.RelativePath;
-            var (typeName, isTypePublic) = ResolveNodeType(node, nodeScripts, godotTypes);
+            var (typeName, isTypePublic) = ResolveNodeType(node, scenes, nodeScripts, godotTypes);
             results.Add(new GeneratedSceneNodeProperty(identifier, fieldName, lookupPath, typeName, isTypePublic));
         }
 
@@ -350,9 +351,11 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
 
     private static (string TypeName, bool IsPubliclyAccessible) ResolveNodeType(
         TscnNodeModel node,
+        EquatableArray<TscnSceneModel> scenes,
         EquatableArray<NodeScriptCandidate> nodeScripts,
         HashSet<string> godotTypes)
     {
+        // 父场景节点上显式覆盖的脚本优先级最高（包括覆盖实例化子场景默认脚本的情形）。
         if (!string.IsNullOrWhiteSpace(node.ScriptResourcePath) &&
             node.ScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
         {
@@ -362,10 +365,91 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
                 return (matched.Value.FullyQualifiedName, matched.Value.IsPubliclyAccessible);
         }
 
+        // 外部实例化子场景（instance=ExtResource(...)）跟随目标 .tscn 推导其根节点脚本或内置 Godot 类型。
+        if (node.IsInstancedScene && !string.IsNullOrWhiteSpace(node.InstanceSceneResourcePath))
+        {
+            var resolvedInstance = ResolveInstancedSceneType(
+                node.InstanceSceneResourcePath!,
+                scenes,
+                nodeScripts,
+                godotTypes);
+            if (resolvedInstance.HasValue)
+                return resolvedInstance.Value;
+        }
+
         if (!string.IsNullOrEmpty(node.GodotType) && godotTypes.Contains(node.GodotType))
             return ("global::Godot." + node.GodotType, true);
 
         return ("global::Godot.Node", true);
+    }
+
+    private static (string TypeName, bool IsPubliclyAccessible)? ResolveInstancedSceneType(
+        string initialSceneResourcePath,
+        EquatableArray<TscnSceneModel> scenes,
+        EquatableArray<NodeScriptCandidate> nodeScripts,
+        HashSet<string> godotTypes)
+    {
+        const int maxDepth = 16;
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var currentPath = initialSceneResourcePath;
+
+        for (var depth = 0; depth < maxDepth; depth++)
+        {
+            var normalized = TscnSceneParser.NormalizeResourceSuffix(currentPath);
+            if (string.IsNullOrEmpty(normalized) || !visited.Add(normalized))
+                return null;
+
+            var matchedScene = FindSingleSceneByResourceSuffix(scenes, normalized);
+            if (!matchedScene.HasValue)
+                return null;
+
+            var target = matchedScene.Value;
+            if (!string.IsNullOrWhiteSpace(target.RootScriptResourcePath) &&
+                target.RootScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                var scriptSuffix = TscnSceneParser.NormalizeResourceSuffix(target.RootScriptResourcePath);
+                var matchedScript = ResolveScriptType(scriptSuffix, nodeScripts);
+                if (matchedScript.HasValue)
+                    return (matchedScript.Value.FullyQualifiedName, matchedScript.Value.IsPubliclyAccessible);
+            }
+
+            if (!string.IsNullOrWhiteSpace(target.RootInstanceSceneResourcePath))
+            {
+                currentPath = target.RootInstanceSceneResourcePath!;
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(target.RootGodotType) && godotTypes.Contains(target.RootGodotType))
+                return ("global::Godot." + target.RootGodotType, true);
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static TscnSceneModel? FindSingleSceneByResourceSuffix(
+        EquatableArray<TscnSceneModel> scenes,
+        string normalizedSuffix)
+    {
+        var withSlash = "/" + normalizedSuffix;
+        TscnSceneModel? matched = null;
+
+        foreach (var scene in scenes)
+        {
+            if (!string.Equals(scene.FilePath, normalizedSuffix, StringComparison.OrdinalIgnoreCase) &&
+                !scene.FilePath.EndsWith(withSlash, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matched.HasValue)
+                return null;
+
+            matched = scene;
+        }
+
+        return matched;
     }
 
     private static NodeScriptCandidate? ResolveScriptType(

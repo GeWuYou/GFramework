@@ -7,7 +7,7 @@ namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     基于 <see cref="CanvasLayer" /> 的非阻塞悬停提示覆盖层：
-///     支持悬停延迟与连续切项短延迟、通过 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect" /> 整像素防越界定位以及 <c>ThemeTypeVariation</c> 主题变体定制。
+///     支持悬停延迟与连续切项短延迟、通过 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, float, float)" /> 整像素防越界定位以及 <c>ThemeTypeVariation</c> 主题变体定制。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, CanvasLayer, and Control runtime.")]
 public partial class GodotTooltipOverlay : CanvasLayer

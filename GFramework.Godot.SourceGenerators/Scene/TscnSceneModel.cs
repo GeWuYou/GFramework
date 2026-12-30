@@ -12,8 +12,12 @@ namespace GFramework.Godot.SourceGenerators.Scene;
 /// <param name="FileName"><c>.tscn</c> 文件名。</param>
 /// <param name="RootScriptResourcePath">根节点挂载脚本的 <c>res://</c> 资源路径（如有）。</param>
 /// <param name="Nodes">场景中所有子节点的不可变列表。</param>
+/// <param name="RootGodotType">根节点声明的 Godot 内置类型名（如有）。</param>
+/// <param name="RootInstanceSceneResourcePath">继承场景根节点引用的基础 <c>.tscn</c> 资源路径（如有）。</param>
 internal readonly record struct TscnSceneModel(
     string FilePath,
     string FileName,
     string? RootScriptResourcePath,
-    EquatableArray<TscnNodeModel> Nodes);
+    EquatableArray<TscnNodeModel> Nodes,
+    string RootGodotType = "",
+    string? RootInstanceSceneResourcePath = null);

@@ -228,7 +228,7 @@ public static class ToastUsage
 
 ### 自动防越界锚定浮层（`GodotAnchoredPopover`） {#anchored-popover}
 
-用于技能详情卡、右键菜单或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`，调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会通过 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 自动上下翻转并钳制在视口边界内，默认支持点击外部或按 `Escape` 自动 `Dismiss()`（可由 `DismissOnOutsideClick` 控制）。
+用于技能详情卡、右键菜单、侧栏浮窗或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`。可通过 `Placement` 指定 `PopoverPlacement.BelowOrAbove`（默认）、`AboveOrBelow`、`LeftOrRight`（适合右侧栏向左弹出）或 `RightOrLeft`。调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会通过 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 沿指定轴自动翻转并钳制在视口边界内，默认支持点击外部或按 `Escape` 自动 `Dismiss()`（可由 `DismissOnOutsideClick` 控制）。
 
 ## 尊重无障碍的轻量动效与交互反馈 {#motion-and-feedback}
 

@@ -54,8 +54,9 @@ public sealed partial class MainMenu : Control
 
 ### Type resolution and accessibility {#type-resolution}
 
-- Nodes with an attached C# script resolve to that script type automatically.
-- Built-in Godot nodes resolve to `global::Godot.<Type>` (instanced sub-scenes or unknown types fall back to `Godot.Node`).
+- Nodes with an attached C# script resolve to that script type automatically (including parent-scene script overrides on instanced nodes).
+- Instanced sub-scenes (`instance=ExtResource(...)`) follow the referenced `.tscn` scene in `AdditionalFiles` (including chained inherited scenes, with cycle protection) and infer its root C# script or built-in Godot node type automatically, falling back to `global::Godot.Node` only when the sub-scene is absent or ambiguous.
+- Built-in Godot nodes resolve to `global::Godot.<Type>`.
 - On `sealed` classes, generated `Nodes` and `SceneTreeNodes` use `private` accessibility (avoiding `CS0628`); on non-sealed classes they use `protected`.
 
 ## Attribute options {#options}

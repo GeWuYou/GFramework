@@ -138,16 +138,16 @@ class ConfigSchemaAndDiscoveryTests(unittest.TestCase):
 
 class GftCliSubcommandTests(unittest.TestCase):
     def test_version_subcommand_text_and_json(self) -> None:
-        self.assertEqual(__version__, "2.1.1")
+        self.assertEqual(__version__, "2.2.0")
         rc, out, err = _run_cli(["version"])
         self.assertEqual(rc, 0, err)
-        self.assertIn("2.1.1", out)
+        self.assertIn("2.2.0", out)
 
         rc_json, out_json, err_json = _run_cli(["version", "--json"])
         self.assertEqual(rc_json, 0, err_json)
         payload = json.loads(out_json)
         self.assertEqual(payload["package"], "gframework-game-tools")
-        self.assertEqual(payload["version"], "2.1.1")
+        self.assertEqual(payload["version"], "2.2.0")
 
     def test_check_file_size_honors_config_limits_and_allowlist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -458,6 +458,46 @@ class GftCliSubcommandTests(unittest.TestCase):
                     "smoke",
                 ],
             )
+
+    def test_run_restore_export_release_includes_test_project_only_when_export_lockfile_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "game").mkdir(parents=True)
+            (root / "game/Sample.csproj").write_text("<Project />", encoding="utf-8")
+            (root / "src/Sample.Core").mkdir(parents=True)
+            (root / "src/Sample.Core/Sample.Core.csproj").write_text("<Project />", encoding="utf-8")
+            (root / "tests/WithExportLock").mkdir(parents=True)
+            (root / "tests/WithExportLock/WithExportLock.csproj").write_text("<Project />", encoding="utf-8")
+            (root / "tests/WithExportLock/packages.ExportRelease.linux-x64.lock.json").write_text("{}\n", encoding="utf-8")
+            (root / "tests/WithoutExportLock").mkdir(parents=True)
+            (root / "tests/WithoutExportLock/WithoutExportLock.csproj").write_text("<Project />", encoding="utf-8")
+
+            cfg_path = root / "game_tools.toml"
+            cfg_path.write_text(
+                '[project]\n'
+                'name = "Sample"\n'
+                'solution = "Sample.sln"\n'
+                'game_csproj = "game/Sample.csproj"\n'
+                'core_csproj = "src/Sample.Core/Sample.Core.csproj"\n'
+                'tests_csproj = ["tests/*/*.csproj"]\n\n'
+                '[export]\n'
+                'presets = { linux-x64 = "Linux" }\n',
+                encoding="utf-8",
+            )
+            cfg = config.load_config(cfg_path)
+            executed: list[list[str]] = []
+            with (
+                mock.patch.object(dev_cli, "execute", side_effect=lambda c, argv, *a, **kw: executed.append(argv) or ""),
+                mock.patch.object(dev_cli.development, "restore_profile") as restore_mock,
+            ):
+                rc = dev_cli.run_restore(
+                    cfg, "ExportRelease", "linux-x64", True, 120, dotnet_env=("dotnet", {}),
+                )
+            self.assertEqual(rc, 0)
+            restore_mock.assert_called_once()
+            self.assertEqual(len(executed), 1)
+            self.assertIn("WithExportLock.csproj", executed[0][2])
+            self.assertIn("--force-evaluate", executed[0])
 
 
 class WheelBuildAndVenvInstallTests(unittest.TestCase):
