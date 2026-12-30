@@ -299,7 +299,7 @@ ItemTypeSpec: null)));
 
         var builder = new StringBuilder();
         AppendGeneratedSourceHeader(builder, schema.Namespace);
-        AppendBindingsTypeHeader(builder, bindingsClassName, schema.FileName);
+        AppendBindingsTypeHeader(builder, schema, bindingsClassName);
         AppendBindingsReferenceMetadataType(builder);
         AppendBindingsMetadataType(builder, schema);
         AppendBindingsMetadataAliases(builder);
@@ -366,7 +366,7 @@ ItemTypeSpec: null)));
         IReadOnlyList<SchemaPropertySpec> indexedQueryableProperties)
     {
         builder.AppendLine("/// <summary>");
-        builder.Append("///     Auto-generated table wrapper for schema file '").Append(schema.FileName).AppendLine("'.");
+        builder.Append("///     Auto-generated table wrapper for schema file '").Append(EscapeXmlDocumentation(schema.FileName)).AppendLine("'.");
         builder.AppendLine(
             "///     The wrapper keeps generated call sites strongly typed while delegating actual storage to the runtime config table implementation.");
         builder.AppendLine("/// </summary>");

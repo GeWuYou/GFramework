@@ -109,6 +109,7 @@ public class GetNodeGeneratorTests
 
                                     public override void _Ready()
                                     {
+                                        base._Ready();
                                         __InjectGetNodes_Generated();
                                         OnGetNodeReadyGenerated();
                                     }
@@ -200,6 +201,7 @@ public class GetNodeGeneratorTests
 
                                     public override void _Ready()
                                     {
+                                        base._Ready();
                                         __InjectGetNodes_Generated();
                                         OnGetNodeReadyGenerated();
                                     }

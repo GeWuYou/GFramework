@@ -54,6 +54,7 @@ public sealed partial class SchemaConfigGenerator
     ///     生成器级 schema 模型。
     /// </summary>
     /// <param name="FileName">Schema 文件名。</param>
+    /// <param name="HintNamePrefix">基于相对子目录派生的 HintName 前缀；顶层 schema 为空字符串。</param>
     /// <param name="EntityName">实体名基础标识。</param>
     /// <param name="ClassName">根配置类型名。</param>
     /// <param name="TableName">配置表包装类型名。</param>
@@ -62,12 +63,14 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="KeyPropertyName">生成配置类型中的主键属性名。</param>
     /// <param name="TableRegistrationName">运行时注册名。</param>
     /// <param name="ConfigRelativePath">配置目录相对路径。</param>
+    /// <param name="HasExplicitConfigRelativePath">是否通过 <c>x-gframework-config-path</c> 显式指定了配置目录相对路径。</param>
     /// <param name="SchemaRelativePath">Schema 文件相对路径。</param>
     /// <param name="Title">根标题元数据。</param>
     /// <param name="Description">根描述元数据。</param>
     /// <param name="RootObject">根对象模型。</param>
     private sealed record SchemaFileSpec(
         string FileName,
+        string HintNamePrefix,
         string EntityName,
         string ClassName,
         string TableName,
@@ -76,6 +79,7 @@ public sealed partial class SchemaConfigGenerator
         string KeyPropertyName,
         string TableRegistrationName,
         string ConfigRelativePath,
+        bool HasExplicitConfigRelativePath,
         string SchemaRelativePath,
         string? Title,
         string? Description,

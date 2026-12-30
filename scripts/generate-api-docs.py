@@ -1522,10 +1522,8 @@ def validate_ai_assets(
 
     types_by_pkg: dict[str, set[str]] = {}
     all_extracted_types: set[str] = set()
-    for pkg in packages:
-        asm_meta = lookup_package_metadata(pkg, by_dll, by_name) if metadata_payload is not None else None
-        if asm_meta is None:
-            continue
+
+    def _collect_type_names(asm_meta: dict[str, object]) -> set[str]:
         names: set[str] = set()
         for tmeta in asm_meta.get("types") or []:
             if not isinstance(tmeta, dict):
@@ -1540,8 +1538,27 @@ def validate_ai_assets(
                 names.add(f"{ns}.{disp}")
             elif disp:
                 names.add(disp)
+        return names
+
+    for pkg in packages:
+        asm_meta = lookup_package_metadata(pkg, by_dll, by_name) if metadata_payload is not None else None
+        if asm_meta is None:
+            continue
+        names = _collect_type_names(asm_meta)
         types_by_pkg[pkg.package_id] = names
         all_extracted_types.update(names)
+
+    # Also index any additional assemblies present in metadata_payload so targeted runs
+    # (with filtered or empty `packages`) still validate entryTypes for all available metadata.
+    if metadata_payload is not None:
+        eligible_by_asm = {spec.assembly_name: spec.package_id for spec in discover_eligible_projects(repo_root)}
+        for asm_name, asm_meta in by_name.items():
+            pkg_id = eligible_by_asm.get(asm_name)
+            if not pkg_id or pkg_id in types_by_pkg:
+                continue
+            names = _collect_type_names(asm_meta)
+            types_by_pkg[pkg_id] = names
+            all_extracted_types.update(names)
 
     seen_ids: set[str] = set()
     for idx, entry in enumerate(capabilities):
@@ -1770,13 +1787,48 @@ def load_metadata_file(metadata_json_path: Path) -> dict[str, object]:
     return data
 
 
+def _extractor_dll_is_stale(repo_root: Path, extractor_dir: Path, extractor_dll: Path) -> bool:
+    """Return True when the ApiDocExtractor DLL is missing or older than any extractor source/build input."""
+    if not extractor_dll.is_file():
+        return True
+    try:
+        dll_mtime = extractor_dll.stat().st_mtime
+    except OSError:
+        return True
+
+    # Check shared repo build files that affect extractor compilation.
+    for shared_name in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "global.json"):
+        shared_file = repo_root / shared_name
+        if shared_file.is_file():
+            try:
+                if shared_file.stat().st_mtime > dll_mtime:
+                    return True
+            except OSError:
+                return True
+
+    # Check all source/project files inside GFramework.Tools.ApiDocExtractor (excluding bin/obj).
+    for path in extractor_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(extractor_dir).parts
+        if any(part in {"bin", "obj"} for part in rel_parts):
+            continue
+        if path.suffix.lower() in {".cs", ".csproj", ".props", ".targets", ".json"}:
+            try:
+                if path.stat().st_mtime > dll_mtime:
+                    return True
+            except OSError:
+                return True
+    return False
+
+
 def extract_metadata_via_tool(repo_root: Path, dll_paths: list[Path]) -> dict[str, object]:
     """Invoke `GFramework.Tools.ApiDocExtractor` on Release DLLs and return parsed JSON."""
     extractor_dir = repo_root / "GFramework.Tools.ApiDocExtractor"
     extractor_csproj = extractor_dir / "GFramework.Tools.ApiDocExtractor.csproj"
     extractor_dll = extractor_dir / "bin" / "Release" / "net10.0" / "GFramework.Tools.ApiDocExtractor.dll"
 
-    if not extractor_dll.is_file():
+    if _extractor_dll_is_stale(repo_root, extractor_dir, extractor_dll):
         if not extractor_csproj.is_file():
             raise RuntimeError(
                 f"API metadata extractor project not found at {extractor_csproj}. "
@@ -2072,7 +2124,25 @@ def main(argv: list[str] | None = None) -> int:
                 targeted_mode = True
                 selected_specs = [spec for spec in eligible if spec.csproj_rel in target_set]
                 if not selected_specs:
-                    ai_issues = validate_ai_assets(root, [], None, targeted_mode=True)
+                    ai_packages: list[PackageSource] = []
+                    ai_metadata = metadata_payload
+                    if (root / "ai").is_dir():
+                        all_resolved, _ = resolve_repo_packages(eligible)
+                        ai_packages = all_resolved
+                        extractor_csproj = root / "GFramework.Tools.ApiDocExtractor" / "GFramework.Tools.ApiDocExtractor.csproj"
+                        if ai_metadata is None and all_resolved and extractor_csproj.is_file():
+                            ai_dlls = [pkg.dll_path for pkg in all_resolved if pkg.dll_path is not None]
+                            try:
+                                ai_metadata = extract_metadata_via_tool(root, ai_dlls)
+                            except RuntimeError as exc:
+                                print(f"Error: {exc}", file=sys.stderr)
+                                return 1
+                    ai_issues = validate_ai_assets(
+                        root,
+                        ai_packages,
+                        ai_metadata,
+                        targeted_mode=len(ai_packages) < len(eligible),
+                    )
                     if ai_issues:
                         print(
                             f"AI asset validation failed with {len(ai_issues)} issue(s):\n"
@@ -2088,8 +2158,15 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_missing_projects_error(missing, targeted=targeted_mode), file=sys.stderr)
             return 1
 
+        ai_packages_for_check = packages
         if metadata_payload is None:
-            dll_paths = [pkg.dll_path for pkg in packages if pkg.dll_path is not None]
+            extract_packages = packages
+            if targeted_mode and args.check and (root / "ai").is_dir():
+                all_resolved, _ = resolve_repo_packages(eligible)
+                if len(all_resolved) > len(packages):
+                    extract_packages = all_resolved
+                    ai_packages_for_check = all_resolved
+            dll_paths = [pkg.dll_path for pkg in extract_packages if pkg.dll_path is not None]
             try:
                 metadata_payload = extract_metadata_via_tool(root, dll_paths)
             except RuntimeError as exc:
@@ -2118,9 +2195,9 @@ def main(argv: list[str] | None = None) -> int:
             issues.extend(
                 validate_ai_assets(
                     root,
-                    packages,
+                    ai_packages_for_check,
                     metadata_payload,
-                    targeted_mode=targeted_mode,
+                    targeted_mode=targeted_mode and len(ai_packages_for_check) < len(eligible),
                 )
             )
         if issues:

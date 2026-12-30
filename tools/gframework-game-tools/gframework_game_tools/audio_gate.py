@@ -12,9 +12,13 @@ import math
 from pathlib import Path
 import struct
 import sys
-import wave
 
 AUDIO_SUFFIXES = (".wav", ".ogg", ".mp3")
+_WAVE_FORMAT_PCM = 0x0001
+_WAVE_FORMAT_IEEE_FLOAT = 0x0003
+_WAVE_FORMAT_EXTENSIBLE = 0xFFFE
+_KSDATAFORMAT_SUBTYPE_PCM = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+_KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = b"\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 
 
 @dataclass(frozen=True)
@@ -37,11 +41,12 @@ class AudioGateConfig:
     min_duration_seconds: float = 0.01
     max_wav_duration_seconds: float = 60.0
     max_file_size_bytes: int = 16 * 1024 * 1024
-    max_peak_linear: float = 0.999
+    max_peak_linear: float = 1.0
     min_rms_dbfs: float = -60.0
     max_dc_offset: float = 0.05
     flag_orphan_files: bool = False
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
+    godot_project_dir: str = "game"
 
 
 AudioRuleFn = Callable[[Path, AudioGateConfig], Iterable[AudioDiagnostic]]
@@ -109,15 +114,86 @@ def _decode_pcm_samples(frames: bytes, sample_width: int) -> list[float]:
     raise ValueError(f"Unsupported PCM sample width: {sample_width} bytes.")
 
 
+def _decode_float_samples(frames: bytes, sample_width: int) -> list[float]:
+    if sample_width == 4:
+        count = len(frames) // 4
+        if count == 0:
+            return []
+        values = struct.unpack(f"<{count}f", frames[:count * 4])
+    elif sample_width == 8:
+        count = len(frames) // 8
+        if count == 0:
+            return []
+        values = struct.unpack(f"<{count}d", frames[:count * 8])
+    else:
+        raise ValueError(f"Unsupported IEEE float sample width: {sample_width} bytes.")
+
+    samples = list(values)
+    if any(not math.isfinite(s) for s in samples):
+        raise ValueError("WAV IEEE float stream contains NaN or infinite sample values.")
+    return samples
+
+
+def _read_wav_stream(path: Path) -> tuple[int, int, int, int, int, bytes]:
+    """Parse PCM, 32/64-bit IEEE float, and WAVE_FORMAT_EXTENSIBLE RIFF/WAVE streams."""
+    blob = path.read_bytes()
+    if len(blob) < 12 or blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
+        raise ValueError("Missing RIFF/WAVE header.")
+
+    fmt_chunk: bytes | None = None
+    data_chunk: bytes | None = None
+    pos = 12
+    total = len(blob)
+    while pos + 8 <= total:
+        chunk_id = blob[pos:pos + 4]
+        chunk_size = struct.unpack_from("<I", blob, pos + 4)[0]
+        pos += 8
+        if pos + chunk_size > total:
+            raise ValueError(f"Truncated WAV chunk '{chunk_id.decode('ascii', errors='replace')}'.")
+        payload = blob[pos:pos + chunk_size]
+        pos += chunk_size + (chunk_size & 1)
+        if chunk_id == b"fmt " and fmt_chunk is None:
+            fmt_chunk = payload
+        elif chunk_id == b"data" and data_chunk is None:
+            data_chunk = payload
+
+    if fmt_chunk is None or len(fmt_chunk) < 16:
+        raise ValueError("Missing or truncated WAV 'fmt ' chunk.")
+    if data_chunk is None:
+        raise ValueError("Missing WAV 'data' chunk.")
+
+    audio_format, channels, sample_rate, _byte_rate, _block_align, bits_per_sample = struct.unpack_from(
+        "<HHIIHH", fmt_chunk, 0
+    )
+    if channels <= 0 or sample_rate <= 0:
+        raise ValueError(f"Invalid WAV stream parameters: channels={channels}, sample_rate={sample_rate}.")
+    if bits_per_sample <= 0 or (bits_per_sample % 8) != 0:
+        raise ValueError(f"Unsupported WAV bits per sample: {bits_per_sample}.")
+
+    effective_format = audio_format
+    if audio_format == _WAVE_FORMAT_EXTENSIBLE:
+        if len(fmt_chunk) < 40:
+            raise ValueError("Truncated WAVE_FORMAT_EXTENSIBLE 'fmt ' chunk (expected >= 40 bytes).")
+        subformat = fmt_chunk[24:40]
+        if subformat == _KSDATAFORMAT_SUBTYPE_PCM:
+            effective_format = _WAVE_FORMAT_PCM
+        elif subformat == _KSDATAFORMAT_SUBTYPE_IEEE_FLOAT:
+            effective_format = _WAVE_FORMAT_IEEE_FLOAT
+        else:
+            raise ValueError(f"Unsupported WAVE_FORMAT_EXTENSIBLE subformat GUID: {subformat.hex()}.")
+    elif audio_format not in (_WAVE_FORMAT_PCM, _WAVE_FORMAT_IEEE_FLOAT):
+        raise ValueError(f"Unsupported WAV format tag: 0x{audio_format:04x}.")
+
+    sample_width = bits_per_sample // 8
+    frame_size = channels * sample_width
+    frame_count = len(data_chunk) // frame_size
+    return effective_format, channels, sample_width, sample_rate, frame_count, data_chunk[:frame_count * frame_size]
+
+
 def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDiagnostic]) -> None:
     try:
-        with wave.open(str(path), "rb") as wf:
-            channels = wf.getnchannels()
-            sample_width = wf.getsampwidth()
-            sample_rate = wf.getframerate()
-            frame_count = wf.getnframes()
-            frames = wf.readframes(frame_count)
-    except (wave.Error, EOFError, OSError) as exc:
+        audio_format, channels, sample_width, sample_rate, frame_count, frames = _read_wav_stream(path)
+    except (ValueError, EOFError, OSError, struct.error) as exc:
         diags.append(AudioDiagnostic(rel, "AUD001", f"Invalid or unreadable WAV file: {exc}"))
         return
 
@@ -143,7 +219,10 @@ def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDi
         ))
 
     try:
-        samples = _decode_pcm_samples(frames, sample_width)
+        if audio_format == _WAVE_FORMAT_IEEE_FLOAT:
+            samples = _decode_float_samples(frames, sample_width)
+        else:
+            samples = _decode_pcm_samples(frames, sample_width)
     except ValueError as exc:
         diags.append(AudioDiagnostic(rel, "AUD001", str(exc)))
         return
@@ -187,11 +266,17 @@ def _inspect_compressed_header(rel: str, path: Path, diags: list[AudioDiagnostic
         diags.append(AudioDiagnostic(rel, "AUD001", "MP3 file does not start with an ID3 tag or MPEG frame sync header."))
 
 
-def _normalize_manifest_asset_path(raw_path: str) -> str:
+def _resolve_manifest_asset_path(root: Path, cfg: AudioGateConfig, raw_path: str) -> tuple[str, Path]:
     cleaned = raw_path.strip().replace("\\", "/")
     if cleaned.startswith("res://"):
-        cleaned = cleaned[len("res://"):]
-    return cleaned.lstrip("/")
+        rel_asset = cleaned[len("res://"):].lstrip("/")
+        godot_dir = cfg.godot_project_dir.strip().replace("\\", "/").strip("/")
+        if godot_dir and godot_dir != ".":
+            candidate_rel = f"{godot_dir}/{rel_asset}" if rel_asset else godot_dir
+            return candidate_rel, root / candidate_rel
+        return rel_asset, root / rel_asset
+    rel_asset = cleaned.lstrip("/")
+    return rel_asset, root / rel_asset
 
 
 def _check_manifest(
@@ -242,9 +327,9 @@ def _check_manifest(
             continue
 
         for raw_p in raw_paths:
-            rel_asset = _normalize_manifest_asset_path(raw_p)
+            rel_asset, resolved_asset = _resolve_manifest_asset_path(root, cfg, raw_p)
             referenced_paths.add(rel_asset)
-            if not (root / rel_asset).is_file():
+            if not resolved_asset.is_file():
                 diags.append(AudioDiagnostic(
                     cfg.manifest_path,
                     "AUD006",
@@ -319,6 +404,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root directory.")
     parser.add_argument("--audio-dir", action="append", dest="audio_dirs", default=None, help="Audio directory to scan.")
+    parser.add_argument("--godot-project-dir", type=str, default="game", help="Godot project directory for res:// resolution.")
     parser.add_argument("--manifest", type=str, default=None, help="Optional relative path to audio cue manifest JSON.")
     parser.add_argument("--flag-orphans", action="store_true", help="Flag discovered audio files absent from manifest.")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON output.")
@@ -326,6 +412,7 @@ def cli_main(argv: list[str] | None = None) -> int:
 
     cfg = AudioGateConfig(
         audio_dirs=tuple(args.audio_dirs) if args.audio_dirs else ("game/assets/audio",),
+        godot_project_dir=args.godot_project_dir,
         manifest_path=args.manifest,
         flag_orphan_files=args.flag_orphans,
     )

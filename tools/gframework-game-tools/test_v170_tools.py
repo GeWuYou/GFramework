@@ -58,8 +58,8 @@ def _write_pcm16_wav(
 
 
 class VersionAndPluginRuleTests(unittest.TestCase):
-    def test_version_is_2_2_0(self) -> None:
-        self.assertEqual(__version__, "2.2.0")
+    def test_version_is_2_2_1(self) -> None:
+        self.assertEqual(__version__, "2.2.1")
 
     def test_ui_chrome_gate_register_and_extra_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -248,7 +248,7 @@ class AudioGateTests(unittest.TestCase):
             _write_pcm16_wav(wav_path, sample_rate=44100, channels=1, duration_s=0.2, amplitude=0.4)
             manifest = root / "game/assets/audio/cues.json"
             manifest.write_text(
-                json.dumps({"cues": [{"id": "ui.click", "path": "res://game/assets/audio/click.wav"}]}),
+                json.dumps({"cues": [{"id": "ui.click", "path": "res://assets/audio/click.wav"}]}),
                 encoding="utf-8",
             )
             cfg = audio_gate.AudioGateConfig(

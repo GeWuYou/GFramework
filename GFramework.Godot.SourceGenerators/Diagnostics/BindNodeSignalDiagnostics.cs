@@ -95,25 +95,25 @@ isEnabledByDefault: true);
 isEnabledByDefault: true);
 
     /// <summary>
-    ///     现有 _Ready 中未调用生成绑定逻辑。
+    ///     未在 _Ready 中调用生成绑定逻辑（包括未定义 _Ready 的情况）。
     /// </summary>
     public static readonly DiagnosticDescriptor ManualReadyHookRequired =
         new(
             "GF_GodotBindNodeSignal_008",
             "Call generated signal binding from _Ready",
-            "Class '{0}' defines _Ready(); call __BindNodeSignals_Generated() there to bind [BindNodeSignal] handlers",
+            "Class '{0}' must define _Ready() and call __BindNodeSignals_Generated() to bind [BindNodeSignal] handlers",
             PathContests.GodotNamespace,
             DiagnosticSeverity.Warning,
 isEnabledByDefault: true);
 
     /// <summary>
-    ///     现有 _ExitTree 中未调用生成解绑逻辑。
+    ///     未在 _ExitTree 中调用生成解绑逻辑（包括未定义 _ExitTree 的情况）。
     /// </summary>
     public static readonly DiagnosticDescriptor ManualExitTreeHookRequired =
         new(
             "GF_GodotBindNodeSignal_009",
             "Call generated signal unbinding from _ExitTree",
-            "Class '{0}' defines _ExitTree(); call __UnbindNodeSignals_Generated() there to unbind [BindNodeSignal] handlers",
+            "Class '{0}' must define _ExitTree() and call __UnbindNodeSignals_Generated() to unbind [BindNodeSignal] handlers",
             PathContests.GodotNamespace,
             DiagnosticSeverity.Warning,
 isEnabledByDefault: true);

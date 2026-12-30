@@ -96,19 +96,56 @@ def temporary_export_preset_version(presets_path: Path, preset_name: str, pe_ver
             yield
 
 
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 @contextmanager
 def _stamped_preset(presets_path: Path, preset_name: str, pe_version: str | None):
     if pe_version is None:
         yield
         return
     validated = validate_pe_version(pe_version)
-    original = presets_path.read_bytes()
-    updated = _stamp_export_preset_version(original.decode("utf-8"), preset_name, validated)
+    # Resolve symlinks once so atomic replacement updates the real target file without breaking symlinks.
+    target_path = presets_path.resolve()
+    original_stat = target_path.stat()
+    original = target_path.read_bytes()
+    updated = _stamp_export_preset_version(original.decode("utf-8"), preset_name, validated).encode("utf-8")
+    if updated == original:
+        yield
+        return
     try:
-        presets_path.write_bytes(updated.encode("utf-8"))
+        _atomic_write_bytes(target_path, updated)
         yield
     finally:
-        presets_path.write_bytes(original)
+        _atomic_write_bytes(target_path, original)
+        try:
+            os.chmod(target_path, original_stat.st_mode & 0o7777)
+        except OSError:
+            pass
+        try:
+            os.utime(target_path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        except OSError:
+            pass
 
 
 def run_export_smoke_impl(
@@ -121,6 +158,11 @@ def run_export_smoke_impl(
     marker: str,
     extra_args: tuple[str, ...] = (),
 ) -> None:
+    if not marker or not marker.strip():
+        raise ToolError(
+            "Export opening smoke requires a non-empty marker "
+            "(configure [project].export_smoke_marker or [project].smoke_marker)."
+        )
     artifact = artifact.expanduser().resolve()
     pack = artifact.with_suffix(".pck")
     if not artifact.is_file() or not pack.is_file():

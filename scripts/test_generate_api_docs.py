@@ -1395,6 +1395,86 @@ class GenerateApiDocsTests(unittest.TestCase):
             issues_type = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
             self.assertTrue(any("'generatedSymbols' must be a list" in i for i in issues_type), issues_type)
 
+    def test_targeted_check_still_validates_entry_types_and_detects_stale_extractor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _add_repo_project(
+                root,
+                "GFramework.Core",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework><GenerateDocumentationFile>true</GenerateDocumentationFile>",
+                built_tfms=["net10.0"],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Analyzers",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><IncludeBuildOutput>false</IncludeBuildOutput>",
+                built_tfms=["netstandard2.0"],
+            )
+            skill_md = root / "ai" / "skills" / "gframework-core" / "SKILL.md"
+            skill_md.parent.mkdir(parents=True)
+            skill_md.write_text(
+                "---\nname: gframework-core\ndescription: Core runtime guidance.\n---\n",
+                encoding="utf-8",
+            )
+            cap_path = root / "ai" / "capability-map.json"
+            cap_path.write_text(
+                json.dumps({
+                    "schemaVersion": 1,
+                    "capabilities": [
+                        {
+                            "id": "core",
+                            "domain": "Core",
+                            "intent": "Core root",
+                            "packageId": "GeWuYou.GFramework.Core",
+                            "entryTypes": ["GFramework.Core.NonExistentType"],
+                            "skill": "gframework-core",
+                        }
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            core_dll = root / "GFramework.Core/bin/Release/net10.0/GFramework.Core.dll"
+            meta_path = root / "metadata.json"
+            meta_path.write_text(
+                json.dumps({
+                    "assemblies": [
+                        {
+                            "assemblyName": "GFramework.Core",
+                            "dllPath": str(core_dll),
+                            "types": [
+                                {"docId": "T:GFramework.Core.Root", "namespace": "GFramework.Core", "displayName": "Root"}
+                            ],
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+
+            # Targeted run with 0 affected library projects MUST still validate entryTypes against available metadata.
+            res = self._run_cli(
+                "--root", str(root),
+                "--docs-dir", str(root / "docs"),
+                "--metadata-json", str(meta_path),
+                "--check",
+                "--projects", "GFramework.Analyzers/GFramework.Analyzers.csproj",
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("NonExistentType", res.stderr)
+
+            # Verify _extractor_dll_is_stale detects newer source files cleanly.
+            ext_dir = root / "GFramework.Tools.ApiDocExtractor"
+            ext_dll = ext_dir / "bin/Release/net10.0/GFramework.Tools.ApiDocExtractor.dll"
+            ext_cs = ext_dir / "Program.cs"
+            ext_dll.parent.mkdir(parents=True, exist_ok=True)
+            ext_cs.write_text("// old\n", encoding="utf-8")
+            ext_dll.write_bytes(b"dll")
+            import os as _os
+            base_ts = ext_dll.stat().st_mtime
+            _os.utime(ext_cs, (base_ts - 10, base_ts - 10))
+            self.assertFalse(GEN._extractor_dll_is_stale(root, ext_dir, ext_dll))
+            _os.utime(ext_cs, (base_ts + 10, base_ts + 10))
+            self.assertTrue(GEN._extractor_dll_is_stale(root, ext_dir, ext_dll))
+
 
 if __name__ == "__main__":
     unittest.main()
