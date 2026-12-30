@@ -66,7 +66,9 @@ generated: true
 | 构造函数 | `Architecture(IArchitectureConfiguration? configuration)` | — |
 | 属性 | `ArchitecturePhase CurrentPhase { get; }` | — |
 | 属性 | `bool IsReady { get; }` | — |
+| 属性 | `bool PreserveSynchronizationContext { get; set; }` | 获取或设置异步生命周期阶段是否保留调用方 `SynchronizationContext`（默认 `false`）。 |
 | 属性 | `IServiceProvider Services { get; }` | — |
+| 方法 | `IDisposable BeginPreserveSynchronizationContextScope(bool preserve)` | 在当前异步执行流中临时设置默认 `Architecture.PreserveSynchronizationContext` 策略，供单线程引擎宿主在启动架构期间自动启用主线程亲和性。 返回：释放时恢复先前作用域状态的句柄。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task WaitUntilReadyAsync()` | — |
 | 方法 | `ValueTask DestroyAsync()` | — |

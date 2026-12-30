@@ -338,7 +338,10 @@ public partial class GodotToastStack : CanvasLayer
         _cards.Clear();
         foreach (var (id, entry) in proxy)
         {
-            _cards[id] = entry.Card with { LastVisualState = entry.VisualState };
+            _cards[id] = entry.Card with
+            {
+                LastVisualState = entry.VisualState
+            };
         }
     }
 

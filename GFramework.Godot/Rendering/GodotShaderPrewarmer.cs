@@ -13,6 +13,21 @@ namespace GFramework.Godot.Rendering;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and GPU CanvasItem rendering.")]
 public partial class GodotShaderPrewarmer : CanvasLayer
 {
+    /// <summary>
+    ///     延后挂载临时预热四边形回调的处理决策（纯托管可测试辅助枚举）。
+    /// </summary>
+    internal enum DeferredAttachDecision
+    {
+        /// <summary>旧代次回调：忽略且绝不破坏新代次仍在使用的临时四边形。</summary>
+        IgnoreStale,
+
+        /// <summary>当前代次已离树/停机：释放孤儿临时四边形。</summary>
+        DisposeOrphan,
+
+        /// <summary>当前代次有效且仍在树中：安全挂载临时四边形。</summary>
+        Attach,
+    }
+
     private readonly List<Material> _pending = [];
     private ColorRect? _quad;
     private int _currentIndex;
@@ -22,8 +37,8 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     private int _running;
     private int _postDrawQueued;
     private long _generation;
+    private long _scheduledAttachGeneration;
     private bool _subscribedPostDraw;
-    private bool _quadAttachScheduled;
 
     /// <summary>获取已完成预热的材质数量。</summary>
     public int CompletedCount => _currentIndex;
@@ -99,7 +114,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         Volatile.Write(ref _running, 0);
         Volatile.Write(ref _postDrawQueued, 0);
         StopPrewarmSubscription();
-        _quadAttachScheduled = false;
+        _scheduledAttachGeneration = 0;
         _pending.Clear();
         DisposeTemporaryQuad();
     }
@@ -184,6 +199,42 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     internal static bool ShouldProcessDeferredStep(long scheduledGeneration, long currentGeneration, bool isRunning) =>
         isRunning && scheduledGeneration == currentGeneration;
 
+    /// <summary>
+    ///     判定当前代次是否需要为尚未入树的预热四边形排入延迟挂载回调（纯托管可测试辅助）。
+    ///     在旧挂载尚未执行前再次调用 <see cref="StartPrewarm" /> 时，必须为新代次重新排入挂载回调。
+    /// </summary>
+    /// <param name="hasParent">预热四边形是否已挂载到父节点。</param>
+    /// <param name="scheduledAttachGeneration">已排队的挂载回调所属代次。</param>
+    /// <param name="currentGeneration">当前运行代次。</param>
+    /// <returns>需要为当前代次新排入 <c>CallDeferred</c> 挂载回调时返回 <see langword="true" />。</returns>
+    internal static bool ShouldScheduleQuadAttach(bool hasParent, long scheduledAttachGeneration, long currentGeneration) =>
+        !hasParent && scheduledAttachGeneration != currentGeneration;
+
+    /// <summary>
+    ///     判定延迟挂载回调执行时应忽略旧代次、释放孤儿节点还是正式挂载（纯托管可测试辅助）。
+    ///     陈旧代次回调必须直接忽略而不得销毁已被新代次接管的临时四边形。
+    /// </summary>
+    /// <param name="scheduledGeneration">排队时捕获的代次。</param>
+    /// <param name="currentGeneration">节点当前代次。</param>
+    /// <param name="isValidInTree">节点当前是否有效、在树内且未排队删除。</param>
+    /// <param name="isRunning">预热器当前是否处于运行状态。</param>
+    /// <returns>延迟挂载回调处理决策。</returns>
+    internal static DeferredAttachDecision EvaluateDeferredAttach(
+        long scheduledGeneration,
+        long currentGeneration,
+        bool isValidInTree,
+        bool isRunning)
+    {
+        if (scheduledGeneration != currentGeneration)
+        {
+            return DeferredAttachDecision.IgnoreStale;
+        }
+
+        return isValidInTree && isRunning
+            ? DeferredAttachDecision.Attach
+            : DeferredAttachDecision.DisposeOrphan;
+    }
+
     private void EnsurePostDrawSubscribed()
     {
         if (_subscribedPostDraw)
@@ -228,22 +279,29 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         _quad.Material = _pending[_currentIndex];
         _quad.Visible = true;
 
-        if (_quad.GetParent() is null && !_quadAttachScheduled)
+        var currentGeneration = Volatile.Read(ref _generation);
+        if (ShouldScheduleQuadAttach(_quad.GetParent() is not null, _scheduledAttachGeneration, currentGeneration))
         {
-            _quadAttachScheduled = true;
-            var scheduledGeneration = Volatile.Read(ref _generation);
+            _scheduledAttachGeneration = currentGeneration;
             // 通过 CallDeferred 挂载预热节点，防止在父节点 _Ready 或树构建期间调用 AddChild 触发冲突。
-            Callable.From(() => AttachQuadDeferred(scheduledGeneration)).CallDeferred();
+            Callable.From(() => AttachQuadDeferred(currentGeneration)).CallDeferred();
         }
     }
 
     private void AttachQuadDeferred(long scheduledGeneration)
     {
-        _quadAttachScheduled = false;
-        if (!GodotObject.IsInstanceValid(this) ||
-            !IsInsideTree() ||
-            IsQueuedForDeletion() ||
-            scheduledGeneration != Volatile.Read(ref _generation))
+        var currentGeneration = Volatile.Read(ref _generation);
+        var isValidInTree = GodotObject.IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion();
+        var decision = EvaluateDeferredAttach(scheduledGeneration, currentGeneration, isValidInTree, IsRunning);
+
+        if (decision == DeferredAttachDecision.IgnoreStale)
+        {
+            // 新代次已接管预热四边形（或 _ExitTree 已完成清理），陈旧回调绝不得销毁当前 _quad。
+            return;
+        }
+
+        _scheduledAttachGeneration = 0;
+        if (decision == DeferredAttachDecision.DisposeOrphan)
         {
             DisposeTemporaryQuad();
             return;

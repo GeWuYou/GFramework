@@ -316,6 +316,9 @@ public sealed class GodotUiAndInputExtensionsTests
     {
         public long Id { get; } = id;
         public string Text { get; set; } = text;
-        public bool Freed { get; set; }
+        public bool Freed
+        {
+            get; set;
+        }
     }
 }

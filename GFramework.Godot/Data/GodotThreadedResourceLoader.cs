@@ -92,7 +92,7 @@ public sealed class GodotThreadedResourceLoader
 
         if (isOwner)
         {
-            inFlight.Start(ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode));
+            _ = ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode);
         }
 
         object? loaded;
@@ -271,66 +271,112 @@ public sealed class GodotThreadedResourceLoader
         }
     }
 
-    private async Task<object?> ExecuteSingleFlightLoadAsync(
+    private async Task ExecuteSingleFlightLoadAsync(
         InFlightLoad inFlight,
         string normalizedPath,
         string typeHint,
         bool useSubThreads,
         ResourceLoader.CacheMode cacheMode)
     {
-        var token = inFlight.Cts.Token;
+        object? loaded = null;
+        OperationCanceledException? canceledError = null;
+        Exception? faultError = null;
         try
         {
-            var requestError = _backend.RequestLoad(normalizedPath, typeHint, useSubThreads, cacheMode);
-            if (requestError != Error.Ok)
-            {
-                inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, 0f, GodotThreadedLoadStatus.Failed));
-                throw new InvalidOperationException(
-                    $"Failed to request threaded load for '{normalizedPath}': {requestError}.");
-            }
-
-            var maxReportedProgress = -1f;
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                var status = _backend.GetStatus(normalizedPath, out var rawProgress);
-                var clampedProgress = NormalizeProgress(rawProgress, maxReportedProgress);
-
-                if (status == GodotThreadedLoadStatus.Loaded)
-                {
-                    return _backend.GetResource(normalizedPath);
-                }
-
-                if (status is GodotThreadedLoadStatus.Failed or GodotThreadedLoadStatus.InvalidResource)
-                {
-                    inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
-                    throw new InvalidOperationException(
-                        $"Threaded resource load for '{normalizedPath}' ended with status '{status}'.");
-                }
-
-                if (clampedProgress > maxReportedProgress)
-                {
-                    maxReportedProgress = clampedProgress;
-                    inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
-                }
-
-                // 保留调用方同步上下文，避免 Godot 主线程资源读取切入线程池。
-                await _delayAsync(_pollInterval, token).ConfigureAwait(true);
-            }
+            loaded = await PollSingleFlightLoadAsync(
+                inFlight,
+                normalizedPath,
+                typeHint,
+                useSubThreads,
+                cacheMode,
+                inFlight.Cts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException ex)
+        {
+            canceledError = ex;
+        }
+        catch (Exception ex)
+        {
+            faultError = ex;
         }
         finally
         {
-            lock (_inFlightLock)
+            CompleteInFlightBookkeeping(normalizedPath, inFlight);
+        }
+
+        // 在移出 _inFlight 映射之后再完结共享任务，确保继续执行的后续重试不会加入已结束条目。
+        if (canceledError is not null)
+        {
+            inFlight.TrySetCanceled(canceledError.CancellationToken);
+        }
+        else if (faultError is not null)
+        {
+            inFlight.TrySetException(faultError);
+        }
+        else
+        {
+            inFlight.TrySetResult(loaded);
+        }
+    }
+
+    private async Task<object?> PollSingleFlightLoadAsync(
+        InFlightLoad inFlight,
+        string normalizedPath,
+        string typeHint,
+        bool useSubThreads,
+        ResourceLoader.CacheMode cacheMode,
+        CancellationToken token)
+    {
+        var requestError = _backend.RequestLoad(normalizedPath, typeHint, useSubThreads, cacheMode);
+        if (requestError != Error.Ok)
+        {
+            inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, 0f, GodotThreadedLoadStatus.Failed));
+            throw new InvalidOperationException(
+                $"Failed to request threaded load for '{normalizedPath}': {requestError}.");
+        }
+
+        var maxReportedProgress = -1f;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var status = _backend.GetStatus(normalizedPath, out var rawProgress);
+            var clampedProgress = NormalizeProgress(rawProgress, maxReportedProgress);
+
+            if (status == GodotThreadedLoadStatus.Loaded)
             {
-                inFlight.MarkFinished();
-                if (_inFlight.TryGetValue(normalizedPath, out var current) && ReferenceEquals(current, inFlight))
-                {
-                    _inFlight.Remove(normalizedPath);
-                }
+                return _backend.GetResource(normalizedPath);
             }
 
-            inFlight.Cts.Dispose();
+            if (status is GodotThreadedLoadStatus.Failed or GodotThreadedLoadStatus.InvalidResource)
+            {
+                inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
+                throw new InvalidOperationException(
+                    $"Threaded resource load for '{normalizedPath}' ended with status '{status}'.");
+            }
+
+            if (clampedProgress > maxReportedProgress)
+            {
+                maxReportedProgress = clampedProgress;
+                inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
+            }
+
+            // 保留调用方同步上下文，避免 Godot 主线程资源读取切入线程池。
+            await _delayAsync(_pollInterval, token).ConfigureAwait(true);
         }
+    }
+
+    private void CompleteInFlightBookkeeping(string normalizedPath, InFlightLoad inFlight)
+    {
+        lock (_inFlightLock)
+        {
+            inFlight.MarkFinished();
+            if (_inFlight.TryGetValue(normalizedPath, out var current) && ReferenceEquals(current, inFlight))
+            {
+                _inFlight.Remove(normalizedPath);
+            }
+        }
+
+        inFlight.Cts.Dispose();
     }
 
     private static TResource ValidateLoadedResource<TResource>(
@@ -367,6 +413,7 @@ public sealed class GodotThreadedResourceLoader
 
     private sealed class InFlightLoad
     {
+        private readonly TaskCompletionSource<object?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Lock _progressLock = new();
         private readonly List<IProgress<GodotThreadedLoadProgress>> _subscribers = [];
         private int _waiterCount;
@@ -375,15 +422,23 @@ public sealed class GodotThreadedResourceLoader
         /// <summary>获取本次单飞加载的内部取消令牌源。</summary>
         public CancellationTokenSource Cts { get; } = new();
 
-        /// <summary>获取共享加载任务。</summary>
-        public Task<object?> Task { get; private set; } = System.Threading.Tasks.Task.FromResult<object?>(null);
+        /// <summary>获取在单飞实例创建时即发布的未完成共享加载任务，防止同步进度回调内重入读取到空结果。</summary>
+        public Task<object?> Task => _completion.Task;
 
         /// <summary>获取本次单飞加载是否已终结。</summary>
         public bool IsFinished => _finished;
 
-        /// <summary>绑定已启动的单飞加载任务。</summary>
-        /// <param name="task">执行轮询与资源获取的任务。</param>
-        public void Start(Task<object?> task) => Task = task;
+        /// <summary>以成功结果完结共享加载任务。</summary>
+        /// <param name="result">加载得到的资源对象。</param>
+        public void TrySetResult(object? result) => _completion.TrySetResult(result);
+
+        /// <summary>以取消状态完结共享加载任务。</summary>
+        /// <param name="cancellationToken">触发取消的令牌。</param>
+        public void TrySetCanceled(CancellationToken cancellationToken) => _completion.TrySetCanceled(cancellationToken);
+
+        /// <summary>以失败异常完结共享加载任务。</summary>
+        /// <param name="exception">加载异常。</param>
+        public void TrySetException(Exception exception) => _completion.TrySetException(exception);
 
         /// <summary>登记一位等待者及可选进度报告器。</summary>
         /// <param name="progress">可选进度报告器。</param>

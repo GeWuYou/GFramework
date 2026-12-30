@@ -493,7 +493,7 @@ generated: true
 
 薄 Godot 4.8 分层立绘渲染适配控件：将纯托管 `PortraitRigSpec` 与 `LayeredMeshDeformer` 驱动至按深度排列的 `Polygon2D` 网格节点，并支持无障碍减少动态、静态底图模式与扫光着色器调制。
 
-> 线程与共享材质所有权：本控件及其内部复用的静态加法混合材质（`CanvasItemMaterial`） 仅允许在 Godot 主线程访问。纯加法图层共享同一只读 `CanvasItemMaterial` 实例以减少材质切换开销， 调用方不得修改该共享材质属性或手动销毁它；若原生实例失效，控件会在下一次 `GodotLayeredPortrait2D.Configure(PortraitRigSpec, IReadOnlyDictionary<string, Texture2D>)` 时在主线程重建。
+> 线程与材质所有权：本控件及其内部复用的实例级加法混合材质（`CanvasItemMaterial`） 仅允许在 Godot 主线程访问（跨线程调用将抛出 `InvalidOperationException`）。 不再持有进程级静态原生材质，避免引擎关闭时触发 Godot 原生资源泄漏告警； 节点离开场景树或释放时自动解除并释放内部材质，重新入树时按需重建。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -503,8 +503,11 @@ generated: true
 | 属性 | `bool ShowStaticMaster { get; set; }` | 获取或设置是否强制展示静态原始底图位姿（启用时锁定在静态默认位姿并隐藏闭眼层）。 |
 | 属性 | `double Phase { get; set; }` | 获取或设置当前归一化循环相位（自动环绕至 `[0, 1)`）。 |
 | 属性 | `PortraitRigSpec? Rig { get; }` | 获取当前已装配的分层立绘骨架规范；未装配时为 `null`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Advance(double deltaSeconds)` | 按给定时间步长推进循环相位，并仅在位姿变化时刷新全部图层网格顶点、透明度调制与扫光着色器相位。 |
 | 方法 | `void Configure(PortraitRigSpec spec, IReadOnlyDictionary<string, Texture2D> textures)` | 依据立绘骨架规范与图层纹理映射表重新构建所有 `Polygon2D` 网格节点，并立即求值首帧位姿。 若任一图层纹理缺失或校验失败，则在销毁现有舞台前抛出异常，保证当前立绘不受破坏。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
@@ -528,13 +531,20 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Notification` | — |
 | 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName Advance` | — |
 | 字段 | `static readonly StringName ApplyPose` | — |
 | 字段 | `static readonly StringName ClearStage` | — |
-| 字段 | `static readonly StringName GetSharedAdditiveMaterial` | — |
+| 字段 | `static readonly StringName EnsureMainThread` | — |
+| 字段 | `static readonly StringName GetOrCreateAdditiveMaterial` | — |
+| 字段 | `static readonly StringName RebindAdditiveMaterialsIfNeeded` | — |
+| 字段 | `static readonly StringName ReleaseAdditiveMaterial` | — |
 | 字段 | `static readonly StringName UpdateStageTransform` | — |
+| 字段 | `static readonly StringName ValidateMainThreadAccess` | — |
 
 ### `GodotLayeredPortrait2D.PropertyName` {#type-gframework-godot-vfx-portraits-godotlayeredportrait2d-propertyname}
 
@@ -543,6 +553,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _additiveMaterial` | — |
+| 字段 | `static readonly StringName _ownerThreadId` | — |
 | 字段 | `static readonly StringName _stage` | — |
 | 字段 | `static readonly StringName Paused` | — |
 | 字段 | `static readonly StringName Phase` | — |

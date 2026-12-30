@@ -152,10 +152,52 @@ public sealed class GodotThreadedResourceLoaderTests
         });
     }
 
+    /// <summary>
+    ///     验证同步 <see cref="IProgress{T}.Report" /> 回调内重入调用 <see cref="GodotThreadedResourceLoader.LoadAsync{TResource}" />
+    ///     时，加入方等待的是未完成共享任务而非初始空结果，且内外两次调用均收到同一加载实例。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoadAsync_ReentrantJoinFromSynchronousProgressReport_ShouldAwaitRealInFlightTask()
+    {
+        var expected = new FakeSceneResource("reentrant-level");
+        var releasePoll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new CountingThreadedBackend(expected);
+        var loader = new GodotThreadedResourceLoader(
+            backend,
+            async (_, ct) => await releasePoll.Task.WaitAsync(ct).ConfigureAwait(false));
+
+        Task<FakeSceneResource>? reentrantTask = null;
+        var progress = new ImmediateProgress<GodotThreadedLoadProgress>(report =>
+        {
+            if (report.Status == GodotThreadedLoadStatus.InProgress && reentrantTask is null)
+            {
+                reentrantTask = loader.LoadAsync<FakeSceneResource>("res://scenes/reentrant.tscn");
+            }
+        });
+
+        var outerTask = loader.LoadAsync<FakeSceneResource>("res://scenes/reentrant.tscn", progress);
+        Assert.That(reentrantTask, Is.Not.Null);
+        Assert.That(reentrantTask!.IsCompleted, Is.False);
+
+        releasePoll.TrySetResult();
+        var results = await Task.WhenAll(outerTask, reentrantTask).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.RequestCount, Is.EqualTo(1));
+            Assert.That(results[0], Is.SameAs(expected));
+            Assert.That(results[1], Is.SameAs(expected));
+        });
+    }
+
     private sealed class CountingThreadedBackend(object result) : IGodotThreadedResourceLoaderBackend
     {
         private int _statusCalls;
-        public int RequestCount { get; private set; }
+        public int RequestCount
+        {
+            get; private set;
+        }
 
         public Error RequestLoad(
             string resourcePath,

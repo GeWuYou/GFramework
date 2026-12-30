@@ -210,6 +210,75 @@ public sealed class SteamworksPlatformLifecycleTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="SteamMainThreadDispatcher.Invoke{T}" /> 超时放弃排队中的工作项后，
+    ///     后续主线程 <see cref="SteamMainThreadDispatcher.Drain" /> 绝不会延迟执行该陈旧写入；
+    ///     若主线程已开始执行该项，则等待执行结束并返回实际结果。
+    /// </summary>
+    [Test]
+    public void SteamMainThreadDispatcher_InvokeTimeout_ShouldSkipAbandonedWorkAndAwaitAlreadyRunningWork()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        dispatcher.BindCurrentThread();
+
+        var abandonedExecuted = 0;
+        Exception? capturedTimeout = null;
+        var bgThread = new Thread(() =>
+        {
+            try
+            {
+                _ = dispatcher.Invoke(() =>
+                {
+                    Interlocked.Increment(ref abandonedExecuted);
+                    return 1;
+                }, TimeSpan.FromMilliseconds(30));
+            }
+            catch (Exception ex)
+            {
+                capturedTimeout = ex;
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        bgThread.Start();
+        bgThread.Join();
+
+        Assert.That(capturedTimeout, Is.TypeOf<TimeoutException>());
+        dispatcher.Drain();
+        Assert.That(abandonedExecuted, Is.Zero);
+
+        // 若主线程在超时前已进入 Running，调用方应等待其完成并拿到实际结果而非出现“报超时却已生效”分裂。
+        using var started = new ManualResetEventSlim(false);
+        using var allowFinish = new ManualResetEventSlim(false);
+        var inFlightResult = 0;
+        var inFlightThread = new Thread(() =>
+        {
+            inFlightResult = dispatcher.Invoke(() =>
+            {
+                started.Set();
+                allowFinish.Wait(TimeSpan.FromSeconds(3));
+                return 99;
+            }, TimeSpan.FromMilliseconds(40));
+        })
+        {
+            IsBackground = true,
+        };
+        inFlightThread.Start();
+
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+        var drainThread = new Thread(() => dispatcher.Drain()) { IsBackground = true };
+        drainThread.Start();
+
+        Assert.That(started.Wait(TimeSpan.FromSeconds(3)), Is.True);
+        Thread.Sleep(80);
+        allowFinish.Set();
+        drainThread.Join();
+        inFlightThread.Join();
+
+        Assert.That(inFlightResult, Is.EqualTo(99));
+    }
+
     private sealed class TimelineDisposable(List<string> timeline, string label) : IDisposable
     {
         public void Dispose() => timeline.Add(label);

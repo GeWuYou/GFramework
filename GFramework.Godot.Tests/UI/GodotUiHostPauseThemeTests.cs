@@ -10,6 +10,7 @@ using GFramework.Godot.Host;
 using GFramework.Godot.Pause;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
+using GFramework.Godot.Rendering;
 using GFramework.Godot.UI;
 using Godot;
 using Moq;
@@ -414,8 +415,9 @@ public sealed class GodotUiHostPauseThemeTests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotFocusHelper" /> 的模态方向焦点陷阱（防止 <c>ui_up</c>/<c>ui_down</c>/<c>ui_left</c>/<c>ui_right</c> 逃逸到模态外）
-    ///     及祖先 <see cref="CanvasLayer" /> 隐藏检查。
+    ///     验证 <see cref="GodotFocusHelper" /> 的模态方向焦点陷阱决策：
+    ///     对滑条/文本框/树/列表等消费方向键的控件以及模态内原生邻居一律透传不拦截，仅当焦点缺失或将逃逸模态外时才拦截循环；
+    ///     并验证祖先 <see cref="CanvasLayer" /> 隐藏检查与 <see cref="GodotShaderPrewarmer" /> 双重启动延迟挂载隔离。
     /// </summary>
     [Test]
     public void GodotFocusHelper_DirectionalTrapAndAncestorCanvasLayerVisibility_ShouldPreventFocusEscape()
@@ -426,11 +428,21 @@ public sealed class GodotUiHostPauseThemeTests
         var outsideHud = new FakeControl(focusable: true);
         var focusables = new[] { modalA, modalB, modalC };
 
-        var inModalNeighbor = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, modalB, Side.Bottom);
-        var escapedDown = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalC, outsideHud, Side.Bottom);
-        var escapedUp = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, outsideHud, Side.Top);
-        var nullLeft = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, nativeNeighbor: null, Side.Left);
-        var nullRight = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalB, nativeNeighbor: null, Side.Right);
+        // 聚焦滑条/输入框消费对应方向键时必须透传，不能抢占 _GuiInput。
+        var sliderLeft = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, modalA, outsideHud, Side.Left, currentConsumesDirection: true);
+        // 引擎邻居仍在模态内时交由原生导航处理（保留 ScrollContainer.FollowFocus 等原生行为）。
+        var inModalNeighbor = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, modalA, modalB, Side.Bottom, currentConsumesDirection: false);
+        // 邻居落到模态外或为空、或当前焦点落在模态外时拦截并在模态内循环。
+        var escapedDown = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, modalC, outsideHud, Side.Bottom, currentConsumesDirection: false);
+        var escapedUp = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, modalA, outsideHud, Side.Top, currentConsumesDirection: false);
+        var nullLeft = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, modalA, nativeNeighbor: null, Side.Left, currentConsumesDirection: false);
+        var outsideFocused = GodotFocusHelper.EvaluateDirectionalFocusTrap(
+            focusables, outsideHud, outsideHud, Side.Bottom, currentConsumesDirection: false);
 
         var hiddenLayer = new FakeTreeNode(parent: null, isHiddenCanvasLayer: true);
         var visibleLayer = new FakeTreeNode(parent: null, isHiddenCanvasLayer: false);
@@ -439,11 +451,20 @@ public sealed class GodotUiHostPauseThemeTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(inModalNeighbor, Is.SameAs(modalB));
-            Assert.That(escapedDown, Is.SameAs(modalA));
-            Assert.That(escapedUp, Is.SameAs(modalC));
-            Assert.That(nullLeft, Is.SameAs(modalC));
-            Assert.That(nullRight, Is.SameAs(modalC));
+            Assert.That(sliderLeft.Action, Is.EqualTo(GodotFocusHelper.DirectionalFocusTrapAction.PassThrough));
+            Assert.That(inModalNeighbor.Action, Is.EqualTo(GodotFocusHelper.DirectionalFocusTrapAction.PassThrough));
+            Assert.That(escapedDown, Is.EqualTo((GodotFocusHelper.DirectionalFocusTrapAction.TrapToTarget, modalA)));
+            Assert.That(escapedUp, Is.EqualTo((GodotFocusHelper.DirectionalFocusTrapAction.TrapToTarget, modalC)));
+            Assert.That(nullLeft, Is.EqualTo((GodotFocusHelper.DirectionalFocusTrapAction.TrapToTarget, modalC)));
+            Assert.That(outsideFocused, Is.EqualTo((GodotFocusHelper.DirectionalFocusTrapAction.TrapToTarget, modalA)));
+
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.Horizontal, Side.Left), Is.True);
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.Horizontal, Side.Bottom), Is.False);
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.Vertical, Side.Top), Is.True);
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.Vertical, Side.Right), Is.False);
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.All, Side.Bottom), Is.True);
+            Assert.That(GodotFocusHelper.ConsumesDirection(GodotFocusHelper.DirectionalInputConsumerKind.None, Side.Bottom), Is.False);
+
             Assert.That(
                 GodotFocusHelper.AreAncestorCanvasLayersVisible(
                     childUnderHidden,
@@ -455,6 +476,39 @@ public sealed class GodotUiHostPauseThemeTests
                     childUnderVisible,
                     static n => n.Parent,
                     static n => n.IsHiddenCanvasLayer),
+                Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotShaderPrewarmer" /> 在延迟挂载尚未运行前连续两次调用 <c>StartPrewarm</c> 时，
+    ///     新代次会重新排入挂载回调，且旧代次回调返回 <see cref="GodotShaderPrewarmer.DeferredAttachDecision.IgnoreStale" />
+    ///     而不会误毁新代次的临时四边形。
+    /// </summary>
+    [Test]
+    public void GodotShaderPrewarmer_DoubleStartBeforeDeferredAttach_ShouldIgnoreStaleCallbackAndAttachNewGeneration()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotShaderPrewarmer.ShouldScheduleQuadAttach(hasParent: false, scheduledAttachGeneration: 0, currentGeneration: 1), Is.True);
+            Assert.That(GodotShaderPrewarmer.ShouldScheduleQuadAttach(hasParent: false, scheduledAttachGeneration: 1, currentGeneration: 1), Is.False);
+            Assert.That(GodotShaderPrewarmer.ShouldScheduleQuadAttach(hasParent: false, scheduledAttachGeneration: 1, currentGeneration: 2), Is.True);
+            Assert.That(GodotShaderPrewarmer.ShouldScheduleQuadAttach(hasParent: true, scheduledAttachGeneration: 1, currentGeneration: 2), Is.False);
+
+            Assert.That(
+                GodotShaderPrewarmer.EvaluateDeferredAttach(scheduledGeneration: 1, currentGeneration: 2, isValidInTree: true, isRunning: true),
+                Is.EqualTo(GodotShaderPrewarmer.DeferredAttachDecision.IgnoreStale));
+            Assert.That(
+                GodotShaderPrewarmer.EvaluateDeferredAttach(scheduledGeneration: 2, currentGeneration: 2, isValidInTree: true, isRunning: true),
+                Is.EqualTo(GodotShaderPrewarmer.DeferredAttachDecision.Attach));
+            Assert.That(
+                GodotShaderPrewarmer.EvaluateDeferredAttach(scheduledGeneration: 2, currentGeneration: 2, isValidInTree: false, isRunning: true),
+                Is.EqualTo(GodotShaderPrewarmer.DeferredAttachDecision.DisposeOrphan));
+            Assert.That(
+                GodotShaderPrewarmer.ShouldProcessDeferredStep(scheduledGeneration: 1, currentGeneration: 2, isRunning: true),
+                Is.False);
+            Assert.That(
+                GodotShaderPrewarmer.ShouldProcessDeferredStep(scheduledGeneration: 2, currentGeneration: 2, isRunning: true),
                 Is.True);
         });
     }

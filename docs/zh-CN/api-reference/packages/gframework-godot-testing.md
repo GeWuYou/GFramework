@@ -72,7 +72,7 @@ generated: true
 
 `public sealed class GodotNativeInputEventSink`
 
-将 `SimulatedInputRecord` 翻译为原生 Godot `InputEvent` 并通过 `Input.ParseInputEvent(InputEvent)` / `Input.ActionPress(StringName, float)` 注入真实无头场景的接收端实现。
+将 `SimulatedInputRecord` 翻译为原生 Godot `InputEvent` 并通过 `Input.ParseInputEvent(InputEvent)` 注入真实无头场景的接收端实现（同时驱动动作事件回调与轮询状态，并为可打印按键填充 `Unicode`）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |

@@ -15,6 +15,10 @@ namespace GFramework.Networking.Steam.Lobby;
 /// </summary>
 internal sealed class SteamMainThreadDispatcher
 {
+    private const int WorkStatePending = 0;
+    private const int WorkStateRunning = 1;
+    private const int WorkStateAbandoned = 2;
+
     private readonly ConcurrentQueue<Action> _pendingActions = new();
     private readonly Lock _lifetimeSync = new();
     private CancellationTokenSource _lifetimeCts = new();
@@ -64,15 +68,17 @@ internal sealed class SteamMainThreadDispatcher
 
     /// <summary>
     ///     同步保证 <paramref name="func" /> 在 Steam 主线程执行并返回结果：
-    ///     当前已在主线程时直接内联执行；在后台线程调用时入队并等待主线程排空，若平台重置或超时则抛出异常中止等待。
+    ///     当前已在主线程时直接内联执行；在后台线程调用时入队并等待主线程排空。
+    ///     若等待超时或被取消，原子抢占工作项状态以跳过陈旧执行；若主线程已开始执行该项，则等待其完成并返回结果，
+    ///     防止已报告失败的云写盘在后续帧悄然执行并覆盖更新写入。
     /// </summary>
     /// <typeparam name="T">返回值类型。</typeparam>
     /// <param name="func">必须在主线程执行的原生操作委托。</param>
     /// <param name="timeout">后台线程等待主线程排空的最大超时时长。</param>
     /// <returns>主线程执行结果。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="func" /> 为 <see langword="null" /> 时抛出。</exception>
-    /// <exception cref="OperationCanceledException">调度器在等待期间被 <see cref="Reset" /> 取消时抛出。</exception>
-    /// <exception cref="TimeoutException">主线程未在 <paramref name="timeout" /> 内排空队列时抛出。</exception>
+    /// <exception cref="OperationCanceledException">调度器在等待期间被 <see cref="Reset" /> 取消且工作项尚未开始执行时抛出。</exception>
+    /// <exception cref="TimeoutException">主线程未在 <paramref name="timeout" /> 内开始执行该项时抛出。</exception>
     internal T Invoke<T>(Func<T> func, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(func);
@@ -84,9 +90,16 @@ internal sealed class SteamMainThreadDispatcher
         var lifetimeToken = CaptureLifetimeToken();
         lifetimeToken.ThrowIfCancellationRequested();
 
+        var workState = WorkStatePending;
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingActions.Enqueue(() =>
         {
+            if (Interlocked.CompareExchange(ref workState, WorkStateRunning, WorkStatePending) != WorkStatePending)
+            {
+                completion.TrySetCanceled();
+                return;
+            }
+
             try
             {
                 completion.TrySetResult(func());
@@ -98,12 +111,26 @@ internal sealed class SteamMainThreadDispatcher
         });
 
         var effectiveTimeout = timeout > TimeSpan.Zero ? timeout : TimeSpan.FromSeconds(15);
-        return completion.Task.WaitAsync(effectiveTimeout, lifetimeToken).GetAwaiter().GetResult();
+        try
+        {
+            return completion.Task.WaitAsync(effectiveTimeout, lifetimeToken).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            // 原子标记 Pending -> Abandoned，确保后续 Drain 跳过已超时工作项；
+            // 若主线程已进入 Running，则等待该次在途调用完成，避免调用方误判失败而底层仍生效。
+            if (Interlocked.CompareExchange(ref workState, WorkStateAbandoned, WorkStatePending) == WorkStatePending)
+            {
+                throw;
+            }
+
+            return completion.Task.GetAwaiter().GetResult();
+        }
     }
 
     /// <summary>
     ///     异步保证 <paramref name="func" /> 在 Steam 主线程执行并返回结果：
-    ///     当前已在主线程时直接同步完成；在后台线程调用时入队并异步等待主线程排空。
+    ///     当前已在主线程时直接同步完成；在后台线程调用时入队并异步等待主线程排空，取消时原子放弃尚未开始的排队工作项。
     /// </summary>
     /// <typeparam name="T">返回值类型。</typeparam>
     /// <param name="func">必须在主线程执行的原生操作委托。</param>
@@ -124,12 +151,14 @@ internal sealed class SteamMainThreadDispatcher
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         linkedCts.Token.ThrowIfCancellationRequested();
 
+        var workState = WorkStatePending;
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingActions.Enqueue(() =>
         {
-            if (linkedCts.IsCancellationRequested)
+            if (linkedCts.IsCancellationRequested ||
+                Interlocked.CompareExchange(ref workState, WorkStateRunning, WorkStatePending) != WorkStatePending)
             {
-                completion.TrySetCanceled(linkedCts.Token);
+                completion.TrySetCanceled();
                 return;
             }
 
@@ -143,7 +172,19 @@ internal sealed class SteamMainThreadDispatcher
             }
         });
 
-        return await completion.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+        try
+        {
+            return await completion.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (Interlocked.CompareExchange(ref workState, WorkStateAbandoned, WorkStatePending) == WorkStatePending)
+            {
+                throw;
+            }
+
+            return await completion.Task.ConfigureAwait(false);
+        }
     }
 
     /// <summary>
