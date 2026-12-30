@@ -175,6 +175,7 @@ public sealed class SteamLeaderboardTests
 
     private sealed class CallbackDisposable(Action onDispose) : IDisposable
     {
+        /// <inheritdoc />
         public void Dispose() => onDispose();
     }
 

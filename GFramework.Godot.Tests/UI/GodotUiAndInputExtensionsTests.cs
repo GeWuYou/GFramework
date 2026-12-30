@@ -314,8 +314,13 @@ public sealed class GodotUiAndInputExtensionsTests
 
     private sealed class FakeToastCard(long id, string text)
     {
+        /// <summary>获取卡片对应的消息 ID。</summary>
         public long Id { get; } = id;
+
+        /// <summary>获取或设置卡片当前展示文案。</summary>
         public string Text { get; set; } = text;
+
+        /// <summary>获取或设置卡片是否已被标记释放。</summary>
         public bool Freed
         {
             get; set;

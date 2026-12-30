@@ -194,11 +194,14 @@ public sealed class GodotThreadedResourceLoaderTests
     private sealed class CountingThreadedBackend(object result) : IGodotThreadedResourceLoaderBackend
     {
         private int _statusCalls;
+
+        /// <summary>获取实际调用 <see cref="RequestLoad" /> 的累计次数。</summary>
         public int RequestCount
         {
             get; private set;
         }
 
+        /// <inheritdoc />
         public Error RequestLoad(
             string resourcePath,
             string typeHint = "",
@@ -209,6 +212,7 @@ public sealed class GodotThreadedResourceLoaderTests
             return Error.Ok;
         }
 
+        /// <inheritdoc />
         public GodotThreadedLoadStatus GetStatus(string resourcePath, out float progress)
         {
             if (_statusCalls++ == 0)
@@ -221,6 +225,7 @@ public sealed class GodotThreadedResourceLoaderTests
             return GodotThreadedLoadStatus.Loaded;
         }
 
+        /// <inheritdoc />
         public object? GetResource(string resourcePath) => result;
     }
 

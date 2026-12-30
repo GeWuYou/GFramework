@@ -519,7 +519,10 @@ public sealed class GodotUiHostPauseThemeTests
 
     private sealed class FakeTreeNode(FakeTreeNode? parent, bool isHiddenCanvasLayer)
     {
+        /// <summary>获取父节点引用。</summary>
         public FakeTreeNode? Parent { get; } = parent;
+
+        /// <summary>获取当前节点是否为隐藏的画布层。</summary>
         public bool IsHiddenCanvasLayer { get; } = isHiddenCanvasLayer;
     }
 

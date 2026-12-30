@@ -121,6 +121,8 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend
         private readonly INativeInputMap<TEvent> _nativeMap;
         private readonly Dictionary<string, ActionDefaultSnapshot> _defaults;
 
+        /// <summary>初始化基于抽象底层输入映射的后端核心并捕获默认快照。</summary>
+        /// <param name="nativeMap">底层原生输入映射适配器。</param>
         public GodotInputMapBackendCore(INativeInputMap<TEvent> nativeMap)
         {
             _nativeMap = nativeMap ?? throw new ArgumentNullException(nameof(nativeMap));
@@ -260,29 +262,41 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes live Godot InputMap native APIs.")]
     private sealed class GodotEngineNativeInputMap : INativeInputMap<InputEvent>
     {
+        /// <summary>获取全局唯一的 Godot 引擎 <see cref="InputMap" /> 适配器单例。</summary>
         public static readonly GodotEngineNativeInputMap Instance = new();
 
+        /// <inheritdoc />
         public IReadOnlyList<string> GetActions() => [.. InputMap.GetActions().Select(static action => action.ToString())];
 
+        /// <inheritdoc />
         public bool HasAction(string actionName) => InputMap.HasAction(actionName);
 
+        /// <inheritdoc />
         public void AddAction(string actionName, float deadzone = 0.2f) => InputMap.AddAction(actionName, deadzone);
 
+        /// <inheritdoc />
         public void EraseAction(string actionName) => InputMap.EraseAction(actionName);
 
+        /// <inheritdoc />
         public float ActionGetDeadzone(string actionName) => InputMap.ActionGetDeadzone(actionName);
 
+        /// <inheritdoc />
         public void ActionSetDeadzone(string actionName, float deadzone) => InputMap.ActionSetDeadzone(actionName, deadzone);
 
+        /// <inheritdoc />
         public IReadOnlyList<InputEvent> ActionGetEvents(string actionName) => [.. InputMap.ActionGetEvents(actionName)];
 
+        /// <inheritdoc />
         public void ActionEraseEvent(string actionName, InputEvent inputEvent) => InputMap.ActionEraseEvent(actionName, inputEvent);
 
+        /// <inheritdoc />
         public void ActionAddEvent(string actionName, InputEvent inputEvent) => InputMap.ActionAddEvent(actionName, inputEvent);
 
+        /// <inheritdoc />
         public bool TryCreateBinding(InputEvent inputEvent, out InputBindingDescriptor binding) =>
             GodotInputBindingCodec.TryCreateBinding(inputEvent, out binding);
 
+        /// <inheritdoc />
         public InputEvent CreateInputEvent(InputBindingDescriptor binding) =>
             GodotInputBindingCodec.CreateInputEvent(binding);
     }

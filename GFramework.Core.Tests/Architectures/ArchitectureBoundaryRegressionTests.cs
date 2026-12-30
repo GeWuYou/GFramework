@@ -202,6 +202,7 @@ public sealed class ArchitectureBoundaryRegressionTests
 
     private sealed class InlineRecordingSynchronizationContext : SynchronizationContext
     {
+        /// <inheritdoc />
         public override void Post(SendOrPostCallback d, object? state)
         {
             var prev = Current;
@@ -219,11 +220,13 @@ public sealed class ArchitectureBoundaryRegressionTests
 
     private sealed class FirstYieldingAsyncComponent : IAsyncInitializable, IAsyncDestroyable
     {
+        /// <inheritdoc />
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async ValueTask DestroyAsync()
         {
             await Task.Run(static () => { }).ConfigureAwait(false);
@@ -232,11 +235,13 @@ public sealed class ArchitectureBoundaryRegressionTests
 
     private sealed class SecondYieldingAsyncComponent : IAsyncInitializable, IAsyncDestroyable
     {
+        /// <inheritdoc />
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async ValueTask DestroyAsync()
         {
             await Task.Run(static () => { }).ConfigureAwait(false);
@@ -246,14 +251,17 @@ public sealed class ArchitectureBoundaryRegressionTests
     private sealed class RecordingSyncComponent(List<(string Stage, SynchronizationContext? Context)> observed)
         : IInitializable, IDestroyable
     {
+        /// <inheritdoc />
         public void Initialize() => observed.Add(("sync-init-after-async", SynchronizationContext.Current));
 
+        /// <inheritdoc />
         public void Destroy() => observed.Add(("sync-destroy-after-async", SynchronizationContext.Current));
     }
 
     private sealed class ContextAffinityArchitecture(List<(string Stage, SynchronizationContext? Context)> observed)
         : Architecture, IAsyncArchitectureHost
     {
+        /// <inheritdoc />
         protected override void ConfigureServices(IServiceCollection services)
         {
             services.AddLogging(builder => builder.ClearProviders());
@@ -262,18 +270,21 @@ public sealed class ArchitectureBoundaryRegressionTests
             services.AddComponent(new SecondYieldingAsyncComponent(), order: 3);
         }
 
+        /// <inheritdoc />
         ValueTask IAsyncArchitectureHost.StartHostAsync(CancellationToken cancellationToken)
         {
             observed.Add(("start-host", SynchronizationContext.Current));
             return ValueTask.CompletedTask;
         }
 
+        /// <inheritdoc />
         protected override ValueTask OnStoppingAsync()
         {
             observed.Add(("on-stopping", SynchronizationContext.Current));
             return ValueTask.CompletedTask;
         }
 
+        /// <inheritdoc />
         protected override ValueTask OnStoppedAsync()
         {
             observed.Add(("on-stopped", SynchronizationContext.Current));

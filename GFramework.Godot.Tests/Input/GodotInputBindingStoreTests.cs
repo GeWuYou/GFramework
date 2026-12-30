@@ -324,36 +324,53 @@ public sealed class GodotInputBindingStoreTests
     {
         private sealed class ActionState(float deadzone, List<FakeNativeEvent> events)
         {
+            /// <summary>获取或设置动作死区值。</summary>
             public float Deadzone { get; set; } = deadzone;
+
+            /// <summary>获取动作绑定的模拟事件列表。</summary>
             public List<FakeNativeEvent> Events { get; } = events;
         }
 
         private readonly Dictionary<string, ActionState> _actions = new(StringComparer.Ordinal);
 
+        /// <summary>预置带死区与事件集合的测试动作。</summary>
+        /// <param name="actionName">动作名称。</param>
+        /// <param name="deadzone">动作死区。</param>
+        /// <param name="events">初始事件列表。</param>
         public void SeedAction(string actionName, float deadzone, IEnumerable<FakeNativeEvent> events) =>
             _actions[actionName] = new ActionState(deadzone, [.. events]);
 
+        /// <inheritdoc />
         public IReadOnlyList<string> GetActions() => [.. _actions.Keys];
 
+        /// <inheritdoc />
         public bool HasAction(string actionName) => _actions.ContainsKey(actionName);
 
+        /// <inheritdoc />
         public void AddAction(string actionName, float deadzone = 0.2f) =>
             _actions[actionName] = new ActionState(deadzone, []);
 
+        /// <inheritdoc />
         public void EraseAction(string actionName) => _actions.Remove(actionName);
 
+        /// <inheritdoc />
         public float ActionGetDeadzone(string actionName) => _actions[actionName].Deadzone;
 
+        /// <inheritdoc />
         public void ActionSetDeadzone(string actionName, float deadzone) => _actions[actionName].Deadzone = deadzone;
 
+        /// <inheritdoc />
         public IReadOnlyList<FakeNativeEvent> ActionGetEvents(string actionName) => [.. _actions[actionName].Events];
 
+        /// <inheritdoc />
         public void ActionEraseEvent(string actionName, FakeNativeEvent inputEvent) =>
             _actions[actionName].Events.Remove(inputEvent);
 
+        /// <inheritdoc />
         public void ActionAddEvent(string actionName, FakeNativeEvent inputEvent) =>
             _actions[actionName].Events.Add(inputEvent);
 
+        /// <inheritdoc />
         public bool TryCreateBinding(FakeNativeEvent inputEvent, out InputBindingDescriptor binding)
         {
             if (inputEvent.CodecBinding is not null)
@@ -366,6 +383,7 @@ public sealed class GodotInputBindingStoreTests
             return false;
         }
 
+        /// <inheritdoc />
         public FakeNativeEvent CreateInputEvent(InputBindingDescriptor binding) =>
             new(binding, $"codec:{binding.Code}");
     }

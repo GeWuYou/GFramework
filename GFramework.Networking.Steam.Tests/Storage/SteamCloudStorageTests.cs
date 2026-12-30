@@ -249,15 +249,34 @@ public sealed partial class SteamCloudStorageTests
     {
         private readonly InMemorySteamRemoteStorage _inner = new();
 
+        /// <inheritdoc />
         public bool IsAvailable => _inner.IsAvailable;
+
+        /// <inheritdoc />
         public bool IsCloudEnabledForAccount => _inner.IsCloudEnabledForAccount;
+
+        /// <inheritdoc />
         public bool IsCloudEnabledForApp => _inner.IsCloudEnabledForApp;
+
+        /// <inheritdoc />
         public bool FileExists(string fileName) => _inner.FileExists(fileName);
+
+        /// <inheritdoc />
         public int GetFileSize(string fileName) => _inner.GetFileSize(fileName);
+
+        /// <inheritdoc />
         public byte[]? ReadAllBytes(string fileName) => _inner.ReadAllBytes(fileName);
+
+        /// <inheritdoc />
         public bool WriteAllBytes(string fileName, byte[] data) => _inner.WriteAllBytes(fileName, data);
+
+        /// <inheritdoc />
         public bool DeleteFile(string fileName) => false;
+
+        /// <inheritdoc />
         public IReadOnlyList<SteamCloudFileInfo> ListFiles() => _inner.ListFiles();
+
+        /// <inheritdoc />
         public bool TryGetQuota(out SteamCloudQuota quota) => _inner.TryGetQuota(out quota);
     }
 

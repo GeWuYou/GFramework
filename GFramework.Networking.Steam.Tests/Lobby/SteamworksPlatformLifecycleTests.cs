@@ -281,6 +281,7 @@ public sealed class SteamworksPlatformLifecycleTests
 
     private sealed class TimelineDisposable(List<string> timeline, string label) : IDisposable
     {
+        /// <inheritdoc />
         public void Dispose() => timeline.Add(label);
     }
 
