@@ -153,6 +153,90 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("  schedule:", codeql)
         self.assertNotIn("  pull_request:", codeql)
 
+    @staticmethod
+    def _parse_workflow_step_with(workflow_text: str, uses_prefix: str) -> dict[str, object]:
+        """Find the unique workflow step matching `uses_prefix` and parse its `with:` mapping."""
+        lines = workflow_text.splitlines()
+        matches: list[dict[str, object]] = []
+        index = 0
+        while index < len(lines):
+            raw = lines[index]
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("#"):
+                index += 1
+                continue
+            step_match = re.match(r"^(\s+)-\s+(.*)$", raw)
+            if not step_match:
+                index += 1
+                continue
+            step_indent = len(step_match.group(1))
+            step_lines = [(" " * (step_indent + 2)) + step_match.group(2)]
+            index += 1
+            while index < len(lines):
+                nxt = lines[index]
+                nxt_stripped = nxt.strip()
+                if nxt_stripped and not nxt_stripped.startswith("#"):
+                    nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                    if nxt_indent <= step_indent:
+                        break
+                step_lines.append(nxt)
+                index += 1
+
+            uses_value: str | None = None
+            with_indent: int | None = None
+            with_map: dict[str, object] = {}
+            for line in step_lines:
+                line_stripped = line.strip()
+                if not line_stripped or line_stripped.startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip(" "))
+                if with_indent is not None:
+                    if indent <= with_indent:
+                        with_indent = None
+                    else:
+                        kv_match = re.match(r"^([A-Za-z0-9_.-]+):\s*(.*)$", line_stripped)
+                        if kv_match:
+                            key = kv_match.group(1)
+                            val_raw = kv_match.group(2).strip()
+                            if (
+                                len(val_raw) >= 2
+                                and val_raw[0] == val_raw[-1]
+                                and val_raw[0] in ("'", '"')
+                            ):
+                                with_map[key] = val_raw[1:-1]
+                            elif val_raw == "true":
+                                with_map[key] = True
+                            elif val_raw == "false":
+                                with_map[key] = False
+                            else:
+                                with_map[key] = val_raw
+                        continue
+                if line_stripped == "with:":
+                    with_indent = indent
+                    continue
+                uses_match = re.match(r"^uses:\s*([^\s#]+)", line_stripped)
+                if uses_match:
+                    uses_value = uses_match.group(1)
+
+            if uses_value is not None and uses_value.startswith(uses_prefix):
+                matches.append(with_map)
+
+        if len(matches) != 1:
+            raise AssertionError(
+                f"Expected exactly 1 workflow step with uses starting with {uses_prefix!r}, found {len(matches)}"
+            )
+        return matches[0]
+
+    def test_codeql_category_and_ctrf_comment_overwrite_are_configured(self):
+        codeql = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        analyze_with = self._parse_workflow_step_with(codeql, "github/codeql-action/analyze@")
+        self.assertEqual(analyze_with.get("category"), "/language:csharp")
+
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        ctrf_with = self._parse_workflow_step_with(ci, "ctrf-io/github-test-reporter@")
+        self.assertIs(ctrf_with.get("overwrite-comment"), True)
+        self.assertEqual(ctrf_with.get("comment-tag"), "ci-test-report")
+
     def test_docs_use_the_shared_pinned_bun_toolchain(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         docs = workflow.split("\n  docs:\n", 1)[1].split("\n  codeql:\n", 1)[0]

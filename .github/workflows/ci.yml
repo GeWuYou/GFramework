@@ -68,7 +68,7 @@ jobs:
       # Secrets can be introduced in documentation as well as source code.
       - name: TruffleHog OSS
         if: github.event_name == 'pull_request'
-        uses: trufflesecurity/trufflehog@v3.100.1
+        uses: trufflesecurity/trufflehog@v3.101.0
         with:
           path: .
           base: ${{ github.event.pull_request.base.sha }}
@@ -169,6 +169,8 @@ jobs:
           report-path: './ctrf/*.json'
           github-report: true
           pull-request-report: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          overwrite-comment: true
+          comment-tag: 'ci-test-report'
           summary-delta-report: true
           insights-report: true
           flaky-rate-report: true
