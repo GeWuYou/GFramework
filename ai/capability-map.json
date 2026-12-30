@@ -229,7 +229,7 @@
         "GFramework.Godot.Acceptance.GodotUiReadabilityProbe",
         "GFramework.Godot.Acceptance.GodotDebugConsoleOverlay"
       ],
-      "headlessEscapeHatch": "Run acceptance scripts via `gft smoke`, `gft dev-probe`, and `gft audit` under isolated Xvfb.",
+      "headlessEscapeHatch": "Run headless smoke via `gft smoke` under isolated Xvfb, or invoke `GodotDevScriptRunner` / `GodotUiReadabilityProbe` through project dev-probe/audit hooks (for example `scripts/dev.py` or `gframework_game_tools.dev_probe` / `gframework_game_tools.audit`).",
       "neverHandRoll": [
         "Ad-hoc CLI flag parsers that mutate live user:// saves during smoke tests"
       ],
@@ -334,9 +334,116 @@
       "optional": true,
       "whenNotToUse": "Skip for offline single-player games; add GeWuYou.GFramework.Godot.Networking or Networking.Steam only when multiplayer or Steam APIs are needed.",
       "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "networking-steam",
+      "domain": "Networking",
+      "intent": "Steamworks lobbies, SDR peer transport, Steam Cloud storage, leaderboards, and loopback test doubles",
+      "packageId": "GeWuYou.GFramework.Networking.Steam",
+      "entryTypes": [
+        "GFramework.Networking.Steam.Lobby.SteamworksPlatform",
+        "GFramework.Networking.Steam.Transport.SteamPeerTransport<TEnvelope>",
+        "GFramework.Networking.Steam.Storage.SteamCloudStorage",
+        "GFramework.Networking.Steam.Loopback.LoopbackSteamPlatform"
+      ],
+      "headlessEscapeHatch": "Use LoopbackSteamPlatform, InMemorySteamRemoteStorage, and InMemorySteamLeaderboardClient in pure C# tests without Steamworks native binaries.",
+      "neverHandRoll": [
+        "Ad-hoc Steamworks callback polling or custom Steam Cloud file synchronization"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for non-Steam builds or offline games that do not integrate Steamworks lobbies, SDR transport, or Steam Cloud.",
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
+      "id": "godot-networking",
+      "domain": "Networking",
+      "intent": "Godot ENet multiplayer peer transport and UDP LAN room discovery",
+      "packageId": "GeWuYou.GFramework.Godot.Networking",
+      "entryTypes": [
+        "GFramework.Godot.Networking.Enet.GodotEnetPeerTransport<TEnvelope>",
+        "GFramework.Godot.Networking.Lan.GodotLanDiscovery<TBeacon>",
+        "GFramework.Godot.Networking.Enet.GodotEnetTransportOptions"
+      ],
+      "headlessEscapeHatch": "Inject fake IGodotEnetPeerBackend and IGodotUdpDiscoveryBackend implementations in unit tests without live sockets.",
+      "neverHandRoll": [
+        "Raw ENetMultiplayerPeer boilerplate or hand-rolled UDP broadcast listeners"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for single-player games or projects using only Steam SDR transport.",
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "godot-testing",
+      "domain": "Testing",
+      "intent": "Headless Godot scene harness, deterministic scene driver, and simulated input recording",
+      "packageId": "GeWuYou.GFramework.Godot.Testing",
+      "entryTypes": [
+        "GFramework.Godot.Testing.HeadlessSceneHarness",
+        "GFramework.Godot.Testing.DeterministicSceneDriver",
+        "GFramework.Godot.Testing.GodotInputSimulator",
+        "GFramework.Godot.Testing.RecordingInputEventSink"
+      ],
+      "headlessEscapeHatch": "Drive scene wait/input sequences deterministically with DeterministicSceneDriver and RecordingInputEventSink in unit tests.",
+      "neverHandRoll": [
+        "Ad-hoc frame-delay loops or manual InputEvent construction in Godot scene tests"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip when pure C# rules can be tested directly with GeWuYou.GFramework.Testing without scene tree drivers.",
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "godot-yaml-config",
+      "domain": "Content",
+      "intent": "Godot res:// and user:// YAML config loading adapter with packed-resource support",
+      "packageId": "GeWuYou.GFramework.Godot.Yaml",
+      "entryTypes": [
+        "GFramework.Godot.Yaml.Config.GodotYamlConfigLoader",
+        "GFramework.Godot.Yaml.Config.GodotYamlConfigLoaderOptions",
+        "GFramework.Godot.Yaml.Config.GodotYamlConfigTableSource"
+      ],
+      "headlessEscapeHatch": "Test core schema validation and table queries with YamlConfigLoader in pure C# before wiring GodotYamlConfigLoader.",
+      "neverHandRoll": [
+        "Manual DirAccess YAML crawlers or custom Godot FileAccess config deserializers"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip if your project does not load YAML data tables from Godot res:// or exported PCK resources.",
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "game-harmony-modding",
+      "domain": "Modding",
+      "intent": "Managed Harmony patching extension and diagnostic tracking for isolated code mods",
+      "packageId": "GeWuYou.GFramework.Game.Harmony",
+      "entryTypes": [
+        "GFramework.Game.Harmony.HarmonyModExtension",
+        "GFramework.Game.Harmony.IModPatchService",
+        "GFramework.Game.Harmony.ModPatchMethod"
+      ],
+      "headlessEscapeHatch": "Register HarmonyModExtension in pure C# mod-host integration tests without Godot.",
+      "neverHandRoll": [
+        "Unowned global Harmony.PatchAll() calls that leak patches across mod unload"
+      ],
+      "optional": true,
+      "whenNotToUse": "Skip for NativeAOT builds or games that only support data-only content packs without runtime IL patching.",
+      "skill": "gframework-sourcegen-analyzers"
     }
   ],
   "generatedSymbols": [
+    {
+      "name": "GFramework.Godot.Generated.AutoLoads",
+      "shortName": "AutoLoads",
+      "aliases": ["AutoLoads"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["project.godot"],
+      "summary": "Compile-time strongly-typed AutoLoad singleton accessors generated from [AutoLoad] classes validated against [autoload] entries in project.godot.",
+      "members": [
+        { "kind": "method", "signature": "public static <TNode> Get<Name>(Node context)", "summary": "Resolves the required AutoLoad singleton node from the scene tree." },
+        { "kind": "method", "signature": "public static bool TryGet<Name>(Node context, out <TNode>? node)", "summary": "Attempts to resolve the AutoLoad singleton node without throwing." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
     {
       "name": "GFramework.Godot.Generated.AudioBuses",
       "shortName": "AudioBuses",
@@ -546,6 +653,36 @@
       "skill": "gframework-persistence-saves"
     },
     {
+      "name": "GFramework.Game.SourceGenerators.Abstractions.SettingsIgnoreAttribute",
+      "shortName": "SettingsIgnoreAttribute",
+      "aliases": ["SettingsIgnore", "[SettingsIgnore]"],
+      "kind": "attribute",
+      "packageId": "GeWuYou.GFramework.Game.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": [],
+      "summary": "Excludes a property on a [GenerateSettingsData] class from generated Clone, CopyFrom, Reset, and LoadFrom logic.",
+      "members": [
+        { "kind": "constructor", "signature": "SettingsIgnoreAttribute()", "summary": "Marks a settings property as ignored by SettingsDataGenerator." }
+      ],
+      "skill": "gframework-persistence-saves"
+    },
+    {
+      "name": "GFramework.Game.Config.Generated.GeneratedConfigCatalog",
+      "shortName": "GeneratedConfigCatalog",
+      "aliases": ["GeneratedConfigCatalog", "GeneratedConfigRegistrationExtensions", "RegisterAllGeneratedConfigTables"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Game.SourceGenerators",
+      "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+      "requiredAdditionalFiles": ["schemas/**/*.schema.json"],
+      "summary": "Project-level catalog of every schema-generated config table with metadata lookup and aggregate YamlConfigLoader registration helpers.",
+      "members": [
+        { "kind": "property", "signature": "public static IReadOnlyList<TableMetadata> Tables { get; }", "summary": "Deterministic metadata list for every generated config table in the compilation." },
+        { "kind": "method", "signature": "public static bool TryGetByTableName(string tableName, out TableMetadata metadata)", "summary": "Resolves generated table metadata by runtime registration name." },
+        { "kind": "method", "signature": "public static YamlConfigLoader RegisterAllGeneratedConfigTables(this YamlConfigLoader loader, GeneratedConfigRegistrationOptions? options = null)", "summary": "Registers all generated config tables with optional domain/table filtering and comparer overrides." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
       "name": "GFramework.Generated.Cqrs.CqrsRegistration",
       "shortName": "CqrsRegistration",
       "aliases": ["CqrsRegistration", "CreateRegistry"],
@@ -556,6 +693,20 @@
       "summary": "Generates zero-reflection NativeAOT handler registry factory GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry() for services.AddCqrsHandlers(...).",
       "members": [
         { "kind": "method", "signature": "public static ICqrsHandlerRegistry CreateRegistry()", "summary": "Creates the compile-time registered CQRS handler map with zero assembly scanning." }
+      ],
+      "skill": "gframework-sourcegen-analyzers"
+    },
+    {
+      "name": "GFramework.Generated.Cqrs.CqrsMediator",
+      "shortName": "CqrsMediator",
+      "aliases": ["CqrsMediator", "GenerateCqrsMediator", "[GenerateCqrsMediator]"],
+      "kind": "generated-type",
+      "packageId": "GeWuYou.GFramework.Cqrs.SourceGenerators",
+      "bundledIn": [],
+      "requiredAdditionalFiles": [],
+      "summary": "Optional monomorphized, zero-reflection CQRS mediator generated when [assembly: GenerateCqrsMediator] is declared for direct compile-time dispatch.",
+      "members": [
+        { "kind": "method", "signature": "public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)", "summary": "Dispatches a request directly to its compile-time resolved handler and behaviors." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     }

@@ -128,7 +128,7 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 - `GFramework.Ecs.Arch`: 提供 ECS Architecture 相关扩展。
 - `GFramework.Core.SourceGenerators` / `GFramework.Game.SourceGenerators` / `GFramework.Godot.SourceGenerators` /
   `GFramework.Cqrs.SourceGenerators` / `GFramework.SourceGenerators.Common` 与 `GFramework.Analyzers`: 提供零运行时 DLL 的编译期代码生成、99 条统一 `GF_*` 诊断、8 项 Roslyn CodeFix 及随 NuGet 被动打包的 `ai/capability-map.json` 与 `ai/skills/`。
-- `tools/gframework-game-tools` (`2.2.0`): 纯 Python 3.11+ 标准库 `gft` CLI，提供 `gft api search/show`（含 `gft api <Symbol>` 快捷查询、零 DLL 源生成符号索引与 `--signatures` 精确 IL 签名检查）以及 `gft ai sync [--check]` AI 索引与技能同步。
+- `tools/gframework-game-tools` (`2.2.1`): 纯 Python 3.11+ 标准库 `gft` CLI，提供 `gft api search/show`（含 `gft api <Symbol>` 快捷查询、零 DLL 源生成符号索引与 `--signatures` 精确 IL 签名检查）以及 `gft ai sync [--check]` AI 索引与技能同步。
 
 这种结构的核心设计目标是让抽象稳定、实现可替换、引擎集成隔离、生成器能力可独立演进。
 
