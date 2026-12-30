@@ -224,11 +224,12 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if name.startswith("docs/"):
                 report["docs"] = True
                 continue
-            # Repo-level instruction/README files are checked by docs freshness & AGENTS budget gates.
+            # Repo-level instruction and README files (root and module cards) are checked by docs freshness/card gates.
+            leaf_name = PurePosixPath(name).name
             if (
-                PurePosixPath(name).name == "AGENTS.md"
+                leaf_name == "AGENTS.md"
                 or name == "CLAUDE.md"
-                or fnmatch.fnmatchcase(name, "README*.md")
+                or fnmatch.fnmatchcase(leaf_name.lower(), "readme*.md")
             ):
                 report["docs"] = True
             compiled, packages = set(), set()

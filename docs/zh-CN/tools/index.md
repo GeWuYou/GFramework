@@ -113,6 +113,10 @@ extra_rules = ["scripts/custom_theme_rules.py:check_brand"]
 enabled = true
 max_total_bytes = 12288
 max_handwritten_bytes = 8192
+max_lines = 120
+max_nested_agents_bytes = 3500
+max_nested_agents_lines = 50
+companion_files = { "CLAUDE.md" = 500 }
 # 可选：显式配置 skip_dir_segments 会替换默认列表（/.git/、/node_modules/、/.vitepress/、/obj/、/bin/、
 # /.godot/、/artifacts/、/.local/）；添加自定义目录时请同时保留需要的默认目录。
 skip_dir_segments = ["/.git/", "/node_modules/", "/.vitepress/", "/obj/", "/bin/", "/.godot/", "/artifacts/", "/.local/", "/.generated/"]
@@ -143,6 +147,17 @@ pre_1_0 = true
 tag_prefix = "v"
 provider = "github"
 ```
+
+#### 文档与指令预算配置（`[gates.docs]`） {#docs-gate-budgets}
+
+除 `max_total_bytes`、`max_handwritten_bytes` 与 `max_line_chars` 外，`[gates.docs]` 还提供 4 项面向分级 `AGENTS.md` 仓库的可选 `DOC002` 预算控制：
+
+| 配置项 | 默认值 | 语义说明 |
+| --- | --- | --- |
+| `max_lines` | `0`（禁用） | 根 `agents_file`（`AGENTS.md`）的最大物理行数；设为 `0` 表示关闭该可选上限。 |
+| `max_nested_agents_bytes` | `0`（禁用） | 自动发现并校验所有非跳过目录下嵌套 `**/AGENTS.md` 的最大 UTF-8 字节预算；设为 `0` 表示关闭。 |
+| `max_nested_agents_lines` | `0`（禁用） | 自动发现并校验嵌套 `**/AGENTS.md` 的最大物理行数；设为 `0` 表示关闭。启用任一嵌套上限时，发现的嵌套 `AGENTS.md` 也会纳入 `DOC001`/`DOC003`/`DOC004` 检查且不会被误报为 `DOC005` 孤儿文档。 |
+| `companion_files` | `{}` | 将仓库相对路径的伴随指令文件映射到最大 UTF-8 字节上限的 TOML 表（例如 `{ "CLAUDE.md" = 500 }`）；已存在的伴随文件同样会接受 `DOC001`/`DOC003`/`DOC004` 校验。 |
 
 ### 统一 `gft` CLI 用法 {#cli-usage}
 
@@ -228,7 +243,7 @@ python3 -m unittest discover -p "test_*.py" -v
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
-| `docs_gate` | 纯标准库文档卫生门禁（`DOC001`–`DOC006`），覆盖 Markdown 相对链接/锚点与行内反引号仓库路径（`[gates.docs].skip_dir_segments` 仅对行内反引号仓库路径跳过 `/.godot/`、`/bin/`、`/obj/` 等生成目录以对齐本地与干净 CI 检出，不适用于 Markdown 相对链接——指向跳过目录中缺失文件的 Markdown 相对链接仍会触发 `DOC001`）、`AGENTS.md` 字节与行密度预算、声明式 `[[gates.docs.ssot]]` 常量对齐、双 CI wheel 与 `.editorconfig` 一致性、孤儿/归档/长段落拓扑与离线 AI 索引校验 | 通过 `gft check-docs` 亚秒级执行；搭配 `gft ai sync --check --offline` 在免 NuGet 还原的 docs-only CI 中直接运行。 |
+| `docs_gate` | 纯标准库文档卫生门禁（`DOC001`–`DOC006`），覆盖 Markdown 相对链接/锚点与行内反引号仓库路径（`[gates.docs].skip_dir_segments` 仅对行内反引号仓库路径跳过 `/.godot/`、`/bin/`、`/obj/` 等生成目录以对齐本地与干净 CI 检出，不适用于 Markdown 相对链接——指向跳过目录中缺失文件的 Markdown 相对链接仍会触发 `DOC001`）、根/嵌套 `AGENTS.md` 与 `companion_files` 字节和行数预算（`max_lines`、`max_nested_agents_bytes`、`max_nested_agents_lines`、`companion_files`）、声明式 `[[gates.docs.ssot]]` 常量对齐、双 CI wheel 与 `.editorconfig` 一致性、孤儿/归档/长段落拓扑与离线 AI 索引校验 | 通过 `gft check-docs` 亚秒级执行；搭配 `gft ai sync --check --offline` 在免 NuGet 还原的 docs-only CI 中直接运行。 |
 | `export_hygiene_gate` | 静态 `export_presets.cfg` 校验（`EXP001`）、禁止产物泄漏检查（`EXP002`）与纯 Python GDPC v2/v3/v4 `.pck` 取证条目解析器（`EXP003`，`parse_gdpc_entries`） | 通过 `gft check-export-hygiene` 与 `[gates.export_hygiene]` 在发布前拦截调试符号、内部文档或被裁剪内容泄漏。 |
 | `ai_discovery`、`ai_query`、`ai_sync` | 离线 NuGet 包图发现（含 Godot `.godot/mono/temp/obj/project.assets.json`）、`ai/capability-map.json` 与 XML 文档检索/展示（`gft api`）、可选 `dnx dotnet-inspect --signatures` 以及有界 `<= 4 KB` `AGENTS.md` + `.agents/skills/gframework-*` 同步（`gft ai sync [--check]`） | 严格拒绝混装版本冲突与符号链接逃逸；可将 `gft ai sync --check` 接入 `[[gates.extra]]` 防止 AI 上下文漂移。 |
 | `config`、`config_models` | 声明式 `game_tools.toml` 自动发现、类型化数据模型与严格 Schema 校验 | 向上查找至 Git 根目录，拒绝未知配置键、非法类型或未固定下载元数据的 Godot 版本。 |

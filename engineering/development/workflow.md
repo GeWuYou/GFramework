@@ -59,7 +59,7 @@ PR 先分析从共同祖先到源分支 head 的累计差异，再验证 GitHub 
 | 输入 | PR 验证范围 |
 | --- | --- |
 | 个人技能、许可证与普通配置文件 | 轻量仓库约束（含 `validate-repo-docs.py`）、脚本回归与差异秘密扫描 |
-| `AGENTS.md`、`**/AGENTS.md`、`CLAUDE.md`、根 `README*.md`、`engineering/**/*.md`、文档站内容与配置 | 轻量治理 + 文档站构建与新鲜度门禁；支持的源码/配置同时执行 MegaLinter（根 `README.md` 同步触发根包校验） |
+| `AGENTS.md`、`**/AGENTS.md`、`CLAUDE.md`、`README*.md`（含模块 `README.md`）、`engineering/**/*.md`、文档站内容与配置 | 轻量治理 + 文档站构建与新鲜度门禁；支持的源码/配置同时执行 MegaLinter（可打包 `README.md` 同步触发对应包校验） |
 | .NET 源码、测试、生成器与模块构建配置 | 受影响项目及实际使用方的 Release 构建、测试和包校验 |
 | 根级构建配置、解决方案、共享 CI 路由（`scripts/ci_impact.py` `GLOBAL_INPUTS`） | 完整验证 |
 

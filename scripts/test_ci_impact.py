@@ -71,6 +71,9 @@ class ImpactTests(unittest.TestCase):
             ("tools/gframework-game-tools/AGENTS.md", False),
             ("Samples/AGENTS.md", False),
             ("GFramework.Analyzers/AGENTS.md", False),
+            ("GFramework.SourceGenerators.Common/README.md", False),
+            ("GFramework.Game/Storage/ReadMe.md", False),
+            ("GFramework.Ecs.Arch/README.md", True),
             ("README.md", True),
         ):
             with self.subTest(name=name):
@@ -223,12 +226,12 @@ class ImpactTests(unittest.TestCase):
 
     def test_packed_module_readme_selects_only_its_package(self):
         plan = self.change("GFramework.Ecs.Arch/README.md")
-        self.assertTrue(plan["dotnet"])
+        self.assertTrue(plan["dotnet"] and plan["docs"])
         self.assertEqual(plan["pack_projects"], ["GFramework.Ecs.Arch/GFramework.Ecs.Arch.csproj"])
         self.assertEqual(plan["package_ids"], ["GeWuYou.GFramework.Ecs.Arch"])
         self.assertEqual(plan["build_projects"], [])
         self.assertEqual(plan["test_projects"], [])
-        self.assertFalse(plan["full"] or plan["codeql"] or plan["docs"])
+        self.assertFalse(plan["full"] or plan["codeql"])
 
     def test_analyzer_releases_markdown_is_compile_input(self):
         plan = self.change("GFramework.SourceGenerators.Common/AnalyzerReleases.Unshipped.md")

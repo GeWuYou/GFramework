@@ -62,6 +62,7 @@ _COUNT_SSOT_TARGETS: tuple[str, ...] = (
     "README.zh-CN.md",
     "docs/.vitepress/theme/DocsHome.vue",
 )
+COMPANION_MAX_LINES: dict[str, int] = {"CLAUDE.md": 12}
 
 
 def build_repo_docs_config() -> docs_gate.DocsGateConfig:
@@ -91,12 +92,12 @@ def build_repo_docs_config() -> docs_gate.DocsGateConfig:
             ".agents/",
             "docs/",
         ),
-        max_total_bytes=8192,
-        max_handwritten_bytes=8192,
-        max_lines=130,
-        max_nested_agents_bytes=4096,
-        max_nested_agents_lines=55,
-        companion_files={"CLAUDE.md": 600},
+        max_total_bytes=7500,
+        max_handwritten_bytes=7500,
+        max_lines=120,
+        max_nested_agents_bytes=3500,
+        max_nested_agents_lines=50,
+        companion_files={"CLAUDE.md": 500},
         max_line_chars=350,
         max_paragraph_chars=1600,
         max_binary_file_bytes=2 * 1024 * 1024,
@@ -230,12 +231,39 @@ def check_analyzer_count_ssot(root: Path) -> list[docs_gate.DocsDiagnostic]:
     return diags
 
 
+def check_companion_line_limits(root: Path) -> list[docs_gate.DocsDiagnostic]:
+    """Enforce maximum line counts on companion instruction files such as CLAUDE.md."""
+    diags: list[docs_gate.DocsDiagnostic] = []
+    resolved_root = root.resolve()
+    for comp_rel, max_lines in sorted(COMPANION_MAX_LINES.items()):
+        if max_lines <= 0:
+            continue
+        comp_path = (resolved_root / comp_rel).resolve()
+        if not comp_path.is_relative_to(resolved_root) or not comp_path.is_file():
+            continue
+        line_count = len(comp_path.read_text(encoding="utf-8", errors="replace").splitlines())
+        if line_count > max_lines:
+            diags.append(
+                docs_gate.DocsDiagnostic(
+                    comp_path.relative_to(resolved_root).as_posix(),
+                    1,
+                    "DOC002",
+                    f"{comp_rel} line count {line_count} exceeds companion budget max_lines={max_lines}.",
+                )
+            )
+    return diags
+
+
 def validate_repo_docs(root: Path) -> tuple[list[docs_gate.DocsDiagnostic], dict[str, int]]:
     """Run all GFramework repository documentation and AGENTS.md budget checks."""
     resolved = root.resolve()
     cfg = build_repo_docs_config()
     diags, stats = docs_gate.check_docs_gate(resolved, cfg)
-    extra = check_readme_casing(resolved) + check_analyzer_count_ssot(resolved)
+    extra = (
+        check_readme_casing(resolved)
+        + check_analyzer_count_ssot(resolved)
+        + check_companion_line_limits(resolved)
+    )
     merged = sorted(set(diags + extra), key=lambda d: (d.path, d.line, d.code, d.severity, d.message))
     stats = {
         **stats,

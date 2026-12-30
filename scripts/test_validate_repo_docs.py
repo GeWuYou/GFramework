@@ -103,6 +103,56 @@ class ValidateRepoDocsTests(unittest.TestCase):
             self.assertTrue(any(d["code"] == "DOC003" and "Claimed 97 GF_* rules" in d["message"] for d in diags), diags)
             self.assertTrue(any(d["code"] == "DOC003" and "Claimed 7 CodeFixes" in d["message"] for d in diags), diags)
 
+    def test_enforces_exact_published_budget_boundaries(self) -> None:
+        def exact_payload(lines: int, total_bytes: int) -> str:
+            # Build a deterministic Markdown payload with exact physical line count and UTF-8 byte length
+            # while keeping every line well below max_line_chars=350.
+            base = ["# T"] + ["- x" for _ in range(lines - 1)]
+            text = "\n".join(base) + "\n"
+            pad = total_bytes - len(text.encode("utf-8"))
+            self.assertGreaterEqual(pad, 0)
+            i = 1
+            while pad > 0:
+                chunk = min(pad, 200)
+                base[i] += "a" * chunk
+                pad -= chunk
+                i += 1
+            result = "\n".join(base) + "\n"
+            self.assertEqual(len(result.splitlines()), lines)
+            self.assertEqual(len(result.encode("utf-8")), total_bytes)
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_valid_repo(root)
+
+            # Exact upper boundaries MUST pass: root 120L/7500B, nested 50L/3500B, CLAUDE.md 12L/500B
+            _write(root / "AGENTS.md", exact_payload(120, 7500))
+            _write(root / "docs/AGENTS.md", exact_payload(50, 3500))
+            _write(root / "CLAUDE.md", exact_payload(12, 500))
+            diags, stats = validator.validate_repo_docs(root)
+            self.assertEqual(stats["errors"], 0, diags)
+
+            # Exceeding line limits by +1 MUST fail DOC002
+            _write(root / "AGENTS.md", exact_payload(121, 7500))
+            _write(root / "docs/AGENTS.md", exact_payload(51, 3500))
+            _write(root / "CLAUDE.md", exact_payload(13, 500))
+            diags_lines, _ = validator.validate_repo_docs(root)
+            doc002_lines = [d for d in diags_lines if d.code == "DOC002"]
+            self.assertTrue(any(d.path == "AGENTS.md" and "max_lines=120" in d.message for d in doc002_lines), doc002_lines)
+            self.assertTrue(any(d.path == "docs/AGENTS.md" and "max_nested_agents_lines=50" in d.message for d in doc002_lines), doc002_lines)
+            self.assertTrue(any(d.path == "CLAUDE.md" and "max_lines=12" in d.message for d in doc002_lines), doc002_lines)
+
+            # Exceeding byte limits by +1 MUST fail DOC002
+            _write(root / "AGENTS.md", exact_payload(120, 7501))
+            _write(root / "docs/AGENTS.md", exact_payload(50, 3501))
+            _write(root / "CLAUDE.md", exact_payload(12, 501))
+            diags_bytes, _ = validator.validate_repo_docs(root)
+            doc002_bytes = [d for d in diags_bytes if d.code == "DOC002"]
+            self.assertTrue(any(d.path == "AGENTS.md" and "7500 B" in d.message for d in doc002_bytes), doc002_bytes)
+            self.assertTrue(any(d.path == "docs/AGENTS.md" and "3500 B" in d.message for d in doc002_bytes), doc002_bytes)
+            self.assertTrue(any(d.path == "CLAUDE.md" and "500 B" in d.message for d in doc002_bytes), doc002_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

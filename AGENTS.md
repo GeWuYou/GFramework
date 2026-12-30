@@ -4,7 +4,7 @@ Single source of truth for repository-wide coding invariants, progressive-disclo
 
 ## Progressive Disclosure & Budgets
 
-Keep root `AGENTS.md` slim (`<= 120` lines, `<= 7.5 KB`, prose lines `<= 350` chars), `CLAUDE.md <= 12` lines / `<= 500 B`, and nested `AGENTS.md <= 3.5 KB`. Read the scoped guide for the area you edit:
+Keep root `AGENTS.md` slim (`<= 120` lines, `<= 7.5 KB`, prose lines `<= 350` chars), `CLAUDE.md <= 12` lines / `<= 500 B`, and nested `AGENTS.md <= 50` lines / `<= 3.5 KB`. Read the scoped guide for the area you edit:
 
 | Area / Topic | Authoritative Entrypoint |
 | --- | --- |
