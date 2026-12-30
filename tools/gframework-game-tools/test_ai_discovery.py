@@ -534,12 +534,16 @@ class ApiSearchAndShowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo, _ = _create_fake_workspace(Path(tmp))
             with mock.patch.dict(os.environ, {"NUGET_PACKAGES": ""}, clear=False):
-                for query, expected_name in (
-                    ("AudioBuses", "GFramework.Godot.Generated.AudioBuses"),
-                    ("InputActions", "GFramework.Godot.Generated.InputActions"),
-                    ("SceneTree", "GFramework.Godot.SourceGenerators.Abstractions.SceneTreeAttribute"),
-                    ("GetNode", "GFramework.Godot.SourceGenerators.Abstractions.GetNodeAttribute"),
-                    ("BindNodeSignal", "GFramework.Godot.SourceGenerators.Abstractions.BindNodeSignalAttribute"),
+                for query, expected_name, expect_installed in (
+                    ("AudioBuses", "GFramework.Godot.Generated.AudioBuses", True),
+                    ("AudioBuses.Master", "GFramework.Godot.Generated.AudioBuses", True),
+                    ("InputActions", "GFramework.Godot.Generated.InputActions", True),
+                    ("LocalizationKeys.RawKeyPattern", "GFramework.Godot.Generated.LocalizationKeys", True),
+                    ("SceneTree", "GFramework.Godot.SourceGenerators.Abstractions.SceneTreeAttribute", True),
+                    ("GetNode", "GFramework.Godot.SourceGenerators.Abstractions.GetNodeAttribute", True),
+                    ("BindNodeSignal", "GFramework.Godot.SourceGenerators.Abstractions.BindNodeSignalAttribute", True),
+                    ("GFramework.Core.SourceGenerators.Abstractions.Bases.PriorityAttribute", "GFramework.Core.SourceGenerators.Abstractions.Bases.PriorityAttribute", False),
+                    ("GFramework.Generated.Cqrs.CqrsRegistration", "GFramework.Generated.Cqrs.CqrsRegistration", False),
                 ):
                     rc, out, err = _run_cli([
                         "--root", str(repo), "api", "search", query,
@@ -549,7 +553,7 @@ class ApiSearchAndShowTests(unittest.TestCase):
                     results = json.loads(out)["results"]
                     hit = next((r for r in results if r.get("source") == "generated_symbol" and r.get("name") == expected_name), None)
                     self.assertIsNotNone(hit, f"Expected generated_symbol {expected_name} for query {query}")
-                    self.assertTrue(hit["installed"], f"Expected {expected_name} installed via Godot.All")
+                    self.assertEqual(hit["installed"], expect_installed, f"Unexpected install state for {expected_name}")
 
                 for show_target, expected_name in (
                     ("AudioBuses", "GFramework.Godot.Generated.AudioBuses"),

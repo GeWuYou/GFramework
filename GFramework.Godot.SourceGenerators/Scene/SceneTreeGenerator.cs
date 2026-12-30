@@ -191,24 +191,58 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             symbol.IsPubliclyAccessible());
     }
 
-    private static EquatableArray<string> CollectKnownGodotNodeTypes(Compilation compilation)
+    /// <summary>
+    ///     收集当前编译中所有 <c>Godot.Node</c> 派生类型，建立引擎类名（优先读取 <c>[GodotClassName]</c> 特性）
+    ///     与 C# 类型名的映射，使 <c>.tscn</c> 中如 <c>GPUParticles2D</c> 的引擎名能准确解析为 <c>GpuParticles2D</c>。
+    /// </summary>
+    private static EquatableArray<GodotTypeMapping> CollectKnownGodotNodeTypes(Compilation compilation)
     {
         var godotNs = compilation.GlobalNamespace
             .GetNamespaceMembers()
             .FirstOrDefault(static ns => string.Equals(ns.Name, "Godot", StringComparison.Ordinal));
         var nodeType = compilation.GetTypeByMetadataName("Godot.Node");
         if (godotNs is null || nodeType is null)
-            return EquatableArray<string>.Empty;
+            return EquatableArray<GodotTypeMapping>.Empty;
 
-        var names = ImmutableArray.CreateBuilder<string>();
+        var godotClassNameAttr = compilation.GetTypeByMetadataName("Godot.GodotClassNameAttribute");
+        var mappings = ImmutableArray.CreateBuilder<GodotTypeMapping>();
         foreach (var type in godotNs.GetTypeMembers())
         {
-            if (type.TypeKind == TypeKind.Class && type.IsAssignableTo(nodeType))
-                names.Add(type.Name);
+            if (type.TypeKind != TypeKind.Class || !type.IsAssignableTo(nodeType))
+                continue;
+
+            var csharpName = type.Name;
+            mappings.Add(new GodotTypeMapping(csharpName, csharpName));
+
+            var engineName = TryReadGodotClassName(type, godotClassNameAttr);
+            if (!string.IsNullOrEmpty(engineName) &&
+                !string.Equals(engineName, csharpName, StringComparison.Ordinal))
+            {
+                mappings.Add(new GodotTypeMapping(engineName!, csharpName));
+            }
         }
 
-        names.Sort(StringComparer.Ordinal);
-        return new EquatableArray<string>(names.ToImmutable());
+        mappings.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.TscnTypeName, b.TscnTypeName));
+        return new EquatableArray<GodotTypeMapping>(mappings.ToImmutable());
+    }
+
+    private static string? TryReadGodotClassName(INamedTypeSymbol type, INamedTypeSymbol? godotClassNameAttr)
+    {
+        foreach (var attr in type.GetAttributes())
+        {
+            var isMatch = godotClassNameAttr is not null
+                ? SymbolEqualityComparer.Default.Equals(attr.AttributeClass, godotClassNameAttr)
+                : string.Equals(attr.AttributeClass?.Name, "GodotClassNameAttribute", StringComparison.Ordinal);
+            if (isMatch &&
+                attr.ConstructorArguments.Length == 1 &&
+                attr.ConstructorArguments[0].Value is string name &&
+                !string.IsNullOrWhiteSpace(name))
+            {
+                return name;
+            }
+        }
+
+        return null;
     }
 
     private static void Execute(
@@ -216,7 +250,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         SceneTreeTargetModel target,
         EquatableArray<TscnSceneModel> scenes,
         EquatableArray<NodeScriptCandidate> nodeScripts,
-        EquatableArray<string> knownGodotTypes)
+        EquatableArray<GodotTypeMapping> knownGodotTypes)
     {
         if (!ValidateTargetGuards(context, target))
             return;
@@ -251,8 +285,14 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         }
 
         var selectedScene = matches[0];
-        var godotTypeSet = new HashSet<string>(knownGodotTypes, StringComparer.Ordinal);
-        var properties = BuildNodeProperties(context, selectedScene, scenes, target.UniqueNamesOnly, nodeScripts, godotTypeSet);
+        var godotTypeMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var mapping in knownGodotTypes)
+        {
+            if (!godotTypeMap.ContainsKey(mapping.TscnTypeName))
+                godotTypeMap.Add(mapping.TscnTypeName, mapping.CSharpTypeName);
+        }
+
+        var properties = BuildNodeProperties(context, selectedScene, scenes, target.UniqueNamesOnly, nodeScripts, godotTypeMap);
         var source = EmitSource(target, selectedScene, properties);
         context.AddSource(target.HintName, SourceText.From(source, Encoding.UTF8));
     }
@@ -327,7 +367,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         EquatableArray<TscnSceneModel> scenes,
         bool uniqueNamesOnly,
         EquatableArray<NodeScriptCandidate> nodeScripts,
-        HashSet<string> godotTypes)
+        Dictionary<string, string> godotTypeMap)
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var results = new List<GeneratedSceneNodeProperty>();
@@ -342,56 +382,87 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             var identifier = ResolveUniqueIdentifier(context, counts, scene.FilePath, node.Name, baseId);
             var fieldName = "_node_" + identifier;
             var lookupPath = node.IsUniqueName ? "%" + node.Name : node.RelativePath;
-            var (typeName, isTypePublic) = ResolveNodeType(node, scenes, nodeScripts, godotTypes);
+            var (typeName, isTypePublic) = ResolveNodeType(node, scenes, nodeScripts, godotTypeMap);
             results.Add(new GeneratedSceneNodeProperty(identifier, fieldName, lookupPath, typeName, isTypePublic));
         }
 
         return results;
     }
 
+    /// <summary>
+    ///     解析单个场景节点在生成访问器中应使用的强类型：
+    ///     1) 若节点显式声明了 <c>script = ...</c>，优先尝试匹配该 C# 脚本；若为 <c>script = null</c> 或非 C#（如 <c>.gd</c>）覆盖，
+    ///     则禁止沿用被覆盖的实例化子场景 C# 脚本，仅向下解析安全的原生 Godot 节点类型；
+    ///     2) 若为未覆盖脚本的外部实例化子场景（<c>instance=ExtResource(...)</c>），沿场景引用链推导根脚本或内置 Godot 类型；
+    ///     3) 普通内置节点按引擎类名映射到 <c>global::Godot.&lt;CSharpType&gt;</c>，未知情形安全回退至 <c>global::Godot.Node</c>。
+    /// </summary>
     private static (string TypeName, bool IsPubliclyAccessible) ResolveNodeType(
         TscnNodeModel node,
         EquatableArray<TscnSceneModel> scenes,
         EquatableArray<NodeScriptCandidate> nodeScripts,
-        HashSet<string> godotTypes)
+        Dictionary<string, string> godotTypeMap)
     {
-        // 父场景节点上显式覆盖的脚本优先级最高（包括覆盖实例化子场景默认脚本的情形）。
-        if (!string.IsNullOrWhiteSpace(node.ScriptResourcePath) &&
-            node.ScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        if (node.HasExplicitScriptAssignment)
         {
-            var suffix = TscnSceneParser.NormalizeResourceSuffix(node.ScriptResourcePath);
-            var matched = ResolveScriptType(suffix, nodeScripts);
-            if (matched.HasValue)
-                return (matched.Value.FullyQualifiedName, matched.Value.IsPubliclyAccessible);
-        }
+            if (!string.IsNullOrWhiteSpace(node.ScriptResourcePath) &&
+                node.ScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                var suffix = TscnSceneParser.NormalizeResourceSuffix(node.ScriptResourcePath);
+                var matched = ResolveScriptType(suffix, nodeScripts);
+                if (matched.HasValue)
+                    return (matched.Value.FullyQualifiedName, matched.Value.IsPubliclyAccessible);
+            }
 
-        // 外部实例化子场景（instance=ExtResource(...)）跟随目标 .tscn 推导其根节点脚本或内置 Godot 类型。
-        if (node.IsInstancedScene && !string.IsNullOrWhiteSpace(node.InstanceSceneResourcePath))
+            // 显式 script = null 或非 C# 脚本覆盖：绝不沿用子场景原有 C# 脚本，仅解析底层 Godot 内置节点类型以避免运行时 InvalidCastException。
+            if (node.IsInstancedScene && !string.IsNullOrWhiteSpace(node.InstanceSceneResourcePath))
+            {
+                var resolvedBaseType = ResolveInstancedSceneType(
+                    node.InstanceSceneResourcePath!,
+                    scenes,
+                    nodeScripts,
+                    godotTypeMap,
+                    allowInheritedScript: false);
+                if (resolvedBaseType.HasValue)
+                    return resolvedBaseType.Value;
+            }
+        }
+        else if (node.IsInstancedScene && !string.IsNullOrWhiteSpace(node.InstanceSceneResourcePath))
         {
             var resolvedInstance = ResolveInstancedSceneType(
                 node.InstanceSceneResourcePath!,
                 scenes,
                 nodeScripts,
-                godotTypes);
+                godotTypeMap,
+                allowInheritedScript: true);
             if (resolvedInstance.HasValue)
                 return resolvedInstance.Value;
         }
 
-        if (!string.IsNullOrEmpty(node.GodotType) && godotTypes.Contains(node.GodotType))
-            return ("global::Godot." + node.GodotType, true);
+        if (!string.IsNullOrEmpty(node.GodotType) && godotTypeMap.TryGetValue(node.GodotType, out var csharpGodotType))
+            return ("global::Godot." + csharpGodotType, true);
 
         return ("global::Godot.Node", true);
     }
 
+    /// <summary>
+    ///     沿 <c>instance=ExtResource(...)</c> 引用链（含 Godot 场景继承链）推导子场景根节点类型。
+    ///     关键边界决策：
+    ///     - 限制最大跳转深度为 16 并记录 <c>visited</c> 集合，避免损坏或自引用 <c>.tscn</c> 引发无限循环；
+    ///     - 要求目标路径唯一匹配单个 <c>AdditionalFiles</c> 场景，存在多候选歧义或缺失时返回 <see langword="null" /> 回退至 <c>Godot.Node</c>；
+    ///     - 链上任意继承场景显式声明 <c>script = null</c> 或非 C# 脚本后，关闭 <paramref name="allowInheritedScript" />，
+    ///       仅继续向下定位最安全的底层 Godot 内置类型，防止生成错误的祖先 C# 脚本强转。
+    /// </summary>
     private static (string TypeName, bool IsPubliclyAccessible)? ResolveInstancedSceneType(
         string initialSceneResourcePath,
         EquatableArray<TscnSceneModel> scenes,
         EquatableArray<NodeScriptCandidate> nodeScripts,
-        HashSet<string> godotTypes)
+        Dictionary<string, string> godotTypeMap,
+        bool allowInheritedScript)
     {
         const int maxDepth = 16;
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var currentPath = initialSceneResourcePath;
+        var canUseScript = allowInheritedScript;
 
         for (var depth = 0; depth < maxDepth; depth++)
         {
@@ -404,13 +475,19 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
                 return null;
 
             var target = matchedScene.Value;
-            if (!string.IsNullOrWhiteSpace(target.RootScriptResourcePath) &&
-                target.RootScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            if (canUseScript && target.HasExplicitRootScriptAssignment)
             {
-                var scriptSuffix = TscnSceneParser.NormalizeResourceSuffix(target.RootScriptResourcePath);
-                var matchedScript = ResolveScriptType(scriptSuffix, nodeScripts);
-                if (matchedScript.HasValue)
-                    return (matchedScript.Value.FullyQualifiedName, matchedScript.Value.IsPubliclyAccessible);
+                if (!string.IsNullOrWhiteSpace(target.RootScriptResourcePath) &&
+                    target.RootScriptResourcePath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    var scriptSuffix = TscnSceneParser.NormalizeResourceSuffix(target.RootScriptResourcePath);
+                    var matchedScript = ResolveScriptType(scriptSuffix, nodeScripts);
+                    if (matchedScript.HasValue)
+                        return (matchedScript.Value.FullyQualifiedName, matchedScript.Value.IsPubliclyAccessible);
+                }
+
+                // 继承场景显式移除了基脚本或改挂非 C# 脚本：停止沿用祖先 C# 脚本，仅继续追溯底层 Godot 原生节点类型。
+                canUseScript = false;
             }
 
             if (!string.IsNullOrWhiteSpace(target.RootInstanceSceneResourcePath))
@@ -419,8 +496,11 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
                 continue;
             }
 
-            if (!string.IsNullOrEmpty(target.RootGodotType) && godotTypes.Contains(target.RootGodotType))
-                return ("global::Godot." + target.RootGodotType, true);
+            if (!string.IsNullOrEmpty(target.RootGodotType) &&
+                godotTypeMap.TryGetValue(target.RootGodotType, out var csharpRootType))
+            {
+                return ("global::Godot." + csharpRootType, true);
+            }
 
             return null;
         }
@@ -428,6 +508,10 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         return null;
     }
 
+    /// <summary>
+    ///     按规范化后的 <c>res://</c> 后缀在已解析场景列表中查找唯一匹配项；
+    ///     若存在多个同后缀候选则返回 <see langword="null" /> 以保守回退至 <c>Godot.Node</c>，避免静默选错同名子场景。
+    /// </summary>
     private static TscnSceneModel? FindSingleSceneByResourceSuffix(
         EquatableArray<TscnSceneModel> scenes,
         string normalizedSuffix)
@@ -684,6 +768,10 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         string FullyQualifiedName,
         string SourceFilePath,
         bool IsPubliclyAccessible);
+
+    private readonly record struct GodotTypeMapping(
+        string TscnTypeName,
+        string CSharpTypeName);
 
     /// <summary>
     ///     描述待生成的单个强类型场景节点属性及其缓存字段元数据。

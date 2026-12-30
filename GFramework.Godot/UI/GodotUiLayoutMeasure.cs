@@ -111,6 +111,11 @@ public static class GodotUiLayoutMeasure
         return new Rect2(clampedX, resolvedY, width, height);
     }
 
+    /// <summary>
+    ///     沿单一布局轴在首选方向与翻转方向间选择可完整落入安全区内的坐标：
+    ///     若首选侧满足边界则采纳首选侧；否则若对侧满足边界则翻转至对侧；若两侧均超出安全区，则保守保留首选侧并将其钳制在
+    ///     <c>[minCoord, maxCoord]</c> 内，保证浮层始终可见且不溢出视口留白。
+    /// </summary>
     private static float ResolveAxisWithFlip(
         bool preferPrimary,
         float primaryCoord,

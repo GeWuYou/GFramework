@@ -36,6 +36,7 @@ internal static class TscnSceneParser
         string? rootScriptPath = null;
         var rootGodotType = string.Empty;
         string? rootInstanceScenePath = null;
+        var rootHasExplicitScript = false;
 
         foreach (var line in text.Lines)
         {
@@ -45,7 +46,7 @@ internal static class TscnSceneParser
 
             if (trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
             {
-                FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, nodes);
+                FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, ref rootHasExplicitScript, nodes);
                 HandleSectionHeader(trimmed, extResources, out currentNode);
                 continue;
             }
@@ -56,7 +57,7 @@ internal static class TscnSceneParser
             }
         }
 
-        FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, nodes);
+        FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, ref rootHasExplicitScript, nodes);
 
         return new TscnSceneModel(
             normalizedFilePath,
@@ -64,7 +65,8 @@ internal static class TscnSceneParser
             rootScriptPath,
             new EquatableArray<TscnNodeModel>(nodes.ToImmutable()),
             rootGodotType,
-            rootInstanceScenePath);
+            rootInstanceScenePath,
+            rootHasExplicitScript);
     }
 
     /// <summary>
@@ -271,11 +273,20 @@ internal static class TscnSceneParser
             return;
         }
 
-        if (string.Equals(key, "script", StringComparison.Ordinal) &&
-            TryExtractExtResourceId(value, out var resId) &&
-            extResources.TryGetValue(resId, out var resPath))
+        if (string.Equals(key, "script", StringComparison.Ordinal))
         {
-            node.ScriptResourcePath = resPath;
+            // 无论值为 null、.gd、SubResource 还是 ExtResource，均标记该节点显式覆盖了脚本，
+            // 防止实例化/继承子场景在移除或替换脚本后错误沿用基场景的 C# 脚本类型。
+            node.HasExplicitScriptAssignment = true;
+            if (TryExtractExtResourceId(value, out var resId) &&
+                extResources.TryGetValue(resId, out var resPath))
+            {
+                node.ScriptResourcePath = resPath;
+            }
+            else
+            {
+                node.ScriptResourcePath = null;
+            }
         }
     }
 
@@ -284,6 +295,7 @@ internal static class TscnSceneParser
         ref string? rootScriptPath,
         ref string rootGodotType,
         ref string? rootInstanceScenePath,
+        ref bool rootHasExplicitScript,
         ImmutableArray<TscnNodeModel>.Builder nodes)
     {
         if (currentNode is null)
@@ -294,6 +306,7 @@ internal static class TscnSceneParser
             rootScriptPath = currentNode.ScriptResourcePath;
             rootGodotType = currentNode.GodotType;
             rootInstanceScenePath = currentNode.InstanceSceneResourcePath;
+            rootHasExplicitScript = currentNode.HasExplicitScriptAssignment;
         }
         else
         {
@@ -304,7 +317,8 @@ internal static class TscnSceneParser
                 currentNode.IsUniqueName,
                 currentNode.IsInstancedScene,
                 currentNode.ScriptResourcePath,
-                currentNode.InstanceSceneResourcePath));
+                currentNode.InstanceSceneResourcePath,
+                currentNode.HasExplicitScriptAssignment));
         }
 
         currentNode = null;
@@ -447,6 +461,13 @@ internal static class TscnSceneParser
 
         /// <summary>获取或设置挂载脚本的 <c>res://</c> 路径。</summary>
         public string? ScriptResourcePath
+        {
+            get;
+            set;
+        }
+
+        /// <summary>获取或设置该节点是否在场景文本中显式声明了 <c>script = ...</c>。</summary>
+        public bool HasExplicitScriptAssignment
         {
             get;
             set;

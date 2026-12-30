@@ -213,6 +213,19 @@ def search_api(
         if installed_only and not installed:
             continue
         member_text = " ".join(f"{m.signature} {m.summary}" for m in sym.members)
+        primary_fields: list[str] = [sym.name, sym.short_name]
+        qualified_members: list[str] = []
+        for alias in sym.aliases:
+            primary_fields.append(alias)
+            stripped_alias = alias.strip("[]")
+            if stripped_alias and stripped_alias != alias:
+                primary_fields.append(stripped_alias)
+        for mem in sym.members:
+            primary_fields.append(mem.signature)
+            for tok in _TOKEN_RE.findall(mem.signature):
+                qname = f"{sym.short_name}.{tok}"
+                primary_fields.append(qname)
+                qualified_members.append(qname)
         haystack = " ".join((
             sym.name,
             sym.short_name,
@@ -222,18 +235,9 @@ def search_api(
             " ".join(sym.bundled_in),
             " ".join(sym.required_additional_files),
             member_text,
+            " ".join(qualified_members),
             sym.skill,
         ))
-        primary_fields: list[str] = [sym.name, sym.short_name]
-        for alias in sym.aliases:
-            primary_fields.append(alias)
-            stripped_alias = alias.strip("[]")
-            if stripped_alias and stripped_alias != alias:
-                primary_fields.append(stripped_alias)
-        for mem in sym.members:
-            primary_fields.append(mem.signature)
-            for tok in _TOKEN_RE.findall(mem.signature):
-                primary_fields.append(f"{sym.short_name}.{tok}")
         score = _score_match(query_lower, tokens, tuple(primary_fields), haystack)
         if score <= 0:
             continue
@@ -366,32 +370,36 @@ def format_search_markdown(payload: dict[str, Any]) -> str:
 
 
 @contextmanager
-def _dotnet_inspect_lock() -> Iterator[None]:
+def _dotnet_inspect_lock(timeout_seconds: float = 45.0) -> Iterator[None]:
     """Serialize ``dnx dotnet-inspect`` invocations across processes to avoid .nupkg cache lock races."""
     lock_path = Path(tempfile.gettempdir()) / "gft-dotnet-inspect.lock"
-    fh = None
+    fh = lock_path.open("a+b")
+    locked = False
     try:
-        fh = lock_path.open("a+b")
         if sys.platform.startswith("win"):
-            try:
-                import msvcrt
+            import msvcrt
 
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
-            except OSError:
-                pass
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                try:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    locked = True
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            f"Timed out after {timeout_seconds:.0f}s waiting for cross-process dotnet-inspect lock."
+                        ) from exc
+                    time.sleep(0.1)
         else:
-            try:
-                import fcntl
+            import fcntl
 
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-            except OSError:
-                pass
-        yield
-    except OSError:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            locked = True
         yield
     finally:
-        if fh is not None:
+        if locked:
             try:
                 if sys.platform.startswith("win"):
                     import msvcrt
@@ -404,10 +412,10 @@ def _dotnet_inspect_lock() -> Iterator[None]:
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
             except OSError:
                 pass
-            try:
-                fh.close()
-            except OSError:
-                pass
+        try:
+            fh.close()
+        except OSError:
+            pass
 
 
 def _inspect_signatures(
@@ -432,19 +440,22 @@ def _inspect_signatures(
             "note": "dnx is not available on PATH; install .NET 10 SDK with dnx to inspect exact IL signatures.",
         }
     proc: subprocess.CompletedProcess[str] | None = None
-    with _dotnet_inspect_lock():
-        for attempt in range(2):
-            try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
-            except (OSError, subprocess.SubprocessError) as exc:
-                return {"available": False, "command": cmd, "output": None, "note": f"dnx dotnet-inspect failed to execute: {exc}"}
-            if proc.returncode == 0:
+    try:
+        with _dotnet_inspect_lock():
+            for attempt in range(2):
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    return {"available": False, "command": cmd, "output": None, "note": f"dnx dotnet-inspect failed to execute: {exc}"}
+                if proc.returncode == 0:
+                    break
+                combined = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+                if attempt == 0 and ("being used by another process" in combined or "IOException" in combined):
+                    time.sleep(0.5)
+                    continue
                 break
-            combined = f"{proc.stderr or ''}\n{proc.stdout or ''}"
-            if attempt == 0 and ("being used by another process" in combined or "IOException" in combined):
-                time.sleep(0.5)
-                continue
-            break
+    except (TimeoutError, OSError) as exc:
+        return {"available": False, "command": cmd, "output": None, "note": f"Failed to acquire dotnet-inspect lock: {exc}"}
     assert proc is not None
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()

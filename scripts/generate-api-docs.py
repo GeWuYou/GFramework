@@ -1588,6 +1588,50 @@ def validate_ai_assets(
                         f"AI_ASSET: capability '{cap_id}' entryType '{fqn_str}' not found in any compiled library metadata"
                     )
 
+    # 3. Validate optional generatedSymbols metadata (package IDs, bundledIn packages, skill refs, unique names)
+    generated_symbols = cap_data.get("generatedSymbols")
+    if generated_symbols is not None:
+        if not isinstance(generated_symbols, list):
+            issues.append("AI_ASSET: ai/capability-map.json 'generatedSymbols' must be a list when present")
+        else:
+            seen_gen_names: set[str] = set()
+            for idx, sym in enumerate(generated_symbols):
+                if not isinstance(sym, dict):
+                    issues.append(f"AI_ASSET: generatedSymbols[{idx}] must be an object")
+                    continue
+                sym_name = str(sym.get("name") or "").strip()
+                if not sym_name:
+                    issues.append(f"AI_ASSET: generatedSymbols[{idx}] missing non-empty 'name'")
+                    continue
+                if sym_name in seen_gen_names:
+                    issues.append(f"AI_ASSET: duplicate generatedSymbols name '{sym_name}'")
+                seen_gen_names.add(sym_name)
+
+                sym_pkg = str(sym.get("packageId") or "").strip()
+                if not sym_pkg:
+                    issues.append(f"AI_ASSET: generatedSymbols '{sym_name}' missing 'packageId'")
+                elif packable_ids and sym_pkg not in packable_ids:
+                    issues.append(
+                        f"AI_ASSET: generatedSymbols '{sym_name}' references unknown packable packageId '{sym_pkg}'"
+                    )
+
+                bundled_in = sym.get("bundledIn") or []
+                if not isinstance(bundled_in, list):
+                    issues.append(f"AI_ASSET: generatedSymbols '{sym_name}' 'bundledIn' must be a list")
+                else:
+                    for b_pkg in bundled_in:
+                        b_str = str(b_pkg).strip()
+                        if packable_ids and b_str and b_str not in packable_ids:
+                            issues.append(
+                                f"AI_ASSET: generatedSymbols '{sym_name}' bundledIn references unknown packable packageId '{b_str}'"
+                            )
+
+                sym_skill = str(sym.get("skill") or "").strip()
+                if sym_skill and sym_skill not in discovered_skills:
+                    issues.append(
+                        f"AI_ASSET: generatedSymbols '{sym_name}' references unknown skill '{sym_skill}'"
+                    )
+
     return issues
 
 

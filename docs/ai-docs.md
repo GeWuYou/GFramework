@@ -15,7 +15,7 @@ Every build of the GFramework documentation site compiles clean, locale-isolated
 
 Starting in `v5.1.0` (and expanded in `v5.2.0` with zero-DLL source-generated symbol metadata), `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively pack two version-pinned AI assets inside the `.nupkg` (zero `buildTransitive` writes to your repository):
 
-- `ai/capability-map.json`: machine-readable capability map and `generatedSymbols` index validated by CI against compiled Release API metadata, listing exact `packageId`, `entryTypes`, source-generated types/attributes (`AudioBuses`, `InputActions`, `LocalizationKeys.RawKeyPattern`, `[SceneTree]`, `[GetNode]`, `[BindNodeSignal]`), headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
+- `ai/capability-map.json`: machine-readable capability map (whose `capabilities` `entryTypes` are validated by CI against compiled Release API metadata, and whose `generatedSymbols` package/skill references are validated alongside it), listing exact `packageId`, `entryTypes`, source-generated types/attributes (`AudioBuses`, `InputActions`, `LocalizationKeys.RawKeyPattern`, `[SceneTree]`, `[GetNode]`, `[BindNodeSignal]`), headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
 - `skills/gframework-*/SKILL.md`: focused `agentskills.io`-compliant consumer skills for Godot runtime/UI, persistence/saves, engine-free gameplay determinism, and source generators/analyzers.
 
 Pair these NuGet-bundled assets with `gframework-game-tools 2.2.0` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:

@@ -13,6 +13,7 @@ namespace GFramework.Godot.SourceGenerators.Scene;
 /// <param name="IsInstancedScene">该节点是否为外部实例化子场景。</param>
 /// <param name="ScriptResourcePath">节点挂载脚本的 <c>res://</c> 资源路径（如有）。</param>
 /// <param name="InstanceSceneResourcePath">节点实例化外部子场景的 <c>res://</c> 资源路径（如有）。</param>
+/// <param name="HasExplicitScriptAssignment">该节点在场景文本中是否显式声明了 <c>script = ...</c>（含 <c>script = null</c> 或非 C# 脚本覆盖）。</param>
 internal readonly record struct TscnNodeModel(
     string Name,
     string RelativePath,
@@ -20,4 +21,5 @@ internal readonly record struct TscnNodeModel(
     bool IsUniqueName,
     bool IsInstancedScene,
     string? ScriptResourcePath,
-    string? InstanceSceneResourcePath = null);
+    string? InstanceSceneResourcePath = null,
+    bool HasExplicitScriptAssignment = false);

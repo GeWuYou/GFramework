@@ -374,11 +374,12 @@
       "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
       "bundledIn": ["GeWuYou.GFramework.Godot.All"],
       "requiredAdditionalFiles": ["project.godot"],
-      "summary": "Compile-time layer name constants, 1-based layer indices (*Layer), and bitmasks (*Mask) generated from [layer_names] in project.godot.",
+      "summary": "Compile-time nested category classes (Physics2D, Physics3D, Render2D, Render3D, Navigation2D, Navigation3D, Avoidance) exposing layer names, 1-based indices (*Layer), and bitmasks (*Mask) generated from [layer_names] in project.godot.",
       "members": [
-        { "kind": "field", "signature": "public const string <Name>", "summary": "Configured display name of the layer." },
-        { "kind": "field", "signature": "public const int <Name>Layer", "summary": "1-based layer index for Godot collision/render layer APIs." },
-        { "kind": "field", "signature": "public const uint <Name>Mask", "summary": "Bitmask (1u << (index - 1)) for Godot collision/render masks." }
+        { "kind": "type", "signature": "public static class Physics2D / Physics3D / Render2D / Render3D / Navigation2D / Navigation3D / Avoidance", "summary": "Nested category classes generated per [layer_names] category (for example LayerNames.Physics2D.<Name>Mask)." },
+        { "kind": "field", "signature": "LayerNames.<Category>.<Name>", "summary": "Configured display name of the layer under its category class." },
+        { "kind": "field", "signature": "LayerNames.<Category>.<Name>Layer", "summary": "1-based layer index for Godot collision/render layer APIs." },
+        { "kind": "field", "signature": "LayerNames.<Category>.<Name>Mask", "summary": "Bitmask (1u << (index - 1)) for Godot collision/render masks." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     },
@@ -407,7 +408,7 @@
       "requiredAdditionalFiles": ["localization/**/*.po"],
       "summary": "Compile-time strongly-typed localization accessor generated from .po catalogs with format-argument arity checked at build time.",
       "members": [
-        { "kind": "constructor", "signature": "TypedLocalizationAccessor(ILocalizationService localizationService)", "summary": "Wraps an ILocalizationService for strongly-typed key and formatted string lookups." }
+        { "kind": "constructor", "signature": "TypedLocalizationAccessor(ILocalizationService service)", "summary": "Wraps an ILocalizationService for strongly-typed key and formatted string lookups." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     },
@@ -484,7 +485,7 @@
       "requiredAdditionalFiles": [],
       "summary": "Generates ISceneBehavior wiring for a partial Godot.Node scene entry point.",
       "members": [
-        { "kind": "constructor", "signature": "AutoSceneAttribute(string sceneKey)", "summary": "Associates the partial Godot.Node with a registered scene key." }
+        { "kind": "constructor", "signature": "AutoSceneAttribute(string key)", "summary": "Associates the partial Godot.Node with a registered scene key." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     },
@@ -503,7 +504,7 @@
       "skill": "gframework-sourcegen-analyzers"
     },
     {
-      "name": "GFramework.Core.SourceGenerators.Abstractions.PriorityAttribute",
+      "name": "GFramework.Core.SourceGenerators.Abstractions.Bases.PriorityAttribute",
       "shortName": "PriorityAttribute",
       "aliases": ["Priority", "[Priority]"],
       "kind": "attribute",
@@ -512,7 +513,7 @@
       "requiredAdditionalFiles": [],
       "summary": "Generates IPrioritized implementation returning a compile-time priority integer without reflection.",
       "members": [
-        { "kind": "constructor", "signature": "PriorityAttribute(int priority)", "summary": "Sets the generated IPrioritized.Priority value." }
+        { "kind": "constructor", "signature": "PriorityAttribute(int value)", "summary": "Sets the generated IPrioritized.Priority value." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     },
@@ -538,21 +539,21 @@
       "packageId": "GeWuYou.GFramework.Game.SourceGenerators",
       "bundledIn": ["GeWuYou.GFramework.Godot.All"],
       "requiredAdditionalFiles": [],
-      "summary": "Generates settings section boilerplate, dirty notifications, and reset helpers for SettingsModel<T>.",
+      "summary": "Generates Clone, CopyFrom, Reset, LoadFrom, and version helpers for a partial settings class that already implements ISettingsData.",
       "members": [
-        { "kind": "constructor", "signature": "GenerateSettingsDataAttribute()", "summary": "Generates ISettingsSection implementation for the annotated partial settings data class." }
+        { "kind": "constructor", "signature": "GenerateSettingsDataAttribute()", "summary": "Requires the annotated partial class to implement ISettingsData; emits Clone, CopyFrom, Reset, LoadFrom, and version members." }
       ],
       "skill": "gframework-persistence-saves"
     },
     {
-      "name": "GFramework.Cqrs.Generated.CqrsRegistration",
+      "name": "GFramework.Generated.Cqrs.CqrsRegistration",
       "shortName": "CqrsRegistration",
       "aliases": ["CqrsRegistration", "CreateRegistry"],
       "kind": "generated-type",
       "packageId": "GeWuYou.GFramework.Cqrs.SourceGenerators",
       "bundledIn": [],
       "requiredAdditionalFiles": [],
-      "summary": "Generates zero-reflection NativeAOT handler registry factory CqrsRegistration.CreateRegistry() for services.AddCqrsHandlers(...).",
+      "summary": "Generates zero-reflection NativeAOT handler registry factory GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry() for services.AddCqrsHandlers(...).",
       "members": [
         { "kind": "method", "signature": "public static ICqrsHandlerRegistry CreateRegistry()", "summary": "Creates the compile-time registered CQRS handler map with zero assembly scanning." }
       ],
