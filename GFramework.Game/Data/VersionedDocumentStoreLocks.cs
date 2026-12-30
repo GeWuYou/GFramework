@@ -251,6 +251,11 @@ internal static class VersionedDocumentStoreLocks
             while (true)
             {
                 var current = Volatile.Read(ref _state);
+                if (current <= 0 || (current & EvictedBit) != 0)
+                {
+                    return false;
+                }
+
                 if (current == 1)
                 {
                     if (Interlocked.CompareExchange(ref _state, EvictedBit, 1) == 1)

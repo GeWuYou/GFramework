@@ -25,17 +25,17 @@ public sealed class VersionedDocumentStoreLocksTests
     public async Task ResolveCanonicalTarget_Should_CanonicalizeSlashesAndGodotVirtualPaths()
     {
         var storage = new InMemoryStorage();
-        var (CanonicalStorage, CanonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, "user://saves//slot1.json");
-        var targetB = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, "user://saves\\slot1.json");
+        var (canonicalStorage, canonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, "user://saves//slot1.json");
+        var (CanonicalStorage, CanonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, "user://saves\\slot1.json");
         var targetC = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, "  user://saves/./slot1.json  ");
 
         Assert.Multiple(() =>
         {
+            Assert.That(canonicalStorage, Is.SameAs(storage));
             Assert.That(CanonicalStorage, Is.SameAs(storage));
-            Assert.That(targetB.CanonicalStorage, Is.SameAs(storage));
             Assert.That(targetC.CanonicalStorage, Is.SameAs(storage));
-            Assert.That(CanonicalKey, Is.EqualTo(targetB.CanonicalKey));
-            Assert.That(CanonicalKey, Is.EqualTo(targetC.CanonicalKey));
+            Assert.That(canonicalKey, Is.EqualTo(CanonicalKey));
+            Assert.That(canonicalKey, Is.EqualTo(targetC.CanonicalKey));
         });
 
         using var firstLease = await VersionedDocumentStoreLocks.AcquireAsync(storage, "user://saves//slot1.json")
@@ -60,16 +60,16 @@ public sealed class VersionedDocumentStoreLocksTests
         var nested = scoped.Scope("nested");
         var doubleWrapped = new ScopedStorage(new ScopedStorage(inner, "saves/slot1"), "nested");
 
-        var (CanonicalStorage, CanonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(inner, "saves/slot1/nested/doc.json");
-        var nestedTarget = VersionedDocumentStoreLocks.ResolveCanonicalTarget(nested, "/doc.json");
+        var (_, canonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(inner, "saves/slot1/nested/doc.json");
+        var (CanonicalStorage, CanonicalKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(nested, "/doc.json");
         var wrappedTarget = VersionedDocumentStoreLocks.ResolveCanonicalTarget(doubleWrapped, "./doc.json");
 
         Assert.Multiple(() =>
         {
-            Assert.That(nestedTarget.CanonicalStorage, Is.SameAs(inner));
+            Assert.That(CanonicalStorage, Is.SameAs(inner));
             Assert.That(wrappedTarget.CanonicalStorage, Is.SameAs(inner));
-            Assert.That(nestedTarget.CanonicalKey, Is.EqualTo(CanonicalKey));
-            Assert.That(wrappedTarget.CanonicalKey, Is.EqualTo(CanonicalKey));
+            Assert.That(CanonicalKey, Is.EqualTo(canonicalKey));
+            Assert.That(wrappedTarget.CanonicalKey, Is.EqualTo(canonicalKey));
         });
 
         using var directStore = new VersionedDocumentStore<string>(
@@ -112,14 +112,51 @@ public sealed class VersionedDocumentStoreLocksTests
 
         Assert.That(VersionedDocumentStoreLocks.GetActiveGateCount(storage), Is.Zero);
 
-        // 验证等待者取消时也能归还引用并在最后持有者释放后回收条目。
+        // 验证等待者取消时也能归还引用并在最后持有者释放后回收条目（必须 await Assert.CatchAsync 等待取消收尾完成）。
         using var cts = new CancellationTokenSource();
         using (var held = await VersionedDocumentStoreLocks.AcquireAsync(storage, "cancel-key.json", CancellationToken.None).ConfigureAwait(false))
         {
             Assert.That(VersionedDocumentStoreLocks.GetActiveGateCount(storage), Is.EqualTo(1));
             var waiterTask = VersionedDocumentStoreLocks.AcquireAsync(storage, "cancel-key.json", cts.Token).AsTask();
             await cts.CancelAsync().ConfigureAwait(false);
-            _ = Assert.CatchAsync<OperationCanceledException>(() => waiterTask);
+            _ = await Assert.CatchAsync<OperationCanceledException>(() => waiterTask).ConfigureAwait(false);
+        }
+
+        Assert.That(VersionedDocumentStoreLocks.GetActiveGateCount(storage), Is.Zero);
+    }
+
+    /// <summary>
+    ///     在高并发竞争与随机取消压力下重复 200 轮验证引用计数锁表始终确定性归零，不发生条目泄漏或信号量提前释放。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task AcquireAsync_UnderRepeatedContentionAndCancellationStress_Should_AlwaysEvictAllGates()
+    {
+        var storage = new InMemoryStorage();
+        for (var round = 0; round < 200; round++)
+        {
+            var key = string.Create(CultureInfo.InvariantCulture, $"stress/slot_{round % 4}.json");
+            using var cancelCts = new CancellationTokenSource();
+
+            var holder = await VersionedDocumentStoreLocks.AcquireAsync(storage, key, CancellationToken.None)
+                .ConfigureAwait(false);
+            var cancelledWaiter = VersionedDocumentStoreLocks.AcquireAsync(storage, key, cancelCts.Token).AsTask();
+            var succeedingWaiter = VersionedDocumentStoreLocks.AcquireAsync(storage, key, CancellationToken.None).AsTask();
+
+            var cancelTask = cancelCts.CancelAsync();
+            holder.Dispose();
+
+            await cancelTask.ConfigureAwait(false);
+            try
+            {
+                using var acquired = await cancelledWaiter.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // 取消与释放并发竞态下，等待者要么被取消要么成功获取并立即释放。
+            }
+
+            using var secondHolder = await succeedingWaiter.ConfigureAwait(false);
         }
 
         Assert.That(VersionedDocumentStoreLocks.GetActiveGateCount(storage), Is.Zero);

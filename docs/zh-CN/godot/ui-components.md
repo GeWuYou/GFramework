@@ -268,7 +268,7 @@ public static class TypographyAtlasSetup
 
         var atlasManager = new GodotCjkFontAtlasManager(defaultGlyphsPerSlice: 16);
         atlasManager.EnqueuePoContent(poContent, fontSize: 16, font: uiFont);
-        atlasManager.EnqueueGlyphs("0123456789%+-", fontSize: 18, font: hudCounterFont);
+        atlasManager.EnqueueGlyphs("0123456789%+-", fontSize: 18, font: hudCounterFont, includeAscii: true);
         _ = worldFont;
         return atlasManager;
     }
