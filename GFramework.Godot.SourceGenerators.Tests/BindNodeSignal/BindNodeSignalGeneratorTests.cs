@@ -697,7 +697,7 @@ public class BindNodeSignalGeneratorTests
         var assembly = global::System.Reflection.Assembly.Load(peStream.ToArray());
         var hudType = assembly.GetType("TestApp.Hud")!;
         var hud = Activator.CreateInstance(hudType)!;
-        var outcome = (string)hudType.GetMethod("VerifyReentry")!.Invoke(hud, null)!;
+        var outcome = (string)hudType.GetMethod("VerifyReentry")!.Invoke(hud, parameters: null)!;
         Assert.That(outcome, Is.EqualTo("ok"));
     }
 

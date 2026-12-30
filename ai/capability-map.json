@@ -439,8 +439,8 @@
       "requiredAdditionalFiles": ["project.godot"],
       "summary": "Compile-time strongly-typed AutoLoad singleton accessors generated from [AutoLoad] classes validated against [autoload] entries in project.godot.",
       "members": [
-        { "kind": "method", "signature": "public static <TNode> Get<Name>(Node context)", "summary": "Resolves the required AutoLoad singleton node from the scene tree." },
-        { "kind": "method", "signature": "public static bool TryGet<Name>(Node context, out <TNode>? node)", "summary": "Attempts to resolve the AutoLoad singleton node without throwing." }
+        { "kind": "property", "signature": "public static <TNode> <Name> { get; }", "summary": "Resolves the required AutoLoad singleton node from the active SceneTree root." },
+        { "kind": "method", "signature": "public static bool TryGet<Name>(out <TNode>? value)", "summary": "Attempts to resolve the AutoLoad singleton node from the active SceneTree root without throwing." }
       ],
       "skill": "gframework-sourcegen-analyzers"
     },

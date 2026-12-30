@@ -248,6 +248,144 @@ public sealed partial class SchemaConfigGenerator
     }
 
     /// <summary>
+    ///     当同一编译中存在多个同名 schema（例如不同子目录下的 <c>monster.schema.json</c>）时，
+    ///     利用相对子目录路径消歧生成的实体类型名、表类型名、绑定类型名及表注册名，
+    ///     同时对无冲突的单个 schema 保持完全向后兼容的命名输出。
+    /// </summary>
+    /// <param name="rawSchemas">当前编译中成功解析的全部 schema 集合。</param>
+    /// <returns>按确定性顺序排列且无类型名冲突的 schema 列表。</returns>
+    private static SchemaFileSpec[] DisambiguateCollidingSchemas(EquatableArray<SchemaFileSpec> rawSchemas)
+    {
+        var ordered = rawSchemas
+            .OrderBy(static schema => schema.TableRegistrationName, StringComparer.Ordinal)
+            .ThenBy(static schema => schema.SchemaRelativePath, StringComparer.Ordinal)
+            .ToArray();
+
+        var entityNameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var schema in ordered)
+        {
+            entityNameCounts[schema.EntityName] =
+                entityNameCounts.TryGetValue(schema.EntityName, out var count) ? count + 1 : 1;
+        }
+
+        if (!entityNameCounts.Values.Any(static count => count > 1))
+        {
+            return ordered;
+        }
+
+        var allocatedEntityNames = new HashSet<string>(StringComparer.Ordinal);
+        var allocatedTableNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var schema in ordered)
+        {
+            if (entityNameCounts[schema.EntityName] == 1)
+            {
+                allocatedEntityNames.Add(schema.EntityName);
+                allocatedTableNames.Add(schema.TableRegistrationName);
+            }
+        }
+
+        var resolved = new SchemaFileSpec[ordered.Length];
+        for (var index = 0; index < ordered.Length; index++)
+        {
+            var schema = ordered[index];
+            if (entityNameCounts[schema.EntityName] == 1)
+            {
+                resolved[index] = schema;
+                continue;
+            }
+
+            resolved[index] = DisambiguateSingleSchema(schema, allocatedEntityNames, allocatedTableNames);
+        }
+
+        return [.. resolved
+            .OrderBy(static schema => schema.TableRegistrationName, StringComparer.Ordinal)
+            .ThenBy(static schema => schema.SchemaRelativePath, StringComparer.Ordinal)];
+    }
+
+    private static SchemaFileSpec DisambiguateSingleSchema(
+        SchemaFileSpec schema,
+        ISet<string> allocatedEntityNames,
+        ISet<string> allocatedTableNames)
+    {
+        var dirPrefix = BuildDirectoryIdentifierPrefix(schema.HintNamePrefix);
+        var candidateEntity = string.IsNullOrEmpty(dirPrefix)
+            ? schema.EntityName
+            : $"{dirPrefix}{schema.EntityName}";
+        if (!SyntaxFacts.IsValidIdentifier($"{candidateEntity}Config"))
+        {
+            candidateEntity = schema.EntityName;
+        }
+
+        var uniqueEntity = AllocateUniqueName(candidateEntity, allocatedEntityNames);
+        var relativeSubdir = schema.HintNamePrefix.TrimEnd('.').Replace('.', '/');
+        var candidateTableName = string.IsNullOrEmpty(relativeSubdir)
+            ? schema.TableRegistrationName
+            : $"{relativeSubdir}/{schema.TableRegistrationName}";
+        var uniqueTableName = AllocateUniqueName(candidateTableName, allocatedTableNames);
+
+        var disambiguatedClassName = $"{uniqueEntity}Config";
+        var disambiguatedTableName = $"{uniqueEntity}Table";
+        var disambiguatedConfigPath =
+            string.Equals(schema.ConfigRelativePath, schema.TableRegistrationName, StringComparison.Ordinal) &&
+            !string.IsNullOrEmpty(relativeSubdir)
+                ? uniqueTableName
+                : schema.ConfigRelativePath;
+
+        return schema with
+        {
+            EntityName = uniqueEntity,
+            ClassName = disambiguatedClassName,
+            TableName = disambiguatedTableName,
+            TableRegistrationName = uniqueTableName,
+            ConfigRelativePath = disambiguatedConfigPath,
+            RootObject = schema.RootObject with
+            {
+                ClassName = disambiguatedClassName,
+            },
+        };
+    }
+
+    private static string BuildDirectoryIdentifierPrefix(string hintNamePrefix)
+    {
+        if (string.IsNullOrEmpty(hintNamePrefix))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder();
+        foreach (var rawSegment in hintNamePrefix.Split(['.'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var token = ToPascalCase(rawSegment);
+            if (!string.IsNullOrEmpty(token))
+            {
+                builder.Append(token);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string AllocateUniqueName(string baseName, ISet<string> allocated)
+    {
+        if (allocated.Add(baseName))
+        {
+            return baseName;
+        }
+
+        var suffix = 2;
+        while (true)
+        {
+            var candidate = $"{baseName}{suffix.ToString(CultureInfo.InvariantCulture)}";
+            if (allocated.Add(candidate))
+            {
+                return candidate;
+            }
+
+            suffix++;
+        }
+    }
+
+    /// <summary>
     ///     将 schema 名称转换为 PascalCase 标识符。
     /// </summary>
     /// <param name="value">原始名称。</param>

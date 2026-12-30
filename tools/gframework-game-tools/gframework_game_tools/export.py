@@ -125,23 +125,25 @@ def _stamped_preset(presets_path: Path, preset_name: str, pe_version: str | None
         yield
         return
     validated = validate_pe_version(pe_version)
-    original_stat = presets_path.stat()
-    original = presets_path.read_bytes()
+    # Resolve symlinks once so atomic replacement updates the real target file without breaking symlinks.
+    target_path = presets_path.resolve()
+    original_stat = target_path.stat()
+    original = target_path.read_bytes()
     updated = _stamp_export_preset_version(original.decode("utf-8"), preset_name, validated).encode("utf-8")
     if updated == original:
         yield
         return
     try:
-        _atomic_write_bytes(presets_path, updated)
+        _atomic_write_bytes(target_path, updated)
         yield
     finally:
-        _atomic_write_bytes(presets_path, original)
+        _atomic_write_bytes(target_path, original)
         try:
-            os.chmod(presets_path, original_stat.st_mode & 0o7777)
+            os.chmod(target_path, original_stat.st_mode & 0o7777)
         except OSError:
             pass
         try:
-            os.utime(presets_path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+            os.utime(target_path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
         except OSError:
             pass
 

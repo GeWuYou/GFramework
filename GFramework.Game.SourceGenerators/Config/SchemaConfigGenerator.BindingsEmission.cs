@@ -296,6 +296,12 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("    /// <summary>");
         builder.AppendLine("    ///     Gets the generated config table wrapper from the registry.");
         builder.AppendLine("    /// </summary>");
+        builder.AppendLine("    /// <remarks>");
+        builder.AppendLine(
+            "    ///     Wrappers are cached per underlying <see cref=\"global::GFramework.Game.Abstractions.Config.IConfigTable{TKey, TValue}\" /> instance via <see cref=\"global::System.Runtime.CompilerServices.ConditionalWeakTable{TKey, TValue}\" /> so repeated calls safely share lazily built lookup indexes without retaining old snapshots.");
+        builder.AppendLine(
+            "    ///     Reloading must register a new table instance in <paramref name=\"registry\" /> to invalidate the cached wrapper and rebuild indexes; in-place table mutations will not refresh cached indexes.");
+        builder.AppendLine("    /// </remarks>");
         builder.AppendLine("    /// <param name=\"registry\">The source config registry.</param>");
         builder.AppendLine("    /// <returns>The generated strongly-typed table wrapper.</returns>");
         builder.AppendLine(
@@ -321,6 +327,12 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("    /// <summary>");
         builder.AppendLine("    ///     Tries to get the generated config table wrapper from the registry.");
         builder.AppendLine("    /// </summary>");
+        builder.AppendLine("    /// <remarks>");
+        builder.AppendLine(
+            "    ///     Wrappers are cached per underlying <see cref=\"global::GFramework.Game.Abstractions.Config.IConfigTable{TKey, TValue}\" /> instance via <see cref=\"global::System.Runtime.CompilerServices.ConditionalWeakTable{TKey, TValue}\" /> so repeated calls safely share lazily built lookup indexes without retaining old snapshots.");
+        builder.AppendLine(
+            "    ///     Reloading must register a new table instance in <paramref name=\"registry\" /> to invalidate the cached wrapper and rebuild indexes; in-place table mutations will not refresh cached indexes.");
+        builder.AppendLine("    /// </remarks>");
         builder.AppendLine("    /// <param name=\"registry\">The source config registry.</param>");
         builder.AppendLine(
             "    /// <param name=\"table\">The generated strongly-typed table wrapper when lookup succeeds; otherwise null.</param>");

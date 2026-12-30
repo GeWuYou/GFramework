@@ -248,7 +248,7 @@ class AudioGateTests(unittest.TestCase):
             _write_pcm16_wav(wav_path, sample_rate=44100, channels=1, duration_s=0.2, amplitude=0.4)
             manifest = root / "game/assets/audio/cues.json"
             manifest.write_text(
-                json.dumps({"cues": [{"id": "ui.click", "path": "res://game/assets/audio/click.wav"}]}),
+                json.dumps({"cues": [{"id": "ui.click", "path": "res://assets/audio/click.wav"}]}),
                 encoding="utf-8",
             )
             cfg = audio_gate.AudioGateConfig(

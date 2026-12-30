@@ -58,9 +58,7 @@ public static class SchemaGeneratorTestDriver
         return Run(
             source,
             globalOptions,
-            additionalFiles
-                .Select(static item => (AdditionalText)new InMemoryAdditionalText(item.path, item.content))
-                .ToArray());
+            [.. additionalFiles.Select(static item => (AdditionalText)new InMemoryAdditionalText(item.path, item.content))]);
     }
 
     /// <summary>

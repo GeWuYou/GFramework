@@ -55,21 +55,6 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             {
                 productionContext.ReportDiagnostic(diagnostic.ToDiagnostic());
             }
-
-            if (result.Schema is null)
-            {
-                return;
-            }
-
-            productionContext.AddSource(
-                $"{result.Schema.HintNamePrefix}{result.Schema.ClassName}.g.cs",
-                SourceText.From(GenerateConfigClass(result.Schema), Encoding.UTF8));
-            productionContext.AddSource(
-                $"{result.Schema.HintNamePrefix}{result.Schema.TableName}.g.cs",
-                SourceText.From(GenerateTableClass(result.Schema), Encoding.UTF8));
-            productionContext.AddSource(
-                $"{result.Schema.HintNamePrefix}{result.Schema.EntityName}ConfigBindings.g.cs",
-                SourceText.From(GenerateBindingsClass(result.Schema), Encoding.UTF8));
         });
 
         var collectedSchemas = schemaFiles
@@ -79,13 +64,24 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             .Select(static (items, _) => new EquatableArray<SchemaFileSpec>(items));
         context.RegisterSourceOutput(collectedSchemas, static (productionContext, results) =>
         {
-            var schemas = results
-                .OrderBy(static schema => schema.TableRegistrationName, StringComparer.Ordinal)
-                .ToArray();
-
-            if (schemas.Length == 0)
+            if (results.IsDefaultOrEmpty)
             {
                 return;
+            }
+
+            var schemas = DisambiguateCollidingSchemas(results);
+
+            foreach (var schema in schemas)
+            {
+                productionContext.AddSource(
+                    $"{schema.HintNamePrefix}{schema.ClassName}.g.cs",
+                    SourceText.From(GenerateConfigClass(schema), Encoding.UTF8));
+                productionContext.AddSource(
+                    $"{schema.HintNamePrefix}{schema.TableName}.g.cs",
+                    SourceText.From(GenerateTableClass(schema), Encoding.UTF8));
+                productionContext.AddSource(
+                    $"{schema.HintNamePrefix}{schema.EntityName}ConfigBindings.g.cs",
+                    SourceText.From(GenerateBindingsClass(schema), Encoding.UTF8));
             }
 
             productionContext.AddSource(

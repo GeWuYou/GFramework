@@ -2873,7 +2873,7 @@ public class SchemaConfigGeneratorTests
     }
 
     /// <summary>
-    ///     验证不同相对子目录下的同名 schema 会按相对目录路径区分 HintName，不会触发重复 HintName 异常。
+    ///     验证不同相对子目录下的同名 schema 会按相对目录路径消歧 HintName 与 C# 类型名，且合并编译零错误。
     /// </summary>
     [Test]
     public void Run_Should_Disambiguate_HintNames_By_Relative_Directory_Path()
@@ -2888,23 +2888,47 @@ public class SchemaConfigGeneratorTests
                               }
                               """;
 
-        var result = SchemaGeneratorTestDriver.Run(
-            ConfigRuntimeSource,
-            ("schemas/a/monster.schema.json", schema),
-            ("schemas/b/monster.schema.json", schema));
+        var (compilation, runResult) = SchemaGeneratorTestDriver.RunWithCompilation(
+            ConfigRuntimeSource + """
 
-        var runResult = result.Results.Single();
-        Assert.That(runResult.Diagnostics, Is.Empty);
+            namespace GFramework.Game.Yaml.Config
+            {
+                public static class YamlConfigTextSerializer
+                {
+                    public static string Serialize<T>(T value) => string.Empty;
+                }
 
-        var hintNames = runResult.GeneratedSources.Select(static s => s.HintName).ToHashSet(StringComparer.Ordinal);
+                public static class YamlConfigTextValidator
+                {
+                    public static void Validate(string tableName, string schemaPath, string yamlPath, string yamlText) {}
+                    public static global::System.Threading.Tasks.Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, global::System.Threading.CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;
+                }
+            }
+            """,
+            additionalTexts:
+            [
+                new InMemorySchemaAdditionalText("schemas/a/monster.schema.json", schema),
+                new InMemorySchemaAdditionalText("schemas/b/monster.schema.json", schema),
+            ]);
+
+        var generatorResult = runResult.Results.Single();
+        Assert.That(generatorResult.Diagnostics, Is.Empty);
+
+        var compileErrors = compilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.That(compileErrors, Is.Empty, string.Join(Environment.NewLine, compileErrors));
+
+        var hintNames = generatorResult.GeneratedSources.Select(static s => s.HintName).ToHashSet(StringComparer.Ordinal);
         Assert.Multiple(() =>
         {
-            Assert.That(hintNames, Does.Contain("a.MonsterConfig.g.cs"));
-            Assert.That(hintNames, Does.Contain("a.MonsterTable.g.cs"));
-            Assert.That(hintNames, Does.Contain("a.MonsterConfigBindings.g.cs"));
-            Assert.That(hintNames, Does.Contain("b.MonsterConfig.g.cs"));
-            Assert.That(hintNames, Does.Contain("b.MonsterTable.g.cs"));
-            Assert.That(hintNames, Does.Contain("b.MonsterConfigBindings.g.cs"));
+            Assert.That(hintNames, Does.Contain("a.AMonsterConfig.g.cs"));
+            Assert.That(hintNames, Does.Contain("a.AMonsterTable.g.cs"));
+            Assert.That(hintNames, Does.Contain("a.AMonsterConfigBindings.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterConfig.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterTable.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterConfigBindings.g.cs"));
+            Assert.That(hintNames, Does.Contain("GeneratedConfigCatalog.g.cs"));
         });
     }
 
@@ -3134,16 +3158,21 @@ public class SchemaConfigGeneratorTests
 
         var assembly = global::System.Reflection.Assembly.Load(peStream.ToArray());
         var verifier = assembly.GetType("TestApp.ReloadVerifier")!;
-        var outcome = (string)verifier.GetMethod("Run")!.Invoke(null, null)!;
+        var outcome = (string)verifier.GetMethod("Run")!.Invoke(null, parameters: null)!;
         Assert.That(outcome, Is.EqualTo("ok"));
     }
 
+    /// <summary>
+    ///     用于测试源码编译与执行路径的内存 <see cref="AdditionalText" /> 桩实现。
+    /// </summary>
     private sealed class InMemorySchemaAdditionalText(string path, string content) : AdditionalText
     {
         private readonly SourceText _text = SourceText.From(content);
 
+        /// <inheritdoc />
         public override string Path { get; } = path;
 
+        /// <inheritdoc />
         public override SourceText GetText(CancellationToken cancellationToken = default) => _text;
     }
 

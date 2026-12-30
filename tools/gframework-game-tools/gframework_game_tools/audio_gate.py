@@ -35,7 +35,6 @@ class AudioGateConfig:
     """Configuration for pure-stdlib audio quality and cue manifest checks."""
 
     audio_dirs: tuple[str, ...] = ("game/assets/audio",)
-    godot_project_dir: str = "game"
     manifest_path: str | None = None
     allowed_sample_rates: tuple[int, ...] = (22050, 44100, 48000)
     allowed_channels: tuple[int, ...] = (1, 2)
@@ -47,6 +46,7 @@ class AudioGateConfig:
     max_dc_offset: float = 0.05
     flag_orphan_files: bool = False
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
+    godot_project_dir: str = "game"
 
 
 AudioRuleFn = Callable[[Path, AudioGateConfig], Iterable[AudioDiagnostic]]
@@ -268,17 +268,14 @@ def _inspect_compressed_header(rel: str, path: Path, diags: list[AudioDiagnostic
 
 def _resolve_manifest_asset_path(root: Path, cfg: AudioGateConfig, raw_path: str) -> tuple[str, Path]:
     cleaned = raw_path.strip().replace("\\", "/")
-    is_res = cleaned.startswith("res://")
-    if is_res:
-        cleaned = cleaned[len("res://"):]
-    rel_asset = cleaned.lstrip("/")
-    if is_res:
+    if cleaned.startswith("res://"):
+        rel_asset = cleaned[len("res://"):].lstrip("/")
         godot_dir = cfg.godot_project_dir.strip().replace("\\", "/").strip("/")
         if godot_dir and godot_dir != ".":
             candidate_rel = f"{godot_dir}/{rel_asset}" if rel_asset else godot_dir
-            candidate_path = root / candidate_rel
-            if candidate_path.is_file() or not (root / rel_asset).is_file():
-                return candidate_rel, candidate_path
+            return candidate_rel, root / candidate_rel
+        return rel_asset, root / rel_asset
+    rel_asset = cleaned.lstrip("/")
     return rel_asset, root / rel_asset
 
 

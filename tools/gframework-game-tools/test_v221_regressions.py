@@ -87,6 +87,57 @@ class AudioGateV221Tests(unittest.TestCase):
             self.assertEqual(stats["wavFilesAnalyzed"], 1)
             self.assertEqual(stats["manifestCuesChecked"], 1)
 
+    def test_res_paths_never_fall_back_to_repo_root_outside_godot_project_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # File exists at repo root but NOT under game/ (godot_project_dir).
+            _write_pcm16_peak(root / "root_only.wav", 16000)
+            _write_pcm16_peak(root / "game/assets/audio/click.wav", 16000)
+            manifest = root / "game/assets/audio/cues.json"
+            manifest.write_text(
+                json.dumps({
+                    "cues": [
+                        {"id": "ui.root_leak", "path": "res://root_only.wav"},
+                        {"id": "ui.double_prefixed", "path": "res://game/assets/audio/click.wav"},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            cfg = audio_gate.AudioGateConfig(
+                audio_dirs=("game/assets/audio",),
+                manifest_path="game/assets/audio/cues.json",
+            )
+            diags, _ = audio_gate.check_audio_gate(root, cfg)
+            missing_msgs = [d.message for d in diags if d.code == "AUD006"]
+            self.assertTrue(any("game/root_only.wav" in m for m in missing_msgs), diags)
+            self.assertTrue(any("game/game/assets/audio/click.wav" in m for m in missing_msgs), diags)
+
+    def test_audio_and_ui_chrome_config_preserve_positional_field_order(self) -> None:
+        aud = audio_gate.AudioGateConfig(("game/assets/audio",), "game/assets/audio/cues.json")
+        self.assertEqual(aud.audio_dirs, ("game/assets/audio",))
+        self.assertEqual(aud.manifest_path, "game/assets/audio/cues.json")
+        self.assertEqual(aud.godot_project_dir, "game")
+
+        chrome = config.UiChromeConfig(
+            True,
+            ("game",),
+            "chrome.json",
+            ("req.png",),
+            8,
+            "spec.json",
+            "out",
+            "manifest.json",
+        )
+        self.assertTrue(chrome.enabled)
+        self.assertEqual(chrome.resource_dirs, ("game",))
+        self.assertEqual(chrome.config_path, "chrome.json")
+        self.assertEqual(chrome.required_assets, ("req.png",))
+        self.assertEqual(chrome.alpha_bleed_threshold, 8)
+        self.assertEqual(chrome.spec_path, "spec.json")
+        self.assertEqual(chrome.out_dir, "out")
+        self.assertEqual(chrome.manifest_path, "manifest.json")
+        self.assertEqual(chrome.nine_slice_assets, ())
+
     def test_valid_zero_dbfs_pcm16_32767_passes_peak_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -293,6 +344,25 @@ class ExportV221Tests(unittest.TestCase):
             self.assertEqual(presets.stat().st_mtime_ns, orig_mtime)
             leftovers = [p.name for p in work.iterdir() if p.name.endswith(".tmp")]
             self.assertEqual(leftovers, [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlink test")
+    def test_stamped_preset_preserves_symlink_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            real_presets = work / "real_export_presets.cfg"
+            original = b'[preset.0]\nname="Windows Desktop"\n[preset.0.options]\n'
+            real_presets.write_bytes(original)
+            link_presets = work / "export_presets.cfg"
+            link_presets.symlink_to(real_presets)
+
+            with export.temporary_export_preset_version(link_presets, "Windows Desktop", "2.3.4.5"):
+                self.assertTrue(link_presets.is_symlink())
+                self.assertEqual(link_presets.resolve(), real_presets.resolve())
+                self.assertIn("2.3.4.5", real_presets.read_text(encoding="utf-8"))
+
+            self.assertTrue(link_presets.is_symlink())
+            self.assertEqual(link_presets.resolve(), real_presets.resolve())
+            self.assertEqual(real_presets.read_bytes(), original)
 
 
 class AiDiscoveryAndSyncV221Tests(unittest.TestCase):
