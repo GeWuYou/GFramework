@@ -357,13 +357,24 @@ $"Audio manifest '{sectionName}' property must be a JSON array.",
             throw new ArgumentException("Each cue entry in audio manifest must be a JSON object.", paramName);
         }
 
-        var cueId = ReadString(item, "cueId");
+        var cueId = ReadString(item, "cueId") ?? ReadString(item, "id");
         if (string.IsNullOrWhiteSpace(cueId))
         {
             throw new ArgumentException("Audio manifest cue entry is missing a non-empty 'cueId'.", paramName);
         }
 
+        // 与 audio_gate.py 保持一致的首个非空路径源优先级：variants -> paths -> path。
         var variants = ReadStringArray(item, "variants");
+        if (variants.Count == 0)
+        {
+            variants = ReadStringArray(item, "paths");
+        }
+
+        if (variants.Count == 0 && ReadString(item, "path") is { } singlePath && !string.IsNullOrWhiteSpace(singlePath))
+        {
+            variants.Add(singlePath);
+        }
+
         return new AudioCueDefinition
         {
             CueId = cueId,

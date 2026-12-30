@@ -397,11 +397,13 @@ public static class GodotUiLayoutMeasure
 
         modal.Scale = Vector2.One;
         modal.PivotOffset = Vector2.Zero;
+        // 在 ResetSize 清空尺寸前保留原始尺寸，供无子控件且无最小尺寸的普通 Control 兜底，防止坍缩为 1x1。
+        var originalSize = modal.Size;
 
         var preMeasureWidth = ResolveModalPreMeasureWidth(
             viewportSize,
             preferredSize,
-            modal.Size.X,
+            originalSize.X,
             modal.CustomMinimumSize.X,
             margin);
 
@@ -418,7 +420,14 @@ public static class GodotUiLayoutMeasure
         }
 
         // 先按可用宽度同步预热子树内的自动换行标签，再读取 GetCombinedMinimumSize 避免未换行竖条高度爆炸。
-        var clamped = MeasureAndClampModalRect(modal, viewportSize, preferredSize, preMeasureWidth, margin, center);
+        var clamped = MeasureAndClampModalRect(
+            modal,
+            viewportSize,
+            preferredSize,
+            originalSize,
+            preMeasureWidth,
+            margin,
+            center);
         ApplyClampedModalRect(modal, clamped);
         modal.UpdateMinimumSize();
         PropagateQueueSortToAncestors(modal);
@@ -429,13 +438,14 @@ public static class GodotUiLayoutMeasure
         Control modal,
         Vector2 viewportSize,
         Vector2 preferredSize,
+        Vector2 originalSize,
         float preMeasureWidth,
         float margin,
         bool center)
     {
         SyncWrappedLabelWidthsCore(modal, preMeasureWidth, allowHiddenRoot: true);
         var measuredMinSize = modal.GetCombinedMinimumSize();
-        var effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, modal.Size);
+        var effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, originalSize);
         var clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
 
         // 若最终夹取宽度与预热宽度存在明显差异，以最终宽度再收敛一次换行高度。
@@ -443,11 +453,45 @@ public static class GodotUiLayoutMeasure
         {
             SyncWrappedLabelWidthsCore(modal, clamped.Size.X, allowHiddenRoot: true);
             measuredMinSize = modal.GetCombinedMinimumSize();
-            effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, modal.Size);
+            effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, originalSize);
             clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
         }
 
         return clamped;
+    }
+
+    /// <summary>
+    ///     按真实调用顺序模拟模态清理、重置尺寸、测量与兜底解析的纯托管流程（供单元测试直接覆盖调用顺序回归）。
+    /// </summary>
+    /// <param name="viewportSize">逻辑视口尺寸。</param>
+    /// <param name="preferredSize">调用方期望尺寸。</param>
+    /// <param name="initialSize">调用 <c>ResetSize()</c> 前的控件尺寸。</param>
+    /// <param name="initialCustomMin">初始自定义最小尺寸。</param>
+    /// <param name="measureAfterReset">重置后按目标换行宽度返回组合最小尺寸的测量回调。</param>
+    /// <param name="margin">视口安全留白（像素）。</param>
+    /// <returns>解析并夹取后的模态目标尺寸。</returns>
+    internal static Vector2 SimulateClampModalSizeFlow(
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        Vector2 initialSize,
+        Vector2 initialCustomMin,
+        Func<float, Vector2, Vector2> measureAfterReset,
+        float margin = 24f)
+    {
+        ArgumentNullException.ThrowIfNull(measureAfterReset);
+        var preMeasureWidth = ResolveModalPreMeasureWidth(viewportSize, preferredSize, initialSize.X, initialCustomMin.X, margin);
+        var clearedMin = ResetStaleModalCustomMinimumSize(initialCustomMin, viewportSize, preferredSize, margin);
+        var measured = measureAfterReset(preMeasureWidth, clearedMin);
+        var effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measured, initialSize);
+        var clamped = ComputeCenteredModalRect(viewportSize, effectivePreferred, margin);
+        if (MathF.Abs(clamped.Size.X - preMeasureWidth) > 0.5f)
+        {
+            measured = measureAfterReset(clamped.Size.X, clearedMin);
+            effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measured, initialSize);
+            clamped = ComputeCenteredModalRect(viewportSize, effectivePreferred, margin);
+        }
+
+        return clamped.Size;
     }
 
     private static void ApplyClampedModalRect(Control modal, Rect2 clamped)

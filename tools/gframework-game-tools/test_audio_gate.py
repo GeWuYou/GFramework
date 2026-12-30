@@ -197,6 +197,49 @@ class AudioGateSchemaAlignmentTests(unittest.TestCase):
             self.assertEqual(len(diags_bad), 2)
             self.assertTrue(all(d.code == "AUD006" for d in diags_bad), diags_bad)
 
+    def test_uses_first_nonempty_path_source_matching_audiocuecatalog_precedence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_pcm16_wav(root / "game/assets/audio/active_cue.wav")
+            _write_valid_ogg(root / "game/assets/audio/active_bgm.ogg")
+            _write_valid_ogg(root / "game/assets/audio/unused_fallback.ogg")
+
+            # bgm prefers paths -> variants -> path; cues prefer variants -> paths -> path.
+            # Missing or existing unused fallback fields must be ignored (neither failing missing-file
+            # checks nor hiding real orphan files).
+            manifest = root / "game/assets/audio/manifest.json"
+            manifest.write_text(
+                json.dumps({
+                    "cues": [
+                        {
+                            "cueId": "ui.confirm",
+                            "variants": ["res://assets/audio/active_cue.wav"],
+                            "path": "res://assets/audio/missing_ignored_cue.wav",
+                        },
+                    ],
+                    "bgm": [
+                        {
+                            "trackId": "bgm.main",
+                            "paths": ["res://assets/audio/active_bgm.ogg"],
+                            "path": "res://assets/audio/missing_ignored_bgm.ogg",
+                            "variants": ["res://assets/audio/unused_fallback.ogg"],
+                        },
+                    ],
+                }),
+                encoding="utf-8",
+            )
+
+            cfg = audio_gate.AudioGateConfig(
+                audio_dirs=("game/assets/audio",),
+                manifest_path="game/assets/audio/manifest.json",
+                flag_orphan_files=True,
+            )
+            diags, stats = audio_gate.check_audio_gate(root, cfg)
+            self.assertEqual(stats["manifestCuesChecked"], 1)
+            self.assertEqual(stats["manifestTracksChecked"], 1)
+            # Only unused_fallback.ogg should be flagged as an orphan; missing ignored fallbacks must NOT error.
+            self.assertEqual([(d.path, d.code) for d in diags], [("game/assets/audio/unused_fallback.ogg", "AUD006")])
+
 
 if __name__ == "__main__":
     unittest.main()

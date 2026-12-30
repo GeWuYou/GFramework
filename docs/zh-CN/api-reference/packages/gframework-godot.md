@@ -556,6 +556,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName HasBgm` | — |
 | 字段 | `static readonly StringName HasSfx` | — |
 | 字段 | `static readonly StringName InitializeAmbientChannel` | — |
+| 字段 | `static readonly StringName InitializeMasterMuteState` | — |
 | 字段 | `static readonly StringName InitializePools` | — |
 | 字段 | `static readonly StringName InitializeSpatial2DPool` | — |
 | 字段 | `static readonly StringName IsFadeChannelPlaying` | — |
@@ -565,6 +566,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName OnAudioProcess` | — |
 | 字段 | `static readonly StringName OnAudioReady` | — |
 | 字段 | `static readonly StringName PlaySfx` | — |
+| 字段 | `static readonly StringName ReadEffectiveMuteState` | — |
 | 字段 | `static readonly StringName RegisterAmbient` | — |
 | 字段 | `static readonly StringName RegisterBgm` | — |
 | 字段 | `static readonly StringName RegisterSfx` | — |
@@ -602,8 +604,10 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _ambientPlayer` | — |
+| 字段 | `static readonly StringName _hasExplicitMuteRequest` | — |
 | 字段 | `static readonly StringName _initialized` | — |
 | 字段 | `static readonly StringName _isMuted` | — |
+| 字段 | `static readonly StringName _lastNotifiedMuted` | — |
 | 字段 | `static readonly StringName _lastProcessTimestamp` | — |
 | 字段 | `static readonly StringName _livenessWatchdogElapsed` | — |
 | 字段 | `static readonly StringName _musicPlayers` | — |

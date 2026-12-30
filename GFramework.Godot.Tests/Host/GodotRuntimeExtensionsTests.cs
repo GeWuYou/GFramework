@@ -649,22 +649,22 @@ public sealed class GodotRuntimeExtensionsTests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle" /> 按 <c>(IPauseStackManager, SceneTree)</c> 去重：
-    ///     同一场景树不会重复注册或重复注销，非持有者销毁不影响原注册，原持有者销毁后允许新运行时接管。
+    ///     验证 <see cref="GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle" /> 按 <c>(IPauseStackManager, SceneTree)</c>
+    ///     执行共享引用计数去重：首个运行时停机但第二个运行时仍存活时绝不提前注销共享处理器，直到最后一个运行时停止后才注销一次；
+    ///     并验证借用的外部手动处理器在运行时停机时保持原样不被注销。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task GodotPauseHandler_PerSceneTreeDeduplication_Should_PreventDoubleRegisterAndDoubleUnregister()
+    public async Task GodotPauseHandler_PerSceneTreeDeduplication_Should_ReleaseOnlyOnLastUserAndKeepBorrowedIntact()
     {
         using var dispatcher = new DedicatedThreadGameDispatcher();
         var tracker = new GodotPauseHandler.SceneTreeRegistrationTracker<object, IPauseHandler>();
-        var treeA = new object();
-        var treeB = new object();
-        var manualHandler = Mock.Of<IPauseHandler>();
-        var duplicateHandler = Mock.Of<IPauseHandler>();
-        var treeBHandler = Mock.Of<IPauseHandler>();
-        tracker.TryTrackPrimary(treeA, manualHandler);
-        tracker.TryTrackPrimary(treeB, treeBHandler);
+        var sharedTree = new object();
+        var borrowedTree = new object();
+        var sharedHandler = Mock.Of<IPauseHandler>();
+        var borrowedManualHandler = Mock.Of<IPauseHandler>();
+        tracker.TryTrackPrimary(sharedTree, sharedHandler, isRuntimeManaged: true);
+        tracker.TryTrackPrimary(borrowedTree, borrowedManualHandler, isRuntimeManaged: false);
 
         var pauseManager = new Mock<IPauseStackManager>();
         var registerCount = 0;
@@ -672,45 +672,58 @@ public sealed class GodotRuntimeExtensionsTests
         pauseManager.Setup(m => m.RegisterHandler(It.IsAny<IPauseHandler>())).Callback(() => registerCount++);
         pauseManager.Setup(m => m.UnregisterHandler(It.IsAny<IPauseHandler>())).Callback(() => unregisterCount++);
 
-        GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle CreateLifecycle(object tree, IPauseHandler fallback) =>
-            new(
-                dispatcher,
-                pauseManager.Object,
-                resolvePauseHandler: () => tracker.TryGetPrimary(tree, out var existing) ? existing : fallback,
-                attachInputBridge: static () => null,
-                tryAcquirePauseRegistration: (mgr, handler) => tracker.TryAcquireRegistration(mgr, tree, handler, out _),
-                releasePauseRegistration: (mgr, handler) => tracker.ReleaseRegistration(mgr, tree, handler));
-
-        var first = CreateLifecycle(treeA, duplicateHandler);
-        var second = CreateLifecycle(treeA, duplicateHandler);
-        var otherTree = CreateLifecycle(treeB, treeBHandler);
+        var first = CreateTrackedPauseLifecycle(dispatcher, pauseManager.Object, tracker, sharedTree);
+        var second = CreateTrackedPauseLifecycle(dispatcher, pauseManager.Object, tracker, sharedTree);
+        var borrowed = CreateTrackedPauseLifecycle(dispatcher, pauseManager.Object, tracker, borrowedTree);
 
         await first.InitializeAsync().ConfigureAwait(false);
         await second.InitializeAsync().ConfigureAwait(false);
-        await otherTree.InitializeAsync().ConfigureAwait(false);
+        await borrowed.InitializeAsync().ConfigureAwait(false);
+
+        await first.DestroyAsync().ConfigureAwait(false);
+        await first.DestroyAsync().ConfigureAwait(false);
+        var unregisterWhileSecondStillAlive = unregisterCount;
+
+        await borrowed.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterBorrowedDestroy = unregisterCount;
+
         await second.DestroyAsync().ConfigureAwait(false);
-        var unregisterAfterNonOwnerDestroy = unregisterCount;
-
-        await first.DestroyAsync().ConfigureAwait(false);
-        await first.DestroyAsync().ConfigureAwait(false);
-        var unregisterAfterOwnerDestroy = unregisterCount;
-
-        var third = CreateLifecycle(treeA, duplicateHandler);
-        await third.InitializeAsync().ConfigureAwait(false);
-        await third.DestroyAsync().ConfigureAwait(false);
-        await otherTree.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterLastSharedDestroy = unregisterCount;
 
         Assert.Multiple(() =>
         {
-            Assert.That(registerCount, Is.EqualTo(3));
-            Assert.That(unregisterAfterNonOwnerDestroy, Is.Zero);
-            Assert.That(unregisterAfterOwnerDestroy, Is.EqualTo(1));
-            Assert.That(unregisterCount, Is.EqualTo(3));
-            pauseManager.Verify(m => m.RegisterHandler(manualHandler), Times.Exactly(2));
-            pauseManager.Verify(m => m.RegisterHandler(duplicateHandler), Times.Never);
-            pauseManager.Verify(m => m.RegisterHandler(treeBHandler), Times.Once);
+            Assert.That(registerCount, Is.EqualTo(2));
+            Assert.That(unregisterWhileSecondStillAlive, Is.Zero);
+            Assert.That(unregisterAfterBorrowedDestroy, Is.Zero);
+            Assert.That(unregisterAfterLastSharedDestroy, Is.EqualTo(1));
+            pauseManager.Verify(m => m.RegisterHandler(sharedHandler), Times.Once);
+            pauseManager.Verify(m => m.UnregisterHandler(sharedHandler), Times.Once);
+            pauseManager.Verify(m => m.UnregisterHandler(borrowedManualHandler), Times.Never);
         });
     }
+
+    private static GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle CreateTrackedPauseLifecycle(
+        IGameDispatcher dispatcher,
+        IPauseStackManager pauseManager,
+        GodotPauseHandler.SceneTreeRegistrationTracker<object, IPauseHandler> tracker,
+        object tree) =>
+        new(
+            dispatcher,
+            pauseManager,
+            resolvePauseHandler: () => tracker.TryGetPrimary(tree, out var existing, out _) ? existing : null,
+            attachInputBridge: static () => null,
+            acquirePauseRegistration: (mgr, handler) =>
+            {
+                _ = tracker.TryGetPrimary(tree, out _, out var isRuntimeManaged);
+                if (!isRuntimeManaged)
+                {
+                    return (ShouldRegister: true, ShouldReleaseOnDestroy: false);
+                }
+
+                var isFirst = tracker.TryAcquireRegistration(mgr, tree, handler, out _);
+                return (ShouldRegister: isFirst, ShouldReleaseOnDestroy: true);
+            },
+            releasePauseRegistration: (mgr, handler) => tracker.ReleaseRegistration(mgr, tree, handler));
 
     /// <summary>模拟 Godot 单一主线程的专用调度器，确保回调线程与 ThreadPool 工作线程严格区分。</summary>
     private sealed class DedicatedThreadGameDispatcher : IGameDispatcher, IDisposable

@@ -506,6 +506,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName HasBgm` | Cached name for the 'HasBgm' method. |
 | Field | `static readonly StringName HasSfx` | Cached name for the 'HasSfx' method. |
 | Field | `static readonly StringName InitializeAmbientChannel` | Cached name for the 'InitializeAmbientChannel' method. |
+| Field | `static readonly StringName InitializeMasterMuteState` | Cached name for the 'InitializeMasterMuteState' method. |
 | Field | `static readonly StringName InitializePools` | Cached name for the 'InitializePools' method. |
 | Field | `static readonly StringName InitializeSpatial2DPool` | Cached name for the 'InitializeSpatial2DPool' method. |
 | Field | `static readonly StringName IsFadeChannelPlaying` | Cached name for the 'IsFadeChannelPlaying' method. |
@@ -515,6 +516,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName OnAudioProcess` | Cached name for the 'OnAudioProcess' method. |
 | Field | `static readonly StringName OnAudioReady` | Cached name for the 'OnAudioReady' method. |
 | Field | `static readonly StringName PlaySfx` | Cached name for the 'PlaySfx' method. |
+| Field | `static readonly StringName ReadEffectiveMuteState` | Cached name for the 'ReadEffectiveMuteState' method. |
 | Field | `static readonly StringName RegisterAmbient` | Cached name for the 'RegisterAmbient' method. |
 | Field | `static readonly StringName RegisterBgm` | Cached name for the 'RegisterBgm' method. |
 | Field | `static readonly StringName RegisterSfx` | Cached name for the 'RegisterSfx' method. |
@@ -554,8 +556,10 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _ambientPlayer` | Cached name for the '_ambientPlayer' field. |
+| Field | `static readonly StringName _hasExplicitMuteRequest` | Cached name for the '_hasExplicitMuteRequest' field. |
 | Field | `static readonly StringName _initialized` | Cached name for the '_initialized' field. |
 | Field | `static readonly StringName _isMuted` | Cached name for the '_isMuted' field. |
+| Field | `static readonly StringName _lastNotifiedMuted` | Cached name for the '_lastNotifiedMuted' field. |
 | Field | `static readonly StringName _lastProcessTimestamp` | Cached name for the '_lastProcessTimestamp' field. |
 | Field | `static readonly StringName _livenessWatchdogElapsed` | Cached name for the '_livenessWatchdogElapsed' field. |
 | Field | `static readonly StringName _musicPlayers` | Cached name for the '_musicPlayers' field. |

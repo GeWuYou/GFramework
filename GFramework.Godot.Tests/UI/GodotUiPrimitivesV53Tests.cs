@@ -548,56 +548,22 @@ public sealed class GodotUiPrimitivesV53Tests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotUiLayoutMeasure" /> 模态预测量宽度、陈旧竖向最小尺寸清理与无棘轮有效尺寸解析：
-    ///     模态内容由高变矮后高度可自然收缩，不再被历史 <c>Size.Y</c> 或 <c>CustomMinimumSize.Y</c> 单调锁死。
+    ///     验证 <see cref="GodotUiLayoutMeasure" /> 模态预测量宽度解析与陈旧竖向最小尺寸清理规则。
     /// </summary>
     [Test]
-    public void ClampAndResetModalHelpers_Should_PreMeasureWidthAndEliminateVerticalRatchet()
+    public void ClampAndResetModalHelpers_Should_PreMeasureWidthAndClearStaleMinimumSize()
     {
         var viewport = new Vector2(1280f, 720f);
-
         var preferredPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
-            viewport,
-            preferredSize: new Vector2(640f, 0f),
-            currentSizeX: 120f,
-            currentCustomMinWidth: 100f,
-            margin: 24f);
+            viewport, preferredSize: new Vector2(640f, 0f), currentSizeX: 120f, currentCustomMinWidth: 100f, margin: 24f);
         var oversizedPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
-            viewport,
-            preferredSize: new Vector2(2000f, 0f),
-            currentSizeX: 0f,
-            currentCustomMinWidth: 0f,
-            margin: 24f);
+            viewport, preferredSize: new Vector2(2000f, 0f), currentSizeX: 0f, currentCustomMinWidth: 0f, margin: 24f);
         var fallbackPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
-            viewport,
-            preferredSize: Vector2.Zero,
-            currentSizeX: 0f,
-            currentCustomMinWidth: 0f,
-            margin: 24f);
-
-        // 未指定期望高度时清理历史 CustomMinimumSize.Y 打破棘轮，同时保留合法 X 下限。
+            viewport, preferredSize: Vector2.Zero, currentSizeX: 0f, currentCustomMinWidth: 0f, margin: 24f);
         var clearedAutoHeightMin = GodotUiLayoutMeasure.ResetStaleModalCustomMinimumSize(
-            currentCustomMin: new Vector2(480f, 620f),
-            viewportSize: viewport,
-            preferredSize: new Vector2(560f, 0f),
-            margin: 24f);
-        // 显式指定期望高度时保留且夹取 CustomMinimumSize.Y。
+            currentCustomMin: new Vector2(480f, 620f), viewportSize: viewport, preferredSize: new Vector2(560f, 0f), margin: 24f);
         var clampedFixedHeightMin = GodotUiLayoutMeasure.ResetStaleModalCustomMinimumSize(
-            currentCustomMin: new Vector2(1500f, 900f),
-            viewportSize: viewport,
-            preferredSize: new Vector2(640f, 400f),
-            margin: 24f);
-
-        // 模态先前被撑高到 620px，切换到短内容（测得最小高度 180px）时必须收缩至 180px 而非卡在 620px。
-        var shrunk = GodotUiLayoutMeasure.ResolveModalEffectivePreferredSize(
-            preferredSize: new Vector2(560f, 0f),
-            measuredMinSize: new Vector2(520f, 180f),
-            currentSize: new Vector2(560f, 620f));
-        // 空占位控件最小尺寸为 0 时安全回退至 currentSize，避免坍缩成 1x1。
-        var emptyFallback = GodotUiLayoutMeasure.ResolveModalEffectivePreferredSize(
-            preferredSize: Vector2.Zero,
-            measuredMinSize: Vector2.Zero,
-            currentSize: new Vector2(420f, 260f));
+            currentCustomMin: new Vector2(1500f, 900f), viewportSize: viewport, preferredSize: new Vector2(640f, 400f), margin: 24f);
 
         Assert.Multiple(() =>
         {
@@ -606,8 +572,39 @@ public sealed class GodotUiPrimitivesV53Tests
             Assert.That(fallbackPreWidth, Is.EqualTo(1232f));
             Assert.That(clearedAutoHeightMin, Is.EqualTo(new Vector2(480f, 0f)));
             Assert.That(clampedFixedHeightMin, Is.EqualTo(new Vector2(1232f, 672f)));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiLayoutMeasure.SimulateClampModalSizeFlow" /> 在重置尺寸后保留空普通控件的原始尺寸，
+    ///     同时允许有内容容器在内容变短后自然收缩而不受历史高度棘轮锁死。
+    /// </summary>
+    [Test]
+    public void ClampAndResetModalFlow_Should_PreserveEmptyModalSizeAndShrinkMeasuredRatchet()
+    {
+        var viewport = new Vector2(1280f, 720f);
+        var shrunk = GodotUiLayoutMeasure.ResolveModalEffectivePreferredSize(
+            preferredSize: new Vector2(560f, 0f),
+            measuredMinSize: new Vector2(520f, 180f),
+            currentSize: new Vector2(560f, 620f));
+        var simulatedEmptyModal = GodotUiLayoutMeasure.SimulateClampModalSizeFlow(
+            viewport,
+            preferredSize: Vector2.Zero,
+            initialSize: new Vector2(420f, 260f),
+            initialCustomMin: Vector2.Zero,
+            measureAfterReset: static (_, _) => Vector2.Zero);
+        var simulatedShrunkModal = GodotUiLayoutMeasure.SimulateClampModalSizeFlow(
+            viewport,
+            preferredSize: new Vector2(560f, 0f),
+            initialSize: new Vector2(560f, 620f),
+            initialCustomMin: new Vector2(480f, 620f),
+            measureAfterReset: static (_, clearedMin) => new Vector2(MathF.Max(clearedMin.X, 520f), 180f));
+
+        Assert.Multiple(() =>
+        {
             Assert.That(shrunk, Is.EqualTo(new Vector2(560f, 180f)));
-            Assert.That(emptyFallback, Is.EqualTo(new Vector2(420f, 260f)));
+            Assert.That(simulatedEmptyModal, Is.EqualTo(new Vector2(420f, 260f)));
+            Assert.That(simulatedShrunkModal, Is.EqualTo(new Vector2(560f, 180f)));
         });
     }
 

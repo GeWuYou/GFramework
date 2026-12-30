@@ -45,6 +45,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private float _livenessWatchdogElapsed;
     private long _lastProcessTimestamp;
     private bool _isMuted;
+    private bool _lastNotifiedMuted;
+    private bool _hasExplicitMuteRequest;
     private bool _warnedDisabledSpatialPan;
     private bool _initialized;
 
@@ -92,16 +94,16 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     {
         get
         {
-            if (_initialized)
+            if (!_initialized)
             {
-                var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
-                if (masterIdx >= 0)
-                {
-                    _isMuted = AudioServer.IsBusMute(masterIdx);
-                }
+                return _isMuted;
             }
 
-            return _isMuted;
+            var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
+            var hasLiveBus = masterIdx >= 0;
+            var liveMuted = hasLiveBus && AudioServer.IsBusMute(masterIdx);
+            // 仅返回实时主总线状态，绝不覆盖 _lastNotifiedMuted，避免在 _Process 之前读取 IsMuted 时吞掉 MuteChanged 事件。
+            return ReadEffectiveMuteState(_isMuted, hasLiveBus, liveMuted);
         }
         private set => _isMuted = value;
     }
@@ -212,18 +214,19 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <param name="muted">是否静音。</param>
     public void SetMuted(bool muted)
     {
+        _hasExplicitMuteRequest = true;
         var masterIdx = _initialized
             ? AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName))
             : -1;
         var hasLiveBus = masterIdx >= 0;
         var liveBusMuted = hasLiveBus && AudioServer.IsBusMute(masterIdx);
-        var (shouldWriteBus, shouldRaiseEvent) = EvaluateSetMutedTransition(_isMuted, hasLiveBus, liveBusMuted, muted);
+        var (shouldWriteBus, shouldRaiseEvent) = EvaluateSetMutedTransition(_lastNotifiedMuted, hasLiveBus, liveBusMuted, muted);
+        _isMuted = muted;
         if (!shouldWriteBus && !shouldRaiseEvent)
         {
             return;
         }
 
-        _isMuted = muted;
         if (shouldWriteBus)
         {
             AudioServer.SetBusMute(masterIdx, muted);
@@ -231,6 +234,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
 
         if (shouldRaiseEvent)
         {
+            _lastNotifiedMuted = muted;
             MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(muted));
         }
     }
@@ -392,23 +396,69 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>
-    ///     将缓存静音标志与 <see cref="AudioServer" /> 实时主总线静音状态对齐（纯托管静态判定方法）。
+    ///     在 <see cref="InitializePools" /> 阶段解析初始静音状态（纯托管静态判定方法）：
+    ///     若节点入树前已显式调用过 <see cref="SetMuted" />，保留调用方的启动静音请求并指示将其写回主总线；
+    ///     否则继承主总线当前静音状态。
     /// </summary>
-    /// <param name="cachedMuted">当前服务缓存的静音标志引用。</param>
+    /// <param name="hasExplicitMuteRequest">入树初始化前是否曾显式调用过 <see cref="SetMuted" />。</param>
+    /// <param name="requestedMuted">启动前显式请求的目标静音状态。</param>
+    /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
+    /// <param name="shouldWriteBus">输出是否需要将解析后的静音状态写入 <see cref="AudioServer" />。</param>
+    /// <returns>初始化后生效的静音状态。</returns>
+    internal static bool ResolveInitialMuteState(
+        bool hasExplicitMuteRequest,
+        bool requestedMuted,
+        bool liveBusMuted,
+        out bool shouldWriteBus)
+    {
+        if (hasExplicitMuteRequest)
+        {
+            shouldWriteBus = liveBusMuted != requestedMuted;
+            return requestedMuted;
+        }
+
+        shouldWriteBus = false;
+        return liveBusMuted;
+    }
+
+    /// <summary>
+    ///     读取当前有效静音状态而不修改已通知基线（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="cachedMuted">当前服务缓存的静音状态。</param>
     /// <param name="hasLiveBus">主总线索引是否有效。</param>
     /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
-    /// <returns>外部修改导致缓存状态发生变化时返回 <see langword="true" />。</returns>
+    /// <returns>主总线有效时返回实时状态，否则返回缓存状态。</returns>
+    internal static bool ReadEffectiveMuteState(bool cachedMuted, bool hasLiveBus, bool liveBusMuted) =>
+        hasLiveBus ? liveBusMuted : cachedMuted;
+
+    /// <summary>
+    ///     将缓存静音状态与上次已广播基线对齐至 <see cref="AudioServer" /> 实时主总线静音状态（纯托管静态判定方法）。
+    ///     由于属性读取不会改写 <paramref name="lastNotifiedMuted" />，外部修改主总线后即使先读取了 <see cref="IsMuted" />，
+    ///     本方法仍能准确识别状态变更并触发 <see cref="MuteChanged" />。
+    /// </summary>
+    /// <param name="lastNotifiedMuted">最近一次对外广播（或初始化基线）的静音状态引用。</param>
+    /// <param name="cachedMuted">服务内部缓存的静音状态引用。</param>
+    /// <param name="hasLiveBus">主总线索引是否有效。</param>
+    /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
+    /// <returns>实时状态偏离上次已广播基线、应当触发 <see cref="MuteChanged" /> 时返回 <see langword="true" />。</returns>
     internal static bool ReconcileExternalMuteState(
+        ref bool lastNotifiedMuted,
         ref bool cachedMuted,
         bool hasLiveBus,
         bool liveBusMuted)
     {
-        if (!hasLiveBus || cachedMuted == liveBusMuted)
+        if (!hasLiveBus)
         {
             return false;
         }
 
         cachedMuted = liveBusMuted;
+        if (lastNotifiedMuted == liveBusMuted)
+        {
+            return false;
+        }
+
+        lastNotifiedMuted = liveBusMuted;
         return true;
     }
 
@@ -416,20 +466,20 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     ///     评估调用 <see cref="SetMuted" /> 时是否需要写入主总线并触发 <see cref="MuteChanged" /> 事件（纯托管静态判定方法），
     ///     防止外部直接操作 <see cref="AudioServer.SetBusMute" /> 后因缓存未变而错误跳过恢复或静音写入。
     /// </summary>
-    /// <param name="cachedMuted">服务当前缓存的静音状态。</param>
+    /// <param name="lastNotifiedMuted">服务最近一次对外广播的静音状态。</param>
     /// <param name="hasLiveBus">主总线索引是否有效。</param>
     /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
     /// <param name="targetMuted">调用方期望设置的目标静音状态。</param>
     /// <returns>是否应写入实时总线以及是否应触发静音变化事件。</returns>
     internal static (bool ShouldWriteBus, bool ShouldRaiseEvent) EvaluateSetMutedTransition(
-        bool cachedMuted,
+        bool lastNotifiedMuted,
         bool hasLiveBus,
         bool liveBusMuted,
         bool targetMuted)
     {
-        var effectiveCurrent = hasLiveBus ? liveBusMuted : cachedMuted;
-        var shouldWriteBus = hasLiveBus && (liveBusMuted != targetMuted || cachedMuted != targetMuted);
-        var shouldRaiseEvent = effectiveCurrent != targetMuted || cachedMuted != targetMuted;
+        var effectiveCurrent = hasLiveBus ? liveBusMuted : lastNotifiedMuted;
+        var shouldWriteBus = hasLiveBus && (liveBusMuted != targetMuted || lastNotifiedMuted != targetMuted);
+        var shouldRaiseEvent = effectiveCurrent != targetMuted || lastNotifiedMuted != targetMuted;
         return (shouldWriteBus, shouldRaiseEvent);
     }
 
@@ -464,9 +514,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             return;
         }
 
-        if (ReconcileExternalMuteState(ref _isMuted, hasLiveBus: true, AudioServer.IsBusMute(masterIdx)))
+        if (ReconcileExternalMuteState(
+                ref _lastNotifiedMuted,
+                ref _isMuted,
+                hasLiveBus: true,
+                AudioServer.IsBusMute(masterIdx)))
         {
-            MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(_isMuted));
+            MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(_lastNotifiedMuted));
         }
     }
 
@@ -607,6 +661,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         _suspendedSpatialPlayers.Clear();
         _livenessWatchdogElapsed = 0f;
         _lastProcessTimestamp = 0;
+        _hasExplicitMuteRequest = false;
         _warnedDisabledSpatialPan = false;
         _voiceFadeTracker.Clear();
         _telemetry.Reset();
@@ -662,6 +717,24 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
     }
 
+    private void InitializeMasterMuteState()
+    {
+        var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
+        if (masterIdx < 0)
+        {
+            return;
+        }
+
+        var liveMuted = AudioServer.IsBusMute(masterIdx);
+        var initialMuted = ResolveInitialMuteState(_hasExplicitMuteRequest, _isMuted, liveMuted, out var shouldWriteBus);
+        _isMuted = initialMuted;
+        _lastNotifiedMuted = initialMuted;
+        if (shouldWriteBus)
+        {
+            AudioServer.SetBusMute(masterIdx, initialMuted);
+        }
+    }
+
     private void InitializePools()
     {
         if (_initialized)
@@ -670,11 +743,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         _initialized = true;
-        var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
-        if (masterIdx >= 0)
-        {
-            IsMuted = AudioServer.IsBusMute(masterIdx);
-        }
+        InitializeMasterMuteState();
 
         _voicePool = new AudioVoicePool(
             _options.VoiceGroups,

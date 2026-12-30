@@ -287,18 +287,18 @@ def _extract_entry_id(entry: dict[str, object], keys: tuple[str, ...]) -> str:
     return ""
 
 
-def _extract_entry_paths(entry: dict[str, object]) -> list[str]:
-    raw_paths: list[str] = []
-    for key in ("paths", "variants"):
-        values = entry.get(key)
-        if isinstance(values, list):
-            for value in values:
-                if isinstance(value, str) and value.strip():
-                    raw_paths.append(value.strip())
-    single_path = entry.get("path")
-    if isinstance(single_path, str) and single_path.strip():
-        raw_paths.append(single_path.strip())
-    return raw_paths
+def _extract_entry_paths(entry: dict[str, object], field_order: tuple[str, ...]) -> list[str]:
+    """Select the first non-empty path source in exact AudioCueCatalog precedence order."""
+    for key in field_order:
+        value = entry.get(key)
+        if key == "path":
+            if isinstance(value, str) and value.strip():
+                return [value.strip()]
+        elif isinstance(value, list):
+            selected = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+            if selected:
+                return selected
+    return []
 
 
 def _validate_manifest_section(
@@ -307,6 +307,7 @@ def _validate_manifest_section(
     section_name: str,
     entries: list[object],
     id_keys: tuple[str, ...],
+    path_field_order: tuple[str, ...],
     entry_label: str,
     referenced_paths: set[str],
     diags: list[AudioDiagnostic],
@@ -338,7 +339,7 @@ def _validate_manifest_section(
         else:
             seen_ids.add(entry_id)
 
-        raw_paths = _extract_entry_paths(entry)
+        raw_paths = _extract_entry_paths(entry, path_field_order)
         if not raw_paths:
             diags.append(AudioDiagnostic(
                 cfg.manifest_path or "",
@@ -425,6 +426,7 @@ def _check_manifest(
         "cues",
         cues_entries,
         ("cueId", "id"),
+        ("variants", "paths", "path"),
         "Cue",
         referenced_paths,
         diags,
@@ -435,6 +437,7 @@ def _check_manifest(
         "bgm",
         bgm_entries,
         ("trackId", "id", "cueId"),
+        ("paths", "variants", "path"),
         "Track",
         referenced_paths,
         diags,
@@ -445,6 +448,7 @@ def _check_manifest(
         "ambient",
         ambient_entries,
         ("trackId", "id", "cueId"),
+        ("paths", "variants", "path"),
         "Track",
         referenced_paths,
         diags,
