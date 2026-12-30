@@ -702,6 +702,59 @@ public sealed class GodotRuntimeExtensionsTests
         });
     }
 
+    /// <summary>
+    ///     验证两个独立运行时容器为同一 <c>(IPauseStackManager, SceneTree)</c> 传入不同 DI 暂停处理器实例时，
+    ///     第二个运行时会保留共享注册返回的原始处理器句柄，从而在两个运行时全部停机后正确将引用计数归零并注销原始处理器。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotPauseHandler_DistinctHandlersForSameTree_Should_ReleaseSharedOriginalWhenLastStops()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var tracker = new GodotPauseHandler.SceneTreeRegistrationTracker<object, IPauseHandler>();
+        var sharedTree = new object();
+        var handlerA = Mock.Of<IPauseHandler>();
+        var handlerB = Mock.Of<IPauseHandler>();
+        var pauseManager = new Mock<IPauseStackManager>();
+        var unregisterCount = 0;
+        pauseManager.Setup(m => m.UnregisterHandler(It.IsAny<IPauseHandler>())).Callback(() => unregisterCount++);
+
+        GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle CreateDiLifecycle(IPauseHandler diHandler) =>
+            new(
+                dispatcher,
+                pauseManager.Object,
+                resolvePauseHandler: () => diHandler,
+                attachInputBridge: static () => null,
+                acquirePauseRegistration: (mgr, candidate) =>
+                {
+                    var isFirst = tracker.TryAcquireRegistration(mgr, sharedTree, candidate, out var existing);
+                    return (EffectiveHandler: existing ?? candidate, ShouldRegister: isFirst, ShouldReleaseOnDestroy: true);
+                },
+                releasePauseRegistration: (mgr, effective) => tracker.ReleaseRegistration(mgr, sharedTree, effective));
+
+        var runtime1 = CreateDiLifecycle(handlerA);
+        var runtime2 = CreateDiLifecycle(handlerB);
+
+        await runtime1.InitializeAsync().ConfigureAwait(false);
+        await runtime2.InitializeAsync().ConfigureAwait(false);
+
+        await runtime1.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterFirstStops = unregisterCount;
+
+        await runtime2.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterSecondStops = unregisterCount;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unregisterAfterFirstStops, Is.Zero);
+            Assert.That(unregisterAfterSecondStops, Is.EqualTo(1));
+            pauseManager.Verify(m => m.RegisterHandler(handlerA), Times.Once);
+            pauseManager.Verify(m => m.RegisterHandler(handlerB), Times.Never);
+            pauseManager.Verify(m => m.UnregisterHandler(handlerA), Times.Once);
+            pauseManager.Verify(m => m.UnregisterHandler(handlerB), Times.Never);
+        });
+    }
+
     private static GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle CreateTrackedPauseLifecycle(
         IGameDispatcher dispatcher,
         IPauseStackManager pauseManager,
@@ -717,11 +770,11 @@ public sealed class GodotRuntimeExtensionsTests
                 _ = tracker.TryGetPrimary(tree, out _, out var isRuntimeManaged);
                 if (!isRuntimeManaged)
                 {
-                    return (ShouldRegister: true, ShouldReleaseOnDestroy: false);
+                    return (EffectiveHandler: handler, ShouldRegister: true, ShouldReleaseOnDestroy: false);
                 }
 
-                var isFirst = tracker.TryAcquireRegistration(mgr, tree, handler, out _);
-                return (ShouldRegister: isFirst, ShouldReleaseOnDestroy: true);
+                var isFirst = tracker.TryAcquireRegistration(mgr, tree, handler, out var existing);
+                return (EffectiveHandler: existing ?? handler, ShouldRegister: isFirst, ShouldReleaseOnDestroy: true);
             },
             releasePauseRegistration: (mgr, handler) => tracker.ReleaseRegistration(mgr, tree, handler));
 

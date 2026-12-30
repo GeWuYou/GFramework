@@ -277,6 +277,33 @@ public class GodotPauseHandler : IPauseHandler
         }
 
         /// <summary>
+        ///     仅当指定处理器仍是目标场景树由运行时托管创建的当前主处理器时解除追踪（不触碰业务手动创建的主处理器）。
+        /// </summary>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">待解除追踪的处理器。</param>
+        /// <returns>命中运行时托管主处理器并解除追踪返回 <see langword="true" />。</returns>
+        public bool UntrackPrimaryIfRuntimeManaged(TTree tree, THandler handler)
+        {
+            ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(handler);
+            lock (_lock)
+            {
+                if (!_primaryByTree.TryGetValue(tree, out var slot) ||
+                    !slot.IsRuntimeManaged ||
+                    slot.HandlerRef is null ||
+                    !slot.HandlerRef.TryGetTarget(out var existing) ||
+                    !ReferenceEquals(existing, handler))
+                {
+                    return false;
+                }
+
+                slot.HandlerRef = null;
+                slot.IsRuntimeManaged = false;
+                return true;
+            }
+        }
+
+        /// <summary>
         ///     为 <c>(manager, tree)</c> 递增共享暂停处理器注册引用计数：
         ///     首次获取时返回 <see langword="true" />（调用方负责执行一次 <see cref="IPauseStackManager.RegisterHandler" />）；
         ///     已有活跃持有者时递增引用计数并返回 <see langword="false" />，确保多个运行时共享同一场景树时不会重复注册，
