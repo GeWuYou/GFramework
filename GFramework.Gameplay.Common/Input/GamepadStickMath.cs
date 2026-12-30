@@ -59,6 +59,7 @@ public static class GamepadStickMath
                 return ControllerGlyphFamily.Xbox;
             }
 
+            // 显式品牌词缀优先于通用蓝牙名称（例如 "Xbox Wireless Controller"、"Nintendo Switch Wireless Controller"）。
             if (ContainsAnyToken(
                 name,
                 "playstation",
@@ -67,8 +68,7 @@ public static class GamepadStickMath
                 "ps3",
                 "ps4",
                 "ps5",
-                "sony",
-                "wireless controller"))
+                "sony"))
             {
                 return ControllerGlyphFamily.PlayStation;
             }
@@ -91,7 +91,18 @@ public static class GamepadStickMath
             }
         }
 
-        return DetectControllerFamilyFromGuid(joyGuid);
+        if (TryDetectControllerFamilyFromGuid(joyGuid, out var guidFamily))
+        {
+            return guidFamily;
+        }
+
+        // 无品牌前缀且无已知厂商 VID 时，裸 "Wireless Controller" 常见于蓝牙模式下的 Sony DualShock / DualSense。
+        if (name.Length > 0 && ContainsAnyToken(name, "wireless controller"))
+        {
+            return ControllerGlyphFamily.PlayStation;
+        }
+
+        return ControllerGlyphFamily.Xbox;
     }
 
     /// <summary>
@@ -217,28 +228,39 @@ public static class GamepadStickMath
         return new TriggerHysteresisResult(IsPressed: false, JustPressed: false, JustReleased: false);
     }
 
-    private static ControllerGlyphFamily DetectControllerFamilyFromGuid(string? joyGuid)
+    private static bool TryDetectControllerFamilyFromGuid(string? joyGuid, out ControllerGlyphFamily family)
     {
         var guid = joyGuid?.Trim() ?? string.Empty;
         if (guid.Length == 0)
         {
-            return ControllerGlyphFamily.Xbox;
+            family = ControllerGlyphFamily.Xbox;
+            return false;
         }
 
         // Sony USB VID 0x054C ("4c05" in little-endian SDL GUID)
         if (guid.Contains("4c05", StringComparison.OrdinalIgnoreCase))
         {
-            return ControllerGlyphFamily.PlayStation;
+            family = ControllerGlyphFamily.PlayStation;
+            return true;
         }
 
         // Nintendo USB VID 0x057E ("7e05" in little-endian SDL GUID)
         if (guid.Contains("7e05", StringComparison.OrdinalIgnoreCase))
         {
-            return ControllerGlyphFamily.Nintendo;
+            family = ControllerGlyphFamily.Nintendo;
+            return true;
         }
 
         // Valve (0x28DE / "de28") and Microsoft (0x045E / "5e04") both use Xbox ABXY glyphs.
-        return ControllerGlyphFamily.Xbox;
+        if (guid.Contains("de28", StringComparison.OrdinalIgnoreCase) ||
+            guid.Contains("5e04", StringComparison.OrdinalIgnoreCase))
+        {
+            family = ControllerGlyphFamily.Xbox;
+            return true;
+        }
+
+        family = ControllerGlyphFamily.Xbox;
+        return false;
     }
 
     private static bool ContainsAnyToken(string source, params string[] tokens)

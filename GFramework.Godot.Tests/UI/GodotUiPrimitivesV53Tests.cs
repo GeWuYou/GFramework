@@ -464,6 +464,128 @@ public sealed class GodotUiPrimitivesV53Tests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotFocusHelper.FocusScrollViewportTrackingSession" /> 在立即挂载、延迟入树与未入树释放路径下
+    ///     仅对已实际订阅的信号执行一次解绑，避免释放时向 Godot 引擎解绑未连接的 <c>tree_entered</c> 信号。
+    /// </summary>
+    [Test]
+    public void GodotFocusHelper_FocusScrollViewportTrackingSession_Should_OnlyUnsubscribeConnectedSignals()
+    {
+        var attachedAdapter = new FakeFocusScrollViewportAdapter(canAttachViewport: true);
+        using (var attachedSession = new GodotFocusHelper.FocusScrollViewportTrackingSession(
+            attachedAdapter,
+            attachViewportImmediately: true))
+        {
+            Assert.That(attachedSession.IsDisposed, Is.False);
+        }
+
+        var deferredAdapter = new FakeFocusScrollViewportAdapter(canAttachViewport: true);
+        var deferredSession = new GodotFocusHelper.FocusScrollViewportTrackingSession(
+            deferredAdapter,
+            attachViewportImmediately: false);
+        deferredSession.HandleTreeEntered();
+        deferredSession.Dispose();
+
+        var disposedEarlyAdapter = new FakeFocusScrollViewportAdapter(canAttachViewport: false);
+        var disposedEarlySession = new GodotFocusHelper.FocusScrollViewportTrackingSession(
+            disposedEarlyAdapter,
+            attachViewportImmediately: false);
+        disposedEarlySession.Dispose();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attachedAdapter.SubscribeTreeEnteredCount, Is.EqualTo(0));
+            Assert.That(attachedAdapter.UnsubscribeTreeEnteredCount, Is.EqualTo(0));
+            Assert.That(attachedAdapter.SubscribeTreeExitingCount, Is.EqualTo(1));
+            Assert.That(attachedAdapter.UnsubscribeTreeExitingCount, Is.EqualTo(1));
+            Assert.That(attachedAdapter.AttachViewportCount, Is.EqualTo(1));
+            Assert.That(attachedAdapter.DetachViewportCount, Is.EqualTo(1));
+
+            Assert.That(deferredAdapter.SubscribeTreeEnteredCount, Is.EqualTo(1));
+            Assert.That(deferredAdapter.UnsubscribeTreeEnteredCount, Is.EqualTo(1));
+            Assert.That(deferredAdapter.AttachViewportCount, Is.EqualTo(1));
+            Assert.That(deferredAdapter.DetachViewportCount, Is.EqualTo(1));
+
+            Assert.That(disposedEarlyAdapter.SubscribeTreeEnteredCount, Is.EqualTo(1));
+            Assert.That(disposedEarlyAdapter.UnsubscribeTreeEnteredCount, Is.EqualTo(1));
+            Assert.That(disposedEarlyAdapter.UnsubscribeTreeExitingCount, Is.EqualTo(1));
+            Assert.That(disposedEarlyAdapter.DetachViewportCount, Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotFocusHelper.FocusScrollViewportTrackingSession" /> 在离树先于显式释放或容器失效时
+    ///     仍保持幂等释放且不访问已失效容器的信号解绑接口。
+    /// </summary>
+    [Test]
+    public void GodotFocusHelper_FocusScrollViewportTrackingSession_Should_HandleTreeExitingAndInvalidContainer()
+    {
+        var exitingAdapter = new FakeFocusScrollViewportAdapter(canAttachViewport: true);
+        var exitingSession = new GodotFocusHelper.FocusScrollViewportTrackingSession(
+            exitingAdapter,
+            attachViewportImmediately: true);
+        exitingSession.HandleTreeExiting();
+        exitingSession.Dispose();
+
+        var invalidContainerAdapter = new FakeFocusScrollViewportAdapter(canAttachViewport: true);
+        var invalidContainerSession = new GodotFocusHelper.FocusScrollViewportTrackingSession(
+            invalidContainerAdapter,
+            attachViewportImmediately: true);
+        invalidContainerAdapter.IsContainerValid = false;
+        invalidContainerSession.Dispose();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exitingSession.IsDisposed, Is.True);
+            Assert.That(exitingAdapter.UnsubscribeTreeEnteredCount, Is.EqualTo(0));
+            Assert.That(exitingAdapter.UnsubscribeTreeExitingCount, Is.EqualTo(1));
+            Assert.That(exitingAdapter.DetachViewportCount, Is.EqualTo(1));
+
+            Assert.That(invalidContainerAdapter.UnsubscribeTreeEnteredCount, Is.EqualTo(0));
+            Assert.That(invalidContainerAdapter.UnsubscribeTreeExitingCount, Is.EqualTo(0));
+            Assert.That(invalidContainerAdapter.DetachViewportCount, Is.EqualTo(1));
+        });
+    }
+
+    private sealed class FakeFocusScrollViewportAdapter(bool canAttachViewport)
+        : GodotFocusHelper.IFocusScrollViewportAdapter
+    {
+        public bool IsContainerValid { get; set; } = true;
+
+        public int SubscribeTreeEnteredCount { get; private set; }
+
+        public int UnsubscribeTreeEnteredCount { get; private set; }
+
+        public int SubscribeTreeExitingCount { get; private set; }
+
+        public int UnsubscribeTreeExitingCount { get; private set; }
+
+        public int AttachViewportCount { get; private set; }
+
+        public int DetachViewportCount { get; private set; }
+
+        public void SubscribeTreeEntered(Action handler) => SubscribeTreeEnteredCount++;
+
+        public void UnsubscribeTreeEntered(Action handler) => UnsubscribeTreeEnteredCount++;
+
+        public void SubscribeTreeExiting(Action handler) => SubscribeTreeExitingCount++;
+
+        public void UnsubscribeTreeExiting(Action handler) => UnsubscribeTreeExitingCount++;
+
+        public bool TryAttachViewport()
+        {
+            if (!canAttachViewport)
+            {
+                return false;
+            }
+
+            AttachViewportCount++;
+            return true;
+        }
+
+        public void DetachViewport() => DetachViewportCount++;
+    }
+
     private sealed class FakeNode(string name, FakeNode? parent)
     {
         /// <summary>获取节点名称。</summary>

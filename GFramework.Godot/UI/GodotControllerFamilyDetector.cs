@@ -28,7 +28,8 @@ public static class GodotControllerFamilyDetector
             return GodotControllerFamily.SteamDeck;
         }
 
-        if (ContainsAny(name, "playstation", "dualshock", "dualsense", "ps3", "ps4", "ps5", "sony", "wireless controller"))
+        // 显式品牌词缀优先于通用蓝牙名称（例如 "Xbox Wireless Controller"、"Nintendo Switch Wireless Controller"）。
+        if (ContainsAny(name, "playstation", "dualshock", "dualsense", "ps3", "ps4", "ps5", "sony"))
         {
             return GodotControllerFamily.PlayStation;
         }
@@ -43,7 +44,19 @@ public static class GodotControllerFamilyDetector
             return GodotControllerFamily.Xbox;
         }
 
-        return DetectFromGuid(guid);
+        var guidFamily = DetectFromGuid(guid);
+        if (guidFamily != GodotControllerFamily.GenericGamepad)
+        {
+            return guidFamily;
+        }
+
+        // 无品牌前缀且无已知厂商 VID 时，裸 "Wireless Controller" 常见于蓝牙模式下的 Sony DualShock / DualSense。
+        if (name.Length > 0 && ContainsAny(name, "wireless controller"))
+        {
+            return GodotControllerFamily.PlayStation;
+        }
+
+        return GodotControllerFamily.GenericGamepad;
     }
 
     private static GodotControllerFamily DetectFromGuid(string guid)

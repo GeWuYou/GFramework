@@ -10,7 +10,7 @@ Install the prebuilt wheel attached to a GFramework GitHub Release (or build loc
 
 ```bash
 # Install from a downloaded GitHub Release wheel
-python3 -m pip install --no-deps gframework_game_tools-2.3.0-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.3.1-py3-none-any.whl
 
 # Or install directly from this directory in editable mode
 python3 -m pip install -e tools/gframework-game-tools
@@ -95,7 +95,7 @@ provider = "github"
 - **AI Discovery & Editor Bridge**: `gft api search <query>`, `gft api show <TypeOrMember> [--signatures]` (shorthand: `gft api <TypeOrMember>`),
   `gft ai sync [--check] [--offline]`, `gft ai-editor {install,status,call}`
 
-## Included Python Modules (`2.3.0`)
+## Included Python Modules (`2.3.1`)
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
@@ -120,5 +120,5 @@ Run the full test suite locally:
 python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
 ```
 
-Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.3.0` remains
+Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.3.1` remains
 available for repositories migrating from vendored copies to the standard wheel distribution.

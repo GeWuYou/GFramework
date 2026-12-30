@@ -24,10 +24,16 @@ public sealed class GamepadErgonomicsAndLocaleRulesTests
         Assert.Multiple(() =>
         {
             Assert.That(GamepadStickMath.DetectControllerFamily("Xbox Series X Controller"), Is.EqualTo(ControllerGlyphFamily.Xbox));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Xbox Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.Xbox));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Microsoft Xbox Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.Xbox));
             Assert.That(GamepadStickMath.DetectControllerFamily("Steam Deck Virtual Gamepad"), Is.EqualTo(ControllerGlyphFamily.Xbox));
             Assert.That(GamepadStickMath.DetectControllerFamily("DualSense Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
             Assert.That(GamepadStickMath.DetectControllerFamily("PS4 Controller"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller", "030000005e040000fd020000"), Is.EqualTo(ControllerGlyphFamily.Xbox));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller", "030000004c050000e60c0000"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
             Assert.That(GamepadStickMath.DetectControllerFamily("Nintendo Switch Pro Controller"), Is.EqualTo(ControllerGlyphFamily.Nintendo));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Nintendo Switch Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.Nintendo));
             Assert.That(GamepadStickMath.DetectControllerFamily("Joy-Con (L/R)"), Is.EqualTo(ControllerGlyphFamily.Nintendo));
             Assert.That(GamepadStickMath.DetectControllerFamily(string.Empty, "030000004c050000e60c0000"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
             Assert.That(GamepadStickMath.DetectControllerFamily(string.Empty, "030000007e05000009200000"), Is.EqualTo(ControllerGlyphFamily.Nintendo));

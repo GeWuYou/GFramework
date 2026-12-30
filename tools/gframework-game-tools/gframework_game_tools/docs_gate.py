@@ -179,6 +179,16 @@ def extract_markdown_anchors(text: str) -> set[str]:
     return anchors
 
 
+def _normalize_skip_dir_segments(segments: tuple[str, ...]) -> tuple[str, ...]:
+    """Normalize directory skip segments into canonical ``/<segment>/`` substrings."""
+    normalized: list[str] = []
+    for raw in segments:
+        stripped = raw.strip().strip("/")
+        if stripped:
+            normalized.append(f"/{stripped}/")
+    return tuple(normalized)
+
+
 def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path], list[Path]]:
     """Return ``(all_checked_md, docs_dir_md)`` in deterministic sorted order."""
     seen: set[Path] = set()
@@ -186,6 +196,7 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
     docs_md: list[Path] = []
     docs_path = (root / cfg.docs_dir).resolve() if cfg.docs_dir else None
     has_docs_dir = bool(docs_path is not None and docs_path.is_dir())
+    skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
 
     def add_file(p: Path) -> None:
         resolved = p.resolve()
@@ -194,7 +205,7 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
         if not resolved.is_relative_to(root):
             return
         rel_slash = "/" + resolved.relative_to(root).as_posix()
-        if any(seg in rel_slash for seg in cfg.skip_dir_segments):
+        if any(seg in rel_slash for seg in skip_segments):
             return
         seen.add(resolved)
         all_md.append(resolved)
@@ -288,6 +299,7 @@ def _check_doc001_links_and_paths(
     anchors_cache: dict[Path, set[str]] = {}
     link_graph: dict[str, set[str]] = {}
     prefixes = tuple(p.lstrip("./") for p in cfg.repo_path_prefixes if p)
+    skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
 
     def get_anchors(target: Path) -> set[str]:
         if target not in anchors_cache:
@@ -372,6 +384,10 @@ def _check_doc001_links_and_paths(
                     path_only = candidate.split("#", 1)[0]
                     path_only = re.sub(r":\d+(?::\d+)?$", "", path_only).rstrip("/")
                     if not path_only or path_only + "/" in prefixes:
+                        continue
+                    # Skip ephemeral/generated directory segments (e.g. /.godot/, /bin/, /obj/) so clean CI
+                    # checkouts match local workspaces where build/import directories may exist on disk.
+                    if skip_segments and any(seg in f"/{path_only}/" for seg in skip_segments):
                         continue
                     target = (root / path_only).resolve()
                     if not target.is_relative_to(root) or not target.exists():
@@ -796,12 +812,13 @@ def _check_doc005_topology(
 
     # 4. Warning on multi-MB binary files under docs/
     docs_root = root / cfg.docs_dir
+    skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
     if docs_root.is_dir() and cfg.max_binary_file_bytes > 0:
         for dirpath, dirnames, filenames in os.walk(docs_root):
             cur = Path(dirpath)
             dirnames[:] = sorted(
                 d for d in dirnames
-                if not any(seg in f"/{(cur / d).relative_to(root).as_posix()}/" for seg in cfg.skip_dir_segments)
+                if not any(seg in f"/{(cur / d).relative_to(root).as_posix()}/" for seg in skip_segments)
             )
             for fname in sorted(filenames):
                 full = cur / fname

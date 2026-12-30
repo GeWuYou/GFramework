@@ -236,6 +236,47 @@ class DocsGateTests(unittest.TestCase):
             self.assertEqual(rc2, 0, out2.getvalue())
             self.assertEqual(json.loads(out2.getvalue())["verdict"], "pass")
 
+    def test_doc001_skips_ephemeral_skip_dir_segments_for_clean_checkout_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "src/Core/Engine.cs", "class Engine {}\n")
+            _write(
+                root / "README.md",
+                "# Clean Checkout Parity\n\n"
+                "- Never commit `game/.godot/`, `game/.godot/mono/temp`, `src/Core/obj/`, "
+                "`src/Core/bin/Release/`, or `docs/.vitepress/dist/`.\n"
+                "- Valid source: `src/Core/Engine.cs`.\n"
+                "- Lookalike missing sources MUST still fail: `src/Core/BinarySearch.cs` and `src/Core/Objects/Missing.cs`.\n",
+            )
+            diags, _ = docs_gate.check_docs_gate(root, docs_gate.DocsGateConfig(check_orphan_docs=False))
+            doc001 = [d for d in diags if d.code == "DOC001"]
+            messages = [d.message for d in doc001]
+            self.assertEqual(len(doc001), 2, doc001)
+            self.assertTrue(any("src/Core/BinarySearch.cs" in m for m in messages), messages)
+            self.assertTrue(any("src/Core/Objects/Missing.cs" in m for m in messages), messages)
+
+    def test_doc001_custom_skip_dir_segments_via_toml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "README.md", "# Docs\n\nIgnore `src/Core/.generated/Foo.cs`, flag `src/Core/Missing.cs`.\n")
+            _write(
+                root / "game_tools.toml",
+                '[project]\nname = "Sample"\n\n'
+                '[gates.docs]\n'
+                'enabled = true\n'
+                'check_orphan_docs = false\n'
+                'skip_dir_segments = [".generated"]\n',
+            )
+            out = io.StringIO()
+            err = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = cli.main(["--config", str(root / "game_tools.toml"), "check-docs", "--json"])
+            self.assertEqual(rc, 1)
+            payload = json.loads(out.getvalue())
+            doc001 = [d for d in payload["diagnostics"] if d["code"] == "DOC001"]
+            self.assertEqual(len(doc001), 1, doc001)
+            self.assertIn("src/Core/Missing.cs", doc001[0]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
