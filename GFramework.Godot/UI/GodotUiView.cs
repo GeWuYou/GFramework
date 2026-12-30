@@ -31,13 +31,33 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <param name="routeKey">Optional stable route key used for per-route scrim and diagnostics resolution.</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey = null)
+        : this(control, options, ownsControl, routeKey, hideImmediately: true)
+    {
+    }
+
+    /// <summary>Creates a native view wrapper with explicit control over whether the control is hidden immediately on construction.</summary>
+    /// <param name="control">Target Godot Control instance.</param>
+    /// <param name="options">Registered route policy.</param>
+    /// <param name="ownsControl">Whether this view owns and frees the underlying control on disposal.</param>
+    /// <param name="routeKey">Optional stable route key.</param>
+    /// <param name="hideImmediately">When <see langword="false" />, defers hiding until the UI service accepts the mount.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    internal GodotUiView(
+        Control control,
+        UiRouteOptions options,
+        bool ownsControl,
+        string? routeKey,
+        bool hideImmediately)
     {
         Control = control ?? throw new ArgumentNullException(nameof(control));
         Options = options ?? throw new ArgumentNullException(nameof(options));
         _ownsControl = ownsControl;
         RouteKey = routeKey;
         _processMode = control.ProcessMode;
-        control.Hide();
+        if (hideImmediately)
+        {
+            control.Hide();
+        }
     }
 
     /// <summary>Gets the optional route key associated with this native view.</summary>
@@ -45,6 +65,9 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     {
         get;
     }
+
+    /// <summary>Gets whether this view is currently interactive and not covered by a higher modal view.</summary>
+    public bool IsActive => _active;
 
     /// <summary>Gets whether this view retains its Control instance instead of freeing it on close.</summary>
     public bool RetainInstance => Options.RetainInstance || !_ownsControl;

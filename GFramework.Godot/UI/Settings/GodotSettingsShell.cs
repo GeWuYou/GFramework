@@ -18,6 +18,7 @@ namespace GFramework.Godot.UI.Settings;
 public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodotUiInitialFocus, IGodotUiLifecycle
 {
     private readonly SettingsShellController _controller = new();
+    private readonly SettingsShellCloseCoordinator _closeCoordinator = new();
     private readonly SettingsRowFactory _rowFactory;
     private readonly GodotSettingsShellOptions _options;
     private readonly Dictionary<string, Control> _sectionViews = new(StringComparer.Ordinal);
@@ -31,6 +32,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     private Button? _applyButton;
     private Button? _closeButton;
     private Task _pendingOperationTask = Task.CompletedTask;
+    private int _invokingCloseRequested;
 
     /// <summary>
     ///     使用默认配置初始化设置外壳（遵循 Godot 生命周期规范，不在构造函数中实例化任何 Godot 节点）。
@@ -164,6 +166,11 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     public async Task CloseAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _invokingCloseRequested) != 0)
+        {
+            return;
+        }
+
         var pending = _pendingOperationTask;
         if (!pending.IsCompleted)
         {
@@ -179,19 +186,28 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
             return Task.FromResult(false);
         }
 
-        return HandleCancelActionAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return _closeCoordinator.HandleCancelActionAsync(
+            _controller,
+            _options.RevertUnsavedChangesOnCancel,
+            ConfirmUnsavedChangesAsync,
+            RaiseCloseRequested,
+            ScheduleDetachedClose);
     }
 
     /// <summary>
-    ///     异步请求关闭设置外壳：按“活动分组/忙碌拦截 -> 未保存确认回调或回滚策略 -> 触发 <see cref="CloseRequested" />”执行。
+    ///     异步请求关闭设置外壳：按“活动分组/忙碌拦截 -> 去重共享的未保存确认回调或回滚策略 -> 触发 <see cref="CloseRequested" />”执行。
+    ///     并发重复调用自动复用同一个在途确认任务，避免重叠弹窗或冲突提交。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>允许关闭并已触发 <see cref="CloseRequested" /> 时返回 <see langword="true" />；被取消或拦截保持打开返回 <see langword="false" />。</returns>
-    public async Task<bool> RequestCloseAsync(CancellationToken cancellationToken = default)
-    {
-        var consumed = await HandleCancelActionAsync(cancellationToken).ConfigureAwait(true);
-        return !consumed;
-    }
+    public Task<bool> RequestCloseAsync(CancellationToken cancellationToken = default) =>
+        _closeCoordinator.RequestCloseAsync(
+            _controller,
+            _options.RevertUnsavedChangesOnCancel,
+            ConfirmUnsavedChangesAsync,
+            RaiseCloseRequested,
+            cancellationToken);
 
     /// <summary>
     ///     执行取消/关闭决策状态机（纯托管可测试辅助）：
@@ -259,13 +275,131 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
         return false;
     }
 
-    private Task<bool> HandleCancelActionAsync(CancellationToken cancellationToken) =>
-        EvaluateCancelActionCoreAsync(
-            _controller,
-            _options.RevertUnsavedChangesOnCancel,
-            ConfirmUnsavedChangesAsync,
-            () => CloseRequested?.Invoke(this, EventArgs.Empty),
-            cancellationToken);
+    private void RaiseCloseRequested()
+    {
+        Interlocked.Increment(ref _invokingCloseRequested);
+        try
+        {
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _invokingCloseRequested);
+        }
+    }
+
+    private void ScheduleDetachedClose(Func<CancellationToken, Task<bool>> closeAction)
+    {
+        if (IsInsideTree())
+        {
+            Callable.From(() => StartObservedOperation(closeAction)).CallDeferred();
+            return;
+        }
+
+        StartObservedOperation(closeAction);
+    }
+
+    /// <summary>
+    ///     纯托管设置外壳关闭确认协调器：
+    ///     1) 将 <see cref="IUiActionTarget.HandleActionAsync" /> 中的未保存确认调度至 UI 队列之外执行，避免确认回调调用 <c>IUiService.ShowDialogAsync</c> 触发重入异常；
+    ///     2) 去重并发的 <see cref="RequestCloseAsync" /> 调用，共享唯一在途确认任务直至决策完成。
+    /// </summary>
+    internal sealed class SettingsShellCloseCoordinator
+    {
+        private Task<bool>? _pendingCloseTask;
+
+        /// <summary>获取当前是否正有未保存关闭确认任务在途。</summary>
+        public bool IsCloseConfirmationPending => _pendingCloseTask is { IsCompleted: false };
+
+        /// <summary>
+        ///     处理来自 <see cref="IUiActionTarget.HandleActionAsync" /> 的取消动作：
+        ///     干净状态或允许直接关闭时立即触发 <paramref name="onCloseRequested" /> 并返回 <see langword="false" />；
+        ///     需要未保存确认或回滚时立即消费本次 Cancel（返回 <see langword="true" />），并将去重后的关闭流程通过
+        ///     <paramref name="scheduleDetachedClose" /> 调度至 UI 动作队列外部执行。
+        /// </summary>
+        public Task<bool> HandleCancelActionAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            Action<Func<CancellationToken, Task<bool>>> scheduleDetachedClose)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            ArgumentNullException.ThrowIfNull(scheduleDetachedClose);
+
+            if (controller.HandleCancelInput() || IsCloseConfirmationPending)
+            {
+                return Task.FromResult(true);
+            }
+
+            if (!controller.HasUnsavedChanges)
+            {
+                onCloseRequested?.Invoke();
+                return Task.FromResult(false);
+            }
+
+            if (confirmUnsavedChangesAsync is not null || revertUnsavedChangesOnCancel)
+            {
+                scheduleDetachedClose(ct => RequestCloseAsync(
+                    controller,
+                    revertUnsavedChangesOnCancel,
+                    confirmUnsavedChangesAsync,
+                    onCloseRequested,
+                    ct));
+                return Task.FromResult(true);
+            }
+
+            onCloseRequested?.Invoke();
+            return Task.FromResult(false);
+        }
+
+        /// <summary>发起或复用当前唯一的在途关闭请求任务。</summary>
+        public Task<bool> RequestCloseAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            if (_pendingCloseTask is { IsCompleted: false } existing)
+            {
+                return existing;
+            }
+
+            var task = RunSingleCloseRequestAsync(
+                controller,
+                revertUnsavedChangesOnCancel,
+                confirmUnsavedChangesAsync,
+                onCloseRequested,
+                cancellationToken);
+            _pendingCloseTask = task;
+            return task;
+        }
+
+        private async Task<bool> RunSingleCloseRequestAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var consumed = await EvaluateCancelActionCoreAsync(
+                    controller,
+                    revertUnsavedChangesOnCancel,
+                    confirmUnsavedChangesAsync,
+                    onCloseRequested,
+                    cancellationToken).ConfigureAwait(true);
+                return !consumed;
+            }
+            finally
+            {
+                _pendingCloseTask = null;
+            }
+        }
+    }
 
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
@@ -689,7 +823,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
 
     private void StartObservedOperation(Func<CancellationToken, Task<bool>> operation)
     {
-        if (_controller.IsBusy)
+        if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || !_pendingOperationTask.IsCompleted)
         {
             return;
         }

@@ -167,6 +167,27 @@ public partial class GodotTooltipOverlay : CanvasLayer
         return new Rect2(safeX, safeY, offX, offY);
     }
 
+    /// <summary>获取或设置可选鼠标按键状态探针（供单元测试替换原生 <c>Input.GetMouseButtonMask</c>）。</summary>
+    internal Func<MouseButtonMask>? MouseButtonMaskProbe
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     判定当前是否因拖拽或鼠标按键按住而应抑制并隐藏悬停提示（纯托管可测试辅助）：
+    ///     同时覆盖 Godot 原生拖拽（<c>GuiIsDragging</c>）与按住滑块/按钮等鼠标按键保持态，防止释放前立即重显。
+    /// </summary>
+    /// <param name="dismissWhileDragging">是否启用拖拽及鼠标按住期隐藏。</param>
+    /// <param name="isGuiDragging">视口当前是否处于 Godot 拖拽态。</param>
+    /// <param name="pressedMouseButtons">当前按住的鼠标按键掩码。</param>
+    /// <returns>应当隐藏提示并跳过本帧悬停侦测返回 <see langword="true" />。</returns>
+    internal static bool ShouldSuppressHoverForDragOrMouseHold(
+        bool dismissWhileDragging,
+        bool isGuiDragging,
+        MouseButtonMask pressedMouseButtons) =>
+        dismissWhileDragging && (isGuiDragging || pressedMouseButtons != default);
+
     /// <summary>
     ///     判定在收到按键/鼠标点击输入事件时是否应主动收起当前提示（纯托管可测试辅助）。
     /// </summary>
@@ -466,10 +487,9 @@ public partial class GodotTooltipOverlay : CanvasLayer
     public override void _Process(double delta)
     {
         var viewport = GetViewport();
-        if (DismissWhileDragging &&
-            viewport is not null &&
-            GodotObject.IsInstanceValid(viewport) &&
-            viewport.GuiIsDragging())
+        var isGuiDragging = viewport is not null && GodotObject.IsInstanceValid(viewport) && viewport.GuiIsDragging();
+        var pressedButtons = MouseButtonMaskProbe?.Invoke() ?? global::Godot.Input.GetMouseButtonMask();
+        if (ShouldSuppressHoverForDragOrMouseHold(DismissWhileDragging, isGuiDragging, pressedButtons))
         {
             HideActiveAutoHoverTooltip();
         }

@@ -4244,13 +4244,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `int ResolveSize(TRole role)` | — |
 | Method | `int ResolveSize(TRole role, TPreset preset)` | — |
 | Method | `int ResolveWindowTitleSize(TPreset? preset)` | — |
-| Method | `void Apply(Control control, int baseFontSize, Func<Font?>? fontProvider, int minSize, int maxSize)` | — |
 | Method | `void Apply(Control control, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | — |
 | Method | `void Apply(Control control, TRole role)` | — |
-| Method | `void Apply(Control control, TRole sizeRole, Func<Font?>? fontProvider)` | — |
 | Method | `void Apply(Control control, TRole sizeRole, TRole fontRole)` | — |
 | Method | `void Apply(Window window, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | — |
 | Method | `void Apply(Window window, TRole role)` | — |
+| Method | `void ApplyWithFontProvider(Control control, int baseFontSize, Func<Font?>? fontProvider, int minSize, int maxSize)` | — |
+| Method | `void ApplyWithFontProvider(Control control, TRole sizeRole, Func<Font?>? fontProvider)` | — |
 | Method | `void BindFontStack(GodotLocaleFontStack fontStack, bool applyToSceneTree)` | — |
 | Method | `void ConfigureWindowTitleSync(TRole windowTitleRole, IReadOnlyList<string>? windowTitleThemeTypes)` | — |
 | Method | `void ConfigureWindowTitleSync(TRole windowTitleRole, IReadOnlyList<StringName> windowTitleThemeTypes)` | — |
@@ -5208,6 +5208,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName HideActiveAutoHoverTooltip` | Cached name for the 'HideActiveAutoHoverTooltip' method. |
 | Field | `static readonly StringName ResolveEffectiveTheme` | Cached name for the 'ResolveEffectiveTheme' method. |
 | Field | `static readonly StringName ShouldDismissTooltipOnInput` | Cached name for the 'ShouldDismissTooltipOnInput' method. |
+| Field | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | Cached name for the 'ShouldSuppressHoverForDragOrMouseHold' method. |
 | Field | `static readonly StringName ShowForControl` | Cached name for the 'ShowForControl' method. |
 | Field | `static readonly StringName SyncVisualState` | Cached name for the 'SyncVisualState' method. |
 | Field | `static readonly StringName UpdateAutoHoverWatch` | Cached name for the 'UpdateAutoHoverWatch' method. |
@@ -5354,11 +5355,9 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName AttachDeviceAndFocusPolicyHooks` | Cached name for the 'AttachDeviceAndFocusPolicyHooks' method. |
 | Field | `static readonly StringName AttachFocusPolicyHooks` | Cached name for the 'AttachFocusPolicyHooks' method. |
 | Field | `static readonly StringName CaptureCurrentFocusOwner` | Cached name for the 'CaptureCurrentFocusOwner' method. |
-| Field | `static readonly StringName ClearGamepadOnlyFocusIfNeeded` | Cached name for the 'ClearGamepadOnlyFocusIfNeeded' method. |
 | Field | `static readonly StringName DetachDeviceAndFocusPolicyHooks` | Cached name for the 'DetachDeviceAndFocusPolicyHooks' method. |
 | Field | `static readonly StringName DetachFocusPolicyHooks` | Cached name for the 'DetachFocusPolicyHooks' method. |
 | Field | `static readonly StringName DisposePolicyScrollHandles` | Cached name for the 'DisposePolicyScrollHandles' method. |
-| Field | `static readonly StringName EnableFocusAndAttachScrollTrackers` | Cached name for the 'EnableFocusAndAttachScrollTrackers' method. |
 | Field | `static readonly StringName FlushPendingFocusPolicySync` | Cached name for the 'FlushPendingFocusPolicySync' method. |
 | Field | `static readonly StringName ForwardBufferedActions` | Cached name for the 'ForwardBufferedActions' method. |
 | Field | `static readonly StringName GetEffectiveNavigationActions` | Cached name for the 'GetEffectiveNavigationActions' method. |
@@ -5366,6 +5365,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName IsFocusableControl` | Cached name for the 'IsFocusableControl' method. |
 | Field | `static readonly StringName IsFocusRecoveryTrigger` | Cached name for the 'IsFocusRecoveryTrigger' method. |
 | Field | `static readonly StringName IsGamepadOnlyInteractiveControl` | Cached name for the 'IsGamepadOnlyInteractiveControl' method. |
+| Field | `static readonly StringName IsTextInputControl` | Cached name for the 'IsTextInputControl' method. |
 | Field | `static readonly StringName NotifyExitedTree` | Cached name for the 'NotifyExitedTree' method. |
 | Field | `static readonly StringName OnFocusPolicyChanged` | Cached name for the 'OnFocusPolicyChanged' method. |
 | Field | `static readonly StringName OnFocusPolicyTreeNodeChanged` | Cached name for the 'OnFocusPolicyTreeNodeChanged' method. |
@@ -5374,7 +5374,6 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName RequestFocusPolicySync` | Cached name for the 'RequestFocusPolicySync' method. |
 | Field | `static readonly StringName ResolveActiveFocusRoot` | Cached name for the 'ResolveActiveFocusRoot' method. |
 | Field | `static readonly StringName ResolveGlyphKey` | Cached name for the 'ResolveGlyphKey' method. |
-| Field | `static readonly StringName RestoreManagedControlsForAlwaysPolicy` | Cached name for the 'RestoreManagedControlsForAlwaysPolicy' method. |
 | Field | `static readonly StringName ShapeAxis` | Cached name for the 'ShapeAxis' method. |
 | Field | `static readonly StringName ShapeStick` | Cached name for the 'ShapeStick' method. |
 | Field | `static readonly StringName ShouldDeferConfirmToFocusedControl` | Cached name for the 'ShouldDeferConfirmToFocusedControl' method. |
@@ -5404,7 +5403,6 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _policyHookedTree` | Cached name for the '_policyHookedTree' field. |
 | Field | `static readonly StringName _policyHookedViewport` | Cached name for the '_policyHookedViewport' field. |
 | Field | `static readonly StringName _policySyncQueued` | Cached name for the '_policySyncQueued' field. |
-| Field | `static readonly StringName _policyWasGamepadMode` | Cached name for the '_policyWasGamepadMode' field. |
 | Field | `static readonly StringName ActiveControllerFamily` | Cached name for the 'ActiveControllerFamily' property. |
 | Field | `static readonly StringName CancelAction` | Cached name for the 'CancelAction' property. |
 | Field | `static readonly StringName ConfirmAction` | Cached name for the 'ConfirmAction' property. |
@@ -5664,6 +5662,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName GetOrCreateLayer` | Cached name for the 'GetOrCreateLayer' method. |
 | Field | `static readonly StringName GetOrCreatePersistentOverlayLayer` | Cached name for the 'GetOrCreatePersistentOverlayLayer' method. |
 | Field | `static readonly StringName PruneDeadPersistentOverlays` | Cached name for the 'PruneDeadPersistentOverlays' method. |
+| Field | `static readonly StringName TryResolveActiveFocusRoot` | Cached name for the 'TryResolveActiveFocusRoot' method. |
 
 ### `GodotUiRoot.PropertyName` {#type-gframework-godot-ui-godotuiroot-propertyname}
 
@@ -5747,6 +5746,7 @@ Owns a Godot Control instance and preserves its authored input settings across a
 | --- | --- | --- |
 | Constructor | `GodotUiView(Control control, UiRouteOptions options)` | Creates an owned lease around a detached scene. |
 | Constructor | `GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey)` | Creates a native view wrapper with explicit ownership and route key metadata. |
+| Property | `bool IsActive { get; }` | Gets whether this view is currently interactive and not covered by a higher modal view. |
 | Property | `bool IsAlive { get; }` | Inherited documentation. |
 | Property | `bool OwnsControl { get; }` | Gets whether this view owns the underlying `GodotUiView.Control` and frees it via `Node.QueueFree()` when disposed (including during `UiService.StopAsync()` for retained views). |
 | Property | `bool RetainInstance { get; }` | Gets whether this view retains its Control instance instead of freeing it on close. |
@@ -6166,6 +6166,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName OnResetPressed` | Cached name for the 'OnResetPressed' method. |
 | Field | `static readonly StringName OnRevertPressed` | Cached name for the 'OnRevertPressed' method. |
 | Field | `static readonly StringName OnTabSelected` | Cached name for the 'OnTabSelected' method. |
+| Field | `static readonly StringName RaiseCloseRequested` | Cached name for the 'RaiseCloseRequested' method. |
 | Field | `static readonly StringName RebuildTabs` | Cached name for the 'RebuildTabs' method. |
 | Field | `static readonly StringName RefreshAll` | Cached name for the 'RefreshAll' method. |
 | Field | `static readonly StringName RefreshFooterTexts` | Cached name for the 'RefreshFooterTexts' method. |
@@ -6193,6 +6194,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
 | Field | `static readonly StringName _closeButton` | Cached name for the '_closeButton' field. |
 | Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
+| Field | `static readonly StringName _invokingCloseRequested` | Cached name for the '_invokingCloseRequested' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
 | Field | `static readonly StringName _scrollContainer` | Cached name for the '_scrollContainer' field. |

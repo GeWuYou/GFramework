@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.UI;
+using GFramework.Game.Runtime;
+using GFramework.Game.UI;
 using GFramework.Gameplay.Common.Input;
 using GFramework.Godot.Input;
 using GFramework.Godot.Scene;
@@ -20,6 +23,9 @@ namespace GFramework.Godot.Tests.UI;
 [Category("Unit")]
 public sealed class GodotUiPrimitivesV54Tests
 {
+    private static readonly string[] ExpectedEvictedActiveToasts = ["high", "critical"];
+    private static readonly string[] ExpectedShrunkActiveToasts = ["third"];
+    private static readonly SampleFontRole[] ExpectedFontRoles = [SampleFontRole.Display, SampleFontRole.Mono];
     private enum SampleSizeTier
     {
         Micro,
@@ -258,7 +264,7 @@ public sealed class GodotUiPrimitivesV54Tests
     public void ConfirmDialog_StandaloneOverlayOptionsAndScrimClick_ShouldRespectDefaultsAndClone()
     {
         var defaults = new GodotConfirmDialogOptions();
-        var (defaultLayer, defaultScrim, defaultDismiss) = GodotConfirmDialog.ResolveStandaloneOverlaySettings(null);
+        var (defaultLayer, defaultScrim, defaultDismiss) = GodotConfirmDialog.ResolveStandaloneOverlaySettings(options: null);
 
         defaults.StandaloneLayer = 220;
         defaults.StandaloneScrimColor = new Color(0.05f, 0.08f, 0.12f, 0.8f);
@@ -267,15 +273,15 @@ public sealed class GodotUiPrimitivesV54Tests
         defaults.StandaloneLayer = 100;
         defaults.DismissOnScrimClick = false;
 
-        var custom = GodotConfirmDialog.ResolveStandaloneOverlaySettings(clone);
+        var (customLayer, customScrim, customDismiss) = GodotConfirmDialog.ResolveStandaloneOverlaySettings(clone);
         Assert.Multiple(() =>
         {
             Assert.That(defaultLayer, Is.EqualTo(100));
             Assert.That(defaultScrim.A, Is.EqualTo(0.55f).Within(1e-4f));
             Assert.That(defaultDismiss, Is.False);
-            Assert.That(custom.Layer, Is.EqualTo(220));
-            Assert.That(custom.ScrimColor.A, Is.EqualTo(0.8f).Within(1e-4f));
-            Assert.That(custom.DismissOnScrimClick, Is.True);
+            Assert.That(customLayer, Is.EqualTo(220));
+            Assert.That(customScrim.A, Is.EqualTo(0.8f).Within(1e-4f));
+            Assert.That(customDismiss, Is.True);
             Assert.That(GodotConfirmDialog.ResolveScrimClickChoice(dismissOnScrimClick: false, hideCancelButton: false), Is.Null);
             Assert.That(GodotConfirmDialog.ResolveScrimClickChoice(dismissOnScrimClick: true, hideCancelButton: false), Is.EqualTo(ConfirmDialogChoice.Cancelled));
             Assert.That(GodotConfirmDialog.ResolveScrimClickChoice(dismissOnScrimClick: true, hideCancelButton: true), Is.EqualTo(ConfirmDialogChoice.Confirmed));
@@ -296,16 +302,20 @@ public sealed class GodotUiPrimitivesV54Tests
 
         var fromLeaf = GodotTooltipOverlay.FindGlobalTooltipTarget(leaf, static n => n.Parent, static n => n.Tooltip);
         var fromSelf = GodotTooltipOverlay.FindGlobalTooltipTarget(selfWithTip, static n => n.Parent, static n => n.Tooltip);
-        var fromNull = GodotTooltipOverlay.FindGlobalTooltipTarget<FakeTreeNode>(null, static n => n.Parent, static n => n.Tooltip);
+        var fromNull = GodotTooltipOverlay.FindGlobalTooltipTarget<FakeTreeNode>(hovered: null, static n => n.Parent, static n => n.Tooltip);
 
         Assert.Multiple(() =>
         {
             Assert.That(anchor, Is.EqualTo(new Rect2(200f, 150f, 14f, 18f)));
             Assert.That(sanitized, Is.EqualTo(new Rect2(0f, 10f, 0f, 0f)));
-            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(true, true, true), Is.True);
-            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(false, true, true), Is.False);
-            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(true, false, true), Is.False);
-            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(true, true, false), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(dismissOnInput: true, isVisible: true, isDismissingEvent: true), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(dismissOnInput: false, isVisible: true, isDismissingEvent: true), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(dismissOnInput: true, isVisible: false, isDismissingEvent: true), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldDismissTooltipOnInput(dismissOnInput: true, isVisible: true, isDismissingEvent: false), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldSuppressHoverForDragOrMouseHold(dismissWhileDragging: true, isGuiDragging: true, pressedMouseButtons: default), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldSuppressHoverForDragOrMouseHold(dismissWhileDragging: true, isGuiDragging: false, pressedMouseButtons: MouseButtonMask.Left), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldSuppressHoverForDragOrMouseHold(dismissWhileDragging: true, isGuiDragging: false, pressedMouseButtons: default), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldSuppressHoverForDragOrMouseHold(dismissWhileDragging: false, isGuiDragging: true, pressedMouseButtons: MouseButtonMask.Left), Is.False);
             Assert.That(fromLeaf.Target, Is.SameAs(root));
             Assert.That(fromLeaf.Text, Is.EqualTo("Root tooltip"));
             Assert.That(fromSelf.Target, Is.SameAs(selfWithTip));
@@ -355,10 +365,10 @@ public sealed class GodotUiPrimitivesV54Tests
 
         Assert.Multiple(() =>
         {
-            Assert.That(evictController.ActiveMessages.Select(static m => m.Text), Is.EqualTo(new[] { "high", "critical" }));
+            Assert.That(evictController.ActiveMessages.Select(static m => m.Text), Is.EqualTo(ExpectedEvictedActiveToasts));
             Assert.That(changeEvents, Is.GreaterThan(beforeShrink));
             Assert.Throws<ArgumentOutOfRangeException>(() => evictController.MaxVisible = 0);
-            Assert.That(activeAfterShrink, Is.EqualTo(new[] { "third" }));
+            Assert.That(activeAfterShrink, Is.EqualTo(ExpectedShrunkActiveToasts));
             Assert.That(queuedAfterShrink, Is.EqualTo(2));
             Assert.That(activeAfterExpand, Is.EqualTo(3));
             Assert.That(queuedAfterExpand, Is.EqualTo(0));
@@ -421,7 +431,7 @@ public sealed class GodotUiPrimitivesV54Tests
             Assert.That(color6.ToHex(), Is.EqualTo("#112233"));
             Assert.That(ok8, Is.True);
             Assert.That(color8.ToHex(includeAlpha: true), Is.EqualTo("#112233CC"));
-            Assert.That(GodotUiThemeExtensions.TryParseHexColor(null, out _), Is.False);
+            Assert.That(GodotUiThemeExtensions.TryParseHexColor(hex: null, out _), Is.False);
             Assert.That(GodotUiThemeExtensions.TryParseHexColor("", out _), Is.False);
             Assert.That(GodotUiThemeExtensions.TryParseHexColor("#12345", out _), Is.False);
             Assert.That(GodotUiThemeExtensions.TryParseHexColor("#GGGGGG", out _), Is.False);
@@ -471,10 +481,23 @@ public sealed class GodotUiPrimitivesV54Tests
             Assert.That(coordinator.CurrentPreset, Is.EqualTo(SampleTextPreset.Large));
             Assert.That(coordinator.CurrentScaleFactor, Is.EqualTo(20f / 16f).Within(1e-4f));
             Assert.That(presetChanges, Is.EqualTo(1));
-            Assert.That(requestedFontRoles, Is.EqualTo(new[] { SampleFontRole.Display, SampleFontRole.Mono }));
+            Assert.That(requestedFontRoles, Is.EqualTo(ExpectedFontRoles));
             Assert.Throws<ArgumentException>(() => coordinator.RegisterThemeFontSizeProperty(" ", "bold_font_size", SampleSizeTier.Body));
             Assert.Throws<ArgumentException>(() => coordinator.RegisterThemeFontRole("Label", SampleFontRole.Regular, " "));
             Assert.Throws<ArgumentNullException>(() => coordinator.Inner.RegisterThemeSyncHook(null!));
+        });
+
+        // 编译期无歧义守卫：验证旧版位置参数 Apply(control, 16, null) 不与 ApplyWithFontProvider 冲突。
+#pragma warning disable MA0003 // Deliberately verifies legacy positional null argument overload resolution.
+        static void LegacyCall(GodotTextScaleCoordinator<SampleSizeTier, SampleTextPreset> inner, Control ctrl) =>
+            inner.Apply(ctrl, 16, null);
+#pragma warning restore MA0003
+        static void ProviderCall(GodotTextScaleCoordinator<SampleSizeTier, SampleTextPreset> inner, Control ctrl) =>
+            inner.ApplyWithFontProvider(ctrl, 16, fontProvider: null);
+        Assert.Multiple(() =>
+        {
+            Assert.That((object?)(Action<GodotTextScaleCoordinator<SampleSizeTier, SampleTextPreset>, Control>)LegacyCall, Is.Not.Null);
+            Assert.That((object?)(Action<GodotTextScaleCoordinator<SampleSizeTier, SampleTextPreset>, Control>)ProviderCall, Is.Not.Null);
         });
     }
 
@@ -537,6 +560,343 @@ public sealed class GodotUiPrimitivesV54Tests
             Assert.That((object?)slide.OnUpdate, Is.Not.Null);
             Assert.Throws<ArgumentNullException>(() => TechStackSplashOptions.FromThemeTokens(null!));
         });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiInputBridge.FocusPolicyModeTracker{TControl}" /> 在键鼠启动即禁用默认 <c>FocusMode.All</c> 按钮、
+    ///     切入手柄时启用激活控件并跳过被覆盖的非激活视图、退出策略时精确恢复各控件原始焦点模式。
+    /// </summary>
+    [Test]
+    public void FocusPolicyModeTracker_ShouldDisableAllButtonsOnKbmSkipInactiveAndRestoreOriginals()
+    {
+        var tracker = new GodotUiInputBridge.FocusPolicyModeTracker<FakeFocusableControl>();
+        var normalButton = new FakeFocusableControl(Control.FocusModeEnum.All);
+        var clickButton = new FakeFocusableControl(Control.FocusModeEnum.Click);
+        var coveredButton = new FakeFocusableControl(Control.FocusModeEnum.None) { IsInInactiveView = true };
+
+        tracker.ApplyKeyboardMouse(
+            [normalButton, clickButton, coveredButton],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+
+        var kbmNormal = normalButton.FocusMode;
+        var kbmClick = clickButton.FocusMode;
+        var kbmCovered = coveredButton.FocusMode;
+
+        tracker.ApplyGamepad(
+            [normalButton, clickButton, coveredButton],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+
+        var padNormal = normalButton.FocusMode;
+        var padCovered = coveredButton.FocusMode;
+
+        tracker.ApplyKeyboardMouse(
+            [normalButton, clickButton],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+        var kbmAfterReturn = normalButton.FocusMode;
+
+        tracker.RestoreAll(
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static (c, mode) => c.FocusMode = mode);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(kbmNormal, Is.EqualTo(Control.FocusModeEnum.None));
+            Assert.That(kbmClick, Is.EqualTo(Control.FocusModeEnum.None));
+            Assert.That(kbmCovered, Is.EqualTo(Control.FocusModeEnum.None));
+            Assert.That(padNormal, Is.EqualTo(Control.FocusModeEnum.All));
+            Assert.That(padCovered, Is.EqualTo(Control.FocusModeEnum.None));
+            Assert.That(kbmAfterReturn, Is.EqualTo(Control.FocusModeEnum.None));
+            Assert.That(normalButton.FocusMode, Is.EqualTo(Control.FocusModeEnum.All));
+            Assert.That(clickButton.FocusMode, Is.EqualTo(Control.FocusModeEnum.Click));
+            Assert.That(tracker.TrackedCount, Is.Zero);
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotUiRoot.SelectActiveFocusRoot{TControl}" /> 锁定最顶层激活模态并排除被覆盖的非激活视图。</summary>
+    [Test]
+    public void GodotUiRoot_SelectActiveFocusRoot_ShouldPreferTopActiveModalAndIgnoreInactiveViews()
+    {
+        var basePage = new object();
+        var modalDialog = new object();
+        var hiddenModal = new object();
+
+        var selectedModal = GodotUiRoot.SelectActiveFocusRoot([
+            (basePage, IsModal: false, IsActive: false, IsVisible: true, Layer: 0, Order: 1L),
+            (modalDialog, IsModal: true, IsActive: true, IsVisible: true, Layer: 10, Order: 2L),
+            (hiddenModal, IsModal: true, IsActive: true, IsVisible: false, Layer: 20, Order: 3L),
+        ]);
+        var selectedNone = GodotUiRoot.SelectActiveFocusRoot([
+            (basePage, IsModal: false, IsActive: false, IsVisible: true, Layer: 0, Order: 1L),
+        ]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(selectedModal, Is.SameAs(modalDialog));
+            Assert.That(selectedNone, Is.Null);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 在取消动作内将未保存确认解耦至
+    ///     <see cref="UiService" /> 队列外部，使确认回调可安全调用 <see cref="IUiService.ShowDialogAsync{TResult}" /> 而不触发重入异常。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellCloseCoordinator_ShouldDecoupleConfirmDialogOutsideUiServiceQueue()
+    {
+        using var shellController = new SettingsShellController();
+        var section = new StubSection("audio");
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeRequestedCount = 0;
+        Func<CancellationToken, Task<bool>>? scheduledDetached = null;
+
+        var confirmRoute = new UiDialogRoute<bool>("confirm_unsaved", new UiRouteOptions { Kind = UiRouteKind.Window, Modal = true, AllowBack = true });
+        var settingsRoute = new UiRoute<string>("settings", new UiRouteOptions { Kind = UiRouteKind.Window, Modal = true, CapturedActions = UiInputActionMask.Cancel });
+        var dialogOpened = new TaskCompletionSource<UiDialogContext<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        IUiService? serviceRef = null;
+
+        var registry = new UiRegistry()
+            .Register(confirmRoute, (ctx, _) =>
+            {
+                dialogOpened.TrySetResult(ctx);
+                return Task.FromResult<IUiView>(new StubPlainView());
+            })
+            .Register(settingsRoute, (_, _, _) => Task.FromResult<IUiView>(new StubActionView(
+                action => action == UiInputAction.Cancel
+                    ? closeCoordinator.HandleCancelActionAsync(
+                        shellController,
+                        revertUnsavedChangesOnCancel: true,
+                        async () =>
+                        {
+                            var decision = await serviceRef!.ShowDialogAsync(confirmRoute).ConfigureAwait(false);
+                            return decision.Accepted && decision.Value ? SettingsCloseDecision.SaveAndClose : SettingsCloseDecision.Cancel;
+                        },
+                        () => closeRequestedCount++,
+                        detached => scheduledDetached = detached)
+                    : Task.FromResult(false))));
+
+        await using var uiService = new UiService(registry, new StubUiHost(), new InlineGameDispatcher());
+        serviceRef = uiService;
+        _ = await uiService.ShowAsync(settingsRoute, "open").ConfigureAwait(false);
+
+        var cancelConsumed = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(false);
+        Assert.That(cancelConsumed, Is.True);
+        Assert.That((object?)scheduledDetached, Is.Not.Null);
+
+        var detachedTask = scheduledDetached!(CancellationToken.None);
+        var activeDialogContext = await dialogOpened.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await activeDialogContext.CompleteAsync(result: true).ConfigureAwait(false);
+        var closeAllowed = await detachedTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(closeAllowed, Is.True);
+            Assert.That(closeRequestedCount, Is.EqualTo(1));
+            Assert.That(section.ApplyCalls, Is.EqualTo(1));
+            Assert.That(closeCoordinator.IsCloseConfirmationPending, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 对并发关闭请求去重共享唯一在途确认任务，
+    ///     并在确认期间忽略重复 Cancel 输入。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellCloseCoordinator_ShouldDeduplicateConcurrentCloseRequestsAndIgnoreRepeatCancel()
+    {
+        using var shellController = new SettingsShellController();
+        var section = new StubSection("audio");
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var confirmGate = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmCalls = 0;
+        var closeRequestedCount = 0;
+
+        var firstRequest = closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () =>
+            {
+                confirmCalls++;
+                return confirmGate.Task;
+            },
+            () => closeRequestedCount++,
+            CancellationToken.None);
+
+        var duplicateRequest = closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () =>
+            {
+                confirmCalls++;
+                return Task.FromResult(SettingsCloseDecision.DiscardAndClose);
+            },
+            () => closeRequestedCount++,
+            CancellationToken.None);
+
+        var repeatCancelConsumed = await closeCoordinator.HandleCancelActionAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => Task.FromResult(SettingsCloseDecision.DiscardAndClose),
+            () => closeRequestedCount++,
+            _ => Assert.Fail("Duplicate close must not be scheduled while confirmation is pending.")).ConfigureAwait(false);
+
+        confirmGate.TrySetResult(SettingsCloseDecision.SaveAndClose);
+        var firstAllowed = await firstRequest.ConfigureAwait(false);
+        var duplicateAllowed = await duplicateRequest.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(duplicateRequest, Is.SameAs(firstRequest));
+            Assert.That(repeatCancelConsumed, Is.True);
+            Assert.That(firstAllowed, Is.True);
+            Assert.That(duplicateAllowed, Is.True);
+            Assert.That(confirmCalls, Is.EqualTo(1));
+            Assert.That(closeRequestedCount, Is.EqualTo(1));
+            Assert.That(section.ApplyCalls, Is.EqualTo(1));
+            Assert.That(closeCoordinator.IsCloseConfirmationPending, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync" />
+    ///     在挂载被拒绝或取消时不提前隐藏控件，在非托管挂载中途抛错时恢复原始可见状态。
+    /// </summary>
+    [Test]
+    public async Task MountExternalViewWithVisibilityGuardAsync_ShouldPreserveVisibilityOnRejectionAndRestoreOnFailure()
+    {
+        var visible = true;
+        var handle = await GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync(
+            () => visible,
+            v => visible = v,
+            ownsControl: false,
+            () => Task.FromResult<IAsyncDisposable>(new NoOpDisposable())).ConfigureAwait(false);
+        await handle.DisposeAsync().ConfigureAwait(false);
+        var visibleAfterNoOp = visible;
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync(
+                () => visible,
+                v => visible = v,
+                ownsControl: false,
+                () =>
+                {
+                    visible = false;
+                    return Task.FromException<IAsyncDisposable>(new InvalidOperationException("Mid-open failure"));
+                })).ConfigureAwait(false);
+        var restoredForNonOwned = visible;
+
+        var ownedVisible = true;
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync(
+                () => ownedVisible,
+                v => ownedVisible = v,
+                ownsControl: true,
+                () =>
+                {
+                    ownedVisible = false;
+                    return Task.FromException<IAsyncDisposable>(new InvalidOperationException("Mid-open failure"));
+                })).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(visibleAfterNoOp, Is.True);
+            Assert.That(restoredForNonOwned, Is.True);
+            Assert.That(ownedVisible, Is.False);
+        });
+    }
+
+    private sealed class FakeFocusableControl(Control.FocusModeEnum focusMode)
+    {
+        public Control.FocusModeEnum FocusMode { get; set; } = focusMode;
+
+        public bool IsAlive { get; set; } = true;
+
+        public bool IsInInactiveView
+        {
+            get; set;
+        }
+    }
+
+    private sealed class StubPlainView : IUiView
+    {
+        public bool IsAlive => true;
+
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public void SetVisible(bool visible)
+        {
+        }
+
+        public void SetActive(bool active)
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class StubActionView(Func<UiInputAction, Task<bool>> onAction) : IUiView, IUiActionTarget
+    {
+        public bool IsAlive => true;
+
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public void SetVisible(bool visible)
+        {
+        }
+
+        public void SetActive(bool active)
+        {
+        }
+
+        public Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default) =>
+            onAction(action);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class StubUiHost : IUiHost
+    {
+        public void Attach(IUiView view, int layer, long order)
+        {
+        }
+
+        public void Detach(IUiView view)
+        {
+        }
+
+        public object? CaptureFocus() => null;
+
+        public void Focus(IUiView view)
+        {
+        }
+
+        public void RestoreFocus(object? bookmark)
+        {
+        }
+    }
+
+    private sealed class NoOpDisposable : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class FakeTreeNode(FakeTreeNode? parent, string? tooltip)

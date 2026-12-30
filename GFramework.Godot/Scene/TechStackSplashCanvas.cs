@@ -185,7 +185,7 @@ public partial class TechStackSplashCanvas : Control
 
     private void DrawMicroLabel(Font font, Vector2 center, float scale)
     {
-        var fontSize = Math.Max(10, (int)MathF.Round(12f * scale));
+        var fontSize = Math.Max(10, (int)MathF.Round(12f * scale, MidpointRounding.AwayFromZero));
         var tracking = 4.6f * scale;
         var totalWidth = MeasureTrackedWidth(font, _poweredByText, fontSize, tracking);
         var baselineY = center.Y - (36f * scale);
@@ -204,7 +204,7 @@ public partial class TechStackSplashCanvas : Control
         var iconGap = 13f * scale;
         var separatorPad = 24f * scale;
         var dividerHeight = 34f * scale;
-        var labelFontSize = Math.Max(14, (int)MathF.Round(24f * scale));
+        var labelFontSize = Math.Max(14, (int)MathF.Round(24f * scale, MidpointRounding.AwayFromZero));
         var engineTracking = 2.4f * scale;
         var frameworkTracking = 0.8f * scale;
 

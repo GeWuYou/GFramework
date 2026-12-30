@@ -4478,13 +4478,13 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `int ResolveSize(TRole role)` | 解析当前档位下指定语义角色的像素字号。 返回：解析后的像素字号。 |
 | 方法 | `int ResolveSize(TRole role, TPreset preset)` | 解析指定档位与语义角色的像素字号。 返回：解析后的像素字号。 |
 | 方法 | `int ResolveWindowTitleSize(TPreset? preset)` | 解析窗口/确认弹窗标题栏在指定或当前档位下的像素字号；未配置 `GodotTextScaleCoordinator<T1, T2>.WindowTitleRole` 时回退至默认正文角色。 返回：窗口标题栏像素字号。 |
-| 方法 | `void Apply(Control control, int baseFontSize, Func<Font?>? fontProvider, int minSize, int maxSize)` | 为单个控件应用任意正整数基准像素字号与自定义字体提供器（无需伪造语义角色枚举）， 并登记可卸载的场景树生命周期追踪以便后续档位切换或字体栈更新时同步重算。 |
 | 方法 | `void Apply(Control control, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | 为单个控件应用任意正整数基准像素字号（按当前档位比例缩放并钳制）与可选角色字体， 并登记可卸载的场景树生命周期追踪，以便后续切换档位时同步重算字号。 |
 | 方法 | `void Apply(Control control, TRole role)` | 为单个控件应用语义字号与可选角色字体，并登记可卸载的 `Node.TreeExiting` / `Node.TreeEntered` 自动追踪。 |
-| 方法 | `void Apply(Control control, TRole sizeRole, Func<Font?>? fontProvider)` | 为单个控件应用语义字号角色与自定义字体提供器（保持非均匀字号阶梯在档位切换时精确重算）， 并登记可卸载的场景树生命周期追踪。 |
 | 方法 | `void Apply(Control control, TRole sizeRole, TRole fontRole)` | 为单个控件应用正交的字号角色与字体角色（字号由 `sizeRole` 解析，字体由 `fontRole` 解析）， 并登记可卸载的场景树生命周期追踪。 |
 | 方法 | `void Apply(Window window, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | 为单个 `Window` 应用任意正整数基准像素标题字号与可选角色标题字体，并登记可卸载的场景树生命周期追踪。 |
 | 方法 | `void Apply(Window window, TRole role)` | 为单个 `Window`（含 `AcceptDialog` / `ConfirmationDialog`）应用标题栏 `title_font` 与 `title_font_size` 覆写，并登记可卸载的场景树生命周期追踪。 |
+| 方法 | `void ApplyWithFontProvider(Control control, int baseFontSize, Func<Font?>? fontProvider, int minSize, int maxSize)` | 为单个控件应用任意正整数基准像素字号与自定义字体提供器（无需伪造语义角色枚举，且与 `GodotTextScaleCoordinator<T1, T2>.Apply(Control, int, T?, int, int)` 保持零重载歧义）， 并登记可卸载的场景树生命周期追踪以便后续档位切换或字体栈更新时同步重算。 |
+| 方法 | `void ApplyWithFontProvider(Control control, TRole sizeRole, Func<Font?>? fontProvider)` | 为单个控件应用语义字号角色与自定义字体提供器（保持非均匀字号阶梯在档位切换时精确重算，且与 `GodotTextScaleCoordinator<T1, T2>.Apply(Control, int, T?, int, int)` 保持零重载歧义），并登记可卸载的场景树生命周期追踪。 |
 | 方法 | `void BindFontStack(GodotLocaleFontStack fontStack, bool applyToSceneTree)` | 将本文字缩放协调器与 `GodotLocaleFontStack` 双向联动： 立即把当前档位缩放倍率同步至字体栈，此后档位变化时自动推进字体栈缩放， 且语言字体栈完成 `GodotLocaleFontStack.LocaleSynced` 时自动触发场景树刷新与 `GodotTextScaleCoordinator<T1, T2>.FontStackSynced`。 |
 | 方法 | `void ConfigureWindowTitleSync(TRole windowTitleRole, IReadOnlyList<string>? windowTitleThemeTypes)` | 配置窗口与确认弹窗（`Window` / `AcceptDialog` / `ConfirmationDialog`）标题栏字体与字号同步策略。 |
 | 方法 | `void ConfigureWindowTitleSync(TRole windowTitleRole, IReadOnlyList<StringName> windowTitleThemeTypes)` | 使用预构造的 `StringName` 集合配置窗口与确认弹窗标题栏字体与字号同步策略。 |
@@ -4505,7 +4505,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotTextScaleCoordinator(TPreset initialPreset, TSizeTier defaultBodyTier, Func<TSizeTier, TPreset, int> sizeResolver, Func<TFontRole, Font?>? fontRoleResolver, Func<TPreset, TPreset>? presetNormalizer, Func<Font?>? defaultFontResolver, IReadOnlyList<StringName>? regularFontThemeTypes, IReadOnlyList<ValueTuple<StringName, TSizeTier>>? scaledThemeTypes)` | 初始化正交字号阶梯 × 字体角色文字缩放协调器。 |
+| 构造函数 | `GodotTextScaleCoordinator(TPreset initialPreset, TSizeTier defaultBodyTier, Func<TSizeTier, TPreset, int> sizeResolver, Func<TFontRole, Font?>? fontRoleResolver, Func<TPreset, TPreset>? presetNormalizer, Func<Font?>? defaultFontResolver, IReadOnlyList<StringName>? regularFontThemeTypes, IReadOnlyList<ValueTuple<StringName, TSizeTier>>? scaledThemeTypes)` | 支持正交“字号阶梯（`TSizeTier`）× 字体家族角色（`TFontRole`）”的 UI 文字缩放协调器： 无需将两个独立维度位打包进单一合成枚举，即可直接以 `GodotTextScaleCoordinator<T1, T2, T3>.Apply(Control, T, T2)` 绑定控件， 并复用 `GodotTextScaleCoordinator<T1, T2>` 的全部主题同步、窗口标题同步与场景树自动追踪能力。 |
 | 属性 | `float CurrentScaleFactor { get; }` | 获取当前档位相对于初始基准档位的正文缩放倍率。 |
 | 属性 | `GodotTextScaleCoordinator<TSizeTier, TPreset> Inner { get; }` | 获取底层按字号阶梯工作的协调器（用于高级主题钩子、窗口同步或字体栈绑定）。 |
 | 属性 | `int TrackedControlCount { get; }` | 获取当前已追踪的控件数量。 |
@@ -5472,6 +5472,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName HideActiveAutoHoverTooltip` | — |
 | 字段 | `static readonly StringName ResolveEffectiveTheme` | — |
 | 字段 | `static readonly StringName ShouldDismissTooltipOnInput` | — |
+| 字段 | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | — |
 | 字段 | `static readonly StringName ShowForControl` | — |
 | 字段 | `static readonly StringName SyncVisualState` | — |
 | 字段 | `static readonly StringName UpdateAutoHoverWatch` | — |
@@ -5533,7 +5534,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 
 `public class GodotUiInputBridge`
 
-`GodotUiInputBridge` 的事件驱动焦点策略实现（`UiFocusPolicy.GamepadOnly`）： 手柄模式下启用活跃焦点根内交互控件焦点并自动挂载 `GodotFocusHelper.AttachFocusScrollTracking(ScrollContainer, IEnumerable<Control>)`； 键鼠模式下释放非文本焦点并将托管控件恢复为 `FocusModeEnum.None`，零逐帧轮询开销。
+`GodotUiInputBridge` 的事件驱动焦点策略实现（`UiFocusPolicy.GamepadOnly`）： 手柄模式下仅对当前最顶层激活视图/模态内交互控件启用焦点并自动挂载 `GodotFocusHelper.AttachFocusScrollTracking(ScrollContainer, IEnumerable<Control>)`； 键鼠模式下将所有受管非文本交互控件（含默认 `FocusModeEnum.All` 按钮）切换为 `FocusModeEnum.None` 并释放非文本焦点； 离开该策略时精确恢复各控件原始 `FocusModeEnum`，零逐帧轮询且绝不穿透激活模态边界。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -5612,11 +5613,9 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName AttachDeviceAndFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName AttachFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName CaptureCurrentFocusOwner` | — |
-| 字段 | `static readonly StringName ClearGamepadOnlyFocusIfNeeded` | — |
 | 字段 | `static readonly StringName DetachDeviceAndFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName DetachFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName DisposePolicyScrollHandles` | — |
-| 字段 | `static readonly StringName EnableFocusAndAttachScrollTrackers` | — |
 | 字段 | `static readonly StringName FlushPendingFocusPolicySync` | — |
 | 字段 | `static readonly StringName ForwardBufferedActions` | — |
 | 字段 | `static readonly StringName GetEffectiveNavigationActions` | — |
@@ -5624,6 +5623,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName IsFocusableControl` | — |
 | 字段 | `static readonly StringName IsFocusRecoveryTrigger` | — |
 | 字段 | `static readonly StringName IsGamepadOnlyInteractiveControl` | — |
+| 字段 | `static readonly StringName IsTextInputControl` | — |
 | 字段 | `static readonly StringName NotifyExitedTree` | — |
 | 字段 | `static readonly StringName OnFocusPolicyChanged` | — |
 | 字段 | `static readonly StringName OnFocusPolicyTreeNodeChanged` | — |
@@ -5632,7 +5632,6 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName RequestFocusPolicySync` | — |
 | 字段 | `static readonly StringName ResolveActiveFocusRoot` | — |
 | 字段 | `static readonly StringName ResolveGlyphKey` | — |
-| 字段 | `static readonly StringName RestoreManagedControlsForAlwaysPolicy` | — |
 | 字段 | `static readonly StringName ShapeAxis` | — |
 | 字段 | `static readonly StringName ShapeStick` | — |
 | 字段 | `static readonly StringName ShouldDeferConfirmToFocusedControl` | — |
@@ -5660,7 +5659,6 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _policyHookedTree` | — |
 | 字段 | `static readonly StringName _policyHookedViewport` | — |
 | 字段 | `static readonly StringName _policySyncQueued` | — |
-| 字段 | `static readonly StringName _policyWasGamepadMode` | — |
 | 字段 | `static readonly StringName ActiveControllerFamily` | — |
 | 字段 | `static readonly StringName CancelAction` | — |
 | 字段 | `static readonly StringName ConfirmAction` | — |
@@ -5922,6 +5920,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName GetOrCreateLayer` | — |
 | 字段 | `static readonly StringName GetOrCreatePersistentOverlayLayer` | — |
 | 字段 | `static readonly StringName PruneDeadPersistentOverlays` | — |
+| 字段 | `static readonly StringName TryResolveActiveFocusRoot` | — |
 
 ### `GodotUiRoot.PropertyName` {#type-gframework-godot-ui-godotuiroot-propertyname}
 
@@ -6003,6 +6002,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `GodotUiView(Control control, UiRouteOptions options)` | — |
 | 构造函数 | `GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey)` | — |
+| 属性 | `bool IsActive { get; }` | — |
 | 属性 | `bool IsAlive { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool OwnsControl { get; }` | — |
 | 属性 | `bool RetainInstance { get; }` | — |
@@ -6394,7 +6394,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Task OpenAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 异步回滚所有未保存草稿。 返回：表示回滚完成的异步任务。 |
 | 方法 | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | 异步请求关闭设置外壳：按“活动分组/忙碌拦截 -&gt; 未保存确认回调或回滚策略 -&gt; 触发 `GodotSettingsShell.CloseRequested`”执行。 返回：允许关闭并已触发 `GodotSettingsShell.CloseRequested` 时返回 `true`；被取消或拦截保持打开返回 `false`。 |
+| 方法 | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | 异步请求关闭设置外壳：按“活动分组/忙碌拦截 -&gt; 去重共享的未保存确认回调或回滚策略 -&gt; 触发 `GodotSettingsShell.CloseRequested`”执行。 并发重复调用自动复用同一个在途确认任务，避免重叠弹窗或冲突提交。 返回：允许关闭并已触发 `GodotSettingsShell.CloseRequested` 时返回 `true`；被取消或拦截保持打开返回 `false`。 |
 | 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交共享草稿与所有脏分组变更。 返回：实际提交的单元数量。 |
 | 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
@@ -6444,6 +6444,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName OnResetPressed` | — |
 | 字段 | `static readonly StringName OnRevertPressed` | — |
 | 字段 | `static readonly StringName OnTabSelected` | — |
+| 字段 | `static readonly StringName RaiseCloseRequested` | — |
 | 字段 | `static readonly StringName RebuildTabs` | — |
 | 字段 | `static readonly StringName RefreshAll` | — |
 | 字段 | `static readonly StringName RefreshFooterTexts` | — |
@@ -6469,6 +6470,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName _applyButton` | — |
 | 字段 | `static readonly StringName _closeButton` | — |
 | 字段 | `static readonly StringName _contentHost` | — |
+| 字段 | `static readonly StringName _invokingCloseRequested` | — |
 | 字段 | `static readonly StringName _resetButton` | — |
 | 字段 | `static readonly StringName _revertButton` | — |
 | 字段 | `static readonly StringName _scrollContainer` | — |

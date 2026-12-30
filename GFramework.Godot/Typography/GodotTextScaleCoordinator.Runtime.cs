@@ -43,14 +43,14 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
     }
 
     /// <summary>
-    ///     为单个控件应用语义字号角色与自定义字体提供器（保持非均匀字号阶梯在档位切换时精确重算），
-    ///     并登记可卸载的场景树生命周期追踪。
+    ///     为单个控件应用语义字号角色与自定义字体提供器（保持非均匀字号阶梯在档位切换时精确重算，且与
+    ///     <see cref="Apply(Control, int, TRole?, int, int)" /> 保持零重载歧义），并登记可卸载的场景树生命周期追踪。
     /// </summary>
     /// <param name="control">目标控件。</param>
     /// <param name="sizeRole">用于解析像素字号的语义角色。</param>
     /// <param name="fontProvider">可选动态字体提供器；为空时回退至默认正文字体。</param>
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
-    public void Apply(Control control, TRole sizeRole, Func<Font?>? fontProvider)
+    public void ApplyWithFontProvider(Control control, TRole sizeRole, Func<Font?>? fontProvider)
     {
         ArgumentNullException.ThrowIfNull(control);
         var entry = GetOrCreateControlEntry(control);
@@ -60,7 +60,8 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
     }
 
     /// <summary>
-    ///     为单个控件应用任意正整数基准像素字号与自定义字体提供器（无需伪造语义角色枚举），
+    ///     为单个控件应用任意正整数基准像素字号与自定义字体提供器（无需伪造语义角色枚举，且与
+    ///     <see cref="Apply(Control, int, TRole?, int, int)" /> 保持零重载歧义），
     ///     并登记可卸载的场景树生命周期追踪以便后续档位切换或字体栈更新时同步重算。
     /// </summary>
     /// <param name="control">目标控件。</param>
@@ -69,7 +70,7 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
     /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
     /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
-    public void Apply(
+    public void ApplyWithFontProvider(
         Control control,
         int baseFontSize,
         Func<Font?>? fontProvider,

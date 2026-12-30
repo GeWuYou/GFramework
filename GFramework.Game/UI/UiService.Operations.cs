@@ -131,11 +131,11 @@ public sealed partial class UiService
 
         try
         {
-            await QueueAsync(async _ =>
+            await QueueAsync(async ct =>
             {
                 if (Find(handle) is { } entry)
                 {
-                    await CloseEntryAsync(entry).ConfigureAwait(true);
+                    await CloseEntryAsync(entry, cancelled: ct).ConfigureAwait(true);
                 }
 
                 return true;

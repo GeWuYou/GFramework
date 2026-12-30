@@ -21,6 +21,25 @@ namespace GFramework.Godot.Tests.Host;
 [Category("Integration")]
 public sealed class GodotRuntimeV54Tests
 {
+    private static readonly string[] ExpectedLifecycleOrder =
+    [
+        "resolve-handler",
+        "register-handler",
+        "bind-gameplay-pause",
+        "attach-bridge",
+        "dispose-gameplay-pause",
+        "unregister-handler",
+        "detach-bridge",
+    ];
+
+    private static readonly string[] ExpectedRollbackOrder =
+    [
+        "register-handler",
+        "bind-before-failure",
+        "rolled-back-binding",
+        "unregister-handler",
+    ];
+
     /// <summary>验证接收 <c>Action&lt;UiRegistry, IServiceProvider&gt;</c> 的重载可从容器解析依赖并完成路由注册。</summary>
     [Test]
     public async Task AddGodotGameRuntime_WithDiRouteCallback_ShouldResolveDependencies()
@@ -242,18 +261,7 @@ public sealed class GodotRuntimeV54Tests
         await lifecycle.InitializeAsync().ConfigureAwait(false);
         await lifecycle.DestroyAsync().ConfigureAwait(false);
 
-        Assert.That(
-            events,
-            Is.EqualTo(new[]
-            {
-                "resolve-handler",
-                "register-handler",
-                "bind-gameplay-pause",
-                "attach-bridge",
-                "dispose-gameplay-pause",
-                "unregister-handler",
-                "detach-bridge",
-            }));
+        Assert.That(events, Is.EqualTo(ExpectedLifecycleOrder));
     }
 
     /// <summary>
@@ -285,9 +293,7 @@ public sealed class GodotRuntimeV54Tests
             failingLifecycle.InitializeAsync()).ConfigureAwait(false);
         await failingLifecycle.DestroyAsync().ConfigureAwait(false);
 
-        Assert.That(
-            rollbackEvents,
-            Is.EqualTo(new[] { "register-handler", "bind-before-failure", "rolled-back-binding", "unregister-handler" }));
+        Assert.That(rollbackEvents, Is.EqualTo(ExpectedRollbackOrder));
     }
 
     private sealed record StubRouteDependency(string Token);

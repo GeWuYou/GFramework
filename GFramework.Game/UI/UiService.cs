@@ -252,22 +252,18 @@ public sealed partial class UiService : IUiService
     public Task StopAsync()
     {
         RejectReentrancy();
-        Task stopTask;
-        UiSnapshot? stoppingSnapshot = null;
         lock (_queueLock)
         {
-            var wasStopping = _stopping;
-            _stopping = true;
-            if (!wasStopping)
+            if (!_stopping)
             {
-                stoppingSnapshot = Snapshot with
+                _stopping = true;
+                Volatile.Write(ref _snapshot, Snapshot with
                 {
                     IsStopping = true,
-                };
-                Volatile.Write(ref _snapshot, stoppingSnapshot);
+                });
             }
 
-            stopTask = _stopTask ??= AppendAsync(async _ =>
+            return _stopTask ??= AppendAsync(async _ =>
             {
                 var errors = new List<Exception>();
                 try
@@ -301,13 +297,6 @@ public sealed partial class UiService : IUiService
                 return true;
             }, CancellationToken.None);
         }
-
-        if (stoppingSnapshot is not null)
-        {
-            NotifySnapshotChanged(stoppingSnapshot);
-        }
-
-        return stopTask;
     }
 
     /// <inheritdoc />

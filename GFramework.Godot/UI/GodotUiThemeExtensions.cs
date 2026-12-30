@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 
 namespace GFramework.Godot.UI;
 
@@ -205,11 +204,11 @@ public static class GodotUiThemeExtensions
         var b = ToByteChannel(color.B);
         if (!includeAlpha)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"#{r:X2}{g:X2}{b:X2}");
+            return $"#{r:X2}{g:X2}{b:X2}";
         }
 
         var a = ToByteChannel(color.A);
-        return string.Create(CultureInfo.InvariantCulture, $"#{r:X2}{g:X2}{b:X2}{a:X2}");
+        return $"#{r:X2}{g:X2}{b:X2}{a:X2}";
     }
 
     /// <summary>
@@ -288,7 +287,7 @@ public static class GodotUiThemeExtensions
             return 0;
         }
 
-        return (byte)Math.Clamp((int)MathF.Round(channel * 255f), 0, 255);
+        return (byte)Math.Clamp((int)MathF.Round(channel * 255f, MidpointRounding.AwayFromZero), 0, 255);
     }
 
     private static bool TryParseHexByte(char high, char low, out byte value)

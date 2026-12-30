@@ -13,46 +13,38 @@ namespace GFramework.Godot.Typography;
 /// <typeparam name="TSizeTier">语义字号阶梯枚举（例如 Micro / Caption / Body / Title）。</typeparam>
 /// <typeparam name="TFontRole">字体家族角色枚举（例如 Body / Bold / Display / Tabular）。</typeparam>
 /// <typeparam name="TPreset">全局文字缩放档位枚举（例如 Compact / Standard / Large）。</typeparam>
-public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset> : IDisposable
+/// <param name="initialPreset">初始全局文字缩放档位。</param>
+/// <param name="defaultBodyTier">用作 <see cref="Theme.DefaultFontSize" /> 的默认正文字号阶梯。</param>
+/// <param name="sizeResolver">按字号阶梯与缩放档位解析像素字号的委托。</param>
+/// <param name="fontRoleResolver">可选按字体角色解析 <see cref="Font" /> 的委托。</param>
+/// <param name="presetNormalizer">可选档位归一化委托。</param>
+/// <param name="defaultFontResolver">可选默认正文字体解析委托。</param>
+/// <param name="regularFontThemeTypes">需要同步应用默认字体的主题控件类型集合。</param>
+/// <param name="scaledThemeTypes">需要同步应用语义字号的主题控件类型与阶梯映射集合。</param>
+public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset>(
+    TPreset initialPreset,
+    TSizeTier defaultBodyTier,
+    Func<TSizeTier, TPreset, int> sizeResolver,
+    Func<TFontRole, Font?>? fontRoleResolver = null,
+    Func<TPreset, TPreset>? presetNormalizer = null,
+    Func<Font?>? defaultFontResolver = null,
+    IReadOnlyList<StringName>? regularFontThemeTypes = null,
+    IReadOnlyList<(StringName ThemeType, TSizeTier Tier)>? scaledThemeTypes = null) : IDisposable
     where TSizeTier : struct, Enum
     where TFontRole : struct, Enum
     where TPreset : struct, Enum
 {
-    private readonly GodotTextScaleCoordinator<TSizeTier, TPreset> _inner;
-    private readonly Func<TFontRole, Font?>? _fontRoleResolver;
+    private readonly GodotTextScaleCoordinator<TSizeTier, TPreset> _inner = new(
+        initialPreset,
+        defaultBodyTier,
+        sizeResolver,
+        presetNormalizer,
+        roleFontResolver: null,
+        defaultFontResolver,
+        regularFontThemeTypes,
+        scaledThemeTypes);
 
-    /// <summary>
-    ///     初始化正交字号阶梯 × 字体角色文字缩放协调器。
-    /// </summary>
-    /// <param name="initialPreset">初始全局文字缩放档位。</param>
-    /// <param name="defaultBodyTier">用作 <see cref="Theme.DefaultFontSize" /> 的默认正文字号阶梯。</param>
-    /// <param name="sizeResolver">按字号阶梯与缩放档位解析像素字号的委托。</param>
-    /// <param name="fontRoleResolver">可选按字体角色解析 <see cref="Font" /> 的委托。</param>
-    /// <param name="presetNormalizer">可选档位归一化委托。</param>
-    /// <param name="defaultFontResolver">可选默认正文字体解析委托。</param>
-    /// <param name="regularFontThemeTypes">需要同步应用默认字体的主题控件类型集合。</param>
-    /// <param name="scaledThemeTypes">需要同步应用语义字号的主题控件类型与阶梯映射集合。</param>
-    public GodotTextScaleCoordinator(
-        TPreset initialPreset,
-        TSizeTier defaultBodyTier,
-        Func<TSizeTier, TPreset, int> sizeResolver,
-        Func<TFontRole, Font?>? fontRoleResolver = null,
-        Func<TPreset, TPreset>? presetNormalizer = null,
-        Func<Font?>? defaultFontResolver = null,
-        IReadOnlyList<StringName>? regularFontThemeTypes = null,
-        IReadOnlyList<(StringName ThemeType, TSizeTier Tier)>? scaledThemeTypes = null)
-    {
-        _fontRoleResolver = fontRoleResolver;
-        _inner = new GodotTextScaleCoordinator<TSizeTier, TPreset>(
-            initialPreset,
-            defaultBodyTier,
-            sizeResolver,
-            presetNormalizer,
-            roleFontResolver: null,
-            defaultFontResolver,
-            regularFontThemeTypes,
-            scaledThemeTypes);
-    }
+    private readonly Func<TFontRole, Font?>? _fontRoleResolver = fontRoleResolver;
 
     /// <summary>获取当前生效的全局文字字号档位。</summary>
     public TPreset CurrentPreset => _inner.CurrentPreset;
@@ -106,7 +98,7 @@ public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset> : I
     public void Apply(Control control, TSizeTier sizeTier, TFontRole fontRole)
     {
         ArgumentNullException.ThrowIfNull(control);
-        _inner.Apply(control, sizeTier, fontProvider: () => _fontRoleResolver?.Invoke(fontRole));
+        _inner.ApplyWithFontProvider(control, sizeTier, fontProvider: () => _fontRoleResolver?.Invoke(fontRole));
     }
 
     /// <summary>
@@ -126,7 +118,7 @@ public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset> : I
         int maxSize = 96)
     {
         ArgumentNullException.ThrowIfNull(control);
-        _inner.Apply(control, baseFontSize, fontProvider: () => _fontRoleResolver?.Invoke(fontRole), minSize, maxSize);
+        _inner.ApplyWithFontProvider(control, baseFontSize, fontProvider: () => _fontRoleResolver?.Invoke(fontRole), minSize, maxSize);
     }
 
     /// <summary>

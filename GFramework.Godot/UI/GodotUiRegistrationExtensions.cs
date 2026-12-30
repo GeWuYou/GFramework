@@ -636,10 +636,55 @@ public static class GodotUiRegistrationExtensions
             Kind = UiRouteKind.Window,
             RetainInstance = false,
         };
-        var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey);
-        return string.IsNullOrWhiteSpace(routeKey)
-            ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
-            : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken);
+        var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey, hideImmediately: false);
+        return MountExternalViewWithVisibilityGuardAsync(
+            getVisible: () => GodotObject.IsInstanceValid(control) && control.Visible,
+            setVisible: visible =>
+            {
+                if (GodotObject.IsInstanceValid(control) && !control.IsQueuedForDeletion())
+                {
+                    control.Visible = visible;
+                }
+            },
+            ownsControl,
+            () => string.IsNullOrWhiteSpace(routeKey)
+                ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
+                : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken));
+    }
+
+    /// <summary>
+    ///     保护外部控件在挂载被拒绝、取消或异常中断时不被意外隐藏（纯托管可测试辅助）：
+    ///     挂载前延迟修改可见性，若挂载失败且调用方保留控件所有权则恢复原有可见状态。
+    /// </summary>
+    /// <param name="getVisible">读取控件原始可见性的委托。</param>
+    /// <param name="setVisible">恢复控件可见性的委托。</param>
+    /// <param name="ownsControl">框架是否接管控件所有权。</param>
+    /// <param name="mountAsync">实际提交至 <see cref="IUiService" /> 的异步挂载委托。</param>
+    /// <returns>成功挂载后的卸载句柄。</returns>
+    internal static async Task<IAsyncDisposable> MountExternalViewWithVisibilityGuardAsync(
+        Func<bool> getVisible,
+        Action<bool> setVisible,
+        bool ownsControl,
+        Func<Task<IAsyncDisposable>> mountAsync)
+    {
+        ArgumentNullException.ThrowIfNull(getVisible);
+        ArgumentNullException.ThrowIfNull(setVisible);
+        ArgumentNullException.ThrowIfNull(mountAsync);
+
+        var wasVisible = getVisible();
+        try
+        {
+            return await mountAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            if (!ownsControl && getVisible() != wasVisible)
+            {
+                setVisible(wasVisible);
+            }
+
+            throw;
+        }
     }
 
     private static void RegisterGodotSceneCore<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route,

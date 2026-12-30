@@ -16,6 +16,8 @@ namespace GFramework.Game.Tests.UI;
 [Category("Unit")]
 public sealed class UiServiceExternalAndSnapshotTests
 {
+    private static readonly string[] ExpectedOpenRouteKeys = ["hud", "external-modal"];
+
     /// <summary>
     ///     Verifies that an externally mounted view participates in modal blocking, pause-while-visible,
     ///     and idempotent handle disposal without disposing the caller-owned view.
@@ -49,7 +51,7 @@ public sealed class UiServiceExternalAndSnapshotTests
         Assert.Multiple(() =>
         {
             Assert.That(service.IsOpen("external-modal"), Is.True);
-            Assert.That(service.Snapshot.Views.Select(static view => view.RouteKey), Is.EqualTo(new[] { "hud", "external-modal" }));
+            Assert.That(service.Snapshot.Views.Select(static view => view.RouteKey), Is.EqualTo(ExpectedOpenRouteKeys));
             Assert.That(externalView.OpenCount, Is.EqualTo(1));
             Assert.That(externalView.Visible, Is.True);
             Assert.That(externalView.Active, Is.True);
@@ -322,8 +324,75 @@ public sealed class UiServiceExternalAndSnapshotTests
         });
     }
 
+    /// <summary>
+    ///     Verifies that calling <see cref="UiService.StopAsync" /> while an open mutation is in flight
+    ///     closes admission immediately while publishing <see cref="IUiService.SnapshotChanged" />
+    ///     strictly in order without concurrent out-of-order subscriber invocations.
+    /// </summary>
+    [Test]
+    public async Task StopAsync_DuringInFlightOpen_ShouldPublishSnapshotChangedInOrderWithoutConcurrency()
+    {
+        var enteredOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var route = new UiRoute<string>("slow-page");
+        var view = new StubUiView
+        {
+            OpenAction = async _ =>
+            {
+                enteredOpen.TrySetResult();
+                await releaseOpen.Task.ConfigureAwait(false);
+            },
+        };
+        var registry = new UiRegistry().Register(route, (_, _, _) => Task.FromResult<IUiView>(view));
+        await using var service = new UiService(registry, new StubUiHost(), new InlineGameDispatcher());
+
+        var concurrentOverlapDetected = false;
+        var inCallback = 0;
+        var snapshots = new List<UiStackSnapshot>();
+        service.SnapshotChanged += snapshot =>
+        {
+            if (Interlocked.Increment(ref inCallback) > 1)
+            {
+                concurrentOverlapDetected = true;
+            }
+
+            try
+            {
+                snapshots.Add(snapshot);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref inCallback);
+            }
+        };
+
+        var openTask = service.PushAsync(route, "start");
+        await enteredOpen.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var stopTask = service.StopAsync();
+        var immediateStoppingState = service.Snapshot.IsStopping;
+        var countBeforeRelease = snapshots.Count;
+
+        releaseOpen.TrySetResult();
+        await Task.WhenAll(openTask, stopTask).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(immediateStoppingState, Is.True);
+            Assert.That(concurrentOverlapDetected, Is.False);
+            Assert.That(snapshots.Count, Is.GreaterThan(countBeforeRelease));
+            Assert.That(snapshots[^1].IsStopping, Is.True);
+            Assert.That(snapshots[^1].Views, Is.Empty);
+        });
+    }
+
     private sealed class StubUiView : IUiView, IUiActionTarget
     {
+        public Func<CancellationToken, Task>? OpenAction
+        {
+            get; set;
+        }
+
         public Func<UiInputAction, CancellationToken, Task<bool>>? Action
         {
             get; set;
@@ -359,7 +428,7 @@ public sealed class UiServiceExternalAndSnapshotTests
         public Task OpenAsync(CancellationToken cancellationToken = default)
         {
             OpenCount++;
-            return Task.CompletedTask;
+            return OpenAction?.Invoke(cancellationToken) ?? Task.CompletedTask;
         }
 
         public Task CloseAsync(CancellationToken cancellationToken = default)

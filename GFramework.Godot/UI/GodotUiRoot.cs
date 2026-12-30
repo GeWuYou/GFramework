@@ -539,6 +539,110 @@ public partial class GodotUiRoot : Node, IUiHost
             viewportContext: this);
     }
 
+    /// <summary>
+    ///     解析当前最顶层可见且处于激活态（未被上层模态覆盖）的 UI 视图根控件，供焦点策略优先锁定模态焦点边界。
+    /// </summary>
+    /// <returns>最顶层激活视图控件；若当前无可见激活 UI 视图则返回 <see langword="null" />。</returns>
+    internal Control? TryResolveActiveFocusRoot()
+    {
+        if (_mounts.Count == 0)
+        {
+            return null;
+        }
+
+        var candidates = new List<(Control Control, bool IsModal, bool IsActive, bool IsVisible, int Layer, long Order)>(_mounts.Count);
+        foreach (var record in _mounts.Values)
+        {
+            if (!record.View.IsAlive ||
+                !GodotObject.IsInstanceValid(record.Mount) ||
+                !GodotObject.IsInstanceValid(record.View.Control))
+            {
+                continue;
+            }
+
+            candidates.Add((
+                record.View.Control,
+                record.View.Options.Modal,
+                record.View.IsActive,
+                record.Mount.Visible && record.View.Control.Visible,
+                record.Layer,
+                record.Order));
+        }
+
+        return SelectActiveFocusRoot(candidates);
+    }
+
+    /// <summary>
+    ///     收集当前所有处于非激活态（例如已被上层模态禁用）的视图挂载节点与控件根节点，
+    ///     防止焦点策略遍历越过模态边界重新启用被覆盖视图的交互控件。
+    /// </summary>
+    /// <returns>应跳过遍历的非激活视图根节点集合。</returns>
+    internal HashSet<Node> CollectInactiveViewRoots()
+    {
+        var inactive = new HashSet<Node>();
+        foreach (var record in _mounts.Values)
+        {
+            if (!record.View.IsAlive || record.View.IsActive)
+            {
+                continue;
+            }
+
+            if (GodotObject.IsInstanceValid(record.Mount))
+            {
+                inactive.Add(record.Mount);
+            }
+
+            if (GodotObject.IsInstanceValid(record.View.Control))
+            {
+                inactive.Add(record.View.Control);
+            }
+        }
+
+        return inactive;
+    }
+
+    /// <summary>
+    ///     从已挂载视图快照集合中挑选最顶层激活焦点根（纯托管可测试辅助）：
+    ///     仅考虑可见且激活的视图，优先选择最高 <c>(Layer, Order)</c> 的模态视图，其次选择最高激活普通视图。
+    /// </summary>
+    /// <typeparam name="TControl">控件抽象类型。</typeparam>
+    /// <param name="views">已挂载视图元数据列表。</param>
+    /// <returns>应作为焦点根的目标控件；无激活可见视图时返回 <see langword="null" />。</returns>
+    internal static TControl? SelectActiveFocusRoot<TControl>(
+        IReadOnlyList<(TControl Control, bool IsModal, bool IsActive, bool IsVisible, int Layer, long Order)> views)
+        where TControl : class
+    {
+        ArgumentNullException.ThrowIfNull(views);
+        (TControl Control, bool IsModal, bool IsActive, bool IsVisible, int Layer, long Order)? bestModal = null;
+        (TControl Control, bool IsModal, bool IsActive, bool IsVisible, int Layer, long Order)? bestAny = null;
+
+        for (var i = 0; i < views.Count; i++)
+        {
+            var item = views[i];
+            if (!item.IsVisible || !item.IsActive)
+            {
+                continue;
+            }
+
+            if (item.IsModal &&
+                (bestModal is null ||
+                 item.Layer > bestModal.Value.Layer ||
+                 (item.Layer == bestModal.Value.Layer && item.Order > bestModal.Value.Order)))
+            {
+                bestModal = item;
+            }
+
+            if (bestAny is null ||
+                item.Layer > bestAny.Value.Layer ||
+                (item.Layer == bestAny.Value.Layer && item.Order > bestAny.Value.Order))
+            {
+                bestAny = item;
+            }
+        }
+
+        return bestModal?.Control ?? bestAny?.Control;
+    }
+
     private Control? FindTopVisibleModalControl()
     {
         MountRecord? top = null;

@@ -3,28 +3,29 @@
 
 using System.Diagnostics.CodeAnalysis;
 using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.UI;
 using GFramework.Godot.Input;
 
 namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     <see cref="GodotUiInputBridge" /> 的事件驱动焦点策略实现（<see cref="UiFocusPolicy.GamepadOnly" />）：
-///     手柄模式下启用活跃焦点根内交互控件焦点并自动挂载 <see cref="GodotFocusHelper.AttachFocusScrollTracking" />；
-///     键鼠模式下释放非文本焦点并将托管控件恢复为 <see cref="Control.FocusModeEnum.None" />，零逐帧轮询开销。
+///     手柄模式下仅对当前最顶层激活视图/模态内交互控件启用焦点并自动挂载 <see cref="GodotFocusHelper.AttachFocusScrollTracking" />；
+///     键鼠模式下将所有受管非文本交互控件（含默认 <see cref="Control.FocusModeEnum.All" /> 按钮）切换为 <see cref="Control.FocusModeEnum.None" /> 并释放非文本焦点；
+///     离开该策略时精确恢复各控件原始 <see cref="Control.FocusModeEnum" />，零逐帧轮询且绝不穿透激活模态边界。
 /// </summary>
 public partial class GodotUiInputBridge
 {
     /// <summary>自定义非标准控件声明参与手柄焦点管理的元数据键名。</summary>
     public const string GamepadFocusableMetaKey = "gf_gamepad_focusable";
 
-    private readonly List<Control> _policyManagedControls = [];
-    private readonly HashSet<ulong> _policyManagedIds = [];
+    private readonly FocusPolicyModeTracker<Control> _focusPolicyTracker = new();
     private readonly HashSet<ulong> _policyTrackedScrollIds = [];
     private readonly List<IDisposable> _policyScrollHandles = [];
     private SceneTree? _policyHookedTree;
     private Viewport? _policyHookedViewport;
+    private IUiService? _policyHookedService;
     private bool _policyDeviceHooked;
-    private bool _policyWasGamepadMode;
     private bool _policySyncQueued;
 
     /// <summary>
@@ -53,21 +54,23 @@ public partial class GodotUiInputBridge
             return;
         }
 
-        if (!GodotUiInputBridgeController.ShouldEnableInteractiveFocus(FocusPolicy, CurrentDevice.DeviceKind))
+        var inactiveRoots = ResolveInactiveViewRoots();
+        var focusRoot = ResolveActiveFocusRoot();
+        var enableFocus = GodotUiInputBridgeController.ShouldEnableInteractiveFocus(FocusPolicy, CurrentDevice.DeviceKind);
+
+        if (!enableFocus)
         {
-            ClearGamepadOnlyFocusIfNeeded();
+            ApplyKeyboardMouseFocusPolicy(focusRoot, inactiveRoots);
             return;
         }
 
-        _policyWasGamepadMode = true;
-        var focusRoot = ResolveActiveFocusRoot();
         if (focusRoot is null || !IsInstanceValid(focusRoot) || !focusRoot.IsVisibleInTree())
         {
             ReleaseNonTextFocus();
             return;
         }
 
-        EnableFocusAndAttachScrollTrackers(focusRoot);
+        ApplyGamepadFocusPolicy(focusRoot, inactiveRoots);
         var focusables = GodotFocusHelper.CollectFocusableControls(focusRoot);
         if (focusables.Count == 0)
         {
@@ -96,7 +99,7 @@ public partial class GodotUiInputBridge
         _joyConnectionSubscription?.Dispose();
         _joyConnectionSubscription = null;
         DetachFocusPolicyHooks();
-        ClearGamepadOnlyFocusIfNeeded();
+        RestoreTrackedFocusModes(ResolveInactiveViewRoots());
         DisposePolicyScrollHandles();
     }
 
@@ -116,7 +119,7 @@ public partial class GodotUiInputBridge
         }
 
         DetachFocusPolicyHooks();
-        RestoreManagedControlsForAlwaysPolicy();
+        RestoreTrackedFocusModes(ResolveInactiveViewRoots());
         DisposePolicyScrollHandles();
     }
 
@@ -127,6 +130,12 @@ public partial class GodotUiInputBridge
         {
             _controller.DeviceChanged += OnFocusPolicyDeviceChanged;
             _policyDeviceHooked = true;
+        }
+
+        if (_policyHookedService is null && Service is { } service)
+        {
+            _policyHookedService = service;
+            _policyHookedService.SnapshotChanged += OnFocusPolicyUiSnapshotChanged;
         }
 
         if (_policyHookedTree is null)
@@ -142,10 +151,7 @@ public partial class GodotUiInputBridge
         if (_policyHookedViewport is null)
         {
             _policyHookedViewport = GetViewport();
-            if (_policyHookedViewport is not null)
-            {
-                _policyHookedViewport.GuiFocusChanged += OnFocusPolicyViewportFocusChanged;
-            }
+            _policyHookedViewport?.GuiFocusChanged += OnFocusPolicyViewportFocusChanged;
         }
     }
 
@@ -157,6 +163,9 @@ public partial class GodotUiInputBridge
             _controller.DeviceChanged -= OnFocusPolicyDeviceChanged;
             _policyDeviceHooked = false;
         }
+
+        _policyHookedService?.SnapshotChanged -= OnFocusPolicyUiSnapshotChanged;
+        _policyHookedService = null;
 
         if (_policyHookedTree is not null)
         {
@@ -201,10 +210,19 @@ public partial class GodotUiInputBridge
         SyncFocusPolicyState();
     }
 
+    [ExcludeFromCodeCoverage(Justification = "Handles live UI stack snapshot updates.")]
+    private void OnFocusPolicyUiSnapshotChanged(UiStackSnapshot snapshot)
+    {
+        if (!snapshot.IsStopping)
+        {
+            RequestFocusPolicySync();
+        }
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Handles live SceneTree NodeAdded/NodeRemoved signals.")]
     private void OnFocusPolicyTreeNodeChanged(Node node)
     {
-        if (node is Control or CanvasLayer && CurrentDevice.DeviceKind == InputDeviceKind.Gamepad)
+        if (node is Control or CanvasLayer)
         {
             RequestFocusPolicySync();
         }
@@ -215,6 +233,11 @@ public partial class GodotUiInputBridge
     {
         if (CurrentDevice.DeviceKind != InputDeviceKind.Gamepad)
         {
+            if (focused is not null && IsInstanceValid(focused) && !IsTextInputControl(focused))
+            {
+                focused.ReleaseFocus();
+            }
+
             return;
         }
 
@@ -232,7 +255,19 @@ public partial class GodotUiInputBridge
             return resolved;
         }
 
-        if (GetParent() is Control parentControl && IsInstanceValid(parentControl))
+        if (GetParent() is GodotUiRoot uiRoot && IsInstanceValid(uiRoot))
+        {
+            if (uiRoot.TryResolveActiveFocusRoot() is { } activeUiView)
+            {
+                return activeUiView;
+            }
+
+            if (uiRoot.SceneMountRoot is Control sceneControl && IsInstanceValid(sceneControl))
+            {
+                return sceneControl;
+            }
+        }
+        else if (GetParent() is Control parentControl && IsInstanceValid(parentControl))
         {
             return parentControl;
         }
@@ -240,97 +275,38 @@ public partial class GodotUiInputBridge
         return GetTree()?.CurrentScene as Control;
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusMode.")]
-    private void ClearGamepadOnlyFocusIfNeeded()
-    {
-        if (!_policyWasGamepadMode && _policyManagedControls.Count == 0)
-        {
-            ReleaseNonTextFocus();
-            return;
-        }
+    [ExcludeFromCodeCoverage(Justification = "Inspects GodotUiRoot for covered inactive views.")]
+    private HashSet<Node>? ResolveInactiveViewRoots() =>
+        GetParent() is GodotUiRoot uiRoot && IsInstanceValid(uiRoot)
+            ? uiRoot.CollectInactiveViewRoots()
+            : null;
 
-        _policyWasGamepadMode = false;
+    [ExcludeFromCodeCoverage(Justification = "Applies KB/M focus suppression across active controls.")]
+    private void ApplyKeyboardMouseFocusPolicy(Control? focusRoot, HashSet<Node>? inactiveRoots)
+    {
         ReleaseNonTextFocus();
+        var discovered = focusRoot is not null && IsInstanceValid(focusRoot) && focusRoot.IsVisibleInTree()
+            ? CollectPolicyControls(focusRoot, inactiveRoots, collectScrolls: false, out _)
+            : [];
 
-        for (var i = 0; i < _policyManagedControls.Count; i++)
-        {
-            var ctrl = _policyManagedControls[i];
-            if (IsInstanceValid(ctrl) && ctrl is not LineEdit and not TextEdit and not CodeEdit)
-            {
-                ctrl.FocusMode = Control.FocusModeEnum.None;
-            }
-        }
-
-        _policyManagedControls.Clear();
-        _policyManagedIds.Clear();
+        _focusPolicyTracker.ApplyKeyboardMouse(
+            discovered,
+            isAlive: static c => IsInstanceValid(c) && !c.IsQueuedForDeletion(),
+            isSkipped: c => IsInsideInactiveView(c, inactiveRoots),
+            getMode: static c => c.FocusMode,
+            setMode: static (c, mode) => c.FocusMode = mode);
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Restores managed controls when returning to Always policy.")]
-    private void RestoreManagedControlsForAlwaysPolicy()
+    [ExcludeFromCodeCoverage(Justification = "Applies Gamepad focus enablement and scroll tracking on active root.")]
+    private void ApplyGamepadFocusPolicy(Control focusRoot, HashSet<Node>? inactiveRoots)
     {
-        _policyWasGamepadMode = false;
-        _policyManagedControls.Clear();
-        _policyManagedIds.Clear();
-    }
-
-    [ExcludeFromCodeCoverage(Justification = "Releases focus on live Godot Viewport.")]
-    private void ReleaseNonTextFocus()
-    {
-        var owner = GetViewport()?.GuiGetFocusOwner();
-        if (owner is not null && IsInstanceValid(owner) && owner is not LineEdit and not TextEdit and not CodeEdit)
-        {
-            owner.ReleaseFocus();
-        }
-    }
-
-    [ExcludeFromCodeCoverage(Justification = "Traverses live Godot Controls and attaches ScrollContainer focus tracking.")]
-    private void EnableFocusAndAttachScrollTrackers(Control focusRoot)
-    {
-        List<ScrollContainer>? newScrolls = null;
-        var stack = new Stack<Node>(64);
-        stack.Push(focusRoot);
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is CanvasLayer { Visible: false })
-            {
-                continue;
-            }
-
-            if (current is Control ctrl)
-            {
-                if (!ctrl.Visible)
-                {
-                    continue;
-                }
-
-                if (ctrl is ScrollContainer scroll && _policyTrackedScrollIds.Add(scroll.GetInstanceId()))
-                {
-                    newScrolls ??= [];
-                    newScrolls.Add(scroll);
-                }
-
-                if (IsGamepadOnlyInteractiveControl(ctrl))
-                {
-                    var rect = ctrl.GetGlobalRect();
-                    if (rect.Size.X >= 4f && rect.Size.Y >= 4f)
-                    {
-                        if (ctrl.FocusMode == Control.FocusModeEnum.None &&
-                            _policyManagedIds.Add(ctrl.GetInstanceId()))
-                        {
-                            _policyManagedControls.Add(ctrl);
-                        }
-
-                        ctrl.FocusMode = Control.FocusModeEnum.All;
-                    }
-                }
-            }
-
-            for (var i = current.GetChildCount() - 1; i >= 0; i--)
-            {
-                stack.Push(current.GetChild(i));
-            }
-        }
+        var discovered = CollectPolicyControls(focusRoot, inactiveRoots, collectScrolls: true, out var newScrolls);
+        _focusPolicyTracker.ApplyGamepad(
+            discovered,
+            isAlive: static c => IsInstanceValid(c) && !c.IsQueuedForDeletion(),
+            isSkipped: c => IsInsideInactiveView(c, inactiveRoots),
+            getMode: static c => c.FocusMode,
+            setMode: static (c, mode) => c.FocusMode = mode);
 
         if (newScrolls is null)
         {
@@ -343,13 +319,113 @@ public partial class GodotUiInputBridge
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = "Restores tracked controls to original FocusMode values.")]
+    private void RestoreTrackedFocusModes(HashSet<Node>? inactiveRoots)
+    {
+        _focusPolicyTracker.RestoreAll(
+            isAlive: static c => IsInstanceValid(c) && !c.IsQueuedForDeletion(),
+            isSkipped: c => IsInsideInactiveView(c, inactiveRoots),
+            setMode: static (c, mode) => c.FocusMode = mode);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Releases focus on live Godot Viewport.")]
+    private void ReleaseNonTextFocus()
+    {
+        var owner = GetViewport()?.GuiGetFocusOwner();
+        if (owner is not null && IsInstanceValid(owner) && !IsTextInputControl(owner))
+        {
+            owner.ReleaseFocus();
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Traverses live Godot Controls skipping inactive view subtrees.")]
+    private List<Control> CollectPolicyControls(
+        Control focusRoot,
+        HashSet<Node>? inactiveRoots,
+        bool collectScrolls,
+        out List<ScrollContainer>? newScrolls)
+    {
+        var interactiveControls = new List<Control>();
+        newScrolls = null;
+        var stack = new Stack<Node>(64);
+        stack.Push(focusRoot);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (inactiveRoots is not null && inactiveRoots.Contains(current))
+            {
+                continue;
+            }
+
+            if (current is CanvasLayer { Visible: false })
+            {
+                continue;
+            }
+
+            if (current is Control ctrl)
+            {
+                if (!ctrl.Visible)
+                {
+                    continue;
+                }
+
+                if (collectScrolls && ctrl is ScrollContainer scroll && _policyTrackedScrollIds.Add(scroll.GetInstanceId()))
+                {
+                    newScrolls ??= [];
+                    newScrolls.Add(scroll);
+                }
+
+                if (IsGamepadOnlyInteractiveControl(ctrl) && !IsTextInputControl(ctrl))
+                {
+                    var rect = ctrl.GetGlobalRect();
+                    if (rect.Size.X >= 4f && rect.Size.Y >= 4f)
+                    {
+                        interactiveControls.Add(ctrl);
+                    }
+                }
+            }
+
+            for (var i = current.GetChildCount() - 1; i >= 0; i--)
+            {
+                stack.Push(current.GetChild(i));
+            }
+        }
+
+        return interactiveControls;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Checks Godot node ancestry against inactive view roots.")]
+    private static bool IsInsideInactiveView(Node node, HashSet<Node>? inactiveRoots)
+    {
+        if (inactiveRoots is null || inactiveRoots.Count == 0)
+        {
+            return false;
+        }
+
+        var current = node;
+        while (current is not null && IsInstanceValid(current))
+        {
+            if (inactiveRoots.Contains(current))
+            {
+                return true;
+            }
+
+            current = current.GetParent();
+        }
+
+        return false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control text input types.")]
+    private static bool IsTextInputControl(Control ctrl) => ctrl is LineEdit or TextEdit or CodeEdit;
+
     [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control interactive types.")]
     private static bool IsGamepadOnlyInteractiveControl(Control ctrl) => ctrl switch
     {
         BaseButton btn => !btn.Disabled,
         Slider slider => slider.Editable,
         SpinBox spin => spin.Editable,
-        LineEdit edit => edit.Editable,
         TabBar => true,
         _ => ctrl.HasMeta(GamepadFocusableMetaKey) && ctrl.GetMeta(GamepadFocusableMetaKey).AsBool(),
     };
@@ -382,5 +458,118 @@ public partial class GodotUiInputBridge
 
         _policyScrollHandles.Clear();
         _policyTrackedScrollIds.Clear();
+    }
+
+    /// <summary>
+    ///     纯托管焦点策略状态追踪器：记录所有受管交互控件首次接触时的原始 <see cref="Control.FocusModeEnum" />，
+    ///     支持键鼠禁用、手柄启用、跳过非激活视图以及退出策略时精确还原原始模式。
+    /// </summary>
+    /// <typeparam name="TControl">控件抽象引用类型。</typeparam>
+    internal sealed class FocusPolicyModeTracker<TControl>
+        where TControl : class
+    {
+        private readonly Dictionary<TControl, Control.FocusModeEnum> _originalModes = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>获取当前已追踪的控件数量。</summary>
+        public int TrackedCount => _originalModes.Count;
+
+        /// <summary>
+        ///     应用键鼠模式：记录新发现的非跳过交互控件的原始焦点模式，并将所有存活且非跳过的受管控件设为
+        ///     <see cref="Control.FocusModeEnum.None" />，防止点击后残留按钮焦点被空格或回车误触发。
+        /// </summary>
+        public void ApplyKeyboardMouse(
+            IReadOnlyList<TControl> activeControls,
+            Func<TControl, bool> isAlive,
+            Func<TControl, bool> isSkipped,
+            Func<TControl, Control.FocusModeEnum> getMode,
+            Action<TControl, Control.FocusModeEnum> setMode)
+        {
+            for (var i = 0; i < activeControls.Count; i++)
+            {
+                var ctrl = activeControls[i];
+                if (!isAlive(ctrl) || isSkipped(ctrl))
+                {
+                    continue;
+                }
+
+                _ = _originalModes.TryAdd(ctrl, getMode(ctrl));
+            }
+
+            PruneAndUpdate(isAlive, isSkipped, static (ctrl, _, apply) => apply(ctrl, Control.FocusModeEnum.None), setMode);
+        }
+
+        /// <summary>
+        ///     应用手柄模式：记录当前激活焦点根内所有非跳过交互控件的原始焦点模式并将其切换为
+        ///     <see cref="Control.FocusModeEnum.All" />，绝不触碰非激活/被模态覆盖的控件。
+        /// </summary>
+        public void ApplyGamepad(
+            IReadOnlyList<TControl> activeControls,
+            Func<TControl, bool> isAlive,
+            Func<TControl, bool> isSkipped,
+            Func<TControl, Control.FocusModeEnum> getMode,
+            Action<TControl, Control.FocusModeEnum> setMode)
+        {
+            for (var i = 0; i < activeControls.Count; i++)
+            {
+                var ctrl = activeControls[i];
+                if (!isAlive(ctrl) || isSkipped(ctrl))
+                {
+                    continue;
+                }
+
+                _ = _originalModes.TryAdd(ctrl, getMode(ctrl));
+                setMode(ctrl, Control.FocusModeEnum.All);
+            }
+        }
+
+        /// <summary>离开 <see cref="UiFocusPolicy.GamepadOnly" /> 策略时恢复所有存活且非跳过控件的原始焦点模式并清空追踪表。</summary>
+        public void RestoreAll(
+            Func<TControl, bool> isAlive,
+            Func<TControl, bool> isSkipped,
+            Action<TControl, Control.FocusModeEnum> setMode)
+        {
+            foreach (var (ctrl, originalMode) in _originalModes)
+            {
+                if (isAlive(ctrl) && !isSkipped(ctrl))
+                {
+                    setMode(ctrl, originalMode);
+                }
+            }
+
+            _originalModes.Clear();
+        }
+
+        private void PruneAndUpdate(
+            Func<TControl, bool> isAlive,
+            Func<TControl, bool> isSkipped,
+            Action<TControl, Control.FocusModeEnum, Action<TControl, Control.FocusModeEnum>> update,
+            Action<TControl, Control.FocusModeEnum> setMode)
+        {
+            List<TControl>? dead = null;
+            foreach (var (ctrl, originalMode) in _originalModes)
+            {
+                if (!isAlive(ctrl))
+                {
+                    dead ??= [];
+                    dead.Add(ctrl);
+                    continue;
+                }
+
+                if (!isSkipped(ctrl))
+                {
+                    update(ctrl, originalMode, setMode);
+                }
+            }
+
+            if (dead is null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < dead.Count; i++)
+            {
+                _originalModes.Remove(dead[i]);
+            }
+        }
     }
 }
