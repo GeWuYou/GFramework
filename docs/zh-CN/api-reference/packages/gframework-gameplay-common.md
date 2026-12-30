@@ -396,20 +396,27 @@ generated: true
 
 `public sealed class SlashCommandDefinition`
 
-描述一条注册到 `SlashCommandRegistry` 的斜杠命令元数据与处理器。
+描述一条注册到 `SlashCommandRegistry` 的斜杠命令元数据、执行门控谓词、分类标签与同步/异步处理器。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | 初始化斜杠命令定义。 |
+| 构造函数 | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>> asyncHandler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | 初始化异步斜杠命令定义（通过 `SlashCommandRegistry.ExecuteAsync(string, CancellationToken)` 执行）。 |
+| 构造函数 | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | 初始化同步斜杠命令定义。 |
+| 属性 | `bool IsAsync { get; }` | 获取当前命令是否为异步命令。 |
 | 属性 | `bool IsHidden { get; init; }` | 获取或初始化该命令是否对默认命令补全与帮助列表隐藏（仍可通过 `SlashCommandRegistry.Execute(string)` 直接调用）。 |
-| 属性 | `Func<IReadOnlyList<string>, SlashCommandResult> Handler { get; }` | 获取命令执行回调。 |
+| 属性 | `Func<bool>? CanExecute { get; init; }` | 获取或初始化可选的执行前置门控谓词；在 `SlashCommandRegistry.Execute(string)` 与 `SlashCommandRegistry.ExecuteAsync(string, CancellationToken)` 调用处理器前执行，返回 `false` 时拒绝执行该命令。 |
+| 属性 | `Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>>? AsyncHandler { get; }` | 获取可选的异步命令执行回调；同步命令为 `null`。 |
+| 属性 | `Func<IReadOnlyList<string>, SlashCommandResult> Handler { get; }` | 获取同步命令执行回调；异步命令同步调用时将返回明确提示改用 `SlashCommandRegistry.ExecuteAsync(string, CancellationToken)` 的失败结果。 |
 | 属性 | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? ArgumentCompleter { get; init; }` | 获取或初始化可选的参数自动补全委托： 入参为当前命令已输入的前置参数列表与正在输入的当前参数前缀，返回匹配的候选参数文本列表。 |
 | 属性 | `int MinArguments { get; }` | 获取最少参数个数。 |
 | 属性 | `int? MaxArguments { get; }` | 获取最多参数个数；为空表示不限。 |
 | 属性 | `IReadOnlyList<string> Aliases { get; }` | 获取别名列表。 |
+| 属性 | `IReadOnlySet<string> Tags { get; init; }` | 获取或初始化命令关联的只读标签集合（大小写不敏感，例如 `"diagnostics"`、`"cheat"`、`"session"`）， 便于宿主按标签筛选可见性、权限或分类帮助页而不向框架注入具体业务规则。 |
 | 属性 | `string Description { get; }` | 获取功能描述文本。 |
 | 属性 | `string Name { get; }` | 获取规范化后的主命令名（不含前导斜杠）。 |
 | 属性 | `string Usage { get; }` | 获取用法说明文本。 |
+| 属性 | `string? GuardFailureMessage { get; init; }` | 获取或初始化当 `SlashCommandDefinition.CanExecute` 返回 `false` 时向调用方展示的拒绝说明； 为空时自动生成默认不可用提示。 |
+| 方法 | `bool HasTag(string? tag)` | 判断当前命令是否包含指定标签（大小写不敏感）。 返回：包含该标签返回 `true`。 |
 
 ### `SlashCommandRegistry` {#type-gframework-gameplay-common-commands-slashcommandregistry}
 
@@ -423,13 +430,16 @@ generated: true
 | 属性 | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | 获取或设置默认命令可见性过滤器；在 `SlashCommandRegistry.GetVisibleDefinitions()` 与 `SlashCommandRegistry.Complete(string)` 中生效。 返回 `false` 的命令将从帮助展示与自动补全中隐藏。 |
 | 属性 | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | 获取按注册顺序排列的全部主命令定义。 |
 | 方法 | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | 对命令行输入执行引号与转义感知分词（支持双引号与单引号包裹含空格参数）。 返回：分词成功返回 `true`。 |
+| 方法 | `IReadOnlyList<SlashCommandDefinition> GetDefinitionsByTag(string tag, bool visibleOnly)` | 按标签筛选已注册的主命令定义（大小写不敏感）。 返回：匹配该标签的命令定义列表。 |
 | 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | 获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。 返回：所有可见命令定义列表。 |
 | 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | 获取按注册顺序排列且通过可见性过滤器的主命令定义。 返回：符合可见性条件的主命令定义列表。 |
 | 方法 | `IReadOnlyList<string> Complete(string? prefix)` | 按给定输入前缀返回匹配的补全建议列表： 若输入处于命令名位置，返回非隐藏主命令列表（带前导 `/`）； 若命令名后已包含空格且目标命令注册了 `SlashCommandDefinition.ArgumentCompleter`，返回补全后的完整命令行建议。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
 | 方法 | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | 按给定输入前缀与可选可见性过滤器返回匹配的补全建议列表。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
 | 方法 | `IReadOnlyList<string> CompleteArguments(string? input)` | 当输入已包含命令名与空格时，返回当前参数位的原始候选参数列表（不含命令前缀）。 返回：按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。 |
 | 方法 | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | 注册一条斜杠命令及其别名。 返回：当前注册表实例（便于链式注册）。 |
-| 方法 | `SlashCommandResult Execute(string? input)` | 执行一行原始命令行输入（允许带或不带前导 `/`），完成引号分词、参数个数校验并调用已注册处理器。 返回：命令执行结果。 |
+| 方法 | `SlashCommandRegistry RegisterAsync(string name, string usage, string description, Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>> asyncHandler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments, Func<bool>? canExecute, string? guardFailureMessage, IEnumerable<string>? tags, bool isHidden, Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? argumentCompleter)` | 注册一条异步斜杠命令及其可选别名、门控谓词与标签元数据。 返回：当前注册表实例（便于链式注册）。 |
+| 方法 | `SlashCommandResult Execute(string? input)` | 执行一行原始命令行输入（允许带或不带前导 `/`），完成引号分词、门控检查、参数个数校验并调用已注册同步处理器。 若目标命令为异步命令，则返回明确提示改用 `SlashCommandRegistry.ExecuteAsync(string, CancellationToken)` 的失败结果。 返回：命令执行结果。 |
+| 方法 | `Task<SlashCommandResult> ExecuteAsync(string? input, CancellationToken cancellationToken)` | 异步执行一行原始命令行输入（允许带或不带前导 `/`），同时支持异步命令与同步命令， 并在调用处理器前统一完成引号分词、`SlashCommandDefinition.CanExecute` 门控检查与参数个数校验。 返回：命令执行结果。 |
 
 ### `SlashCommandResult` {#type-gframework-gameplay-common-commands-slashcommandresult}
 

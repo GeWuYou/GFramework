@@ -4,9 +4,9 @@
 
 ## 简体中文
 
-为 Godot 4.8 `.NET` 工程提供可选的 `res://` 与 `user://` YAML 配置表加载适配器，在编辑器模式支持直接读取与热重载，在导出构建中自动完成运行期缓存同步。
+为 Godot 4.8 `.NET` 工程提供可选的 `res://` 与 `user://` YAML 配置表加载适配器：编辑器模式支持直接文件系统读取与热重载；导出构建默认通过 `GodotReadOnlyFileProvider` 零拷贝直读 `res://` 打包资产（可选通过 `UseRuntimeCache = true` 启用旧版运行期 `user://` 缓存同步）。
 
-- `GodotYamlConfigLoader` 与 `GodotYamlConfigLoaderOptions`（`GFramework.Godot.Yaml.Config`）。
+- `GodotYamlConfigLoader`、`GodotYamlConfigLoaderOptions` 与 `GodotReadOnlyFileProvider`（`GFramework.Godot.Yaml.Config`）。
 
 基于 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Game.Yaml` 构建，保持核心 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.All` 不传递依赖 `YamlDotNet`。
 
@@ -14,9 +14,9 @@
 
 ## English
 
-Optional Godot 4.8 `.NET` adapter for loading YAML config tables from `res://` and `user://`, supporting direct reads and hot reload in the editor plus runtime cache synchronization in exported builds.
+Optional Godot 4.8 `.NET` adapter for loading YAML config tables from `res://` and `user://`: supports direct filesystem reads and hot reload in the editor, and reads exported `res://` assets directly via `GodotReadOnlyFileProvider` by default with zero `user://` disk copies (set `UseRuntimeCache = true` to opt into legacy runtime cache sync).
 
-- `GodotYamlConfigLoader` and `GodotYamlConfigLoaderOptions` (`GFramework.Godot.Yaml.Config`).
+- `GodotYamlConfigLoader`, `GodotYamlConfigLoaderOptions`, and `GodotReadOnlyFileProvider` (`GFramework.Godot.Yaml.Config`).
 
 Built on `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Game.Yaml`, keeping core `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.All` free of `YamlDotNet`.
 

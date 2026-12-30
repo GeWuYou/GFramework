@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 391 |
+| Documented Types | 394 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -41,9 +41,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
 | [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 13 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
-| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
+| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
-| [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 1 |
+| [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 3 |
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 9 |
@@ -3526,6 +3526,38 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | — |
+| Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModelWithOptions(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | — |
+
+### `GodotSettingsOptions` {#type-gframework-godot-setting-godotsettingsoptions}
+
+`public sealed class GodotSettingsOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsOptions()` | — |
+| Property | `Action<AccessibilitySettings>? AccessibilityCallback { get; init; }` | — |
+| Property | `Action<object>? PublishEvent { get; init; }` | — |
+| Property | `Action<SettingsModel<UnifiedSettingsDataRepository>>? ConfigureModel { get; init; }` | — |
+| Property | `Action<string>? ApplyGodotLocale { get; init; }` | — |
+| Property | `AudioBusMap? Audio { get; init; }` | — |
+| Property | `bool AutoBackup { get; init; }` | — |
+| Property | `bool EnableEvents { get; init; }` | — |
+| Property | `bool LatchReadOnlyOnCorruptLoad { get; init; }` | — |
+| Property | `bool ProtectExistingFileOnLoadFailure { get; init; }` | — |
+| Property | `bool RegisterAccessibility { get; init; }` | — |
+| Property | `GodotGraphicsSettingsOptions? Graphics { get; init; }` | — |
+| Property | `IDataLocationProvider? Locations { get; init; }` | — |
+| Property | `IInputBindingStore? Input { get; init; }` | — |
+| Property | `ILocalizationService? LocalizationService { get; init; }` | — |
+| Property | `ILogger? Logger { get; init; }` | — |
+| Property | `InputBindingSnapshot? DefaultBindingsSnapshot { get; init; }` | — |
+| Property | `InputRebindOptions? InputRebindOptions { get; init; }` | — |
+| Property | `int TargetVersion { get; init; }` | — |
+| Property | `LocalizationMap? LocalizationMap { get; init; }` | — |
+| Property | `LocalizationSettingsOptions? LocalizationOptions { get; init; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; init; }` | — |
+| Property | `ScopedInputBindingsApplicatorOptions? ScopedInputOptions { get; init; }` | — |
+| Property | `TimeSpan? DebounceInterval { get; init; }` | — |
 
 ## `GFramework.Godot.Setting.Data` {#ns-gframework-godot-setting-data}
 
@@ -3609,6 +3641,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
+| Property | `GodotRelativeKeyRoot RelativeKeyRoot { get; }` | — |
+| Method | `GodotFileStorage Create(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
+| Method | `GodotFileStorage ForUserData(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | Inherited documentation. |
@@ -3621,6 +3656,26 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | — |
+
+### `GodotFileStorageOptions` {#type-gframework-godot-storage-godotfilestorageoptions}
+
+`public sealed class GodotFileStorageOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotFileStorageOptions()` | — |
+| Property | `bool WarnOnProcessWorkingDirectoryWrite { get; init; }` | — |
+| Property | `GodotRelativeKeyRoot RelativeKeyRoot { get; init; }` | — |
+
+### `GodotRelativeKeyRoot` {#type-gframework-godot-storage-godotrelativekeyroot}
+
+`public enum GodotRelativeKeyRoot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `ProcessWorkingDirectory` | — |
+| Field | `Reject` | — |
+| Field | `UserData` | — |
 
 ## `GFramework.Godot.Text` {#ns-gframework-godot-text}
 

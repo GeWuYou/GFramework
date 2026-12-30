@@ -349,6 +349,30 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
+        var result = await SaveSlotWithResultAsync(entry, payload, confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        return result.Succeeded;
+    }
+
+    /// <summary>
+    ///     写入或覆盖指定槽位并返回完整的 <see cref="DocumentSaveResult" />（区分 <see cref="DocumentSaveStatus.Saved" />、
+    ///     <see cref="DocumentSaveStatus.Conflict" /> 与 <see cref="DocumentSaveStatus.WriteFailed" /> 及底层异常），
+    ///     便于上层向玩家展示精确的保存冲突或磁盘 I/O 失败原因。
+    /// </summary>
+    /// <param name="entry">待登记或更新的目录条目。</param>
+    /// <param name="payload">对应的槽位完整载荷。</param>
+    /// <param name="confirmRecovery">仅当调用方已明确确认覆盖损坏或不兼容的目录/载荷文档时传 <see langword="true" />。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>包含保存状态、指纹与可选异常详情的结构化结果。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry" /> 或 <paramref name="payload" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">目录条目缺少非空槽位标识或载荷键时抛出。</exception>
+    /// <exception cref="InvalidOperationException">目标载荷键已被另一不同槽位占用时抛出。</exception>
+    public async Task<DocumentSaveResult> SaveSlotWithResultAsync(
+        TEntry entry,
+        TPayload payload,
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(payload);
 
@@ -365,7 +389,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         ValidatePayloadKeyOwnershipLocked(slotId, payloadKey);
         if (!CanWriteCatalogLocked(confirmRecovery))
         {
-            return false;
+            return CreateCatalogUnwritableResultLocked();
         }
 
         var existingIndex = FindEntryIndexLocked(slotId);
@@ -373,18 +397,19 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         var (hadPreviousPayload, previousPayload) = await TryCapturePayloadSnapshotAsync(payloadKey, cancellationToken)
             .ConfigureAwait(false);
 
-        using (var payloadSlot = CreatePayloadSlot(payloadKey))
+        var payloadSlot = CreatePayloadSlot(payloadKey);
+        await using (payloadSlot.ConfigureAwait(false))
         {
             _ = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
             var savedPayload = await payloadSlot.SaveAsync(payload, confirmRecovery, cancellationToken)
                 .ConfigureAwait(false);
-            if (savedPayload.Status != DocumentSaveStatus.Saved)
+            if (!savedPayload.Succeeded)
             {
-                return false;
+                return savedPayload;
             }
         }
 
-        var committed = await CommitEntryUpdateLockedAsync(
+        var commitResult = await CommitEntryUpdateLockedAsync(
             entry,
             existingIndex,
             previousEntry,
@@ -394,12 +419,12 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
             confirmRecovery,
             cancellationToken).ConfigureAwait(false);
 
-        if (committed && _maxEntries is { } maxEntries && _entries.Count > maxEntries)
+        if (commitResult.Succeeded && _maxEntries is { } maxEntries && _entries.Count > maxEntries)
         {
             _ = await EnforceRetentionLockedAsync(slotId, confirmRecovery, cancellationToken).ConfigureAwait(false);
         }
 
-        return committed;
+        return commitResult;
     }
 
     /// <summary>按槽位标识加载并校验独立载荷文档（支持透明迁移），隔离损坏与过期版本而不抛出异常。</summary>
@@ -591,22 +616,25 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         }
 
         var entry = _entries[index];
-        using var payloadSlot = CreatePayloadSlot(_getPayloadKey(entry));
-        var loaded = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
-        return loaded.Status switch
+        var payloadSlot = CreatePayloadSlot(_getPayloadKey(entry));
+        await using (payloadSlot.ConfigureAwait(false))
         {
-            DocumentLoadStatus.Valid when loaded.Value is not null =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Valid, entry, loaded.Value),
-            DocumentLoadStatus.IncompatibleVersion =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.IncompatibleVersion, entry, Payload: null),
-            DocumentLoadStatus.Missing =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Missing, entry, Payload: null),
-            _ =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Corrupt, entry, Payload: null),
-        };
+            var loaded = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
+            return loaded.Status switch
+            {
+                DocumentLoadStatus.Valid when loaded.Value is not null =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Valid, entry, loaded.Value),
+                DocumentLoadStatus.IncompatibleVersion =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.IncompatibleVersion, entry, Payload: null),
+                DocumentLoadStatus.Missing =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Missing, entry, Payload: null),
+                _ =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Corrupt, entry, Payload: null),
+            };
+        }
     }
 
-    private async Task<bool> CommitEntryUpdateLockedAsync(
+    private async Task<DocumentSaveResult> CommitEntryUpdateLockedAsync(
         TEntry entry,
         int existingIndex,
         TEntry? previousEntry,
@@ -627,10 +655,11 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
         PublishSnapshotsLocked();
 
-        bool persisted;
+        DocumentSaveResult catalogResult;
         try
         {
-            persisted = await PersistCatalogLockedAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+            catalogResult = await PersistCatalogWithResultLockedAsync(confirmRecovery, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch
         {
@@ -639,16 +668,16 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
             throw;
         }
 
-        if (!persisted)
+        if (!catalogResult.Succeeded)
         {
             RestoreInMemoryEntryLocked(existingIndex, previousEntry);
             await TryRollbackPayloadAsync(payloadKey, hadPreviousPayload, previousPayload).ConfigureAwait(false);
-            return false;
+            return catalogResult;
         }
 
         await TryDeleteSupersededPayloadAsync(previousEntry, payloadKey, cancellationToken)
             .ConfigureAwait(false);
-        return true;
+        return catalogResult;
     }
 
     private void RestoreInMemoryEntryLocked(int existingIndex, TEntry? previousEntry)
@@ -680,6 +709,19 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
         return _catalogSlot.Observed.CanWriteWithoutConfirmation ||
                (confirmRecovery && _catalogSlot.Observed.RequiresRecoveryConfirmation);
+    }
+
+    private DocumentSaveResult CreateCatalogUnwritableResultLocked()
+    {
+        if (_catalogSlot.Observed is { RequiresRecoveryConfirmation: true } observed)
+        {
+            return new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: observed.Fingerprint);
+        }
+
+        return new DocumentSaveResult(
+            DocumentSaveStatus.WriteFailed,
+            Fingerprint: _catalogSlot.Observed?.Fingerprint,
+            Error: _catalogSlot.Observed?.Error);
     }
 
     private void ValidatePayloadKeyOwnershipLocked(string slotId, string payloadKey)
@@ -766,9 +808,12 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
         try
         {
-            using var slot = CreatePayloadSlot(payloadKey);
-            _ = await slot.LoadAsync(cancellationToken).ConfigureAwait(false);
-            _ = await slot.DeleteObservedAsync(confirmRecovery: true, cancellationToken).ConfigureAwait(false);
+            var slot = CreatePayloadSlot(payloadKey);
+            await using (slot.ConfigureAwait(false))
+            {
+                _ = await slot.LoadAsync(cancellationToken).ConfigureAwait(false);
+                _ = await slot.DeleteObservedAsync(confirmRecovery: true, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -826,14 +871,21 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     private async Task<bool> PersistCatalogLockedAsync(bool confirmRecovery, CancellationToken cancellationToken)
     {
+        var saved = await PersistCatalogWithResultLockedAsync(confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        return saved.Succeeded;
+    }
+
+    private Task<DocumentSaveResult> PersistCatalogWithResultLockedAsync(
+        bool confirmRecovery,
+        CancellationToken cancellationToken)
+    {
         var document = new SaveCatalogDocument<TEntry>
         {
             Header = _header.Clone(),
             Entries = [.. _entries],
         };
-        var saved = await _catalogSlot.SaveAsync(document, confirmRecovery, cancellationToken)
-            .ConfigureAwait(false);
-        return saved.Status == DocumentSaveStatus.Saved;
+        return _catalogSlot.SaveAsync(document, confirmRecovery, cancellationToken);
     }
 
     private GuardedDocumentSlot<TPayload> CreatePayloadSlot(string payloadKey)

@@ -17,13 +17,17 @@ Engine-independent ordered evaluation of gameplay statistics.
 | Assembly | `GFramework.Gameplay.Stats` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 10 |
+| Documented Types | 13 |
+
+::: info Source XML documentation language
+Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-stats) or IDE IntelliSense for those XML notes.
+:::
 
 ## Namespaces {#namespaces}
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Stats`](#ns-gframework-gameplay-stats) | 10 |
+| [`GFramework.Gameplay.Stats`](#ns-gframework-gameplay-stats) | 13 |
 
 ## `GFramework.Gameplay.Stats` {#ns-gframework-gameplay-stats}
 
@@ -105,8 +109,10 @@ Evaluates numeric gameplay modifiers in the order chosen by the caller.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `float Evaluate(float baseValue, ReadOnlySpan<StatOperation> operations)` | Applies each operation to the running value and returns the final value. Returns: The evaluated value using standard single-precision floating-point arithmetic. |
+| Method | `float EvaluateInto(float baseValue, ReadOnlySpan<StatOperation> operations, Span<StatTraceEntry> destination, out int writtenCount, ReadOnlySpan<StatOperationSource> sources)` | Applies each operation to the running value and writes intermediate `StatTraceEntry` steps directly into `destination` with zero heap allocations. Returns: The evaluated final stat value. |
 | Method | `StatEvaluationTrace EvaluateWithSourceTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<StatOperationSource> sources)` | Applies each operation to the running value and records every intermediate step together with structured `StatOperationSource` provenance metadata (label, source ID, and category). Returns: An immutable trace containing the base value, final value, and ordered step details. |
 | Method | `StatEvaluationTrace EvaluateWithTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<string?> labels)` | Applies each operation to the running value and records every intermediate step for breakdown or inspector UI. Returns: An immutable trace containing the base value, final value, and ordered step details. |
+| Method | `StatTraceBuilder CreateTraceBuilder(float baseValue, Span<StatTraceEntry> buffer)` | Creates a stack-only, zero-allocation `StatTraceBuilder` over an optional caller-owned `Span<T>` trace buffer (leave empty to evaluate without recording trace entries). Returns: A zero-allocation `StatTraceBuilder` initialized at `baseValue`. |
 
 ### `StatModifierEntry` {#type-gframework-gameplay-stats-statmodifierentry}
 
@@ -181,6 +187,51 @@ Describes structured provenance metadata for a single `StatOperation` in a trace
 | Property | `string? Category { get; init; }` | Optional grouping category (e.g., `"Equipment"`, `"Buff"`, `"Aura"`). |
 | Property | `string? Label { get; init; }` | Human-readable display label (e.g., buff or equipment name). |
 | Property | `string? SourceId { get; init; }` | Optional stable identifier of the rule, item, or effect source. |
+
+### `StatTraceBuffer16` {#type-gframework-gameplay-stats-stattracebuffer16}
+
+`public struct StatTraceBuffer16`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `const int Capacity` | — |
+
+### `StatTraceBuffer32` {#type-gframework-gameplay-stats-stattracebuffer32}
+
+`public struct StatTraceBuffer32`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `const int Capacity` | — |
+
+### `StatTraceBuilder` {#type-gframework-gameplay-stats-stattracebuilder}
+
+`public ref struct StatTraceBuilder`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `StatTraceBuilder(float baseValue, Span<StatTraceEntry> buffer)` | — |
+| Property | `bool IsTruncated { get; }` | — |
+| Property | `float BaseValue { get; }` | — |
+| Property | `float CurrentValue { get; }` | — |
+| Property | `int OperationCount { get; }` | — |
+| Property | `int RecordedCount { get; }` | — |
+| Property | `ReadOnlySpan<StatTraceEntry> RecordedSteps { get; }` | — |
+| Method | `StatEvaluationTrace ToTrace()` | — |
+| Method | `void Add(float operand, in StatOperationSource source)` | — |
+| Method | `void Add(float operand, string? label)` | — |
+| Method | `void Apply(StatOperation operation, in StatOperationSource source)` | — |
+| Method | `void Apply(StatOperation operation, string? label)` | — |
+| Method | `void Maximum(float operand, in StatOperationSource source)` | — |
+| Method | `void Maximum(float operand, string? label)` | — |
+| Method | `void Minimum(float operand, in StatOperationSource source)` | — |
+| Method | `void Minimum(float operand, string? label)` | — |
+| Method | `void Multiply(float operand, in StatOperationSource source)` | — |
+| Method | `void Multiply(float operand, string? label)` | — |
+| Method | `void Override(float operand, in StatOperationSource source)` | — |
+| Method | `void Override(float operand, string? label)` | — |
+| Method | `void PercentAdd(float operand, in StatOperationSource source)` | — |
+| Method | `void PercentAdd(float operand, string? label)` | — |
 
 ### `StatTraceEntry` {#type-gframework-gameplay-stats-stattraceentry}
 

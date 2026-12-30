@@ -101,7 +101,7 @@ generated: true
 | 方法 | `bool Has(string flag)` | 是否提供指定参数。 返回：按大小写精确匹配的结果。 |
 | 方法 | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | 创建与当前验收模式匹配的诊断根目录作用域： 隔离模式下自动在系统临时目录下创建唯一隔离目录并于 `IDisposable.Dispose()` 时自动清理； 非隔离模式下复用指定目录（或 `user://` 全局路径）且默认不自动删除。 返回：受控生命周期的诊断根目录作用域。 |
 | 方法 | `IStorage CreateStorage()` | 创建当前模式的存储，调用者负责回收。 返回：仅处理原始快照的存储，类型化读写请使用序列化器重载。 |
-| 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或常规文件存储，调用方负责释放。 |
+| 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或以 `user://` 为默认裸相对键根目录的文件存储，调用方负责释放。 |
 | 方法 | `string? Value(string flag)` | 读取紧邻参数的值，缺少值返回空。 返回：首个匹配后的值，缺失时为空。 |
 | 方法 | `Task CaptureAsync(Viewport viewport, string path, CancellationToken cancellationToken)` | 等待绘制，保存视口图像。仅适用于带渲染的隔离显示器。 返回：写入完成的任务。 |
 | 方法 | `Task WaitFramesAsync(Node node, int count, CancellationToken cancellationToken)` | 等待指定数量的处理帧。 返回：指定帧数结束时完成的任务。 |

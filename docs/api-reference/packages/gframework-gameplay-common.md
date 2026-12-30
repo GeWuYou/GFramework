@@ -374,16 +374,23 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>> asyncHandler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | — |
 | Constructor | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | — |
+| Property | `bool IsAsync { get; }` | — |
 | Property | `bool IsHidden { get; init; }` | — |
+| Property | `Func<bool>? CanExecute { get; init; }` | — |
+| Property | `Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>>? AsyncHandler { get; }` | — |
 | Property | `Func<IReadOnlyList<string>, SlashCommandResult> Handler { get; }` | — |
 | Property | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? ArgumentCompleter { get; init; }` | — |
 | Property | `int MinArguments { get; }` | — |
 | Property | `int? MaxArguments { get; }` | — |
 | Property | `IReadOnlyList<string> Aliases { get; }` | — |
+| Property | `IReadOnlySet<string> Tags { get; init; }` | — |
 | Property | `string Description { get; }` | — |
 | Property | `string Name { get; }` | — |
 | Property | `string Usage { get; }` | — |
+| Property | `string? GuardFailureMessage { get; init; }` | — |
+| Method | `bool HasTag(string? tag)` | — |
 
 ### `SlashCommandRegistry` {#type-gframework-gameplay-common-commands-slashcommandregistry}
 
@@ -395,13 +402,16 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | — |
 | Property | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | — |
 | Method | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | — |
+| Method | `IReadOnlyList<SlashCommandDefinition> GetDefinitionsByTag(string tag, bool visibleOnly)` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> Complete(string? prefix)` | — |
 | Method | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> CompleteArguments(string? input)` | — |
 | Method | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | — |
+| Method | `SlashCommandRegistry RegisterAsync(string name, string usage, string description, Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>> asyncHandler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments, Func<bool>? canExecute, string? guardFailureMessage, IEnumerable<string>? tags, bool isHidden, Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? argumentCompleter)` | — |
 | Method | `SlashCommandResult Execute(string? input)` | — |
+| Method | `Task<SlashCommandResult> ExecuteAsync(string? input, CancellationToken cancellationToken)` | — |
 
 ### `SlashCommandResult` {#type-gframework-gameplay-common-commands-slashcommandresult}
 

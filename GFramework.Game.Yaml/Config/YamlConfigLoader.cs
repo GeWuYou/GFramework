@@ -32,6 +32,7 @@ public sealed partial class YamlConfigLoader : IConfigLoader
 
     private readonly Func<bool> _canEnableHotReload;
     private readonly IDeserializer _deserializer;
+    private readonly IReadOnlyFileProvider _fileProvider;
     private readonly string _hotReloadUnavailableMessage;
 
     private readonly Dictionary<string, IReadOnlyCollection<string>> _lastSuccessfulDependencies =
@@ -42,17 +43,34 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     private readonly string _rootPath;
 
     /// <summary>
-    ///     使用指定配置根目录创建 YAML 配置加载器。
+    ///     使用指定配置根目录创建 YAML 配置加载器（默认使用 <see cref="PhysicalFileProvider.Instance" />）。
     /// </summary>
     /// <param name="rootPath">配置根目录。</param>
     /// <exception cref="ArgumentException">当 <paramref name="rootPath" /> 为空时抛出。</exception>
     public YamlConfigLoader(string rootPath)
-        : this(rootPath, canEnableHotReload: null, hotReloadUnavailableMessage: null)
+        : this(rootPath, canEnableHotReload: null, hotReloadUnavailableMessage: null, fileProvider: null)
     {
     }
 
     /// <summary>
-    ///     使用指定配置根目录与热重载可用性守卫创建 YAML 配置加载器。
+    ///     使用指定配置根目录与自定义只读文件提供器创建 YAML 配置加载器，
+    ///     支持直接从只读虚拟文件系统（如打包资源归档或内存测试替身）加载 YAML 与 JSON Schema 而无需磁盘缓存拷贝。
+    /// </summary>
+    /// <param name="rootPath">配置根目录（可为物理路径或提供器约定的虚拟路径如 <c>res://</c>）。</param>
+    /// <param name="fileProvider">只读文件提供器实现。</param>
+    /// <exception cref="ArgumentException">当 <paramref name="rootPath" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentNullException">当 <paramref name="fileProvider" /> 为 <see langword="null" /> 时抛出。</exception>
+    public YamlConfigLoader(string rootPath, IReadOnlyFileProvider fileProvider)
+        : this(
+            rootPath,
+            canEnableHotReload: null,
+            hotReloadUnavailableMessage: null,
+            fileProvider: fileProvider ?? throw new ArgumentNullException(nameof(fileProvider)))
+    {
+    }
+
+    /// <summary>
+    ///     使用指定配置根目录、热重载可用性守卫与可选只读文件提供器创建 YAML 配置加载器。
     /// </summary>
     /// <param name="rootPath">配置根目录。</param>
     /// <param name="canEnableHotReload">
@@ -63,11 +81,13 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     ///     当 <paramref name="canEnableHotReload" /> 返回 <see langword="false" /> 时抛出的异常消息；
     ///     为空时使用默认消息。
     /// </param>
+    /// <param name="fileProvider">可选只读文件提供器；为空时默认使用 <see cref="PhysicalFileProvider.Instance" />。</param>
     /// <exception cref="ArgumentException">当 <paramref name="rootPath" /> 为空时抛出。</exception>
     internal YamlConfigLoader(
         string rootPath,
         Func<bool>? canEnableHotReload,
-        string? hotReloadUnavailableMessage)
+        string? hotReloadUnavailableMessage,
+        IReadOnlyFileProvider? fileProvider = null)
     {
         if (string.IsNullOrWhiteSpace(rootPath))
         {
@@ -75,7 +95,10 @@ public sealed partial class YamlConfigLoader : IConfigLoader
         }
 
         _rootPath = rootPath;
-        _canEnableHotReload = canEnableHotReload ?? (() => true);
+        _fileProvider = fileProvider ?? PhysicalFileProvider.Instance;
+        _canEnableHotReload = canEnableHotReload is null
+            ? () => _fileProvider.SupportsFileSystemWatching
+            : () => _fileProvider.SupportsFileSystemWatching && canEnableHotReload();
         _hotReloadUnavailableMessage = string.IsNullOrWhiteSpace(hotReloadUnavailableMessage)
             ? DefaultHotReloadUnavailableMessage
             : hotReloadUnavailableMessage;
@@ -89,6 +112,11 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     ///     获取配置根目录。
     /// </summary>
     public string RootPath => _rootPath;
+
+    /// <summary>
+    ///     获取当前加载器使用的只读文件提供器。
+    /// </summary>
+    public IReadOnlyFileProvider FileProvider => _fileProvider;
 
     /// <summary>
     ///     获取当前已注册的配置表定义数量。
@@ -106,7 +134,8 @@ public sealed partial class YamlConfigLoader : IConfigLoader
         {
             cancellationToken.ThrowIfCancellationRequested();
             loadedTables.Add(
-                await registration.LoadAsync(_rootPath, _deserializer, cancellationToken).ConfigureAwait(false));
+                await registration.LoadAsync(_rootPath, _deserializer, cancellationToken)
+                    .ConfigureAwait(false));
         }
 
         CrossTableReferenceValidator.Validate(registry, loadedTables);
@@ -182,6 +211,7 @@ public sealed partial class YamlConfigLoader : IConfigLoader
 
         return new HotReloadSession(
             _rootPath,
+            _fileProvider,
             _deserializer,
             registry,
             _registrations,
@@ -348,7 +378,8 @@ public sealed partial class YamlConfigLoader : IConfigLoader
                 relativePath,
                 schemaRelativePath,
                 keySelector,
-                comparer));
+                comparer,
+                _fileProvider));
         return this;
     }
 

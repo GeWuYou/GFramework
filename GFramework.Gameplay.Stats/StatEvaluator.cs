@@ -127,8 +127,70 @@ public static class StatEvaluator
         return new StatEvaluationTrace(baseValue, value, steps);
     }
 
+    /// <summary>
+    ///     Creates a stack-only, zero-allocation <see cref="StatTraceBuilder" /> over an optional caller-owned
+    ///     <see cref="Span{T}" /> trace buffer (leave empty to evaluate without recording trace entries).
+    /// </summary>
+    /// <param name="baseValue">The initial value before any operations.</param>
+    /// <param name="buffer">
+    ///     Optional destination span for trace steps (for example backed by <see cref="StatTraceBuffer16" />,
+    ///     <see cref="StatTraceBuffer32" />, or a reusable array). Leave empty for trace-off fast evaluation.
+    /// </param>
+    /// <returns>A zero-allocation <see cref="StatTraceBuilder" /> initialized at <paramref name="baseValue" />.</returns>
+    public static StatTraceBuilder CreateTraceBuilder(float baseValue, Span<StatTraceEntry> buffer = default)
+    {
+        return new StatTraceBuilder(baseValue, buffer);
+    }
+
+    /// <summary>
+    ///     Applies each operation to the running value and writes intermediate <see cref="StatTraceEntry" /> steps
+    ///     directly into <paramref name="destination" /> with zero heap allocations.
+    /// </summary>
+    /// <param name="baseValue">The initial value before any operations.</param>
+    /// <param name="operations">Operations in application order.</param>
+    /// <param name="destination">
+    ///     Caller-owned destination span receiving recorded steps. When shorter than <paramref name="operations" />,
+    ///     evaluation still computes the exact final value while recording as many leading steps as fit.
+    /// </param>
+    /// <param name="writtenCount">The number of trace entries written into <paramref name="destination" />.</param>
+    /// <param name="sources">Optional provenance metadata matching <paramref name="operations" /> in length.</param>
+    /// <returns>The evaluated final stat value.</returns>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="sources" /> is non-empty and its length does not match <paramref name="operations" />.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An operation kind is unrecognized.</exception>
+    public static float EvaluateInto(
+        float baseValue,
+        ReadOnlySpan<StatOperation> operations,
+        Span<StatTraceEntry> destination,
+        out int writtenCount,
+        ReadOnlySpan<StatOperationSource> sources = default)
+    {
+        if (!sources.IsEmpty && sources.Length != operations.Length)
+        {
+            throw new ArgumentException("Sources length must match operations length when provided.", nameof(sources));
+        }
+
+        var builder = new StatTraceBuilder(baseValue, destination);
+        var hasSources = !sources.IsEmpty;
+        for (var i = 0; i < operations.Length; i++)
+        {
+            if (hasSources)
+            {
+                builder.Apply(operations[i], in sources[i]);
+            }
+            else
+            {
+                builder.Apply(operations[i]);
+            }
+        }
+
+        writtenCount = builder.RecordedCount;
+        return builder.CurrentValue;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float ApplyOperation(
+    internal static float ApplyOperation(
         float value,
         StatOperation operation,
         ref float percentBase,

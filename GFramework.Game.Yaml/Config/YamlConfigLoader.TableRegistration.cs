@@ -26,6 +26,7 @@ public sealed partial class YamlConfigLoader
     {
         private readonly IEqualityComparer<TKey>? _comparer;
         private readonly Func<TValue, TKey> _keySelector;
+        private readonly IReadOnlyFileProvider _fileProvider;
 
         /// <summary>
         ///     初始化 YAML 配置表注册项。
@@ -35,12 +36,14 @@ public sealed partial class YamlConfigLoader
         /// <param name="schemaRelativePath">相对配置根目录的 schema 文件路径；未启用 schema 校验时为空。</param>
         /// <param name="keySelector">配置项主键提取器。</param>
         /// <param name="comparer">可选主键比较器。</param>
+        /// <param name="fileProvider">只读文件提供器。</param>
         public YamlTableRegistration(
             string name,
             string relativePath,
             string? schemaRelativePath,
             Func<TValue, TKey> keySelector,
-            IEqualityComparer<TKey>? comparer)
+            IEqualityComparer<TKey>? comparer,
+            IReadOnlyFileProvider fileProvider)
         {
             Debug.Assert(!string.IsNullOrWhiteSpace(name), "Table registrations should always have a non-empty name.");
             Debug.Assert(!string.IsNullOrWhiteSpace(relativePath),
@@ -61,6 +64,7 @@ public sealed partial class YamlConfigLoader
             SchemaRelativePath = schemaRelativePath;
             _keySelector = keySelector;
             _comparer = comparer;
+            _fileProvider = fileProvider ?? throw new ArgumentNullException(nameof(fileProvider));
         }
 
         /// <summary>
@@ -108,8 +112,8 @@ public sealed partial class YamlConfigLoader
 
         private string GetValidatedDirectoryPath(string rootPath)
         {
-            var directoryPath = Path.Combine(rootPath, RelativePath);
-            if (Directory.Exists(directoryPath))
+            var directoryPath = _fileProvider.CombinePath(rootPath, RelativePath);
+            if (_fileProvider.DirectoryExists(directoryPath))
             {
                 return directoryPath;
             }
@@ -121,15 +125,18 @@ public sealed partial class YamlConfigLoader
                 configDirectoryPath: directoryPath);
         }
 
-        private async Task<YamlConfigSchema?> LoadSchemaAsync(string rootPath, CancellationToken cancellationToken)
+        private async Task<YamlConfigSchema?> LoadSchemaAsync(
+            string rootPath,
+            CancellationToken cancellationToken)
         {
             if (string.IsNullOrEmpty(SchemaRelativePath))
             {
                 return null;
             }
 
-            var schemaPath = Path.Combine(rootPath, SchemaRelativePath);
-            return await YamlConfigSchemaValidator.LoadAsync(Name, schemaPath, cancellationToken).ConfigureAwait(false);
+            var schemaPath = _fileProvider.CombinePath(rootPath, SchemaRelativePath);
+            return await YamlConfigSchemaValidator.LoadAsync(Name, schemaPath, _fileProvider, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         private async Task<List<TValue>> LoadValuesAsync(
@@ -143,7 +150,8 @@ public sealed partial class YamlConfigLoader
             foreach (var file in GetYamlFiles(directoryPath))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var yaml = await ReadYamlAsync(directoryPath, file, schema, cancellationToken).ConfigureAwait(false);
+                var yaml = await ReadYamlAsync(directoryPath, file, schema, cancellationToken)
+                    .ConfigureAwait(false);
                 CollectReferenceUsages(referenceUsages, schema, file, yaml);
                 values.Add(DeserializeValue(deserializer, directoryPath, file, schema, yaml, cancellationToken));
             }
@@ -151,10 +159,10 @@ public sealed partial class YamlConfigLoader
             return values;
         }
 
-        private static string[] GetYamlFiles(string directoryPath)
+        private string[] GetYamlFiles(string directoryPath)
         {
-            return [.. Directory
-                .EnumerateFiles(directoryPath, "*.*", SearchOption.TopDirectoryOnly)
+            return [.. _fileProvider
+                .EnumerateFiles(directoryPath)
                 .Where(static path =>
                     path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
                     path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
@@ -169,7 +177,7 @@ public sealed partial class YamlConfigLoader
         {
             try
             {
-                return await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+                return await _fileProvider.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

@@ -51,6 +51,7 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
     private volatile bool _loaded;
     private volatile bool _readOnlyLatched;
     private volatile bool _skipNextEmptyBackup;
+    private volatile bool _hasUnrecoveredLoadFailure;
     private Exception? _lastLoadFailure;
     private int _disposed;
 
@@ -157,7 +158,9 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            var wasInRecoveryState = _readOnlyLatched || _hasUnrecoveredLoadFailure;
             _readOnlyLatched = false;
+            _hasUnrecoveredLoadFailure = false;
             Volatile.Write(ref _lastLoadFailure, null);
             if (reloadFromStorage)
             {
@@ -165,8 +168,16 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
                 _document = null;
                 _skipNextEmptyBackup = false;
             }
-            else
+            else if (wasInRecoveryState)
             {
+                // 仅在确实处于只读锁存态或刚经历加载失败时，才为未加载仓库建立空白内存基线以允许覆写恢复；
+                // 对健康未加载仓库解除未激活保护时必须保留正常磁盘读取路径。
+                if (!_loaded || _document is null)
+                {
+                    _document = new UnifiedSettingsDocument(_targetVersion);
+                    _loaded = true;
+                }
+
                 _skipNextEmptyBackup = true;
             }
         }
@@ -423,10 +434,21 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var resolved = await LoadPrimaryOrBackupLockedAsync(cancellationToken).ConfigureAwait(false);
+        UnifiedSettingsDocument? resolved;
+        try
+        {
+            resolved = await LoadPrimaryOrBackupLockedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _hasUnrecoveredLoadFailure = true;
+            throw;
+        }
+
         var loadedDocument = resolved ?? new UnifiedSettingsDocument(_targetVersion);
         _document = loadedDocument;
         _loaded = true;
+        _hasUnrecoveredLoadFailure = false;
         return loadedDocument;
     }
 
