@@ -196,6 +196,71 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
                 activation.OnDeactivated();
         }
     }
+
+    /// <summary>
+    ///     当本视图当前被上层模态覆盖处于非激活态时，接管指定子控件的原始 <see cref="Control.FocusModeEnum" /> 恢复值，
+    ///     将其写入内部恢复缓存而不立即启用控件，待模态关闭视图重新激活（或非托管视图释放）时统一恢复。
+    /// </summary>
+    /// <param name="control">属于本视图子树的目标控件。</param>
+    /// <param name="originalFocusMode">焦点策略记录的原始焦点模式。</param>
+    /// <returns>成功移交至本视图恢复缓存返回 <see langword="true" />。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    internal bool TryDeferFocusModeRestore(Control control, Control.FocusModeEnum originalFocusMode)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (_active || !IsAlive || !GodotObject.IsInstanceValid(control) || control.IsQueuedForDeletion())
+        {
+            return false;
+        }
+
+        if (!IsSameOrDescendant(Control, control))
+        {
+            return false;
+        }
+
+        return UpdateSavedFocusMode(_input, control, control.MouseFilter, originalFocusMode);
+    }
+
+    /// <summary>
+    ///     在非激活视图的输入恢复缓存中写入待恢复的原始焦点模式，保留已缓存的原始 <see cref="Control.MouseFilterEnum" />（纯托管可测试辅助）。
+    /// </summary>
+    /// <typeparam name="TControl">控件键类型。</typeparam>
+    /// <param name="savedInput">视图输入恢复缓存表。</param>
+    /// <param name="control">目标控件引用。</param>
+    /// <param name="currentMouseFilter">控件当前的鼠标过滤模式（仅当缓存尚无记录时使用）。</param>
+    /// <param name="originalFocusMode">退出焦点策略后应恢复的原始焦点模式。</param>
+    /// <returns>始终返回 <see langword="true" />。</returns>
+    internal static bool UpdateSavedFocusMode<TControl>(
+        Dictionary<TControl, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> savedInput,
+        TControl control,
+        Control.MouseFilterEnum currentMouseFilter,
+        Control.FocusModeEnum originalFocusMode)
+        where TControl : notnull
+    {
+        ArgumentNullException.ThrowIfNull(savedInput);
+        if (savedInput.TryGetValue(control, out var existing))
+        {
+            savedInput[control] = (existing.Mouse, originalFocusMode);
+            return true;
+        }
+
+        savedInput[control] = (currentMouseFilter, originalFocusMode);
+        return true;
+    }
+
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Walks live Godot Node parent chain.")]
+    private static bool IsSameOrDescendant(Node root, Node candidate)
+    {
+        for (Node? current = candidate; current is not null && GodotObject.IsInstanceValid(current); current = current.GetParent())
+        {
+            if (ReferenceEquals(current, root))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     /// <inheritdoc />
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default) =>

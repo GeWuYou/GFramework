@@ -174,6 +174,7 @@ Two details immediately separate a prototype from a polished multi-platform rele
 - **Radial stick deadzone & response curve**: Filter drift cleanly with `ShapeStick` / `ShapeAxis`.
 
 ```csharp
+using GFramework.Gameplay.Common.Input;
 using GFramework.Godot.UI;
 using Godot;
 

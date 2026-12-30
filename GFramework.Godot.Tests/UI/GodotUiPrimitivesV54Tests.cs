@@ -887,6 +887,113 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 将关闭确认后的保存工作纳入
+    ///     <see cref="GodotSettingsShell.SettingsShellOperationTracker" />，宿主中途关闭时先取消令牌并等待保存完全收尾后再返回；
+    ///     同时验证普通操作被取消后，重新开启会话会分配全新的未取消操作令牌。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellOperationTracker_CancelAndDrainAndReopen_ShouldTrackCloseSaveCancelInFlightAndRefreshToken()
+    {
+        using var shellController = new SettingsShellController();
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applySawCancel = false;
+        var section = new StubSection("audio")
+        {
+            OnApplyAsync = async ct =>
+            {
+                applyStarted.TrySetResult();
+                await using (ct.Register(() => applySawCancel = true).ConfigureAwait(false))
+                {
+                    await applyRelease.Task.ConfigureAwait(false);
+                }
+
+                ct.ThrowIfCancellationRequested();
+            },
+        };
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        using var operations = new GodotSettingsShell.SettingsShellOperationTracker();
+        operations.BeginSession();
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeRequestedCount = 0;
+        var closeTask = closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => Task.FromResult(SettingsCloseDecision.SaveAndClose),
+            () => closeRequestedCount++,
+            CancellationToken.None,
+            (work, ct) => operations.TrackAsync(work, ct));
+
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        closeCoordinator.CancelPendingClose();
+        var drainTask = operations.CancelAndDrainAsync();
+        var drainedBeforeApplyFinished = drainTask.IsCompleted;
+        applyRelease.TrySetResult();
+        await drainTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        var closeAllowed = await closeTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        operations.BeginSession();
+        var reopenedTokenCancelled = await operations.TrackAsync(
+            static ct => Task.FromResult(ct.IsCancellationRequested)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applySawCancel, Is.True);
+            Assert.That(drainedBeforeApplyFinished, Is.False);
+            Assert.That(closeAllowed, Is.False);
+            Assert.That(closeRequestedCount, Is.Zero);
+            Assert.That(reopenedTokenCancelled, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证传统不接收取消令牌且永不完成的确认回调在调用 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.CancelPendingClose" /> 后
+    ///     立即解除等待、允许重开后的新一轮关闭正常完成，并隔离旧回调晚到结果。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellCloseCoordinator_CancelPendingClose_ShouldUnblockHangingConfirmAndAllowReopenedClose()
+    {
+        using var shellController = new SettingsShellController();
+        var section = new StubSection("audio");
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var hangingConfirm = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeRequestedCount = 0;
+
+        var firstClose = closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => hangingConfirm.Task,
+            () => closeRequestedCount++,
+            CancellationToken.None);
+
+        closeCoordinator.CancelPendingClose();
+        var firstResult = await firstClose.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var reopenedResult = await closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => Task.FromResult(SettingsCloseDecision.DiscardAndClose),
+            () => closeRequestedCount++,
+            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        hangingConfirm.TrySetResult(SettingsCloseDecision.SaveAndClose);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstResult, Is.False);
+            Assert.That(reopenedResult, Is.True);
+            Assert.That(section.ApplyCalls, Is.Zero);
+            Assert.That(section.RevertCalls, Is.EqualTo(1));
+            Assert.That(closeRequestedCount, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>验证 <see cref="GodotInputGlyphResolver" /> 支持统一 <see cref="ControllerGlyphFamily" /> 无弃用注册与解析重载。</summary>
     [Test]
     public void InputGlyphResolver_ControllerGlyphFamilyOverloads_ShouldResolveWithoutObsoleteTypes()
@@ -901,6 +1008,41 @@ public sealed class GodotUiPrimitivesV54Tests
             Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.PlayStation), Is.EqualTo("ps.cross"));
             Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.Nintendo), Is.EqualTo("nintendo.b"));
             Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.Xbox), Is.EqualTo("kbm.enter"));
+        });
+    }
+
+    /// <summary>
+    ///     验证注册统一 <see cref="ControllerGlyphFamily.Xbox" /> 图标键后，Steam Deck 与通用手柄自动回退复用 Xbox 图标键，
+    ///     同时保留对旧版显式家族覆写的最高优先级。
+    /// </summary>
+    [Test]
+    public void InputGlyphResolver_SteamDeckAndGenericGamepad_ShouldFallbackToXboxAndPreserveLegacyOverride()
+    {
+#pragma warning disable GF_GODOT_0618 // Verifies compatibility fallback for legacy SteamDeck and GenericGamepad families.
+        var controller = new GodotUiInputBridgeController();
+        controller.GlyphResolver
+            .RegisterDefaultGlyph("ui_accept", "kbm.enter")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.Xbox, "xbox.a");
+
+        _ = controller.ProcessGamepadAxisMotion(0, 0.8f, "Steam Virtual Gamepad");
+        var steamDeckViaBridge = controller.ResolveGlyphKey("ui_accept");
+        var steamDeckDirect = controller.GlyphResolver.ResolveGlyphKey("ui_accept", GodotControllerFamily.SteamDeck);
+        var genericDirect = controller.GlyphResolver.ResolveGlyphKey("ui_accept", GodotControllerFamily.GenericGamepad);
+        var kbmDirect = controller.GlyphResolver.ResolveGlyphKey("ui_accept", GodotControllerFamily.KeyboardMouse);
+
+        controller.GlyphResolver.RegisterGlyph("ui_accept", GodotControllerFamily.SteamDeck, "deck.a");
+        var steamDeckExplicit = controller.GlyphResolver.ResolveGlyphKey("ui_accept", GodotControllerFamily.SteamDeck);
+        var genericStillXbox = controller.GlyphResolver.ResolveGlyphKey("ui_accept", GodotControllerFamily.GenericGamepad);
+#pragma warning restore GF_GODOT_0618
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(steamDeckViaBridge, Is.EqualTo("xbox.a"));
+            Assert.That(steamDeckDirect, Is.EqualTo("xbox.a"));
+            Assert.That(genericDirect, Is.EqualTo("xbox.a"));
+            Assert.That(kbmDirect, Is.EqualTo("kbm.enter"));
+            Assert.That(steamDeckExplicit, Is.EqualTo("deck.a"));
+            Assert.That(genericStillXbox, Is.EqualTo("xbox.a"));
         });
     }
 
@@ -1035,31 +1177,121 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
-    /// <summary>验证 <see cref="GodotTooltipOverlay.NativeTooltipSuppressor{TControl}" /> 接管期间清空原生提示防双弹窗、采纳动态更新并在退出时还原。</summary>
+    /// <summary>
+    ///     验证 <see cref="GodotTooltipOverlay.NativeTooltipPopupSuppressor{TPopup}" /> 以非破坏方式隐藏原生 <c>TooltipPanel</c> 弹窗，
+    ///     全程不改写控件 <c>TooltipText</c>，从而实时响应悬停期间的动态更新与清空，且离树/停用时完整解绑。
+    /// </summary>
     [Test]
-    public void NativeTooltipSuppressor_ShouldSuppressNativeTextPreserveDynamicUpdatesAndRestore()
+    public void NativeTooltipPopupSuppressor_ShouldHideNativePopupWithoutMutatingTooltipTextAndRespectClear()
     {
-        var suppressor = new GodotTooltipOverlay.NativeTooltipSuppressor<FakeTooltipControl>();
+        var suppressor = new GodotTooltipOverlay.NativeTooltipPopupSuppressor<FakePopupPanel>();
+        var existingTip = new FakePopupPanel("TooltipPanel", visible: true);
+        var regularPopup = new FakePopupPanel("MenuPopup", visible: true);
+        var lateTip = new FakePopupPanel(themeVariation: string.Empty, visible: false);
+
+        suppressor.Activate(
+            [existingTip, regularPopup],
+            static p => p.Visible && string.Equals(p.ThemeTypeVariation, "TooltipPanel", StringComparison.Ordinal),
+            static p => p.Hide(),
+            static (p, cb) => p.SubscribeVisibility(cb),
+            static (p, cb) => p.UnsubscribeVisibility(cb),
+            static (p, cb) => p.SubscribeExit(cb),
+            static (p, cb) => p.UnsubscribeExit(cb));
+
+        suppressor.TrackCandidate(
+            lateTip,
+            static p => p.Visible && string.Equals(p.ThemeTypeVariation, "TooltipPanel", StringComparison.Ordinal),
+            static p => p.Hide(),
+            static (p, cb) => p.SubscribeVisibility(cb),
+            static (p, cb) => p.UnsubscribeVisibility(cb),
+            static (p, cb) => p.SubscribeExit(cb),
+            static (p, cb) => p.UnsubscribeExit(cb));
+
+        lateTip.ThemeTypeVariation = "TooltipPanel";
+        lateTip.Show();
+        var lateTipHiddenOnShow = !lateTip.Visible;
+        lateTip.SimulateExitTree();
+
         var control = new FakeTooltipControl("Fireball");
-
-        suppressor.Suppress(control, static c => c.IsAlive, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
-        var nativeWhileSuppressed = control.TooltipText;
-        var cachedOnSecondFrame = suppressor.ReadEffectiveTooltipText(control, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
-
+        var initialTip = GodotTooltipOverlay.FindGlobalTooltipTarget(control, static _ => null, static c => c.TooltipText);
         control.TooltipText = "Fireball Lv.2";
-        var updatedRead = suppressor.ReadEffectiveTooltipText(control, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
-        var nativeAfterDynamicUpdate = control.TooltipText;
+        var updatedTip = GodotTooltipOverlay.FindGlobalTooltipTarget(control, static _ => null, static c => c.TooltipText);
+        control.TooltipText = string.Empty;
+        var clearedTip = GodotTooltipOverlay.FindGlobalTooltipTarget(control, static _ => null, static c => c.TooltipText);
 
-        suppressor.Restore(static c => c.IsAlive, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
+        suppressor.Deactivate();
+        existingTip.Show();
 
         Assert.Multiple(() =>
         {
-            Assert.That(nativeWhileSuppressed, Is.Empty);
-            Assert.That(cachedOnSecondFrame, Is.EqualTo("Fireball"));
-            Assert.That(updatedRead, Is.EqualTo("Fireball Lv.2"));
-            Assert.That(nativeAfterDynamicUpdate, Is.Empty);
-            Assert.That(control.TooltipText, Is.EqualTo("Fireball Lv.2"));
-            Assert.That(suppressor.SuppressedTarget, Is.Null);
+            Assert.That(existingTip.HideCalls, Is.EqualTo(1));
+            Assert.That(regularPopup.Visible, Is.True);
+            Assert.That(lateTipHiddenOnShow, Is.True);
+            Assert.That(lateTip.HasListeners, Is.False);
+            Assert.That(suppressor.TrackedCount, Is.Zero);
+            Assert.That(existingTip.Visible, Is.True);
+            Assert.That(existingTip.HasListeners, Is.False);
+            Assert.That(initialTip.Text, Is.EqualTo("Fireball"));
+            Assert.That(updatedTip.Text, Is.EqualTo("Fireball Lv.2"));
+            Assert.That(clearedTip.Target, Is.Null);
+            Assert.That(control.TooltipText, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    ///     验证退出 <see cref="UiFocusPolicy.GamepadOnly" /> 时，被模态覆盖的控件不会被提前启用且原始焦点模式不会被丢弃：
+    ///     支持移交至非激活 <see cref="GodotUiView" /> 恢复缓存，或在未移交时保留至覆盖解除后恢复。
+    /// </summary>
+    [Test]
+    public void FocusPolicyModeTracker_RestoreAll_ShouldRetainOrHandoffCoveredControlsUntilModalCloses()
+    {
+        var tracker = new GodotUiInputBridge.FocusPolicyModeTracker<FakeFocusableControl>();
+        var retainedCovered = new FakeFocusableControl(Control.FocusModeEnum.All);
+        var handedOffStop = new FakeFocusableControl(Control.FocusModeEnum.All);
+        var handedOffIgnore = new FakeFocusableControl(Control.FocusModeEnum.All);
+
+        tracker.ApplyKeyboardMouse(
+            [retainedCovered, handedOffStop, handedOffIgnore],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+
+        retainedCovered.IsInInactiveView = true;
+        handedOffStop.IsInInactiveView = true;
+        handedOffIgnore.IsInInactiveView = true;
+
+        var viewInputCache = new Dictionary<FakeFocusableControl, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)>
+        {
+            [handedOffStop] = (Control.MouseFilterEnum.Stop, Control.FocusModeEnum.None),
+        };
+
+        tracker.RestoreAll(
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static (c, mode) => c.FocusMode = mode,
+            (ctrl, original) => (ReferenceEquals(ctrl, handedOffStop) || ReferenceEquals(ctrl, handedOffIgnore))
+                && GodotUiView.UpdateSavedFocusMode(viewInputCache, ctrl, Control.MouseFilterEnum.Ignore, original));
+
+        var stillNoneWhileCovered = retainedCovered.FocusMode == Control.FocusModeEnum.None
+            && handedOffStop.FocusMode == Control.FocusModeEnum.None
+            && handedOffIgnore.FocusMode == Control.FocusModeEnum.None;
+        var pendingAfterHandoff = tracker.TrackedCount;
+
+        retainedCovered.IsInInactiveView = false;
+        tracker.RestoreAll(
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static (c, mode) => c.FocusMode = mode);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stillNoneWhileCovered, Is.True);
+            Assert.That(pendingAfterHandoff, Is.EqualTo(1));
+            Assert.That(viewInputCache[handedOffStop], Is.EqualTo((Control.MouseFilterEnum.Stop, Control.FocusModeEnum.All)));
+            Assert.That(viewInputCache[handedOffIgnore], Is.EqualTo((Control.MouseFilterEnum.Ignore, Control.FocusModeEnum.All)));
+            Assert.That(retainedCovered.FocusMode, Is.EqualTo(Control.FocusModeEnum.All));
+            Assert.That(tracker.TrackedCount, Is.Zero);
         });
     }
 
@@ -1230,9 +1462,47 @@ public sealed class GodotUiPrimitivesV54Tests
 
     private sealed class FakeTooltipControl(string tooltipText)
     {
-        public bool IsAlive { get; set; } = true;
-
         public string TooltipText { get; set; } = tooltipText;
+    }
+
+    private sealed class FakePopupPanel(string themeVariation, bool visible)
+    {
+        private Action? _visibilityChanged;
+        private Action? _treeExiting;
+
+        public string ThemeTypeVariation { get; set; } = themeVariation;
+
+        public bool Visible { get; private set; } = visible;
+
+        public int HideCalls
+        {
+            get; private set;
+        }
+
+        public bool HasListeners => _visibilityChanged is not null || _treeExiting is not null;
+
+        public void SubscribeVisibility(Action callback) => _visibilityChanged += callback;
+
+        public void UnsubscribeVisibility(Action callback) => _visibilityChanged -= callback;
+
+        public void SubscribeExit(Action callback) => _treeExiting += callback;
+
+        public void UnsubscribeExit(Action callback) => _treeExiting -= callback;
+
+        public void Show()
+        {
+            Visible = true;
+            _visibilityChanged?.Invoke();
+        }
+
+        public void Hide()
+        {
+            HideCalls++;
+            Visible = false;
+            _visibilityChanged?.Invoke();
+        }
+
+        public void SimulateExitTree() => _treeExiting?.Invoke();
     }
 
     private sealed class CallbackSyncDisposable(Action onDispose) : IDisposable
@@ -1293,6 +1563,11 @@ public sealed class GodotUiPrimitivesV54Tests
             get; set;
         }
 
+        public Func<CancellationToken, Task>? OnApplyAsync
+        {
+            get; set;
+        }
+
         public int ApplyCalls
         {
             get; private set;
@@ -1332,16 +1607,20 @@ public sealed class GodotUiPrimitivesV54Tests
             return ConsumeCancelInput;
         }
 
-        public Task ApplyAsync(CancellationToken cancellationToken = default)
+        public async Task ApplyAsync(CancellationToken cancellationToken = default)
         {
             ApplyCalls++;
+            if (OnApplyAsync is not null)
+            {
+                await OnApplyAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             if (FailApply)
             {
                 throw new InvalidOperationException("Simulated apply failure.");
             }
 
             MarkDirty(dirty: false);
-            return Task.CompletedTask;
         }
 
         public Task RevertAsync(CancellationToken cancellationToken = default)

@@ -174,6 +174,7 @@ Node hudOverlay = await loader.LoadSceneAdditiveAsync(
 - **径向摇杆死区与响应曲线**：用 `ShapeStick` / `ShapeAxis` 过滤老旧手柄漂移。
 
 ```csharp
+using GFramework.Gameplay.Common.Input;
 using GFramework.Godot.UI;
 using Godot;
 

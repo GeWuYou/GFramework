@@ -602,6 +602,32 @@ public partial class GodotUiRoot : Node, IUiHost
     }
 
     /// <summary>
+    ///     尝试将因被模态覆盖而延迟恢复的控件原始焦点模式移交至所属非激活 <see cref="GodotUiView" /> 的输入恢复缓存，
+    ///     避免切换回 <see cref="UiFocusPolicy.Always" /> 或输入桥接退树后丢失原始 <see cref="Control.FocusModeEnum" />。
+    /// </summary>
+    /// <param name="control">被非激活视图覆盖的目标控件。</param>
+    /// <param name="originalFocusMode">原始焦点模式。</param>
+    /// <returns>已由对应非激活视图接管恢复返回 <see langword="true" />。</returns>
+    internal bool TryDeferInactiveFocusModeRestore(Control control, Control.FocusModeEnum originalFocusMode)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        foreach (var record in _mounts.Values)
+        {
+            if (!record.View.IsAlive || record.View.IsActive)
+            {
+                continue;
+            }
+
+            if (record.View.TryDeferFocusModeRestore(control, originalFocusMode))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     ///     从已挂载视图快照集合中挑选最顶层激活焦点根（纯托管可测试辅助）：
     ///     仅考虑可见且激活的视图，优先选择最高 <c>(Layer, Order)</c> 的模态视图，其次选择最高激活普通视图。
     /// </summary>

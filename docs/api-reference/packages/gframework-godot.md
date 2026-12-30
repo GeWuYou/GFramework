@@ -5606,6 +5606,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Rect2 ComputeCursorAnchorRect(Vector2 cursorPosition, Vector2 cursorOffset)` | — |
 | Method | `TNode? FindMatchingAutoHoverTarget<TNode>(TNode? hovered, Func<TNode, TNode?> getParent, Func<TNode, bool> isRegistered)` | — |
 | Method | `ValueTuple<float, float> ComputeTooltipWidthBounds(float minWidth, float maxWidth)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
@@ -5638,21 +5639,26 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName ApplyThemeToPanel` | Cached name for the 'ApplyThemeToPanel' method. |
+| Field | `static readonly StringName AttachNativeTooltipPopupSuppression` | Cached name for the 'AttachNativeTooltipPopupSuppression' method. |
 | Field | `static readonly StringName ComputeCursorAnchorRect` | Cached name for the 'ComputeCursorAnchorRect' method. |
 | Field | `static readonly StringName CreateTooltipLabel` | Cached name for the 'CreateTooltipLabel' method. |
 | Field | `static readonly StringName CreateTooltipPanel` | Cached name for the 'CreateTooltipPanel' method. |
 | Field | `static readonly StringName CreateTooltipRichBodyLabel` | Cached name for the 'CreateTooltipRichBodyLabel' method. |
 | Field | `static readonly StringName DetachAllAutoHover` | Cached name for the 'DetachAllAutoHover' method. |
 | Field | `static readonly StringName DetachAutoHover` | Cached name for the 'DetachAutoHover' method. |
+| Field | `static readonly StringName DetachNativeTooltipPopupSuppression` | Cached name for the 'DetachNativeTooltipPopupSuppression' method. |
 | Field | `static readonly StringName DispatchAutoHoverTooltip` | Cached name for the 'DispatchAutoHoverTooltip' method. |
 | Field | `static readonly StringName HideActiveAutoHoverTooltip` | Cached name for the 'HideActiveAutoHoverTooltip' method. |
+| Field | `static readonly StringName IsInternalChild` | Cached name for the 'IsInternalChild' method. |
+| Field | `static readonly StringName IsNativeTooltipPanelAndVisible` | Cached name for the 'IsNativeTooltipPanelAndVisible' method. |
+| Field | `static readonly StringName OnTooltipHostChildEnteredTree` | Cached name for the 'OnTooltipHostChildEnteredTree' method. |
 | Field | `static readonly StringName ResolveEffectiveTheme` | Cached name for the 'ResolveEffectiveTheme' method. |
-| Field | `static readonly StringName RestoreSuppressedNativeTooltip` | Cached name for the 'RestoreSuppressedNativeTooltip' method. |
 | Field | `static readonly StringName ShouldDismissTooltipOnInput` | Cached name for the 'ShouldDismissTooltipOnInput' method. |
 | Field | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | Cached name for the 'ShouldSuppressHoverForDragOrMouseHold' method. |
 | Field | `static readonly StringName ShowForControl` | Cached name for the 'ShowForControl' method. |
@@ -5801,11 +5807,14 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _UnhandledInput` | Cached name for the '_UnhandledInput' method. |
 | Field | `static readonly StringName AttachDeviceAndFocusPolicyHooks` | Cached name for the 'AttachDeviceAndFocusPolicyHooks' method. |
 | Field | `static readonly StringName AttachFocusPolicyHooks` | Cached name for the 'AttachFocusPolicyHooks' method. |
+| Field | `static readonly StringName AttachPendingRestoreHook` | Cached name for the 'AttachPendingRestoreHook' method. |
 | Field | `static readonly StringName CaptureCurrentFocusOwner` | Cached name for the 'CaptureCurrentFocusOwner' method. |
 | Field | `static readonly StringName DetachDeviceAndFocusPolicyHooks` | Cached name for the 'DetachDeviceAndFocusPolicyHooks' method. |
 | Field | `static readonly StringName DetachFocusPolicyHooks` | Cached name for the 'DetachFocusPolicyHooks' method. |
+| Field | `static readonly StringName DetachPendingRestoreHook` | Cached name for the 'DetachPendingRestoreHook' method. |
 | Field | `static readonly StringName DisposePolicyScrollHandles` | Cached name for the 'DisposePolicyScrollHandles' method. |
 | Field | `static readonly StringName FlushPendingFocusPolicySync` | Cached name for the 'FlushPendingFocusPolicySync' method. |
+| Field | `static readonly StringName FlushPendingFocusRestores` | Cached name for the 'FlushPendingFocusRestores' method. |
 | Field | `static readonly StringName ForwardBufferedActions` | Cached name for the 'ForwardBufferedActions' method. |
 | Field | `static readonly StringName GetEffectiveNavigationActions` | Cached name for the 'GetEffectiveNavigationActions' method. |
 | Field | `static readonly StringName HandleGamepadOnlyInput` | Cached name for the 'HandleGamepadOnlyInput' method. |
@@ -5846,6 +5855,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _cachedConfirmAction` | Cached name for the '_cachedConfirmAction' field. |
 | Field | `static readonly StringName _cachedConfirmActionName` | Cached name for the '_cachedConfirmActionName' field. |
 | Field | `static readonly StringName _cachedNavigationActions` | Cached name for the '_cachedNavigationActions' field. |
+| Field | `static readonly StringName _pendingRestoreQueued` | Cached name for the '_pendingRestoreQueued' field. |
 | Field | `static readonly StringName _policyDeviceHooked` | Cached name for the '_policyDeviceHooked' field. |
 | Field | `static readonly StringName _policyHookedTree` | Cached name for the '_policyHookedTree' field. |
 | Field | `static readonly StringName _policyHookedViewport` | Cached name for the '_policyHookedViewport' field. |
@@ -6109,6 +6119,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName GetOrCreateLayer` | Cached name for the 'GetOrCreateLayer' method. |
 | Field | `static readonly StringName GetOrCreatePersistentOverlayLayer` | Cached name for the 'GetOrCreatePersistentOverlayLayer' method. |
 | Field | `static readonly StringName PruneDeadPersistentOverlays` | Cached name for the 'PruneDeadPersistentOverlays' method. |
+| Field | `static readonly StringName TryDeferInactiveFocusModeRestore` | Cached name for the 'TryDeferInactiveFocusModeRestore' method. |
 | Field | `static readonly StringName TryResolveActiveFocusRoot` | Cached name for the 'TryResolveActiveFocusRoot' method. |
 
 ### `GodotUiRoot.PropertyName` {#type-gframework-godot-ui-godotuiroot-propertyname}
@@ -6603,6 +6614,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
+| Field | `static readonly StringName CancelPendingCloseAndResetObservedTask` | Cached name for the 'CancelPendingCloseAndResetObservedTask' method. |
 | Field | `static readonly StringName ClampToViewportIfEnabled` | Cached name for the 'ClampToViewportIfEnabled' method. |
 | Field | `static readonly StringName CreateFooterButton` | Cached name for the 'CreateFooterButton' method. |
 | Field | `static readonly StringName Dispose` | Cached name for the 'Dispose' method. |

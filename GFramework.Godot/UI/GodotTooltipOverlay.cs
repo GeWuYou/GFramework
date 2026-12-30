@@ -13,7 +13,8 @@ namespace GFramework.Godot.UI;
 public partial class GodotTooltipOverlay : CanvasLayer
 {
     private readonly Dictionary<Control, AutoHoverEntry> _autoHoverEntries = [];
-    private readonly NativeTooltipSuppressor<Control> _nativeTooltipSuppressor = new();
+    private readonly NativeTooltipPopupSuppressor<PopupPanel> _nativePopupSuppressor = new();
+    private readonly List<Node> _hookedTooltipHosts = [];
     private PanelContainer? _panel;
     private Label? _titleLabel;
     private Label? _bodyLabel;
@@ -122,7 +123,8 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
     /// <summary>
     ///     获取或设置是否启用全局 <see cref="Control.TooltipText" /> 自动悬停侦测（默认 <see langword="false" />，显式开启后
-    ///     自动沿悬停控件祖先链查找首个非空 <c>TooltipText</c>、接管渲染并抑制原生双弹窗，关闭或离开悬停时自动还原）。
+    ///     自动沿悬停控件祖先链查找首个非空 <c>TooltipText</c> 并在本主题化覆盖层中渲染，同时以非破坏方式抑制引擎原生
+    ///     <c>TooltipPanel</c> 双弹窗而不改写控件 <c>TooltipText</c>）。
     /// </summary>
     public bool WatchGlobalTooltipText
     {
@@ -135,9 +137,18 @@ public partial class GodotTooltipOverlay : CanvasLayer
             }
 
             _watchGlobalTooltipText = value;
-            if (!value)
+            if (!IsInsideTree())
             {
-                RestoreSuppressedNativeTooltip();
+                return;
+            }
+
+            if (value)
+            {
+                AttachNativeTooltipPopupSuppression();
+            }
+            else
+            {
+                DetachNativeTooltipPopupSuppression();
             }
         }
     }
@@ -397,6 +408,17 @@ public partial class GodotTooltipOverlay : CanvasLayer
     }
 
     /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree runtime.")]
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (_watchGlobalTooltipText)
+        {
+            AttachNativeTooltipPopupSuppression();
+        }
+    }
+
+    /// <inheritdoc />
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, CanvasLayer, and Control runtime.")]
     public override void _Ready()
     {
@@ -522,7 +544,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree runtime.")]
     public override void _ExitTree()
     {
-        RestoreSuppressedNativeTooltip();
+        DetachNativeTooltipPopupSuppression();
         DetachAllAutoHover();
         base._ExitTree();
     }
@@ -586,11 +608,6 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
     public void HideTooltip(object? targetKey = null)
     {
-        if (targetKey is null || ReferenceEquals(_nativeTooltipSuppressor.SuppressedTarget, targetKey))
-        {
-            RestoreSuppressedNativeTooltip();
-        }
-
         if (targetKey is null || ReferenceEquals(_lastAutoHoverDispatch?.Target, targetKey))
         {
             _lastAutoHoverDispatch = null;
@@ -620,12 +637,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
             var previous = _activeAutoHoverTarget;
             _activeAutoHoverTarget = null;
             _lastAutoHoverDispatch = null;
-            RestoreSuppressedNativeTooltip();
             HideTooltip(previous);
-        }
-        else
-        {
-            RestoreSuppressedNativeTooltip();
         }
     }
 
@@ -648,7 +660,6 @@ public partial class GodotTooltipOverlay : CanvasLayer
                         _autoHoverEntries.ContainsKey(candidate)) as Control;
             if (autoMatched is not null && _autoHoverEntries.TryGetValue(autoMatched, out var entry))
             {
-                RestoreSuppressedNativeTooltip();
                 matched = autoMatched;
                 body = entry.BodyProvider() ?? string.Empty;
                 title = entry.TitleProvider?.Invoke();
@@ -662,21 +673,13 @@ public partial class GodotTooltipOverlay : CanvasLayer
             var (globalTarget, globalText) = FindGlobalTooltipTarget<Node>(
                 hovered,
                 static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
-                node => node is Control candidate &&
+                static node => node is Control candidate &&
                         GodotObject.IsInstanceValid(candidate) &&
                         candidate.IsVisibleInTree()
-                    ? _nativeTooltipSuppressor.ReadEffectiveTooltipText(
-                        candidate,
-                        static c => c.TooltipText,
-                        static (c, text) => c.TooltipText = text)
+                    ? candidate.TooltipText
                     : null);
             if (globalTarget is Control globalControl)
             {
-                _nativeTooltipSuppressor.Suppress(
-                    globalControl,
-                    static c => GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion(),
-                    static c => c.TooltipText,
-                    static (c, text) => c.TooltipText = text);
                 matched = globalControl;
                 body = globalText;
                 title = null;
@@ -692,99 +695,289 @@ public partial class GodotTooltipOverlay : CanvasLayer
         return false;
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Restores Godot Control.TooltipText when custom overlay stops owning it.")]
-    private void RestoreSuppressedNativeTooltip() =>
-        _nativeTooltipSuppressor.Restore(
-            static c => GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion(),
-            static c => c.TooltipText,
-            static (c, text) => c.TooltipText = text);
+    [ExcludeFromCodeCoverage(Justification = "Hooks live Godot Viewport/Window ChildEnteredTree to suppress native TooltipPanel popups.")]
+    private void AttachNativeTooltipPopupSuppression()
+    {
+        DetachNativeTooltipPopupSuppression();
+        var existingCandidates = new List<PopupPanel>();
+        TryRegisterTooltipHost(GetViewport(), existingCandidates);
+        TryRegisterTooltipHost(GetWindow(), existingCandidates);
+
+        _nativePopupSuppressor.Activate(
+            existingCandidates,
+            IsNativeTooltipPanelAndVisible,
+            static popup => popup.Hide(),
+            static (popup, onVisibilityChanged) => popup.VisibilityChanged += onVisibilityChanged,
+            static (popup, onVisibilityChanged) =>
+            {
+                if (GodotObject.IsInstanceValid(popup))
+                {
+                    popup.VisibilityChanged -= onVisibilityChanged;
+                }
+            },
+            static (popup, onExit) => popup.TreeExiting += onExit,
+            static (popup, onExit) =>
+            {
+                if (GodotObject.IsInstanceValid(popup))
+                {
+                    popup.TreeExiting -= onExit;
+                }
+            });
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Detaches live Godot Viewport/Window ChildEnteredTree hooks.")]
+    private void DetachNativeTooltipPopupSuppression()
+    {
+        for (var i = 0; i < _hookedTooltipHosts.Count; i++)
+        {
+            var host = _hookedTooltipHosts[i];
+            if (GodotObject.IsInstanceValid(host))
+            {
+                host.ChildEnteredTree -= OnTooltipHostChildEnteredTree;
+            }
+        }
+
+        _hookedTooltipHosts.Clear();
+        _nativePopupSuppressor.Deactivate();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Registers a live Godot Viewport/Window host for internal PopupPanel monitoring.")]
+    private void TryRegisterTooltipHost(Node? host, List<PopupPanel> existingCandidates)
+    {
+        if (host is null || !GodotObject.IsInstanceValid(host))
+        {
+            return;
+        }
+
+        for (var i = 0; i < _hookedTooltipHosts.Count; i++)
+        {
+            if (ReferenceEquals(_hookedTooltipHosts[i], host))
+            {
+                return;
+            }
+        }
+
+        host.ChildEnteredTree += OnTooltipHostChildEnteredTree;
+        _hookedTooltipHosts.Add(host);
+
+        var totalChildren = host.GetChildCount(includeInternal: true);
+        for (var i = 0; i < totalChildren; i++)
+        {
+            var child = host.GetChild(i, includeInternal: true);
+            if (child is PopupPanel popup && IsInternalChild(host, popup))
+            {
+                existingCandidates.Add(popup);
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Handles live Godot Viewport/Window ChildEnteredTree signal.")]
+    private void OnTooltipHostChildEnteredTree(Node child)
+    {
+        if (!_watchGlobalTooltipText || child is not PopupPanel popup)
+        {
+            return;
+        }
+
+        var parent = popup.GetParent();
+        if (parent is null || !GodotObject.IsInstanceValid(parent) || !IsInternalChild(parent, popup))
+        {
+            return;
+        }
+
+        _nativePopupSuppressor.TrackCandidate(
+            popup,
+            IsNativeTooltipPanelAndVisible,
+            static target => target.Hide(),
+            static (target, onVisibilityChanged) => target.VisibilityChanged += onVisibilityChanged,
+            static (target, onVisibilityChanged) =>
+            {
+                if (GodotObject.IsInstanceValid(target))
+                {
+                    target.VisibilityChanged -= onVisibilityChanged;
+                }
+            },
+            static (target, onExit) => target.TreeExiting += onExit,
+            static (target, onExit) =>
+            {
+                if (GodotObject.IsInstanceValid(target))
+                {
+                    target.TreeExiting -= onExit;
+                }
+            });
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Node child list.")]
+    private static bool IsInternalChild(Node parent, Node child)
+    {
+        var regularCount = parent.GetChildCount(includeInternal: false);
+        for (var i = 0; i < regularCount; i++)
+        {
+            if (ReferenceEquals(parent.GetChild(i, includeInternal: false), child))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot PopupPanel visibility and ThemeTypeVariation.")]
+    private static bool IsNativeTooltipPanelAndVisible(PopupPanel popup) =>
+        GodotObject.IsInstanceValid(popup) &&
+        !popup.IsQueuedForDeletion() &&
+        popup.Visible &&
+        string.Equals(popup.ThemeTypeVariation.ToString(), "TooltipPanel", StringComparison.Ordinal);
 
     /// <summary>
-    ///     纯托管原生提示抑制器：在自定义提示层接管目标控件的 <c>TooltipText</c> 期间缓存并清空原生文本以阻止双弹窗，
-    ///     并在移出、隐藏、关闭全局监听或离树时无损恢复原文本（若调用方期间主动更新文本则同步采纳）。
+    ///     纯托管原生提示弹窗抑制器：在 <see cref="WatchGlobalTooltipText" /> 启用期间监听视口内新增的引擎内部
+    ///     <c>TooltipPanel</c> 弹窗并在其显现时立即隐藏，全程不修改任何 <see cref="Control.TooltipText" /> 属性，
+    ///     确保运行期动态更新与清空 <c>TooltipText</c> 均实时生效且关闭监听或离树后完整解绑无泄漏。
     /// </summary>
-    /// <typeparam name="TControl">控件引用类型。</typeparam>
-    internal sealed class NativeTooltipSuppressor<TControl>
-        where TControl : class
+    /// <typeparam name="TPopup">弹窗节点抽象引用类型。</typeparam>
+    internal sealed class NativeTooltipPopupSuppressor<TPopup>
+        where TPopup : class
     {
-        private TControl? _suppressedTarget;
-        private string? _savedTooltipText;
+        private readonly Dictionary<TPopup, TrackedPopup> _trackedPopups = new(ReferenceEqualityComparer.Instance);
+        private bool _isActive;
 
-        /// <summary>获取当前正被抑制原生提示的目标控件。</summary>
-        public TControl? SuppressedTarget => _suppressedTarget;
+        /// <summary>获取抑制器当前是否处于激活拦截状态。</summary>
+        public bool IsActive => _isActive;
 
-        /// <summary>读取候选控件的有效提示文本（对当前被抑制控件返回缓存文本，若期间被外部更新则采纳新文本并重新抑制）。</summary>
-        public string? ReadEffectiveTooltipText(
-            TControl candidate,
-            Func<TControl, string?> getTooltipText,
-            Action<TControl, string> setTooltipText)
+        /// <summary>获取当前已挂接监听的候选弹窗数量。</summary>
+        public int TrackedCount => _trackedPopups.Count;
+
+        /// <summary>激活抑制器并扫描视口中已存在的内部候选弹窗。</summary>
+        public void Activate(
+            IEnumerable<TPopup> existingCandidates,
+            Func<TPopup, bool> isNativeTooltipAndVisible,
+            Action<TPopup> hidePopup,
+            Action<TPopup, Action> subscribeVisibility,
+            Action<TPopup, Action> unsubscribeVisibility,
+            Action<TPopup, Action> subscribeExit,
+            Action<TPopup, Action> unsubscribeExit)
         {
-            var current = getTooltipText(candidate);
-            if (!ReferenceEquals(candidate, _suppressedTarget))
+            ArgumentNullException.ThrowIfNull(existingCandidates);
+            _isActive = true;
+            foreach (var candidate in existingCandidates)
             {
-                return string.IsNullOrWhiteSpace(current) ? null : current;
+                TrackCandidate(
+                    candidate,
+                    isNativeTooltipAndVisible,
+                    hidePopup,
+                    subscribeVisibility,
+                    unsubscribeVisibility,
+                    subscribeExit,
+                    unsubscribeExit);
             }
-
-            if (!string.IsNullOrWhiteSpace(current))
-            {
-                _savedTooltipText = current;
-                setTooltipText(candidate, string.Empty);
-            }
-
-            return string.IsNullOrWhiteSpace(_savedTooltipText) ? null : _savedTooltipText;
         }
 
-        /// <summary>接管并抑制目标控件的原生提示弹窗，必要时先还原前一个被抑制控件。</summary>
-        public void Suppress(
-            TControl target,
-            Func<TControl, bool> isAlive,
-            Func<TControl, string?> getTooltipText,
-            Action<TControl, string> setTooltipText)
+        /// <summary>挂接单个新进入视口的内部候选弹窗，若已可见则立即隐藏，离树时自动注销。</summary>
+        public void TrackCandidate(
+            TPopup popup,
+            Func<TPopup, bool> isNativeTooltipAndVisible,
+            Action<TPopup> hidePopup,
+            Action<TPopup, Action> subscribeVisibility,
+            Action<TPopup, Action> unsubscribeVisibility,
+            Action<TPopup, Action> subscribeExit,
+            Action<TPopup, Action> unsubscribeExit)
         {
-            if (ReferenceEquals(_suppressedTarget, target))
+            ArgumentNullException.ThrowIfNull(popup);
+            ArgumentNullException.ThrowIfNull(isNativeTooltipAndVisible);
+            ArgumentNullException.ThrowIfNull(hidePopup);
+            ArgumentNullException.ThrowIfNull(subscribeVisibility);
+            ArgumentNullException.ThrowIfNull(unsubscribeVisibility);
+            ArgumentNullException.ThrowIfNull(subscribeExit);
+            ArgumentNullException.ThrowIfNull(unsubscribeExit);
+
+            if (!_isActive || _trackedPopups.ContainsKey(popup))
             {
-                var updated = getTooltipText(target);
-                if (!string.IsNullOrWhiteSpace(updated))
+                return;
+            }
+
+            var entry = new TrackedPopup(
+                OnVisibilityChanged,
+                OnTreeExiting,
+                unsubscribeVisibility,
+                unsubscribeExit);
+            RegisterTrackedPopup(popup, entry, subscribeVisibility, unsubscribeVisibility, subscribeExit);
+
+            if (isNativeTooltipAndVisible(popup))
+            {
+                hidePopup(popup);
+            }
+
+            return;
+
+            void OnVisibilityChanged()
+            {
+                if (_isActive && isNativeTooltipAndVisible(popup))
                 {
-                    _savedTooltipText = updated;
-                    setTooltipText(target, string.Empty);
+                    hidePopup(popup);
+                }
+            }
+
+            void OnTreeExiting()
+            {
+                if (_trackedPopups.Remove(popup, out var removed))
+                {
+                    removed.UnsubscribeVisibility(popup, removed.OnVisibilityChanged);
+                    removed.UnsubscribeExit(popup, removed.OnTreeExiting);
+                }
+            }
+        }
+
+        private void RegisterTrackedPopup(
+            TPopup popup,
+            TrackedPopup entry,
+            Action<TPopup, Action> subscribeVisibility,
+            Action<TPopup, Action> unsubscribeVisibility,
+            Action<TPopup, Action> subscribeExit)
+        {
+            _trackedPopups[popup] = entry;
+            var visibilitySubscribed = false;
+            try
+            {
+                subscribeVisibility(popup, entry.OnVisibilityChanged);
+                visibilitySubscribed = true;
+                subscribeExit(popup, entry.OnTreeExiting);
+            }
+            catch
+            {
+                _trackedPopups.Remove(popup);
+                if (visibilitySubscribed)
+                {
+                    unsubscribeVisibility(popup, entry.OnVisibilityChanged);
                 }
 
-                return;
+                throw;
             }
-
-            Restore(isAlive, getTooltipText, setTooltipText);
-            var original = getTooltipText(target);
-            if (string.IsNullOrWhiteSpace(original))
-            {
-                return;
-            }
-
-            _suppressedTarget = target;
-            _savedTooltipText = original;
-            setTooltipText(target, string.Empty);
         }
 
-        /// <summary>还原当前被抑制控件的原始 <c>TooltipText</c>（仅当控件存活且文本仍为空时写回，避免覆盖外部新赋文本）。</summary>
-        public void Restore(
-            Func<TControl, bool> isAlive,
-            Func<TControl, string?> getTooltipText,
-            Action<TControl, string> setTooltipText)
+        /// <summary>停用抑制器并解绑全部已追踪弹窗的信号监听。</summary>
+        public void Deactivate()
         {
-            var previous = _suppressedTarget;
-            var saved = _savedTooltipText;
-            _suppressedTarget = null;
-            _savedTooltipText = null;
-            if (previous is null || saved is null || !isAlive(previous))
+            _isActive = false;
+            if (_trackedPopups.Count == 0)
             {
                 return;
             }
 
-            if (string.IsNullOrEmpty(getTooltipText(previous)))
+            var snapshot = _trackedPopups.ToArray();
+            _trackedPopups.Clear();
+            for (var i = 0; i < snapshot.Length; i++)
             {
-                setTooltipText(previous, saved);
+                var (popup, entry) = snapshot[i];
+                entry.UnsubscribeVisibility(popup, entry.OnVisibilityChanged);
+                entry.UnsubscribeExit(popup, entry.OnTreeExiting);
             }
         }
+
+        private sealed record TrackedPopup(
+            Action OnVisibilityChanged,
+            Action OnTreeExiting,
+            Action<TPopup, Action> UnsubscribeVisibility,
+            Action<TPopup, Action> UnsubscribeExit);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Viewport and Control runtime.")]

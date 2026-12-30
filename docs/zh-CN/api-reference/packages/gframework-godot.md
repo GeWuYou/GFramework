@@ -5480,7 +5480,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `GodotInputGlyphResolver RegisterGlyph(string actionName, GodotControllerFamily family, string glyphKey)` | 为指定动作和控制器家族注册显式图标键覆写。 返回：当前解析器实例，便于链式配置。 |
 | 方法 | `string GetFamilyPrefix(GodotControllerFamily family)` | 获取控制器家族对应的规范化图标键前缀。 返回：小写 ASCII 前缀标识。 |
 | 方法 | `string ResolveGlyphKey(string actionName, ControllerGlyphFamily family)` | 解析指定输入动作在给定统一手柄布局家族（`ControllerGlyphFamily`）下的图标键。 返回：解析得到的图标键。 |
-| 方法 | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | 解析指定输入动作在给定控制器家族下的图标键。 返回：优先返回精确的家族覆写键；其次返回通用默认覆写键；否则返回规范化格式 `"{familyPrefix}.{actionName}"`（例如 `"ps.ui_accept"`）。 |
+| 方法 | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | 解析指定输入动作在给定控制器家族下的图标键。 返回：优先返回精确的家族覆写键；当 `family` 为 `GodotControllerFamily.SteamDeck` 或 `GodotControllerFamily.GenericGamepad` 且未单独覆写时，回退复用统一 Xbox 布局 （`ControllerGlyphFamily.Xbox`）的覆写键；其次返回通用默认覆写键；否则返回规范化格式 `"{familyPrefix}.{actionName}"`（例如 `"ps.ui_accept"`）。 |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}
 
@@ -5890,7 +5890,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `bool InheritThemeFromAnchor { get; set; }` | 获取或设置当未显式指定 `GodotTooltipOverlay.OverlayTheme` 时，是否自动从当前锚点控件祖先链继承有效 `Theme`（默认 `true`）。 |
 | 属性 | `bool IsTooltipVisible { get; }` | 获取当前提示覆盖层是否处于可见展示状态。 |
 | 属性 | `bool UseRichTextBody { get; set; }` | 获取或设置是否默认使用支持 BBCode 的 `RichTextLabel` 渲染提示正文（默认 `false`）。 |
-| 属性 | `bool WatchGlobalTooltipText { get; set; }` | 获取或设置是否启用全局 `Control.TooltipText` 自动悬停侦测（默认 `false`，显式开启后 自动沿悬停控件祖先链查找首个非空 `TooltipText`、接管渲染并抑制原生双弹窗，关闭或离开悬停时自动还原）。 |
+| 属性 | `bool WatchGlobalTooltipText { get; set; }` | 获取或设置是否启用全局 `Control.TooltipText` 自动悬停侦测（默认 `false`，显式开启后 自动沿悬停控件祖先链查找首个非空 `TooltipText` 并在本主题化覆盖层中渲染，同时以非破坏方式抑制引擎原生 `TooltipPanel` 双弹窗而不改写控件 `TooltipText`）。 |
 | 属性 | `double HoverDelaySeconds { get; set; }` | 获取或设置首次悬停延迟（秒，默认 `0.35`）。 |
 | 属性 | `double SwitchDelaySeconds { get; set; }` | 获取或设置连续切项短延迟（秒，默认 `0.08`）。 |
 | 属性 | `float AnchorGap { get; set; }` | 获取或设置提示框与锚点控件之间的间距（像素，默认 `6f`）。 |
@@ -5910,6 +5910,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `Rect2 ComputeCursorAnchorRect(Vector2 cursorPosition, Vector2 cursorOffset)` | 计算跟随光标模式下的虚拟锚点矩形（纯托管数学函数）。 返回：供定位器使用的光标锚点矩形。 |
 | 方法 | `TNode? FindMatchingAutoHoverTarget<TNode>(TNode? hovered, Func<TNode, TNode?> getParent, Func<TNode, bool> isRegistered)` | 从当前悬停控件向上遍历祖先链，返回首个已注册自动悬停提示的目标节点（纯托管可测试辅助）。 返回：最近的已注册祖先（含自身），未命中时返回 `null`。 |
 | 方法 | `ValueTuple<float, float> ComputeTooltipWidthBounds(float minWidth, float maxWidth)` | 计算规范化后的提示框最小宽度与最大宽度边界（纯托管数学函数）， 允许短提示在 `minWidth` 为 0 时自然贴合文本宽度而不强行撑宽至 240px。 返回：规范化后的 `(EffectiveMinWidth, EffectiveMaxWidth)`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
@@ -5940,21 +5941,26 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName ApplyThemeToPanel` | — |
+| 字段 | `static readonly StringName AttachNativeTooltipPopupSuppression` | — |
 | 字段 | `static readonly StringName ComputeCursorAnchorRect` | — |
 | 字段 | `static readonly StringName CreateTooltipLabel` | — |
 | 字段 | `static readonly StringName CreateTooltipPanel` | — |
 | 字段 | `static readonly StringName CreateTooltipRichBodyLabel` | — |
 | 字段 | `static readonly StringName DetachAllAutoHover` | — |
 | 字段 | `static readonly StringName DetachAutoHover` | — |
+| 字段 | `static readonly StringName DetachNativeTooltipPopupSuppression` | — |
 | 字段 | `static readonly StringName DispatchAutoHoverTooltip` | — |
 | 字段 | `static readonly StringName HideActiveAutoHoverTooltip` | — |
+| 字段 | `static readonly StringName IsInternalChild` | — |
+| 字段 | `static readonly StringName IsNativeTooltipPanelAndVisible` | — |
+| 字段 | `static readonly StringName OnTooltipHostChildEnteredTree` | — |
 | 字段 | `static readonly StringName ResolveEffectiveTheme` | — |
-| 字段 | `static readonly StringName RestoreSuppressedNativeTooltip` | — |
 | 字段 | `static readonly StringName ShouldDismissTooltipOnInput` | — |
 | 字段 | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | — |
 | 字段 | `static readonly StringName ShowForControl` | — |
@@ -6097,11 +6103,14 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _UnhandledInput` | — |
 | 字段 | `static readonly StringName AttachDeviceAndFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName AttachFocusPolicyHooks` | — |
+| 字段 | `static readonly StringName AttachPendingRestoreHook` | — |
 | 字段 | `static readonly StringName CaptureCurrentFocusOwner` | — |
 | 字段 | `static readonly StringName DetachDeviceAndFocusPolicyHooks` | — |
 | 字段 | `static readonly StringName DetachFocusPolicyHooks` | — |
+| 字段 | `static readonly StringName DetachPendingRestoreHook` | — |
 | 字段 | `static readonly StringName DisposePolicyScrollHandles` | — |
 | 字段 | `static readonly StringName FlushPendingFocusPolicySync` | — |
+| 字段 | `static readonly StringName FlushPendingFocusRestores` | — |
 | 字段 | `static readonly StringName ForwardBufferedActions` | — |
 | 字段 | `static readonly StringName GetEffectiveNavigationActions` | — |
 | 字段 | `static readonly StringName HandleGamepadOnlyInput` | — |
@@ -6140,6 +6149,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _cachedConfirmAction` | — |
 | 字段 | `static readonly StringName _cachedConfirmActionName` | — |
 | 字段 | `static readonly StringName _cachedNavigationActions` | — |
+| 字段 | `static readonly StringName _pendingRestoreQueued` | — |
 | 字段 | `static readonly StringName _policyDeviceHooked` | — |
 | 字段 | `static readonly StringName _policyHookedTree` | — |
 | 字段 | `static readonly StringName _policyHookedViewport` | — |
@@ -6405,6 +6415,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName GetOrCreateLayer` | — |
 | 字段 | `static readonly StringName GetOrCreatePersistentOverlayLayer` | — |
 | 字段 | `static readonly StringName PruneDeadPersistentOverlays` | — |
+| 字段 | `static readonly StringName TryDeferInactiveFocusModeRestore` | — |
 | 字段 | `static readonly StringName TryResolveActiveFocusRoot` | — |
 
 ### `GodotUiRoot.PropertyName` {#type-gframework-godot-ui-godotuiroot-propertyname}
@@ -6871,7 +6882,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync { get; set; }` | 获取或设置存在未保存修改并请求关闭时触发的可选三态确认委托； 默认初始化自 `GodotSettingsShellOptions.ConfirmUnsavedChangesAsync`。 |
 | 属性 | `SettingsRowFactory RowFactory { get; }` | 获取外壳用于构建行控件的共享工厂。 |
 | 属性 | `SettingsShellController Controller { get; }` | 获取内部纯逻辑设置外壳协调器。 |
-| 属性 | `Task PendingOperationTask { get; }` | 获取最近一次由按钮或取消输入发起的受观察异步操作任务（供宿主安全退出前等待）。 |
+| 属性 | `Task PendingOperationTask { get; }` | 获取最近一次由按钮、取消回滚或关闭确认提交发起的受观察异步操作任务（供宿主安全退出前等待）。 |
 | 方法 | `bool HandleCancelInput()` | 处理取消/返回输入（如 `ui_cancel` / Escape）： 依次委派给忙碌门控、当前激活分组与 `Controller.CancelRequested` 事件； 若仍未消费且存在未保存修改并启用 `GodotSettingsShellOptions.RevertUnsavedChangesOnCancel`， 则以受观察方式回滚草稿并返回 `true`；干净状态下返回 `false` 供宿主关闭弹窗。 返回：外壳消费了本次取消输入返回 `true`；宿主可关闭弹窗返回 `false`。 |
 | 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除设置分组并销毁其缓存视图。 返回：成功移除返回 `true`。 |
 | 方法 | `Control? GetInitialFocusControl()` | 继承自基类或接口文档。 |
@@ -6919,6 +6930,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName _Notification` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName BuildVisualTree` | — |
+| 字段 | `static readonly StringName CancelPendingCloseAndResetObservedTask` | — |
 | 字段 | `static readonly StringName ClampToViewportIfEnabled` | — |
 | 字段 | `static readonly StringName CreateFooterButton` | — |
 | 字段 | `static readonly StringName Dispose` | — |

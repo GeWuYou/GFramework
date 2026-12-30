@@ -77,7 +77,9 @@ public sealed class GodotInputGlyphResolver
     /// <param name="actionName">输入动作名称。</param>
     /// <param name="family">当前活跃控制器家族。</param>
     /// <returns>
-    ///     优先返回精确的家族覆写键；其次返回通用默认覆写键；否则返回规范化格式
+    ///     优先返回精确的家族覆写键；当 <paramref name="family" /> 为 <see cref="GodotControllerFamily.SteamDeck" /> 或
+    ///     <see cref="GodotControllerFamily.GenericGamepad" /> 且未单独覆写时，回退复用统一 Xbox 布局
+    ///     （<see cref="ControllerGlyphFamily.Xbox" />）的覆写键；其次返回通用默认覆写键；否则返回规范化格式
     ///     <c>"{familyPrefix}.{actionName}"</c>（例如 <c>"ps.ui_accept"</c>）。
     /// </returns>
     /// <exception cref="ArgumentException"><paramref name="actionName" /> 为空或空白时抛出。</exception>
@@ -89,6 +91,12 @@ public sealed class GodotInputGlyphResolver
         if (_familyOverrides.TryGetValue((normalizedAction, family), out var familyGlyph))
         {
             return familyGlyph;
+        }
+
+        if (family is GodotControllerFamily.SteamDeck or GodotControllerFamily.GenericGamepad &&
+            _familyOverrides.TryGetValue((normalizedAction, GodotControllerFamily.Xbox), out var xboxFallbackGlyph))
+        {
+            return xboxFallbackGlyph;
         }
 
         if (_defaultOverrides.TryGetValue(normalizedAction, out var defaultGlyph))

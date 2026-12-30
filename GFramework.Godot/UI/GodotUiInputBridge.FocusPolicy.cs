@@ -24,8 +24,10 @@ public partial class GodotUiInputBridge
     private SceneTree? _policyHookedTree;
     private Viewport? _policyHookedViewport;
     private IUiService? _policyHookedService;
+    private IUiService? _pendingRestoreHookedService;
     private bool _policyDeviceHooked;
     private bool _policySyncQueued;
+    private bool _pendingRestoreQueued;
 
     /// <summary>
     ///     请求在当前帧末合并执行一次焦点策略同步（自动去重，避免同帧批量建节点时重复遍历）。
@@ -98,7 +100,8 @@ public partial class GodotUiInputBridge
         _joyConnectionSubscription?.Dispose();
         _joyConnectionSubscription = null;
         DetachFocusPolicyHooks();
-        RestoreTrackedFocusModes(ResolveInactiveViewRoots());
+        DetachPendingRestoreHook();
+        RestoreTrackedFocusModes(ResolveInactiveViewRoots(), allowPendingHook: false);
         DisposePolicyScrollHandles();
     }
 
@@ -112,19 +115,21 @@ public partial class GodotUiInputBridge
 
         if (nextPolicy == UiFocusPolicy.GamepadOnly)
         {
+            DetachPendingRestoreHook();
             AttachFocusPolicyHooks();
             SyncFocusPolicyState();
             return;
         }
 
         DetachFocusPolicyHooks();
-        RestoreTrackedFocusModes(ResolveInactiveViewRoots());
+        RestoreTrackedFocusModes(ResolveInactiveViewRoots(), allowPendingHook: true);
         DisposePolicyScrollHandles();
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Viewport signals.")]
     private void AttachFocusPolicyHooks()
     {
+        DetachPendingRestoreHook();
         if (!_policyDeviceHooked)
         {
             _controller.DeviceChanged += OnFocusPolicyDeviceChanged;
@@ -329,13 +334,71 @@ public partial class GodotUiInputBridge
         }
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Restores tracked controls to original FocusMode values.")]
-    private void RestoreTrackedFocusModes(HashSet<Node>? inactiveRoots)
+    [ExcludeFromCodeCoverage(Justification = "Restores tracked controls to original FocusMode values or defers to inactive views.")]
+    private void RestoreTrackedFocusModes(HashSet<Node>? inactiveRoots, bool allowPendingHook)
     {
+        var uiRoot = GetParent() as GodotUiRoot;
+        Func<Control, Control.FocusModeEnum, bool>? handoff = uiRoot is not null && IsInstanceValid(uiRoot)
+            ? uiRoot.TryDeferInactiveFocusModeRestore
+            : null;
+
         _focusPolicyTracker.RestoreAll(
             isAlive: static c => IsInstanceValid(c) && !c.IsQueuedForDeletion(),
             isSkipped: c => IsInsideInactiveView(c, inactiveRoots),
-            setMode: static (c, mode) => c.FocusMode = mode);
+            setMode: static (c, mode) => c.FocusMode = mode,
+            tryDeferToInactiveOwner: handoff);
+
+        if (allowPendingHook && _focusPolicyTracker.TrackedCount > 0 && FocusPolicy != UiFocusPolicy.GamepadOnly && IsInsideTree())
+        {
+            AttachPendingRestoreHook();
+        }
+        else
+        {
+            DetachPendingRestoreHook();
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Subscribes to UI snapshot changes while deferred focus restores remain pending.")]
+    private void AttachPendingRestoreHook()
+    {
+        if (_pendingRestoreHookedService is null && Service is { } service)
+        {
+            _pendingRestoreHookedService = service;
+            _pendingRestoreHookedService.SnapshotChanged += OnPendingRestoreUiSnapshotChanged;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Unsubscribes deferred focus restore snapshot listener.")]
+    private void DetachPendingRestoreHook()
+    {
+        _pendingRestoreHookedService?.SnapshotChanged -= OnPendingRestoreUiSnapshotChanged;
+        _pendingRestoreHookedService = null;
+        _pendingRestoreQueued = false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Handles UI stack snapshot updates while deferred restores are pending.")]
+    private void OnPendingRestoreUiSnapshotChanged(UiStackSnapshot snapshot)
+    {
+        if (snapshot.IsStopping || _pendingRestoreQueued || !IsInsideTree())
+        {
+            return;
+        }
+
+        _pendingRestoreQueued = true;
+        CallDeferred(MethodName.FlushPendingFocusRestores);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invoked via Godot CallDeferred to flush pending focus mode restores.")]
+    private void FlushPendingFocusRestores()
+    {
+        _pendingRestoreQueued = false;
+        if (FocusPolicy == UiFocusPolicy.GamepadOnly || !IsInsideTree() || _focusPolicyTracker.TrackedCount == 0)
+        {
+            DetachPendingRestoreHook();
+            return;
+        }
+
+        RestoreTrackedFocusModes(ResolveInactiveViewRoots(), allowPendingHook: true);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Releases focus on live Godot Viewport.")]
@@ -632,21 +695,56 @@ public partial class GodotUiInputBridge
             }
         }
 
-        /// <summary>离开 <see cref="UiFocusPolicy.GamepadOnly" /> 策略时恢复所有存活且非跳过控件的原始焦点模式并清空追踪表。</summary>
+        /// <summary>
+        ///     离开 <see cref="UiFocusPolicy.GamepadOnly" /> 策略时恢复所有存活且非跳过控件的原始焦点模式；
+        ///     对于当前仍被非激活模态视图覆盖的控件，优先通过 <paramref name="tryDeferToInactiveOwner" /> 移交至视图恢复缓存，
+        ///     未被移交的条目继续保留在追踪表中直至覆盖解除后恢复，绝不丢弃其原始焦点模式。
+        /// </summary>
         public void RestoreAll(
             Func<TControl, bool> isAlive,
             Func<TControl, bool> isSkipped,
-            Action<TControl, Control.FocusModeEnum> setMode)
+            Action<TControl, Control.FocusModeEnum> setMode,
+            Func<TControl, Control.FocusModeEnum, bool>? tryDeferToInactiveOwner = null)
         {
+            if (_originalModes.Count == 0)
+            {
+                return;
+            }
+
+            List<TControl>? resolved = null;
             foreach (var (ctrl, originalMode) in _originalModes)
             {
-                if (isAlive(ctrl) && !isSkipped(ctrl))
+                if (!isAlive(ctrl))
+                {
+                    resolved ??= [];
+                    resolved.Add(ctrl);
+                    continue;
+                }
+
+                if (!isSkipped(ctrl))
                 {
                     setMode(ctrl, originalMode);
+                    resolved ??= [];
+                    resolved.Add(ctrl);
+                    continue;
+                }
+
+                if (tryDeferToInactiveOwner?.Invoke(ctrl, originalMode) == true)
+                {
+                    resolved ??= [];
+                    resolved.Add(ctrl);
                 }
             }
 
-            _originalModes.Clear();
+            if (resolved is null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < resolved.Count; i++)
+            {
+                _originalModes.Remove(resolved[i]);
+            }
         }
 
         private void PruneAndUpdate(
