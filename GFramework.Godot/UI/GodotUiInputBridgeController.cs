@@ -351,7 +351,12 @@ public sealed class GodotUiInputBridgeController : IInputDeviceTracker
 
     private void OnTrackerDeviceChanged(object? sender, InputDeviceChangedEventArgs e)
     {
-        if (e.Device.DeviceKind != InputDeviceKind.Gamepad)
+        if (e.Device.DeviceKind == InputDeviceKind.Gamepad)
+        {
+            var mapped = MapGlyphFamilyToLegacy(_deviceTracker.ActiveControllerFamily, e.Device.DeviceName);
+            _ = UpdateLegacyFamily(mapped, e.Device.DeviceIndex, e.Device.DeviceName);
+        }
+        else
         {
             _ = UpdateLegacyFamily(GodotControllerFamily.KeyboardMouse, deviceIndex: null, deviceName: string.Empty);
         }

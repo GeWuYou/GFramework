@@ -20,8 +20,7 @@ public partial class GodotUiInputBridge
     public const string GamepadFocusableMetaKey = "gf_gamepad_focusable";
 
     private readonly FocusPolicyModeTracker<Control> _focusPolicyTracker = new();
-    private readonly HashSet<ulong> _policyTrackedScrollIds = [];
-    private readonly List<IDisposable> _policyScrollHandles = [];
+    private readonly ScrollTrackingLeaseRegistry<ScrollContainer> _policyScrollRegistry = new();
     private SceneTree? _policyHookedTree;
     private Viewport? _policyHookedViewport;
     private IUiService? _policyHookedService;
@@ -315,7 +314,18 @@ public partial class GodotUiInputBridge
 
         for (var i = 0; i < newScrolls.Count; i++)
         {
-            _policyScrollHandles.Add(GodotFocusHelper.AttachFocusScrollTracking(newScrolls[i]));
+            var scroll = newScrolls[i];
+            _ = _policyScrollRegistry.TryAttach(
+                scroll,
+                static s => GodotFocusHelper.AttachFocusScrollTracking(s),
+                static (s, onExit) => s.TreeExiting += onExit,
+                static (s, onExit) =>
+                {
+                    if (IsInstanceValid(s))
+                    {
+                        s.TreeExiting -= onExit;
+                    }
+                });
         }
     }
 
@@ -370,7 +380,7 @@ public partial class GodotUiInputBridge
                     continue;
                 }
 
-                if (collectScrolls && ctrl is ScrollContainer scroll && _policyTrackedScrollIds.Add(scroll.GetInstanceId()))
+                if (collectScrolls && ctrl is ScrollContainer scroll && !_policyScrollRegistry.IsTracked(scroll))
                 {
                     newScrolls ??= [];
                     newScrolls.Add(scroll);
@@ -449,15 +459,86 @@ public partial class GodotUiInputBridge
     }
 
     [ExcludeFromCodeCoverage(Justification = "Disposes live ScrollContainer focus tracking subscriptions.")]
-    private void DisposePolicyScrollHandles()
+    private void DisposePolicyScrollHandles() => _policyScrollRegistry.DisposeAll();
+
+    /// <summary>
+    ///     纯托管滚动容器焦点追踪租约登记表：在滚动容器离开场景树（<c>TreeExiting</c>）时自动移除记录并释放旧句柄，
+    ///     确保可复用视图重新挂树后能够重新挂接焦点滚动跟随。
+    /// </summary>
+    /// <typeparam name="TScroll">滚动容器抽象引用类型。</typeparam>
+    internal sealed class ScrollTrackingLeaseRegistry<TScroll>
+        where TScroll : class
     {
-        for (var i = 0; i < _policyScrollHandles.Count; i++)
+        private readonly Dictionary<TScroll, Entry> _entries = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>获取当前活跃追踪的滚动容器数量。</summary>
+        public int Count => _entries.Count;
+
+        /// <summary>检查指定滚动容器是否已处于活跃追踪状态。</summary>
+        public bool IsTracked(TScroll scroll) => _entries.ContainsKey(scroll);
+
+        /// <summary>为指定滚动容器挂接焦点滚动追踪与离树自动清理；已追踪时跳过并返回 <see langword="false" />。</summary>
+        public bool TryAttach(
+            TScroll scroll,
+            Func<TScroll, IDisposable> createHandle,
+            Action<TScroll, Action> subscribeExit,
+            Action<TScroll, Action> unsubscribeExit)
         {
-            _policyScrollHandles[i].Dispose();
+            ArgumentNullException.ThrowIfNull(scroll);
+            ArgumentNullException.ThrowIfNull(createHandle);
+            ArgumentNullException.ThrowIfNull(subscribeExit);
+            ArgumentNullException.ThrowIfNull(unsubscribeExit);
+
+            if (_entries.ContainsKey(scroll))
+            {
+                return false;
+            }
+
+            var handle = createHandle(scroll);
+            var entry = new Entry(handle, OnExit, unsubscribeExit);
+            _entries[scroll] = entry;
+            try
+            {
+                subscribeExit(scroll, entry.OnExit);
+            }
+            catch
+            {
+                _entries.Remove(scroll);
+                handle.Dispose();
+                throw;
+            }
+
+            return true;
+
+            void OnExit()
+            {
+                if (_entries.Remove(scroll, out var removed))
+                {
+                    removed.Unsubscribe(scroll, removed.OnExit);
+                    removed.Handle.Dispose();
+                }
+            }
         }
 
-        _policyScrollHandles.Clear();
-        _policyTrackedScrollIds.Clear();
+        /// <summary>解绑全部离树回调、释放全部焦点滚动追踪句柄并清空登记表。</summary>
+        public void DisposeAll()
+        {
+            if (_entries.Count == 0)
+            {
+                return;
+            }
+
+            var snapshot = _entries.ToArray();
+            _entries.Clear();
+            for (var i = 0; i < snapshot.Length; i++)
+            {
+                var (scroll, entry) = snapshot[i];
+                entry.Unsubscribe(scroll, entry.OnExit);
+                entry.Handle.Dispose();
+            }
+        }
+
+        private sealed record Entry(IDisposable Handle, Action OnExit, Action<TScroll, Action> Unsubscribe);
     }
 
     /// <summary>

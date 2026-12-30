@@ -26,6 +26,7 @@ public sealed class GodotUiPrimitivesV54Tests
     private static readonly string[] ExpectedEvictedActiveToasts = ["high", "critical"];
     private static readonly string[] ExpectedShrunkActiveToasts = ["third"];
     private static readonly SampleFontRole[] ExpectedFontRoles = [SampleFontRole.Display, SampleFontRole.Mono];
+    private static readonly string[] ExpectedGraphemes = ["A", "🚀", "e\u0301", "B"];
     private enum SampleSizeTier
     {
         Micro,
@@ -903,6 +904,203 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
+    /// <summary>验证从键鼠切换到默认 Xbox 手柄时，<see cref="GodotUiInputBridgeController.DeviceChanged" /> 回调内立即解析出 Xbox 图标键。</summary>
+    [Test]
+    public void UiInputBridgeController_DeviceChangedToXbox_ShouldResolveGamepadGlyphImmediately()
+    {
+        var controller = new GodotUiInputBridgeController();
+        controller.GlyphResolver
+            .RegisterDefaultGlyph("ui_accept", "kbm.enter")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.Xbox, "xbox.a");
+
+        string? glyphObservedInEvent = null;
+        controller.DeviceChanged += (_, _) => glyphObservedInEvent = controller.ResolveGlyphKey("ui_accept");
+
+        var switched = controller.ProcessGamepadAxisMotion(0, 0.8f, "Xbox Series X Controller");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(switched, Is.True);
+            Assert.That(glyphObservedInEvent, Is.EqualTo("xbox.a"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiRegistrationExtensions.MountExternalControlCoreAsync{TControl}" />
+    ///     在修改可见性前拦截同一控件的重复挂载，并在守卫拒绝或卸载后立即释放独占占位。
+    /// </summary>
+    [Test]
+    public async Task MountExternalControlCoreAsync_ShouldRejectDuplicateBeforeTouchingVisibilityAndReleaseOnExit()
+    {
+        var registry = new GodotUiRegistrationExtensions.MountedControlRegistry<object>();
+        var control = new object();
+        var visible = true;
+        var touchedOnDuplicate = false;
+
+        var firstHandle = await GodotUiRegistrationExtensions.MountExternalControlCoreAsync(
+            registry,
+            control,
+            () => visible,
+            v => visible = v,
+            ownsControl: false,
+            _ => (Task.FromResult<IAsyncDisposable>(new NoOpDisposable()), static () => true)).ConfigureAwait(false);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            GodotUiRegistrationExtensions.MountExternalControlCoreAsync(
+                registry,
+                control,
+                () =>
+                {
+                    touchedOnDuplicate = true;
+                    return visible;
+                },
+                v =>
+                {
+                    touchedOnDuplicate = true;
+                    visible = v;
+                },
+                ownsControl: false,
+                _ => (Task.FromResult<IAsyncDisposable>(new NoOpDisposable()), static () => true))).ConfigureAwait(false);
+
+        await firstHandle.DisposeAsync().ConfigureAwait(false);
+        var mountedAfterDispose = registry.IsMounted(control);
+
+        // 守卫拒绝挂载（didOpen == false）应立即释放占位，不阻塞后续重试挂载。
+        _ = await GodotUiRegistrationExtensions.MountExternalControlCoreAsync(
+            registry,
+            control,
+            () => visible,
+            v => visible = v,
+            ownsControl: false,
+            _ => (Task.FromResult<IAsyncDisposable>(new NoOpDisposable()), static () => false)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(touchedOnDuplicate, Is.False);
+            Assert.That(visible, Is.True);
+            Assert.That(mountedAfterDispose, Is.False);
+            Assert.That(registry.IsMounted(control), Is.False);
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotUiInputBridge.ScrollTrackingLeaseRegistry{TScroll}" /> 在滚动容器离树时自动移除并释放句柄，重新入树后可重新挂接。</summary>
+    [Test]
+    public void ScrollTrackingLeaseRegistry_ShouldEvictOnTreeExitingAndAllowReattach()
+    {
+        var registry = new GodotUiInputBridge.ScrollTrackingLeaseRegistry<object>();
+        var scroll = new object();
+        var attachCount = 0;
+        var disposeCount = 0;
+        Action? exitSignal = null;
+
+        var firstAttached = registry.TryAttach(
+            scroll,
+            _ =>
+            {
+                attachCount++;
+                return new CallbackSyncDisposable(() => disposeCount++);
+            },
+            (_, cb) => exitSignal += cb,
+            (_, cb) => exitSignal -= cb);
+        var duplicateAttached = registry.TryAttach(
+            scroll,
+            _ => new CallbackSyncDisposable(() => disposeCount++),
+            (_, cb) => exitSignal += cb,
+            (_, cb) => exitSignal -= cb);
+
+        exitSignal?.Invoke();
+        var countAfterExit = registry.Count;
+
+        var reattached = registry.TryAttach(
+            scroll,
+            _ =>
+            {
+                attachCount++;
+                return new CallbackSyncDisposable(() => disposeCount++);
+            },
+            (_, cb) => exitSignal += cb,
+            (_, cb) => exitSignal -= cb);
+        registry.DisposeAll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstAttached, Is.True);
+            Assert.That(duplicateAttached, Is.False);
+            Assert.That(countAfterExit, Is.Zero);
+            Assert.That(reattached, Is.True);
+            Assert.That(attachCount, Is.EqualTo(2));
+            Assert.That(disposeCount, Is.EqualTo(2));
+            Assert.That(registry.Count, Is.Zero);
+            Assert.That((object?)exitSignal, Is.Null);
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotTooltipOverlay.NativeTooltipSuppressor{TControl}" /> 接管期间清空原生提示防双弹窗、采纳动态更新并在退出时还原。</summary>
+    [Test]
+    public void NativeTooltipSuppressor_ShouldSuppressNativeTextPreserveDynamicUpdatesAndRestore()
+    {
+        var suppressor = new GodotTooltipOverlay.NativeTooltipSuppressor<FakeTooltipControl>();
+        var control = new FakeTooltipControl("Fireball");
+
+        suppressor.Suppress(control, static c => c.IsAlive, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
+        var nativeWhileSuppressed = control.TooltipText;
+        var cachedOnSecondFrame = suppressor.ReadEffectiveTooltipText(control, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
+
+        control.TooltipText = "Fireball Lv.2";
+        var updatedRead = suppressor.ReadEffectiveTooltipText(control, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
+        var nativeAfterDynamicUpdate = control.TooltipText;
+
+        suppressor.Restore(static c => c.IsAlive, static c => c.TooltipText, static (c, t) => c.TooltipText = t);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nativeWhileSuppressed, Is.Empty);
+            Assert.That(cachedOnSecondFrame, Is.EqualTo("Fireball"));
+            Assert.That(updatedRead, Is.EqualTo("Fireball Lv.2"));
+            Assert.That(nativeAfterDynamicUpdate, Is.Empty);
+            Assert.That(control.TooltipText, Is.EqualTo("Fireball Lv.2"));
+            Assert.That(suppressor.SuppressedTarget, Is.Null);
+        });
+    }
+
+    /// <summary>验证 <see cref="TechStackSplashCanvas" /> 按完整字素簇拆分（不破坏代理项对/组合音标），零字距时单次整段测量。</summary>
+    [Test]
+    public void TechStackSplashCanvas_TrackedText_ShouldPreserveGraphemeClustersAndSingleRunWhenZeroTracking()
+    {
+        const string sample = "A🚀e\u0301B";
+        var elements = TechStackSplashCanvas.SplitTextElements(sample);
+
+        var singleRunSegments = new List<string>();
+        var zeroTrackingWidth = TechStackSplashCanvas.ComputeTrackedWidth(
+            sample,
+            tracking: 0f,
+            seg =>
+            {
+                singleRunSegments.Add(seg);
+                return 40f;
+            });
+
+        var trackedSegments = new List<string>();
+        var trackedWidth = TechStackSplashCanvas.ComputeTrackedWidth(
+            sample,
+            tracking: 4f,
+            seg =>
+            {
+                trackedSegments.Add(seg);
+                return 10f;
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(elements, Is.EqualTo(ExpectedGraphemes));
+            Assert.That(singleRunSegments, Has.Count.EqualTo(1));
+            Assert.That(singleRunSegments[0], Is.EqualTo(sample));
+            Assert.That(zeroTrackingWidth, Is.EqualTo(40f).Within(1e-5f));
+            Assert.That(trackedSegments, Is.EqualTo(ExpectedGraphemes));
+            Assert.That(trackedWidth, Is.EqualTo(52f).Within(1e-5f));
+        });
+    }
+
     /// <summary>
     ///     验证 <see cref="GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync" />
     ///     在挂载被拒绝或取消时不提前隐藏控件，在非托管挂载中途抛错时恢复原始可见状态。
@@ -1028,6 +1226,18 @@ public sealed class GodotUiPrimitivesV54Tests
     private sealed class NoOpDisposable : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeTooltipControl(string tooltipText)
+    {
+        public bool IsAlive { get; set; } = true;
+
+        public string TooltipText { get; set; } = tooltipText;
+    }
+
+    private sealed class CallbackSyncDisposable(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
     }
 
     private sealed class StubCloseCallbackView(Action onClose) : IUiView

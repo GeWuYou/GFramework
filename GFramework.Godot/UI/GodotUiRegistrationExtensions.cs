@@ -9,6 +9,8 @@ namespace GFramework.Godot.UI;
 /// <summary>Registers ordinary Control factories and PackedScene resources without generated page-provider code.</summary>
 public static class GodotUiRegistrationExtensions
 {
+    private static readonly MountedControlRegistry<Control> ActiveExternalControls = new();
+
     /// <summary>Registers a native view factory with strongly typed route arguments and instance actions.</summary>
     /// <typeparam name="TArgs">Business argument type.</typeparam>
     /// <param name="registry">Service route registry.</param>
@@ -636,8 +638,9 @@ public static class GodotUiRegistrationExtensions
             Kind = UiRouteKind.Window,
             RetainInstance = false,
         };
-        var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey, hideImmediately: false);
-        return MountExternalViewWithVisibilityGuardAsync(
+        return MountExternalControlCoreAsync(
+            ActiveExternalControls,
+            control,
             getVisible: () => GodotObject.IsInstanceValid(control) && control.Visible,
             setVisible: visible =>
             {
@@ -647,9 +650,73 @@ public static class GodotUiRegistrationExtensions
                 }
             },
             ownsControl,
-            () => string.IsNullOrWhiteSpace(routeKey)
-                ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
-                : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken));
+            mountWithRelease: releaseClaim =>
+            {
+                var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey, hideImmediately: false, onDisposed: releaseClaim);
+                var task = string.IsNullOrWhiteSpace(routeKey)
+                    ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
+                    : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken);
+                return (task, () => view.HasOpened);
+            });
+    }
+
+    /// <summary>
+    ///     保护外部控件在重复挂载、被守卫拒绝、取消或异常中断时的所有权与可见性一致性（纯托管可测试辅助）：
+    ///     1) 在读取或修改控件可见性、父节点前校验并声明独占挂载权，阻止同一控件被重复包装挂载；
+    ///     2) 若挂载被守卫拒绝或抛错则立即释放占位并按所有权恢复原有可见性。
+    /// </summary>
+    internal static async Task<IAsyncDisposable> MountExternalControlCoreAsync<TControl>(
+        MountedControlRegistry<TControl> registry,
+        TControl control,
+        Func<bool> getVisible,
+        Action<bool> setVisible,
+        bool ownsControl,
+        Func<Action, (Task<IAsyncDisposable> MountTask, Func<bool> DidOpen)> mountWithRelease)
+        where TControl : class
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(getVisible);
+        ArgumentNullException.ThrowIfNull(setVisible);
+        ArgumentNullException.ThrowIfNull(mountWithRelease);
+
+        if (!registry.TryClaim(control))
+        {
+            throw new InvalidOperationException("The external UI control is already mounted.");
+        }
+
+        var released = 0;
+        void ReleaseClaim()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0)
+            {
+                registry.Release(control);
+            }
+        }
+
+        var wasVisible = getVisible();
+        try
+        {
+            var (mountTask, didOpen) = mountWithRelease(ReleaseClaim);
+            var handle = await mountTask.ConfigureAwait(true);
+            if (!didOpen())
+            {
+                ReleaseClaim();
+                return handle;
+            }
+
+            return new ReleasingExternalMountHandle(handle, ReleaseClaim);
+        }
+        catch
+        {
+            ReleaseClaim();
+            if (!ownsControl && getVisible() != wasVisible)
+            {
+                setVisible(wasVisible);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -661,29 +728,70 @@ public static class GodotUiRegistrationExtensions
     /// <param name="ownsControl">框架是否接管控件所有权。</param>
     /// <param name="mountAsync">实际提交至 <see cref="IUiService" /> 的异步挂载委托。</param>
     /// <returns>成功挂载后的卸载句柄。</returns>
-    internal static async Task<IAsyncDisposable> MountExternalViewWithVisibilityGuardAsync(
+    internal static Task<IAsyncDisposable> MountExternalViewWithVisibilityGuardAsync(
         Func<bool> getVisible,
         Action<bool> setVisible,
         bool ownsControl,
         Func<Task<IAsyncDisposable>> mountAsync)
     {
-        ArgumentNullException.ThrowIfNull(getVisible);
-        ArgumentNullException.ThrowIfNull(setVisible);
         ArgumentNullException.ThrowIfNull(mountAsync);
+        return MountExternalControlCoreAsync(
+            new MountedControlRegistry<object>(),
+            new object(),
+            getVisible,
+            setVisible,
+            ownsControl,
+            _ => (mountAsync(), static () => true));
+    }
 
-        var wasVisible = getVisible();
-        try
+    /// <summary>线程安全的已挂载外部控件独占登记表，防止同一原生控件被重复包装为多个视图句柄。</summary>
+    /// <typeparam name="TControl">控件引用类型。</typeparam>
+    internal sealed class MountedControlRegistry<TControl>
+        where TControl : class
+    {
+        private readonly Lock _gate = new();
+        private readonly HashSet<TControl> _mounted = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>尝试声明对 <paramref name="control" /> 的独占挂载权；已被挂载时返回 <see langword="false" />。</summary>
+        public bool TryClaim(TControl control)
         {
-            return await mountAsync().ConfigureAwait(true);
-        }
-        catch
-        {
-            if (!ownsControl && getVisible() != wasVisible)
+            lock (_gate)
             {
-                setVisible(wasVisible);
+                return _mounted.Add(control);
             }
+        }
 
-            throw;
+        /// <summary>释放对 <paramref name="control" /> 的独占挂载权。</summary>
+        public void Release(TControl control)
+        {
+            lock (_gate)
+            {
+                _ = _mounted.Remove(control);
+            }
+        }
+
+        /// <summary>检查 <paramref name="control" /> 当前是否已被登记为外部挂载控件。</summary>
+        public bool IsMounted(TControl control)
+        {
+            lock (_gate)
+            {
+                return _mounted.Contains(control);
+            }
+        }
+    }
+
+    private sealed class ReleasingExternalMountHandle(IAsyncDisposable inner, Action releaseClaim) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                releaseClaim();
+            }
         }
     }
 

@@ -12,6 +12,7 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     private readonly Dictionary<Control, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _input = [];
     private readonly Node.ProcessModeEnum _processMode;
     private readonly bool _ownsControl;
+    private readonly Action? _onDisposed;
     private bool _disposed;
     private bool _active;
 
@@ -41,23 +42,33 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <param name="ownsControl">Whether this view owns and frees the underlying control on disposal.</param>
     /// <param name="routeKey">Optional stable route key.</param>
     /// <param name="hideImmediately">When <see langword="false" />, defers hiding until the UI service accepts the mount.</param>
+    /// <param name="onDisposed">Optional callback invoked when this view lease is disposed.</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     internal GodotUiView(
         Control control,
         UiRouteOptions options,
         bool ownsControl,
         string? routeKey,
-        bool hideImmediately)
+        bool hideImmediately,
+        Action? onDisposed = null)
     {
         Control = control ?? throw new ArgumentNullException(nameof(control));
         Options = options ?? throw new ArgumentNullException(nameof(options));
         _ownsControl = ownsControl;
+        _onDisposed = onDisposed;
         RouteKey = routeKey;
         _processMode = control.ProcessMode;
         if (hideImmediately)
         {
             control.Hide();
         }
+    }
+
+    /// <summary>Gets whether <see cref="OpenAsync" /> has started for this view lease.</summary>
+    internal bool HasOpened
+    {
+        get;
+        private set;
     }
 
     /// <summary>Gets the optional route key associated with this native view.</summary>
@@ -112,6 +123,7 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     public Task OpenAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        HasOpened = true;
         Control.ProcessMode = ResolveProcessMode(_processMode, Options.ContinueProcessingWhenPaused);
         return Control is IGodotUiLifecycle lifecycle ? lifecycle.OpenAsync(cancellationToken) : Task.CompletedTask;
     }
@@ -195,22 +207,29 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         if (_disposed)
             return ValueTask.CompletedTask;
         _disposed = true;
-        var isValid = GodotObject.IsInstanceValid(Control);
-        var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
-        _ = TryDisposeControl(
-            _ownsControl,
-            isValid,
-            isQueuedForDeletion,
-            restoreAuthoredInput: RestoreAuthoredInput,
-            hideControl: () => Control.Visible = false,
-            queueFreeControl: () =>
+        try
+        {
+            var isValid = GodotObject.IsInstanceValid(Control);
+            var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
+            _ = TryDisposeControl(
+                _ownsControl,
+                isValid,
+                isQueuedForDeletion,
+                restoreAuthoredInput: RestoreAuthoredInput,
+                hideControl: () => Control.Visible = false,
+                queueFreeControl: () =>
+                {
+                    _input.Clear();
+                    Control.QueueFree();
+                });
+            if (_ownsControl)
             {
                 _input.Clear();
-                Control.QueueFree();
-            });
-        if (_ownsControl)
+            }
+        }
+        finally
         {
-            _input.Clear();
+            _onDisposed?.Invoke();
         }
 
         return ValueTask.CompletedTask;

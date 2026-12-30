@@ -5890,7 +5890,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `bool InheritThemeFromAnchor { get; set; }` | 获取或设置当未显式指定 `GodotTooltipOverlay.OverlayTheme` 时，是否自动从当前锚点控件祖先链继承有效 `Theme`（默认 `true`）。 |
 | 属性 | `bool IsTooltipVisible { get; }` | 获取当前提示覆盖层是否处于可见展示状态。 |
 | 属性 | `bool UseRichTextBody { get; set; }` | 获取或设置是否默认使用支持 BBCode 的 `RichTextLabel` 渲染提示正文（默认 `false`）。 |
-| 属性 | `bool WatchGlobalTooltipText { get; set; }` | 获取或设置是否启用全局 `Control.TooltipText` 自动悬停侦测（默认 `false`，显式开启后 自动沿悬停控件祖先链查找首个非空 `TooltipText` 并在本主题化覆盖层中渲染）。 |
+| 属性 | `bool WatchGlobalTooltipText { get; set; }` | 获取或设置是否启用全局 `Control.TooltipText` 自动悬停侦测（默认 `false`，显式开启后 自动沿悬停控件祖先链查找首个非空 `TooltipText`、接管渲染并抑制原生双弹窗，关闭或离开悬停时自动还原）。 |
 | 属性 | `double HoverDelaySeconds { get; set; }` | 获取或设置首次悬停延迟（秒，默认 `0.35`）。 |
 | 属性 | `double SwitchDelaySeconds { get; set; }` | 获取或设置连续切项短延迟（秒，默认 `0.08`）。 |
 | 属性 | `float AnchorGap { get; set; }` | 获取或设置提示框与锚点控件之间的间距（像素，默认 `6f`）。 |
@@ -5954,6 +5954,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName DispatchAutoHoverTooltip` | — |
 | 字段 | `static readonly StringName HideActiveAutoHoverTooltip` | — |
 | 字段 | `static readonly StringName ResolveEffectiveTheme` | — |
+| 字段 | `static readonly StringName RestoreSuppressedNativeTooltip` | — |
 | 字段 | `static readonly StringName ShouldDismissTooltipOnInput` | — |
 | 字段 | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | — |
 | 字段 | `static readonly StringName ShowForControl` | — |
@@ -5973,6 +5974,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _panel` | — |
 | 字段 | `static readonly StringName _richBodyLabel` | — |
 | 字段 | `static readonly StringName _titleLabel` | — |
+| 字段 | `static readonly StringName _watchGlobalTooltipText` | — |
 | 字段 | `static readonly StringName AnchorGap` | — |
 | 字段 | `static readonly StringName AutoWatchHoveredControl` | — |
 | 字段 | `static readonly StringName BodyThemeTypeVariation` | — |

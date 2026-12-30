@@ -296,6 +296,51 @@ public sealed class GodotRuntimeV54Tests
         Assert.That(rollbackEvents, Is.EqualTo(ExpectedRollbackOrder));
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle.SharedPauseBindingRegistry{THandler, TTarget}" />
+    ///     对共享 <c>(handler, target)</c> 暂停绑定执行引用计数，仅在最后一个运行时释放租约后才真正解绑，且租约释放幂等。
+    /// </summary>
+    [Test]
+    public void SharedPauseBindingRegistry_ShouldKeepBindingActiveUntilLastRuntimeReleases()
+    {
+        var registry = new GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle.SharedPauseBindingRegistry<object, object>();
+        var handler = new object();
+        var target = new object();
+        var created = 0;
+        var disposed = 0;
+
+        IDisposable CreateBinding()
+        {
+            created++;
+            return new CallbackDisposable(() => disposed++);
+        }
+
+        var lease1 = registry.Acquire(handler, target, CreateBinding);
+        var lease2 = registry.Acquire(handler, target, CreateBinding);
+
+        var createdWhileShared = created;
+        lease1.Dispose();
+        lease1.Dispose();
+        var disposedAfterFirst = disposed;
+        var activeAfterFirst = registry.ActiveBindingCount;
+
+        lease2.Dispose();
+        var disposedAfterSecond = disposed;
+        var activeAfterSecond = registry.ActiveBindingCount;
+
+        using var lease3 = registry.Acquire(handler, target, CreateBinding);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(createdWhileShared, Is.EqualTo(1));
+            Assert.That(disposedAfterFirst, Is.Zero);
+            Assert.That(activeAfterFirst, Is.EqualTo(1));
+            Assert.That(disposedAfterSecond, Is.EqualTo(1));
+            Assert.That(activeAfterSecond, Is.Zero);
+            Assert.That(created, Is.EqualTo(2));
+        });
+    }
+
     private sealed record StubRouteDependency(string Token);
 
     private sealed class StubView : IUiView

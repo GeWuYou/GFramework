@@ -5652,6 +5652,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName DispatchAutoHoverTooltip` | Cached name for the 'DispatchAutoHoverTooltip' method. |
 | Field | `static readonly StringName HideActiveAutoHoverTooltip` | Cached name for the 'HideActiveAutoHoverTooltip' method. |
 | Field | `static readonly StringName ResolveEffectiveTheme` | Cached name for the 'ResolveEffectiveTheme' method. |
+| Field | `static readonly StringName RestoreSuppressedNativeTooltip` | Cached name for the 'RestoreSuppressedNativeTooltip' method. |
 | Field | `static readonly StringName ShouldDismissTooltipOnInput` | Cached name for the 'ShouldDismissTooltipOnInput' method. |
 | Field | `static readonly StringName ShouldSuppressHoverForDragOrMouseHold` | Cached name for the 'ShouldSuppressHoverForDragOrMouseHold' method. |
 | Field | `static readonly StringName ShowForControl` | Cached name for the 'ShowForControl' method. |
@@ -5673,6 +5674,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _panel` | Cached name for the '_panel' field. |
 | Field | `static readonly StringName _richBodyLabel` | Cached name for the '_richBodyLabel' field. |
 | Field | `static readonly StringName _titleLabel` | Cached name for the '_titleLabel' field. |
+| Field | `static readonly StringName _watchGlobalTooltipText` | Cached name for the '_watchGlobalTooltipText' field. |
 | Field | `static readonly StringName AnchorGap` | Cached name for the 'AnchorGap' property. |
 | Field | `static readonly StringName AutoWatchHoveredControl` | Cached name for the 'AutoWatchHoveredControl' property. |
 | Field | `static readonly StringName BodyThemeTypeVariation` | Cached name for the 'BodyThemeTypeVariation' property. |

@@ -389,6 +389,8 @@ public static class GodotRuntimeExtensions
         Func<IPauseStackManager, IPauseHandler, bool>? releasePauseRegistration = null,
         Func<IPauseHandler, IPauseStackManager, IDisposable?>? bindGameplayPause = null) : IAsyncInitializable, IAsyncDestroyable
     {
+        private static readonly SharedPauseBindingRegistry<GodotPauseHandler, Node> SharedGameplayPauseBindings = new();
+
         private readonly IGameDispatcher _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         private readonly IPauseStackManager? _pauseManager = pauseManager;
         private readonly Func<IPauseHandler?> _resolvePauseHandler = resolvePauseHandler ?? throw new ArgumentNullException(nameof(resolvePauseHandler));
@@ -565,12 +567,116 @@ public static class GodotRuntimeExtensions
                 return null;
             }
 
-            return godotPauseHandler.BindGroup(
-                PauseGroup.Gameplay,
+            return SharedGameplayPauseBindings.Acquire(
+                godotPauseHandler,
                 targetNode,
-                pausedMode: Node.ProcessModeEnum.Disabled,
-                resumedMode: null,
-                currentlyPaused: pauseManager.IsPaused(PauseGroup.Gameplay));
+                () => godotPauseHandler.BindGroup(
+                    PauseGroup.Gameplay,
+                    targetNode,
+                    pausedMode: Node.ProcessModeEnum.Disabled,
+                    resumedMode: null,
+                    currentlyPaused: pauseManager.IsPaused(PauseGroup.Gameplay)));
+        }
+
+        /// <summary>
+        ///     按 <c>(handler, target)</c> 引用计数共享玩法暂停组绑定（纯托管可测试辅助）：
+        ///     多个运行时共享同一暂停处理器与场景挂载根时复用唯一绑定，仅在最后一个运行时释放租约后才解绑。
+        /// </summary>
+        /// <typeparam name="THandler">暂停处理器引用类型。</typeparam>
+        /// <typeparam name="TTarget">场景挂载目标引用类型。</typeparam>
+        internal sealed class SharedPauseBindingRegistry<THandler, TTarget>
+            where THandler : class
+            where TTarget : class
+        {
+            private readonly Lock _gate = new();
+            private readonly Dictionary<(THandler Handler, TTarget Target), SharedEntry> _entries = new(PairComparer.Instance);
+
+            /// <summary>获取共享绑定的引用计数租约；首次获取时调用 <paramref name="createBinding" />。</summary>
+            public IDisposable Acquire(THandler handler, TTarget target, Func<IDisposable> createBinding)
+            {
+                ArgumentNullException.ThrowIfNull(handler);
+                ArgumentNullException.ThrowIfNull(target);
+                ArgumentNullException.ThrowIfNull(createBinding);
+
+                lock (_gate)
+                {
+                    var key = (handler, target);
+                    if (_entries.TryGetValue(key, out var existing))
+                    {
+                        existing.RefCount++;
+                        return new Lease(this, key);
+                    }
+
+                    var binding = createBinding();
+                    _entries[key] = new SharedEntry(binding);
+                    return new Lease(this, key);
+                }
+            }
+
+            /// <summary>获取当前活跃的共享绑定条目数量。</summary>
+            public int ActiveBindingCount
+            {
+                get
+                {
+                    lock (_gate)
+                    {
+                        return _entries.Count;
+                    }
+                }
+            }
+
+            private void Release((THandler Handler, TTarget Target) key)
+            {
+                IDisposable? toDispose = null;
+                lock (_gate)
+                {
+                    if (!_entries.TryGetValue(key, out var entry))
+                    {
+                        return;
+                    }
+
+                    entry.RefCount--;
+                    if (entry.RefCount <= 0)
+                    {
+                        _entries.Remove(key);
+                        toDispose = entry.Binding;
+                    }
+                }
+
+                toDispose?.Dispose();
+            }
+
+            private sealed class SharedEntry(IDisposable binding)
+            {
+                public IDisposable Binding { get; } = binding;
+                public int RefCount { get; set; } = 1;
+            }
+
+            private sealed class Lease(SharedPauseBindingRegistry<THandler, TTarget> owner, (THandler Handler, TTarget Target) key) : IDisposable
+            {
+                private int _disposed;
+
+                public void Dispose()
+                {
+                    if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    {
+                        owner.Release(key);
+                    }
+                }
+            }
+
+            private sealed class PairComparer : IEqualityComparer<(THandler Handler, TTarget Target)>
+            {
+                public static readonly PairComparer Instance = new();
+
+                public bool Equals((THandler Handler, TTarget Target) x, (THandler Handler, TTarget Target) y) =>
+                    ReferenceEquals(x.Handler, y.Handler) && ReferenceEquals(x.Target, y.Target);
+
+                public int GetHashCode((THandler Handler, TTarget Target) obj) =>
+                    HashCode.Combine(
+                        System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Handler),
+                        System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Target));
+            }
         }
 
         [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Node hierarchy for SceneMountRoot.")]

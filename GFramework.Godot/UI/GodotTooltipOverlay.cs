@@ -13,11 +13,13 @@ namespace GFramework.Godot.UI;
 public partial class GodotTooltipOverlay : CanvasLayer
 {
     private readonly Dictionary<Control, AutoHoverEntry> _autoHoverEntries = [];
+    private readonly NativeTooltipSuppressor<Control> _nativeTooltipSuppressor = new();
     private PanelContainer? _panel;
     private Label? _titleLabel;
     private Label? _bodyLabel;
     private RichTextLabel? _richBodyLabel;
     private Theme? _overlayTheme;
+    private bool _watchGlobalTooltipText;
     private Control? _activeAutoHoverTarget;
     private AutoHoverDispatchState? _lastAutoHoverDispatch;
 
@@ -120,12 +122,24 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
     /// <summary>
     ///     获取或设置是否启用全局 <see cref="Control.TooltipText" /> 自动悬停侦测（默认 <see langword="false" />，显式开启后
-    ///     自动沿悬停控件祖先链查找首个非空 <c>TooltipText</c> 并在本主题化覆盖层中渲染）。
+    ///     自动沿悬停控件祖先链查找首个非空 <c>TooltipText</c>、接管渲染并抑制原生双弹窗，关闭或离开悬停时自动还原）。
     /// </summary>
     public bool WatchGlobalTooltipText
     {
-        get;
-        set;
+        get => _watchGlobalTooltipText;
+        set
+        {
+            if (_watchGlobalTooltipText == value)
+            {
+                return;
+            }
+
+            _watchGlobalTooltipText = value;
+            if (!value)
+            {
+                RestoreSuppressedNativeTooltip();
+            }
+        }
     }
 
     /// <summary>
@@ -508,6 +522,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree runtime.")]
     public override void _ExitTree()
     {
+        RestoreSuppressedNativeTooltip();
         DetachAllAutoHover();
         base._ExitTree();
     }
@@ -571,6 +586,11 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
     public void HideTooltip(object? targetKey = null)
     {
+        if (targetKey is null || ReferenceEquals(_nativeTooltipSuppressor.SuppressedTarget, targetKey))
+        {
+            RestoreSuppressedNativeTooltip();
+        }
+
         if (targetKey is null || ReferenceEquals(_lastAutoHoverDispatch?.Target, targetKey))
         {
             _lastAutoHoverDispatch = null;
@@ -600,7 +620,12 @@ public partial class GodotTooltipOverlay : CanvasLayer
             var previous = _activeAutoHoverTarget;
             _activeAutoHoverTarget = null;
             _lastAutoHoverDispatch = null;
+            RestoreSuppressedNativeTooltip();
             HideTooltip(previous);
+        }
+        else
+        {
+            RestoreSuppressedNativeTooltip();
         }
     }
 
@@ -623,6 +648,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
                         _autoHoverEntries.ContainsKey(candidate)) as Control;
             if (autoMatched is not null && _autoHoverEntries.TryGetValue(autoMatched, out var entry))
             {
+                RestoreSuppressedNativeTooltip();
                 matched = autoMatched;
                 body = entry.BodyProvider() ?? string.Empty;
                 title = entry.TitleProvider?.Invoke();
@@ -636,14 +662,21 @@ public partial class GodotTooltipOverlay : CanvasLayer
             var (globalTarget, globalText) = FindGlobalTooltipTarget<Node>(
                 hovered,
                 static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
-                static node => node is Control candidate &&
-                               GodotObject.IsInstanceValid(candidate) &&
-                               candidate.IsVisibleInTree() &&
-                               !string.IsNullOrWhiteSpace(candidate.TooltipText)
-                    ? candidate.TooltipText
+                node => node is Control candidate &&
+                        GodotObject.IsInstanceValid(candidate) &&
+                        candidate.IsVisibleInTree()
+                    ? _nativeTooltipSuppressor.ReadEffectiveTooltipText(
+                        candidate,
+                        static c => c.TooltipText,
+                        static (c, text) => c.TooltipText = text)
                     : null);
             if (globalTarget is Control globalControl)
             {
+                _nativeTooltipSuppressor.Suppress(
+                    globalControl,
+                    static c => GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion(),
+                    static c => c.TooltipText,
+                    static (c, text) => c.TooltipText = text);
                 matched = globalControl;
                 body = globalText;
                 title = null;
@@ -657,6 +690,101 @@ public partial class GodotTooltipOverlay : CanvasLayer
         title = null;
         useRich = UseRichTextBody;
         return false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Restores Godot Control.TooltipText when custom overlay stops owning it.")]
+    private void RestoreSuppressedNativeTooltip() =>
+        _nativeTooltipSuppressor.Restore(
+            static c => GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion(),
+            static c => c.TooltipText,
+            static (c, text) => c.TooltipText = text);
+
+    /// <summary>
+    ///     纯托管原生提示抑制器：在自定义提示层接管目标控件的 <c>TooltipText</c> 期间缓存并清空原生文本以阻止双弹窗，
+    ///     并在移出、隐藏、关闭全局监听或离树时无损恢复原文本（若调用方期间主动更新文本则同步采纳）。
+    /// </summary>
+    /// <typeparam name="TControl">控件引用类型。</typeparam>
+    internal sealed class NativeTooltipSuppressor<TControl>
+        where TControl : class
+    {
+        private TControl? _suppressedTarget;
+        private string? _savedTooltipText;
+
+        /// <summary>获取当前正被抑制原生提示的目标控件。</summary>
+        public TControl? SuppressedTarget => _suppressedTarget;
+
+        /// <summary>读取候选控件的有效提示文本（对当前被抑制控件返回缓存文本，若期间被外部更新则采纳新文本并重新抑制）。</summary>
+        public string? ReadEffectiveTooltipText(
+            TControl candidate,
+            Func<TControl, string?> getTooltipText,
+            Action<TControl, string> setTooltipText)
+        {
+            var current = getTooltipText(candidate);
+            if (!ReferenceEquals(candidate, _suppressedTarget))
+            {
+                return string.IsNullOrWhiteSpace(current) ? null : current;
+            }
+
+            if (!string.IsNullOrWhiteSpace(current))
+            {
+                _savedTooltipText = current;
+                setTooltipText(candidate, string.Empty);
+            }
+
+            return string.IsNullOrWhiteSpace(_savedTooltipText) ? null : _savedTooltipText;
+        }
+
+        /// <summary>接管并抑制目标控件的原生提示弹窗，必要时先还原前一个被抑制控件。</summary>
+        public void Suppress(
+            TControl target,
+            Func<TControl, bool> isAlive,
+            Func<TControl, string?> getTooltipText,
+            Action<TControl, string> setTooltipText)
+        {
+            if (ReferenceEquals(_suppressedTarget, target))
+            {
+                var updated = getTooltipText(target);
+                if (!string.IsNullOrWhiteSpace(updated))
+                {
+                    _savedTooltipText = updated;
+                    setTooltipText(target, string.Empty);
+                }
+
+                return;
+            }
+
+            Restore(isAlive, getTooltipText, setTooltipText);
+            var original = getTooltipText(target);
+            if (string.IsNullOrWhiteSpace(original))
+            {
+                return;
+            }
+
+            _suppressedTarget = target;
+            _savedTooltipText = original;
+            setTooltipText(target, string.Empty);
+        }
+
+        /// <summary>还原当前被抑制控件的原始 <c>TooltipText</c>（仅当控件存活且文本仍为空时写回，避免覆盖外部新赋文本）。</summary>
+        public void Restore(
+            Func<TControl, bool> isAlive,
+            Func<TControl, string?> getTooltipText,
+            Action<TControl, string> setTooltipText)
+        {
+            var previous = _suppressedTarget;
+            var saved = _savedTooltipText;
+            _suppressedTarget = null;
+            _savedTooltipText = null;
+            if (previous is null || saved is null || !isAlive(previous))
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(getTooltipText(previous)))
+            {
+                setTooltipText(previous, saved);
+            }
+        }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Viewport and Control runtime.")]

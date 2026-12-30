@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace GFramework.Godot.Scene;
 
@@ -314,34 +315,88 @@ public partial class TechStackSplashCanvas : Control
         return x;
     }
 
-    private void DrawTrackedString(Font font, Vector2 origin, string text, int fontSize, float tracking, Color color)
+    /// <summary>
+    ///     使用 <see cref="StringInfo.GetTextElementEnumerator(string)" /> 按完整字素簇（grapheme clusters）拆分文本（纯托管可测试辅助），
+    ///     确保代理项对（如 Emoji）与组合附加符号绝不被拆成半个 UTF-16 码元。
+    /// </summary>
+    /// <param name="text">输入文本。</param>
+    /// <returns>完整字素簇序列。</returns>
+    internal static List<string> SplitTextElements(string text)
     {
-        var x = origin.X;
-        for (var i = 0; i < text.Length; i++)
+        if (string.IsNullOrEmpty(text))
         {
-            var glyph = text.Substring(i, 1);
-            DrawString(font, new Vector2(x, origin.Y), glyph, HorizontalAlignment.Left, -1f, fontSize, color);
-            x += font.GetStringSize(glyph, HorizontalAlignment.Left, -1f, fontSize).X + tracking;
+            return [];
         }
+
+        var elements = new List<string>(text.Length);
+        var enumerator = StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            elements.Add(enumerator.GetTextElement());
+        }
+
+        return elements;
     }
 
-    private static float MeasureTrackedWidth(Font font, string text, int fontSize, float tracking)
+    /// <summary>
+    ///     计算带字距的文本测量总宽度（纯托管可测试辅助）：
+    ///     字距不大于 0 时整段单次测量以保留完整连字与复杂文字整形；正字距时按完整字素簇逐段累加并叠加字距。
+    /// </summary>
+    /// <param name="text">输入文本。</param>
+    /// <param name="tracking">字素间额外字距（像素）。</param>
+    /// <param name="measureSegment">测量单个文本段宽度的回调。</param>
+    /// <returns>累计总宽度（像素）。</returns>
+    internal static float ComputeTrackedWidth(string text, float tracking, Func<string, float> measureSegment)
     {
+        ArgumentNullException.ThrowIfNull(measureSegment);
         if (string.IsNullOrEmpty(text))
         {
             return 0f;
         }
 
-        var width = 0f;
-        for (var i = 0; i < text.Length; i++)
+        if (!float.IsFinite(tracking) || tracking <= 0f)
         {
-            width += font.GetStringSize(text.Substring(i, 1), HorizontalAlignment.Left, -1f, fontSize).X;
-            if (i + 1 < text.Length)
-            {
-                width += tracking;
-            }
+            return measureSegment(text);
         }
 
-        return width;
+        var width = 0f;
+        var count = 0;
+        var enumerator = StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            width += measureSegment(enumerator.GetTextElement());
+            count++;
+        }
+
+        return width + (Math.Max(0, count - 1) * tracking);
     }
+
+    private void DrawTrackedString(Font font, Vector2 origin, string text, int fontSize, float tracking, Color color)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        if (!float.IsFinite(tracking) || tracking <= 0f)
+        {
+            DrawString(font, origin, text, HorizontalAlignment.Left, -1f, fontSize, color);
+            return;
+        }
+
+        var x = origin.X;
+        var enumerator = StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            var element = enumerator.GetTextElement();
+            DrawString(font, new Vector2(x, origin.Y), element, HorizontalAlignment.Left, -1f, fontSize, color);
+            x += font.GetStringSize(element, HorizontalAlignment.Left, -1f, fontSize).X + tracking;
+        }
+    }
+
+    private static float MeasureTrackedWidth(Font font, string text, int fontSize, float tracking) =>
+        ComputeTrackedWidth(
+            text,
+            tracking,
+            segment => font.GetStringSize(segment, HorizontalAlignment.Left, -1f, fontSize).X);
 }
