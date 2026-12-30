@@ -84,16 +84,25 @@ public partial class SettingsModel<TRepository> : ISettingsShutdownFlushProvider
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_repository is UnifiedSettingsDataRepository unified)
+        await _writeProtectionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            await unified.ClearReadOnlyLatchAsync(reloadFromStorage, cancellationToken).ConfigureAwait(false);
-        }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_repository is UnifiedSettingsDataRepository unified)
+            {
+                await unified.ClearReadOnlyLatchAsync(reloadFromStorage, cancellationToken).ConfigureAwait(false);
+            }
 
-        _writeProtected = false;
-        Volatile.Write(ref _lastLoadFailure, null);
-        if (reloadFromStorage)
+            _writeProtected = false;
+            Volatile.Write(ref _lastLoadFailure, null);
+            if (reloadFromStorage)
+            {
+                _hasSessionOnlyChanges = false;
+            }
+        }
+        finally
         {
-            _hasSessionOnlyChanges = false;
+            _writeProtectionGate.Release();
         }
     }
 
@@ -254,19 +263,31 @@ public partial class SettingsModel<TRepository> : ISettingsShutdownFlushProvider
             LastError: lastError);
     }
 
-    private void LatchWriteProtection(Exception failure)
+    private async Task LatchWriteProtectionAsync(Exception failure)
     {
         Volatile.Write(ref _lastLoadFailure, failure);
         _writeProtected = true;
+        await _writeProtectionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            Volatile.Write(ref _lastLoadFailure, failure);
+            _writeProtected = true;
+        }
+        finally
+        {
+            _writeProtectionGate.Release();
+        }
     }
 
-    private void SyncRepositoryWriteProtectionLatch()
+    private Task SyncRepositoryWriteProtectionLatchAsync()
     {
         if (_repository is UnifiedSettingsDataRepository { IsReadOnlyLatched: true } unified)
         {
-            LatchWriteProtection(
+            return LatchWriteProtectionAsync(
                 unified.LastLoadFailure ??
                 new InvalidDataException("Unified settings repository latched read-only after load failure."));
         }
+
+        return Task.CompletedTask;
     }
 }

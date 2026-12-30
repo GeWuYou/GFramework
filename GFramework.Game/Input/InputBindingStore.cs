@@ -109,6 +109,54 @@ public sealed class InputBindingStore : IInputBindingStore
         NotifyIfChanged(before);
     }
 
+    /// <summary>
+    ///     非破坏性地将快照中的动作绑定合并至默认基线（<c>_defaultBindings</c>），
+    ///     并同步补充尚未配置或仍处于旧默认值的当前绑定，避免后续 <see cref="ApplyOverrides" /> 或 <see cref="ResetAll" /> 抹除新增默认动作。
+    /// </summary>
+    /// <param name="snapshot">包含待合并默认动作基线的局部或全量快照。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void MergeDefaultSnapshot(InputBindingSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var before = ExportSnapshot();
+        foreach (var action in snapshot.Actions)
+        {
+            var hadPreviousDefault = _defaultBindings.TryGetValue(action.ActionName, out var previousDefault);
+            var incoming = new List<InputBindingDescriptor>(action.Bindings);
+            _defaultBindings[action.ActionName] = [.. incoming];
+
+            if (!_currentBindings.TryGetValue(action.ActionName, out var current) ||
+                current.Count == 0 ||
+                (hadPreviousDefault && AreBindingListsEquivalent(current, previousDefault!)))
+            {
+                _currentBindings[action.ActionName] = incoming;
+            }
+        }
+
+        NotifyIfChanged(before);
+    }
+
+    private static bool AreBindingListsEquivalent(
+        List<InputBindingDescriptor> left,
+        List<InputBindingDescriptor> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!AreEquivalent(left[i], right[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <inheritdoc />
     public void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true)
     {

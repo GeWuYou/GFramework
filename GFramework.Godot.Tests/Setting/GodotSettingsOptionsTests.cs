@@ -6,6 +6,7 @@ using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Data;
+using GFramework.Game.Input;
 using GFramework.Game.Runtime;
 using GFramework.Game.Storage;
 using GFramework.Godot.Input;
@@ -232,6 +233,45 @@ public sealed class GodotSettingsOptionsTests
         {
             await model.InitializeAsync().ConfigureAwait(false);
             Assert.That(model.IsInitialized, Is.True);
+        }
+    }
+
+    /// <summary>
+    ///     验证同时提供既有 <see cref="InputBindingStore" /> 与 <see cref="GodotSettingsOptions.DefaultBindingsSnapshot" /> 时，
+    ///     快照动作会合并进入默认基线，后续 <see cref="InputBindingStore.ApplyOverrides" /> 与 <see cref="InputBindingStore.ResetAll" /> 不会清除新增默认动作。
+    /// </summary>
+    [Test]
+    public async Task CreateModelWithOptions_WithExistingInputStoreAndDefaults_ShouldPreserveDefaultsAfterApplyAndReset()
+    {
+        var serializer = GodotTestsJsonContext.CreateSerializer();
+        var storage = new InMemoryStorage(serializer);
+        var existingStore = new InputBindingStore(new InputBindingSnapshot([]));
+        var jumpBinding = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:space", "Space");
+        var defaultSnapshot = new InputBindingSnapshot([new InputActionBinding("action_jump", [jumpBinding])]);
+
+        var model = GodotSettings.CreateModelWithOptions(
+            storage,
+            serializer,
+            "user://settings_input_defaults.json",
+            new InlineGameDispatcher(),
+            new GodotSettingsOptions
+            {
+                Input = existingStore,
+                DefaultBindingsSnapshot = defaultSnapshot,
+            });
+        await using (model.ConfigureAwait(false))
+        {
+            await model.InitializeAsync().ConfigureAwait(false);
+
+            // 模拟首次应用空覆盖表及重置全部键位：新增默认动作必须保留在默认基线中。
+            var overrides = new Dictionary<string, InputBindingDescriptor>(
+                model.GetData<InputBindingsSettings>().Overrides,
+                StringComparer.Ordinal);
+            existingStore.ApplyOverrides(overrides);
+            Assert.That(existingStore.GetBindings("action_jump").Bindings, Has.Count.EqualTo(1));
+
+            existingStore.ResetAll();
+            Assert.That(existingStore.GetBindings("action_jump").Bindings, Has.Count.EqualTo(1));
         }
     }
 }

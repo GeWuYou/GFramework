@@ -813,6 +813,7 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
+| Method | `void MergeDefaultSnapshot(InputBindingSnapshot snapshot)` | — |
 | Method | `void MergeSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
 | Method | `void ResetAction(string actionName)` | Inherited documentation. |
 | Method | `void ResetAll()` | Inherited documentation. |

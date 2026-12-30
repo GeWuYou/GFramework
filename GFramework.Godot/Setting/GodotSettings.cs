@@ -172,7 +172,14 @@ public static class GodotSettings
         {
             if (options.DefaultBindingsSnapshot is not null)
             {
-                options.Input.MergeSnapshot(options.DefaultBindingsSnapshot);
+                if (options.Input is InputBindingStore concreteStore)
+                {
+                    concreteStore.MergeDefaultSnapshot(options.DefaultBindingsSnapshot);
+                }
+                else
+                {
+                    options.Input.MergeSnapshot(options.DefaultBindingsSnapshot);
+                }
             }
 
             return options.Input;

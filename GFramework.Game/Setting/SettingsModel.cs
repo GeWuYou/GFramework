@@ -46,6 +46,7 @@ public partial class SettingsModel<TRepository>(
     private readonly ConcurrentDictionary<Type, Func<ISettingsData, ISettingsData>> _cloners = new();
     private readonly System.Threading.Lock _lifecycleLock = new();
     private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
+    private readonly SemaphoreSlim _writeProtectionGate = new(1, 1);
     private readonly AsyncLocal<bool> _inSaveExecution = new();
 
     private const int DefaultDebounceIntervalMilliseconds = 250;
@@ -194,14 +195,14 @@ public partial class SettingsModel<TRepository>(
             {
                 var allData = await LoadAllSettingsDataAsync(CancellationToken.None).ConfigureAwait(false);
                 pending = StageLoadedSections(allData, CancellationToken.None);
-                SyncRepositoryWriteProtectionLatch();
+                await SyncRepositoryWriteProtectionLatchAsync().ConfigureAwait(false);
             }
             catch (Exception exception) when (ProtectExistingFileOnLoadFailure && exception is not OperationCanceledException)
             {
                 var rootFailure = exception is AggregateException { InnerExceptions.Count: 1 } aggregate
                     ? aggregate.InnerExceptions[0]
                     : exception;
-                LatchWriteProtection(rootFailure);
+                await LatchWriteProtectionAsync(rootFailure).ConfigureAwait(false);
                 _logger.LogWarning(
                     rootFailure,
                     "Settings initialization latched write protection; retaining default in-memory settings to protect existing file.");
@@ -389,8 +390,22 @@ public partial class SettingsModel<TRepository>(
                 return Task.CompletedTask;
             }, cancellationToken).ConfigureAwait(false);
 
-            await _repository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
-            _hasSessionOnlyChanges = false;
+            await _writeProtectionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (IsWriteProtected)
+                {
+                    _hasSessionOnlyChanges = true;
+                    return;
+                }
+
+                await _repository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+                _hasSessionOnlyChanges = false;
+            }
+            finally
+            {
+                _writeProtectionGate.Release();
+            }
         }
         finally
         {
@@ -639,6 +654,7 @@ public partial class SettingsModel<TRepository>(
             _debounceTimerCts = null;
             _ownedResource?.Dispose();
             _saveExecutionGate.Dispose();
+            _writeProtectionGate.Dispose();
         }
 
         GC.SuppressFinalize(this);

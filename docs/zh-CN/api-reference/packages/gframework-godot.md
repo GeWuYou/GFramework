@@ -3394,7 +3394,7 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 | 属性 | `IInputBindingStore? Input { get; init; }` | 获取或设置可选的输入绑定存储；非空时自动注册 `GodotInputBindingsSettings`。 若本属性为空但提供了 `GodotSettingsOptions.DefaultBindingsSnapshot`，将自动创建基于默认快照的 `InputBindingStore`。 |
 | 属性 | `ILocalizationService? LocalizationService { get; init; }` | 获取或设置可选的统一本地化服务（与 `GodotSettingsOptions.LocalizationMap` 配合使用）。 |
 | 属性 | `ILogger? Logger { get; init; }` | 获取或设置可选的设置模型与仓库日志记录器。 |
-| 属性 | `InputBindingSnapshot? DefaultBindingsSnapshot { get; init; }` | 获取或设置可选的自定义默认输入绑定快照： 当 `GodotSettingsOptions.Input` 为空时用于构建默认 `InputBindingStore`； 当 `GodotSettingsOptions.Input` 非空时先通过 `IInputBindingStore.MergeSnapshot(InputBindingSnapshot)` 非破坏性合并基线动作。 |
+| 属性 | `InputBindingSnapshot? DefaultBindingsSnapshot { get; init; }` | 获取或设置可选的自定义默认输入绑定快照： 当 `GodotSettingsOptions.Input` 为空时用于构建默认 `InputBindingStore`； 当 `GodotSettingsOptions.Input` 为 `InputBindingStore` 时通过 `InputBindingStore.MergeDefaultSnapshot(InputBindingSnapshot)` 同步更新默认基线， 其他自定义存储回退调用 `IInputBindingStore.MergeSnapshot(InputBindingSnapshot)`。 |
 | 属性 | `InputRebindOptions? InputRebindOptions { get; init; }` | 获取或设置当由 `GodotSettingsOptions.DefaultBindingsSnapshot` 自动创建 `InputBindingStore` 时使用的可选重绑选项。 |
 | 属性 | `int TargetVersion { get; init; }` | 获取或设置统一设置文档的目标架构版本号（必须大于等于 `1`，默认 `1`）。 |
 | 属性 | `LocalizationMap? LocalizationMap { get; init; }` | 获取或设置可选的语言显示名与引擎 locale 映射表；非空时自动注册 `GodotLocalizationSettings`。 |

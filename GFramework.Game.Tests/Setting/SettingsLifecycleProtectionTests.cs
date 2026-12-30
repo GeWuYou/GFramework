@@ -9,6 +9,7 @@ using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Data;
@@ -285,6 +286,117 @@ public sealed class SettingsLifecycleProtectionTests
         }
     }
 
+    /// <summary>
+    ///     验证保存请求在等待调度器捕获快照期间，若并发初始化失败并锁存写保护，
+    ///     恢复执行时不会绕过写保护覆写底层仓库。
+    /// </summary>
+    [Test]
+    public async Task SaveAllAsync_WhenInitLatchesWriteProtectionDuringDispatcherWait_ShouldSkipRepositoryWrite()
+    {
+        var loadGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcher = new GatedFirstInvokeDispatcher();
+        var repository = new ControllableSettingsRepository
+        {
+            LoadGate = loadGate.Task,
+            ThrowOnLoad = new IOException("Corrupt settings during concurrent save."),
+        };
+
+        var model = new SettingsModel<ControllableSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository,
+            dispatcher: dispatcher)
+        {
+            ProtectExistingFileOnLoadFailure = true,
+        };
+        await using (model.ConfigureAwait(false))
+        {
+            model.GetData<AudioSettings>().MasterVolume = 0.5f;
+            var initTask = model.InitializeAsync();
+            var saveTask = model.SaveAllAsync();
+
+            await dispatcher.FirstInvokeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            loadGate.TrySetResult();
+            await initTask.ConfigureAwait(false);
+
+            dispatcher.ReleaseFirstInvoke();
+            await saveTask.ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(model.IsWriteProtected, Is.True);
+                Assert.That(model.HasSessionOnlyChanges, Is.True);
+                Assert.That(repository.SaveAllCount, Is.Zero);
+            });
+        }
+    }
+
+    /// <summary>
+    ///     验证在仅模型层启用 <see cref="SettingsModel{TRepository}.ProtectExistingFileOnLoadFailure" />
+    ///     而 <see cref="UnifiedSettingsDataRepository" /> 保持 <c>LatchReadOnlyOnCorruptLoad = false</c> 时，
+    ///     调用 <see cref="SettingsModel{TRepository}.ClearWriteProtectionAsync(bool, CancellationToken)" /> 传入 <c>reloadFromStorage: false</c>
+    ///     后下一次保存能够直接以当前内存设置覆写损坏磁盘文件。
+    /// </summary>
+    [Test]
+    public async Task ClearWriteProtectionAsync_ModelOnlyLatchOnUnifiedRepository_ShouldAllowOverwriteWithMemorySettings()
+    {
+        var serializer = new ReflectionFreeTestSerializer();
+        var storage = new InMemoryStorage(serializer);
+        await storage.WriteSnapshotAsync("user://model_only.json", new StorageSnapshot("{corrupt_disk"u8.ToArray())).ConfigureAwait(false);
+
+        var repository = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { AutoBackup = false, EnableEvents = false, LatchReadOnlyOnCorruptLoad = false },
+            fileName: "user://model_only.json");
+
+        var model = new SettingsModel<UnifiedSettingsDataRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository,
+            dispatcher: new InlineGameDispatcher(),
+            ownedResource: repository)
+        {
+            ProtectExistingFileOnLoadFailure = true,
+        };
+        await using (model.ConfigureAwait(false))
+        {
+            var audio = model.GetData<AudioSettings>();
+            await model.InitializeAsync().ConfigureAwait(false);
+            Assert.That(model.IsWriteProtected, Is.True);
+
+            audio.MasterVolume = 0.75f;
+            await model.ClearWriteProtectionAsync(reloadFromStorage: false).ConfigureAwait(false);
+            await model.SaveAllAsync().ConfigureAwait(false);
+
+            var written = await storage.ReadSnapshotAsync("user://model_only.json").ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(model.IsWriteProtected, Is.False);
+                Assert.That(model.HasSessionOnlyChanges, Is.False);
+                Assert.That(written.ReadText(), Does.Contain("0.75"));
+            });
+        }
+    }
+
+    private sealed class GatedFirstInvokeDispatcher : IGameDispatcher
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _gated;
+        public TaskCompletionSource FirstInvokeEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseFirstInvoke() => _release.TrySetResult();
+
+        public async Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _gated, 1) == 0)
+            {
+                FirstInvokeEntered.TrySetResult();
+                await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await callback().ConfigureAwait(false);
+        }
+    }
+
     private sealed class CustomDiagnosticSettings : ISettingsData, ICloneable
     {
         public string ProfileTag { get; set; } = string.Empty;
@@ -305,6 +417,10 @@ public sealed class SettingsLifecycleProtectionTests
 
     private sealed class ControllableSettingsRepository : ISettingsDataRepository
     {
+        public Task? LoadGate
+        {
+            get; set;
+        }
         public Exception? ThrowOnLoad
         {
             get; set;
@@ -342,14 +458,19 @@ public sealed class SettingsLifecycleProtectionTests
             return Task.CompletedTask;
         }
 
-        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default)
+        public async Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default)
         {
+            if (LoadGate is not null)
+            {
+                await LoadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             if (ThrowOnLoad is not null)
             {
                 throw ThrowOnLoad;
             }
 
-            return Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+            return new Dictionary<string, IData>(StringComparer.Ordinal);
         }
 
         public void RegisterDataType(IDataLocation location, Type type)

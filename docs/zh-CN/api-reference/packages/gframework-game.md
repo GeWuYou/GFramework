@@ -884,6 +884,7 @@ generated: true
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `void MergeDefaultSnapshot(InputBindingSnapshot snapshot)` | 非破坏性地将快照中的动作绑定合并至默认基线（`_defaultBindings`）， 并同步补充尚未配置或仍处于旧默认值的当前绑定，避免后续 `InputBindingStore.ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor>)` 或 `InputBindingStore.ResetAll()` 抹除新增默认动作。 |
 | 方法 | `void MergeSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `void ResetAction(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `void ResetAll()` | 继承自基类或接口文档。 |

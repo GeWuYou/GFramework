@@ -21,6 +21,7 @@ public sealed partial class GuardedDocumentSlot<T>
     private bool _pendingHighPriorityFlush;
     private bool _hasFlushedRevision;
     private bool _hasInFlightRevision;
+    private bool _hasQueuedTrackedRevision;
     private long _dirtyRevision;
     private long _lastFlushedRevision;
     private long _inFlightRevision;
@@ -306,20 +307,28 @@ public sealed partial class GuardedDocumentSlot<T>
             return false;
         }
 
-        CoalescingDocumentWriter<CoalescedWriteItem> writer;
         lock (_coalesceSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            writer = EnsureCoalescingWriterLocked();
+            long? adoptedRevision = null;
+            long adoptedDispatchId = 0;
+            if (_hasQueuedTrackedRevision && _hasInFlightRevision)
+            {
+                // 即将覆盖待写槽或捕获中的受跟踪修订；递增派发序号以淘汰陈旧快照，并由本次最新写入接管修订结算责任。
+                adoptedRevision = _inFlightRevision;
+                adoptedDispatchId = ++_dispatchSequence;
+            }
+
+            var writer = EnsureCoalescingWriterLocked();
+            writer.Enqueue(new CoalescedWriteItem(
+                data,
+                confirmRecovery,
+                Revision: adoptedRevision,
+                DispatchId: adoptedDispatchId,
+                onCompleted,
+                onError));
         }
 
-        writer.Enqueue(new CoalescedWriteItem(
-            data,
-            confirmRecovery,
-            Revision: null,
-            DispatchId: 0,
-            onCompleted,
-            onError));
         return true;
     }
 
@@ -384,21 +393,25 @@ public sealed partial class GuardedDocumentSlot<T>
                 return false;
             }
 
-            CoalescingDocumentWriter<CoalescedWriteItem> writer;
             lock (_coalesceSync)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                writer = EnsureCoalescingWriterLocked();
-            }
+                if (dispatchId != _dispatchSequence)
+                {
+                    // 捕获快照期间已有更新的修订或写入抢先入队，放弃陈旧快照防止倒序覆盖较新进度。
+                    return false;
+                }
 
-            writer.Enqueue(new CoalescedWriteItem(
-                snapshot,
-                confirmRecovery,
-                targetRevision,
-                dispatchId,
-                onCompleted,
-                onError));
-            return true;
+                var writer = EnsureCoalescingWriterLocked();
+                writer.Enqueue(new CoalescedWriteItem(
+                    snapshot,
+                    confirmRecovery,
+                    targetRevision,
+                    dispatchId,
+                    onCompleted,
+                    onError));
+                return true;
+            }
         }
         catch
         {
@@ -436,6 +449,7 @@ public sealed partial class GuardedDocumentSlot<T>
             _pendingHighPriorityFlush = false;
             _hasFlushedRevision = false;
             _hasInFlightRevision = false;
+            _hasQueuedTrackedRevision = false;
             _dirtyRevision = 0;
             _lastFlushedRevision = 0;
             _inFlightRevision = 0;
@@ -510,6 +524,7 @@ public sealed partial class GuardedDocumentSlot<T>
 
     private async Task ExecuteCoalescedItemAsync(CoalescedWriteItem item, CancellationToken cancellationToken)
     {
+        MarkTrackedRevisionExecutionStarted(item);
         DocumentSaveResult result;
         try
         {
@@ -543,6 +558,22 @@ public sealed partial class GuardedDocumentSlot<T>
         }
     }
 
+    private void MarkTrackedRevisionExecutionStarted(CoalescedWriteItem item)
+    {
+        if (!item.Revision.HasValue)
+        {
+            return;
+        }
+
+        lock (_coalesceSync)
+        {
+            if (_hasQueuedTrackedRevision && item.DispatchId == _dispatchSequence)
+            {
+                _hasQueuedTrackedRevision = false;
+            }
+        }
+    }
+
     private void CompleteTrackedRevision(CoalescedWriteItem item, bool succeeded)
     {
         if (item.Revision is not { } revision)
@@ -555,6 +586,7 @@ public sealed partial class GuardedDocumentSlot<T>
             if (_hasInFlightRevision && _inFlightRevision == revision && item.DispatchId == _dispatchSequence)
             {
                 _hasInFlightRevision = false;
+                _hasQueuedTrackedRevision = false;
             }
 
             if (succeeded)
@@ -614,6 +646,7 @@ public sealed partial class GuardedDocumentSlot<T>
         dispatchId = ++_dispatchSequence;
         _inFlightRevision = targetRevision;
         _hasInFlightRevision = true;
+        _hasQueuedTrackedRevision = true;
         _sinceLastFlushSeconds = 0.0;
         return true;
     }
@@ -625,6 +658,7 @@ public sealed partial class GuardedDocumentSlot<T>
             if (_hasInFlightRevision && _inFlightRevision == targetRevision && dispatchId == _dispatchSequence)
             {
                 _hasInFlightRevision = false;
+                _hasQueuedTrackedRevision = false;
             }
 
             if (dispatchId == _dispatchSequence && dispatchId > _lastFlushedDispatchId)

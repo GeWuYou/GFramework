@@ -259,13 +259,14 @@ public sealed partial class GuardedSaveWorkflow
                 return false;
             }
 
-            state.Enqueue(new CoalescedSlotWrite(
-                ExecuteAsync: ct => SaveSlotAsync(slotId, snapshot, confirmRecovery, ct),
-                Revision: revision,
-                DispatchId: dispatchId,
-                onCompleted,
-                onError));
-            return true;
+            return state.TryEnqueueReserved(
+                dispatchId,
+                new CoalescedSlotWrite(
+                    ExecuteAsync: ct => SaveSlotAsync(slotId, snapshot, confirmRecovery, ct),
+                    Revision: revision,
+                    DispatchId: dispatchId,
+                    onCompleted,
+                    onError));
         }
         catch
         {
@@ -493,6 +494,7 @@ public sealed partial class GuardedSaveWorkflow
         private bool _pendingHighPriority;
         private bool _hasFlushedRevision;
         private bool _hasInFlightRevision;
+        private bool _hasQueuedTrackedRevision;
         private long _dirtyRevision;
         private long _lastFlushedRevision;
         private long _inFlightRevision;
@@ -625,6 +627,7 @@ public sealed partial class GuardedSaveWorkflow
                 dispatchId = ++_dispatchSequence;
                 _inFlightRevision = revision;
                 _hasInFlightRevision = true;
+                _hasQueuedTrackedRevision = true;
                 _sinceLastFlush = 0.0;
                 return true;
             }
@@ -637,6 +640,7 @@ public sealed partial class GuardedSaveWorkflow
                 if (_hasInFlightRevision && _inFlightRevision == revision && dispatchId == _dispatchSequence)
                 {
                     _hasInFlightRevision = false;
+                    _hasQueuedTrackedRevision = false;
                 }
 
                 if (dispatchId == _dispatchSequence && dispatchId > _lastFlushedDispatchId)
@@ -656,14 +660,38 @@ public sealed partial class GuardedSaveWorkflow
 
         public void Enqueue(CoalescedSlotWrite write)
         {
-            CoalescingDocumentWriter<CoalescedSlotWrite> writer;
+            var effectiveWrite = write;
             lock (_lock)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                writer = _writer ??= new CoalescingDocumentWriter<CoalescedSlotWrite>(ExecuteItemAsync);
-            }
+                if (!effectiveWrite.Revision.HasValue && _hasQueuedTrackedRevision && _hasInFlightRevision)
+                {
+                    effectiveWrite = effectiveWrite with
+                    {
+                        Revision = _inFlightRevision,
+                        DispatchId = ++_dispatchSequence,
+                    };
+                }
 
-            writer.Enqueue(write);
+                var writer = _writer ??= new CoalescingDocumentWriter<CoalescedSlotWrite>(ExecuteItemAsync);
+                writer.Enqueue(effectiveWrite);
+            }
+        }
+
+        public bool TryEnqueueReserved(long dispatchId, CoalescedSlotWrite write)
+        {
+            lock (_lock)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (dispatchId != _dispatchSequence)
+                {
+                    return false;
+                }
+
+                var writer = _writer ??= new CoalescingDocumentWriter<CoalescedSlotWrite>(ExecuteItemAsync);
+                writer.Enqueue(write);
+                return true;
+            }
         }
 
         public Task FlushAsync(CancellationToken cancellationToken)
@@ -706,6 +734,17 @@ public sealed partial class GuardedSaveWorkflow
 
         private async Task ExecuteItemAsync(CoalescedSlotWrite item, CancellationToken cancellationToken)
         {
+            if (item.Revision.HasValue)
+            {
+                lock (_lock)
+                {
+                    if (_hasQueuedTrackedRevision && item.DispatchId == _dispatchSequence)
+                    {
+                        _hasQueuedTrackedRevision = false;
+                    }
+                }
+            }
+
             DocumentSaveResult result;
             try
             {
@@ -746,6 +785,7 @@ public sealed partial class GuardedSaveWorkflow
                 if (_hasInFlightRevision && _inFlightRevision == revision && item.DispatchId == _dispatchSequence)
                 {
                     _hasInFlightRevision = false;
+                    _hasQueuedTrackedRevision = false;
                 }
 
                 if (succeeded)

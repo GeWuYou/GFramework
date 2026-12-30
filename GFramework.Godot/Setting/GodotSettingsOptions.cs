@@ -175,7 +175,9 @@ public sealed class GodotSettingsOptions
     /// <summary>
     ///     获取或设置可选的自定义默认输入绑定快照：
     ///     当 <see cref="Input" /> 为空时用于构建默认 <see cref="GFramework.Game.Input.InputBindingStore" />；
-    ///     当 <see cref="Input" /> 非空时先通过 <see cref="IInputBindingStore.MergeSnapshot" /> 非破坏性合并基线动作。
+    ///     当 <see cref="Input" /> 为 <see cref="GFramework.Game.Input.InputBindingStore" /> 时通过
+    ///     <see cref="GFramework.Game.Input.InputBindingStore.MergeDefaultSnapshot" /> 同步更新默认基线，
+    ///     其他自定义存储回退调用 <see cref="IInputBindingStore.MergeSnapshot" />。
     /// </summary>
     public InputBindingSnapshot? DefaultBindingsSnapshot
     {

@@ -167,6 +167,13 @@ public class UnifiedSettingsDataRepository : ISettingsDataRepository, IDisposabl
             }
             else
             {
+                // 当模型层独立锁存保护而仓库从未成功加载过文档时，建立空白内存基线以允许后续保存直接覆写损坏文件。
+                if (!_loaded || _document is null)
+                {
+                    _document = new UnifiedSettingsDocument(_targetVersion);
+                    _loaded = true;
+                }
+
                 _skipNextEmptyBackup = true;
             }
         }

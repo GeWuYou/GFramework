@@ -446,10 +446,142 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
         Assert.That(persisted.ReadText(), Does.Contain("in-flight"));
     }
 
+    /// <summary>
+    ///     验证无修订的 <c>EnqueueCoalescedSave</c> 替换待写槽中尚未执行的受跟踪修订项时，
+    ///     会接管其修订结算责任：若替代写入失败，槽位自动恢复脏态且清除在途阻塞，允许重新步进重试。
+    /// </summary>
+    [Test]
+    public async Task EnqueueCoalescedSave_ReplacingPendingTrackedRevision_ShouldRestoreDirtyStateOnFailure()
+    {
+        var gated = new BlockingWriteStorage(new InMemoryStorage());
+        var slot = new GuardedDocumentSlot<TestDoc>(gated, "user://adopt_slot.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            gated.BlockNextWrite();
+            slot.EnqueueCoalescedSave(new TestDoc("blocking"));
+            await gated.WriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            slot.MarkDirty(revision: 1);
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("tracked-1")), Is.True);
+            gated.FailAfterRelease = true;
+            slot.EnqueueCoalescedSave(new TestDoc("untracked-override"));
+            gated.ReleaseWrite();
+
+            await Assert.ThrowsAsync<IOException>(() => slot.FlushCoalescedWritesAsync()).ConfigureAwait(false);
+            Assert.That(slot.IsCoalescedDirty, Is.True);
+
+            gated.FailAfterRelease = false;
+            slot.MarkDirty(revision: 1);
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("retry-1")), Is.True);
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(slot.IsCoalescedDirty, Is.False);
+                Assert.That(slot.LastFlushedRevision, Is.EqualTo(1));
+                Assert.That(slot.Value?.Name, Is.EqualTo("retry-1"));
+            });
+        }
+    }
+
+    /// <summary>
+    ///     验证多槽位工作流中无修订入队替换待写受跟踪修订并失败时，同样恢复脏态允许后续重新步进落盘。
+    /// </summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_EnqueueReplacingPendingTrackedRevision_ShouldRestoreDirtyStateOnFailure()
+    {
+        var gated = new BlockingWriteStorage(new InMemoryStorage());
+        var workflow = new GuardedSaveWorkflow();
+        await using (workflow.ConfigureAwait(false))
+        {
+            workflow.RegisterSlot("s", new GuardedDocumentSlot<TestDoc>(gated, "user://adopt_wf.json", SerializeDoc, ParseDoc));
+            _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+            gated.BlockNextWrite();
+            workflow.EnqueueCoalescedSave("s", new TestDoc("blocking"));
+            await gated.WriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            workflow.MarkSlotDirty("s", revision: 1);
+            Assert.That(workflow.TryStepCoalescedSave("s", 0.0, static () => new TestDoc("tracked-1")), Is.True);
+            gated.FailAfterRelease = true;
+            workflow.EnqueueCoalescedSave("s", new TestDoc("untracked-override"));
+            gated.ReleaseWrite();
+
+            await Assert.ThrowsAsync<IOException>(() => workflow.FlushSlotCoalescedWritesAsync("s")).ConfigureAwait(false);
+            Assert.That(workflow.IsSlotDirty("s"), Is.True);
+
+            gated.FailAfterRelease = false;
+            workflow.MarkSlotDirty("s", revision: 1);
+            Assert.That(workflow.TryStepCoalescedSave("s", 0.0, static () => new TestDoc("retry-1")), Is.True);
+            await workflow.FlushSlotCoalescedWritesAsync("s").ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(workflow.IsSlotDirty("s"), Is.False);
+                Assert.That(workflow.GetValue<TestDoc>("s")?.Name, Is.EqualTo("retry-1"));
+            });
+        }
+    }
+
+    /// <summary>
+    ///     验证单槽与多槽中若修订 1 捕获慢于修订 2（修订 2 先入队落盘），迟到的修订 1 快照会被直接淘汰，
+    ///     绝不倒序入队覆盖已落盘的修订 2 数据。
+    /// </summary>
+    [Test]
+    public async Task TryStepCoalescedSave_WhenOlderCaptureFinishesAfterNewerRevision_ShouldDropStaleSnapshot()
+    {
+        var storage = new InMemoryStorage();
+        var slot = new GuardedDocumentSlot<TestDoc>(storage, "user://stale_order_slot.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            slot.MarkDirty(revision: 1);
+
+            var steppedOld = slot.TryStepCoalescedSave(0.0, () =>
+            {
+                slot.MarkDirty(revision: 2);
+                Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("rev-2")), Is.True);
+                return new TestDoc("stale-rev-1");
+            });
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(steppedOld, Is.False);
+                Assert.That(slot.LastFlushedRevision, Is.EqualTo(2));
+                Assert.That(slot.Value?.Name, Is.EqualTo("rev-2"));
+            });
+        }
+
+        var workflow = new GuardedSaveWorkflow();
+        await using (workflow.ConfigureAwait(false))
+        {
+            workflow.RegisterSlot("s", new GuardedDocumentSlot<TestDoc>(storage, "user://stale_order_wf.json", SerializeDoc, ParseDoc));
+            _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+            workflow.MarkSlotDirty("s", revision: 1);
+
+            var wfSteppedOld = workflow.TryStepCoalescedSave("s", 0.0, () =>
+            {
+                workflow.MarkSlotDirty("s", revision: 2);
+                Assert.That(workflow.TryStepCoalescedSave("s", 0.0, static () => new TestDoc("wf-rev-2")), Is.True);
+                return new TestDoc("wf-stale-rev-1");
+            });
+            await workflow.FlushSlotCoalescedWritesAsync("s").ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(wfSteppedOld, Is.False);
+                Assert.That(workflow.GetValue<TestDoc>("s")?.Name, Is.EqualTo("wf-rev-2"));
+            });
+        }
+    }
+
     private sealed class BlockingWriteStorage(IStorage inner) : IStorage
     {
         private readonly TaskCompletionSource _releaseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _armed;
+        public bool FailAfterRelease
+        {
+            get; set;
+        }
         public TaskCompletionSource WriteEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void BlockNextWrite() => Volatile.Write(ref _armed, 1);
@@ -462,23 +594,45 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
         public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) => inner.ReadSnapshotAsync(key, cancellationToken);
         public async Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
-            await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false);
+            if (await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await inner.WriteSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (FailAfterRelease)
+            {
+                throw new IOException("Simulated write failure after gate release.");
+            }
+
             await inner.WriteSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
         {
-            await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false);
+            if (await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return await inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (FailAfterRelease)
+            {
+                throw new IOException("Simulated create failure after gate release.");
+            }
+
             return await inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
         }
 
-        private async Task AwaitGateIfArmedAsync(CancellationToken cancellationToken)
+        private async Task<bool> AwaitGateIfArmedAsync(CancellationToken cancellationToken)
         {
             if (Interlocked.Exchange(ref _armed, 0) == 1)
             {
                 WriteEntered.TrySetResult();
                 await _releaseGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return true;
             }
+
+            return false;
         }
         public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) => inner.ListDirectoriesAsync(path, cancellationToken);
         public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) => inner.ListFilesAsync(path, cancellationToken);
