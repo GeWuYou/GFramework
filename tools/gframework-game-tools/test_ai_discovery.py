@@ -528,6 +528,67 @@ class ApiSearchAndShowTests(unittest.TestCase):
                 self.assertEqual(run_mock.call_count, 2)
                 sleep_mock.assert_called_once()
 
+    def test_dotnet_inspect_windows_lock_retry_and_timeout_skips_subprocess(self) -> None:
+        import types
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dll_path = Path(tmp) / "GeWuYou.GFramework.Core.dll"
+            dll_path.write_bytes(b"stub-dll")
+
+            # 1) Contention on Windows retries LK_NBLCK, acquires lock, runs dnx, and unlocks with LK_UNLCK
+            lock_calls: list[int] = []
+            state = {"attempts": 0}
+
+            def fake_locking_contention(_fd: int, mode: int, _nbytes: int) -> None:
+                lock_calls.append(mode)
+                if mode == 2:  # LK_NBLCK
+                    state["attempts"] += 1
+                    if state["attempts"] < 3:
+                        raise OSError("Resource deadlock avoided / lock busy")
+
+            fake_msvcrt_ok = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=fake_locking_contention)
+            ok_proc = subprocess.CompletedProcess(args=["dnx"], returncode=0, stdout="public class Demo", stderr="")
+            with (
+                mock.patch.object(ai_query.sys, "platform", "win32"),
+                mock.patch.dict(ai_query.sys.modules, {"msvcrt": fake_msvcrt_ok}),
+                mock.patch.object(ai_query.shutil, "which", return_value="/usr/bin/dnx"),
+                mock.patch.object(ai_query.time, "sleep") as sleep_mock,
+                mock.patch.object(ai_query.subprocess, "run", return_value=ok_proc) as run_mock,
+            ):
+                res = ai_query._inspect_signatures("GFramework.Core.Demo", dll_path)
+
+            self.assertTrue(res["available"])
+            self.assertEqual(res["output"], "public class Demo")
+            self.assertEqual(run_mock.call_count, 1)
+            self.assertEqual(sleep_mock.call_count, 2)
+            self.assertEqual(lock_calls, [2, 2, 2, 0])
+
+            # 2) Persistent contention times out and NEVER invokes subprocess.run or LK_UNLCK
+            timeout_calls: list[int] = []
+
+            def fake_locking_always_busy(_fd: int, mode: int, _nbytes: int) -> None:
+                timeout_calls.append(mode)
+                raise OSError("lock held by another process")
+
+            fake_msvcrt_timeout = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=fake_locking_always_busy)
+            monotonic_values = iter([100.0, 100.1, 150.0])
+            with (
+                mock.patch.object(ai_query.sys, "platform", "win32"),
+                mock.patch.dict(ai_query.sys.modules, {"msvcrt": fake_msvcrt_timeout}),
+                mock.patch.object(ai_query.shutil, "which", return_value="/usr/bin/dnx"),
+                mock.patch.object(ai_query.time, "monotonic", side_effect=lambda: next(monotonic_values)),
+                mock.patch.object(ai_query.time, "sleep") as sleep_timeout_mock,
+                mock.patch.object(ai_query.subprocess, "run") as run_timeout_mock,
+            ):
+                res_timeout = ai_query._inspect_signatures("GFramework.Core.Demo", dll_path)
+
+            self.assertFalse(res_timeout["available"])
+            self.assertIn("Failed to acquire dotnet-inspect lock", res_timeout["note"])
+            self.assertIn("Timed out", res_timeout["note"])
+            run_timeout_mock.assert_not_called()
+            sleep_timeout_mock.assert_called_once()
+            self.assertEqual(timeout_calls, [2, 2])
+
     def test_api_search_and_show_resolve_zero_dll_generated_symbols(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
         cap_map = repo_root / "ai" / "capability-map.json"
