@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 68 |
+| 已记录类型数 | 76 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -237,6 +237,39 @@ generated: true
 | 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规自动存档刷盘之间的最小间隔秒数（默认 `5.0` 秒），用于限制磁盘写入频率。 |
 | 方法 | `void Validate(string paramName)` | 校验各项时间参数均为有限非负数。 |
 
+### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
+
+`public static class CoalescingDocumentWriter`
+
+提供面向 `VersionedDocumentStore<T>` 与 `IGuardedDocumentSlot<T>` 的 `CoalescingDocumentWriter<T>` 静态工厂方法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `CoalescingDocumentWriter<T> ForSlot<T>(IGuardedDocumentSlot<T> slot, bool confirmRecovery, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | 基于 `IGuardedDocumentSlot<T>` 创建合并写入器；当守卫保存未成功时自动抛出异常以便刷盘调用方感知。 返回：新的 `CoalescingDocumentWriter<T>` 实例。 |
+| 方法 | `CoalescingDocumentWriter<T> ForStore<T>(VersionedDocumentStore<T> store, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | 基于 `VersionedDocumentStore<T>` 创建合并写入器；当底层保存未成功时自动抛出异常以便刷盘调用方感知。 返回：新的 `CoalescingDocumentWriter<T>` 实例。 |
+
+### `CoalescingDocumentWriter<T>` {#type-gframework-game-data-coalescingdocumentwriter-1}
+
+`public sealed class CoalescingDocumentWriter<T>`
+
+单通道、最新快照优先（latest-wins）的后台文档合并写入器。
+
+> 当业务侧高频提交文档状态（例如连续属性变化或高频自动存档）时，本类将尚未开始落盘的中间快照自动合并为最新一份， 仅由单一后台工作者串行执行写入，确保不丢失最终状态且避免并发写盘抖动。
+> 生命周期与线程安全：所有公共成员均线程安全；调用 `CoalescingDocumentWriter<T>.FlushPendingWritesAsync(CancellationToken)` 可等待截至调用时刻所有已入队快照完成写入； `CoalescingDocumentWriter<T>.DisposeAsync()` 会优雅排空最后一份待写快照后再结束后台任务；同步 `CoalescingDocumentWriter<T>.Dispose()` 会取消后台写入并不阻塞调用线程。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CoalescingDocumentWriter(Func<T, CancellationToken, Task> writeAsync, Action<Exception>? onWriteError, ILogger? logger)` | 使用异步写入委托初始化合并写入器。 |
+| 属性 | `bool HasPendingWrites { get; }` | 获取当前是否存在尚未完成落盘的入队写入。 |
+| 属性 | `Exception? LastError { get; }` | 获取最近一次后台写入失败时捕获的异常；若后续写入成功则返回 `null`。 |
+| 属性 | `long CompletedCount { get; }` | 获取已完成持久化或已被后续快照覆盖完成的最大序号。 |
+| 属性 | `long EnqueuedCount { get; }` | 获取累计已入队的文档写入请求总数（包含被合并跳过的中间快照）。 |
+| 方法 | `Task FlushPendingWritesAsync(CancellationToken cancellationToken)` | 异步等待截至调用时刻已入队的所有写入全部完成；若对应写入失败则向调用方传播失败异常。 返回：在目标序号完成写入后完成的异步任务。 |
+| 方法 | `ValueTask DisposeAsync()` | 优雅关闭写入器：拒绝新入队请求，等待后台工作者排空最后一份待写快照并释放内部资源。 返回：在后台工作者完全退出后完成的异步释放任务。 |
+| 方法 | `void Dispose()` | 同步释放写入器：立即关闭写入通道并请求取消正在执行的后台写入，避免在具备同步上下文的线程上阻塞死锁。 |
+| 方法 | `void Enqueue(T document)` | 非阻塞入队一份文档快照；若存在尚未开始写入的较旧快照则以最新快照直接覆盖合并。 |
+| 方法 | `void EnqueueWrite(T document)` | `CoalescingDocumentWriter<T>.Enqueue(T)` 的显式别名：非阻塞入队文档快照并合并未落盘的较旧版本。 |
+
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -291,14 +324,21 @@ generated: true
 | 构造函数 | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托（透传至底层 `VersionedDocumentStore<T>.OffloadSerialization`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在常规覆写前将上一份已知内容保留至备份侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveBackupSnapshot`）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节时保留原始字节至损坏侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveCorruptSnapshot`）。 |
 | 属性 | `DocumentLoadResult<T>? Observed { get; }` | 继承自基类或接口文档。 |
 | 属性 | `DocumentLoadStatus Status { get; }` | 继承自基类或接口文档。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `GuardedDocumentSlot<T>.MigrationGraph` 使用的目标架构版本号。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图（透传至底层 `VersionedDocumentStore<T>.MigrationGraph`）。 |
+| 属性 | `string BackupSidecarKey { get; }` | 获取当前槽位对应的备份侧车存储键。 |
+| 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
+| 属性 | `string CorruptSidecarKey { get; }` | 获取当前槽位对应的损坏/被拒字节侧车存储键。 |
+| 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
 | 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名。 |
 | 属性 | `T? Value { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析当前槽位对应的备份侧车文档（不修改当前主文档观察指纹）。 返回：备份侧车文档的完整加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
@@ -466,6 +506,46 @@ generated: true
 | 方法 | `T DeserializeData<T>(JsonObject data)` | 继承自基类或接口文档。 |
 | 方法 | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将 JSON 对象反序列化为当前 DTO。 返回：新构造的非空 DTO 实例。 |
 
+### `SaveCatalogDocument` {#type-gframework-game-data-savecatalogdocument}
+
+`public static class SaveCatalogDocument`
+
+提供 AOT 兼容且向后兼容旧版裸数组 JSON 的 `SaveCatalogDocument<T>` 编解码辅助方法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelope<TEntry>(string rawJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson)` | 解析带头部封装或旧版无头部 JSON（如裸数组 `[...]`）为 `SaveCatalogDocument<T>`。 返回：文档解析结果。 |
+| 方法 | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelopeUtf8<TEntry>(ReadOnlyMemory<byte> rawJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8)` | 从 UTF-8 字节解析带头部封装或旧版无头部 JSON 为 `SaveCatalogDocument<T>`。 返回：文档解析结果。 |
+| 方法 | `ReadOnlyMemory<byte> SerializeJsonEnvelopeUtf8<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8)` | 将 `SaveCatalogDocument<T>` 序列化为包含 `header` 与 `entries` 的 UTF-8 字节序列。 返回：封装后的 UTF-8 JSON 字节序列。 |
+| 方法 | `string SerializeJsonEnvelope<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, string> serializeEntriesJson)` | 将 `SaveCatalogDocument<T>` 序列化为包含 `header` 与 `entries` 的 UTF-8 JSON 字符串。 返回：封装后的 JSON 字符串。 |
+
+### `SaveCatalogDocument<TEntry>` {#type-gframework-game-data-savecatalogdocument-1}
+
+`public sealed class SaveCatalogDocument<TEntry>`
+
+表示包含可选 `SaveCatalogHeader` 与目录条目列表的完整存档目录文档。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogDocument()` | — |
+| 属性 | `IReadOnlyList<TEntry> Entries { get; set; }` | 获取或设置目录索引条目列表。 |
+| 属性 | `SaveCatalogHeader Header { get; set; }` | 获取或设置目录头部元数据。 |
+
+### `SaveCatalogHeader` {#type-gframework-game-data-savecatalogheader}
+
+`public sealed class SaveCatalogHeader`
+
+表示多槽位存档目录的可选头部元数据，用于随目录索引一并持久化格式版本、当前活跃槽位与扩展键值元数据。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogHeader()` | — |
+| 属性 | `DateTimeOffset? UpdatedAtUtc { get; set; }` | 获取或设置目录头部最近一次更新的 UTC 时间戳（可选）。 |
+| 属性 | `IDictionary<string, string> Metadata { get; set; }` | 获取或设置自定义扩展元数据键值表（按序比较键名）。 |
+| 属性 | `int FormatVersion { get; set; }` | 获取或设置目录头部的格式版本号（默认 `1`）。 |
+| 属性 | `string? ActiveSlotId { get; set; }` | 获取或设置最近活跃或选中的槽位标识（可选）。 |
+| 方法 | `SaveCatalogHeader Clone()` | 创建当前目录头部的深拷贝副本，避免调用方修改影响存储器内部快照。 返回：独立的 `SaveCatalogHeader` 副本。 |
+
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
 `public sealed class SaveCatalogSlotLoadResult<TEntry, TPayload>`
@@ -496,24 +576,70 @@ generated: true
 
 `public sealed class SaveCatalogStore<TEntry, TPayload>`
 
-通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档与多份独立槽位载荷文档， 写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
+通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档（支持可选 `SaveCatalogHeader` 头部元数据） 与多份独立槽位载荷文档，写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
 
-> 线程安全契约：约定在宿主串行流程（如主线程存档协调器）调用；底层文档写入由 `VersionedDocumentStore<T>` 按键串行保护。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽。
+> 线程安全契约：内部通过内置非重入 `SemaphoreSlim` 串行化所有异步读写与维护操作， 同时通过不可变快照暴露 `SaveCatalogStore<T1, T2>.Entries`、`SaveCatalogStore<T1, T2>.Header` 与 `SaveCatalogStore<T1, T2>.FindEntry(string)` 的无锁只读视图。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽与并发闸门。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | 使用共享存储、目录文档键以及零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化多槽位存档目录存储器。 |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及文本编解码委托初始化多槽位存档目录存储器。 |
+| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | 使用 `SaveCatalogStoreCodec<T1, T2>` 初始化支持可选目录头部元数据的多槽位存档目录存储器。 |
+| 属性 | `bool AllowLossyPayloadAutoMigration { get; set; }` | 获取或设置是否允许对槽位载荷自动执行有损或降级迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 `false`）。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
-| 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
+| 属性 | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | 获取或设置用于判定目录条目是否被固定（不可被保留策略驱逐）的可选谓词；返回 `true` 的条目受保护不被驱逐。 |
+| 属性 | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | 获取或设置可选的保留驱逐排序比较器；较小（较旧）的未固定条目将优先被驱逐。 为 `null` 时按目录条目的登记先后顺序（FIFO）从最早条目开始驱逐。 |
+| 属性 | `int? MaxEntries { get; set; }` | 获取或设置目录允许保留的最大条目数量上限；为 `null` 时不限制条目数。 |
+| 属性 | `int? PayloadTargetVersion { get; set; }` | 获取或设置配合 `SaveCatalogStore<T1, T2>.PayloadMigrationGraph` 使用的目标槽位载荷版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
+| 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目不可变只读视图。 |
+| 属性 | `SaveCatalogHeader Header { get; }` | 获取当前目录头部元数据的深拷贝副本。 |
+| 属性 | `SaveMigrationGraph? PayloadMigrationGraph { get; set; }` | 获取或设置可选的槽位载荷版本迁移有向图；配置后在 `SaveCatalogStore<T1, T2>.LoadSlotAsync(string, CancellationToken)` 与 `SaveCatalogStore<T1, T2>.InspectAllSlotsAsync(CancellationToken)` 读取旧版本 JSON 载荷时透明执行内存迁移。 |
+| 属性 | `string PayloadVersionPropertyName { get; set; }` | 获取或设置读取槽位载荷 JSON 版本号时优先检查的根属性名（默认 `"version"`）。 |
 | 方法 | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
-| 方法 | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
-| 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引。 返回：目录文档加载状态。 |
+| 方法 | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若配置了 `SaveCatalogStore<T1, T2>.MaxEntries` 则自动执行未固定条目保留驱逐。 若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
+| 方法 | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录头部元数据（`SaveCatalogHeader`）并持久化目录索引，不读取也不重写任何槽位载荷文件。 返回：目录头部更新并持久化成功返回 `true`。 |
+| 方法 | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录中指定槽位的条目元数据并持久化目录索引，不读取也不重写对应的底层载荷文件。 返回：成功更新并持久化目录返回 `true`；槽位不存在或目录写入失败返回 `false`。 |
+| 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引与头部元数据。 返回：目录文档加载状态。 |
 | 方法 | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
-| 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
-| 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
+| 方法 | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 按当前 `SaveCatalogStore<T1, T2>.MaxEntries`、`SaveCatalogStore<T1, T2>.IsPinnedPredicate` 与 `SaveCatalogStore<T1, T2>.EvictionOrderComparer` 执行一次显式保留策略驱逐，仅移除未固定的较旧条目并清理其载荷文件。 返回：本次成功驱逐的槽位标识列表（按驱逐先后顺序）。 |
+| 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档（支持透明迁移），隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
+| 方法 | `Task<SaveCatalogSweepResult> SweepOrphanPayloadsAsync(string payloadDirectory, Func<string, bool>? predicate, CancellationToken cancellationToken)` | 扫描指定存储目录，清理未被任何当前活跃目录条目引用且非目录索引自身的孤立载荷文件。 返回：包含扫描总数、已清理键列表与失败键列表的结果对象。 |
+| 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写，线程安全无锁读取）。 返回：匹配的目录条目；未找到返回 `null`。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+
+### `SaveCatalogStoreCodec` {#type-gframework-game-data-savecatalogstorecodec}
+
+`public static class SaveCatalogStoreCodec`
+
+提供创建 `SaveCatalogStoreCodec<T1, T2>` 的静态工厂方法，支持自定义文档编解码与向后兼容 JSON 头部封装。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentText<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | 使用显式文本 `SaveCatalogDocument<T>` 编解码委托创建目录编解码器。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentUtf8<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | 使用显式 UTF-8 `SaveCatalogDocument<T>` 编解码委托创建目录编解码器。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeText<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, string> serializeEntriesJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | 基于已有条目列表 JSON 编解码委托创建带头部封装的文本目录编解码器，同时向后兼容读取旧版无头部 JSON。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeUtf8<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | 基于已有条目列表 UTF-8 JSON 编解码委托创建带头部封装的 UTF-8 目录编解码器，同时向后兼容读取旧版无头部 JSON。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+
+### `SaveCatalogStoreCodec<TEntry, TPayload>` {#type-gframework-game-data-savecatalogstorecodec-2}
+
+`public sealed class SaveCatalogStoreCodec<TEntry, TPayload>`
+
+封装 `SaveCatalogStore<T1, T2>` 所需的目录文档（含可选头部元数据）与槽位载荷编解码委托。
+
+### `SaveCatalogSweepResult` {#type-gframework-game-data-savecatalogsweepresult}
+
+`public sealed class SaveCatalogSweepResult`
+
+表示多槽位存档目录执行孤立载荷清理（Orphan Payload Sweep）后的统计结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogSweepResult(int ScannedCount, IReadOnlyList<string> SweptKeys, IReadOnlyList<string> FailedKeys)` | 表示多槽位存档目录执行孤立载荷清理（Orphan Payload Sweep）后的统计结果。 |
+| 属性 | `int ScannedCount { get; init; }` | 在目标目录中扫描到的文件总数。 |
+| 属性 | `int SweptCount { get; }` | 获取本次成功清理的孤立载荷文件数量。 |
+| 属性 | `IReadOnlyList<string> FailedKeys { get; init; }` | 因 I/O 或权限异常未能清理的孤立载荷存储键列表。 |
+| 属性 | `IReadOnlyList<string> SweptKeys { get; init; }` | 已成功清理的孤立载荷存储键列表。 |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -612,12 +738,19 @@ generated: true
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用文本序列化/解析委托初始化单文件版本化文档存储。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在非恢复覆写主文档前，将上一份已知内容尽力保留至 `VersionedDocumentStore<T>.BackupSidecarKey` （默认 `false`，保持历史行为不变）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节（以及确认恢复覆盖前）时，将原始字节尽力保留至 `VersionedDocumentStore<T>.CorruptSidecarKey`（默认 `false`，保持历史行为不变）。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图；配置后加载旧版本 JSON 文档时将自动规划并执行迁移管线， 返回迁移后解析出的文档对象并保留原磁盘快照指纹以支持后续受保护写回。 |
+| 属性 | `string BackupSidecarKey { get; }` | 获取当前主文档对应的最近有效备份侧车存储键。 |
+| 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
+| 属性 | `string CorruptSidecarKey { get; }` | 获取当前主文档对应的损坏/被拒字节侧车存储键。 |
+| 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
 | 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名（默认 `"version"`，不区分大小写，且默认兼容回退至 `"schemaVersion"`）。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析 `VersionedDocumentStore<T>.BackupSidecarKey` 对应的备份侧车文档，便于主文档损坏时进行显式回退恢复。 返回：备份侧车文档的完整加载结果（不存在时返回 `DocumentLoadStatus.Missing`）。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -1145,6 +1278,7 @@ generated: true
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |

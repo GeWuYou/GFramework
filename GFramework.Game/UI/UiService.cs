@@ -125,14 +125,22 @@ public sealed partial class UiService : IUiService
         QueueAsync(BackCoreAsync, cancellationToken);
 
     /// <inheritdoc />
-    public Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken = default) => QueueAsync(async ct =>
-    {
-        if (!await CanCloseAllAsync(_entries, ct).ConfigureAwait(true))
-            return new UiOperationResult(UiOperationStatus.Rejected);
-        var hadEntries = _entries.Count != 0;
-        await CloseAllCoreAsync([.. _entries]).ConfigureAwait(true);
-        return new UiOperationResult(hadEntries ? UiOperationStatus.Applied : UiOperationStatus.NoOp);
-    }, cancellationToken);
+    public Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken = default) =>
+        ClearAsync(includePersistentOverlays: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken = default) =>
+        QueueAsync(async ct =>
+        {
+            var targets = includePersistentOverlays
+                ? [.. _entries]
+                : _entries.Where(static entry => !entry.Options.PersistentOverlay).ToArray();
+            if (!await CanCloseAllAsync(targets, ct).ConfigureAwait(true))
+                return new UiOperationResult(UiOperationStatus.Rejected);
+            var hadTargets = targets.Length != 0;
+            await CloseAllCoreAsync(targets).ConfigureAwait(true);
+            return new UiOperationResult(hadTargets ? UiOperationStatus.Applied : UiOperationStatus.NoOp);
+        }, cancellationToken);
 
     /// <inheritdoc />
     public Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken = default) =>
@@ -257,6 +265,7 @@ public sealed partial class UiService : IUiService
             Layer = openOptions?.Layer ?? baseOptions.Layer,
             PauseWhileVisible = openOptions?.PauseWhileVisible ?? baseOptions.PauseWhileVisible,
             AllowBack = openOptions?.AllowBack ?? baseOptions.AllowBack,
+            PersistentOverlay = openOptions?.PersistentOverlay ?? baseOptions.PersistentOverlay,
         };
     }
 

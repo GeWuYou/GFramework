@@ -112,6 +112,52 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
         set => _store.VersionPropertyName = value;
     }
 
+    /// <summary>
+    ///     获取或设置是否在加载遇到损坏或不兼容字节时保留原始字节至损坏侧车文件（透传至底层 <see cref="VersionedDocumentStore{T}.PreserveCorruptSnapshot" />）。
+    /// </summary>
+    public bool PreserveCorruptSnapshot
+    {
+        get => _store.PreserveCorruptSnapshot;
+        set => _store.PreserveCorruptSnapshot = value;
+    }
+
+    /// <summary>
+    ///     获取或设置是否在常规覆写前将上一份已知内容保留至备份侧车文件（透传至底层 <see cref="VersionedDocumentStore{T}.PreserveBackupSnapshot" />）。
+    /// </summary>
+    public bool PreserveBackupSnapshot
+    {
+        get => _store.PreserveBackupSnapshot;
+        set => _store.PreserveBackupSnapshot = value;
+    }
+
+    /// <summary>
+    ///     获取或设置损坏/被拒字节侧车后缀（默认 <c>".corrupt"</c>）。
+    /// </summary>
+    public string CorruptSidecarSuffix
+    {
+        get => _store.CorruptSidecarSuffix;
+        set => _store.CorruptSidecarSuffix = value;
+    }
+
+    /// <summary>
+    ///     获取或设置覆写前备份侧车后缀（默认 <c>".bak"</c>）。
+    /// </summary>
+    public string BackupSidecarSuffix
+    {
+        get => _store.BackupSidecarSuffix;
+        set => _store.BackupSidecarSuffix = value;
+    }
+
+    /// <summary>
+    ///     获取当前槽位对应的损坏/被拒字节侧车存储键。
+    /// </summary>
+    public string CorruptSidecarKey => _store.CorruptSidecarKey;
+
+    /// <summary>
+    ///     获取当前槽位对应的备份侧车存储键。
+    /// </summary>
+    public string BackupSidecarKey => _store.BackupSidecarKey;
+
     /// <inheritdoc />
     public DocumentLoadStatus Status => _observed?.Status ?? DocumentLoadStatus.ReadFailed;
 
@@ -126,6 +172,16 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     {
         _observed = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
         return _observed;
+    }
+
+    /// <summary>
+    ///     异步读取并解析当前槽位对应的备份侧车文档（不修改当前主文档观察指纹）。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>备份侧车文档的完整加载结果。</returns>
+    public Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken = default)
+    {
+        return _store.LoadBackupAsync(cancellationToken);
     }
 
     /// <inheritdoc />

@@ -81,6 +81,24 @@ public sealed class ScopedStorage(IStorage inner, string prefix) : IScopedStorag
     /// <returns>新的作用域存储实例。</returns>
     public ScopedStorage Scope(string scope) => new(Inner, Key(scope));
 
+    /// <summary>
+    ///     解包所有嵌套的 <see cref="ScopedStorage" /> 层级，返回最底层存储实例与组合后的完整存储键。
+    /// </summary>
+    /// <param name="key">当前作用域内的相对存储键。</param>
+    /// <returns>底层存储实例及其对应的组合存储键。</returns>
+    internal (IStorage RootStorage, string FullKey) ResolveUnderlying(string key)
+    {
+        IStorage currentStorage = Inner;
+        var currentKey = Key(key);
+        while (currentStorage is ScopedStorage nested)
+        {
+            currentKey = nested.Key(currentKey);
+            currentStorage = nested.Inner;
+        }
+
+        return (currentStorage, currentKey);
+    }
+
     private string Key(string key) =>
         string.IsNullOrEmpty(_prefix)
             ? key

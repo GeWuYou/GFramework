@@ -18,6 +18,7 @@ public sealed class TooltipHoverStateMachine
     private object? _pendingTarget;
     private string _pendingTitle = string.Empty;
     private string _pendingBody = string.Empty;
+    private bool _pendingIsRichText;
     private Rect2 _pendingAnchor;
 
     /// <summary>初始化悬停提示状态机。</summary>
@@ -75,6 +76,13 @@ public sealed class TooltipHoverStateMachine
     /// <summary>获取当前可见正文文本。</summary>
     public string ActiveBody { get; private set; } = string.Empty;
 
+    /// <summary>获取当前可见正文是否请求按 BBCode 富文本模式渲染。</summary>
+    public bool ActiveIsRichText
+    {
+        get;
+        private set;
+    }
+
     /// <summary>获取当前可见锚点矩形。</summary>
     public Rect2 ActiveAnchor
     {
@@ -91,7 +99,19 @@ public sealed class TooltipHoverStateMachine
     /// <param name="anchorRect">目标全局矩形。</param>
     /// <param name="title">可选标题。</param>
     /// <returns>若立即导致可见状态或内容变化返回 <see langword="true" />。</returns>
-    public bool RequestShow(object targetKey, string body, Rect2 anchorRect, string? title = null)
+    public bool RequestShow(object targetKey, string body, Rect2 anchorRect, string? title = null) =>
+        RequestShow(targetKey, body, anchorRect, title, isRichText: false);
+
+    /// <summary>
+    ///     请求展示指定目标的提示（支持显式声明 BBCode 富文本正文）；若目标文本与标题均为空则隐藏。
+    /// </summary>
+    /// <param name="targetKey">悬停目标唯一标识对象。</param>
+    /// <param name="body">提示正文（普通文本或 BBCode）。</param>
+    /// <param name="anchorRect">目标全局矩形。</param>
+    /// <param name="title">可选标题。</param>
+    /// <param name="isRichText">是否请求以 BBCode 富文本模式渲染正文。</param>
+    /// <returns>若立即导致可见状态或内容变化返回 <see langword="true" />。</returns>
+    public bool RequestShow(object targetKey, string body, Rect2 anchorRect, string? title, bool isRichText)
     {
         ArgumentNullException.ThrowIfNull(targetKey);
         var safeTitle = title ?? string.Empty;
@@ -105,9 +125,11 @@ public sealed class TooltipHoverStateMachine
         {
             var changed = !string.Equals(ActiveTitle, safeTitle, StringComparison.Ordinal) ||
                           !string.Equals(ActiveBody, safeBody, StringComparison.Ordinal) ||
+                          ActiveIsRichText != isRichText ||
                           ActiveAnchor != anchorRect;
             ActiveTitle = safeTitle;
             ActiveBody = safeBody;
+            ActiveIsRichText = isRichText;
             ActiveAnchor = anchorRect;
             _hasPending = false;
             return changed;
@@ -118,6 +140,7 @@ public sealed class TooltipHoverStateMachine
             // 对同一待显示目标的逐帧刷新仅更新文案与锚点，保留已累计的悬停计时，避免提示框永远无法触发。
             _pendingTitle = safeTitle;
             _pendingBody = safeBody;
+            _pendingIsRichText = isRichText;
             _pendingAnchor = anchorRect;
             return false;
         }
@@ -126,6 +149,7 @@ public sealed class TooltipHoverStateMachine
         _pendingTarget = targetKey;
         _pendingTitle = safeTitle;
         _pendingBody = safeBody;
+        _pendingIsRichText = isRichText;
         _pendingAnchor = anchorRect;
         _pendingElapsed = 0d;
 
@@ -243,6 +267,7 @@ public sealed class TooltipHoverStateMachine
         ActiveTarget = _pendingTarget;
         ActiveTitle = _pendingTitle;
         ActiveBody = _pendingBody;
+        ActiveIsRichText = _pendingIsRichText;
         ActiveAnchor = _pendingAnchor;
         _hasPending = false;
         _pendingTarget = null;

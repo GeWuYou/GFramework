@@ -79,7 +79,11 @@ public sealed class AudioAmbientFader(
             if (_level <= SilenceLevelThreshold)
             {
                 _level = 0f;
-                _sink.StopAmbient();
+                if (_activeTrack is not null)
+                {
+                    _sink.StopAmbient();
+                }
+
                 _activeTrack = RequestedTrack;
                 _activeTargetGainDb = _requestedTargetGainDb;
                 _lastAppliedVolumeDb = float.NaN;

@@ -111,4 +111,57 @@ public sealed class GodotConfirmDialogOptions
         get;
         init;
     }
+
+    /// <summary>
+    ///     创建当前选项实例的浅拷贝，便于基于全局默认预设按调用点微调尺寸、文案或音效键而不污染共享预设。
+    /// </summary>
+    /// <returns>包含相同配置字段的新 <see cref="GodotConfirmDialogOptions" /> 实例。</returns>
+    public GodotConfirmDialogOptions Clone() => new()
+    {
+        MinWidth = MinWidth,
+        MaxWidth = MaxWidth,
+        PanelStyle = PanelStyle,
+        PanelThemeTypeVariation = PanelThemeTypeVariation,
+        ConfirmDebounceMs = ConfirmDebounceMs,
+        AnimatePopup = AnimatePopup,
+        AudioCuePlayer = AudioCuePlayer,
+        OpenCueId = OpenCueId,
+        ConfirmCueId = ConfirmCueId,
+        CancelCueId = CancelCueId,
+        TitleThemeTypeVariation = TitleThemeTypeVariation,
+        MessageThemeTypeVariation = MessageThemeTypeVariation,
+        ConfirmButtonThemeTypeVariation = ConfirmButtonThemeTypeVariation,
+        DestructiveButtonThemeTypeVariation = DestructiveButtonThemeTypeVariation,
+        CancelButtonThemeTypeVariation = CancelButtonThemeTypeVariation,
+        SecondaryButtonThemeTypeVariation = SecondaryButtonThemeTypeVariation,
+        CustomizeControls = CustomizeControls,
+        CustomizeDialogControls = CustomizeDialogControls,
+    };
+
+    /// <summary>
+    ///     基于指定 <see cref="GodotThemeTokens" /> 构造可复用的确认对话框默认选项预设。
+    /// </summary>
+    /// <param name="tokens">主题令牌。</param>
+    /// <param name="audioCuePlayer">可选音效播放器。</param>
+    /// <param name="openCueId">可选打开提示音键。</param>
+    /// <param name="confirmCueId">可选确认提示音键。</param>
+    /// <param name="cancelCueId">可选取消提示音键。</param>
+    /// <returns>已配置主题卡片面板样式与音频回调的可复用预设实例。</returns>
+    public static GodotConfirmDialogOptions FromThemeTokens(
+        GodotThemeTokens tokens,
+        IAudioCuePlayer? audioCuePlayer = null,
+        string? openCueId = null,
+        string? confirmCueId = null,
+        string? cancelCueId = null)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+        return new GodotConfirmDialogOptions
+        {
+            PanelStyle = GodotStyleBoxFactory.CreateCard(tokens),
+            AudioCuePlayer = audioCuePlayer,
+            OpenCueId = openCueId,
+            ConfirmCueId = confirmCueId,
+            CancelCueId = cancelCueId,
+        };
+    }
 }

@@ -31,4 +31,10 @@ public sealed record UiOpenOptions
     {
         get; init;
     }
+
+    /// <summary>获取可选的常驻玩法覆盖层标记覆盖值；为 <see langword="null" /> 时沿用路由默认配置。</summary>
+    public bool? PersistentOverlay
+    {
+        get; init;
+    }
 }

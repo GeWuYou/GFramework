@@ -30,6 +30,10 @@ public partial class GodotTopDownCamera2D : Camera2D
     private bool _hasMouseMovedInViewport;
     private float _edgePanHoldTime;
     private float _edgePanCooldownRemaining;
+    private float _targetZoom = 1.0f;
+    private bool _hasTargetZoom;
+    private Vector2 _zoomAnchorScreenPosition;
+    private bool _useCursorAnchorForSmoothZoom;
     private Tween? _panTween;
     private Window? _boundWindow;
 
@@ -87,6 +91,144 @@ public partial class GodotTopDownCamera2D : Camera2D
 
     /// <summary>获取当前是否存在正在运行的平滑运镜补间（只读探测属性）。</summary>
     public bool HasSmoothPanTween => _panTween is not null && GodotObject.IsInstanceValid(_panTween);
+
+    /// <summary>获取平滑滚轮缩放当前追踪的目标缩放倍率（只读探测属性）。</summary>
+    public float TargetZoom => _targetZoom;
+
+    /// <summary>
+    ///     夹取帧时间增量以防止断点恢复或长卡顿造成相机位置与缩放瞬移（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="deltaSeconds">原始帧时间增量（秒）。</param>
+    /// <param name="maxDeltaSeconds">允许的最大单帧时间上限（秒，默认 <c>0.05f</c>）。</param>
+    /// <returns>非负且不超过上限的帧时间增量。</returns>
+    public static float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds = 0.05f)
+    {
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
+        {
+            return 0f;
+        }
+
+        var dt = (float)deltaSeconds;
+        if (!float.IsFinite(maxDeltaSeconds) || maxDeltaSeconds <= 0f)
+        {
+            return dt;
+        }
+
+        return MathF.Min(dt, maxDeltaSeconds);
+    }
+
+    /// <summary>
+    ///     使用帧率无关指数阻尼 <c>1 - exp(-speed * dt)</c> 推进平滑缩放倍率（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="currentZoom">当前缩放倍率。</param>
+    /// <param name="targetZoom">目标缩放倍率。</param>
+    /// <param name="speed">指数逼近速率系数（非正数时直接跳至目标值）。</param>
+    /// <param name="deltaSeconds">夹取后的帧时间增量（秒）。</param>
+    /// <param name="snapThreshold">收敛吸附阈值（默认 <c>0.0005f</c>）。</param>
+    /// <returns>本帧平滑后的缩放倍率。</returns>
+    public static float StepExponentialZoom(
+        float currentZoom,
+        float targetZoom,
+        float speed,
+        float deltaSeconds,
+        float snapThreshold = 0.0005f)
+    {
+        if (!float.IsFinite(targetZoom))
+        {
+            return currentZoom;
+        }
+
+        if (!float.IsFinite(currentZoom))
+        {
+            return targetZoom;
+        }
+
+        if (!float.IsFinite(speed) || speed <= 0f)
+        {
+            return targetZoom;
+        }
+
+        if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0f)
+        {
+            return currentZoom;
+        }
+
+        var alpha = 1f - MathF.Exp(-speed * deltaSeconds);
+        var next = currentZoom + ((targetZoom - currentZoom) * alpha);
+        var threshold = float.IsFinite(snapThreshold) && snapThreshold >= 0f ? snapThreshold : 0.0005f;
+        return MathF.Abs(targetZoom - next) <= threshold ? targetZoom : next;
+    }
+
+    /// <summary>
+    ///     结合窗口焦点状态与实时鼠标按键物理状态消除粘滞拖拽（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="middleDragging">当前中键拖拽标记。</param>
+    /// <param name="rightPending">当前右键待判定拖拽标记。</param>
+    /// <param name="rightDragging">当前右键拖拽标记。</param>
+    /// <param name="isMiddlePressed">底层输入系统报告的中键物理按下状态。</param>
+    /// <param name="isRightPressed">底层输入系统报告的右键物理按下状态。</param>
+    /// <param name="hasWindowFocus">窗口当前是否持有焦点。</param>
+    /// <returns>修正后的拖拽状态三元组。</returns>
+    public static (bool MiddleDragging, bool RightPending, bool RightDragging) ResolveStickyDragState(
+        bool middleDragging,
+        bool rightPending,
+        bool rightDragging,
+        bool isMiddlePressed,
+        bool isRightPressed,
+        bool hasWindowFocus)
+    {
+        if (!hasWindowFocus)
+        {
+            return (false, false, false);
+        }
+
+        var nextMiddle = middleDragging && isMiddlePressed;
+        var nextRightPending = rightPending && isRightPressed;
+        var nextRightDragging = rightDragging && isRightPressed;
+        return (nextMiddle, nextRightPending, nextRightDragging);
+    }
+
+    /// <summary>
+    ///     判定当前帧是否应抑制键盘平移（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="isInputBlocked">是否处于显式输入阻塞态。</param>
+    /// <param name="isTextInputFocused">当前焦点是否位于文本输入控件。</param>
+    /// <param name="suppressWhenTextFocused">选项是否要求在文本输入聚焦时抑制平移。</param>
+    /// <param name="externalGateSuppressed">外部抑制闸门回调是否返回 <see langword="true" />。</param>
+    /// <returns>应抑制键盘平移时返回 <see langword="true" />。</returns>
+    public static bool ShouldSuppressKeyboardPan(
+        bool isInputBlocked,
+        bool isTextInputFocused,
+        bool suppressWhenTextFocused,
+        bool externalGateSuppressed)
+    {
+        return isInputBlocked || externalGateSuppressed || (suppressWhenTextFocused && isTextInputFocused);
+    }
+
+    /// <summary>
+    ///     判定当前帧是否应抑制屏幕边缘滚动（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="isInputBlocked">是否处于显式输入阻塞态。</param>
+    /// <param name="edgePanEnabled">边缘滚动总开关是否开启。</param>
+    /// <param name="edgePanSuppressed">是否通过属性显式临时抑制边缘滚动。</param>
+    /// <param name="isHoveringBlockingGui">光标当前是否悬停在拦截鼠标的 GUI 控件上。</param>
+    /// <param name="suppressOverGui">选项是否要求悬停 GUI 时抑制边缘滚动。</param>
+    /// <param name="externalGateSuppressed">外部抑制闸门回调是否返回 <see langword="true" />。</param>
+    /// <returns>应抑制边缘滚动时返回 <see langword="true" />。</returns>
+    public static bool ShouldSuppressEdgePan(
+        bool isInputBlocked,
+        bool edgePanEnabled,
+        bool edgePanSuppressed,
+        bool isHoveringBlockingGui,
+        bool suppressOverGui,
+        bool externalGateSuppressed)
+    {
+        return isInputBlocked ||
+               !edgePanEnabled ||
+               edgePanSuppressed ||
+               externalGateSuppressed ||
+               (suppressOverGui && isHoveringBlockingGui);
+    }
 
     /// <summary>计算推进 <paramref name="deltaSeconds" /> 后的剩余跳转后边缘滚动冷却时间（纯托管静态方法，便于单元测试）。</summary>
     /// <param name="currentCooldownSeconds">当前剩余冷却秒数。</param>
@@ -220,7 +362,18 @@ public partial class GodotTopDownCamera2D : Camera2D
     public override void _ExitTree()
     {
         CancelSmoothPan();
+        ClearDragState();
         UnbindWindow();
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Window notification stream.")]
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        {
+            ClearDragState();
+        }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
@@ -240,6 +393,7 @@ public partial class GodotTopDownCamera2D : Camera2D
             _boundWindow = window;
             _boundWindow.MouseEntered += OnWindowMouseEntered;
             _boundWindow.MouseExited += OnWindowMouseExited;
+            _boundWindow.FocusExited += OnWindowFocusExited;
         }
     }
 
@@ -252,6 +406,7 @@ public partial class GodotTopDownCamera2D : Camera2D
             {
                 _boundWindow.MouseEntered -= OnWindowMouseEntered;
                 _boundWindow.MouseExited -= OnWindowMouseExited;
+                _boundWindow.FocusExited -= OnWindowFocusExited;
             }
 
             _boundWindow = null;
@@ -274,10 +429,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         _inputBlocked = blocked;
         if (blocked)
         {
-            _middleDragging = false;
-            _rightPending = false;
-            _rightDragging = false;
-            _edgePanHoldTime = 0f;
+            ClearDragState();
         }
     }
 
@@ -294,6 +446,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         var zoom = Math.Clamp(initialZoom ?? _options.DefaultFrameZoom, _minZoom, _options.MaxZoom);
         Position = focusWorld;
         Zoom = new Vector2(zoom, zoom);
+        SyncTargetZoom(zoom);
         ClampToBounds();
     }
 
@@ -312,6 +465,11 @@ public partial class GodotTopDownCamera2D : Camera2D
         if (Zoom.X < _minZoom)
         {
             Zoom = new Vector2(_minZoom, _minZoom);
+        }
+
+        if (_hasTargetZoom && _targetZoom < _minZoom)
+        {
+            _targetZoom = _minZoom;
         }
 
         ClampToBounds();
@@ -396,6 +554,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         CancelSmoothPan();
         var clampedZoom = Math.Clamp(zoom, _minZoom, _options.MaxZoom);
         Zoom = new Vector2(clampedZoom, clampedZoom);
+        SyncTargetZoom(clampedZoom);
         Position = worldPos;
         ClampToBounds();
     }
@@ -410,6 +569,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         CancelSmoothPan();
         var clampedPos = ClampPosition(worldPos, _worldBounds, _options.BoundsPaddingPx);
         var clampedZoom = Math.Clamp(targetZoom, _minZoom, _options.MaxZoom);
+        SyncTargetZoom(clampedZoom);
         var zoomVec = new Vector2(clampedZoom, clampedZoom);
         if (!IsInsideTree() || durationSeconds <= 0.02f)
         {
@@ -464,36 +624,53 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree frame loop.")]
     public override void _Process(double delta)
     {
-        var dt = (float)delta;
+        var dt = ClampDeltaSeconds(delta, _options.MaxDeltaSeconds);
         if (_edgePanCooldownRemaining > 0f)
         {
             _edgePanCooldownRemaining = ComputePostJumpCooldownRemaining(_edgePanCooldownRemaining, dt);
         }
 
-        if (_inputBlocked)
+        ReconcileStickyDragState();
+        UpdateSmoothZoom(dt);
+
+        var externalSuppressed = IsExternallySuppressed();
+        if (_inputBlocked || externalSuppressed)
         {
+            if (externalSuppressed)
+            {
+                ClearDragState();
+            }
+
             _edgePanHoldTime = 0f;
             return;
         }
 
-        var arrowDir = ReadArrowPanDirection();
-        if (arrowDir != Vector2.Zero)
+        var isTextInputFocused = GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit;
+        if (!ShouldSuppressKeyboardPan(
+                _inputBlocked,
+                isTextInputFocused,
+                _options.SuppressPanWhenTextInputFocused,
+                externalSuppressed))
         {
-            CancelSmoothPan();
-            _edgePanHoldTime = 0f;
-            Position += arrowDir.Normalized() * (_options.KeyboardPanSpeed * _panSpeedScale / MathF.Max(_minZoom, Zoom.X)) * dt;
-            ClampToBounds();
-            return;
+            var arrowDir = ReadArrowPanDirection();
+            if (arrowDir != Vector2.Zero)
+            {
+                CancelSmoothPan();
+                _edgePanHoldTime = 0f;
+                Position += arrowDir.Normalized() * (_options.KeyboardPanSpeed * _panSpeedScale / MathF.Max(_minZoom, Zoom.X)) * dt;
+                ClampToBounds();
+                return;
+            }
         }
 
-        UpdateEdgePan(dt);
+        UpdateEdgePan(dt, externalSuppressed);
     }
 
     /// <inheritdoc />
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent stream.")]
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_inputBlocked)
+        if (_inputBlocked || IsExternallySuppressed())
         {
             return;
         }
@@ -516,6 +693,88 @@ public partial class GodotTopDownCamera2D : Camera2D
     {
         _mouseInWindow = false;
         _edgePanHoldTime = 0f;
+    }
+
+    private void OnWindowFocusExited()
+    {
+        ClearDragState();
+    }
+
+    private void ClearDragState()
+    {
+        _middleDragging = false;
+        _rightPending = false;
+        _rightDragging = false;
+        _edgePanHoldTime = 0f;
+    }
+
+    private void SyncTargetZoom(float zoom)
+    {
+        _targetZoom = zoom;
+        _hasTargetZoom = true;
+        _useCursorAnchorForSmoothZoom = false;
+    }
+
+    private bool IsExternallySuppressed()
+    {
+        return _options.PanSuppressPredicate?.Invoke() ?? false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Queries live Godot Input and Window focus state.")]
+    private void ReconcileStickyDragState()
+    {
+        if (!_middleDragging && !_rightPending && !_rightDragging)
+        {
+            return;
+        }
+
+        var window = GetWindow();
+        var hasFocus = window is null || !GodotObject.IsInstanceValid(window) || window.HasFocus();
+        var (middle, rightPending, rightDragging) = ResolveStickyDragState(
+            _middleDragging,
+            _rightPending,
+            _rightDragging,
+            global::Godot.Input.IsMouseButtonPressed(MouseButton.Middle),
+            global::Godot.Input.IsMouseButtonPressed(MouseButton.Right),
+            hasFocus);
+        _middleDragging = middle;
+        _rightPending = rightPending;
+        _rightDragging = rightDragging;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Zoom and Position.")]
+    private void UpdateSmoothZoom(float dt)
+    {
+        if (!_options.SmoothZoomEnabled || !_hasTargetZoom || HasSmoothPanTween)
+        {
+            return;
+        }
+
+        var currentZoom = Zoom.X;
+        var clampedTarget = Math.Clamp(_targetZoom, _minZoom, _options.MaxZoom);
+        if (MathF.Abs(clampedTarget - currentZoom) <= 0.0001f)
+        {
+            _useCursorAnchorForSmoothZoom = false;
+            return;
+        }
+
+        var nextZoom = StepExponentialZoom(currentZoom, clampedTarget, _options.SmoothZoomSpeed, dt);
+        if (_useCursorAnchorForSmoothZoom && _options.ZoomTowardCursor && MathF.Abs(nextZoom - currentZoom) > 0.00001f)
+        {
+            Position = ComputeCursorAnchoredZoomPosition(
+                Position,
+                GetViewportRect().Size,
+                _zoomAnchorScreenPosition,
+                currentZoom,
+                nextZoom);
+        }
+
+        Zoom = new Vector2(nextZoom, nextZoom);
+        ClampToBounds();
+        if (MathF.Abs(clampedTarget - nextZoom) <= 0.0001f)
+        {
+            _useCursorAnchorForSmoothZoom = false;
+        }
     }
 
     /// <summary>立即取消正在进行的平滑运镜或缩放补间。</summary>
@@ -589,7 +848,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
-    private void UpdateEdgePan(float dt)
+    private void UpdateEdgePan(float dt, bool externalSuppressed)
     {
         if (_edgePanCooldownRemaining > 0f)
         {
@@ -597,7 +856,18 @@ public partial class GodotTopDownCamera2D : Camera2D
             return;
         }
 
-        if (!_edgePanEnabled || _edgePanSuppressed || !_mouseInWindow || !_hasMouseMovedInViewport || _middleDragging || _rightDragging)
+        var hoveringGui = IsHoveringBlockingGui();
+        if (ShouldSuppressEdgePan(
+                _inputBlocked,
+                _edgePanEnabled,
+                _edgePanSuppressed,
+                hoveringGui,
+                _options.SuppressEdgePanOverGui,
+                externalSuppressed) ||
+            !_mouseInWindow ||
+            !_hasMouseMovedInViewport ||
+            _middleDragging ||
+            _rightDragging)
         {
             _edgePanHoldTime = 0f;
             return;
@@ -640,19 +910,29 @@ public partial class GodotTopDownCamera2D : Camera2D
         {
             _middleDragging = mb.Pressed;
             _lastMouseScreen = mb.Position;
+            if (mb.Pressed)
+            {
+                GetViewport()?.SetInputAsHandled();
+            }
         }
         else if (mb.ButtonIndex == MouseButton.Right)
         {
+            var wasRightDragging = _rightDragging;
             _rightPending = mb.Pressed;
             _rightDragging = false;
             _rightDownScreen = mb.Position;
             _lastMouseScreen = mb.Position;
+            if (!mb.Pressed && wasRightDragging)
+            {
+                GetViewport()?.SetInputAsHandled();
+            }
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
         {
             if (!ShouldIgnoreWheelInput())
             {
                 AdjustZoom(_options.ZoomStep * _zoomSpeedScale, mb.Position);
+                GetViewport()?.SetInputAsHandled();
             }
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
@@ -660,6 +940,7 @@ public partial class GodotTopDownCamera2D : Camera2D
             if (!ShouldIgnoreWheelInput())
             {
                 AdjustZoom(-_options.ZoomStep * _zoomSpeedScale, mb.Position);
+                GetViewport()?.SetInputAsHandled();
             }
         }
     }
@@ -667,11 +948,12 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]
     private bool ShouldIgnoreWheelInput()
     {
-        if (!_options.IgnoreWheelOverGui)
-        {
-            return false;
-        }
+        return _options.IgnoreWheelOverGui && IsHoveringBlockingGui();
+    }
 
+    [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]
+    private bool IsHoveringBlockingGui()
+    {
         var hovered = GetViewport()?.GuiGetHoveredControl();
         return hovered is not null && hovered.MouseFilter != Control.MouseFilterEnum.Ignore;
     }
@@ -679,6 +961,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse motion events.")]
     private void HandleMouseMotion(InputEventMouseMotion mm)
     {
+        ReconcileStickyDragState();
         if (_rightPending && !_rightDragging && mm.Position.DistanceTo(_rightDownScreen) > _options.RightDragThresholdPx)
         {
             _rightDragging = true;
@@ -692,15 +975,28 @@ public partial class GodotTopDownCamera2D : Camera2D
             _lastMouseScreen = mm.Position;
             Position -= delta / MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
             ClampToBounds();
+            GetViewport()?.SetInputAsHandled();
         }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Zoom.")]
     private void AdjustZoom(float delta, Vector2 cursorScreenPosition)
     {
+        var baseZoom = _options.SmoothZoomEnabled && _hasTargetZoom ? _targetZoom : Zoom.X;
+        var scaled = delta * Math.Clamp(baseZoom, 0.40f, 1.20f);
+        var next = Math.Clamp(baseZoom + scaled, _minZoom, _options.MaxZoom);
+
+        if (_options.SmoothZoomEnabled && _options.SmoothZoomSpeed > 0f)
+        {
+            CancelSmoothPan();
+            _targetZoom = next;
+            _hasTargetZoom = true;
+            _zoomAnchorScreenPosition = cursorScreenPosition;
+            _useCursorAnchorForSmoothZoom = _options.ZoomTowardCursor;
+            return;
+        }
+
         var oldZoom = Zoom.X;
-        var scaled = delta * Math.Clamp(oldZoom, 0.40f, 1.20f);
-        var next = Math.Clamp(oldZoom + scaled, _minZoom, _options.MaxZoom);
         if (_options.ZoomTowardCursor && MathF.Abs(next - oldZoom) > 0.0001f)
         {
             CancelSmoothPan();
@@ -708,6 +1004,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
 
         Zoom = new Vector2(next, next);
+        SyncTargetZoom(next);
         ClampToBounds();
     }
 

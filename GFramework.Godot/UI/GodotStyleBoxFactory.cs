@@ -39,35 +39,85 @@ public static class GodotStyleBoxFactory
     /// <returns>配置完成的 <see cref="StyleBoxFlat" /> 实例。</returns>
     public static StyleBoxFlat CreateFlat(in GodotStyleBoxSpec spec)
     {
-        var borderLeft = Math.Max(0, spec.BorderLeft);
-        var borderTop = Math.Max(0, spec.BorderTop);
-        var borderRight = Math.Max(0, spec.BorderRight);
-        var borderBottom = Math.Max(0, spec.BorderBottom);
-
-        var padLeft = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadLeft, borderLeft) : MathF.Max(0f, spec.PadLeft);
-        var padTop = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadTop, borderTop) : MathF.Max(0f, spec.PadTop);
-        var padRight = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadRight, borderRight) : MathF.Max(0f, spec.PadRight);
-        var padBottom = spec.EnforcePaddingFloor ? ApplyPaddingFloor(spec.PadBottom, borderBottom) : MathF.Max(0f, spec.PadBottom);
-
+        var normalized = spec.Normalize();
         var style = new StyleBoxFlat
         {
-            BgColor = spec.Background,
-            BorderColor = spec.Border,
-            BorderWidthLeft = borderLeft,
-            BorderWidthTop = borderTop,
-            BorderWidthRight = borderRight,
-            BorderWidthBottom = borderBottom,
-            ContentMarginLeft = padLeft,
-            ContentMarginTop = padTop,
-            ContentMarginRight = padRight,
-            ContentMarginBottom = padBottom,
-            ShadowColor = spec.ShadowColor,
-            ShadowSize = Math.Max(0, spec.ShadowSize),
-            ShadowOffset = spec.ShadowOffset,
+            BgColor = normalized.Background,
+            BorderColor = normalized.Border,
+            BorderWidthLeft = normalized.BorderLeft,
+            BorderWidthTop = normalized.BorderTop,
+            BorderWidthRight = normalized.BorderRight,
+            BorderWidthBottom = normalized.BorderBottom,
+            CornerDetail = normalized.CornerDetail,
+            DrawCenter = normalized.DrawCenter,
+            ContentMarginLeft = normalized.PadLeft,
+            ContentMarginTop = normalized.PadTop,
+            ContentMarginRight = normalized.PadRight,
+            ContentMarginBottom = normalized.PadBottom,
+            ExpandMarginLeft = normalized.ExpandMarginLeft,
+            ExpandMarginTop = normalized.ExpandMarginTop,
+            ExpandMarginRight = normalized.ExpandMarginRight,
+            ExpandMarginBottom = normalized.ExpandMarginBottom,
+            ShadowColor = normalized.ShadowColor,
+            ShadowSize = normalized.ShadowSize,
+            ShadowOffset = normalized.ShadowOffset,
         };
-        style.SetCornerRadiusAll(Math.Max(0, spec.CornerRadius));
+        style.SetCornerRadiusAll(normalized.CornerRadius);
         return style;
     }
+
+    /// <summary>
+    ///     根据结构化 <see cref="GodotStyleBoxTextureSpec" /> 构造支持九宫格切片、区域裁切、轴向拉伸与外扩边距的 <see cref="StyleBoxTexture" />。
+    /// </summary>
+    /// <param name="spec">纹理样式盒规格描述。</param>
+    /// <returns>配置完成的 <see cref="StyleBoxTexture" /> 实例。</returns>
+    public static StyleBoxTexture CreateTexture(in GodotStyleBoxTextureSpec spec)
+    {
+        var normalized = spec.Normalize();
+        return new StyleBoxTexture
+        {
+            Texture = normalized.Texture,
+            TextureMarginLeft = normalized.TextureMarginLeft,
+            TextureMarginTop = normalized.TextureMarginTop,
+            TextureMarginRight = normalized.TextureMarginRight,
+            TextureMarginBottom = normalized.TextureMarginBottom,
+            RegionRect = normalized.RegionRect,
+            AxisStretchHorizontal = normalized.AxisStretchHorizontal,
+            AxisStretchVertical = normalized.AxisStretchVertical,
+            ModulateColor = normalized.ModulateColor,
+            DrawCenter = normalized.DrawCenter,
+            ContentMarginLeft = normalized.PadLeft,
+            ContentMarginTop = normalized.PadTop,
+            ContentMarginRight = normalized.PadRight,
+            ContentMarginBottom = normalized.PadBottom,
+            ExpandMarginLeft = normalized.ExpandMarginLeft,
+            ExpandMarginTop = normalized.ExpandMarginTop,
+            ExpandMarginRight = normalized.ExpandMarginRight,
+            ExpandMarginBottom = normalized.ExpandMarginBottom,
+        };
+    }
+
+    /// <summary>根据结构化 <see cref="GodotStyleBoxEmptySpec" /> 构造空白样式盒。</summary>
+    /// <param name="spec">空白样式盒规格描述。</param>
+    /// <returns>配置完成的 <see cref="StyleBoxEmpty" /> 实例。</returns>
+    public static StyleBoxEmpty CreateEmpty(in GodotStyleBoxEmptySpec spec)
+    {
+        var normalized = spec.Normalize();
+        return new StyleBoxEmpty
+        {
+            ContentMarginLeft = normalized.PadLeft,
+            ContentMarginTop = normalized.PadTop,
+            ContentMarginRight = normalized.PadRight,
+            ContentMarginBottom = normalized.PadBottom,
+        };
+    }
+
+    /// <summary>使用对称水平与垂直内边距创建无绘制空白样式盒。</summary>
+    /// <param name="padX">左右内容内边距（像素）。</param>
+    /// <param name="padY">上下内容内边距（像素）。</param>
+    /// <returns>配置完成的 <see cref="StyleBoxEmpty" /> 实例。</returns>
+    public static StyleBoxEmpty CreateEmpty(float padX = 0f, float padY = 0f) =>
+        CreateEmpty(GodotStyleBoxEmptySpec.Uniform(padX, padY));
 
     /// <summary>创建带边框、圆角与内容内边距的扁平样式盒。</summary>
     /// <param name="background">填充背景色。</param>

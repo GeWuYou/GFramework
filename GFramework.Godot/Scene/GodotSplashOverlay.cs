@@ -23,6 +23,7 @@ public partial class GodotSplashOverlay : CanvasLayer
     /// </summary>
     public const int DefaultLayer = 120;
 
+    private readonly SplashModalSuspendState _modalSuspend = new();
     private ColorRect? _backdrop;
     private Control? _stage;
     private Label? _skipHintLabel;
@@ -38,6 +39,11 @@ public partial class GodotSplashOverlay : CanvasLayer
     ///     获取一个值，指示当前是否正在播放开屏序列（包含最终底色淡出阶段）。
     /// </summary>
     public bool IsPlaying => _isPlaying;
+
+    /// <summary>
+    ///     获取一个值，指示开屏覆盖层当前是否因 <see cref="SuspendForModalAsync(Func{Task}, CancellationToken)" /> 而临时让出层级与输入拦截。
+    /// </summary>
+    public bool IsSuspendedForModal => _modalSuspend.IsSuspended;
 
     /// <inheritdoc />
     public override void _Ready()
@@ -73,6 +79,83 @@ public partial class GodotSplashOverlay : CanvasLayer
     public override void _ExitTree()
     {
         HideImmediately();
+    }
+
+    /// <summary>
+    ///     在执行启动前模态交互（例如存档冲突或损坏决策确认框）期间临时挂起开屏遮罩与输入拦截，
+    ///     防止位于默认 <see cref="DefaultLayer" />（120）的开屏覆盖层遮挡并吞掉模态对话框输入造成死锁；
+    ///     支持嵌套调用，并在模态任务完成或抛出异常后安全恢复先前的显隐与输入拦截状态。
+    /// </summary>
+    /// <param name="modalAction">需要以可交互状态执行的异步模态操作。</param>
+    /// <param name="cancellationToken">可选取消令牌（进入挂起前检查）。</param>
+    /// <returns>模态操作完成后的异步任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="modalAction" /> 为 <see langword="null" /> 时抛出。</exception>
+    public async Task SuspendForModalAsync(Func<Task> modalAction, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modalAction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        _ = await SuspendForModalAsync(
+            async () =>
+            {
+                await modalAction().ConfigureAwait(true);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    ///     在执行带返回值的启动前模态交互期间临时挂起开屏遮罩与输入拦截，完成后恢复先前的覆盖状态并返回模态结果。
+    /// </summary>
+    /// <typeparam name="TResult">模态交互返回值类型。</typeparam>
+    /// <param name="modalAction">需要以可交互状态执行的异步模态操作。</param>
+    /// <param name="cancellationToken">可选取消令牌（进入挂起前检查）。</param>
+    /// <returns>模态交互返回值。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="modalAction" /> 为 <see langword="null" /> 时抛出。</exception>
+    public async Task<TResult> SuspendForModalAsync<TResult>(
+        Func<Task<TResult>> modalAction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modalAction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var enteredOuterSuspend = _modalSuspend.Enter(
+            _sessionVersion,
+            wasVisible: Visible,
+            wasBlockingInput: _blockInput,
+            wasBackdropVisible: _backdrop is not null && GodotObject.IsInstanceValid(_backdrop) && _backdrop.Visible,
+            backdropMouseFilter: _backdrop is not null && GodotObject.IsInstanceValid(_backdrop)
+                ? _backdrop.MouseFilter
+                : Control.MouseFilterEnum.Ignore);
+
+        if (enteredOuterSuspend)
+        {
+            _blockInput = false;
+            Visible = false;
+            if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))
+            {
+                _backdrop.MouseFilter = Control.MouseFilterEnum.Ignore;
+            }
+        }
+
+        try
+        {
+            return await modalAction().ConfigureAwait(true);
+        }
+        finally
+        {
+            var restore = _modalSuspend.Exit(_sessionVersion);
+            if (restore.ShouldRestore && GodotObject.IsInstanceValid(this))
+            {
+                Visible = restore.Visible;
+                _blockInput = restore.BlockInput;
+                if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))
+                {
+                    _backdrop.Visible = restore.BackdropVisible;
+                    _backdrop.MouseFilter = restore.BackdropMouseFilter;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -262,6 +345,7 @@ public partial class GodotSplashOverlay : CanvasLayer
     {
         // 先推进会话版本并取消在途令牌，使被中断的 PlayAsync 立即失去共享状态所有权。
         _sessionVersion++;
+        _modalSuspend.InvalidateOnHide();
         _isPlaying = false;
         _blockInput = false;
         _controller = null;
@@ -359,6 +443,13 @@ public partial class GodotSplashOverlay : CanvasLayer
             {
                 await WaitForNextFrameAsync(cancellationToken).ConfigureAwait(true);
                 var nowTicks = Stopwatch.GetTimestamp();
+                if (_modalSuspend.IsSuspended)
+                {
+                    // 模态挂起期间冻结开屏时间线，防止后台消耗幻灯片展示时长。
+                    lastTicks = nowTicks;
+                    continue;
+                }
+
                 // 使用未受 Engine.TimeScale 影响的墙钟增量，确保 TimeScale == 0 时开屏序列仍按真实时间推进而不死锁。
                 var delta = Math.Min(
                     GodotSceneTransitionCurtain.ComputeUnscaledDeltaSeconds(lastTicks, nowTicks, Stopwatch.Frequency),
@@ -582,4 +673,100 @@ public partial class GodotSplashOverlay : CanvasLayer
         /// <summary>字体大小主题覆写名。</summary>
         public static readonly StringName FontSize = new("font_size");
     }
+
+    /// <summary>
+    ///     纯托管的模态挂起状态机：支持嵌套挂起计数、首层状态快照以及在挂起期间调用 <see cref="HideImmediately" /> 后的安全失效判定。
+    /// </summary>
+    internal sealed class SplashModalSuspendState
+    {
+        private int _depth;
+        private ulong _capturedSessionVersion;
+        private bool _invalidated;
+        private bool _savedVisible;
+        private bool _savedBlockInput;
+        private bool _savedBackdropVisible;
+        private Control.MouseFilterEnum _savedBackdropMouseFilter;
+
+        /// <summary>获取当前是否处于至少一层模态挂起状态。</summary>
+        public bool IsSuspended => _depth > 0;
+
+        /// <summary>获取当前嵌套挂起深度。</summary>
+        public int Depth => _depth;
+
+        /// <summary>进入一层模态挂起；仅当从 0 进入 1 时记录快照并返回 <see langword="true" />。</summary>
+        /// <param name="sessionVersion">当前播放会话版本号。</param>
+        /// <param name="wasVisible">挂起前覆盖层可见性。</param>
+        /// <param name="wasBlockingInput">挂起前是否拦截输入。</param>
+        /// <param name="wasBackdropVisible">挂起前底色遮罩可见性。</param>
+        /// <param name="backdropMouseFilter">挂起前底色遮罩鼠标过滤模式。</param>
+        /// <returns>若为最外层挂起需要实际隐藏覆盖层则返回 <see langword="true" />。</returns>
+        public bool Enter(
+            ulong sessionVersion,
+            bool wasVisible,
+            bool wasBlockingInput,
+            bool wasBackdropVisible,
+            Control.MouseFilterEnum backdropMouseFilter)
+        {
+            _depth++;
+            if (_depth > 1)
+            {
+                return false;
+            }
+
+            _capturedSessionVersion = sessionVersion;
+            _invalidated = false;
+            _savedVisible = wasVisible;
+            _savedBlockInput = wasBlockingInput;
+            _savedBackdropVisible = wasBackdropVisible;
+            _savedBackdropMouseFilter = backdropMouseFilter;
+            return true;
+        }
+
+        /// <summary>在挂起期间显式隐藏覆盖层时标记快照失效，避免模态结束后误恢复旧遮罩。</summary>
+        public void InvalidateOnHide()
+        {
+            if (_depth > 0)
+            {
+                _invalidated = true;
+            }
+        }
+
+        /// <summary>退出一层模态挂起并在最外层退出时计算是否应恢复先前视觉状态。</summary>
+        /// <param name="currentSessionVersion">退出时的当前会话版本号。</param>
+        /// <returns>是否应恢复以及待恢复的状态字段。</returns>
+        public ModalSuspendRestore Exit(ulong currentSessionVersion)
+        {
+            if (_depth <= 0)
+            {
+                return default;
+            }
+
+            _depth--;
+            if (_depth > 0)
+            {
+                return default;
+            }
+
+            var shouldRestore = !_invalidated && _capturedSessionVersion == currentSessionVersion;
+            return new ModalSuspendRestore(
+                shouldRestore,
+                _savedVisible,
+                _savedBlockInput,
+                _savedBackdropVisible,
+                _savedBackdropMouseFilter);
+        }
+    }
+
+    /// <summary>退出最外层模态挂起时的恢复指令快照。</summary>
+    /// <param name="ShouldRestore">是否应恢复先前视觉与输入拦截状态。</param>
+    /// <param name="Visible">待恢复的覆盖层可见性。</param>
+    /// <param name="BlockInput">待恢复的输入拦截状态。</param>
+    /// <param name="BackdropVisible">待恢复的底色遮罩可见性。</param>
+    /// <param name="BackdropMouseFilter">待恢复的底色遮罩鼠标过滤模式。</param>
+    internal readonly record struct ModalSuspendRestore(
+        bool ShouldRestore,
+        bool Visible,
+        bool BlockInput,
+        bool BackdropVisible,
+        Control.MouseFilterEnum BackdropMouseFilter);
 }

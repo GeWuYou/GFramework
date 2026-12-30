@@ -17,7 +17,7 @@ Opt-in Godot 4.8 VFX, sprite-sheet manifest, act choreography, hitstop/camera-tr
 | Assembly | `GFramework.Godot.Vfx` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 8 |
-| Documented Types | 69 |
+| Documented Types | 84 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-vfx) or IDE IntelliSense for those XML notes.
@@ -28,13 +28,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 12 |
-| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 19 |
+| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 20 |
 | [`GFramework.Godot.Vfx.Portraits`](#ns-gframework-godot-vfx-portraits) | 23 |
 | [`GFramework.Godot.Vfx.Preview`](#ns-gframework-godot-vfx-preview) | 1 |
-| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 1 |
+| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 10 |
 | [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 1 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 7 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 12 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -269,6 +269,25 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SignalName()` | — |
+
+### `GodotSprite2DPool` {#type-gframework-godot-vfx-pooling-godotsprite2dpool}
+
+`public sealed class GodotSprite2DPool`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSprite2DPool(Node parent, int maxCapacity, Func<Sprite2D>? factory)` | — |
+| Property | `bool IsDisposed { get; }` | — |
+| Property | `int ActiveCount { get; }` | — |
+| Property | `int IdleCount { get; }` | — |
+| Property | `int MaxCapacity { get; }` | — |
+| Property | `int TotalCount { get; }` | — |
+| Method | `bool Release(Sprite2D? sprite)` | — |
+| Method | `Sprite2D? Acquire(Texture2D? texture, Vector2? position, bool visible)` | — |
+| Method | `void Clear()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Prewarm(int count)` | — |
+| Method | `void ReleaseAll()` | — |
 
 ### `GodotVfxInstance` {#type-gframework-godot-vfx-pooling-godotvfxinstance}
 
@@ -835,6 +854,108 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 ## `GFramework.Godot.Vfx.Rendering` {#ns-gframework-godot-vfx-rendering}
 
+### `DualLayerBurstOverlay` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay}
+
+`public class DualLayerBurstOverlay`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DualLayerBurstOverlay()` | — |
+| Property | `int ActiveBurstCount { get; }` | — |
+| Property | `int MaxConcurrentBursts { get; set; }` | — |
+| Method | `bool SpawnBurst(DualLayerBurstSpec spec)` | — |
+| Method | `DualLayerBurstSample EvaluateBurstSample(double ageSeconds, double durationSeconds, float startScale, float endScale, float additiveScaleMultiplier, bool reducedMotion)` | — |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void Clear()` | — |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+
+### `DualLayerBurstOverlay.GodotInternal` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-godotinternal}
+
+`protected static class DualLayerBurstOverlay.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `DualLayerBurstOverlay.MethodName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-methodname}
+
+`public class DualLayerBurstOverlay.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName Clear` | Cached name for the 'Clear' method. |
+| Field | `static readonly StringName EnsureLayersAndPools` | Cached name for the 'EnsureLayersAndPools' method. |
+
+### `DualLayerBurstOverlay.PropertyName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-propertyname}
+
+`public class DualLayerBurstOverlay.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _additiveLayer` | Cached name for the '_additiveLayer' field. |
+| Field | `static readonly StringName _additiveMaterial` | Cached name for the '_additiveMaterial' field. |
+| Field | `static readonly StringName _alphaLayer` | Cached name for the '_alphaLayer' field. |
+| Field | `static readonly StringName _maxConcurrentBursts` | Cached name for the '_maxConcurrentBursts' field. |
+| Field | `static readonly StringName ActiveBurstCount` | Cached name for the 'ActiveBurstCount' property. |
+| Field | `static readonly StringName MaxConcurrentBursts` | Cached name for the 'MaxConcurrentBursts' property. |
+
+### `DualLayerBurstOverlay.SignalName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-signalname}
+
+`public class DualLayerBurstOverlay.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `DualLayerBurstSample` {#type-gframework-godot-vfx-rendering-duallayerburstsample}
+
+`public readonly struct DualLayerBurstSample`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DualLayerBurstSample(float NormalizedAge, float AlphaScale, float AdditiveScale, float AlphaOpacity, float AdditiveOpacity, bool IsExpired)` | — |
+| Property | `bool IsExpired { get; init; }` | — |
+| Property | `float AdditiveOpacity { get; init; }` | — |
+| Property | `float AdditiveScale { get; init; }` | — |
+| Property | `float AlphaOpacity { get; init; }` | — |
+| Property | `float AlphaScale { get; init; }` | — |
+| Property | `float NormalizedAge { get; init; }` | — |
+
+### `DualLayerBurstSpec` {#type-gframework-godot-vfx-rendering-duallayerburstspec}
+
+`public sealed class DualLayerBurstSpec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DualLayerBurstSpec(Vector2 Position, Texture2D? AlphaTexture, Texture2D? AdditiveTexture, Color AlphaColor, Color AdditiveColor, float StartScale, float EndScale, float DurationSeconds, float RotationRadians, float AdditiveScaleMultiplier)` | — |
+| Property | `Color AdditiveColor { get; init; }` | — |
+| Property | `Color AlphaColor { get; init; }` | — |
+| Property | `float AdditiveScaleMultiplier { get; init; }` | — |
+| Property | `float DurationSeconds { get; init; }` | — |
+| Property | `float EndScale { get; init; }` | — |
+| Property | `float RotationRadians { get; init; }` | — |
+| Property | `float StartScale { get; init; }` | — |
+| Property | `Texture2D? AdditiveTexture { get; init; }` | — |
+| Property | `Texture2D? AlphaTexture { get; init; }` | — |
+| Property | `Vector2 Position { get; init; }` | — |
+
 ### `GodotMultiMesh2DBuffer` {#type-gframework-godot-vfx-rendering-godotmultimesh2dbuffer}
 
 `public sealed class GodotMultiMesh2DBuffer`
@@ -858,6 +979,29 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void PackInstance2D(Span<float> destination, int instanceIndex, Transform2D transform, bool useColors, Color color, bool useCustomData, Color customData)` | — |
 | Method | `void Push(Transform2D transform, Color? color, Color? customData)` | — |
 | Method | `void TrimExcess()` | — |
+
+### `HollowRingMeshData` {#type-gframework-godot-vfx-rendering-hollowringmeshdata}
+
+`public sealed class HollowRingMeshData`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `HollowRingMeshData(Vector2[] Vertices, Vector2[] Uvs, int[] Indices, float InnerRadius, float OuterRadius, int Segments)` | — |
+| Property | `float InnerRadius { get; init; }` | — |
+| Property | `float OuterRadius { get; init; }` | — |
+| Property | `int Segments { get; init; }` | — |
+| Property | `int[] Indices { get; init; }` | — |
+| Property | `Vector2[] Uvs { get; init; }` | — |
+| Property | `Vector2[] Vertices { get; init; }` | — |
+
+### `ProceduralVfxMeshBuilder` {#type-gframework-godot-vfx-rendering-proceduralvfxmeshbuilder}
+
+`public static class ProceduralVfxMeshBuilder`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `ArrayMesh CreateHollowRingMesh(float innerRadius, float outerRadius, int segments)` | — |
+| Method | `HollowRingMeshData BuildHollowRingGeometry(float innerRadius, float outerRadius, int segments)` | — |
 
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
@@ -892,18 +1036,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PixelRegionAnimator(IEnumerable<Rect2> frames, double fps, bool loop, bool pingPong)` | — |
+| Constructor | `PixelRegionAnimator(IEnumerable<Rect2> frames, IEnumerable<double> frameDurationsSeconds, bool loop, bool pingPong)` | — |
+| Property | `bool HasVariableFrameDurations { get; }` | — |
 | Property | `bool IsDirty { get; }` | — |
 | Property | `bool IsFinished { get; }` | — |
 | Property | `bool Loop { get; set; }` | — |
 | Property | `bool PingPong { get; set; }` | — |
+| Property | `double CurrentFrameDurationSeconds { get; }` | — |
 | Property | `int CurrentFrameIndex { get; }` | — |
 | Property | `int FrameCount { get; }` | — |
 | Property | `Rect2 CurrentRegion { get; }` | — |
 | Method | `bool ApplyDirtyImageUpdate(ref ImageTexture? texture, Image source, ref bool dirty)` | — |
 | Method | `bool ConsumeDirty()` | — |
 | Method | `bool Update(double deltaSeconds)` | — |
+| Method | `double GetFrameDuration(int frameIndex)` | — |
 | Method | `void Reset()` | — |
 | Method | `void SetFps(double fps)` | — |
+| Method | `void SetFrameDurations(IEnumerable<double> frameDurationsSeconds)` | — |
 
 ### `SpriteFramesBuilder` {#type-gframework-godot-vfx-sprites-spriteframesbuilder}
 
@@ -995,6 +1144,103 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string DisplayText { get; init; }` | — |
 | Property | `Vector2 WorldPosition { get; init; }` | — |
 
+### `GodotWorldTextControlLayer` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer}
+
+`public class GodotWorldTextControlLayer`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotWorldTextControlLayer()` | — |
+| Constructor | `GodotWorldTextControlLayer(FloatingNumberAggregator aggregator)` | — |
+| Property | `bool AutoUpdate { get; set; }` | — |
+| Property | `bool DrawOutline { get; set; }` | — |
+| Property | `bool DrawShadow { get; set; }` | — |
+| Property | `bool EnablePopOvershoot { get; set; }` | — |
+| Property | `bool ShowNumbers { get; set; }` | — |
+| Property | `bool UseStringOutline { get; set; }` | — |
+| Property | `Color OutlineColor { get; set; }` | — |
+| Property | `float HudAvoidPaddingPx { get; set; }` | — |
+| Property | `float OutlineThicknessPx { get; set; }` | — |
+| Property | `float PopDurationNormalized { get; set; }` | — |
+| Property | `float PopOvershootPeakScale { get; set; }` | — |
+| Property | `float PopStartScale { get; set; }` | — |
+| Property | `FloatingNumberAggregator Aggregator { get; }` | — |
+| Property | `Font? Font { get; set; }` | — |
+| Property | `Func<Transform2D>? WorldCanvasTransformProvider { get; set; }` | — |
+| Property | `int BaseFontSize { get; set; }` | — |
+| Property | `int OutlineSizePx { get; set; }` | — |
+| Property | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | — |
+| Property | `Rect2? ViewportClampRect { get; set; }` | — |
+| Method | `void _Draw()` | Inherited documentation. |
+| Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void Step(double deltaSeconds)` | — |
+| Method | `void Step(double deltaSeconds, bool reducedMotion)` | — |
+| Method | `void Update(float deltaSeconds)` | — |
+
+### `GodotWorldTextControlLayer.GodotInternal` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-godotinternal}
+
+`protected static class GodotWorldTextControlLayer.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotWorldTextControlLayer.MethodName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-methodname}
+
+`public class GodotWorldTextControlLayer.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _Draw` | Cached name for the '_Draw' method. |
+| Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName Step` | Cached name for the 'Step' method. |
+| Field | `static readonly StringName Update` | Cached name for the 'Update' method. |
+
+### `GodotWorldTextControlLayer.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-propertyname}
+
+`public class GodotWorldTextControlLayer.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName AutoUpdate` | Cached name for the 'AutoUpdate' property. |
+| Field | `static readonly StringName BaseFontSize` | Cached name for the 'BaseFontSize' property. |
+| Field | `static readonly StringName DrawOutline` | Cached name for the 'DrawOutline' property. |
+| Field | `static readonly StringName DrawShadow` | Cached name for the 'DrawShadow' property. |
+| Field | `static readonly StringName EnablePopOvershoot` | Cached name for the 'EnablePopOvershoot' property. |
+| Field | `static readonly StringName Font` | Cached name for the 'Font' property. |
+| Field | `static readonly StringName HudAvoidPaddingPx` | Cached name for the 'HudAvoidPaddingPx' property. |
+| Field | `static readonly StringName OutlineColor` | Cached name for the 'OutlineColor' property. |
+| Field | `static readonly StringName OutlineSizePx` | Cached name for the 'OutlineSizePx' property. |
+| Field | `static readonly StringName OutlineThicknessPx` | Cached name for the 'OutlineThicknessPx' property. |
+| Field | `static readonly StringName PopDurationNormalized` | Cached name for the 'PopDurationNormalized' property. |
+| Field | `static readonly StringName PopOvershootPeakScale` | Cached name for the 'PopOvershootPeakScale' property. |
+| Field | `static readonly StringName PopStartScale` | Cached name for the 'PopStartScale' property. |
+| Field | `static readonly StringName ShowNumbers` | Cached name for the 'ShowNumbers' property. |
+| Field | `static readonly StringName UseStringOutline` | Cached name for the 'UseStringOutline' property. |
+
+### `GodotWorldTextControlLayer.SignalName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-signalname}
+
+`public class GodotWorldTextControlLayer.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
 ### `GodotWorldTextOverlay` {#type-gframework-godot-vfx-text-godotworldtextoverlay}
 
 `public class GodotWorldTextOverlay`
@@ -1003,21 +1249,38 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotWorldTextOverlay()` | — |
 | Constructor | `GodotWorldTextOverlay(FloatingNumberAggregator aggregator)` | — |
+| Property | `bool AutoUpdate { get; set; }` | — |
 | Property | `bool DrawOutline { get; set; }` | — |
 | Property | `bool DrawShadow { get; set; }` | — |
+| Property | `bool EnablePopOvershoot { get; set; }` | — |
 | Property | `bool ShowNumbers { get; set; }` | — |
 | Property | `bool UseScreenSpaceProjection { get; set; }` | — |
+| Property | `bool UseStringOutline { get; set; }` | — |
 | Property | `Color OutlineColor { get; set; }` | — |
+| Property | `float HudAvoidPaddingPx { get; set; }` | — |
 | Property | `float OutlineThicknessPx { get; set; }` | — |
+| Property | `float PopDurationNormalized { get; set; }` | — |
+| Property | `float PopOvershootPeakScale { get; set; }` | — |
+| Property | `float PopStartScale { get; set; }` | — |
 | Property | `FloatingNumberAggregator Aggregator { get; }` | — |
 | Property | `Font? Font { get; set; }` | — |
 | Property | `int BaseFontSize { get; set; }` | — |
+| Property | `int OutlineSizePx { get; set; }` | — |
+| Property | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | — |
+| Property | `Rect2? ViewportClampRect { get; set; }` | — |
+| Method | `float EvaluateOvershootPopScale(float normalizedAge, float startScale, float peakScale, float popDurationNormalized, bool reducedMotion)` | — |
+| Method | `int ResolveStringOutlineSize(bool useStringOutline, int outlineSizePx, float fallbackThicknessPx)` | — |
+| Method | `Rect2 NudgeOutsideAvoidRects(Rect2 textRect, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | — |
+| Method | `Vector2 NudgeBaselineOriginOutsideAvoidRects(Vector2 baselineOrigin, Vector2 measuredSize, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | — |
 | Method | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | — |
 | Method | `void _Draw()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void GetFourWayOutlineOffsets(float thicknessPx, Span<Vector2> destination)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void Step(double deltaSeconds)` | — |
+| Method | `void Step(double deltaSeconds, bool reducedMotion)` | — |
+| Method | `void Update(float deltaSeconds)` | — |
 
 ### `GodotWorldTextOverlay.GodotInternal` {#type-gframework-godot-vfx-text-godotworldtextoverlay-godotinternal}
 
@@ -1041,8 +1304,13 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Draw` | Cached name for the '_Draw' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName ClampRectInsideBounds` | Cached name for the 'ClampRectInsideBounds' method. |
 | Field | `static readonly StringName ComputeCenteredDrawOrigin` | Cached name for the 'ComputeCenteredDrawOrigin' method. |
+| Field | `static readonly StringName EvaluateOvershootPopScale` | Cached name for the 'EvaluateOvershootPopScale' method. |
 | Field | `static readonly StringName ProjectWorldToCrispScreen` | Cached name for the 'ProjectWorldToCrispScreen' method. |
+| Field | `static readonly StringName ResolveStringOutlineSize` | Cached name for the 'ResolveStringOutlineSize' method. |
+| Field | `static readonly StringName Step` | Cached name for the 'Step' method. |
+| Field | `static readonly StringName Update` | Cached name for the 'Update' method. |
 
 ### `GodotWorldTextOverlay.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-propertyname}
 
@@ -1053,14 +1321,22 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName AutoUpdate` | Cached name for the 'AutoUpdate' property. |
 | Field | `static readonly StringName BaseFontSize` | Cached name for the 'BaseFontSize' property. |
 | Field | `static readonly StringName DrawOutline` | Cached name for the 'DrawOutline' property. |
 | Field | `static readonly StringName DrawShadow` | Cached name for the 'DrawShadow' property. |
+| Field | `static readonly StringName EnablePopOvershoot` | Cached name for the 'EnablePopOvershoot' property. |
 | Field | `static readonly StringName Font` | Cached name for the 'Font' property. |
+| Field | `static readonly StringName HudAvoidPaddingPx` | Cached name for the 'HudAvoidPaddingPx' property. |
 | Field | `static readonly StringName OutlineColor` | Cached name for the 'OutlineColor' property. |
+| Field | `static readonly StringName OutlineSizePx` | Cached name for the 'OutlineSizePx' property. |
 | Field | `static readonly StringName OutlineThicknessPx` | Cached name for the 'OutlineThicknessPx' property. |
+| Field | `static readonly StringName PopDurationNormalized` | Cached name for the 'PopDurationNormalized' property. |
+| Field | `static readonly StringName PopOvershootPeakScale` | Cached name for the 'PopOvershootPeakScale' property. |
+| Field | `static readonly StringName PopStartScale` | Cached name for the 'PopStartScale' property. |
 | Field | `static readonly StringName ShowNumbers` | Cached name for the 'ShowNumbers' property. |
 | Field | `static readonly StringName UseScreenSpaceProjection` | Cached name for the 'UseScreenSpaceProjection' property. |
+| Field | `static readonly StringName UseStringOutline` | Cached name for the 'UseStringOutline' property. |
 
 ### `GodotWorldTextOverlay.SignalName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-signalname}
 

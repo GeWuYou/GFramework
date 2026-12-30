@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Core` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 29 |
-| 已记录类型数 | 150 |
+| 已记录类型数 | 151 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-core)或 IDE IntelliSense。
@@ -46,7 +46,7 @@ generated: true
 | [`GFramework.Core.Logging.Appenders`](#ns-gframework-core-logging-appenders) | 5 |
 | [`GFramework.Core.Logging.Filters`](#ns-gframework-core-logging-filters) | 4 |
 | [`GFramework.Core.Logging.Formatters`](#ns-gframework-core-logging-formatters) | 2 |
-| [`GFramework.Core.Pause`](#ns-gframework-core-pause) | 2 |
+| [`GFramework.Core.Pause`](#ns-gframework-core-pause) | 3 |
 | [`GFramework.Core.Pool`](#ns-gframework-core-pool) | 7 |
 | [`GFramework.Core.Property`](#ns-gframework-core-property) | 2 |
 | [`GFramework.Core.Resource`](#ns-gframework-core-resource) | 3 |
@@ -1985,11 +1985,17 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 | --- | --- | --- |
 | 构造函数 | `PauseStackManager(ILogger? logger)` | 暂停栈管理器实现，用于管理游戏中的暂停状态。 支持多组暂停、嵌套暂停、以及暂停状态的通知机制。 |
 | 方法 | `bool Acquire(string key, PauseGroup group)` | 以幂等键方式获取指定暂停组的暂停请求；若同一键已处于活跃状态，则不重复叠加暂停深度并返回 `false`。 返回：新建暂停条目返回 `true`；若该键已处于活跃状态返回 `false`。 |
+| 方法 | `bool HasReason(string reason, PauseGroup group)` | 以 O(1) 时间复杂度查询指定暂停组中是否存在给定暂停原因的活跃请求。 返回：存在匹配的活跃暂停原因返回 `true`，否则返回 `false`。 |
+| 方法 | `bool HasReasonInAnyGroup(string reason)` | 以 O(1) 时间复杂度查询任意暂停组中是否存在给定暂停原因的活跃请求。 返回：任意暂停组存在匹配原因返回 `true`，否则返回 `false`。 |
 | 方法 | `bool IsPaused(PauseGroup group)` | 查询指定暂停组当前是否处于暂停状态。 返回：如果该组处于暂停状态则返回true，否则返回false。 |
 | 方法 | `bool Pop(PauseToken token)` | 弹出指定的暂停请求。 返回：如果成功弹出则返回true，否则返回false。 |
+| 方法 | `bool PopShared(string reason, PauseGroup group)` | 递减指定暂停组中共享暂停原因的引用计数；仅当引用计数归零时移除暂停条目并在该组无其他暂停时触发恢复通知。 返回：成功递减活跃引用返回 `true`；未找到对应活跃共享原因返回 `false`。 |
 | 方法 | `bool Release(string key)` | 按键释放通过 `PauseStackManager.Acquire(string, PauseGroup)` 获取的暂停请求；重复释放或未知键安全返回 `false`。 返回：成功释放返回 `true`；未找到对应活跃键返回 `false`。 |
+| 方法 | `IDisposable AcquireSharedScope(string reason, PauseGroup group)` | 创建基于引用计数共享原因的暂停作用域（支持 `using` 语法）。 返回：可幂等释放的作用域对象。 |
 | 方法 | `IDisposable PauseScope(string reason, PauseGroup group)` | 创建一个暂停作用域，支持 using 语法自动管理暂停生命周期。 返回：表示暂停作用域的 IDisposable 对象。 |
 | 方法 | `int GetPauseDepth(PauseGroup group)` | 获取指定暂停组的暂停深度（即嵌套暂停的层数）。 返回：暂停深度，0表示未暂停。 |
+| 方法 | `int GetSharedReasonCount(string reason, PauseGroup group)` | 以 O(1) 时间复杂度获取指定暂停组中给定共享暂停原因当前的活跃引用计数。 返回：当前引用计数；不存在或已归零时返回 `0`。 |
+| 方法 | `int PushShared(string reason, PauseGroup group)` | 以引用计数方式推入指定暂停组的共享暂停原因；同一 `(group, reason)` 多次推入仅递增引用计数， 不重复向栈中叠加重复条目，直到对应次数的 `PauseStackManager.PopShared(string, PauseGroup)` 将计数归零后才移除并恢复。 返回：递增后的最新引用计数。 |
 | 方法 | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | 获取指定暂停组的所有暂停原因。 返回：包含所有暂停原因的只读列表。 |
 | 方法 | `PauseToken Push(string reason, PauseGroup group)` | 推入一个新的暂停请求到指定的暂停组中。 返回：表示此次暂停请求的令牌。 |
 | 方法 | `ValueTask DestroyAsync()` | — |
@@ -1999,6 +2005,17 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 | 方法 | `void RegisterHandler(IPauseHandler handler)` | 注册一个暂停处理器，用于监听暂停状态的变化。 处理器优先级在注册时采集并排序；若后续变更优先级，需先注销再重新注册。 |
 | 方法 | `void UnregisterHandler(IPauseHandler handler)` | 注销一个已注册的暂停处理器。 |
 | 事件 | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | 暂停状态变化事件；订阅者异常仅记录诊断，不影响令牌归还或阻断其他订阅者。 |
+
+### `SharedPauseScope` {#type-gframework-core-pause-sharedpausescope}
+
+`public sealed class SharedPauseScope`
+
+基于引用计数共享暂停原因的作用域对象，支持 `using` 语法自动配对推入与释放共享暂停。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SharedPauseScope(IPauseStackManager manager, string reason, PauseGroup group)` | 创建共享暂停作用域并立即调用 `IPauseStackManager.PushShared(string, PauseGroup)` 递增引用计数。 |
+| 方法 | `void Dispose()` | 幂等释放作用域并递减对应共享暂停原因的引用计数；管理器已销毁时静默忽略以避免在退出 `using` 块时抛异常。 |
 
 ## `GFramework.Core.Pool` {#ns-gframework-core-pool}
 

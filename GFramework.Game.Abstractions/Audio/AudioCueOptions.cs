@@ -79,4 +79,12 @@ public sealed class AudioCueOptions
     {
         get; set;
     }
+
+    /// <summary>
+    ///     获取或设置附加加性音高倍率偏移（例如 <c>+0.15f</c> 表示在基准 <c>1.0</c> 音高上额外提升 15%），默认 <c>0f</c>。
+    /// </summary>
+    public float PitchScaleBias
+    {
+        get; set;
+    }
 }

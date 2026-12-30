@@ -1087,11 +1087,17 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool Acquire(string key, PauseGroup group)` | 以幂等键方式获取指定暂停组的暂停请求；若同一键已处于活跃状态，则不重复叠加暂停深度。 返回：新建暂停条目返回 `true`；若该键已持有活跃暂停则返回 `false`。 |
+| 方法 | `bool HasReason(string reason, PauseGroup group)` | 查询指定暂停组中是否存在给定暂停原因的活跃请求（标准实现为 O(1) 索引查询）。 返回：存在匹配的活跃暂停原因返回 `true`，否则返回 `false`。 |
+| 方法 | `bool HasReasonInAnyGroup(string reason)` | 查询任意暂停组中是否存在给定暂停原因的活跃请求（标准实现为 O(1) 索引查询）。 返回：任意暂停组存在匹配原因返回 `true`，否则返回 `false`。 |
 | 方法 | `bool IsPaused(PauseGroup group)` | 查询指定组是否暂停 返回：是否暂停 |
 | 方法 | `bool Pop(PauseToken token)` | 弹出暂停请求 返回：是否成功弹出 |
+| 方法 | `bool PopShared(string reason, PauseGroup group)` | 递减指定暂停组共享暂停原因的引用计数；当计数归零时移除该暂停条目并在分组无其余暂停时恢复运行。 返回：成功递减活跃引用返回 `true`；未找到活跃共享原因返回 `false`。 |
 | 方法 | `bool Release(string key)` | 按键释放通过 `IPauseStackManager.Acquire(string, PauseGroup)` 获取的暂停请求；若该键当前未持有暂停则安全返回 `false`。 返回：成功释放返回 `true`；未找到对应活跃键返回 `false`。 |
+| 方法 | `IDisposable AcquireSharedScope(string reason, PauseGroup group)` | 创建基于共享引用计数的暂停作用域（支持 `using` 语法），构造时调用 `IPauseStackManager.PushShared(string, PauseGroup)`，释放时调用 `IPauseStackManager.PopShared(string, PauseGroup)`。 返回：可幂等释放的作用域对象。 |
 | 方法 | `IDisposable PauseScope(string reason, PauseGroup group)` | 创建暂停作用域（支持 using 语法） 返回：可释放的作用域对象 |
 | 方法 | `int GetPauseDepth(PauseGroup group)` | 获取指定组的暂停深度（栈中元素数量） 返回：暂停深度 |
+| 方法 | `int GetSharedReasonCount(string reason, PauseGroup group)` | 获取指定暂停组中给定共享暂停原因当前的活跃引用计数（O(1) 查询）。 返回：当前引用计数；未处于活跃状态时返回 `0`。 |
+| 方法 | `int PushShared(string reason, PauseGroup group)` | 以引用计数方式推入指定暂停组的共享暂停原因；多个调用方推入同一原因时仅递增引用计数， 直到对应次数的 `IPauseStackManager.PopShared(string, PauseGroup)` 将计数归零后才释放该暂停条目。 返回：本次递增后的最新引用计数值（从 `1` 起）。 |
 | 方法 | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | 获取指定组的所有暂停原因 返回：暂停原因列表 |
 | 方法 | `PauseToken Push(string reason, PauseGroup group)` | 推入暂停请求 返回：暂停令牌（用于后续恢复） |
 | 方法 | `void ClearAll()` | 清空所有暂停请求 |

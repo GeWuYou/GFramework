@@ -1,0 +1,117 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Godot.Camera;
+using NUnit.Framework;
+
+namespace GFramework.Godot.Tests.Camera;
+
+/// <summary>
+///     验证 <see cref="GodotTopDownCamera2D" /> 与 <see cref="GodotTopDownCameraOptions" /> 新增的平滑指数缩放、
+///     帧时间夹取、失焦/松键粘滞拖拽清理及文本聚焦/GUI 悬停/外部闸门平移抑制纯托管逻辑。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class GodotTopDownCameraV2Tests
+{
+    /// <summary>验证 ClampDeltaSeconds 限制长卡顿帧增量并安全处理非正或非有限值。</summary>
+    [Test]
+    public void ClampDeltaSeconds_Should_BoundHitchDeltasAndRejectInvalidInputs()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(0.016, 0.05f), Is.EqualTo(0.016f).Within(1e-5f));
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(1.25, 0.05f), Is.EqualTo(0.05f).Within(1e-5f));
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(-0.1, 0.05f), Is.Zero);
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(double.NaN, 0.05f), Is.Zero);
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(double.PositiveInfinity, 0.05f), Is.Zero);
+            Assert.That(GodotTopDownCamera2D.ClampDeltaSeconds(0.25, 0f), Is.EqualTo(0.25f).Within(1e-5f));
+        });
+    }
+
+    /// <summary>验证 StepExponentialZoom 满足帧率无关指数逼近、吸附收敛与即时缩放退化。</summary>
+    [Test]
+    public void StepExponentialZoom_Should_BeFrameRateIndependentAndSnapToTarget()
+    {
+        var singleStep = GodotTopDownCamera2D.StepExponentialZoom(1.0f, 2.0f, speed: 10f, deltaSeconds: 0.10f, snapThreshold: 0f);
+        var stepped = 1.0f;
+        for (var i = 0; i < 10; i++)
+        {
+            stepped = GodotTopDownCamera2D.StepExponentialZoom(stepped, 2.0f, speed: 10f, deltaSeconds: 0.01f, snapThreshold: 0f);
+        }
+
+        var snapped = GodotTopDownCamera2D.StepExponentialZoom(1.9997f, 2.0f, speed: 10f, deltaSeconds: 0.016f, snapThreshold: 0.0005f);
+        var instant = GodotTopDownCamera2D.StepExponentialZoom(1.0f, 1.8f, speed: 0f, deltaSeconds: 0.016f);
+        var zeroDt = GodotTopDownCamera2D.StepExponentialZoom(1.0f, 1.8f, speed: 14f, deltaSeconds: 0f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleStep, Is.EqualTo(stepped).Within(1e-4f));
+            Assert.That(singleStep, Is.GreaterThan(1.0f).And.LessThan(2.0f));
+            Assert.That(snapped, Is.EqualTo(2.0f));
+            Assert.That(instant, Is.EqualTo(1.8f));
+            Assert.That(zeroDt, Is.EqualTo(1.0f));
+        });
+    }
+
+    /// <summary>验证 ResolveStickyDragState 在窗口失焦或物理鼠标按键已抬起时清除粘滞拖拽。</summary>
+    [Test]
+    public void ResolveStickyDragState_Should_ClearOnFocusLossOrReleasedButtons()
+    {
+        var focusLost = GodotTopDownCamera2D.ResolveStickyDragState(
+            middleDragging: true,
+            rightPending: true,
+            rightDragging: true,
+            isMiddlePressed: true,
+            isRightPressed: true,
+            hasWindowFocus: false);
+        var buttonsReleased = GodotTopDownCamera2D.ResolveStickyDragState(
+            middleDragging: true,
+            rightPending: true,
+            rightDragging: true,
+            isMiddlePressed: false,
+            isRightPressed: false,
+            hasWindowFocus: true);
+        var activeRightDrag = GodotTopDownCamera2D.ResolveStickyDragState(
+            middleDragging: true,
+            rightPending: true,
+            rightDragging: true,
+            isMiddlePressed: false,
+            isRightPressed: true,
+            hasWindowFocus: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(focusLost, Is.EqualTo((false, false, false)));
+            Assert.That(buttonsReleased, Is.EqualTo((false, false, false)));
+            Assert.That(activeRightDrag, Is.EqualTo((false, true, true)));
+        });
+    }
+
+    /// <summary>验证键盘平移与边缘滚动抑制规则覆盖文本聚焦、GUI 悬停、外部抑制闸门与默认选项。</summary>
+    [Test]
+    public void PanSuppressionRules_Should_HonorTextFocusGuiHoverAndExternalGate()
+    {
+        var defaults = new GodotTopDownCameraOptions();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(defaults.SmoothZoomEnabled, Is.True);
+            Assert.That(defaults.SmoothZoomSpeed, Is.GreaterThan(0f));
+            Assert.That(defaults.MaxDeltaSeconds, Is.EqualTo(0.05f));
+            Assert.That(defaults.SuppressPanWhenTextInputFocused, Is.True);
+            Assert.That(defaults.SuppressEdgePanOverGui, Is.True);
+            Assert.That((object?)defaults.PanSuppressPredicate, Is.Null);
+
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressKeyboardPan(isInputBlocked: false, isTextInputFocused: true, suppressWhenTextFocused: true, externalGateSuppressed: false), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressKeyboardPan(isInputBlocked: false, isTextInputFocused: true, suppressWhenTextFocused: false, externalGateSuppressed: false), Is.False);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressKeyboardPan(isInputBlocked: false, isTextInputFocused: false, suppressWhenTextFocused: true, externalGateSuppressed: true), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressKeyboardPan(isInputBlocked: false, isTextInputFocused: false, suppressWhenTextFocused: true, externalGateSuppressed: false), Is.False);
+
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressEdgePan(isInputBlocked: false, edgePanEnabled: true, edgePanSuppressed: false, isHoveringBlockingGui: true, suppressOverGui: true, externalGateSuppressed: false), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressEdgePan(isInputBlocked: false, edgePanEnabled: true, edgePanSuppressed: false, isHoveringBlockingGui: true, suppressOverGui: false, externalGateSuppressed: false), Is.False);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressEdgePan(isInputBlocked: false, edgePanEnabled: true, edgePanSuppressed: false, isHoveringBlockingGui: false, suppressOverGui: true, externalGateSuppressed: true), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldSuppressEdgePan(isInputBlocked: false, edgePanEnabled: true, edgePanSuppressed: false, isHoveringBlockingGui: false, suppressOverGui: true, externalGateSuppressed: false), Is.False);
+        });
+    }
+}

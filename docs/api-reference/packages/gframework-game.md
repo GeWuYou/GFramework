@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 68 |
+| Documented Types | 76 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -235,6 +235,32 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `double MinIntervalSeconds { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
 
+### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
+
+`public static class CoalescingDocumentWriter`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `CoalescingDocumentWriter<T> ForSlot<T>(IGuardedDocumentSlot<T> slot, bool confirmRecovery, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | — |
+| Method | `CoalescingDocumentWriter<T> ForStore<T>(VersionedDocumentStore<T> store, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | — |
+
+### `CoalescingDocumentWriter<T>` {#type-gframework-game-data-coalescingdocumentwriter-1}
+
+`public sealed class CoalescingDocumentWriter<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CoalescingDocumentWriter(Func<T, CancellationToken, Task> writeAsync, Action<Exception>? onWriteError, ILogger? logger)` | — |
+| Property | `bool HasPendingWrites { get; }` | — |
+| Property | `Exception? LastError { get; }` | — |
+| Property | `long CompletedCount { get; }` | — |
+| Property | `long EnqueuedCount { get; }` | — |
+| Method | `Task FlushPendingWritesAsync(CancellationToken cancellationToken)` | — |
+| Method | `ValueTask DisposeAsync()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Enqueue(T document)` | — |
+| Method | `void EnqueueWrite(T document)` | — |
+
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -277,14 +303,21 @@ Discovers package descriptors without enabling them or loading native resources.
 | Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
 | Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
 | Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string BackupSidecarKey { get; }` | — |
+| Property | `string BackupSidecarSuffix { get; set; }` | — |
+| Property | `string CorruptSidecarKey { get; }` | — |
+| Property | `string CorruptSidecarSuffix { get; set; }` | — |
 | Property | `string VersionPropertyName { get; set; }` | — |
 | Property | `T? Value { get; }` | Inherited documentation. |
 | Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 
@@ -438,6 +471,40 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | Method | `T DeserializeData<T>(JsonObject data)` | Inherited documentation. |
 | Method | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | — |
 
+### `SaveCatalogDocument` {#type-gframework-game-data-savecatalogdocument}
+
+`public static class SaveCatalogDocument`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelope<TEntry>(string rawJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson)` | — |
+| Method | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelopeUtf8<TEntry>(ReadOnlyMemory<byte> rawJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8)` | — |
+| Method | `ReadOnlyMemory<byte> SerializeJsonEnvelopeUtf8<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8)` | — |
+| Method | `string SerializeJsonEnvelope<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, string> serializeEntriesJson)` | — |
+
+### `SaveCatalogDocument<TEntry>` {#type-gframework-game-data-savecatalogdocument-1}
+
+`public sealed class SaveCatalogDocument<TEntry>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogDocument()` | — |
+| Property | `IReadOnlyList<TEntry> Entries { get; set; }` | — |
+| Property | `SaveCatalogHeader Header { get; set; }` | — |
+
+### `SaveCatalogHeader` {#type-gframework-game-data-savecatalogheader}
+
+`public sealed class SaveCatalogHeader`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogHeader()` | — |
+| Property | `DateTimeOffset? UpdatedAtUtc { get; set; }` | — |
+| Property | `IDictionary<string, string> Metadata { get; set; }` | — |
+| Property | `int FormatVersion { get; set; }` | — |
+| Property | `string? ActiveSlotId { get; set; }` | — |
+| Method | `SaveCatalogHeader Clone()` | — |
+
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
 `public sealed class SaveCatalogSlotLoadResult<TEntry, TPayload>`
@@ -468,16 +535,56 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | --- | --- | --- |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | — |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
+| Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | — |
+| Property | `bool AllowLossyPayloadAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
+| Property | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | — |
+| Property | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | — |
+| Property | `int? MaxEntries { get; set; }` | — |
+| Property | `int? PayloadTargetVersion { get; set; }` | — |
 | Property | `IReadOnlyList<TEntry> Entries { get; }` | — |
+| Property | `SaveCatalogHeader Header { get; }` | — |
+| Property | `SaveMigrationGraph? PayloadMigrationGraph { get; set; }` | — |
+| Property | `string PayloadVersionPropertyName { get; set; }` | — |
 | Method | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | — |
+| Method | `Task<SaveCatalogSweepResult> SweepOrphanPayloadsAsync(string payloadDirectory, Func<string, bool>? predicate, CancellationToken cancellationToken)` | — |
 | Method | `TEntry? FindEntry(string slotId)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+
+### `SaveCatalogStoreCodec` {#type-gframework-game-data-savecatalogstorecodec}
+
+`public static class SaveCatalogStoreCodec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentText<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentUtf8<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeText<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, string> serializeEntriesJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeUtf8<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | — |
+
+### `SaveCatalogStoreCodec<TEntry, TPayload>` {#type-gframework-game-data-savecatalogstorecodec-2}
+
+`public sealed class SaveCatalogStoreCodec<TEntry, TPayload>`
+
+### `SaveCatalogSweepResult` {#type-gframework-game-data-savecatalogsweepresult}
+
+`public sealed class SaveCatalogSweepResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogSweepResult(int ScannedCount, IReadOnlyList<string> SweptKeys, IReadOnlyList<string> FailedKeys)` | — |
+| Property | `int ScannedCount { get; init; }` | — |
+| Property | `int SweptCount { get; }` | — |
+| Property | `IReadOnlyList<string> FailedKeys { get; init; }` | — |
+| Property | `IReadOnlyList<string> SweptKeys { get; init; }` | — |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -574,12 +681,19 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string BackupSidecarKey { get; }` | — |
+| Property | `string BackupSidecarSuffix { get; set; }` | — |
+| Property | `string CorruptSidecarKey { get; }` | — |
+| Property | `string CorruptSidecarSuffix { get; set; }` | — |
 | Property | `string VersionPropertyName { get; set; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -1075,6 +1189,7 @@ Standalone UI runtime with explicit factories, host, dispatcher and optional pau
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |

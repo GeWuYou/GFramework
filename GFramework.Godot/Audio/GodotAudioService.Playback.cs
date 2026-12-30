@@ -12,7 +12,8 @@ namespace GFramework.Godot.Audio;
 public partial class GodotAudioService
 {
     /// <summary>
-    ///     通过完整请求对象在对应声道组中播放一条已注册音效（多变体音效自动无连续重复轮选）。
+    ///     通过完整请求对象在对应声道组中播放一条已注册音效（多变体音效自动无连续重复轮选，
+    ///     并在启用 2D 空间声像池且 <see cref="AudioCuePlayRequest.Pan" /> 非零时在同声道组预算内渲染立体声声像）。
     /// </summary>
     /// <param name="request">音效播放请求参数。</param>
     /// <returns>通过限流与声道分配时返回 <see langword="true" />；未注册、被限流或被高优先级占满时返回 <see langword="false" />。</returns>
@@ -43,7 +44,15 @@ public partial class GodotAudioService
         var suppressed = IsPlaybackSuppressed || IsMuted;
         if (!suppressed)
         {
-            DispatchSfxVoice(channel, stream, request, effectiveGainDb, pitchScale, pan);
+            if (ShouldUseSpatialPanning(pan, _options.EnableSpatial2DPool) &&
+                (uint)channel < (uint)_spatial2DPool.Length)
+            {
+                DispatchPannedSfxVoice(channel, stream, request, effectiveGainDb, pitchScale, pan);
+            }
+            else
+            {
+                DispatchSfxVoice(channel, stream, request, effectiveGainDb, pitchScale, pan);
+            }
         }
 
         CancelVoiceFadeForChannel(channel);
@@ -99,9 +108,23 @@ public partial class GodotAudioService
     /// <param name="cueId">音效标识键。</param>
     /// <param name="options">可选单次覆写选项。</param>
     /// <returns>成功准入时返回 <see langword="true" />。</returns>
-    public bool PlayCue(string cueId, AudioCueOptions? options = null)
+    public bool PlayCue(string cueId, AudioCueOptions? options = null) =>
+        PlayCue(cueId, options, pitchScaleBias: 0f);
+
+    /// <summary>
+    ///     按音效清单目录中的默认策略播放音效，合并可选单次覆写参数并附加加性音高倍率偏移。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="options">可选单次覆写选项。</param>
+    /// <param name="pitchScaleBias">附加加性音高倍率偏移（累加到清单默认 <see cref="AudioCueDefinition.PitchScaleBias" /> 上）。</param>
+    /// <returns>成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCue(string cueId, AudioCueOptions? options, float pitchScaleBias)
     {
         var hasDef = _catalog.TryGetDefinition(cueId, out var def);
+        var optionPitchBias = options is not null && float.IsFinite(options.PitchScaleBias) ? options.PitchScaleBias : 0f;
+        var effectivePitchBias = (hasDef ? def!.PitchScaleBias : 0f)
+            + optionPitchBias
+            + (float.IsFinite(pitchScaleBias) ? pitchScaleBias : 0f);
         var request = new AudioCuePlayRequest(
             cueId,
             options?.VoiceGroup ?? (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Interface),
@@ -114,6 +137,7 @@ public partial class GodotAudioService
             VolumeJitterDb = options?.VolumeJitterDb ?? (hasDef ? def!.VolumeJitterDb : 0f),
             MaxConcurrentSameCue = options?.MaxConcurrentSameCue ?? (hasDef ? def!.MaxConcurrentSameCue : 0),
             Pan = options?.Pan ?? 0f,
+            PitchScaleBias = effectivePitchBias,
         };
         return PlaySfx(request);
     }
@@ -141,10 +165,10 @@ public partial class GodotAudioService
     }
 
     /// <summary>
-    ///     平滑淡出并停止指定声道组中所有正在播放的音效通道（含匹配的 2D 空间音效声道，适用于切场或跳过过场时消除突兀截断）。
+    ///     平滑淡出并停止指定声道组中所有正在播放的音效通道（含伴随 2D 空间音效声道，适用于切场或跳过过场时消除突兀截断）。
     /// </summary>
     /// <param name="voiceGroup">目标声道组名称（可传入逻辑声道组名或 <c>"spatial2d"</c>）。</param>
-    /// <param name="fadeSeconds">淡出时长（秒，默认 <c>0.25f</c>；不大于 0 时立即停止）。</param>
+    /// <param name="fadeSeconds">淡出时长（秒，默认 <c>0.25f</c>；不大于 <c>0.01f</c> 时立即停止）。</param>
     /// <returns>受到淡出或停止影响的活跃通道数量。</returns>
     public int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds = 0.25f)
     {
@@ -182,14 +206,16 @@ public partial class GodotAudioService
             }
 
             affected++;
-            CancelVoiceFadeForChannel(channel, isSpatial2D: false);
+            _voiceFadeTracker.Cancel(channel, isSpatial2D: false);
             if (immediate)
             {
                 player.Stop();
+                player.StreamPaused = false;
+                _suspendedPlayers.Remove(player);
             }
             else
             {
-                _activeVoiceFades.Add(new VoiceFadeEntry(channel, player.VolumeDb, fadeSeconds, Elapsed: 0f, IsSpatial2D: false));
+                _voiceFadeTracker.Schedule(channel, player.VolumeDb, fadeSeconds, isSpatial2D: false);
             }
         }
 
@@ -241,6 +267,22 @@ public partial class GodotAudioService
         _ambientFader?.SetTrack(effectiveTrack, targetGainDb);
     }
 
+    /// <summary>
+    ///     停止当前环境音铺底播放；支持平滑淡出或立即停止并彻底清理流引用与挂起追踪状态。
+    /// </summary>
+    /// <param name="immediate">为 <see langword="true" /> 时立即停止并重置淡入状态机；为 <see langword="false" /> 时平滑淡出至静音。</param>
+    public void StopAmbient(bool immediate = false)
+    {
+        if (immediate)
+        {
+            _ambientFader?.Reset();
+            StopAmbientPlayerImmediate();
+            return;
+        }
+
+        SetAmbient(trackId: null);
+    }
+
     private bool TryResolveStream(string cueId, [NotNullWhen(true)] out AudioStream? stream)
     {
         if (_sfxVariants.TryGetValue(cueId, out var variants) && variants.Length > 0)
@@ -261,6 +303,8 @@ public partial class GodotAudioService
         float pitchScale,
         float pan)
     {
+        StopCompanionSpatialPlayer(channel);
+
         var player = _sfxPool[channel];
         if (!GodotObject.IsInstanceValid(player))
         {
@@ -285,6 +329,83 @@ public partial class GodotAudioService
         {
             Pan = pan,
         });
+    }
+
+    private void DispatchPannedSfxVoice(
+        int channel,
+        AudioStream stream,
+        AudioCuePlayRequest request,
+        float effectiveGainDb,
+        float pitchScale,
+        float pan)
+    {
+        StopCompanionStandardPlayer(channel);
+        if ((uint)channel < (uint)_spatial2DChannelGroups.Length)
+        {
+            _spatial2DChannelGroups[channel] = request.VoiceGroup;
+        }
+
+        var listenerPosition = ResolveCurrentListenerPosition2D();
+        var panSpan = ResolveCurrentPanSpanPixels();
+        var virtualPosition = new Vector2(
+            listenerPosition.X + ComputePanOffsetX(pan, panSpan),
+            listenerPosition.Y);
+        var maxDistance = MathF.Max(_options.Spatial2DMaxDistance, panSpan + 100f);
+        var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
+            ? _voicePool!.GetChannelDefaultBus(channel)
+            : request.BusOverride;
+        DispatchSpatial2DVoice(channel, stream, virtualPosition, preferredBus, effectiveGainDb, pitchScale, maxDistance);
+    }
+
+    private void StopCompanionStandardPlayer(int channel)
+    {
+        if ((uint)channel >= (uint)_sfxPool.Length)
+        {
+            return;
+        }
+
+        var player = _sfxPool[channel];
+        if (GodotObject.IsInstanceValid(player) && player.Playing)
+        {
+            player.Stop();
+            player.StreamPaused = false;
+            _suspendedPlayers.Remove(player);
+        }
+    }
+
+    private void StopCompanionSpatialPlayer(int channel)
+    {
+        if ((uint)channel >= (uint)_spatial2DPool.Length)
+        {
+            return;
+        }
+
+        var player = _spatial2DPool[channel];
+        if (GodotObject.IsInstanceValid(player) && player.Playing)
+        {
+            player.Stop();
+            player.StreamPaused = false;
+            _suspendedSpatialPlayers.Remove(player);
+        }
+
+        if ((uint)channel < (uint)_spatial2DChannelGroups.Length)
+        {
+            _spatial2DChannelGroups[channel] = null;
+        }
+    }
+
+    private void StopAmbientPlayerImmediate()
+    {
+        if (_ambientPlayer is null || !GodotObject.IsInstanceValid(_ambientPlayer))
+        {
+            return;
+        }
+
+        _ambientPlayer.Stop();
+        _ambientPlayer.StreamPaused = false;
+        _ambientPlayer.Stream = null;
+        _ambientPlayer.VolumeDb = _options.SilentDb;
+        _suspendedPlayers.Remove(_ambientPlayer);
     }
 
     /// <inheritdoc />
@@ -329,6 +450,7 @@ public partial class GodotAudioService
 
         var player = _musicPlayers[slot];
         player.Stop();
+        player.StreamPaused = false;
         player.Stream = null;
         player.VolumeDb = _options.SilentDb;
         _suspendedPlayers.Remove(player);
@@ -362,17 +484,7 @@ public partial class GodotAudioService
     }
 
     /// <inheritdoc />
-    void IAudioAmbientVoiceSink.StopAmbient()
-    {
-        if (_ambientPlayer is null || !GodotObject.IsInstanceValid(_ambientPlayer))
-        {
-            return;
-        }
-
-        _ambientPlayer.Stop();
-        _ambientPlayer.Stream = null;
-        _ambientPlayer.VolumeDb = _options.SilentDb;
-    }
+    void IAudioAmbientVoiceSink.StopAmbient() => StopAmbientPlayerImmediate();
 
     /// <summary>
     ///     子类可扩展钩子：在基础声道池创建完成后注册游戏专属音效库或配置总线效果。

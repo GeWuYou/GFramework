@@ -148,4 +148,57 @@ public sealed class UiReadabilityOptions
         get;
         set;
     }
+
+    /// <summary>
+    ///     是否将非祖先重叠检查限定在同一个 <see cref="CanvasLayer" /> / 可见渲染层分组内（默认 <see langword="true" />），
+    ///     避免不同层级浮层与底层 HUD 之间产生误报。
+    /// </summary>
+    public bool ScopeOverlapsByCanvasLayer { get; set; } = true;
+
+    /// <summary>
+    ///     是否在 <see cref="GodotUiReadabilityProbe.InspectScreen" /> 中同时执行亚像素安全边框断言，默认 <see langword="false" />。
+    /// </summary>
+    public bool CheckSubpixelSafeBorders
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     亚像素边框与整像素坐标对齐判定的容差（像素，默认 <c>0.01f</c>）。
+    /// </summary>
+    public float SubpixelBorderTolerancePx { get; set; } = 0.01f;
+
+    /// <summary>
+    ///     是否在 <see cref="GodotUiReadabilityProbe.InspectScreen" /> 中同时执行按钮九宫格贴合与多状态边距一致性断言，默认 <see langword="false" />。
+    /// </summary>
+    public bool CheckButtonChromeFit
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     按钮 <c>normal</c>/<c>hover</c>/<c>pressed</c>/<c>disabled</c> 样式盒内容边距差异容差（像素，默认 <c>0.5f</c>）。
+    /// </summary>
+    public float ButtonChromeMarginParityTolerancePx { get; set; } = 0.5f;
+
+    /// <summary>
+    ///     是否在 <see cref="GodotUiReadabilityProbe.InspectScreen" /> 中同时执行自动换行标签坍塌与垂直裁切断言，默认 <see langword="false" />。
+    /// </summary>
+    public bool CheckCollapsedWrappedLabels
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     自动换行文本控件允许的最小有效宽度（像素，默认 <c>24f</c>）。
+    /// </summary>
+    public float MinWrappedLabelWidthPx { get; set; } = 24f;
+
+    /// <summary>
+    ///     自动换行文本控件垂直裁切判定容差（像素，默认 <c>2f</c>）。
+    /// </summary>
+    public float CollapsedLabelVerticalClipTolerancePx { get; set; } = 2f;
 }
