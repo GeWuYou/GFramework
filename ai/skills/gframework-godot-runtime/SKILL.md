@@ -27,12 +27,14 @@ Install the unified meta-package in consumer Godot 4.8 (`net10.0`) game projects
    - Keep domain state and rules in engine-free C# assemblies (`Core`, `Game`, `Gameplay.*`); restrict Godot node references to the presentation shell.
    - Marshal any background-thread callbacks onto the Godot main thread through `IGameDispatcher` before touching the scene tree or `Control` nodes.
 
-2. **Built-in Godot UI Components (Do Not Hand-Roll)**
+2. **Built-in Godot UI, Input, Typography, Diagnostics & VFX (Do Not Hand-Roll)**
    - **Toasts / ephemeral notices**: Use `GFramework.Godot.UI.GodotToastStack` instead of building a custom floating notification stack.
    - **Tooltips / context popovers**: Use `GFramework.Godot.UI.GodotAnchoredPopover` for viewport-clamped anchored popovers instead of custom position clamping; configure `Placement` (`PopoverPlacement.BelowOrAbove`, `AboveOrBelow`, `LeftOrRight`, or `RightOrLeft`) for vertical or side-rail horizontal docking.
-   - **Button hover/press feel**: Attach `GFramework.Godot.UI.GodotButtonFeedback` (with `reducedMotion`) instead of ad-hoc per-button scale tweens.
-   - **Mobile / display cutouts**: Wrap HUD margins in `GFramework.Godot.UI.GodotSafeAreaContainer`.
-   - **UI SFX**: Wire hover/click cues through `GFramework.Godot.Audio.GodotUiAudioBinder`.
+   - **Button hover/press feel & StyleBox specs**: Attach `GFramework.Godot.UI.GodotButtonFeedback` (with `reducedMotion`) and declare 9-slice/empty styles via `GodotStyleBoxTextureSpec` / `GodotStyleBoxEmptySpec`.
+   - **CJK typography & fatal-error overlay**: Use `GodotCjkFontAtlasManager` for quantized oversampling and time-sliced glyph prewarming, and `GodotFailureOverlay` for default fatal-error recovery UI.
+   - **Gamepad, hysteresis & rebinding**: Use `GodotGamepadInputHelper`, `GodotInputDeviceHysteresisTracker`, `GodotGamepadGlyphFormatting`, `GodotInputActionLabelCache`, and `ScopedInputBindingsApplicator` instead of ad-hoc `JoypadMotion` polling or global `InputMap` edits.
+   - **Mobile / display cutouts & UI SFX**: Wrap HUD margins in `GFramework.Godot.UI.GodotSafeAreaContainer` and wire hover/click cues through `GFramework.Godot.Audio.GodotUiAudioBinder`.
+   - **Pooled VFX & world text (`GeWuYou.GFramework.Godot.Vfx`)**: Use `GodotSprite2DPool`, `ProceduralVfxMeshBuilder`, `DualLayerBurstOverlay`, and `GodotWorldTextControlLayer` alongside `CombatFeelCoordinator`.
    - Keep styling inside `.tres` theme variations; avoid inline `AddTheme*Override(...)` calls (`GF_Godot_003`).
 
 3. **Zero-Boilerplate Compile-Time Bindings (`GeWuYou.GFramework.Godot.SourceGenerators`)**
@@ -48,4 +50,4 @@ Install the unified meta-package in consumer Godot 4.8 (`net10.0`) game projects
    - Dispose every `IEventBus` subscription, `BindableProperty` registration, pause scope, and `IResourceHandle<T>` deterministically (`GF_Life_001`, `GF_Life_002`).
 
 5. **Headless Acceptance & QA (`GeWuYou.GFramework.Godot.Acceptance` + `gft 2.3.0`)**
-   - Use `GodotAcceptance`, `GodotDevScriptRunner`, `GodotUiReadabilityProbe`, and `GodotDebugConsoleOverlay` via `gft smoke`, `gft audit`, `gft dev-probe`, `gft net-smoke`, and `gft editor --ai` under isolated Xvfb instead of mutating live `user://` data.
+   - Use `GodotAcceptance`, `GodotDiagnosticsRootScope`, `GodotDevScriptRunner`, `GodotUiReadabilityProbe`, `UiAuditMatrix`, and `GodotDebugConsoleOverlay` via `gft smoke`, `gft audit`, `gft dev-probe`, `gft net-smoke`, and `gft editor --ai` under isolated Xvfb instead of mutating live `user://` data.

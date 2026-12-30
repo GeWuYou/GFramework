@@ -60,6 +60,14 @@ Opt into a preset via MSBuild property (in `Directory.Build.props` or `.csproj`)
 | `GodotStrict` | Godot presentation projects | Enforces anchor presets (`GF_Godot_001`) as `error` and warns on raw input (`GF_Godot_002`), inline themes (`GF_Godot_003`), hot-path allocations/loads (`GF_Godot_004`), hardcoded l10n keys (`GF_Godot_005`), and raw `File` writes (`GF_Godot_006`) |
 | `CoreAot` | Pure C# / NativeAOT libraries | Enforces zero-reflection boundaries and `GF_Det_001` determinism |
 
+### Scoped `.editorconfig` Allowlists (v5.3.0)
+
+Instead of blanket `#pragma warning disable`, configure scoped allowlists in `.editorconfig`:
+- `GF_Det_001`: `gframework_determinism_include_namespaces`, `gframework_determinism_exclude_namespaces`, `gframework_determinism_exclude_paths`.
+- `GF_Godot_003`: `gframework_theme_facade_types`, `gframework_theme_facade_paths`.
+- `GF_Godot_004`: `gframework_hotpath_check_input_methods` (default `true`; opt out `_Input`/`_UnhandledInput` while keeping `_Process`/`_PhysicsProcess`/`_Draw`).
+- `GF_Godot_006`: `gframework_raw_file_write_allowed_paths` (guards `System.IO.File`, `new FileStream`, and writable `Godot.FileAccess.Open*`).
+
 ### Built-in CodeFixes (8)
 
 Let IDE / `dotnet format analyzers` auto-fix common violations instead of suppressing rules:

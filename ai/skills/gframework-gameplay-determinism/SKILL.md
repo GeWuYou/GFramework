@@ -22,8 +22,9 @@ gft api show TestArchitectureHarness --signatures
    - Keep DI container access strictly inside composition roots (`Architecture`, `IArchitectureModule`, `IAsyncArchitectureHost`, or `IServiceCollection` extensions). Use constructor injection everywhere else; never inject `IServiceProvider` into domain services.
    - Register ordinary stateless/stateful services with standard `Microsoft.Extensions.DependencyInjection` (`AddSingleton`/`AddScoped`); reserve `AddComponent<T>()` for ordered `Initialize`/`Destroy` lifecycle participants.
 
-2. **Reuse Built-in `Gameplay.*` Packages**
-   - **Tags & queries** (`GeWuYou.GFramework.Gameplay.Common`): `GameplayTag`, `GameplayTagSet`, `GameplayTagQuery`, `DirtyFlushDebouncePolicy`.
+2. **Reuse Built-in `Gameplay.*` & Core Packages**
+   - **Tags, input math, display & locale rules** (`GeWuYou.GFramework.Gameplay.Common`): `GameplayTag`, `GameplayTagSet`, `GameplayTagQuery`, `DirtyFlushDebouncePolicy`, `GamepadStickMath`, `DisplayErgonomicsRules`, `LocaleDetectionRules`, `LocalizedDataText`.
+   - **Shared ref-counted pause scopes** (`GeWuYou.GFramework.Core`): `PauseStackManager` + `SharedPauseScope` (`PushShared`/`PopShared`/`AcquireSharedScope`/`HasReason`) for O(1) multi-caller pause coordination.
    - **Stats & modifiers** (`GeWuYou.GFramework.Gameplay.Stats`): `StatContainer` and `StatContainerSnapshot` for zero-allocation modifier stacking.
    - **Action timing** (`GeWuYou.GFramework.Gameplay.Timing`): `InputBuffer`, `InputBuffer<TAction>`, and `CoyoteTime`.
    - **2D grids & pathfinding** (`GeWuYou.GFramework.Gameplay.Grid`): `UniformSpatialHashGrid<TItem>`, `FlatAStarWorkspace`, `FlowFieldWorkspace`, `HierarchicalGridPathfinder`, `GridLineOfSight`, `GridVisibilityMask`.
