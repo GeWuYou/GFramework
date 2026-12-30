@@ -50,6 +50,7 @@ def run_nunit_category_suite(
     environment: dict[str, str],
     *,
     configuration: str = "Release",
+    filter_expr: str | None = None,
     env_overrides: dict[str, str] | None = None,
     out_dir: Path | None = None,
     report_dir_env: str | None = None,
@@ -61,9 +62,12 @@ def run_nunit_category_suite(
     label: str | None = None,
     require_executed_tests: bool = True,
 ) -> Path | None:
-    """Execute a dotnet test NUnit Category filter with optional environment overrides and report checks."""
-    if not category.strip():
-        raise ToolError("NUnit test category must not be empty.")
+    """Execute a dotnet test NUnit Category or custom filter with optional environment overrides and report checks."""
+    effective_filter = (filter_expr.strip() if filter_expr else "") or (
+        f"Category={category.strip()}" if category.strip() else ""
+    )
+    if not effective_filter:
+        raise ToolError("NUnit test category or filter expression must not be empty.")
 
     run_env = dict(environment)
     resolved_out: Path | None = None
@@ -79,7 +83,7 @@ def run_nunit_category_suite(
     if env_overrides:
         run_env.update(env_overrides)
 
-    suite_label = label or category.lower()
+    suite_label = label or (category.lower() if category.strip() else "suite")
     with tempfile.TemporaryDirectory(prefix="gframework-nunit-") as results_raw:
         results_dir = Path(results_raw)
         trx_name = "results.trx"
@@ -91,7 +95,7 @@ def run_nunit_category_suite(
         cmd = [
             *base_cmd,
             "--filter",
-            f"Category={category}",
+            effective_filter,
             "--results-directory",
             str(results_dir),
             "--logger",

@@ -43,8 +43,20 @@ _BRIDGE_MATCH_AFTER_RE = re.compile(r"^\s*(?:\]\s*=|\s*=>|\s*\bor\b)")
 
 
 @dataclass(frozen=True)
+class BannedPatternRule:
+    """Declarative regex rule banning stale or disallowed copy patterns inside .po translations."""
+
+    name: str
+    pattern: str
+    locales: tuple[str, ...] = ()
+    domains: tuple[str, ...] = ()
+    ignore_case: bool = False
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class LocalizationHygieneConfig:
-    """Configuration for C# UI hardcoded text, .po hygiene, orphan key, and CJK literal checks."""
+    """Configuration for C# UI hardcoded text, .po hygiene, orphan key, CJK literal, and banned-pattern checks."""
 
     source_dirs: tuple[str, ...] = ("game",)
     skip_dir_segments: tuple[str, ...] = DEFAULT_SKIP_DIR_SEGMENTS
@@ -58,6 +70,7 @@ class LocalizationHygieneConfig:
     excluded_cjk_prefixes: tuple[str, ...] = ()
     cjk_bridge_files: tuple[str, ...] = ()
     scan_scene_and_yaml_for_orphans: bool = True
+    banned_patterns: tuple[BannedPatternRule, ...] = ()
 
 
 LocalizationHygieneRuleFn = Callable[
@@ -601,6 +614,72 @@ def check_hardcoded_cjk_literals(
     return sorted(set(diags))
 
 
+def check_banned_po_patterns(
+    root: Path,
+    manifest: LocalizationManifest,
+    config: LocalizationHygieneConfig,
+) -> list[LocalizationDiagnostic]:
+    """Emit L10N204 when .po translation values match configured declarative banned regex rules."""
+    if not config.banned_patterns:
+        return []
+    compiled: list[tuple[BannedPatternRule, re.Pattern[str]]] = []
+    for rule in config.banned_patterns:
+        flags = re.IGNORECASE if rule.ignore_case else 0
+        compiled.append((rule, re.compile(rule.pattern, flags)))
+
+    diags: list[LocalizationDiagnostic] = []
+    for loc in manifest.locales:
+        locale_dir = root / manifest.localization_dir / loc.code
+        if not locale_dir.is_dir():
+            continue
+        for po_path in sorted(locale_dir.glob("*.po"), key=lambda p: p.name):
+            rel = po_path.relative_to(root).as_posix()
+            domain_stem = po_path.stem
+            raw_lines = po_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            parsed = parse_po_file(po_path, rel, loc.code)
+            for entry in parsed.entries:
+                if not entry.value:
+                    continue
+                # Respect l10n-hygiene:ignore anywhere in contiguous preceding comment block or entry lines
+                ignored = False
+                idx = entry.line - 2
+                while idx >= 0 and raw_lines[idx].lstrip().startswith("#"):
+                    if IGNORE_MARKER in raw_lines[idx]:
+                        ignored = True
+                        break
+                    idx -= 1
+                if not ignored:
+                    idx = max(0, entry.line - 1)
+                    while idx < len(raw_lines):
+                        ln = raw_lines[idx]
+                        if idx > entry.line - 1 and (not ln.strip() or ln.lstrip().startswith(("msgid ", "#"))):
+                            break
+                        if IGNORE_MARKER in ln:
+                            ignored = True
+                            break
+                        idx += 1
+                if ignored:
+                    continue
+                for rule, rx in compiled:
+                    if rule.locales and loc.code not in rule.locales:
+                        continue
+                    if rule.domains and domain_stem not in rule.domains:
+                        continue
+                    m = rx.search(entry.value)
+                    if m:
+                        detail = f" ({rule.message})" if rule.message else ""
+                        diags.append(
+                            LocalizationDiagnostic(
+                                rel,
+                                entry.line,
+                                1,
+                                "L10N204",
+                                f"Translation for '{entry.key}' matched banned pattern '{rule.name}' ('{m.group(0)}'){detail}.",
+                            )
+                        )
+    return sorted(set(diags))
+
+
 def check_localization_hygiene(
     root: Path,
     manifest_path: Path | None = None,
@@ -608,16 +687,23 @@ def check_localization_hygiene(
     *,
     extra_rules: Mapping[str, LocalizationHygieneRuleFn] | Sequence[LocalizationHygieneRuleFn] | None = None,
 ) -> tuple[list[LocalizationDiagnostic], dict[str, int]]:
-    """Run static UI hardcoded-text (L10N201), .po whitespace-parity (L10N202), optional orphan/CJK (L10N201/L10N203), and custom checks."""
+    """Run static UI hardcoded-text (L10N201), .po whitespace-parity (L10N202), optional orphan/CJK/banned-pattern (L10N201/L10N203/L10N204), and custom checks."""
     cfg = config or LocalizationHygieneConfig()
     diags: list[LocalizationDiagnostic] = []
     cs_files = _check_cs_ui_literals(root, cfg, diags)
     po_entries = _check_po_hygiene(root, manifest_path, diags) if cfg.check_po_whitespace_parity else 0
-    orphan_stats: dict[str, int] = {}
-    if cfg.check_orphan_po_keys and manifest_path is not None:
+    manifest: LocalizationManifest | None = None
+    if manifest_path is not None and (cfg.check_orphan_po_keys or cfg.banned_patterns):
         manifest = load_manifest(manifest_path)
+    orphan_stats: dict[str, int] = {}
+    if cfg.check_orphan_po_keys and manifest is not None:
         orphan_diags, orphan_stats = check_orphan_po_keys(root, manifest, cfg)
         diags.extend(orphan_diags)
+    banned_count = 0
+    if cfg.banned_patterns and manifest is not None:
+        banned_diags = check_banned_po_patterns(root, manifest, cfg)
+        banned_count = len(banned_diags)
+        diags.extend(banned_diags)
     cjk_count = 0
     if cfg.check_hardcoded_cjk:
         cjk_diags = check_hardcoded_cjk_literals(root, cfg)
@@ -632,6 +718,7 @@ def check_localization_hygiene(
         "customRulesExecuted": len(custom_rules),
         **orphan_stats,
         "cjkViolations": cjk_count,
+        "bannedPatternViolations": banned_count,
     }
     return sorted(set(diags)), stats
 

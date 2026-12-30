@@ -1,16 +1,22 @@
 # Copyright (c) 2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pure-stdlib WAV/OGG/MP3 acoustic & cue-manifest quality gate (AUD001..AUD006)."""
+"""Pure-stdlib WAV/OGG/MP3 acoustic, spectral FFT, ledger, opt-in LUFS & manifest gate (AUD001..AUD009)."""
 from __future__ import annotations
 
 import argparse
+import cmath
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+import fnmatch
+import hashlib
 import json
 import math
 from pathlib import Path
+import re
+import shutil
 import struct
+import subprocess
 import sys
 
 AUDIO_SUFFIXES = (".wav", ".ogg", ".mp3")
@@ -19,6 +25,8 @@ _WAVE_FORMAT_IEEE_FLOAT = 0x0003
 _WAVE_FORMAT_EXTENSIBLE = 0xFFFE
 _KSDATAFORMAT_SUBTYPE_PCM = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 _KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = b"\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+_EBUR128_INTEGRATED_RE = re.compile(r"\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS\b")
+_EBUR128_PEAK_RE = re.compile(r"\bPeak:\s*(-?\d+(?:\.\d+)?)\s*dBFS\b")
 
 
 @dataclass(frozen=True)
@@ -47,6 +55,25 @@ class AudioGateConfig:
     flag_orphan_files: bool = False
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
     godot_project_dir: str = "game"
+    # Optional AUD007 pure-Python FFT / acoustic craft checks (all disabled by default)
+    check_spectral_quality: bool = False
+    min_spectral_centroid_hz: float | None = None
+    max_spectral_centroid_hz: float | None = None
+    max_narrowband_ratio: float | None = None
+    max_tail_click_delta: float | None = None
+    max_loop_seam_rms_diff: float | None = None
+    loop_path_patterns: tuple[str, ...] = ()
+    # Optional AUD008 SHA-256 provenance ledger parity
+    sha256_ledger_path: str | None = None
+    require_all_in_ledger: bool = False
+    # Optional AUD009 strictly opt-in ffmpeg EBU R128 LUFS / True Peak check
+    check_ffmpeg_lufs: bool = False
+    ffmpeg_bin: str = "ffmpeg"
+    lufs_target_extensions: tuple[str, ...] = (".ogg", ".wav", ".mp3")
+    min_integrated_lufs: float | None = None
+    max_integrated_lufs: float | None = None
+    max_true_peak_dbtp: float | None = None
+    ffmpeg_missing_behavior: str = "skip"
 
 
 AudioRuleFn = Callable[[Path, AudioGateConfig], Iterable[AudioDiagnostic]]
@@ -190,6 +217,299 @@ def _read_wav_stream(path: Path) -> tuple[int, int, int, int, int, bytes]:
     return effective_format, channels, sample_width, sample_rate, frame_count, data_chunk[:frame_count * frame_size]
 
 
+def _downmix_mono(samples: list[float], channels: int) -> list[float]:
+    if channels <= 1:
+        return samples
+    frame_count = len(samples) // channels
+    inv = 1.0 / float(channels)
+    return [
+        sum(samples[idx * channels : (idx + 1) * channels]) * inv
+        for idx in range(frame_count)
+    ]
+
+
+def _radix2_fft(signal: Sequence[float]) -> list[complex]:
+    """Pure-Python iterative Cooley-Tukey Radix-2 FFT (power-of-two input length)."""
+    n = len(signal)
+    if n == 0 or (n & (n - 1)) != 0:
+        raise ValueError(f"Radix-2 FFT length must be a positive power of two (got {n}).")
+    bits = n.bit_length() - 1
+    out: list[complex] = [0j] * n
+    for idx in range(n):
+        rev = 0
+        x = idx
+        for _ in range(bits):
+            rev = (rev << 1) | (x & 1)
+            x >>= 1
+        out[rev] = complex(signal[idx], 0.0)
+    step = 2
+    while step <= n:
+        half = step // 2
+        w_step = cmath.exp(-2j * math.pi / step)
+        for start in range(0, n, step):
+            w = 1.0 + 0j
+            for k in range(half):
+                even = out[start + k]
+                odd = w * out[start + k + half]
+                out[start + k] = even + odd
+                out[start + k + half] = even - odd
+                w *= w_step
+        step <<= 1
+    return out
+
+
+def compute_wav_spectral_metrics(mono: Sequence[float], sample_rate: int) -> dict[str, float]:
+    """Compute spectral centroid (Hz), narrowband energy ratio, tail click delta, and loop seam metrics."""
+    n_samples = len(mono)
+    metrics: dict[str, float] = {
+        "spectral_centroid_hz": 0.0,
+        "narrowband_ratio": 0.0,
+        "tail_click_delta": 0.0,
+        "loop_seam_rms_diff": 0.0,
+        "loop_seam_jump": 0.0,
+    }
+    if n_samples == 0 or sample_rate <= 0:
+        return metrics
+
+    # Pick largest power-of-two window <= min(4096, n_samples), centered on peak energy
+    fft_n = 1
+    cap = min(4096, n_samples)
+    while (fft_n << 1) <= cap:
+        fft_n <<= 1
+    if fft_n >= 16:
+        peak_idx = max(range(n_samples), key=lambda i: abs(mono[i]))
+        start = max(0, min(n_samples - fft_n, peak_idx - fft_n // 2))
+        denom = float(fft_n - 1)
+        windowed = [
+            mono[start + i] * (0.5 - 0.5 * math.cos(2.0 * math.pi * i / denom))
+            for i in range(fft_n)
+        ]
+        spectrum = _radix2_fft(windowed)
+        half = fft_n // 2
+        powers = [(spectrum[k].real * spectrum[k].real + spectrum[k].imag * spectrum[k].imag) for k in range(1, half + 1)]
+        total_power = sum(powers)
+        if total_power > 1e-18:
+            bin_hz = sample_rate / float(fft_n)
+            centroid = sum(((idx + 1) * bin_hz) * p for idx, p in enumerate(powers)) / total_power
+            max_idx = max(range(len(powers)), key=lambda i: powers[i])
+            band_lo = max(0, max_idx - 1)
+            band_hi = min(len(powers), max_idx + 2)
+            narrow_power = sum(powers[band_lo:band_hi])
+            metrics["spectral_centroid_hz"] = centroid
+            metrics["narrowband_ratio"] = narrow_power / total_power
+
+    # Tail click: peak amplitude in the final ~1ms window before EOF (detects abrupt un-faded cutoffs
+    # without false-positiving on normal high-frequency carrier slope during a smooth fade-out).
+    tail_win = max(2, min(n_samples, max(4, int(sample_rate * 0.001))))
+    tail_slice = mono[n_samples - tail_win :]
+    metrics["tail_click_delta"] = max(abs(s) for s in tail_slice)
+
+    # Loop seam: compare head vs tail window RMS and boundary sample jump
+    seam_win = max(8, min(n_samples // 4, int(sample_rate * 0.05)))
+    if seam_win >= 2 and n_samples >= seam_win * 2:
+        head_rms = math.sqrt(sum(s * s for s in mono[:seam_win]) / seam_win)
+        tail_rms = math.sqrt(sum(s * s for s in mono[-seam_win:]) / seam_win)
+        metrics["loop_seam_rms_diff"] = abs(head_rms - tail_rms)
+        metrics["loop_seam_jump"] = abs(mono[0] - mono[-1])
+
+    return metrics
+
+
+def _inspect_wav_spectral(
+    rel: str,
+    samples: list[float],
+    channels: int,
+    sample_rate: int,
+    cfg: AudioGateConfig,
+    diags: list[AudioDiagnostic],
+) -> None:
+    if not cfg.check_spectral_quality:
+        return
+    mono = _downmix_mono(samples, channels)
+    metrics = compute_wav_spectral_metrics(mono, sample_rate)
+    centroid = metrics["spectral_centroid_hz"]
+    narrow = metrics["narrowband_ratio"]
+    tail_click = metrics["tail_click_delta"]
+    seam_rms = metrics["loop_seam_rms_diff"]
+
+    if cfg.min_spectral_centroid_hz is not None and centroid < cfg.min_spectral_centroid_hz:
+        diags.append(AudioDiagnostic(
+            rel,
+            "AUD007",
+            f"WAV spectral centroid {centroid:.1f}Hz is below minimum {cfg.min_spectral_centroid_hz:.1f}Hz.",
+        ))
+    if cfg.max_spectral_centroid_hz is not None and centroid > cfg.max_spectral_centroid_hz:
+        diags.append(AudioDiagnostic(
+            rel,
+            "AUD007",
+            f"WAV spectral centroid {centroid:.1f}Hz exceeds maximum {cfg.max_spectral_centroid_hz:.1f}Hz.",
+        ))
+    if cfg.max_narrowband_ratio is not None and narrow > cfg.max_narrowband_ratio:
+        diags.append(AudioDiagnostic(
+            rel,
+            "AUD007",
+            f"WAV narrowband energy ratio {narrow:.3f} exceeds maximum {cfg.max_narrowband_ratio:.3f} (piercing tonal spike).",
+        ))
+    if cfg.max_tail_click_delta is not None and tail_click > cfg.max_tail_click_delta:
+        diags.append(AudioDiagnostic(
+            rel,
+            "AUD007",
+            f"WAV tail click/discontinuity delta {tail_click:.4f} exceeds maximum {cfg.max_tail_click_delta:.4f}.",
+        ))
+    if cfg.max_loop_seam_rms_diff is not None:
+        is_loop = (not cfg.loop_path_patterns) or any(
+            fnmatch.fnmatchcase(rel, pat) for pat in cfg.loop_path_patterns
+        )
+        if is_loop and seam_rms > cfg.max_loop_seam_rms_diff:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD007",
+                f"WAV loop seam head/tail RMS diff {seam_rms:.4f} exceeds maximum {cfg.max_loop_seam_rms_diff:.4f}.",
+            ))
+
+
+def _check_sha256_ledger(
+    root: Path,
+    cfg: AudioGateConfig,
+    discovered: set[str],
+    diags: list[AudioDiagnostic],
+) -> int:
+    if not cfg.sha256_ledger_path:
+        return 0
+    ledger_file = root / cfg.sha256_ledger_path
+    if not ledger_file.is_file():
+        diags.append(AudioDiagnostic(
+            cfg.sha256_ledger_path,
+            "AUD008",
+            f"Configured SHA-256 audio ledger not found: '{cfg.sha256_ledger_path}'.",
+        ))
+        return 0
+    try:
+        raw = json.loads(ledger_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", f"Invalid SHA-256 ledger JSON: {exc}"))
+        return 0
+
+    expected_map: dict[str, str] = {}
+    if isinstance(raw, dict):
+        if isinstance(raw.get("files"), list):
+            for idx, item in enumerate(raw["files"]):
+                if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not isinstance(item.get("sha256"), str):
+                    diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", f"Ledger files[{idx}] requires string 'path' and 'sha256'."))
+                    continue
+                expected_map[item["path"].strip().replace("\\", "/").lstrip("/")] = item["sha256"].strip().lower()
+        elif isinstance(raw.get("assets"), dict):
+            for k, v in raw["assets"].items():
+                if isinstance(k, str) and isinstance(v, str):
+                    expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
+        else:
+            for k, v in raw.items():
+                if isinstance(k, str) and isinstance(v, str):
+                    expected_map[k.strip().replace("\\", "/").lstrip("/")] = v.strip().lower()
+    else:
+        diags.append(AudioDiagnostic(cfg.sha256_ledger_path, "AUD008", "SHA-256 ledger root must be a JSON object."))
+        return 0
+
+    resolved_root = root.resolve()
+    for rel_path, expected_hex in sorted(expected_map.items()):
+        target = (resolved_root / rel_path).resolve()
+        if not target.is_relative_to(resolved_root) or not target.is_file():
+            diags.append(AudioDiagnostic(rel_path, "AUD008", f"Ledger audio asset '{rel_path}' is missing on disk."))
+            continue
+        actual_hex = hashlib.sha256(target.read_bytes()).hexdigest().lower()
+        if actual_hex != expected_hex:
+            diags.append(AudioDiagnostic(
+                rel_path,
+                "AUD008",
+                f"SHA-256 mismatch for '{rel_path}': expected {expected_hex[:12]}..., actual {actual_hex[:12]}....",
+            ))
+
+    if cfg.require_all_in_ledger:
+        for unledgered in sorted(discovered - set(expected_map)):
+            diags.append(AudioDiagnostic(
+                unledgered,
+                "AUD008",
+                f"Audio asset '{unledgered}' is missing from SHA-256 ledger '{cfg.sha256_ledger_path}'.",
+            ))
+    return len(expected_map)
+
+
+def _check_ffmpeg_lufs(
+    root: Path,
+    cfg: AudioGateConfig,
+    discovered: set[str],
+    diags: list[AudioDiagnostic],
+    ffmpeg_runner: Callable[[list[str]], tuple[int, str]] | None = None,
+) -> tuple[int, int]:
+    if not cfg.check_ffmpeg_lufs:
+        return 0, 0
+    if ffmpeg_runner is None and shutil.which(cfg.ffmpeg_bin) is None:
+        if cfg.ffmpeg_missing_behavior == "error":
+            diags.append(AudioDiagnostic(
+                cfg.audio_dirs[0] if cfg.audio_dirs else ".",
+                "AUD009",
+                f"Configured ffmpeg executable '{cfg.ffmpeg_bin}' not found on PATH for EBU R128 LUFS check.",
+            ))
+        return 0, 1
+
+    exts = tuple(e.lower() if e.startswith(".") else f".{e.lower()}" for e in cfg.lufs_target_extensions)
+    analyzed = 0
+    for rel in sorted(discovered):
+        path = root / rel
+        if path.suffix.lower() not in exts:
+            continue
+        cmd = [cfg.ffmpeg_bin, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"]
+        if ffmpeg_runner is not None:
+            rc, stderr_text = ffmpeg_runner(cmd)
+        else:
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                    check=False,
+                )
+                rc, stderr_text = proc.returncode, proc.stderr or ""
+            except (OSError, subprocess.SubprocessError) as exc:
+                diags.append(AudioDiagnostic(rel, "AUD009", f"ffmpeg EBU R128 invocation failed: {exc}"))
+                continue
+        if rc != 0:
+            diags.append(AudioDiagnostic(rel, "AUD009", f"ffmpeg EBU R128 analysis failed with exit {rc}."))
+            continue
+        analyzed += 1
+        i_matches = _EBUR128_INTEGRATED_RE.findall(stderr_text)
+        p_matches = _EBUR128_PEAK_RE.findall(stderr_text)
+        if not i_matches:
+            diags.append(AudioDiagnostic(rel, "AUD009", "ffmpeg EBU R128 output did not include integrated loudness (I: ... LUFS)."))
+            continue
+        integrated = float(i_matches[-1])
+        if cfg.min_integrated_lufs is not None and integrated < cfg.min_integrated_lufs:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD009",
+                f"Integrated loudness {integrated:.1f} LUFS is below minimum {cfg.min_integrated_lufs:.1f} LUFS.",
+            ))
+        if cfg.max_integrated_lufs is not None and integrated > cfg.max_integrated_lufs:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD009",
+                f"Integrated loudness {integrated:.1f} LUFS exceeds maximum {cfg.max_integrated_lufs:.1f} LUFS.",
+            ))
+        if cfg.max_true_peak_dbtp is not None and p_matches:
+            true_peak = float(p_matches[-1])
+            if true_peak > cfg.max_true_peak_dbtp:
+                diags.append(AudioDiagnostic(
+                    rel,
+                    "AUD009",
+                    f"True peak {true_peak:.1f} dBTP exceeds maximum {cfg.max_true_peak_dbtp:.1f} dBTP.",
+                ))
+    return analyzed, 0
+
+
 def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDiagnostic]) -> None:
     try:
         audio_format, channels, sample_width, sample_rate, frame_count, frames = _read_wav_stream(path)
@@ -254,6 +574,7 @@ def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDi
             "AUD004",
             f"WAV DC offset {mean:+.4f} exceeds allowed tolerance +/-{cfg.max_dc_offset:.4f}.",
         ))
+    _inspect_wav_spectral(rel, samples, channels, sample_rate, cfg, diags)
 
 
 def _inspect_compressed_header(rel: str, path: Path, diags: list[AudioDiagnostic]) -> None:
@@ -466,8 +787,9 @@ def check_audio_gate(
     config: AudioGateConfig | None = None,
     *,
     extra_rules: Mapping[str, AudioRuleFn] | Sequence[AudioRuleFn] | None = None,
+    ffmpeg_runner: Callable[[list[str]], tuple[int, str]] | None = None,
 ) -> tuple[list[AudioDiagnostic], dict[str, int]]:
-    """Run AUD001..AUD006 acoustic, header, file-size, and cue-manifest checks plus custom rules."""
+    """Run AUD001..AUD009 acoustic, spectral FFT, SHA-256 ledger, opt-in LUFS, and manifest checks plus custom rules."""
     cfg = config or AudioGateConfig()
     diags: list[AudioDiagnostic] = []
     discovered: set[str] = set()
@@ -503,6 +825,8 @@ def check_audio_gate(
                 _inspect_compressed_header(rel, path, diags)
 
     cues_checked, tracks_checked = _check_manifest(root, cfg, discovered, diags)
+    ledger_checked = _check_sha256_ledger(root, cfg, discovered, diags)
+    lufs_analyzed, ffmpeg_skipped = _check_ffmpeg_lufs(root, cfg, discovered, diags, ffmpeg_runner=ffmpeg_runner)
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:
         diags.extend(rule_fn(root, cfg))
@@ -513,6 +837,9 @@ def check_audio_gate(
         "wavFilesAnalyzed": wav_checked,
         "manifestCuesChecked": cues_checked,
         "manifestTracksChecked": tracks_checked,
+        "ledgerEntriesChecked": ledger_checked,
+        "lufsFilesAnalyzed": lufs_analyzed,
+        "ffmpegSkipped": ffmpeg_skipped,
         "customRulesExecuted": len(custom_rules),
     }
     return diags, stats

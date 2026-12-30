@@ -775,6 +775,141 @@ def run_test(
     return 0
 
 
+def run_suite(
+    cfg: GameToolsConfig,
+    suite_name: str | None,
+    *,
+    list_only: bool = False,
+    as_json: bool = False,
+    out_dir: Path | None = None,
+    timeout: int | None = None,
+    no_build: bool | None = None,
+    env_overrides: dict[str, str] | None = None,
+    dotnet_env: tuple[str, dict[str, str]] | None = None,
+) -> int:
+    """Execute or list declarative test/simulation suites configured under ``[suites.<name>]``."""
+    if list_only:
+        entries = [
+            {
+                "name": name,
+                "description": s.description,
+                "category": s.category,
+                "filter": s.filter,
+                "project": s.project,
+                "command": list(s.command),
+                "outDir": s.out_dir,
+                "timeout": s.timeout,
+            }
+            for name, s in sorted(cfg.suites.items())
+        ]
+        if as_json:
+            print(json.dumps({"suites": entries}, indent=2, ensure_ascii=False))
+        else:
+            if not entries:
+                print("No [suites.<name>] configured in game_tools.toml.")
+            for item in entries:
+                mode = (
+                    f"category={item['category']}"
+                    if item["category"]
+                    else (f"filter={item['filter']}" if item["filter"] else "command")
+                )
+                desc = f" — {item['description']}" if item["description"] else ""
+                print(f"{item['name']} ({mode}){desc}")
+        return 0
+
+    if not suite_name or not suite_name.strip():
+        raise ToolError("run-suite requires a suite name (or pass --list to inspect configured suites).")
+    suite = cfg.suites.get(suite_name)
+    if suite is None:
+        available = ", ".join(sorted(cfg.suites)) or "(none)"
+        raise ToolError(f"Unknown suite {suite_name!r}. Configured suites: {available}.")
+
+    effective_timeout = timeout if timeout is not None else suite.timeout
+    effective_out: Path | None = (
+        out_dir
+        if out_dir is not None
+        else (Path(suite.out_dir) if suite.out_dir else None)
+    )
+    merged_env = dict(suite.env)
+    if env_overrides:
+        merged_env.update(env_overrides)
+
+    if suite.command:
+        base_env = dict(os.environ)
+        needs_dotnet = any("{dotnet}" in tok for tok in suite.command)
+        dotnet_bin = ""
+        if needs_dotnet:
+            dotnet_bin, dotnet_run_env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
+            base_env = dict(dotnet_run_env)
+        resolved_out: Path | None = None
+        if effective_out is not None:
+            resolved_out = (
+                effective_out.resolve()
+                if effective_out.is_absolute()
+                else (cfg.root / effective_out).resolve()
+            )
+            resolved_out.mkdir(parents=True, exist_ok=True)
+            for expected in suite.expected_files:
+                (resolved_out / expected).unlink(missing_ok=True)
+            if suite.report_dir_env:
+                merged_env[suite.report_dir_env] = str(resolved_out)
+        base_env.update(merged_env)
+        replacements = {
+            "{python}": sys.executable,
+            "{dotnet}": dotnet_bin,
+            "{root}": str(cfg.root),
+            "{out_dir}": str(resolved_out) if resolved_out is not None else "",
+        }
+        argv: list[str] = []
+        for token in suite.command:
+            expanded = token
+            for placeholder, val in replacements.items():
+                expanded = expanded.replace(placeholder, val)
+            argv.append(expanded)
+        execute(cfg, argv, base_env, f"suite-{suite.name}", effective_timeout)
+        if resolved_out is not None and suite.expected_files:
+            missing = [f for f in suite.expected_files if not (resolved_out / f).is_file()]
+            if missing:
+                raise ToolError(
+                    f"suite-{suite.name} completed without expected file(s) in {resolved_out}: {', '.join(missing)}"
+                )
+        return 0
+
+    dotnet, env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
+    if suite.project:
+        proj_path = cfg.resolve_path(suite.project)
+        if not proj_path.is_file():
+            raise ToolError(f"Suite {suite.name!r} project not found: {proj_path}")
+        targets: tuple[Path, ...] = (proj_path,)
+    else:
+        targets = cfg.resolve_test_projects()
+    if not targets:
+        raise ToolError(f"No C# test projects matched {cfg.project.tests_csproj!r} for suite {suite.name!r}.")
+
+    effective_no_build = suite.no_build if no_build is None else no_build
+    exec_cb = _make_execute_callback(cfg)
+    for proj in targets:
+        test_runners.run_nunit_category_suite(
+            cfg.root,
+            proj,
+            suite.category,
+            dotnet,
+            env,
+            configuration=suite.configuration,
+            filter_expr=suite.filter or None,
+            env_overrides=merged_env or None,
+            out_dir=effective_out,
+            report_dir_env=suite.report_dir_env,
+            expected_files=suite.expected_files,
+            timeout=effective_timeout,
+            no_build=effective_no_build,
+            execute_fn=exec_cb,
+            label=f"suite-{suite.name}-{proj.stem}",
+            require_executed_tests=suite.verify_trx,
+        )
+    return 0
+
+
 def run_import(cfg: GameToolsConfig, timeout: int, *, dotnet_env: tuple[str, dict[str, str]] | None = None) -> int:
     """Run headless Godot ``--editor --import`` under checkout session lock."""
     dotnet, env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
