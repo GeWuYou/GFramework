@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 375 |
+| Documented Types | 391 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -25,12 +25,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 42 |
-| [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 6 |
+| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 50 |
+| [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 8 |
 | [`GFramework.Godot.Content`](#ns-gframework-godot-content) | 4 |
 | [`GFramework.Godot.Coroutine`](#ns-gframework-godot-coroutine) | 9 |
 | [`GFramework.Godot.Data`](#ns-gframework-godot-data) | 10 |
-| [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 17 |
+| [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 21 |
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
@@ -39,7 +39,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
-| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 11 |
+| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 13 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
 | [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
@@ -52,6 +52,23 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
+
+### `AudioAmbientChannelManager` {#type-gframework-godot-audio-audioambientchannelmanager}
+
+`public sealed class AudioAmbientChannelManager`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioAmbientChannelManager(Func<string, IAudioAmbientVoiceSink> sinkFactory, float silentDb, float fadeOutRate, float fadeInRate)` | — |
+| Property | `int ChannelCount { get; }` | — |
+| Property | `IReadOnlyList<string> ChannelNames { get; }` | — |
+| Method | `bool StopChannel(string channel, bool immediate)` | — |
+| Method | `bool TryGetFader(string channel, out AudioAmbientFader? fader)` | — |
+| Method | `string? GetRequestedTrack(string channel)` | — |
+| Method | `void ResetAll()` | — |
+| Method | `void SetChannelTrack(string channel, string? trackId, float targetGainDb)` | — |
+| Method | `void StopAll(bool immediate)` | — |
+| Method | `void Update(float deltaSeconds)` | — |
 
 ### `AudioAmbientFader` {#type-gframework-godot-audio-audioambientfader}
 
@@ -155,16 +172,22 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int BgmCount { get; }` | — |
 | Property | `int Count { get; }` | — |
 | Property | `int SampleRate { get; }` | — |
+| Property | `IReadOnlyDictionary<string, string> PrefixVoiceGroupRules { get; }` | — |
 | Method | `AudioCueCatalog LoadFromJson(string json, uint seed)` | — |
 | Method | `AudioManifestMergeResult MergeManifestJson(string json)` | — |
+| Method | `bool RemovePrefixVoiceGroupRule(string prefix)` | — |
 | Method | `bool TryGetAmbientDefinition(string trackId, out AudioTrackDefinition? definition)` | — |
 | Method | `bool TryGetBgmDefinition(string trackId, out AudioTrackDefinition? definition)` | — |
 | Method | `bool TryGetDefinition(string cueId, out AudioCueDefinition? definition)` | — |
+| Method | `bool TryResolvePrefixVoiceGroup(string cueId, out string? voiceGroup)` | — |
 | Method | `int SelectNextVariantIndex(string cueId, int variantCount)` | — |
 | Method | `IReadOnlyList<AudioCueDefinition> MergeJson(string json)` | — |
+| Method | `string ResolveVoiceGroup(string cueId, string fallbackVoiceGroup)` | — |
+| Method | `void ClearPrefixVoiceGroupRules()` | — |
 | Method | `void Register(AudioCueDefinition definition)` | — |
 | Method | `void RegisterAmbientDefinition(AudioTrackDefinition definition)` | — |
 | Method | `void RegisterBgmDefinition(AudioTrackDefinition definition)` | — |
+| Method | `void RegisterPrefixVoiceGroupRule(string prefix, string voiceGroup)` | — |
 | Method | `void ResetSelectionState()` | — |
 
 ### `AudioCueDefinition` {#type-gframework-godot-audio-audiocuedefinition}
@@ -188,6 +211,40 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string VoiceGroup { get; init; }` | — |
 | Property | `string? BusOverride { get; init; }` | — |
 | Property | `ulong MinIntervalMsec { get; init; }` | — |
+
+### `AudioCueFrameDeduplicator` {#type-gframework-godot-audio-audiocueframededuplicator}
+
+`public sealed class AudioCueFrameDeduplicator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioCueFrameDeduplicator()` | — |
+| Property | `bool IsFrameActive { get; }` | — |
+| Property | `int PendingCount { get; }` | — |
+| Property | `long DeduplicatedCount { get; }` | — |
+| Method | `bool EnqueueSpatial(AudioCuePlayRequest request, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialResult spatialResult, float gainDbOffset, AudioCueOptions? cueOptions, AudioSpatialOptions? spatialOptions)` | — |
+| Method | `bool EnqueueStandard(AudioCuePlayRequest request)` | — |
+| Method | `bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | — |
+| Method | `int EndFrame(Action<AudioCuePlayRequest> dispatchStandard, Action<AudioCueFrameDeduplicator.PendingFrameCue>? dispatchSpatial)` | — |
+| Method | `void BeginFrame()` | — |
+| Method | `void Reset()` | — |
+
+### `AudioCueFrameDeduplicator.PendingFrameCue` {#type-gframework-godot-audio-audiocueframededuplicator-pendingframecue}
+
+`public readonly struct AudioCueFrameDeduplicator.PendingFrameCue`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PendingFrameCue(AudioCuePlayRequest Request, bool IsSpatial, Vector2 WorldPosition, Vector2 ListenerPosition, AudioSpatialResult SpatialResult, float GainDbOffset, AudioCueOptions? CueOptions, AudioSpatialOptions? SpatialOptions, long ArrivalOrder)` | — |
+| Property | `AudioCueOptions? CueOptions { get; init; }` | — |
+| Property | `AudioCuePlayRequest Request { get; init; }` | — |
+| Property | `AudioSpatialOptions? SpatialOptions { get; init; }` | — |
+| Property | `AudioSpatialResult SpatialResult { get; init; }` | — |
+| Property | `bool IsSpatial { get; init; }` | — |
+| Property | `float GainDbOffset { get; init; }` | — |
+| Property | `long ArrivalOrder { get; init; }` | — |
+| Property | `Vector2 ListenerPosition { get; init; }` | — |
+| Property | `Vector2 WorldPosition { get; init; }` | — |
 
 ### `AudioCuePlayRequest` {#type-gframework-godot-audio-audiocueplayrequest}
 
@@ -243,6 +300,43 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `AudioMuteChangedEventArgs(bool isMuted)` | — |
 | Property | `bool IsMuted { get; }` | — |
+
+### `AudioPlaybackHistoryBuffer` {#type-gframework-godot-audio-audioplaybackhistorybuffer}
+
+`public sealed class AudioPlaybackHistoryBuffer`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioPlaybackHistoryBuffer(int capacity)` | — |
+| Property | `bool IsEnabled { get; }` | — |
+| Property | `int Capacity { get; }` | — |
+| Property | `int Count { get; }` | — |
+| Property | `long LatestSequence { get; }` | — |
+| Method | `AudioPlaybackRecord[] GetSince(long sinceSequence)` | — |
+| Method | `AudioPlaybackRecord[] Snapshot()` | — |
+| Method | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason)` | — |
+| Method | `void Clear(bool resetSequence)` | — |
+| Method | `void Resize(int capacity)` | — |
+
+### `AudioPlaybackRecord` {#type-gframework-godot-audio-audioplaybackrecord}
+
+`public readonly struct AudioPlaybackRecord`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioPlaybackRecord(long Sequence, ulong TimestampMsec, string CueId, string VoiceGroup, int ChannelIndex, float EffectiveGainDb, float PitchScale, float Pan, bool IsSpatial2D, bool PlaybackSuppressed, bool Admitted, string? OutcomeReason)` | — |
+| Property | `bool Admitted { get; init; }` | — |
+| Property | `bool IsSpatial2D { get; init; }` | — |
+| Property | `bool PlaybackSuppressed { get; init; }` | — |
+| Property | `float EffectiveGainDb { get; init; }` | — |
+| Property | `float Pan { get; init; }` | — |
+| Property | `float PitchScale { get; init; }` | — |
+| Property | `int ChannelIndex { get; init; }` | — |
+| Property | `long Sequence { get; init; }` | — |
+| Property | `string CueId { get; init; }` | — |
+| Property | `string VoiceGroup { get; init; }` | — |
+| Property | `string? OutcomeReason { get; init; }` | — |
+| Property | `ulong TimestampMsec { get; init; }` | — |
 
 ### `AudioPlaybackTelemetry` {#type-gframework-godot-audio-audioplaybacktelemetry}
 
@@ -331,6 +425,34 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string TrackId { get; init; }` | — |
 | Property | `string? BusOverride { get; init; }` | — |
 
+### `AudioTrackGainMode` {#type-gframework-godot-audio-audiotrackgainmode}
+
+`public enum AudioTrackGainMode`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AbsoluteOverride` | — |
+| Field | `RelativeToDefinition` | — |
+
+### `AudioVoiceDispatchedEventArgs` {#type-gframework-godot-audio-audiovoicedispatchedeventargs}
+
+`public sealed class AudioVoiceDispatchedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioVoiceDispatchedEventArgs(AudioCuePlayRequest request, int channelIndex, AudioStreamPlayer standardPlayer, string resolvedBusName, float effectiveGainDb, float pitchScale)` | — |
+| Constructor | `AudioVoiceDispatchedEventArgs(AudioCuePlayRequest request, int channelIndex, AudioStreamPlayer2D spatialPlayer, string resolvedBusName, float effectiveGainDb, float pitchScale, Vector2 worldPosition)` | — |
+| Property | `AudioCuePlayRequest Request { get; }` | — |
+| Property | `AudioStreamPlayer2D? SpatialPlayer { get; }` | — |
+| Property | `AudioStreamPlayer? StandardPlayer { get; }` | — |
+| Property | `bool IsSpatial2D { get; }` | — |
+| Property | `float EffectiveGainDb { get; }` | — |
+| Property | `float PitchScale { get; }` | — |
+| Property | `int ChannelIndex { get; }` | — |
+| Property | `Node? PlayerNode { get; }` | — |
+| Property | `string ResolvedBusName { get; }` | — |
+| Property | `Vector2? WorldPosition { get; }` | — |
+
 ### `AudioVoiceGroupConfig` {#type-gframework-godot-audio-audiovoicegroupconfig}
 
 `public sealed class AudioVoiceGroupConfig`
@@ -411,6 +533,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `GodotAudioService()` | — |
 | Constructor | `GodotAudioService(GodotAudioServiceOptions options)` | — |
 | Property | `AudioCueCatalog Catalog { get; }` | — |
+| Property | `AudioCueFrameDeduplicator FrameDeduplicator { get; }` | — |
+| Property | `AudioPlaybackHistoryBuffer PlaybackHistory { get; }` | — |
 | Property | `AudioPlaybackTelemetry Telemetry { get; }` | — |
 | Property | `AudioStreamPlayer? AmbientPlayer { get; }` | — |
 | Property | `bool IsMuted { get; }` | — |
@@ -418,8 +542,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsPlaybackSuspended { get; }` | — |
 | Property | `int AdmittedCueCount { get; }` | — |
 | Property | `IReadOnlyList<AudioStreamPlayer> BgmPlayers { get; }` | — |
+| Property | `IReadOnlyList<string> NamedAmbientChannels { get; }` | — |
 | Property | `string? RequestedAmbient { get; }` | — |
 | Property | `string? RequestedBgm { get; }` | — |
+| Method | `AudioPlaybackRecord[] GetRecentPlaybackRecords()` | — |
 | Method | `bool HasAmbient(string trackId)` | — |
 | Method | `bool HasBgm(string trackId)` | — |
 | Method | `bool HasSfx(string cueId)` | — |
@@ -437,34 +563,47 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)` | — |
 | Method | `bool TryLoadAmbient(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
 | Method | `bool TryLoadBgm(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
+| Method | `bool UnregisterBusEffectsController(GodotAudioBusEffectsController? controller)` | — |
+| Method | `int EndFrame()` | — |
 | Method | `int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds)` | — |
 | Method | `int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader)` | — |
 | Method | `int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream?>? streamLoader)` | — |
 | Method | `string ResolveBus(string preferredBus)` | — |
+| Method | `string? GetRequestedAmbient(string channel)` | — |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
+| Method | `void BeginFrame()` | — |
 | Method | `void ConfigureOptions(GodotAudioServiceOptions options)` | — |
 | Method | `void EnsureActiveStreamsAlive()` | — |
 | Method | `void OnAudioProcess(double delta)` | — |
 | Method | `void OnAudioReady()` | — |
+| Method | `void OnSpatial2DVoiceDispatched(AudioStreamPlayer2D player, AudioCuePlayRequest request, Vector2 worldPosition)` | — |
 | Method | `void OnVoiceDispatched(AudioStreamPlayer player, AudioCuePlayRequest request)` | — |
+| Method | `void OnVoiceDispatched(AudioVoiceDispatchedEventArgs args)` | — |
 | Method | `void RegisterAmbient(string trackId, AudioStream stream)` | — |
 | Method | `void RegisterBgm(string trackId, AudioStream stream)` | — |
+| Method | `void RegisterBusEffectsController(GodotAudioBusEffectsController controller)` | — |
 | Method | `void RegisterSfx(string cueId, AudioStream stream)` | — |
 | Method | `void RegisterSfxVariants(string cueId, IReadOnlyList<AudioStream> streams)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SetAmbient(string channel, string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | — |
 | Method | `void SetAmbient(string? trackId, float targetGainDb)` | — |
+| Method | `void SetAmbient(string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | — |
+| Method | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
 | Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
 | Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
 | Method | `void SetMuted(bool muted)` | — |
 | Method | `void SetPlaybackSuspended(bool suspended)` | — |
 | Method | `void Shutdown()` | — |
+| Method | `void StopAllAmbientChannels(bool immediate)` | — |
 | Method | `void StopAmbient(bool immediate)` | — |
+| Method | `void StopAmbient(string channel, bool immediate)` | — |
 | Method | `void ToggleMute()` | — |
 | Event | `event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted` | — |
 | Event | `event EventHandler<AudioMuteChangedEventArgs>? MuteChanged` | — |
+| Event | `event EventHandler<AudioVoiceDispatchedEventArgs>? VoiceDispatched` | — |
 
 ### `GodotAudioService.GodotInternal` {#type-gframework-godot-audio-godotaudioservice-godotinternal}
 
@@ -491,17 +630,21 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName ApplyFadeChannelVolume` | Cached name for the 'ApplyFadeChannelVolume' method. |
 | Field | `static readonly StringName ApplyInitialSuspensionState` | Cached name for the 'ApplyInitialSuspensionState' method. |
+| Field | `static readonly StringName BeginFrame` | Cached name for the 'BeginFrame' method. |
 | Field | `static readonly StringName CancelVoiceFadeForChannel` | Cached name for the 'CancelVoiceFadeForChannel' method. |
 | Field | `static readonly StringName ComputePanOffsetX` | Cached name for the 'ComputePanOffsetX' method. |
 | Field | `static readonly StringName ComputeUnscaledDeltaSeconds` | Cached name for the 'ComputeUnscaledDeltaSeconds' method. |
 | Field | `static readonly StringName CountActiveSfxVoices` | Cached name for the 'CountActiveSfxVoices' method. |
-| Field | `static readonly StringName DispatchSpatial2DVoice` | Cached name for the 'DispatchSpatial2DVoice' method. |
 | Field | `static readonly StringName EnableLoopIfSupported` | Cached name for the 'EnableLoopIfSupported' method. |
+| Field | `static readonly StringName EndFrame` | Cached name for the 'EndFrame' method. |
 | Field | `static readonly StringName EnsureActiveStreamsAlive` | Cached name for the 'EnsureActiveStreamsAlive' method. |
+| Field | `static readonly StringName EnsureSpatial2DPlayerForChannel` | Cached name for the 'EnsureSpatial2DPlayerForChannel' method. |
+| Field | `static readonly StringName EnsureSpatial2DPoolSlots` | Cached name for the 'EnsureSpatial2DPoolSlots' method. |
 | Field | `static readonly StringName FadeOutSpatial2DVoiceGroup` | Cached name for the 'FadeOutSpatial2DVoiceGroup' method. |
 | Field | `static readonly StringName FadeOutStandardVoiceGroup` | Cached name for the 'FadeOutStandardVoiceGroup' method. |
 | Field | `static readonly StringName FadeOutVoiceGroup` | Cached name for the 'FadeOutVoiceGroup' method. |
 | Field | `static readonly StringName GetOrCreateBusStringName` | Cached name for the 'GetOrCreateBusStringName' method. |
+| Field | `static readonly StringName GetRequestedAmbient` | Cached name for the 'GetRequestedAmbient' method. |
 | Field | `static readonly StringName HasAmbient` | Cached name for the 'HasAmbient' method. |
 | Field | `static readonly StringName HasBgm` | Cached name for the 'HasBgm' method. |
 | Field | `static readonly StringName HasSfx` | Cached name for the 'HasSfx' method. |
@@ -517,6 +660,9 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName OnAudioReady` | Cached name for the 'OnAudioReady' method. |
 | Field | `static readonly StringName PlaySfx` | Cached name for the 'PlaySfx' method. |
 | Field | `static readonly StringName ReadEffectiveMuteState` | Cached name for the 'ReadEffectiveMuteState' method. |
+| Field | `static readonly StringName RecordAdmittedPlay` | Cached name for the 'RecordAdmittedPlay' method. |
+| Field | `static readonly StringName RecordPlaybackHistory` | Cached name for the 'RecordPlaybackHistory' method. |
+| Field | `static readonly StringName RecordRejectedPlay` | Cached name for the 'RecordRejectedPlay' method. |
 | Field | `static readonly StringName RegisterAmbient` | Cached name for the 'RegisterAmbient' method. |
 | Field | `static readonly StringName RegisterBgm` | Cached name for the 'RegisterBgm' method. |
 | Field | `static readonly StringName RegisterSfx` | Cached name for the 'RegisterSfx' method. |
@@ -525,15 +671,23 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ResolveCurrentListenerPosition2D` | Cached name for the 'ResolveCurrentListenerPosition2D' method. |
 | Field | `static readonly StringName ResolveCurrentPanSpanPixels` | Cached name for the 'ResolveCurrentPanSpanPixels' method. |
 | Field | `static readonly StringName ResumeSuspendedPlayers` | Cached name for the 'ResumeSuspendedPlayers' method. |
+| Field | `static readonly StringName ReviveNamedAmbientChannels` | Cached name for the 'ReviveNamedAmbientChannels' method. |
 | Field | `static readonly StringName SetAmbient` | Cached name for the 'SetAmbient' method. |
 | Field | `static readonly StringName SetMuted` | Cached name for the 'SetMuted' method. |
 | Field | `static readonly StringName SetPlaybackSuspended` | Cached name for the 'SetPlaybackSuspended' method. |
+| Field | `static readonly StringName ShouldAllocateSpatial2DEagerly` | Cached name for the 'ShouldAllocateSpatial2DEagerly' method. |
+| Field | `static readonly StringName ShouldLazyCreateSpatial2DPlayer` | Cached name for the 'ShouldLazyCreateSpatial2DPlayer' method. |
 | Field | `static readonly StringName ShouldReviveStream` | Cached name for the 'ShouldReviveStream' method. |
 | Field | `static readonly StringName ShouldUseSpatialPanning` | Cached name for the 'ShouldUseSpatialPanning' method. |
 | Field | `static readonly StringName Shutdown` | Cached name for the 'Shutdown' method. |
+| Field | `static readonly StringName StartAmbientOnPlayer` | Cached name for the 'StartAmbientOnPlayer' method. |
+| Field | `static readonly StringName StopAllAmbientChannels` | Cached name for the 'StopAllAmbientChannels' method. |
 | Field | `static readonly StringName StopAmbient` | Cached name for the 'StopAmbient' method. |
+| Field | `static readonly StringName StopAmbientPlayer` | Cached name for the 'StopAmbientPlayer' method. |
 | Field | `static readonly StringName StopAmbientPlayerImmediate` | Cached name for the 'StopAmbientPlayerImmediate' method. |
+| Field | `static readonly StringName StopAndClearNamedAmbientPlayers` | Cached name for the 'StopAndClearNamedAmbientPlayers' method. |
 | Field | `static readonly StringName StopAndClearPlayers` | Cached name for the 'StopAndClearPlayers' method. |
+| Field | `static readonly StringName StopAndClearSpatialPlayers` | Cached name for the 'StopAndClearSpatialPlayers' method. |
 | Field | `static readonly StringName StopCompanionSpatialPlayer` | Cached name for the 'StopCompanionSpatialPlayer' method. |
 | Field | `static readonly StringName StopCompanionStandardPlayer` | Cached name for the 'StopCompanionStandardPlayer' method. |
 | Field | `static readonly StringName StopFadeChannel` | Cached name for the 'StopFadeChannel' method. |
@@ -604,12 +758,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float Spatial2DPanningStrength { get; set; }` | — |
 | Property | `float StreamLivenessWatchdogIntervalSeconds { get; set; }` | — |
 | Property | `IList<AudioVoiceGroupConfig> VoiceGroups { get; set; }` | — |
+| Property | `int PlaybackHistoryCapacity { get; set; }` | — |
 | Property | `int Spatial2DPoolSize { get; set; }` | — |
+| Property | `Spatial2DPoolMode Spatial2DPoolMode { get; set; }` | — |
 | Property | `string AmbientBusName { get; set; }` | — |
 | Property | `string MasterBusName { get; set; }` | — |
 | Property | `string MusicBusName { get; set; }` | — |
 | Property | `string Spatial2DBusName { get; set; }` | — |
 | Property | `uint PitchRngSeed { get; set; }` | — |
+| Property | `ulong PerFrameCueDedupWindowMsec { get; set; }` | — |
 | Method | `GodotAudioServiceOptions ApplyBusMap(AudioBusMap busMap)` | — |
 | Method | `GodotAudioServiceOptions FromBusMap(AudioBusMap busMap)` | — |
 | Method | `void Reset()` | — |
@@ -831,7 +988,29 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `Square` | — |
 | Field | `Triangle` | — |
 
+### `Spatial2DPoolMode` {#type-gframework-godot-audio-spatial2dpoolmode}
+
+`public enum Spatial2DPoolMode`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Disabled` | — |
+| Field | `Eager` | — |
+| Field | `LazyOnDemand` | — |
+
 ## `GFramework.Godot.Camera` {#ns-gframework-godot-camera}
+
+### `CameraInputModifiers` {#type-gframework-godot-camera-camerainputmodifiers}
+
+`public enum CameraInputModifiers`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Alt` | — |
+| Field | `Ctrl` | — |
+| Field | `Meta` | — |
+| Field | `None` | — |
+| Field | `Shift` | — |
 
 ### `GodotTopDownCamera2D` {#type-gframework-godot-camera-godottopdowncamera2d}
 
@@ -854,16 +1033,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float ZoomSpeedScale { get; }` | — |
 | Property | `GodotTopDownCameraOptions Options { get; set; }` | — |
 | Property | `Rect2 WorldBounds { get; }` | — |
+| Method | `bool IsModifierSuppressed(CameraInputModifiers activeModifiers, CameraInputModifiers globalSuppressModifiers, CameraInputModifiers actionSuppressModifiers)` | — |
 | Method | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | — |
 | Method | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | — |
 | Method | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | — |
+| Method | `CameraInputModifiers CombineModifiers(bool ctrlPressed, bool altPressed, bool shiftPressed, bool metaPressed)` | — |
 | Method | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | — |
 | Method | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | — |
 | Method | `float ComputePostJumpCooldownRemaining(float currentCooldownSeconds, float deltaSeconds)` | — |
 | Method | `float StepExponentialZoom(float currentZoom, float targetZoom, float speed, float deltaSeconds, float snapThreshold)` | — |
 | Method | `Rect2 GetVisibleWorldRect()` | — |
+| Method | `TopDownCameraProbeSnapshot CaptureProbeSnapshot()` | — |
 | Method | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | — |
 | Method | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds, bool hasActiveSmoothPanTween)` | — |
+| Method | `ValueTuple<Vector2, float, float, float> StepDeterministicFrame(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, CameraInputModifiers activeModifiers, bool isInputBlocked, bool isTextInputFocused, float panSpeedScale, float edgePanCooldownRemaining)` | — |
 | Method | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | — |
 | Method | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | — |
 | Method | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | — |
@@ -884,6 +1067,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SetCameraImmediate(Vector2 worldPos, float zoom)` | — |
 | Method | `void SetInputBlocked(bool blocked)` | — |
+| Method | `void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport)` | — |
 | Method | `void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)` | — |
 | Method | `void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)` | — |
 | Method | `void SmoothPanToWorld(Vector2 worldPos, float durationSeconds)` | — |
@@ -927,6 +1111,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ClampPosition` | Cached name for the 'ClampPosition' method. |
 | Field | `static readonly StringName ClampToBounds` | Cached name for the 'ClampToBounds' method. |
 | Field | `static readonly StringName ClearDragState` | Cached name for the 'ClearDragState' method. |
+| Field | `static readonly StringName CombineModifiers` | Cached name for the 'CombineModifiers' method. |
 | Field | `static readonly StringName ComputeCursorAnchoredZoomPosition` | Cached name for the 'ComputeCursorAnchoredZoomPosition' method. |
 | Field | `static readonly StringName ComputeEdgePanVector` | Cached name for the 'ComputeEdgePanVector' method. |
 | Field | `static readonly StringName ComputePostJumpCooldownRemaining` | Cached name for the 'ComputePostJumpCooldownRemaining' method. |
@@ -936,15 +1121,19 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName HandleMouseMotion` | Cached name for the 'HandleMouseMotion' method. |
 | Field | `static readonly StringName IsExternallySuppressed` | Cached name for the 'IsExternallySuppressed' method. |
 | Field | `static readonly StringName IsHoveringBlockingGui` | Cached name for the 'IsHoveringBlockingGui' method. |
+| Field | `static readonly StringName IsModifierSuppressed` | Cached name for the 'IsModifierSuppressed' method. |
 | Field | `static readonly StringName IsPanInputPressed` | Cached name for the 'IsPanInputPressed' method. |
 | Field | `static readonly StringName OnSmoothPanTweenFinished` | Cached name for the 'OnSmoothPanTweenFinished' method. |
 | Field | `static readonly StringName OnWindowFocusExited` | Cached name for the 'OnWindowFocusExited' method. |
 | Field | `static readonly StringName OnWindowMouseEntered` | Cached name for the 'OnWindowMouseEntered' method. |
 | Field | `static readonly StringName OnWindowMouseExited` | Cached name for the 'OnWindowMouseExited' method. |
 | Field | `static readonly StringName ReadArrowPanDirection` | Cached name for the 'ReadArrowPanDirection' method. |
+| Field | `static readonly StringName ReadCurrentKeyboardModifiers` | Cached name for the 'ReadCurrentKeyboardModifiers' method. |
+| Field | `static readonly StringName ReadEventModifiers` | Cached name for the 'ReadEventModifiers' method. |
 | Field | `static readonly StringName ReconcileStickyDragState` | Cached name for the 'ReconcileStickyDragState' method. |
 | Field | `static readonly StringName SetCameraImmediate` | Cached name for the 'SetCameraImmediate' method. |
 | Field | `static readonly StringName SetInputBlocked` | Cached name for the 'SetInputBlocked' method. |
+| Field | `static readonly StringName SetProbeWindowState` | Cached name for the 'SetProbeWindowState' method. |
 | Field | `static readonly StringName SetSpeedScales` | Cached name for the 'SetSpeedScales' method. |
 | Field | `static readonly StringName ShouldHandleActiveDragMotionInInput` | Cached name for the 'ShouldHandleActiveDragMotionInInput' method. |
 | Field | `static readonly StringName ShouldIgnoreWheelInput` | Cached name for the 'ShouldIgnoreWheelInput' method. |
@@ -1028,6 +1217,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool SuppressEdgePanOverGui { get; set; }` | — |
 | Property | `bool SuppressPanWhenTextInputFocused { get; set; }` | — |
 | Property | `bool ZoomTowardCursor { get; set; }` | — |
+| Property | `CameraInputModifiers SuppressDragModifiers { get; set; }` | — |
+| Property | `CameraInputModifiers SuppressInputModifiers { get; set; }` | — |
+| Property | `CameraInputModifiers SuppressKeyboardPanModifiers { get; set; }` | — |
+| Property | `CameraInputModifiers SuppressZoomModifiers { get; set; }` | — |
 | Property | `float AbsoluteMinZoom { get; set; }` | — |
 | Property | `float BoundsPaddingPx { get; set; }` | — |
 | Property | `float DefaultFrameZoom { get; set; }` | — |
@@ -1047,6 +1240,29 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string? PanLeftAction { get; set; }` | — |
 | Property | `string? PanRightAction { get; set; }` | — |
 | Property | `string? PanUpAction { get; set; }` | — |
+
+### `TopDownCameraProbeSnapshot` {#type-gframework-godot-camera-topdowncameraprobesnapshot}
+
+`public readonly struct TopDownCameraProbeSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TopDownCameraProbeSnapshot(Vector2 Position, float Zoom, float TargetZoom, float CurrentMinZoom, Rect2 WorldBounds, bool IsInputBlocked, bool IsDragging, bool EdgePanEnabled, bool EdgePanSuppressed, float EdgePanHoldTime, float EdgePanCooldownRemaining, bool IsMouseInWindow, bool HasSmoothPanTween, float PanSpeedScale, float ZoomSpeedScale)` | — |
+| Property | `bool EdgePanEnabled { get; init; }` | — |
+| Property | `bool EdgePanSuppressed { get; init; }` | — |
+| Property | `bool HasSmoothPanTween { get; init; }` | — |
+| Property | `bool IsDragging { get; init; }` | — |
+| Property | `bool IsInputBlocked { get; init; }` | — |
+| Property | `bool IsMouseInWindow { get; init; }` | — |
+| Property | `float CurrentMinZoom { get; init; }` | — |
+| Property | `float EdgePanCooldownRemaining { get; init; }` | — |
+| Property | `float EdgePanHoldTime { get; init; }` | — |
+| Property | `float PanSpeedScale { get; init; }` | — |
+| Property | `float TargetZoom { get; init; }` | — |
+| Property | `float Zoom { get; init; }` | — |
+| Property | `float ZoomSpeedScale { get; init; }` | — |
+| Property | `Rect2 WorldBounds { get; init; }` | — |
+| Property | `Vector2 Position { get; init; }` | — |
 
 ## `GFramework.Godot.Content` {#ns-gframework-godot-content}
 
@@ -1303,12 +1519,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotAssetCache(IGodotResourceLoaderBackend? backend, bool cacheMissing)` | — |
+| Property | `Action<string, Type>? OnMissingAsset { get; set; }` | — |
+| Property | `Func<string, Type, object?>? MissingAssetPlaceholderFactory { get; set; }` | — |
 | Property | `int CachedResourceCount { get; }` | — |
 | Property | `int CachedVariantCount { get; }` | — |
+| Property | `long MissingAssetCount { get; }` | — |
 | Method | `bool Invalidate(string resourcePath)` | — |
 | Method | `bool InvalidateMetadata<TKey, TValue>(TKey key)` | — |
 | Method | `bool InvalidateVariant<TKey, TValue>(TKey key)` | — |
+| Method | `bool TryComputeAtlasCellRect(int index, int columns, int cellWidth, int cellHeight, out Rect2 region, int? textureWidth, int? textureHeight)` | — |
 | Method | `bool TryGet<TResource>(string resourcePath, out TResource? resource)` | — |
+| Method | `bool TryGetAtlasCell(string resPath, int index, int columns, int cellWidth, int cellHeight, out AtlasTexture? texture)` | — |
 | Method | `bool TryGetAudioStream(string resourcePath, out AudioStream? stream)` | — |
 | Method | `bool TryGetFont(string resourcePath, out Font? font)` | — |
 | Method | `bool TryGetOrAddVariant<TKey, TValue>(TKey key, Func<TKey, TValue?> factory, out TValue? value)` | — |
@@ -1436,6 +1657,36 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string Content { get; init; }` | — |
 | Property | `string FileName { get; init; }` | — |
 
+### `DiagnosticSummaryOptions` {#type-gframework-godot-diagnostics-diagnosticsummaryoptions}
+
+`public sealed class DiagnosticSummaryOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DiagnosticSummaryOptions()` | — |
+| Property | `GodotEngineGaugePeaksSnapshot? EnginePeaks { get; set; }` | — |
+| Property | `int? ExportIndex { get; set; }` | — |
+| Property | `IReadOnlyDictionary<string, string>? ExtraMetadata { get; set; }` | — |
+| Property | `IReadOnlyDictionary<string, string>? WatermarkCounters { get; set; }` | — |
+| Property | `IReadOnlyList<string>? ExtraSections { get; set; }` | — |
+| Property | `long? LatestHitchSequence { get; set; }` | — |
+| Property | `long? TotalHitchCount { get; set; }` | — |
+| Property | `string? PreviousUncleanSummaryLine { get; set; }` | — |
+| Property | `string? SessionId { get; set; }` | — |
+
+### `EngineGaugePeakTracker` {#type-gframework-godot-diagnostics-enginegaugepeaktracker}
+
+`public sealed class EngineGaugePeakTracker`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `EngineGaugePeakTracker()` | — |
+| Method | `GodotEngineGaugePeaksSnapshot CaptureSnapshot()` | — |
+| Method | `void PublishToMonitor(IRuntimePerformanceMonitor monitor)` | — |
+| Method | `void RecordManagedMemoryOnly(double managedMemoryBytes, double workingSetBytes)` | — |
+| Method | `void RecordSample(double processMs, double physicsMs, double drawCalls, double primitives, double videoMemBytes, double objects, double nodes, double resources, double orphanNodes, double managedMemoryBytes, double workingSetBytes)` | — |
+| Method | `void Reset()` | — |
+
 ### `GodotDiagnosticEnvironmentCollector` {#type-gframework-godot-diagnostics-godotdiagnosticenvironmentcollector}
 
 `public static class GodotDiagnosticEnvironmentCollector`
@@ -1443,9 +1694,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `GodotEnvironmentSummary CollectCurrent()` | — |
+| Method | `GodotEnvironmentSummary CollectCurrent(string? appVersionOverride)` | — |
 | Method | `IReadOnlyList<DiagnosticBundleEntry> BuildBundleEntries(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, IReadOnlyList<string>? warningLines, IEnumerable<DiagnosticBundleEntry>? extraEntries)` | — |
+| Method | `string BuildStandardSummaryDocument(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options)` | — |
 | Method | `string FormatSummaryDocument(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot)` | — |
 | Method | `string FormatWarningsDocument(IReadOnlyList<string>? warningLines)` | — |
+| Method | `string ResolveApplicationVersion(string? appVersionOverride, string? projectSettingVersion)` | — |
 | Method | `string SanitizeSingleLine(string? raw, string fallback)` | — |
 
 ### `GodotDiagnosticExportResult` {#type-gframework-godot-diagnostics-godotdiagnosticexportresult}
@@ -1480,17 +1734,25 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool RemoveWatermarkCounter(string key)` | — |
 | Method | `bool TryWriteArtifact(string relativeFileName, string content)` | — |
 | Method | `bool WriteCrashReport(Exception? exception, string? contextSummary)` | — |
+| Method | `DiagnosticBundleEntry CreateStandardSummaryEntry(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options, GodotPerformanceMonitorNode? monitorNode)` | — |
 | Method | `DiagnosticEventEntry? RecordEvent(string category, string severity, string message)` | — |
 | Method | `GodotDiagnosticExportResult ExportBundle(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry> entries, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride)` | — |
 | Method | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | — |
+| Method | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc, Func<long>? hitchSequenceProvider)` | — |
+| Method | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<long> hitchSequenceProvider, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | — |
 | Method | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | — |
+| Method | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc, Func<long>? hitchSequenceProvider)` | — |
 | Method | `IDisposable AttachGlobalCrashHandlers(Action<Exception, string>? onUnhandledException, bool markUnobservedTaskObserved)` | — |
 | Method | `IDisposable RegisterWatermarkCounter(string key, Func<string?> valueProvider)` | — |
 | Method | `IReadOnlyDictionary<string, string> CaptureWatermarkCountersSnapshot()` | — |
+| Method | `string BuildStandardSummaryText(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options, GodotPerformanceMonitorNode? monitorNode)` | — |
 | Method | `string FormatWatermarkCounters(string separator, string keyValueSeparator)` | — |
 | Method | `string? FormatPreviousUncleanSummaryLine()` | — |
 | Method | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | — |
+| Method | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, Func<long>? hitchSequenceProvider, CancellationToken cancellationToken)` | — |
+| Method | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<long> hitchSequenceProvider, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | — |
 | Method | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | — |
+| Method | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, Func<long>? hitchSequenceProvider, CancellationToken cancellationToken)` | — |
 | Method | `Task<ValueTuple<long, string>> AppendEngineAndRecentSessionEntriesAsync(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes, int flushTimeoutMs, CancellationToken cancellationToken)` | — |
 | Method | `void AppendEngineAndRecentSessionEntries(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, out long currentLogByteLength, out string logDeltaSlice, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes)` | — |
 | Method | `void ClearWatermarkCounters()` | — |
@@ -1499,6 +1761,26 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void MarkCleanShutdown()` | — |
 | Method | `void SetWatermarkCounter(string key, long value)` | — |
 | Method | `void SetWatermarkCounter(string key, string value)` | — |
+
+### `GodotEngineGaugePeaksSnapshot` {#type-gframework-godot-diagnostics-godotenginegaugepeakssnapshot}
+
+`public readonly struct GodotEngineGaugePeaksSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotEngineGaugePeaksSnapshot(long SampleCount, double PeakProcessMs, double PeakPhysicsMs, double PeakDrawCalls, double PeakPrimitives, double PeakVideoMemBytes, double PeakObjects, double PeakNodes, double PeakResources, double PeakOrphanNodes, double PeakManagedMemoryBytes, double PeakWorkingSetBytes)` | — |
+| Property | `double PeakDrawCalls { get; init; }` | — |
+| Property | `double PeakManagedMemoryBytes { get; init; }` | — |
+| Property | `double PeakNodes { get; init; }` | — |
+| Property | `double PeakObjects { get; init; }` | — |
+| Property | `double PeakOrphanNodes { get; init; }` | — |
+| Property | `double PeakPhysicsMs { get; init; }` | — |
+| Property | `double PeakPrimitives { get; init; }` | — |
+| Property | `double PeakProcessMs { get; init; }` | — |
+| Property | `double PeakResources { get; init; }` | — |
+| Property | `double PeakVideoMemBytes { get; init; }` | — |
+| Property | `double PeakWorkingSetBytes { get; init; }` | — |
+| Property | `long SampleCount { get; init; }` | — |
 
 ### `GodotEngineLogCollector` {#type-gframework-godot-diagnostics-godotenginelogcollector}
 
@@ -1643,6 +1925,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string Subtitle { get; init; }` | — |
 | Property | `string Title { get; init; }` | — |
 
+### `GodotHitchRecord` {#type-gframework-godot-diagnostics-godothitchrecord}
+
+`public readonly struct GodotHitchRecord`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotHitchRecord(long Sequence, DateTime TimestampUtc, double FrameMs, double EmaBaselineMs, double EffectiveThresholdMs, bool IsSevere, int GcGen0Delta, int GcGen1Delta, int GcGen2Delta)` | — |
+| Property | `bool IsSevere { get; init; }` | — |
+| Property | `DateTime TimestampUtc { get; init; }` | — |
+| Property | `double EffectiveThresholdMs { get; init; }` | — |
+| Property | `double EmaBaselineMs { get; init; }` | — |
+| Property | `double FrameMs { get; init; }` | — |
+| Property | `int GcGen0Delta { get; init; }` | — |
+| Property | `int GcGen1Delta { get; init; }` | — |
+| Property | `int GcGen2Delta { get; init; }` | — |
+| Property | `long Sequence { get; init; }` | — |
+
 ### `GodotPerformanceMonitorNode` {#type-gframework-godot-diagnostics-godotperformancemonitornode}
 
 `public class GodotPerformanceMonitorNode`
@@ -1652,17 +1951,30 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotPerformanceMonitorNode()` | — |
 | Property | `bool EmitGodotWarnings { get; set; }` | — |
 | Property | `bool SuppressOnFocusLoss { get; set; }` | — |
+| Property | `bool SuppressOnPause { get; set; }` | — |
 | Property | `DateTime ProcessStartUtc { get; }` | — |
 | Property | `double GaugeSampleIntervalSeconds { get; set; }` | — |
+| Property | `EmaHitchDetector HitchDetector { get; }` | — |
+| Property | `EngineGaugePeakTracker EnginePeaks { get; }` | — |
 | Property | `Func<PerformanceAlert, RuntimePerformanceSnapshot, string>? AlertFormatter { get; set; }` | — |
 | Property | `Func<string>? SessionLogHeaderProvider { get; set; }` | — |
+| Property | `HitchRingBuffer<GodotHitchRecord> Hitches { get; }` | — |
+| Property | `int LastGcGen0Delta { get; }` | — |
+| Property | `int LastGcGen1Delta { get; }` | — |
+| Property | `int LastGcGen2Delta { get; }` | — |
 | Property | `int MaxBufferedWarningLines { get; set; }` | — |
 | Property | `int MaxRetainedLogFiles { get; set; }` | — |
+| Property | `int PostResumeHitchSuppressionFrames { get; set; }` | — |
 | Property | `int StartupWarmupFrames { get; set; }` | — |
 | Property | `IRuntimePerformanceMonitor Monitor { get; set; }` | — |
+| Property | `long LatestHitchSequence { get; }` | — |
+| Property | `long TotalGcGen0 { get; }` | — |
+| Property | `long TotalGcGen1 { get; }` | — |
+| Property | `long TotalGcGen2 { get; }` | — |
 | Property | `string SessionId { get; set; }` | — |
 | Property | `string? LogDirectoryPath { get; set; }` | — |
 | Property | `string? SessionLogFilePath { get; }` | — |
+| Method | `GodotEngineGaugePeaksSnapshot CaptureEnginePeaksSnapshot()` | — |
 | Method | `IReadOnlyList<string> GetBufferedWarningLines()` | — |
 | Method | `RuntimePerformanceSnapshot CaptureSnapshotWithEngineGauges()` | — |
 | Method | `Task<bool> FlushLogWriterAsync(int timeoutMs, CancellationToken cancellationToken)` | — |
@@ -1674,7 +1986,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ClearBufferedWarningLines()` | — |
 | Method | `void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)` | — |
 | Method | `void FlushLogWriter(int timeoutMs)` | — |
+| Method | `void NotifyPauseStateChanged(bool isPaused)` | — |
 | Method | `void Reset()` | — |
+| Method | `void ResetEnginePeaks()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SampleEngineGauges()` | — |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
@@ -1707,17 +2021,22 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName AppendSessionLogLine` | Cached name for the 'AppendSessionLogLine' method. |
 | Field | `static readonly StringName ApplyFocusSuppression` | Cached name for the 'ApplyFocusSuppression' method. |
+| Field | `static readonly StringName ApplyPauseSuppression` | Cached name for the 'ApplyPauseSuppression' method. |
 | Field | `static readonly StringName ApplyStartupWarmupFramesIfConfigured` | Cached name for the 'ApplyStartupWarmupFramesIfConfigured' method. |
 | Field | `static readonly StringName AttachAlertSubscription` | Cached name for the 'AttachAlertSubscription' method. |
 | Field | `static readonly StringName ClearBufferedWarningLines` | Cached name for the 'ClearBufferedWarningLines' method. |
 | Field | `static readonly StringName DetachAlertSubscription` | Cached name for the 'DetachAlertSubscription' method. |
 | Field | `static readonly StringName EnqueueSessionLogLine` | Cached name for the 'EnqueueSessionLogLine' method. |
 | Field | `static readonly StringName EnsureSessionHeaderCapturedOnCallerThread` | Cached name for the 'EnsureSessionHeaderCapturedOnCallerThread' method. |
+| Field | `static readonly StringName EvaluateFrameHitch` | Cached name for the 'EvaluateFrameHitch' method. |
 | Field | `static readonly StringName FlushLogWriter` | Cached name for the 'FlushLogWriter' method. |
 | Field | `static readonly StringName IsOnMainThread` | Cached name for the 'IsOnMainThread' method. |
+| Field | `static readonly StringName NotifyPauseStateChanged` | Cached name for the 'NotifyPauseStateChanged' method. |
 | Field | `static readonly StringName PruneOldLogs` | Cached name for the 'PruneOldLogs' method. |
 | Field | `static readonly StringName ReleaseFocusSuppression` | Cached name for the 'ReleaseFocusSuppression' method. |
+| Field | `static readonly StringName ReleasePauseSuppression` | Cached name for the 'ReleasePauseSuppression' method. |
 | Field | `static readonly StringName Reset` | Cached name for the 'Reset' method. |
+| Field | `static readonly StringName ResetEnginePeaks` | Cached name for the 'ResetEnginePeaks' method. |
 | Field | `static readonly StringName SampleEngineGauges` | Cached name for the 'SampleEngineGauges' method. |
 | Field | `static readonly StringName SanitizeSessionId` | Cached name for the 'SanitizeSessionId' method. |
 | Field | `static readonly StringName SetMonitoringEnabled` | Cached name for the 'SetMonitoringEnabled' method. |
@@ -1735,24 +2054,47 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _capturedSessionHeader` | Cached name for the '_capturedSessionHeader' field. |
 | Field | `static readonly StringName _focusSuppressionActive` | Cached name for the '_focusSuppressionActive' field. |
 | Field | `static readonly StringName _gaugeAccumulator` | Cached name for the '_gaugeAccumulator' field. |
+| Field | `static readonly StringName _gcDeltaBaselineInitialized` | Cached name for the '_gcDeltaBaselineInitialized' field. |
 | Field | `static readonly StringName _hasPendingStartupWarmup` | Cached name for the '_hasPendingStartupWarmup' field. |
+| Field | `static readonly StringName _lastGc0Count` | Cached name for the '_lastGc0Count' field. |
+| Field | `static readonly StringName _lastGc1Count` | Cached name for the '_lastGc1Count' field. |
+| Field | `static readonly StringName _lastGc2Count` | Cached name for the '_lastGc2Count' field. |
+| Field | `static readonly StringName _lastGcGen0Delta` | Cached name for the '_lastGcGen0Delta' field. |
+| Field | `static readonly StringName _lastGcGen1Delta` | Cached name for the '_lastGcGen1Delta' field. |
+| Field | `static readonly StringName _lastGcGen2Delta` | Cached name for the '_lastGcGen2Delta' field. |
 | Field | `static readonly StringName _lastProcessTimestamp` | Cached name for the '_lastProcessTimestamp' field. |
 | Field | `static readonly StringName _mainThreadId` | Cached name for the '_mainThreadId' field. |
+| Field | `static readonly StringName _pauseSuppressionActive` | Cached name for the '_pauseSuppressionActive' field. |
+| Field | `static readonly StringName _postResumeHitchSuppressionFrames` | Cached name for the '_postResumeHitchSuppressionFrames' field. |
+| Field | `static readonly StringName _sceneTreePaused` | Cached name for the '_sceneTreePaused' field. |
 | Field | `static readonly StringName _sessionHeaderCaptured` | Cached name for the '_sessionHeaderCaptured' field. |
 | Field | `static readonly StringName _sessionId` | Cached name for the '_sessionId' field. |
 | Field | `static readonly StringName _sessionLogFilePath` | Cached name for the '_sessionLogFilePath' field. |
 | Field | `static readonly StringName _startupWarmupFrames` | Cached name for the '_startupWarmupFrames' field. |
 | Field | `static readonly StringName _subscribed` | Cached name for the '_subscribed' field. |
 | Field | `static readonly StringName _suppressOnFocusLoss` | Cached name for the '_suppressOnFocusLoss' field. |
+| Field | `static readonly StringName _suppressOnPause` | Cached name for the '_suppressOnPause' field. |
+| Field | `static readonly StringName _totalGcGen0` | Cached name for the '_totalGcGen0' field. |
+| Field | `static readonly StringName _totalGcGen1` | Cached name for the '_totalGcGen1' field. |
+| Field | `static readonly StringName _totalGcGen2` | Cached name for the '_totalGcGen2' field. |
 | Field | `static readonly StringName EmitGodotWarnings` | Cached name for the 'EmitGodotWarnings' property. |
 | Field | `static readonly StringName GaugeSampleIntervalSeconds` | Cached name for the 'GaugeSampleIntervalSeconds' property. |
+| Field | `static readonly StringName LastGcGen0Delta` | Cached name for the 'LastGcGen0Delta' property. |
+| Field | `static readonly StringName LastGcGen1Delta` | Cached name for the 'LastGcGen1Delta' property. |
+| Field | `static readonly StringName LastGcGen2Delta` | Cached name for the 'LastGcGen2Delta' property. |
+| Field | `static readonly StringName LatestHitchSequence` | Cached name for the 'LatestHitchSequence' property. |
 | Field | `static readonly StringName LogDirectoryPath` | Cached name for the 'LogDirectoryPath' property. |
 | Field | `static readonly StringName MaxBufferedWarningLines` | Cached name for the 'MaxBufferedWarningLines' property. |
 | Field | `static readonly StringName MaxRetainedLogFiles` | Cached name for the 'MaxRetainedLogFiles' property. |
+| Field | `static readonly StringName PostResumeHitchSuppressionFrames` | Cached name for the 'PostResumeHitchSuppressionFrames' property. |
 | Field | `static readonly StringName SessionId` | Cached name for the 'SessionId' property. |
 | Field | `static readonly StringName SessionLogFilePath` | Cached name for the 'SessionLogFilePath' property. |
 | Field | `static readonly StringName StartupWarmupFrames` | Cached name for the 'StartupWarmupFrames' property. |
 | Field | `static readonly StringName SuppressOnFocusLoss` | Cached name for the 'SuppressOnFocusLoss' property. |
+| Field | `static readonly StringName SuppressOnPause` | Cached name for the 'SuppressOnPause' property. |
+| Field | `static readonly StringName TotalGcGen0` | Cached name for the 'TotalGcGen0' property. |
+| Field | `static readonly StringName TotalGcGen1` | Cached name for the 'TotalGcGen1' property. |
+| Field | `static readonly StringName TotalGcGen2` | Cached name for the 'TotalGcGen2' property. |
 
 ### `GodotPerformanceMonitorNode.SignalName` {#type-gframework-godot-diagnostics-godotperformancemonitornode-signalname}
 
@@ -2569,6 +2911,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `void Sync(Control host, SubViewport? viewport, int minPixels, int maxPixels)` | — |
+| Method | `void Sync(Control host, SubViewport? viewport, int minPixels, int maxPixels, Viewport.Msaa? requestedMsaa2D, Viewport.Msaa? requestedMsaa3D)` | — |
 
 ### `ShaderPrewarmParticleEntry` {#type-gframework-godot-rendering-shaderprewarmparticleentry}
 
@@ -2598,13 +2941,50 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SubViewportBakeGate(int requiredFrames)` | — |
+| Constructor | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | — |
+| Property | `bool HasReadyTexture { get; }` | — |
+| Property | `bool IsHeadless { get; set; }` | — |
+| Property | `bool IsInsideDraw { get; }` | — |
 | Property | `bool IsReady { get; }` | — |
 | Property | `bool ShouldRenderThisFrame { get; }` | — |
+| Property | `bool WasCompletedByWatchdog { get; }` | — |
 | Property | `int RemainingFrames { get; }` | — |
+| Property | `int StallFramesElapsed { get; }` | — |
+| Property | `int StallWatchdogFrames { get; }` | — |
+| Property | `long BakeSerial { get; }` | — |
+| Property | `long ReadySerial { get; }` | — |
+| Property | `long WatchdogFallbackCount { get; }` | — |
+| Property | `SubViewportBakeState State { get; }` | — |
+| Method | `bool MarkDrawSubmitted()` | — |
 | Method | `bool OnFrameRendered()` | — |
+| Method | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | — |
+| Method | `bool PollViewportReadiness(SubViewport viewport)` | — |
+| Method | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | — |
+| Method | `long RequestBake(int? framesOverride)` | — |
+| Method | `SubViewportBakeGate.DrawScope EnterDrawScope()` | — |
 | Method | `void ApplyTo(SubViewport viewport)` | — |
-| Method | `void RequestBake(int? framesOverride)` | — |
 | Method | `void Reset()` | — |
+| Field | `const int DefaultStallWatchdogFrames` | — |
+
+### `SubViewportBakeGate.DrawScope` {#type-gframework-godot-rendering-subviewportbakegate-drawscope}
+
+`public readonly struct SubViewportBakeGate.DrawScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool Entered { get; }` | — |
+| Method | `void Dispose()` | — |
+
+### `SubViewportBakeState` {#type-gframework-godot-rendering-subviewportbakestate}
+
+`public enum SubViewportBakeState`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `DrawSubmitted` | — |
+| Field | `Idle` | — |
+| Field | `PendingDraw` | — |
+| Field | `Ready` | — |
 
 ### `ThrottledSubViewportController` {#type-gframework-godot-rendering-throttledsubviewportcontroller}
 
@@ -2613,11 +2993,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ThrottledSubViewportController(double targetFps)` | — |
+| Constructor | `ThrottledSubViewportController(double targetFps, int warmupFrames)` | — |
+| Property | `bool HasPendingOneShotRefresh { get; }` | — |
 | Property | `bool IsCountedActive { get; }` | — |
 | Property | `bool IsPaused { get; set; }` | — |
 | Property | `bool ToggleChildrenProcessModeWhenIdle { get; set; }` | — |
 | Property | `double TargetIntervalSeconds { get; }` | — |
 | Property | `int ActiveViewportCount { get; }` | — |
+| Property | `int WarmupFramesRemaining { get; }` | — |
 | Property | `Node.ProcessModeEnum ActiveChildProcessMode { get; set; }` | — |
 | Property | `Node.ProcessModeEnum? LastAppliedChildProcessMode { get; }` | — |
 | Method | `bool Step(double deltaSeconds)` | — |
@@ -2625,6 +3008,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Node.ProcessModeEnum ResolveChildProcessMode(bool shouldRender, bool isPaused, bool toggleChildrenWhenIdle, Node.ProcessModeEnum activeMode)` | — |
 | Method | `void Dispose()` | — |
 | Method | `void MarkDirty()` | — |
+| Method | `void RequestOneShotRefresh()` | — |
+| Method | `void RequestWarmup(int frames)` | — |
 | Method | `void SetTargetFps(double targetFps)` | — |
 | Method | `void SetViewportActive(bool active)` | — |
 

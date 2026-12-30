@@ -399,7 +399,76 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
             logsDirectoryOverride,
             budgetOptions,
             outputDirectoryOverride,
-            generatedUtc);
+            generatedUtc,
+            hitchSequenceProvider: null);
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包（支持外部自定义卡顿单调序列号提供器）：
+    ///     自动预留水位、采集引擎日志增量与历史会话，并在写出成功后连同自定义卡顿水位一起原子提交。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <param name="hitchSequenceProvider">可选自定义卡顿单调序列号提供器（例如来自独立 <see cref="HitchRingBuffer{TSample}.LatestSequence" />）。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries,
+        GodotPerformanceMonitorNode? monitorNode,
+        string? logsDirectoryOverride,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string? outputDirectoryOverride,
+        DateTime? generatedUtc,
+        Func<long>? hitchSequenceProvider)
+    {
+        return ExportBundleWithWatermark(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            generatedUtc,
+            hitchSequenceProvider);
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包（便捷具名参数重载，接受必填外部卡顿单调序列号提供器）。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="hitchSequenceProvider">外部卡顿单调序列号提供器。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        Func<long> hitchSequenceProvider,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        DateTime? generatedUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(hitchSequenceProvider);
+        return ExportBundleWithWatermark(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            generatedUtc,
+            hitchSequenceProvider);
     }
 
     /// <summary>
@@ -423,6 +492,40 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
         string? outputDirectoryOverride = null,
         DateTime? generatedUtc = null)
     {
+        return ExportBundleWithWatermark(
+            fileNamePrefix,
+            entryFactory,
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            generatedUtc,
+            hitchSequenceProvider: null);
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目与外部卡顿单调序列号提供器）：
+    ///     自动预留水位、采集引擎日志增量与历史会话、按体积预算写出压缩包并在成功后提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <param name="hitchSequenceProvider">可选自定义卡顿单调序列号提供器；为空时自动从性能节点读取。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode,
+        string? logsDirectoryOverride,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string? outputDirectoryOverride,
+        DateTime? generatedUtc,
+        Func<long>? hitchSequenceProvider)
+    {
         ArgumentNullException.ThrowIfNull(entryFactory);
         if (IsDisposed)
         {
@@ -432,7 +535,11 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
         var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
         var stampUtc = (generatedUtc ?? DateTime.UtcNow).ToUniversalTime();
         var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
-        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(
+            previousWatermark,
+            monitorNode,
+            deltaEvents,
+            hitchSequenceProvider);
 
         List<DiagnosticBundleEntry> entries;
         try
@@ -502,6 +609,74 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
             logsDirectoryOverride,
             budgetOptions,
             outputDirectoryOverride,
+            hitchSequenceProvider: null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包（支持外部自定义卡顿单调序列号提供器）。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="hitchSequenceProvider">可选自定义卡顿单调序列号提供器。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries,
+        GodotPerformanceMonitorNode? monitorNode,
+        string? logsDirectoryOverride,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string? outputDirectoryOverride,
+        Func<long>? hitchSequenceProvider,
+        CancellationToken cancellationToken = default)
+    {
+        return ExportBundleWithWatermarkAsync(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            hitchSequenceProvider,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包（便捷具名参数重载，接受必填外部卡顿单调序列号提供器）。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="hitchSequenceProvider">外部卡顿单调序列号提供器。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        Func<long> hitchSequenceProvider,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(hitchSequenceProvider);
+        return ExportBundleWithWatermarkAsync(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            hitchSequenceProvider,
             cancellationToken);
     }
 
@@ -517,13 +692,47 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
     /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>结构化导出结果任务。</returns>
-    public async Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+    public Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
         string fileNamePrefix,
         Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
         GodotPerformanceMonitorNode? monitorNode = null,
         string? logsDirectoryOverride = null,
         DiagnosticBundleBudgetOptions? budgetOptions = null,
         string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        return ExportBundleWithWatermarkAsync(
+            fileNamePrefix,
+            entryFactory,
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            hitchSequenceProvider: null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目与外部卡顿单调序列号提供器）：
+    ///     自动预留水位、非阻塞采集引擎日志增量并在后台线程写出预算压缩包，成功后内部提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="hitchSequenceProvider">可选自定义卡顿单调序列号提供器。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public async Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode,
+        string? logsDirectoryOverride,
+        DiagnosticBundleBudgetOptions? budgetOptions,
+        string? outputDirectoryOverride,
+        Func<long>? hitchSequenceProvider,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entryFactory);
@@ -536,7 +745,11 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
         var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
         var stampUtc = DateTime.UtcNow;
         var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
-        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(
+            previousWatermark,
+            monitorNode,
+            deltaEvents,
+            hitchSequenceProvider);
 
         List<DiagnosticBundleEntry> entries;
         try
@@ -582,7 +795,8 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
     private static (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
         DiagnosticExportWatermarkSnapshot previousWatermark,
         GodotPerformanceMonitorNode? monitorNode,
-        DiagnosticEventEntry[] deltaEvents)
+        DiagnosticEventEntry[] deltaEvents,
+        Func<long>? hitchSequenceProvider = null)
     {
         var alertSequence = previousWatermark.LastExportedAlertSequence;
         var hitchSequence = previousWatermark.LastExportedHitchSequence;
@@ -590,7 +804,19 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
         {
             var snapshot = monitorNode.Monitor.CaptureSnapshot();
             alertSequence = Math.Max(alertSequence, snapshot.TotalAlertCount);
-            hitchSequence = Math.Max(hitchSequence, ComputeHitchSequence(snapshot));
+            hitchSequence = Math.Max(hitchSequence, Math.Max(ComputeHitchSequence(snapshot), monitorNode.LatestHitchSequence));
+        }
+
+        if (hitchSequenceProvider is not null)
+        {
+            try
+            {
+                hitchSequence = Math.Max(hitchSequence, hitchSequenceProvider());
+            }
+            catch (Exception)
+            {
+                // 隔离外部卡顿序列号回调异常，避免中断诊断包导出。
+            }
         }
 
         var eventSequence = deltaEvents.Length > 0

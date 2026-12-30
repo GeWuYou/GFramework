@@ -23,19 +23,38 @@ public partial class GodotPerformanceMonitorNode : Node
     private const int DefaultMaxAlertBuffer = 400;
     private const int DefaultMaxRetainedLogFiles = 10;
     private const int DefaultLogChannelCapacity = 512;
+    private const int DefaultHitchBufferCapacity = 64;
+    private const int DefaultPostResumeHitchSuppressionFrames = 2;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly Lock _logSync = new();
     private readonly List<string> _warningLines = new(64);
     private readonly AsyncSessionLogWriter _asyncLogWriter;
+    private readonly EngineGaugePeakTracker _enginePeaks = new();
+    private readonly HitchRingBuffer<GodotHitchRecord> _hitches = new(DefaultHitchBufferCapacity);
+    private readonly EmaHitchDetector _hitchDetector = new();
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
     private string _sessionId;
     private int _startupWarmupFrames;
     private bool _hasPendingStartupWarmup;
     private bool _subscribed;
     private bool _suppressOnFocusLoss = true;
+    private bool _suppressOnPause = true;
     private bool _applicationFocused = true;
+    private bool _sceneTreePaused;
     private bool _focusSuppressionActive;
+    private bool _pauseSuppressionActive;
+    private int _postResumeHitchSuppressionFrames = DefaultPostResumeHitchSuppressionFrames;
+    private int _lastGc0Count;
+    private int _lastGc1Count;
+    private int _lastGc2Count;
+    private bool _gcDeltaBaselineInitialized;
+    private int _lastGcGen0Delta;
+    private int _lastGcGen1Delta;
+    private int _lastGcGen2Delta;
+    private long _totalGcGen0;
+    private long _totalGcGen1;
+    private long _totalGcGen2;
     private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
     private string? _sessionLogFilePath;
@@ -191,6 +210,65 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
+    ///     获取或设置在场景树暂停及恢复后宽限帧期间是否自动抑制卡顿与告警（默认开启）。
+    /// </summary>
+    public bool SuppressOnPause
+    {
+        get => _suppressOnPause;
+        set
+        {
+            _suppressOnPause = value;
+            if (!value)
+            {
+                ReleasePauseSuppression();
+            }
+            else if (IsInsideTree() && _sceneTreePaused)
+            {
+                ApplyPauseSuppression();
+            }
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置窗口重新聚焦或场景取消暂停后抑制卡顿误报的宽限帧数（默认 <c>2</c> 帧，范围 <c>0..60</c>）。
+    /// </summary>
+    public int PostResumeHitchSuppressionFrames
+    {
+        get => _postResumeHitchSuppressionFrames;
+        set => _postResumeHitchSuppressionFrames = Math.Clamp(value, 0, 60);
+    }
+
+    /// <summary>获取内置 EMA 自适应帧卡顿检测器。</summary>
+    public EmaHitchDetector HitchDetector => _hitchDetector;
+
+    /// <summary>获取记录检测到的帧卡顿样本的有界环形缓冲区。</summary>
+    public HitchRingBuffer<GodotHitchRecord> Hitches => _hitches;
+
+    /// <summary>获取最新一条记录的帧卡顿单调递增序列号（可直接透传给 <see cref="GodotDiagnosticsCoordinator.ExportBundleWithWatermark(string, IEnumerable{DiagnosticBundleEntry}?, GodotPerformanceMonitorNode?, string?, DiagnosticBundleBudgetOptions?, string?, DateTime?, Func{long}?)" />）。</summary>
+    public long LatestHitchSequence => _hitches.LatestSequence;
+
+    /// <summary>获取底层 0.5 秒周期引擎峰值追踪器。</summary>
+    public EngineGaugePeakTracker EnginePeaks => _enginePeaks;
+
+    /// <summary>获取上一帧观测到的常驻 Gen0 GC 次数增量。</summary>
+    public int LastGcGen0Delta => Volatile.Read(ref _lastGcGen0Delta);
+
+    /// <summary>获取上一帧观测到的常驻 Gen1 GC 次数增量。</summary>
+    public int LastGcGen1Delta => Volatile.Read(ref _lastGcGen1Delta);
+
+    /// <summary>获取上一帧观测到的常驻 Gen2 GC 次数增量。</summary>
+    public int LastGcGen2Delta => Volatile.Read(ref _lastGcGen2Delta);
+
+    /// <summary>获取当前会话累计的常驻 Gen0 GC 次数。</summary>
+    public long TotalGcGen0 => Interlocked.Read(ref _totalGcGen0);
+
+    /// <summary>获取当前会话累计的常驻 Gen1 GC 次数。</summary>
+    public long TotalGcGen1 => Interlocked.Read(ref _totalGcGen1);
+
+    /// <summary>获取当前会话累计的常驻 Gen2 GC 次数。</summary>
+    public long TotalGcGen2 => Interlocked.Read(ref _totalGcGen2);
+
+    /// <summary>
     ///     获取或设置内存保留告警行上限（默认 400）。
     /// </summary>
     public int MaxBufferedWarningLines { get; set; } = DefaultMaxAlertBuffer;
@@ -242,6 +320,7 @@ public partial class GodotPerformanceMonitorNode : Node
     public override void _ExitTree()
     {
         ReleaseFocusSuppression();
+        ReleasePauseSuppression();
         DetachAlertSubscription();
         // 使用非阻塞后台停止与排空，避免场景卸载或退出树时阻塞 Godot 主线程。
         _asyncLogWriter.RequestStop();
@@ -261,15 +340,56 @@ public partial class GodotPerformanceMonitorNode : Node
         else if (what == (int)MainLoop.NotificationApplicationFocusIn)
         {
             _applicationFocused = true;
-            // 重置帧计时基准，避免切回窗口后的首帧把失焦期间的墙钟时长误计为卡顿尖刺。
+            // 重置帧计时基准并挂接 2 帧恢复宽限抑制，避免切回窗口后的首帧把失焦期间的墙钟时长误计为卡顿尖刺。
             _lastProcessTimestamp = 0;
             ReleaseFocusSuppression();
+        }
+        else if (what == (int)NotificationPaused)
+        {
+            NotifyPauseStateChanged(isPaused: true);
+        }
+        else if (what == (int)NotificationUnpaused)
+        {
+            NotifyPauseStateChanged(isPaused: false);
+        }
+    }
+
+    /// <summary>
+    ///     显式同步暂停状态变化（同时支持由宿主暂停服务直接调用或由 <c>SceneTree.Paused</c> 变化自动触发），
+    ///     暂停期间抑制卡顿，恢复后自动重置帧计时基线并触发 2 帧（可配置）卡顿抑制窗口。
+    /// </summary>
+    /// <param name="isPaused">当前是否处于暂停状态。</param>
+    public void NotifyPauseStateChanged(bool isPaused)
+    {
+        if (_sceneTreePaused == isPaused)
+        {
+            return;
+        }
+
+        _sceneTreePaused = isPaused;
+        if (isPaused)
+        {
+            if (_suppressOnPause)
+            {
+                ApplyPauseSuppression();
+            }
+        }
+        else
+        {
+            _lastProcessTimestamp = 0;
+            ReleasePauseSuppression();
         }
     }
 
     /// <inheritdoc />
     public override void _Process(double delta)
     {
+        var tree = GetTree();
+        if (tree is not null && tree.Paused != _sceneTreePaused)
+        {
+            NotifyPauseStateChanged(tree.Paused);
+        }
+
         if (!_monitor.IsEnabled)
         {
             _lastProcessTimestamp = 0;
@@ -282,7 +402,10 @@ public partial class GodotPerformanceMonitorNode : Node
             : Math.Max(0.0, delta);
         _lastProcessTimestamp = now;
 
+        var (gc0Delta, gc1Delta, gc2Delta) = SampleAlwaysOnGcDeltas();
         _monitor.RecordFrame(realDeltaSeconds);
+        EvaluateFrameHitch(realDeltaSeconds * 1000.0, gc0Delta, gc1Delta, gc2Delta);
+
         _gaugeAccumulator += realDeltaSeconds;
         var interval = double.IsFinite(GaugeSampleIntervalSeconds) && GaugeSampleIntervalSeconds > 0.0
             ? GaugeSampleIntervalSeconds
@@ -338,15 +461,32 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     重置底层性能监控器统计、内存告警缓冲与本地采样计时状态。
+    ///     重置底层性能监控器统计、内存告警缓冲、卡顿缓冲、引擎峰值、常驻 GC 增量计数与本地采样计时状态。
     /// </summary>
     public void Reset()
     {
         _monitor.Reset();
+        _enginePeaks.Reset();
+        _hitchDetector.Reset();
+        _hitches.Clear();
+        _gcDeltaBaselineInitialized = false;
+        Volatile.Write(ref _lastGcGen0Delta, 0);
+        Volatile.Write(ref _lastGcGen1Delta, 0);
+        Volatile.Write(ref _lastGcGen2Delta, 0);
+        Interlocked.Exchange(ref _totalGcGen0, 0L);
+        Interlocked.Exchange(ref _totalGcGen1, 0L);
+        Interlocked.Exchange(ref _totalGcGen2, 0L);
         ClearBufferedWarningLines();
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         _gaugeAccumulator = 0.0;
     }
+
+    /// <summary>获取当前累计的 0.5 秒周期引擎峰值指标快照。</summary>
+    /// <returns>引擎峰值快照。</returns>
+    public GodotEngineGaugePeaksSnapshot CaptureEnginePeaksSnapshot() => _enginePeaks.CaptureSnapshot();
+
+    /// <summary>清空当前 0.5 秒周期引擎峰值高水位计数。</summary>
+    public void ResetEnginePeaks() => _enginePeaks.Reset();
 
     /// <summary>
     ///     立即采样 Godot 引擎指标并返回最新性能快照。
@@ -408,6 +548,7 @@ public partial class GodotPerformanceMonitorNode : Node
         }
 
         _monitor.Suppress("focus_loss");
+        _hitchDetector.Suppress("focus_loss");
         _focusSuppressionActive = true;
     }
 
@@ -419,11 +560,143 @@ public partial class GodotPerformanceMonitorNode : Node
         }
 
         _monitor.Resume("focus_loss");
+        _hitchDetector.Resume("focus_loss");
+        _hitchDetector.TriggerGraceFrames(_postResumeHitchSuppressionFrames);
         _focusSuppressionActive = false;
     }
 
+    private void ApplyPauseSuppression()
+    {
+        if (_pauseSuppressionActive)
+        {
+            return;
+        }
+
+        _monitor.Suppress("pause");
+        _hitchDetector.Suppress("pause");
+        _pauseSuppressionActive = true;
+    }
+
+    private void ReleasePauseSuppression()
+    {
+        if (!_pauseSuppressionActive)
+        {
+            return;
+        }
+
+        _monitor.Resume("pause");
+        _hitchDetector.Resume("pause");
+        _hitchDetector.TriggerGraceFrames(_postResumeHitchSuppressionFrames);
+        _pauseSuppressionActive = false;
+    }
+
+    private (int Gen0, int Gen1, int Gen2) SampleAlwaysOnGcDeltas()
+    {
+        var g0 = GC.CollectionCount(0);
+        var g1 = GC.CollectionCount(1);
+        var g2 = GC.CollectionCount(2);
+        var deltas = ComputeGcDeltas(
+            g0,
+            g1,
+            g2,
+            ref _lastGc0Count,
+            ref _lastGc1Count,
+            ref _lastGc2Count,
+            ref _gcDeltaBaselineInitialized);
+        Volatile.Write(ref _lastGcGen0Delta, deltas.Gen0);
+        Volatile.Write(ref _lastGcGen1Delta, deltas.Gen1);
+        Volatile.Write(ref _lastGcGen2Delta, deltas.Gen2);
+        Interlocked.Add(ref _totalGcGen0, deltas.Gen0);
+        Interlocked.Add(ref _totalGcGen1, deltas.Gen1);
+        Interlocked.Add(ref _totalGcGen2, deltas.Gen2);
+        return deltas;
+    }
+
+    private void EvaluateFrameHitch(double frameMs, int gc0Delta, int gc1Delta, int gc2Delta)
+    {
+        _ = EvaluateAndRecordHitch(_hitchDetector, _hitches, frameMs, gc0Delta, gc1Delta, gc2Delta, DateTime.UtcNow);
+    }
+
     /// <summary>
-    ///     立即从 Godot <see cref="Performance" /> 与 .NET 运行时拉取标准引擎、对象及内存指标。
+    ///     无分配计算单帧常驻 Gen0/Gen1/Gen2 GC 次数增量并更新基线（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="currentGen0">当前 Gen0 累计回收次数。</param>
+    /// <param name="currentGen1">当前 Gen1 累计回收次数。</param>
+    /// <param name="currentGen2">当前 Gen2 累计回收次数。</param>
+    /// <param name="lastGen0">上一帧 Gen0 基线引用。</param>
+    /// <param name="lastGen1">上一帧 Gen1 基线引用。</param>
+    /// <param name="lastGen2">上一帧 Gen2 基线引用。</param>
+    /// <param name="baselineInitialized">是否已完成首帧基线初始化。</param>
+    /// <returns>本帧非负 Gen0/Gen1/Gen2 次数增量。</returns>
+    internal static (int Gen0, int Gen1, int Gen2) ComputeGcDeltas(
+        int currentGen0,
+        int currentGen1,
+        int currentGen2,
+        ref int lastGen0,
+        ref int lastGen1,
+        ref int lastGen2,
+        ref bool baselineInitialized)
+    {
+        if (!baselineInitialized)
+        {
+            lastGen0 = currentGen0;
+            lastGen1 = currentGen1;
+            lastGen2 = currentGen2;
+            baselineInitialized = true;
+            return (0, 0, 0);
+        }
+
+        var d0 = Math.Max(0, currentGen0 - lastGen0);
+        var d1 = Math.Max(0, currentGen1 - lastGen1);
+        var d2 = Math.Max(0, currentGen2 - lastGen2);
+        lastGen0 = currentGen0;
+        lastGen1 = currentGen1;
+        lastGen2 = currentGen2;
+        return (d0, d1, d2);
+    }
+
+    /// <summary>
+    ///     评估单帧是否命中 EMA 卡顿并在命中时写入 <see cref="HitchRingBuffer{TSample}" />（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="detector">EMA 卡顿检测器。</param>
+    /// <param name="hitches">目标卡顿环形缓冲区。</param>
+    /// <param name="frameMs">当前帧耗时（毫秒）。</param>
+    /// <param name="gc0Delta">本帧 Gen0 增量。</param>
+    /// <param name="gc1Delta">本帧 Gen1 增量。</param>
+    /// <param name="gc2Delta">本帧 Gen2 增量。</param>
+    /// <param name="timestampUtc">记录 UTC 时间。</param>
+    /// <returns>记录到新卡顿样本时返回 <see langword="true" />。</returns>
+    internal static bool EvaluateAndRecordHitch(
+        EmaHitchDetector detector,
+        HitchRingBuffer<GodotHitchRecord> hitches,
+        double frameMs,
+        int gc0Delta,
+        int gc1Delta,
+        int gc2Delta,
+        DateTime timestampUtc)
+    {
+        ArgumentNullException.ThrowIfNull(detector);
+        ArgumentNullException.ThrowIfNull(hitches);
+        if (!detector.EvaluateFrame(frameMs, out var evaluation))
+        {
+            return false;
+        }
+
+        _ = hitches.Record(seq => new GodotHitchRecord(
+            seq,
+            timestampUtc,
+            evaluation.FrameMs,
+            evaluation.EmaBaselineMs,
+            evaluation.EffectiveThresholdMs,
+            evaluation.IsSevere,
+            gc0Delta,
+            gc1Delta,
+            gc2Delta));
+        return true;
+    }
+
+    /// <summary>
+    ///     立即从 Godot <see cref="Performance" /> 与 .NET 运行时拉取标准引擎、对象、内存及 0.5 秒周期峰值指标。
     /// </summary>
     /// <remarks>
     ///     <c>memory.static_bytes</c> 仅在 Godot 调试构建下返回有效值（Release 导出中引擎返回 <c>0</c>）；
@@ -432,21 +705,54 @@ public partial class GodotPerformanceMonitorNode : Node
     /// </remarks>
     public void SampleEngineGauges()
     {
+        var managedBytes = (double)GC.GetTotalMemory(forceFullCollection: false);
+        var workingSetBytes = (double)System.Environment.WorkingSet;
+
         if (IsOnMainThread())
         {
-            _monitor.SetGauge("time.process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
-            _monitor.SetGauge("time.physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
-            _monitor.SetGauge("render.draw_calls", Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame));
-            _monitor.SetGauge("render.primitives", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame));
-            _monitor.SetGauge("render.video_mem_bytes", Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed));
-            _monitor.SetGauge("godot.objects", Performance.GetMonitor(Performance.Monitor.ObjectCount));
-            _monitor.SetGauge("godot.nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
-            _monitor.SetGauge("godot.resources", Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
-            _monitor.SetGauge("godot.orphan_nodes", Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount));
-            _monitor.SetGauge("memory.static_bytes", Performance.GetMonitor(Performance.Monitor.MemoryStatic));
+            var processMs = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+            var physicsMs = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
+            var drawCalls = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+            var primitives = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
+            var videoMem = Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed);
+            var objects = Performance.GetMonitor(Performance.Monitor.ObjectCount);
+            var nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+            var resources = Performance.GetMonitor(Performance.Monitor.ObjectResourceCount);
+            var orphanNodes = Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
+            var staticMem = Performance.GetMonitor(Performance.Monitor.MemoryStatic);
+
+            _monitor.SetGauge("time.process_ms", processMs);
+            _monitor.SetGauge("time.physics_ms", physicsMs);
+            _monitor.SetGauge("render.draw_calls", drawCalls);
+            _monitor.SetGauge("render.primitives", primitives);
+            _monitor.SetGauge("render.video_mem_bytes", videoMem);
+            _monitor.SetGauge("godot.objects", objects);
+            _monitor.SetGauge("godot.nodes", nodes);
+            _monitor.SetGauge("godot.resources", resources);
+            _monitor.SetGauge("godot.orphan_nodes", orphanNodes);
+            _monitor.SetGauge("memory.static_bytes", staticMem);
+
+            _enginePeaks.RecordSample(
+                processMs,
+                physicsMs,
+                drawCalls,
+                primitives,
+                videoMem,
+                objects,
+                nodes,
+                resources,
+                orphanNodes,
+                managedBytes,
+                workingSetBytes);
+        }
+        else
+        {
+            _enginePeaks.RecordManagedMemoryOnly(managedBytes, workingSetBytes);
         }
 
-        RecordManagedMemoryGauges(_monitor);
+        _monitor.SetGauge("memory.managed_bytes", managedBytes);
+        _monitor.SetGauge("memory.working_set_bytes", workingSetBytes);
+        _enginePeaks.PublishToMonitor(_monitor);
     }
 
     private bool IsOnMainThread()

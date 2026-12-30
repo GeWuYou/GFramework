@@ -20,6 +20,7 @@ public sealed class AudioCueCatalog
     private readonly Dictionary<string, AudioTrackDefinition> _bgmDefinitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioTrackDefinition> _ambientDefinitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _lastVariantIndex = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _prefixVoiceGroupRules = new(StringComparer.Ordinal);
     private readonly uint _initialSeed;
     private uint _rngState;
 
@@ -71,6 +72,94 @@ public sealed class AudioCueCatalog
     ///     获取当前已注册的全部环境音定义枚举。
     /// </summary>
     public IEnumerable<AudioTrackDefinition> AmbientDefinitions => _ambientDefinitions.Values;
+
+    /// <summary>
+    ///     获取当前已注册的音效前缀声道组路由规则只读视图。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> PrefixVoiceGroupRules => _prefixVoiceGroupRules;
+
+    /// <summary>
+    ///     注册或更新一条基于音效标识前缀的声道组路由规则（多条规则同时命中时按最长前缀优先）。
+    /// </summary>
+    /// <param name="prefix">非空音效标识前缀（如 <c>"ui."</c>、<c>"combat.boss."</c>）。</param>
+    /// <param name="voiceGroup">目标声道组名称。</param>
+    /// <exception cref="ArgumentException"><paramref name="prefix" /> 或 <paramref name="voiceGroup" /> 为空白时抛出。</exception>
+    public void RegisterPrefixVoiceGroupRule(string prefix, string voiceGroup)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        ArgumentException.ThrowIfNullOrWhiteSpace(voiceGroup);
+        _prefixVoiceGroupRules[prefix] = voiceGroup.Trim();
+    }
+
+    /// <summary>
+    ///     移除指定前缀对应的声道组路由规则。
+    /// </summary>
+    /// <param name="prefix">音效标识前缀。</param>
+    /// <returns>成功移除既有规则返回 <see langword="true" />。</returns>
+    public bool RemovePrefixVoiceGroupRule(string prefix)
+    {
+        return !string.IsNullOrWhiteSpace(prefix) && _prefixVoiceGroupRules.Remove(prefix);
+    }
+
+    /// <summary>
+    ///     清空全部已注册的前缀声道组路由规则。
+    /// </summary>
+    public void ClearPrefixVoiceGroupRules() => _prefixVoiceGroupRules.Clear();
+
+    /// <summary>
+    ///     根据已注册的前缀规则为给定音效标识解析声道组（多规则命中时最长前缀胜出）。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="voiceGroup">命中时输出目标声道组名称。</param>
+    /// <returns>命中任意前缀规则时返回 <see langword="true" />。</returns>
+    public bool TryResolvePrefixVoiceGroup(string cueId, [NotNullWhen(true)] out string? voiceGroup)
+    {
+        voiceGroup = null;
+        if (string.IsNullOrWhiteSpace(cueId) || _prefixVoiceGroupRules.Count == 0)
+        {
+            return false;
+        }
+
+        var bestLength = -1;
+        string? bestGroup = null;
+        foreach (var pair in _prefixVoiceGroupRules)
+        {
+            if (cueId.StartsWith(pair.Key, StringComparison.Ordinal) && pair.Key.Length > bestLength)
+            {
+                bestLength = pair.Key.Length;
+                bestGroup = pair.Value;
+            }
+        }
+
+        if (bestGroup is null)
+        {
+            return false;
+        }
+
+        voiceGroup = bestGroup;
+        return true;
+    }
+
+    /// <summary>
+    ///     按“已注册音效定义 &gt; 最长匹配前缀规则 &gt; 回退声道组”的优先级解析音效的目标声道组。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="fallbackVoiceGroup">均未命中时的默认声道组。</param>
+    /// <returns>解析后的声道组名称。</returns>
+    public string ResolveVoiceGroup(string cueId, string fallbackVoiceGroup = AudioVoiceGroups.Interface)
+    {
+        if (TryGetDefinition(cueId, out var def) && !string.IsNullOrWhiteSpace(def.VoiceGroup))
+        {
+            return def.VoiceGroup;
+        }
+
+        if (TryResolvePrefixVoiceGroup(cueId, out var prefixGroup))
+        {
+            return prefixGroup;
+        }
+
+        return fallbackVoiceGroup;
+    }
 
     /// <summary>
     ///     从 JSON 文本解析并构建一个新的 <see cref="AudioCueCatalog" /> 实例。
@@ -350,7 +439,7 @@ $"Audio manifest '{sectionName}' property must be a JSON array.",
         return merged;
     }
 
-    private static AudioCueDefinition ParseCueElement(JsonElement item, string paramName)
+    private AudioCueDefinition ParseCueElement(JsonElement item, string paramName)
     {
         if (item.ValueKind != JsonValueKind.Object)
         {
@@ -375,13 +464,18 @@ $"Audio manifest '{sectionName}' property must be a JSON array.",
             variants.Add(singlePath);
         }
 
+        var explicitVoiceGroup = ReadString(item, "voiceGroup");
+        var resolvedVoiceGroup = !string.IsNullOrWhiteSpace(explicitVoiceGroup)
+            ? explicitVoiceGroup
+            : (TryResolvePrefixVoiceGroup(cueId, out var prefixGroup) ? prefixGroup : AudioVoiceGroups.Combat);
+
         return new AudioCueDefinition
         {
             CueId = cueId,
             Category = ReadString(item, "category") ?? "impact",
             Loop = ReadBool(item, "loop", defaultValue: false),
             VariantPaths = variants,
-            VoiceGroup = ReadString(item, "voiceGroup") ?? AudioVoiceGroups.Combat,
+            VoiceGroup = resolvedVoiceGroup,
             Priority = ReadInt(item, "priority"),
             MinIntervalMsec = ReadUlong(item, "minIntervalMsec"),
             MaxConcurrentSameCue = ReadInt(item, "maxConcurrentSameCue"),

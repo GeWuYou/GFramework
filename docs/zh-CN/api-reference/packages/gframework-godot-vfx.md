@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Vfx` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 8 |
-| 已记录类型数 | 84 |
+| 已记录类型数 | 91 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-vfx)或 IDE IntelliSense。
@@ -25,14 +25,14 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 12 |
-| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 20 |
+| [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 13 |
+| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 22 |
 | [`GFramework.Godot.Vfx.Portraits`](#ns-gframework-godot-vfx-portraits) | 23 |
 | [`GFramework.Godot.Vfx.Preview`](#ns-gframework-godot-vfx-preview) | 1 |
-| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 10 |
-| [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 1 |
+| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 11 |
+| [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 3 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 12 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 13 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -180,11 +180,16 @@ generated: true
 | 属性 | `bool HitstopEnabled { get; set; }` | 获取或设置是否允许触发顿帧效果（默认 `true`；关闭时跳过所有顿帧请求而不影响震屏）。 |
 | 属性 | `bool IsHitstopActive { get; }` | 获取当前是否处于顿帧状态。 |
 | 属性 | `bool ReducedMotion { get; set; }` | 获取或设置是否启用无障碍减少动态模式（启用时自动禁用顿帧冻结并衰减震屏）。 |
-| 属性 | `float Density { get; }` | 获取当前归一化反馈拥挤度（`[0, 1]`）。 |
+| 属性 | `CombatFeelFrameResult LastFrameResult { get; }` | 获取最近一次 `CombatFeelCoordinator.Step(double, int)` 产出的非破坏性只读帧结果快照（读取不推进任何模拟状态）。 |
+| 属性 | `float Density { get; }` | 获取当前归一化反馈拥挤度（`[0, 1]`，取内部密度控制器与外部输入密度的较大值）。 |
+| 属性 | `float KickOffsetX { get; }` | 获取当前临界阻尼方向回弹弹簧的水平位移（像素，已缩放前原始位移）。 |
+| 属性 | `float KickOffsetY { get; }` | 获取当前临界阻尼方向回弹弹簧的垂直位移（像素，已缩放前原始位移）。 |
 | 属性 | `float ScreenShakeScale { get; set; }` | 获取或设置玩家自定义屏幕震动倍率（夹取至 `[0, 1]`，默认 `1.0f`）。 |
 | 属性 | `float Trauma { get; }` | 获取当前剩余镜头创伤值（`[0, 1]`）。 |
-| 方法 | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | 以未缩放真实帧时间推进顿帧、震屏与拥挤度控制器并返回综合帧结果。 返回：包含缩放后模拟增量、镜头震动采样与拥挤度的结果。 |
-| 方法 | `void Reset()` | 重置顿帧、镜头震动与拥挤度状态。 |
+| 方法 | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | 以未缩放真实帧时间推进顿帧、震屏、方向弹簧与拥挤度控制器并返回综合帧结果。 返回：包含缩放后模拟增量、镜头震动采样与拥挤度的结果。 |
+| 方法 | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount, float? externalDensity)` | 以未缩放真实帧时间与可选外部拥挤度输入推进顿帧、震屏、临界阻尼方向弹簧与拥挤度控制器， 同时更新非破坏性只读快照 `CombatFeelCoordinator.LastFrameResult`。 返回：包含缩放后模拟增量、合并方向回弹后的镜头震动采样与生效拥挤度的结果。 |
+| 方法 | `void RequestDirectionalKick(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | 触发一次临界阻尼方向性镜头回弹冲量（自动受拥挤度衰减、`CombatFeelCoordinator.ReducedMotion` 与 `CombatFeelCoordinator.ScreenShakeScale` 约束）。 |
+| 方法 | `void Reset()` | 重置顿帧、镜头震动、方向回弹弹簧、拥挤度与最近帧结果快照。 |
 | 方法 | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight)` | 触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤，并按需请求顿帧。 |
 | 方法 | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight, float? maxTraumaCap)` | 触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤（可选受 `maxTraumaCap` 上限约束）， 并在 `CombatFeelCoordinator.HitstopEnabled` 开启时按需请求顿帧。 |
 
@@ -202,6 +207,22 @@ generated: true
 | 属性 | `double ScaledSimulationDelta { get; init; }` | 经过顿帧缩放后的模拟时间增量（秒）。 |
 | 属性 | `float Density { get; init; }` | 当前归一化场景反馈拥挤度（`[0, 1]`）。 |
 | 属性 | `float EffectiveTimeScale { get; init; }` | 本帧受顿帧调节后的时间缩放（`[0, 1]`）。 |
+
+### `DirectionalKickSpring` {#type-gframework-godot-vfx-choreography-directionalkickspring}
+
+`public sealed class DirectionalKickSpring`
+
+纯托管 2D 临界阻尼方向性镜头回弹弹簧（无超调振铃、解析精确步进、任意大帧间隔下无条件稳定）， 用于受击方向性顿推与武器后坐力镜头偏移。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DirectionalKickSpring()` | — |
+| 属性 | `bool IsActive { get; }` | 获取弹簧当前是否仍处于活跃回弹中。 |
+| 属性 | `float OffsetX { get; }` | 获取当前水平方向位移（像素）。 |
+| 属性 | `float OffsetY { get; }` | 获取当前垂直方向位移（像素）。 |
+| 方法 | `ValueTuple<float, float> Step(double deltaSeconds)` | 使用临界阻尼解析闭式解推进弹簧状态并返回当前 2D 位移（像素）。 返回：推进后的 `(OffsetX, OffsetY)` 位移（像素）。 |
+| 方法 | `void AddImpulse(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | 沿指定 2D 方向注入一次速度冲量。 |
+| 方法 | `void Reset()` | 重置位移与速度为零。 |
 
 ### `HitstopController` {#type-gframework-godot-vfx-choreography-hitstopcontroller}
 
@@ -300,8 +321,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 构造函数 | `GodotSprite2DPool(Node parent, GodotSprite2DPoolOptions options)` | 使用完整选项初始化 `Sprite2D` 对象池（支持保留材质/图集区域及借出与归还生命周期回调）。 |
 | 构造函数 | `GodotSprite2DPool(Node parent, int maxCapacity, Func<Sprite2D>? factory)` | 初始化 `Sprite2D` 对象池。 |
 | 属性 | `bool IsDisposed { get; }` | 获取该对象池是否已释放。 |
+| 属性 | `bool PreserveMaterial { get; }` | 获取借出与归还空闲复位时是否保留节点上的 `CanvasItem.Material`。 |
+| 属性 | `bool PreserveRegion { get; }` | 获取借出与归还空闲复位时是否保留节点上的 `Sprite2D.RegionEnabled` 配置。 |
 | 属性 | `int ActiveCount { get; }` | 获取当前已借出且处于活跃状态的 `Sprite2D` 数量。 |
 | 属性 | `int IdleCount { get; }` | 获取当前在空闲池中等待复用的 `Sprite2D` 数量。 |
 | 属性 | `int MaxCapacity { get; }` | 获取对象池允许的最大实例容量。 |
@@ -312,6 +336,22 @@ generated: true
 | 方法 | `void Dispose()` | 幂等释放对象池并清理全部托管的原生 `Sprite2D` 节点。 |
 | 方法 | `void Prewarm(int count)` | 预先创建并缓存指定数量的隐藏 `Sprite2D` 实例（不超过 `GodotSprite2DPool.MaxCapacity`）。 |
 | 方法 | `void ReleaseAll()` | 将全部当前活跃的 `Sprite2D` 批量隐藏并归还至空闲池。 |
+
+### `GodotSprite2DPoolOptions` {#type-gframework-godot-vfx-pooling-godotsprite2dpooloptions}
+
+`public sealed class GodotSprite2DPoolOptions`
+
+配置 `GodotSprite2DPool` 的容量、精灵工厂、材质/图集区域保留策略与借出/归还生命周期钩子。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSprite2DPoolOptions()` | — |
+| 属性 | `Action<Sprite2D>? OnAcquire { get; set; }` | 获取或设置可选借出后回调（在基础复位、纹理与可见性设置完成后执行）。 |
+| 属性 | `Action<Sprite2D>? OnReset { get; set; }` | 获取或设置可选归还空闲池复位回调（在标准隐藏与属性复位完成后执行）。 |
+| 属性 | `bool PreserveMaterial { get; set; }` | 获取或设置在借出与归还空闲复位时是否保留节点上的 `CanvasItem.Material`（默认 `false`， 设为 `true` 时可避免工厂预设的共享材质或每精灵 `ShaderMaterial` 被自动清空）。 |
+| 属性 | `bool PreserveRegion { get; set; }` | 获取或设置在借出与归还空闲复位时是否保留节点上的 `Sprite2D.RegionEnabled` 与 `Sprite2D.RegionRect` （默认 `false`，设为 `true` 时便于复用图集区域配置）。 |
+| 属性 | `Func<Sprite2D>? Factory { get; set; }` | 获取或设置可选自定义 `Sprite2D` 创建工厂；为空时默认创建空白 `Sprite2D`。 |
+| 属性 | `int MaxCapacity { get; set; }` | 获取或设置对象池允许同时存在的最大实例容量（至少为 1，默认 `64`）。 |
 
 ### `GodotVfxInstance` {#type-gframework-godot-vfx-pooling-godotvfxinstance}
 
@@ -376,16 +416,20 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `GodotVfxService()` | 使用默认容量（`48` 个并发槽位）初始化特效池化服务。 |
 | 构造函数 | `GodotVfxService(int maxActiveSlots)` | 薄 Godot 场景树视觉特效池化服务：持有纯托管 `VfxBudgetPool` 并按特效标识复用 `GodotVfxInstance` 节点。 |
+| 属性 | `bool AutoUpdate { get; set; }` | 获取或设置是否在 `GodotVfxService._Process(double)` 中自动推进特效模拟时钟并回收过期实例（默认 `true`）； 设为 `false` 时可由外部暂停/顿帧时钟显式调用 `GodotVfxService.Step(double)` 驱动。 |
 | 属性 | `bool ReducedMotion { get; set; }` | 获取或设置是否启用无障碍减少动态模式。 |
+| 属性 | `double ElapsedSimulationSeconds { get; }` | 获取当前已累计的特效模拟时长（秒）。 |
 | 属性 | `float Density { get; set; }` | 获取或设置当前战场/场景拥挤度（`[0, 1]`），可直接绑定至 `FeedbackDensityGovernor.Density`。 |
 | 属性 | `int ActiveCount { get; }` | 获取当前处于活跃状态的特效槽位数。 |
 | 属性 | `int Capacity { get; }` | 获取全局最大活跃特效槽位容量。 |
+| 属性 | `VfxCoordinateSpace CoordinateSpace { get; set; }` | 获取或设置激活特效实例位置时使用的坐标系（默认 `VfxCoordinateSpace.Local`，写入 `Node2D.Position`； 设为 `VfxCoordinateSpace.Global` 时写入 `Node2D.GlobalPosition`）。 |
 | 方法 | `bool TrySpawn(VfxSpawnRequest request)` | 按策略预算尝试在指定位置生成一个池化特效实例。 返回：成功准入、挂载并激活实例时返回 `true`；被预算拒绝或子节点当前无法挂载时返回 `false`。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearAll()` | 立即停用并归还全部活跃特效实例，重置预算池计时状态。 |
 | 方法 | `void RegisterEffect(VfxEffectPolicy policy, Func<GodotVfxInstance> factory)` | 注册一类视觉特效的策略与节点创建工厂。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void Step(double scaledDelta)` | 使用外部已缩放的模拟帧时间增量推进特效时钟并回收所有已过期实例（适合与顿帧/暂停时钟精确同步）。 |
 
 ### `GodotVfxService.GodotInternal` {#type-gframework-godot-vfx-pooling-godotvfxservice-godotinternal}
 
@@ -406,11 +450,14 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName AdvanceSimulationMsec` | — |
 | 字段 | `static readonly StringName ClearAll` | — |
 | 字段 | `static readonly StringName CurrentClockMsec` | — |
 | 字段 | `static readonly StringName DiscardInstance` | — |
 | 字段 | `static readonly StringName EnsureNotMutating` | — |
 | 字段 | `static readonly StringName RecycleExpiredCore` | — |
+| 字段 | `static readonly StringName ShouldUseGlobalPosition` | — |
+| 字段 | `static readonly StringName Step` | — |
 
 ### `GodotVfxService.PropertyName` {#type-gframework-godot-vfx-pooling-godotvfxservice-propertyname}
 
@@ -423,8 +470,11 @@ generated: true
 | 字段 | `static readonly StringName _expiredScratch` | — |
 | 字段 | `static readonly StringName _isMutating` | — |
 | 字段 | `static readonly StringName ActiveCount` | — |
+| 字段 | `static readonly StringName AutoUpdate` | — |
 | 字段 | `static readonly StringName Capacity` | — |
+| 字段 | `static readonly StringName CoordinateSpace` | — |
 | 字段 | `static readonly StringName Density` | — |
+| 字段 | `static readonly StringName ElapsedSimulationSeconds` | — |
 | 字段 | `static readonly StringName ReducedMotion` | — |
 
 ### `GodotVfxService.SignalName` {#type-gframework-godot-vfx-pooling-godotvfxservice-signalname}
@@ -471,6 +521,17 @@ generated: true
 | 方法 | `void RegisterPolicy(VfxEffectPolicy policy)` | 注册或更新一类特效的预算策略（内部保存校验后的不可变快照，后续修改入参对象不会影响已注册策略）。 |
 | 方法 | `void ReleaseSlot(int slotIndex)` | 手动释放指定下标的槽位。 |
 | 方法 | `void Reset()` | 清空全部活跃槽位与限流记录（保留已注册策略）。 |
+
+### `VfxCoordinateSpace` {#type-gframework-godot-vfx-pooling-vfxcoordinatespace}
+
+`public enum VfxCoordinateSpace`
+
+指定 2D 视觉特效池化服务与爆发覆盖层放置生成坐标时使用的坐标系。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Global` | 世界坐标系：写入 `Node2D.GlobalPosition`，即使宿主容器经过平移/缩放也能精确定位到世界坐标。 |
+| 字段 | `Local` | 局部坐标系（默认）：写入 `Node2D.Position`，相对宿主容器节点定位。 |
 
 ### `VfxEffectPolicy` {#type-gframework-godot-vfx-pooling-vfxeffectpolicy}
 
@@ -929,16 +990,23 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `DualLayerBurstOverlay()` | — |
+| 属性 | `bool AutoUpdate { get; set; }` | 获取或设置是否在 `DualLayerBurstOverlay._Process(double)` 中自动推进爆发动画（默认 `true`）； 设为 `false` 时可由外部确定性或顿帧时钟显式调用 `DualLayerBurstOverlay.Step(double)` 驱动。 |
+| 属性 | `bool UseDualLayerGlowShader { get; set; }` | 获取或设置加法层默认是否使用 `GodotVisualShaders.CreateDualLayerGlowMaterial()` 着色器爆发模式（默认 `false` 使用常规加法混合材质）。 |
 | 属性 | `int ActiveBurstCount { get; }` | 获取当前处于活跃播放状态的爆发特效数量。 |
 | 属性 | `int MaxConcurrentBursts { get; set; }` | 获取或设置允许同时活跃的双层爆发实例上限（至少为 1，默认 `32`）。 |
+| 属性 | `VfxCoordinateSpace CoordinateSpace { get; set; }` | 获取或设置爆发位置所使用的坐标系（默认 `VfxCoordinateSpace.Local`； 设为 `VfxCoordinateSpace.Global` 时通过 `Node2D.GlobalPosition` 定位）。 |
+| 方法 | `bool ResolveUseGlowShader(DualLayerBurstSpec spec, bool overlayDefaultUseGlowShader)` | 解析单次爆发请求是否启用双层加法自发光着色器模式（纯托管可测试辅助）。 返回：启用着色器爆发模式返回 `true`。 |
 | 方法 | `bool SpawnBurst(DualLayerBurstSpec spec)` | 按给定规格在双层对象池中生成一个爆发特效；若已达到并发上限或两层纹理均为空则返回 `false`。 返回：成功生成返回 `true`。 |
 | 方法 | `DualLayerBurstSample EvaluateBurstSample(double ageSeconds, double durationSeconds, float startScale, float endScale, float additiveScaleMultiplier, bool reducedMotion)` | 计算指定存活时刻下双层爆发特效的缩放与不透明度曲线采样（纯托管静态方法，便于单元测试）。 返回：当前时刻采样结果。 |
+| 方法 | `float EvaluateGlowShaderIntensity(float baseIntensity, float additiveOpacity)` | 计算着色器爆发模式下当前帧应当写入 `intensity` uniform 的安全衰减亮度值（纯托管可测试辅助）。 返回：有限非负的实时辉光强度。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Clear()` | 立即停用并归还全部活跃爆发实例至对象池。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void Step(double scaledDelta)` | 使用外部已缩放的帧增量推进所有活跃爆发动画并回收过期实例。 |
+| 方法 | `void Step(double scaledDelta, bool reducedMotion)` | 使用外部已缩放的帧增量与显式减少动态标志推进所有活跃爆发动画并回收过期实例。 |
 
 ### `DualLayerBurstOverlay.GodotInternal` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-godotinternal}
 
@@ -961,8 +1029,11 @@ generated: true
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ApplySpritePosition` | — |
 | 字段 | `static readonly StringName Clear` | — |
 | 字段 | `static readonly StringName EnsureLayersAndPools` | — |
+| 字段 | `static readonly StringName EvaluateGlowShaderIntensity` | — |
+| 字段 | `static readonly StringName Step` | — |
 
 ### `DualLayerBurstOverlay.PropertyName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-propertyname}
 
@@ -976,7 +1047,10 @@ generated: true
 | 字段 | `static readonly StringName _alphaLayer` | — |
 | 字段 | `static readonly StringName _maxConcurrentBursts` | — |
 | 字段 | `static readonly StringName ActiveBurstCount` | — |
+| 字段 | `static readonly StringName AutoUpdate` | — |
+| 字段 | `static readonly StringName CoordinateSpace` | — |
 | 字段 | `static readonly StringName MaxConcurrentBursts` | — |
+| 字段 | `static readonly StringName UseDualLayerGlowShader` | — |
 
 ### `DualLayerBurstOverlay.SignalName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-signalname}
 
@@ -1011,11 +1085,16 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `DualLayerBurstSpec(Vector2 Position, Texture2D? AlphaTexture, Texture2D? AdditiveTexture, Color AlphaColor, Color AdditiveColor, float StartScale, float EndScale, float DurationSeconds, float RotationRadians, float AdditiveScaleMultiplier)` | 双层（普通 Alpha 底纹层 + Additive 加法辉光层）瞬态爆发视觉特效的生成规格。 |
+| 属性 | `bool? UseGlowShader { get; init; }` | 获取或设置是否强制使用 `GodotVisualShaders.CreateDualLayerGlowMaterial()` 着色器爆发模式； 为 `null` 时继承覆盖层的 `DualLayerBurstOverlay.UseDualLayerGlowShader` 默认配置。 |
 | 属性 | `Color AdditiveColor { get; init; }` | 加法辉光层初始调制颜色。 |
 | 属性 | `Color AlphaColor { get; init; }` | 底纹层初始调制颜色。 |
+| 属性 | `Color? GlowCoreColor { get; init; }` | 获取或设置着色器爆发模式下的可选中心核心颜色；为空时使用偏白加亮的 `DualLayerBurstSpec.AdditiveColor`。 |
 | 属性 | `float AdditiveScaleMultiplier { get; init; }` | 加法辉光层相对底纹层的额外缩放系数（默认 `1.15f`）。 |
 | 属性 | `float DurationSeconds { get; init; }` | 爆发总持续时长（秒，默认 `0.35f`）。 |
 | 属性 | `float EndScale { get; init; }` | 结束缩放倍率（默认 `1.6f`）。 |
+| 属性 | `float GlowCoreRadius { get; init; }` | 获取或设置着色器爆发模式下的中心白炽核心半径（默认 `0.22f`）。 |
+| 属性 | `float GlowIntensity { get; init; }` | 获取或设置着色器爆发模式下的基础辉光强度倍率（默认 `1.2f`）。 |
+| 属性 | `float GlowSoftness { get; init; }` | 获取或设置着色器爆发模式下的外圈柔化衰减指数（默认 `1.8f`）。 |
 | 属性 | `float RotationRadians { get; init; }` | 初始旋转弧度（默认 `0f`）。 |
 | 属性 | `float StartScale { get; init; }` | 起始缩放倍率（默认 `0.5f`）。 |
 | 属性 | `Texture2D? AdditiveTexture { get; init; }` | 加法混合辉光层纹理（可为空表示仅播放底纹层）。 |
@@ -1075,6 +1154,19 @@ generated: true
 | 方法 | `ArrayMesh CreateHollowRingMesh(float innerRadius, float outerRadius, int segments)` | 创建可直接赋值给 `MeshInstance2D` 或 `MultiMesh` 的 2D 空心圆环 `ArrayMesh`。 返回：包含 2D 顶点、纹理 UV 与索引缓冲的 `ArrayMesh` 实例。 |
 | 方法 | `HollowRingMeshData BuildHollowRingGeometry(float innerRadius, float outerRadius, int segments)` | 生成以原点为圆心的 2D 空心圆环顶点、连续接缝 UV 与三角形索引（纯托管静态方法，便于单元测试）。 返回：包含顶点、UV 与三角形索引的几何数据包。 |
 
+### `ProceduralVfxTextureFactory` {#type-gframework-godot-vfx-rendering-proceduralvfxtexturefactory}
+
+`public static class ProceduralVfxTextureFactory`
+
+程序化 2D 粒子与光晕精灵贴图工厂：提供确定性纯托管 RGBA8 像素生成与 Godot `ImageTexture` 封装， 内置 8×8 曼哈顿菱形（像素火花/受击颗粒）与柔边径向光晕贴图，无需额外外部 PNG 美术资产即可快速驱动 VFX 与爆发层。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `byte[] BuildManhattanDiamondRgba8(int size, Color? tint, float edgeSharpness)` | 生成对称曼哈顿距离菱形（默认 8×8）的 RGBA8 原始字节缓冲区（纯托管静态方法，便于单元测试）。 返回：长度为 `size * size * 4` 的 RGBA8 字节数组。 |
+| 方法 | `byte[] BuildSoftRadialRgba8(int size, Color? tint, float falloffExponent, float coreRadius)` | 生成无方形裁剪边界的柔边径向光晕 RGBA8 原始字节缓冲区（纯托管静态方法，便于单元测试）。 返回：长度为 `size * size * 4` 的 RGBA8 字节数组。 |
+| 方法 | `ImageTexture CreateManhattanDiamondTexture(int size, Color? tint, float edgeSharpness)` | 创建 8×8（或自定义尺寸）曼哈顿菱形程序化 `ImageTexture`。 返回：可直接用于 `Sprite2D` 或粒子的 `ImageTexture`。 |
+| 方法 | `ImageTexture CreateSoftRadialTexture(int size, Color? tint, float falloffExponent, float coreRadius)` | 创建柔边径向光晕程序化 `ImageTexture`。 返回：可直接用于辉光或爆发层的 `ImageTexture`。 |
+
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
 ### `GodotVisualShaders` {#type-gframework-godot-vfx-shaders-godotvisualshaders}
@@ -1089,20 +1181,154 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `ShaderMaterial CreateDualBufferPaletteFxMaterial()` | 创建配置好双缓冲亮度调色板重映射与附加辉光特效着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
+| 方法 | `ShaderMaterial CreateDualKawaseBlurMaterial()` | 创建配置好双 Kawase 降采样/升采样模糊着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreateDualLayerGlowMaterial()` | 创建配置好双层加法自发光（`blend_add, unshaded`）着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreateEntityTintRimFlashMaterial()` | 创建配置好 GPU 阵营染色、环境色调、边缘轮廓光与受击闪白着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例（调用方可在 Godot 节点上覆写各项 uniform）。 |
+| 方法 | `ShaderMaterial CreateHitFlashDissolveMaterial()` | 创建配置好受击闪白与灼烧边缘溶解着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
+| 方法 | `ShaderMaterial CreateInstancedAtlasRimFlashMaterial()` | 创建配置好 `MultiMeshInstance2D` 实例化图集切帧、轮廓边缘光与受击闪白着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreatePaletteMaskMaterial()` | 创建配置好三通道遮罩调色板替换着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreatePortraitGlintAdditiveMaterial()` | 创建配置好立绘斜向高光扫光加法混合着色器（`blend_add, unshaded`）的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreatePortraitGlintMaterial()` | 创建配置好立绘斜向高光扫光着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `ShaderMaterial CreateSteppedNormalMetallicMaterial()` | 创建配置好阶梯漫反射法线与 Blinn-Phong 金属高光着色器的 `ShaderMaterial`。 返回：新的 `ShaderMaterial` 实例。 |
 | 方法 | `void ClearShaderCache()` | 清空已缓存的内置共享 `Shader` 资源（通常用于测试隔离或进程关闭前释放原生引用）。 |
 | 字段 | `const string DualBufferPaletteFxShaderCode` | 双缓冲亮度调色板重映射与附加辉光特效着色器源码：支持最近邻 1D 渐变映射、亮度辉光与受击闪白（兼容 `gl_compatibility`）。 |
+| 字段 | `const string DualKawaseBlurShaderCode` | 双 Kawase 降采样/升采样 2D 模糊着色器源码：通过 `pass_mode`（`0` 为 5 采样降采样，`1` 为 8 采样升采样） 在 `SubViewport` 或 `TextureRect` 上高效构建多级 UI/场景背景模糊与可选色调融合（兼容 `gl_compatibility`）。 |
 | 字段 | `const string DualLayerAdditiveGlowShaderCode` | 双层加法自发光着色器源码（核心白炽 + 外圈光晕，使用 `blend_add, unshaded`，兼容 `gl_compatibility`）。 |
 | 字段 | `const string EntityTintRimFlashShaderCode` | GPU 阵营染色 + 环境色调融合 + 1 像素轮廓边缘光 + 受击闪白着色器源码（兼容 `gl_compatibility`）。 |
+| 字段 | `const string HitFlashDissolveShaderCode` | 受击闪白与灼烧边缘溶解着色器源码：内置无纹理程序化哈希噪声并支持可选自定义噪声贴图， 适合单位阵亡消散、护盾击碎与传送溶解特效（兼容 `gl_compatibility`）。 |
+| 字段 | `const string InstancedAtlasRimFlashShaderCode` | `MultiMeshInstance2D` 实例化图集切帧 + 轮廓边缘光 + 受击闪白着色器源码： 从 `INSTANCE_CUSTOM` 读取每实例图集格索引（`x`）、闪白强度（`y`）、边缘光强度（`z`）与染色权重（`w`）， 并在子图集单元格内做半像素夹取采样防止邻格渗色（兼容 `gl_compatibility`）。 |
 | 字段 | `const string PaletteMaskSwapShaderCode` | RGB 通道遮罩调色板替换着色器源码：将纹理 R/G/B 通道分别映射至主色、辅色、强调色，并支持受击闪白（兼容 `gl_compatibility`）。 |
 | 字段 | `const string PortraitGlintAdditiveShaderCode` | 立绘斜向高光扫光着色器源码（加法混合变体，适用于 `Glow` 自发光层叠加扫光，兼容 `gl_compatibility`）。 |
 | 字段 | `const string PortraitGlintShaderCode` | 立绘斜向高光扫光着色器源码：结合高光亮度权重、暗部微光补偿与冷暖色温自适应混合（兼容 `gl_compatibility`）。 |
 | 字段 | `const string SteppedNormalMetallicShaderCode` | 阶梯漫反射法线与 Blinn-Phong 金属高光着色器源码：支持法线贴图、金属度贴图、白模灰度检视与受击闪白（兼容 `gl_compatibility`）。 |
+
+### `GodotVisualShaders.UniformNames` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniformnames}
+
+`public static class GodotVisualShaders.UniformNames`
+
+所有内置 2D 着色器 uniform 参数名的纯托管字符串常量（可在无 Godot 原生运行时的单元测试中安全读取）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `const string AccentColor` | 三通道调色板替换强调色（`accent_color`）。 |
+| 字段 | `const string AmbientColor` | 环境光颜色（`ambient_color`）。 |
+| 字段 | `const string AtlasGrid` | 实例化图集网格行列数 `(columns, rows)`（`atlas_grid`）。 |
+| 字段 | `const string BiomeColor` | 环境/生物群系色调颜色（`biome_color`）。 |
+| 字段 | `const string BiomeStrength` | 环境/生物群系色调强度（`biome_strength`）。 |
+| 字段 | `const string BlurOffset` | 双 Kawase 模糊像素采样偏移（`blur_offset`）。 |
+| 字段 | `const string ClayMode` | 白模灰度检视混合系数（`clay_mode`）。 |
+| 字段 | `const string CoolTint` | 立绘扫光冷色调（`cool_tint`）。 |
+| 字段 | `const string CoreColor` | 双层加法自发光核心颜色（`core_color`）。 |
+| 字段 | `const string CoreRadius` | 双层加法自发光核心半径（`core_radius`）。 |
+| 字段 | `const string DiffuseSteps` | 阶梯漫反射量化色阶数（`diffuse_steps`）。 |
+| 字段 | `const string DissolveAmount` | 溶解进度（`dissolve_amount`）。 |
+| 字段 | `const string DissolveEdgeColor` | 溶解灼烧边缘颜色（`dissolve_edge_color`）。 |
+| 字段 | `const string DissolveEdgeWidth` | 溶解灼烧边缘宽度（`dissolve_edge_width`）。 |
+| 字段 | `const string FactionColor` | 阵营染色目标颜色（`faction_color`）。 |
+| 字段 | `const string FactionStrength` | 阵营染色强度（`faction_strength`）。 |
+| 字段 | `const string FlashAmount` | 受击闪白混合强度（`flash_amount`）。 |
+| 字段 | `const string FlashColor` | 受击闪白颜色（`flash_color`）。 |
+| 字段 | `const string GlintDarkBoost` | 立绘扫光暗部补偿权重（`glint_dark_boost`）。 |
+| 字段 | `const string GlintDir` | 立绘扫光斜向方向向量（`glint_dir`）。 |
+| 字段 | `const string GlintPhase` | 立绘扫光相位（`glint_phase`）。 |
+| 字段 | `const string GlintStrength` | 立绘扫光强度（`glint_strength`）。 |
+| 字段 | `const string GlintSweepSpan` | 立绘扫光跨度（`glint_sweep_span`）。 |
+| 字段 | `const string GlintSweepStart` | 立绘扫光起始偏移（`glint_sweep_start`）。 |
+| 字段 | `const string GlowColor` | 双缓冲特效附加辉光颜色（`glow_color`）。 |
+| 字段 | `const string GlowStrength` | 双缓冲特效附加辉光强度（`glow_strength`）。 |
+| 字段 | `const string HaloColor` | 双层加法自发光外圈光晕颜色（`halo_color`）。 |
+| 字段 | `const string Intensity` | 双层加法自发光总亮度倍率（`intensity`）。 |
+| 字段 | `const string LightColor` | 主光源颜色（`light_color`）。 |
+| 字段 | `const string LightDir` | 平行光方向向量（`light_dir`）。 |
+| 字段 | `const string MetallicMap` | 金属度贴图采样器（`metallic_map`）。 |
+| 字段 | `const string NoiseScale` | 程序化溶解噪声缩放频率（`noise_scale`）。 |
+| 字段 | `const string NoiseTexture` | 自定义溶解噪声贴图采样器（`noise_texture`）。 |
+| 字段 | `const string NormalMap` | 法线贴图采样器（`normal_map`）。 |
+| 字段 | `const string NormalStrength` | 法线扰动强度（`normal_strength`）。 |
+| 字段 | `const string PaletteRamp` | 双缓冲调色板 1D 渐变映射纹理（`palette_ramp`）。 |
+| 字段 | `const string PassMode` | 双 Kawase 模糊通道模式（`0` 降采样，`1` 升采样；`pass_mode`）。 |
+| 字段 | `const string PrimaryColor` | 三通道调色板替换主色（`primary_color`）。 |
+| 字段 | `const string PulseAmount` | 双层加法自发光脉冲调制幅度（`pulse_amount`）。 |
+| 字段 | `const string PulseSpeed` | 双层加法自发光脉冲角速度（`pulse_speed`）。 |
+| 字段 | `const string RegionUvRect` | 图集子区域归一化 UV 矩形（`region_uv_rect`）。 |
+| 字段 | `const string RimColor` | 边缘轮廓光颜色（`rim_color`）。 |
+| 字段 | `const string RimStrength` | 边缘轮廓光强度（`rim_strength`）。 |
+| 字段 | `const string RimWidthPx` | 边缘轮廓光采样像素宽度（`rim_width_px`）。 |
+| 字段 | `const string SecondaryColor` | 三通道调色板替换辅色（`secondary_color`）。 |
+| 字段 | `const string Shininess` | Blinn-Phong 高光锐度指数（`shininess`）。 |
+| 字段 | `const string Softness` | 双层加法自发光柔化衰减指数（`softness`）。 |
+| 字段 | `const string SpecularStrength` | 金属高光强度（`specular_strength`）。 |
+| 字段 | `const string TintColor` | 双 Kawase 模糊或实例化图集叠加色调（`tint_color`）。 |
+| 字段 | `const string TintStrength` | 双 Kawase 模糊色调融合强度（`tint_strength`）。 |
+| 字段 | `const string UseMetallicMap` | 是否启用金属度贴图（`use_metallic_map`）。 |
+| 字段 | `const string UseNoiseTexture` | 是否使用自定义溶解噪声贴图（`use_noise_texture`）。 |
+| 字段 | `const string UseNormalMap` | 是否启用法线贴图（`use_normal_map`）。 |
+| 字段 | `const string UsePaletteRamp` | 是否启用调色板渐变映射（`use_palette_ramp`）。 |
+| 字段 | `const string WarmTint` | 立绘扫光暖色调（`warm_tint`）。 |
+
+### `GodotVisualShaders.Uniforms` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniforms}
+
+`public static class GodotVisualShaders.Uniforms`
+
+所有内置 2D 着色器 uniform 的静态预缓存 `StringName` 常量， 供热路径调用 `ShaderMaterial.SetShaderParameter(StringName, Variant)` 时实现零字符串分配。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `static readonly StringName AccentColor` | `UniformNames.AccentColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName AmbientColor` | `UniformNames.AmbientColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName AtlasGrid` | `UniformNames.AtlasGrid` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName BiomeColor` | `UniformNames.BiomeColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName BiomeStrength` | `UniformNames.BiomeStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName BlurOffset` | `UniformNames.BlurOffset` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName ClayMode` | `UniformNames.ClayMode` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName CoolTint` | `UniformNames.CoolTint` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName CoreColor` | `UniformNames.CoreColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName CoreRadius` | `UniformNames.CoreRadius` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName DiffuseSteps` | `UniformNames.DiffuseSteps` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName DissolveAmount` | `UniformNames.DissolveAmount` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName DissolveEdgeColor` | `UniformNames.DissolveEdgeColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName DissolveEdgeWidth` | `UniformNames.DissolveEdgeWidth` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName FactionColor` | `UniformNames.FactionColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName FactionStrength` | `UniformNames.FactionStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName FlashAmount` | `UniformNames.FlashAmount` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName FlashColor` | `UniformNames.FlashColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintDarkBoost` | `UniformNames.GlintDarkBoost` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintDir` | `UniformNames.GlintDir` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintPhase` | `UniformNames.GlintPhase` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintStrength` | `UniformNames.GlintStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintSweepSpan` | `UniformNames.GlintSweepSpan` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlintSweepStart` | `UniformNames.GlintSweepStart` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlowColor` | `UniformNames.GlowColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName GlowStrength` | `UniformNames.GlowStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName HaloColor` | `UniformNames.HaloColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName Intensity` | `UniformNames.Intensity` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName LightColor` | `UniformNames.LightColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName LightDir` | `UniformNames.LightDir` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName MetallicMap` | `UniformNames.MetallicMap` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName NoiseScale` | `UniformNames.NoiseScale` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName NoiseTexture` | `UniformNames.NoiseTexture` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName NormalMap` | `UniformNames.NormalMap` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName NormalStrength` | `UniformNames.NormalStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName PaletteRamp` | `UniformNames.PaletteRamp` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName PassMode` | `UniformNames.PassMode` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName PrimaryColor` | `UniformNames.PrimaryColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName PulseAmount` | `UniformNames.PulseAmount` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName PulseSpeed` | `UniformNames.PulseSpeed` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName RegionUvRect` | `UniformNames.RegionUvRect` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName RimColor` | `UniformNames.RimColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName RimStrength` | `UniformNames.RimStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName RimWidthPx` | `UniformNames.RimWidthPx` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName SecondaryColor` | `UniformNames.SecondaryColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName Shininess` | `UniformNames.Shininess` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName Softness` | `UniformNames.Softness` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName SpecularStrength` | `UniformNames.SpecularStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName TintColor` | `UniformNames.TintColor` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName TintStrength` | `UniformNames.TintStrength` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName UseMetallicMap` | `UniformNames.UseMetallicMap` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName UseNoiseTexture` | `UniformNames.UseNoiseTexture` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName UseNormalMap` | `UniformNames.UseNormalMap` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName UsePaletteRamp` | `UniformNames.UsePaletteRamp` 对应的缓存 `StringName`。 |
+| 字段 | `static readonly StringName WarmTint` | `UniformNames.WarmTint` 对应的缓存 `StringName`。 |
 
 ## `GFramework.Godot.Vfx.Sprites` {#ns-gframework-godot-vfx-sprites}
 
@@ -1209,7 +1435,9 @@ generated: true
 | 属性 | `int MaxPerTarget { get; set; }` | 获取或设置单个非零目标允许同时保留的最大飘字条目数（`0` 表示不限制）。 |
 | 属性 | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | 获取当前活跃飘字列表只读视图。 |
 | 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条数值飘字；若存在同一 `targetId` 与 `category` 且仍在合并窗内，则累加数值并刷新寿命。 返回：新增或合并后的飘字条目。 |
+| 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条携带单条目弹性过冲与描边样式覆写的数值飘字。 返回：新增或合并后并应用样式覆写的飘字条目。 |
 | 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | 推送一条纯文本状态飘字（不参与数值合并，如“闪避”、“免疫”）。 返回：新增的飘字条目。 |
+| 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds)` | 推送一条携带单条目弹性过冲与描边样式覆写的纯文本状态飘字。 返回：新增并应用样式覆写的飘字条目。 |
 | 方法 | `void Clear()` | 清空全部活跃飘字。 |
 | 方法 | `void Update(double deltaSeconds, bool reducedMotion)` | 按帧增量推进全部飘字的上升位移与寿命并回收已过期条目。 |
 
@@ -1222,18 +1450,46 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `FloatingTextEntry(long Id, long TargetId, string Category, double Amount, string DisplayText, Vector2 WorldPosition, Color Color, float Scale, double AgeSeconds, double LifetimeSeconds)` | 表示一条世界空间飘字（伤害、治疗、暴击或状态提示）的运行态快照。 |
+| 属性 | `bool? DrawOutline { get; init; }` | 获取或设置单条飘字的可选 4 向回退轮廓描边开关覆写。 |
+| 属性 | `bool? EnablePopOvershoot { get; init; }` | 获取或设置单条飘字的可选弹性过冲开关覆写；为 `null` 时继承覆盖层默认设置。 |
+| 属性 | `bool? UseStringOutline { get; init; }` | 获取或设置单条飘字的可选原生 `CanvasItem.DrawStringOutline` 描边开关覆写。 |
 | 属性 | `Color Color { get; init; }` | 文字颜色。 |
+| 属性 | `Color? OutlineColor { get; init; }` | 获取或设置单条飘字的可选轮廓描边颜色覆写。 |
 | 属性 | `double AgeSeconds { get; init; }` | 已存活时长（秒）。 |
 | 属性 | `double Amount { get; init; }` | 当前累计数值（纯文本提示时为 0）。 |
 | 属性 | `double LifetimeSeconds { get; init; }` | 总存活时长（秒）。 |
 | 属性 | `float Alpha { get; }` | 获取当前建议不透明度（尾部 30% 线性淡出）。 |
 | 属性 | `float NormalizedAge { get; }` | 获取归一化生命周期进度（`[0, 1]`）。 |
 | 属性 | `float Scale { get; init; }` | 文字缩放倍率。 |
+| 属性 | `float? OutlineThicknessPx { get; init; }` | 获取或设置单条飘字的可选 4 向轮廓描边偏移厚度（像素）覆写。 |
+| 属性 | `float? PopDurationNormalized { get; init; }` | 获取或设置单条飘字的可选弹性过冲归一化时长覆写。 |
+| 属性 | `float? PopOvershootPeakScale { get; init; }` | 获取或设置单条飘字的可选弹性过冲峰值缩放倍率覆写。 |
+| 属性 | `float? PopStartScale { get; init; }` | 获取或设置单条飘字的可选弹性过冲起始缩放倍率覆写。 |
+| 属性 | `int? OutlineSizePx { get; init; }` | 获取或设置单条飘字的可选原生描边像素宽度覆写（设 `0` 可单独关闭该条目的原生描边）。 |
 | 属性 | `long Id { get; init; }` | 单调递增唯一标识。 |
 | 属性 | `long TargetId { get; init; }` | 可选目标实体标识（用于短时间窗内合并同目标同分类数值）。 |
 | 属性 | `string Category { get; init; }` | 飘字语义分类（如 `damage`、`heal`、`crit`）。 |
 | 属性 | `string DisplayText { get; init; }` | 最终渲染文本。 |
 | 属性 | `Vector2 WorldPosition { get; init; }` | 当前世界坐标。 |
+| 方法 | `FloatingTextEntry WithStyleOverride(FloatingTextStyleOverride styleOverride)` | 基于指定 `FloatingTextStyleOverride` 生成应用了单条目样式覆写的新条目副本。 返回：应用覆写后的新 `FloatingTextEntry`。 |
+
+### `FloatingTextStyleOverride` {#type-gframework-godot-vfx-text-floatingtextstyleoverride}
+
+`public readonly struct FloatingTextStyleOverride`
+
+单条世界空间飘字的弹性过冲与描边样式覆写参数；任一属性为 `null` 时继承覆盖层全局默认设置。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool? DrawOutline { get; init; }` | 获取或设置是否启用 4 向回退轮廓描边。 |
+| 属性 | `bool? EnablePopOvershoot { get; init; }` | 获取或设置是否启用生成初期弹性过冲缩放曲线。 |
+| 属性 | `bool? UseStringOutline { get; init; }` | 获取或设置是否使用 Godot 原生 `CanvasItem.DrawStringOutline` 绘制描边。 |
+| 属性 | `Color? OutlineColor { get; init; }` | 获取或设置文字轮廓描边颜色。 |
+| 属性 | `float? OutlineThicknessPx { get; init; }` | 获取或设置 4 向轮廓描边偏移厚度（像素）。 |
+| 属性 | `float? PopDurationNormalized { get; init; }` | 获取或设置弹性过冲占总寿命的归一化时长比例。 |
+| 属性 | `float? PopOvershootPeakScale { get; init; }` | 获取或设置弹性过冲峰值缩放倍率。 |
+| 属性 | `float? PopStartScale { get; init; }` | 获取或设置弹性过冲起始缩放倍率。 |
+| 属性 | `int? OutlineSizePx { get; init; }` | 获取或设置原生描边像素尺寸（`0` 可显式关闭原生描边，正数表示像素宽度）。 |
 
 ### `GodotWorldTextControlLayer` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer}
 
@@ -1360,8 +1616,10 @@ generated: true
 | 属性 | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | 获取或设置屏幕空间 HUD 避让矩形列表（例如血条、小地图或技能栏区域）； 启用 `GodotWorldTextOverlay.UseScreenSpaceProjection` 且列表非空时自动将重叠飘字推离 HUD 区域。 |
 | 属性 | `Rect2? ViewportClampRect { get; set; }` | 获取或设置可选的屏幕空间夹取边界矩形；避让 HUD 后确保飘字仍留在视口可见范围内。 |
 | 方法 | `float EvaluateOvershootPopScale(float normalizedAge, float startScale, float peakScale, float popDurationNormalized, bool reducedMotion)` | 计算飘字生成初期的弹性过冲弹出缩放倍率（纯托管静态方法，便于单元测试）： 前 45% 弹出时长由 `startScale` 缓出跃升至 `peakScale`， 后 55% 平滑回落并稳定至 `1.0f`；开启 `reducedMotion` 时恒定返回 `1.0f`。 返回：当前帧应乘算的缩放系数。 |
+| 方法 | `float ResolveEntryPopScale(FloatingTextEntry entry, bool defaultEnablePopOvershoot, float defaultStartScale, float defaultPeakScale, float defaultPopDurationNormalized, bool reducedMotion)` | 结合单条飘字的可选弹性过冲覆写与覆盖层默认参数，计算本帧生效的缩放倍率（纯托管静态方法，便于单元测试）。 返回：生效的弹出缩放系数。 |
 | 方法 | `int ResolveStringOutlineSize(bool useStringOutline, int outlineSizePx, float fallbackThicknessPx)` | 解析最终生效的原生 `CanvasItem.DrawStringOutline` 描边像素大小（纯托管静态方法，便于单元测试）。 返回：大于 `0` 表示启用原生描边的整数像素宽度；`0` 表示未启用原生描边。 |
 | 方法 | `Rect2 NudgeOutsideAvoidRects(Rect2 textRect, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | 将屏幕空间文本包围盒沿最小位移方向推离所有重叠的 HUD 避让矩形，并可选夹取至视口边界内（纯托管静态方法，便于单元测试）。 返回：调整后的文本外接矩形。 |
+| 方法 | `ValueTuple<int, bool, float, Color> ResolveEntryOutlineStyle(FloatingTextEntry entry, bool defaultUseStringOutline, int defaultOutlineSizePx, bool defaultDrawOutline, float defaultOutlineThicknessPx, Color defaultOutlineColor)` | 结合单条飘字的可选描边覆写与覆盖层默认参数，解析本条目最终生效的原生描边与 4 向描边配置（纯托管静态方法，便于单元测试）。 返回：解析后的原生描边像素宽、4 向描边开关、4 向厚度与描边颜色。 |
 | 方法 | `Vector2 NudgeBaselineOriginOutsideAvoidRects(Vector2 baselineOrigin, Vector2 measuredSize, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | 将基于基线左端坐标的文本通过 `GodotWorldTextOverlay.NudgeOutsideAvoidRects(Rect2, IReadOnlyList<Rect2>, Rect2?, float)` 推离 HUD 避让矩形并返回调整后的基线左端坐标（纯托管静态方法）。 返回：调整后的基线左端坐标。 |
 | 方法 | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | 使用指定画布变换将世界坐标投影为整数对齐的屏幕像素坐标（纯托管静态方法，便于单元测试）。 返回：四舍五入至整像素的屏幕坐标。 |
 | 方法 | `void _Draw()` | 继承自基类或接口文档。 |

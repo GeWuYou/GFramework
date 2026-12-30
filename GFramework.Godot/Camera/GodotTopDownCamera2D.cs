@@ -96,6 +96,170 @@ public partial class GodotTopDownCamera2D : Camera2D
     public float TargetZoom => _targetZoom;
 
     /// <summary>
+    ///     捕获当前相机状态的不可变探测快照（供集成测试与调试覆盖层原子读取）。
+    /// </summary>
+    /// <returns>相机探测快照。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot Camera2D transform properties.")]
+    public TopDownCameraProbeSnapshot CaptureProbeSnapshot()
+    {
+        return new TopDownCameraProbeSnapshot(
+            Position,
+            Zoom.X,
+            _targetZoom,
+            _minZoom,
+            _worldBounds,
+            _inputBlocked,
+            IsDragging,
+            _edgePanEnabled,
+            _edgePanSuppressed,
+            _edgePanHoldTime,
+            _edgePanCooldownRemaining,
+            _mouseInWindow,
+            HasSmoothPanTween,
+            _panSpeedScale,
+            _zoomSpeedScale);
+    }
+
+    /// <summary>
+    ///     确定性注入窗口指针状态（供无头或自动化集成测试在不移动系统光标的前提下测试边缘滚动）。
+    /// </summary>
+    /// <param name="mouseInWindow">指针是否位于窗口内。</param>
+    /// <param name="hasMouseMovedInViewport">视口内是否已收到指针移动事件。</param>
+    public void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport = true)
+    {
+        _mouseInWindow = mouseInWindow;
+        _hasMouseMovedInViewport = hasMouseMovedInViewport;
+        if (!mouseInWindow)
+        {
+            _edgePanHoldTime = 0f;
+        }
+    }
+
+    /// <summary>
+    ///     判定当前按下的修饰键集合是否命中全局或单类操作的修饰键抑制配置（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="activeModifiers">当前按下的键盘修饰键位标志。</param>
+    /// <param name="globalSuppressModifiers">全局修饰键抑制掩码。</param>
+    /// <param name="actionSuppressModifiers">具体操作（键盘平移/拖拽/滚轮）的附加修饰键抑制掩码。</param>
+    /// <returns>命中任意已配置的抑制修饰键时返回 <see langword="true" />。</returns>
+    public static bool IsModifierSuppressed(
+        CameraInputModifiers activeModifiers,
+        CameraInputModifiers globalSuppressModifiers,
+        CameraInputModifiers actionSuppressModifiers = CameraInputModifiers.None)
+    {
+        var mask = globalSuppressModifiers | actionSuppressModifiers;
+        return mask != CameraInputModifiers.None && (activeModifiers & mask) != CameraInputModifiers.None;
+    }
+
+    /// <summary>将四个布尔修饰键状态组合为 <see cref="CameraInputModifiers" /> 位标志（纯托管静态辅助）。</summary>
+    /// <param name="ctrlPressed">是否按下 Ctrl。</param>
+    /// <param name="altPressed">是否按下 Alt。</param>
+    /// <param name="shiftPressed">是否按下 Shift。</param>
+    /// <param name="metaPressed">是否按下 Meta/Command。</param>
+    /// <returns>组合后的修饰键位标志。</returns>
+    public static CameraInputModifiers CombineModifiers(
+        bool ctrlPressed,
+        bool altPressed = false,
+        bool shiftPressed = false,
+        bool metaPressed = false)
+    {
+        var flags = CameraInputModifiers.None;
+        if (ctrlPressed)
+        {
+            flags |= CameraInputModifiers.Ctrl;
+        }
+
+        if (altPressed)
+        {
+            flags |= CameraInputModifiers.Alt;
+        }
+
+        if (shiftPressed)
+        {
+            flags |= CameraInputModifiers.Shift;
+        }
+
+        if (metaPressed)
+        {
+            flags |= CameraInputModifiers.Meta;
+        }
+
+        return flags;
+    }
+
+    /// <summary>
+    ///     无引擎确定性相机单帧推进探针（纯托管静态方法）：串联帧间隔夹取、跳转冷却衰减、平滑缩放、
+    ///     修饰键抑制感知的键盘平移以及边界夹取，供单元测试与确定性回放验证完整运动契约。
+    /// </summary>
+    /// <param name="position">当前世界坐标。</param>
+    /// <param name="zoom">当前缩放倍率。</param>
+    /// <param name="targetZoom">当前目标缩放倍率。</param>
+    /// <param name="worldBounds">世界边界矩形。</param>
+    /// <param name="options">相机选项配置。</param>
+    /// <param name="deltaSeconds">原始帧时间增量（秒）。</param>
+    /// <param name="keyboardDirection">键盘平移方向输入。</param>
+    /// <param name="activeModifiers">当前按下的键盘修饰键。</param>
+    /// <param name="isInputBlocked">是否处于输入阻塞状态。</param>
+    /// <param name="isTextInputFocused">焦点是否位于文本输入框。</param>
+    /// <param name="panSpeedScale">平移速度倍率（默认 <c>1f</c>）。</param>
+    /// <param name="edgePanCooldownRemaining">当前剩余的跳转后边缘滚动冷却时间（秒）。</param>
+    /// <returns>推进后的位置、缩放、目标缩放与剩余冷却时间。</returns>
+    public static (Vector2 NextPosition, float NextZoom, float NextTargetZoom, float NextEdgeCooldown) StepDeterministicFrame(
+        Vector2 position,
+        float zoom,
+        float targetZoom,
+        Rect2 worldBounds,
+        GodotTopDownCameraOptions? options,
+        double deltaSeconds,
+        Vector2 keyboardDirection,
+        CameraInputModifiers activeModifiers = CameraInputModifiers.None,
+        bool isInputBlocked = false,
+        bool isTextInputFocused = false,
+        float panSpeedScale = 1.0f,
+        float edgePanCooldownRemaining = 0f)
+    {
+        var opt = options ?? new GodotTopDownCameraOptions();
+        var dt = ClampDeltaSeconds(deltaSeconds, opt.MaxDeltaSeconds);
+        var nextCooldown = ComputePostJumpCooldownRemaining(edgePanCooldownRemaining, dt);
+        var minZoom = ComputeMinZoomForExtent(MathF.Max(worldBounds.Size.X, worldBounds.Size.Y), opt);
+        var externalSuppressed = opt.PanSuppressPredicate?.Invoke() ?? false;
+        var nextZoom = Math.Clamp(zoom, minZoom, opt.MaxZoom);
+        var nextTarget = Math.Clamp(targetZoom, minZoom, opt.MaxZoom);
+
+        if (opt.SmoothZoomEnabled)
+        {
+            var (resolvedZoom, resolvedTarget, _) = ResolveSmoothZoomFrame(
+                nextZoom,
+                nextTarget,
+                useCursorAnchor: false,
+                isInputBlocked,
+                externalSuppressed,
+                minZoom,
+                opt.MaxZoom,
+                opt.SmoothZoomSpeed,
+                dt);
+            nextZoom = resolvedZoom;
+            nextTarget = resolvedTarget;
+        }
+
+        var nextPos = position;
+        var modifierSuppressed = IsModifierSuppressed(
+            activeModifiers,
+            opt.SuppressInputModifiers,
+            opt.SuppressKeyboardPanModifiers);
+        if (!modifierSuppressed &&
+            !ShouldSuppressKeyboardPan(isInputBlocked, isTextInputFocused, opt.SuppressPanWhenTextInputFocused, externalSuppressed) &&
+            keyboardDirection != Vector2.Zero)
+        {
+            var safeScale = Math.Clamp(panSpeedScale, 0.5f, 2.0f);
+            nextPos += keyboardDirection.Normalized() * (opt.KeyboardPanSpeed * safeScale / MathF.Max(minZoom, nextZoom)) * dt;
+        }
+
+        nextPos = ClampPosition(nextPos, worldBounds, opt.BoundsPaddingPx);
+        return (nextPos, nextZoom, nextTarget, nextCooldown);
+    }
+
+    /// <summary>
     ///     夹取帧时间增量以防止断点恢复或长卡顿造成相机位置与缩放瞬移（纯托管静态方法，便于单元测试）。
     /// </summary>
     /// <param name="deltaSeconds">原始帧时间增量（秒）。</param>
@@ -726,7 +890,13 @@ public partial class GodotTopDownCamera2D : Camera2D
         UpdateSmoothZoom(dt, externalSuppressed);
 
         var isTextInputFocused = GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit;
-        if (!ShouldSuppressKeyboardPan(
+        var activeModifiers = ReadCurrentKeyboardModifiers();
+        var keyboardModifierSuppressed = IsModifierSuppressed(
+            activeModifiers,
+            _options.SuppressInputModifiers,
+            _options.SuppressKeyboardPanModifiers);
+        if (!keyboardModifierSuppressed &&
+            !ShouldSuppressKeyboardPan(
                 _inputBlocked,
                 isTextInputFocused,
                 _options.SuppressPanWhenTextInputFocused,
@@ -1065,8 +1235,14 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse button events.")]
     private void HandleMouseButton(InputEventMouseButton mb)
     {
+        var eventModifiers = ReadEventModifiers(mb);
         if (mb.ButtonIndex == MouseButton.Middle)
         {
+            if (mb.Pressed && IsModifierSuppressed(eventModifiers, _options.SuppressInputModifiers, _options.SuppressDragModifiers))
+            {
+                return;
+            }
+
             _middleDragging = mb.Pressed;
             _lastMouseScreen = mb.Position;
             if (mb.Pressed)
@@ -1076,6 +1252,11 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
         else if (mb.ButtonIndex == MouseButton.Right)
         {
+            if (mb.Pressed && IsModifierSuppressed(eventModifiers, _options.SuppressInputModifiers, _options.SuppressDragModifiers))
+            {
+                return;
+            }
+
             var wasRightDragging = _rightDragging;
             _rightPending = mb.Pressed;
             _rightDragging = false;
@@ -1088,7 +1269,8 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
         {
-            if (!ShouldIgnoreWheelInput())
+            if (!IsModifierSuppressed(eventModifiers, _options.SuppressInputModifiers, _options.SuppressZoomModifiers) &&
+                !ShouldIgnoreWheelInput())
             {
                 AdjustZoom(_options.ZoomStep * _zoomSpeedScale, mb.Position);
                 GetViewport()?.SetInputAsHandled();
@@ -1096,12 +1278,29 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
         {
-            if (!ShouldIgnoreWheelInput())
+            if (!IsModifierSuppressed(eventModifiers, _options.SuppressInputModifiers, _options.SuppressZoomModifiers) &&
+                !ShouldIgnoreWheelInput())
             {
                 AdjustZoom(-_options.ZoomStep * _zoomSpeedScale, mb.Position);
                 GetViewport()?.SetInputAsHandled();
             }
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Queries live Godot Input modifier key state.")]
+    private static CameraInputModifiers ReadCurrentKeyboardModifiers()
+    {
+        return CombineModifiers(
+            global::Godot.Input.IsKeyPressed(Key.Ctrl),
+            global::Godot.Input.IsKeyPressed(Key.Alt),
+            global::Godot.Input.IsKeyPressed(Key.Shift),
+            global::Godot.Input.IsKeyPressed(Key.Meta));
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot InputEventWithModifiers flags.")]
+    private static CameraInputModifiers ReadEventModifiers(InputEventWithModifiers ev)
+    {
+        return CombineModifiers(ev.CtrlPressed, ev.AltPressed, ev.ShiftPressed, ev.MetaPressed);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]

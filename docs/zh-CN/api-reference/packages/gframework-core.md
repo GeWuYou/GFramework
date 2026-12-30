@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Core` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 29 |
-| 已记录类型数 | 151 |
+| 已记录类型数 | 157 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-core)或 IDE IntelliSense。
@@ -31,7 +31,7 @@ generated: true
 | [`GFramework.Core.Coroutine`](#ns-gframework-core-coroutine) | 9 |
 | [`GFramework.Core.Coroutine.Extensions`](#ns-gframework-core-coroutine-extensions) | 3 |
 | [`GFramework.Core.Coroutine.Instructions`](#ns-gframework-core-coroutine-instructions) | 25 |
-| [`GFramework.Core.Diagnostics`](#ns-gframework-core-diagnostics) | 15 |
+| [`GFramework.Core.Diagnostics`](#ns-gframework-core-diagnostics) | 21 |
 | [`GFramework.Core.Events`](#ns-gframework-core-events) | 14 |
 | [`GFramework.Core.Events.Filters`](#ns-gframework-core-events-filters) | 2 |
 | [`GFramework.Core.Extensions`](#ns-gframework-core-extensions) | 14 |
@@ -830,6 +830,104 @@ Task与协程之间的扩展方法
 | 方法 | `string SanitizePathAndSecrets(string? text)` | 移除前导 UTF-8 BOM 并将本机用户主目录前缀脱敏为 `<USER_DIR>`，同时保留相对子路径以便问题定位。 返回：完成 BOM 清理与用户目录脱敏后的文本。 |
 | 方法 | `string StripUtf8Bom(string? text)` | 移除字符串开头的 UTF-8 字节顺序标记（`\uFEFF`）。 返回：移除前导 BOM 后的文本。 |
 
+### `EmaHitchDetector` {#type-gframework-core-diagnostics-emahitchdetector}
+
+`public sealed class EmaHitchDetector`
+
+纯托管零稳态分配指数移动平均（EMA）自适应帧卡顿检测器： 结合相对基线倍数、绝对上下限阈值、启动预热帧与多原因抑制/恢复后 2 帧宽限窗口， 既能识别 60 FPS 环境下的突发卡顿，又能避免在低帧率设备或切窗恢复首帧产生误报。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `EmaHitchDetector(EmaHitchDetectorOptions? options)` | 使用可选配置初始化 EMA 自适应卡顿检测器。 |
+| 属性 | `bool IsSuppressed { get; }` | 获取当前是否已进入至少一个激活的外部抑制原因（如失焦、暂停或切场）。 |
+| 属性 | `double EmaFrameMs { get; }` | 获取当前帧耗时指数移动平均基线（毫秒）。 |
+| 属性 | `int GraceFramesRemaining { get; }` | 获取当前剩余的恢复宽限抑制帧数。 |
+| 属性 | `int ObservedFrames { get; }` | 获取累计观测到的有效样本帧数。 |
+| 属性 | `long SevereHitchCount { get; }` | 获取累计检测到的严重卡顿次数。 |
+| 属性 | `long TotalHitchCount { get; }` | 获取累计检测到的卡顿总次数。 |
+| 方法 | `bool EvaluateFrame(double frameMs, out EmaHitchEvaluation evaluation)` | 评估单帧耗时是否构成自适应卡顿尖刺并更新 EMA 基线（稳态零托管堆分配）。 返回：判定为卡顿时返回 `true`。 |
+| 方法 | `void Reset()` | 重置 EMA 基线、观测计数、宽限帧与累计卡顿计数（保留当前激活的外部抑制原因）。 |
+| 方法 | `void Resume(string reason)` | 移除指定抑制原因；当所有抑制原因全部解除时自动挂载恢复宽限抑制帧（默认 2 帧）以屏蔽首帧时钟跳变。 |
+| 方法 | `void Suppress(string reason)` | 压入一个卡顿检测抑制原因（如 `"focus_loss"` 或 `"pause"`）。 |
+| 方法 | `void TriggerGraceFrames(int frames)` | 手动触发一段连续恢复宽限抑制帧（与现有剩余帧数取较大值）。 |
+
+### `EmaHitchDetectorOptions` {#type-gframework-core-diagnostics-emahitchdetectoroptions}
+
+`public sealed class EmaHitchDetectorOptions`
+
+配置指数移动平均（EMA）自适应帧卡顿检测器的平滑因子、绝对/相对阈值、预热帧数与恢复宽限帧数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `EmaHitchDetectorOptions()` | — |
+| 属性 | `double AbsoluteThresholdMs { get; set; }` | 获取或设置判定常规卡顿所需的最低绝对帧耗时阈值（毫秒，默认 `33.3` ms）。 |
+| 属性 | `double EmaAlpha { get; set; }` | 获取或设置帧耗时 EMA 平滑系数 `alpha`（范围 `(0, 1]`，默认 `0.10`）。 |
+| 属性 | `double EmaUpdateClampMs { get; set; }` | 获取或设置馈入 EMA 更新前的单帧最大夹取上限（毫秒，默认 `50.0` ms），防止极端长顿帧污染基线。 |
+| 属性 | `double RelativeMultiplier { get; set; }` | 获取或设置相对 EMA 基线的倍数阈值（默认 `2.0`，即超过 `max(AbsoluteThresholdMs, Ema * RelativeMultiplier)` 触发卡顿）。 |
+| 属性 | `double SevereThresholdMs { get; set; }` | 获取或设置严重卡顿绝对阈值（毫秒，默认 `50.0` ms；达到该值时无论当前 EMA 基线高低均触发卡顿）。 |
+| 属性 | `int PostResumeSuppressionFrames { get; set; }` | 获取或设置焦点/暂停恢复后自动抑制卡顿判定的宽限帧数（默认 `2` 帧）。 |
+| 属性 | `int WarmupFrames { get; set; }` | 获取或设置基线稳定所需的启动预热帧数（默认 `15` 帧，期间仅训练 EMA 不触发卡顿）。 |
+
+### `EmaHitchEvaluation` {#type-gframework-core-diagnostics-emahitchevaluation}
+
+`public readonly struct EmaHitchEvaluation`
+
+`EmaHitchDetector.EvaluateFrame(double, ref EmaHitchEvaluation)` 输出的单帧卡顿判定结果（零托管堆分配）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `EmaHitchEvaluation(bool IsHitch, bool IsSevere, bool WasSuppressed, double FrameMs, double EmaBaselineMs, double EffectiveThresholdMs, double RatioToEma)` | `EmaHitchDetector.EvaluateFrame(double, ref EmaHitchEvaluation)` 输出的单帧卡顿判定结果（零托管堆分配）。 |
+| 属性 | `bool IsHitch { get; init; }` | 本帧是否被判定为卡顿尖刺。 |
+| 属性 | `bool IsSevere { get; init; }` | 本帧是否达到严重卡顿绝对阈值。 |
+| 属性 | `bool WasSuppressed { get; init; }` | 本帧是否因激活抑制原因、恢复宽限期或预热期被抑制。 |
+| 属性 | `double EffectiveThresholdMs { get; init; }` | 本次评估实际生效的卡顿阈值（毫秒）。 |
+| 属性 | `double EmaBaselineMs { get; init; }` | 评估本帧前的 EMA 帧耗时基线（毫秒）。 |
+| 属性 | `double FrameMs { get; init; }` | 本帧耗时（毫秒）。 |
+| 属性 | `double RatioToEma { get; init; }` | 本帧耗时相对 EMA 基线的倍率。 |
+
+### `ExclusiveScopeFrameSample` {#type-gframework-core-diagnostics-exclusivescopeframesample}
+
+`public readonly struct ExclusiveScopeFrameSample`
+
+单帧内某个细分性能作用域的零分配统计采样（同时包含包容耗时与扣除嵌套子作用域后的独占耗时）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ExclusiveScopeFrameSample(string Name, double InclusiveMs, double ExclusiveMs, int HitCount)` | 单帧内某个细分性能作用域的零分配统计采样（同时包含包容耗时与扣除嵌套子作用域后的独占耗时）。 |
+| 属性 | `double ExclusiveMs { get; init; }` | 本帧扣除嵌套子作用域后的独占耗时（毫秒）。 |
+| 属性 | `double InclusiveMs { get; init; }` | 本帧累计包容耗时（毫秒）。 |
+| 属性 | `int HitCount { get; init; }` | 本帧内该作用域被进入的次数。 |
+| 属性 | `string Name { get; init; }` | 作用域标识名称。 |
+
+### `ExclusiveScopeToken` {#type-gframework-core-diagnostics-exclusivescopetoken}
+
+`public readonly struct ExclusiveScopeToken`
+
+零托管堆分配的独占耗时作用域值类型令牌，与 `ExclusiveScopeTracker` 配合在 `using` 块退出时自动扣除子作用域耗时并提交统计。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsActive { get; }` | 获取该令牌是否关联了有效活跃作用域。 |
+| 属性 | `ExclusiveScopeToken Empty { get; }` | 获取无操作空令牌。 |
+| 方法 | `void Dispose()` | 结束作用域并将包容与独占耗时刻度提交至所属 `ExclusiveScopeTracker`。 |
+
+### `ExclusiveScopeTracker` {#type-gframework-core-diagnostics-exclusivescopetracker}
+
+`public sealed class ExclusiveScopeTracker`
+
+单线程热路径零稳态分配独占耗时作用域追踪器： 预分配固定槽位与嵌套栈，使用值类型 `ExclusiveScopeToken` 精确扣除嵌套子作用域耗时， 支持在卡顿帧即时提取前 K 个独占耗时最高的阶段（零托管堆分配）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ExclusiveScopeTracker(int initialSlotCapacity, int maxNestingDepth, Func<long>? timestampProvider)` | 初始化零分配独占耗时作用域追踪器。 |
+| 属性 | `bool IsEnabled { get; set; }` | 获取或设置是否启用作用域计时（默认开启；关闭时 `ExclusiveScopeTracker.BeginScope(string)` 返回空令牌）。 |
+| 属性 | `int CurrentDepth { get; }` | 获取当前活跃嵌套深度。 |
+| 属性 | `int RegisteredScopeCount { get; }` | 获取当前已注册的唯一作用域槽位数。 |
+| 方法 | `bool TryGetFrameSample(string scopeName, out ExclusiveScopeFrameSample sample)` | 尝试读取指定作用域在当前帧内的包容与独占耗时统计。 返回：命中且本帧存在采样返回 `true`。 |
+| 方法 | `ExclusiveScopeToken BeginScope(string scopeName)` | 开启一个零稳态分配的独占耗时作用域（名称首次注册后稳态调用 0 字节堆分配）。 返回：配合 `using` 使用的值类型作用域令牌。 |
+| 方法 | `int CopyTopExclusiveScopes(Span<ExclusiveScopeFrameSample> destination)` | 按独占耗时从高到低将本帧前 `destination.Length` 个活跃作用域无分配写入目标切片。 返回：实际写入的活跃作用域数量。 |
+| 方法 | `void BeginFrame()` | 清空本帧全部作用域的当帧累计耗时与未释放残留栈帧，开启新一帧的零分配采样。 |
+
 ### `FrameTimeHistogram` {#type-gframework-core-diagnostics-frametimehistogram}
 
 `public sealed class FrameTimeHistogram`
@@ -859,6 +957,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `HitchRingBuffer(int capacity)` | 使用指定容量初始化有界卡顿样本环形缓冲区。 |
 | 属性 | `int Capacity { get; }` | 获取缓冲区可保留的最大样本条数。 |
+| 属性 | `int Count { get; }` | 获取当前缓冲区内保留的样本条数（不超过 `HitchRingBuffer<T>.Capacity`）。 |
 | 属性 | `long LatestSequence { get; }` | 获取最近一次写入样本分配的单调序列号；尚未记录时为 `0`。 |
 | 属性 | `long TotalRecordedCount { get; }` | 获取自创建或清空以来累计写入的总样本数（等价于最新序列号）。 |
 | 方法 | `long Record(TSample sample)` | 分配下一个单调序列号并写入给定卡顿样本。 返回：本次写入分配的单调递增序列号。 |

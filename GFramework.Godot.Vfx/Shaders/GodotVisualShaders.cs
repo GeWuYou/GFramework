@@ -25,7 +25,7 @@ namespace GFramework.Godot.Vfx.Shaders;
 ///         （它们仍通过 Godot <see cref="RefCounted" /> 持有各自着色器引用）；后续工厂调用将重新编译并缓存新的 <see cref="Shader" />。
 ///     </para>
 /// </remarks>
-public static class GodotVisualShaders
+public static partial class GodotVisualShaders
 {
     private static readonly Lock _shaderCacheLock = new();
     private static readonly Dictionary<string, Shader> _shaderCache = new(StringComparer.Ordinal);
@@ -318,6 +318,166 @@ public static class GodotVisualShaders
         """;
 
     /// <summary>
+    ///     双 Kawase 降采样/升采样 2D 模糊着色器源码：通过 <c>pass_mode</c>（<c>0</c> 为 5 采样降采样，<c>1</c> 为 8 采样升采样）
+    ///     在 <c>SubViewport</c> 或 <c>TextureRect</c> 上高效构建多级 UI/场景背景模糊与可选色调融合（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string DualKawaseBlurShaderCode = """
+        shader_type canvas_item;
+
+        uniform float blur_offset : hint_range(0.0, 8.0) = 1.5;
+        uniform int pass_mode : hint_range(0, 1) = 0;
+        uniform vec4 tint_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+        uniform float tint_strength : hint_range(0.0, 1.0) = 0.0;
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        void fragment() {
+            vec2 half_texel = TEXTURE_PIXEL_SIZE * 0.5;
+            vec2 uv_min = half_texel;
+            vec2 uv_max = max(uv_min, vec2(1.0) - half_texel);
+            vec2 step_uv = TEXTURE_PIXEL_SIZE * blur_offset;
+            vec4 center = texture(TEXTURE, UV);
+            vec4 sum;
+
+            if (pass_mode == 0) {
+                sum = center * 4.0;
+                sum += texture(TEXTURE, clamp(UV + vec2(-step_uv.x, -step_uv.y), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(step_uv.x, -step_uv.y), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(-step_uv.x, step_uv.y), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(step_uv.x, step_uv.y), uv_min, uv_max));
+                sum *= 0.125;
+            } else {
+                sum = texture(TEXTURE, clamp(UV + vec2(-step_uv.x * 2.0, 0.0), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(step_uv.x * 2.0, 0.0), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(0.0, -step_uv.y * 2.0), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(0.0, step_uv.y * 2.0), uv_min, uv_max));
+                sum += texture(TEXTURE, clamp(UV + vec2(-step_uv.x, -step_uv.y), uv_min, uv_max)) * 2.0;
+                sum += texture(TEXTURE, clamp(UV + vec2(step_uv.x, -step_uv.y), uv_min, uv_max)) * 2.0;
+                sum += texture(TEXTURE, clamp(UV + vec2(-step_uv.x, step_uv.y), uv_min, uv_max)) * 2.0;
+                sum += texture(TEXTURE, clamp(UV + vec2(step_uv.x, step_uv.y), uv_min, uv_max)) * 2.0;
+                sum *= 0.083333333;
+            }
+
+            vec3 rgb = mix(sum.rgb * v_modulate.rgb, tint_color.rgb, tint_strength);
+            COLOR = vec4(rgb, sum.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
+    ///     受击闪白与灼烧边缘溶解着色器源码：内置无纹理程序化哈希噪声并支持可选自定义噪声贴图，
+    ///     适合单位阵亡消散、护盾击碎与传送溶解特效（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string HitFlashDissolveShaderCode = """
+        shader_type canvas_item;
+
+        uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+        uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
+        uniform float dissolve_amount : hint_range(0.0, 1.0) = 0.0;
+        uniform float dissolve_edge_width : hint_range(0.005, 0.35) = 0.08;
+        uniform vec4 dissolve_edge_color : source_color = vec4(1.0, 0.45, 0.12, 1.0);
+        uniform float noise_scale : hint_range(1.0, 64.0) = 16.0;
+        uniform sampler2D noise_texture;
+        uniform bool use_noise_texture = false;
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        float gf_hash21(vec2 p) {
+            vec2 q = fract(p * vec2(123.34, 456.21));
+            q += dot(q, q + 45.32);
+            return fract(q.x * q.y);
+        }
+
+        void fragment() {
+            vec4 tex = texture(TEXTURE, UV);
+            float n = use_noise_texture
+                ? texture(noise_texture, UV).r
+                : gf_hash21(floor(UV * noise_scale));
+
+            float alpha_mask = 1.0;
+            float edge_factor = 0.0;
+            if (dissolve_amount > 0.001) {
+                float threshold = dissolve_amount * (1.0 + dissolve_edge_width);
+                alpha_mask = smoothstep(threshold - dissolve_edge_width, threshold, n);
+                float edge_outer = smoothstep(threshold - dissolve_edge_width, threshold, n);
+                float edge_inner = smoothstep(threshold, threshold + dissolve_edge_width, n);
+                edge_factor = clamp(edge_outer - edge_inner, 0.0, 1.0);
+            }
+
+            vec3 base_rgb = tex.rgb * v_modulate.rgb;
+            vec3 burned_rgb = mix(base_rgb, dissolve_edge_color.rgb, edge_factor * dissolve_edge_color.a);
+            vec3 final_rgb = mix(burned_rgb, flash_color.rgb, flash_amount);
+            COLOR = vec4(final_rgb, tex.a * v_modulate.a * alpha_mask);
+        }
+        """;
+
+    /// <summary>
+    ///     <c>MultiMeshInstance2D</c> 实例化图集切帧 + 轮廓边缘光 + 受击闪白着色器源码：
+    ///     从 <c>INSTANCE_CUSTOM</c> 读取每实例图集格索引（<c>x</c>）、闪白强度（<c>y</c>）、边缘光强度（<c>z</c>）与染色权重（<c>w</c>），
+    ///     并在子图集单元格内做半像素夹取采样防止邻格渗色（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string InstancedAtlasRimFlashShaderCode = """
+        shader_type canvas_item;
+
+        uniform vec2 atlas_grid = vec2(1.0, 1.0);
+        uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+        uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
+        uniform vec4 rim_color : source_color = vec4(1.0, 0.95, 0.85, 1.0);
+        uniform float rim_strength : hint_range(0.0, 1.0) = 0.0;
+        uniform float rim_width_px : hint_range(0.5, 4.0) = 1.25;
+        uniform vec4 tint_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+
+        varying vec4 v_modulate;
+        varying vec4 v_instance_custom;
+
+        void vertex() {
+            v_modulate = COLOR;
+            v_instance_custom = INSTANCE_CUSTOM;
+        }
+
+        void fragment() {
+            vec2 grid = max(floor(atlas_grid + vec2(0.5)), vec2(1.0));
+            float total_cells = grid.x * grid.y;
+            float cell_idx = clamp(floor(v_instance_custom.x + 0.5), 0.0, max(0.0, total_cells - 1.0));
+            float col = mod(cell_idx, grid.x);
+            float row = floor(cell_idx / grid.x);
+            vec2 cell_size = vec2(1.0) / grid;
+            vec2 cell_origin = vec2(col, row) * cell_size;
+            vec2 half_texel = TEXTURE_PIXEL_SIZE * 0.5;
+            vec2 uv_min = cell_origin + half_texel;
+            vec2 uv_max = max(uv_min, cell_origin + cell_size - half_texel);
+            vec2 cell_uv = clamp(cell_origin + (UV * cell_size), uv_min, uv_max);
+
+            vec4 tex = texture(TEXTURE, cell_uv);
+            float inst_tint = clamp(v_instance_custom.w, 0.0, 1.0);
+            vec3 base_rgb = mix(tex.rgb * v_modulate.rgb, tex.rgb * v_modulate.rgb * tint_color.rgb, inst_tint);
+
+            float eff_rim = clamp(max(rim_strength, v_instance_custom.z), 0.0, 1.0);
+            if (eff_rim > 0.001 && tex.a > 0.15) {
+                vec2 step_uv = TEXTURE_PIXEL_SIZE * rim_width_px;
+                float a_right = texture(TEXTURE, clamp(cell_uv + vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
+                float a_left = texture(TEXTURE, clamp(cell_uv - vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
+                float a_down = texture(TEXTURE, clamp(cell_uv + vec2(0.0, step_uv.y), uv_min, uv_max)).a;
+                float a_up = texture(TEXTURE, clamp(cell_uv - vec2(0.0, step_uv.y), uv_min, uv_max)).a;
+                float min_neighbor = min(min(a_right, a_left), min(a_down, a_up));
+                float edge = clamp((tex.a - min_neighbor) * 2.0, 0.0, 1.0);
+                base_rgb = mix(base_rgb, rim_color.rgb, edge * eff_rim);
+            }
+
+            float eff_flash = clamp(max(flash_amount, v_instance_custom.y), 0.0, 1.0);
+            vec3 final_rgb = mix(base_rgb, flash_color.rgb, eff_flash);
+            COLOR = vec4(final_rgb, tex.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
     ///     创建配置好 GPU 阵营染色、环境色调、边缘轮廓光与受击闪白着色器的 <see cref="ShaderMaterial" />。
     /// </summary>
     /// <returns>新的 <see cref="ShaderMaterial" /> 实例（调用方可在 Godot 节点上覆写各项 uniform）。</returns>
@@ -378,6 +538,33 @@ public static class GodotVisualShaders
     public static ShaderMaterial CreatePortraitGlintAdditiveMaterial()
     {
         return CreateMaterialFromCode(PortraitGlintAdditiveShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好双 Kawase 降采样/升采样模糊着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreateDualKawaseBlurMaterial()
+    {
+        return CreateMaterialFromCode(DualKawaseBlurShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好受击闪白与灼烧边缘溶解着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreateHitFlashDissolveMaterial()
+    {
+        return CreateMaterialFromCode(HitFlashDissolveShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好 <c>MultiMeshInstance2D</c> 实例化图集切帧、轮廓边缘光与受击闪白着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreateInstancedAtlasRimFlashMaterial()
+    {
+        return CreateMaterialFromCode(InstancedAtlasRimFlashShaderCode);
     }
 
     /// <summary>

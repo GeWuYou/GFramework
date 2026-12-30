@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 375 |
+| 已记录类型数 | 391 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -25,12 +25,12 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 42 |
-| [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 6 |
+| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 50 |
+| [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 8 |
 | [`GFramework.Godot.Content`](#ns-gframework-godot-content) | 4 |
 | [`GFramework.Godot.Coroutine`](#ns-gframework-godot-coroutine) | 9 |
 | [`GFramework.Godot.Data`](#ns-gframework-godot-data) | 10 |
-| [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 17 |
+| [`GFramework.Godot.Diagnostics`](#ns-gframework-godot-diagnostics) | 21 |
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
@@ -39,7 +39,7 @@ generated: true
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
-| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 11 |
+| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 13 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
 | [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
@@ -52,6 +52,25 @@ generated: true
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
+
+### `AudioAmbientChannelManager` {#type-gframework-godot-audio-audioambientchannelmanager}
+
+`public sealed class AudioAmbientChannelManager`
+
+纯托管多通道命名环境音编排器：为每个独立命名环境通道（如 `"weather"`、`"ambience"`、`"crowd"`） 按需创建并驱动独立的 `AudioAmbientFader` 状态机，支持多层并行环境音淡入淡出与统一清理。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioAmbientChannelManager(Func<string, IAudioAmbientVoiceSink> sinkFactory, float silentDb, float fadeOutRate, float fadeInRate)` | 纯托管多通道命名环境音编排器：为每个独立命名环境通道（如 `"weather"`、`"ambience"`、`"crowd"`） 按需创建并驱动独立的 `AudioAmbientFader` 状态机，支持多层并行环境音淡入淡出与统一清理。 |
+| 属性 | `int ChannelCount { get; }` | 获取已注册的命名环境通道数量。 |
+| 属性 | `IReadOnlyList<string> ChannelNames { get; }` | 获取所有已创建命名环境通道名称只读列表。 |
+| 方法 | `bool StopChannel(string channel, bool immediate)` | 停止指定命名环境通道（支持平滑淡出或立即停止并重置）。 返回：目标通道存在且已应用停止操作时返回 `true`。 |
+| 方法 | `bool TryGetFader(string channel, out AudioAmbientFader? fader)` | 尝试获取指定命名环境通道的底层淡入淡出状态机。 返回：通道存在时返回 `true`。 |
+| 方法 | `string? GetRequestedTrack(string channel)` | 获取指定命名环境通道最新请求的音轨标识键；通道不存在时返回 `null`。 返回：请求中的音轨标识键或 `null`。 |
+| 方法 | `void ResetAll()` | 立即重置并清空所有命名环境通道状态。 |
+| 方法 | `void SetChannelTrack(string channel, string? trackId, float targetGainDb)` | 在指定命名环境通道上平滑切换目标音轨；若通道尚不存在且 `trackId` 非空则按需创建。 |
+| 方法 | `void StopAll(bool immediate)` | 停止所有命名环境通道（支持平滑淡出或立即停止）。 |
+| 方法 | `void Update(float deltaSeconds)` | 按帧推进所有命名环境通道的淡入淡出状态机。 |
 
 ### `AudioAmbientFader` {#type-gframework-godot-audio-audioambientfader}
 
@@ -169,16 +188,22 @@ generated: true
 | 属性 | `int BgmCount { get; }` | 获取已注册背景音乐（`bgm`）定义数量。 |
 | 属性 | `int Count { get; }` | 获取已注册音效定义数量。 |
 | 属性 | `int SampleRate { get; }` | 获取清单声明的统一采样率（Hz）；未从清单加载时为 `0`。 |
+| 属性 | `IReadOnlyDictionary<string, string> PrefixVoiceGroupRules { get; }` | 获取当前已注册的音效前缀声道组路由规则只读视图。 |
 | 方法 | `AudioCueCatalog LoadFromJson(string json, uint seed)` | 从 JSON 文本解析并构建一个新的 `AudioCueCatalog` 实例。 返回：包含清单内所有音效与音轨定义的目录实例。 |
 | 方法 | `AudioManifestMergeResult MergeManifestJson(string json)` | 将 JSON 清单内容合并注册到当前目录中（支持 `cues`、`bgm` 与 `ambient` 分区）， 并返回包含三类增量解析条目的结构化结果。 返回：本次调用增量解析并合并的音效、BGM 与环境音条目。 |
+| 方法 | `bool RemovePrefixVoiceGroupRule(string prefix)` | 移除指定前缀对应的声道组路由规则。 返回：成功移除既有规则返回 `true`。 |
 | 方法 | `bool TryGetAmbientDefinition(string trackId, out AudioTrackDefinition? definition)` | 尝试按标识获取环境音轨定义。 返回：存在该定义时返回 `true`。 |
 | 方法 | `bool TryGetBgmDefinition(string trackId, out AudioTrackDefinition? definition)` | 尝试按标识获取背景音乐音轨定义。 返回：存在该定义时返回 `true`。 |
 | 方法 | `bool TryGetDefinition(string cueId, out AudioCueDefinition? definition)` | 尝试按标识获取音效定义。 返回：存在该定义时返回 `true`。 |
+| 方法 | `bool TryResolvePrefixVoiceGroup(string cueId, out string? voiceGroup)` | 根据已注册的前缀规则为给定音效标识解析声道组（多规则命中时最长前缀胜出）。 返回：命中任意前缀规则时返回 `true`。 |
 | 方法 | `int SelectNextVariantIndex(string cueId, int variantCount)` | 为指定音效选择一个确定性变体下标；当 `variantCount` 大于 1 时避免连续两次选中同一变体。 返回：选中的零基变体下标。 |
 | 方法 | `IReadOnlyList<AudioCueDefinition> MergeJson(string json)` | 将 JSON 清单内容合并注册到当前目录中（支持 `cues`、`bgm` 与 `ambient` 分区）， 并返回本次调用增量解析的音效定义列表。 返回：本次调用解析并合并的音效定义列表。 |
+| 方法 | `string ResolveVoiceGroup(string cueId, string fallbackVoiceGroup)` | 按“已注册音效定义 &gt; 最长匹配前缀规则 &gt; 回退声道组”的优先级解析音效的目标声道组。 返回：解析后的声道组名称。 |
+| 方法 | `void ClearPrefixVoiceGroupRules()` | 清空全部已注册的前缀声道组路由规则。 |
 | 方法 | `void Register(AudioCueDefinition definition)` | 以代码方式注册或更新一条音效定义。 |
 | 方法 | `void RegisterAmbientDefinition(AudioTrackDefinition definition)` | 以代码方式注册或更新一条环境音轨定义。 |
 | 方法 | `void RegisterBgmDefinition(AudioTrackDefinition definition)` | 以代码方式注册或更新一条背景音乐音轨定义。 |
+| 方法 | `void RegisterPrefixVoiceGroupRule(string prefix, string voiceGroup)` | 注册或更新一条基于音效标识前缀的声道组路由规则（多条规则同时命中时按最长前缀优先）。 |
 | 方法 | `void ResetSelectionState()` | 将变体选择历史与随机数发生器重置为初始状态。 |
 
 ### `AudioCueDefinition` {#type-gframework-godot-audio-audiocuedefinition}
@@ -204,6 +229,44 @@ generated: true
 | 属性 | `string VoiceGroup { get; init; }` | 获取或设置默认目标声道组名称，默认 `AudioVoiceGroups.Combat`。 |
 | 属性 | `string? BusOverride { get; init; }` | 获取或设置可选默认音频总线覆写。 |
 | 属性 | `ulong MinIntervalMsec { get; init; }` | 获取或设置默认最小限流间隔（毫秒）。 |
+
+### `AudioCueFrameDeduplicator` {#type-gframework-godot-audio-audiocueframededuplicator}
+
+`public sealed class AudioCueFrameDeduplicator`
+
+纯托管单帧最大优先级音效去重器：支持显式 `AudioCueFrameDeduplicator.BeginFrame()`/`AudioCueFrameDeduplicator.EndFrame(Action<AudioCuePlayRequest>, Action<PendingFrameCue>)` 批处理去重 （同一音效在单帧内仅保留最高优先级请求，同优先级下取更高分贝增益）以及可选毫秒滑动去重窗， 防止同一逻辑帧内大量并发命中触发重复音效洪峰并挤占声道预算。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioCueFrameDeduplicator()` | — |
+| 属性 | `bool IsFrameActive { get; }` | 获取当前是否处于显式 `AudioCueFrameDeduplicator.BeginFrame()`..`AudioCueFrameDeduplicator.EndFrame(Action<AudioCuePlayRequest>, Action<PendingFrameCue>)` 去重帧批处理中。 |
+| 属性 | `int PendingCount { get; }` | 获取当前活跃帧批中等待冲刷的去重后音效条目数。 |
+| 属性 | `long DeduplicatedCount { get; }` | 获取最近一次去重过程中被折叠/丢弃的重复请求累计次数。 |
+| 方法 | `bool EnqueueSpatial(AudioCuePlayRequest request, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialResult spatialResult, float gainDbOffset, AudioCueOptions? cueOptions, AudioSpatialOptions? spatialOptions)` | 将一条 2D 空间音效请求提交到当前活跃帧批中并按最大优先级合并去重。 返回：本次请求成为胜出者返回 `true`；被折叠返回 `false`。 |
+| 方法 | `bool EnqueueStandard(AudioCuePlayRequest request)` | 将一条标准音效请求提交到当前活跃帧批中；若同一 `AudioCuePlayRequest.CueId` 已存在， 仅保留更高优先级（其次更高分贝增益）的胜出请求。 返回：本次请求替换或成为当前胜出者返回 `true`；被更高/同级既有请求折叠返回 `false`。 |
+| 方法 | `bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | 在未启用显式帧批时按给定毫秒去重窗口判定当前音效请求是否应放行； 窗口期内仅放行严格高于上次准入优先级的同标识请求。 返回：允许播放返回 `true`；被窗口去重拦截返回 `false`。 |
+| 方法 | `int EndFrame(Action<AudioCuePlayRequest> dispatchStandard, Action<AudioCueFrameDeduplicator.PendingFrameCue>? dispatchSpatial)` | 结束当前帧批并在最外层作用域关闭时按优先级降序（同优先级按到达序）依次派发所有去重后的胜出音效。 返回：本次冲刷实际派发的去重胜出条目数量。 |
+| 方法 | `void BeginFrame()` | 开启一个单帧去重批处理作用域（支持可重入嵌套计数，仅在最外层 `AudioCueFrameDeduplicator.EndFrame(Action<AudioCuePlayRequest>, Action<PendingFrameCue>)` 时冲刷）。 |
+| 方法 | `void Reset()` | 清空全部待冲刷条目、窗口状态与统计计数。 |
+
+### `AudioCueFrameDeduplicator.PendingFrameCue` {#type-gframework-godot-audio-audiocueframededuplicator-pendingframecue}
+
+`public readonly struct AudioCueFrameDeduplicator.PendingFrameCue`
+
+表示一条在当前去重帧批中等待冲刷的音效载荷（支持标准与 2D 空间两类调度）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PendingFrameCue(AudioCuePlayRequest Request, bool IsSpatial, Vector2 WorldPosition, Vector2 ListenerPosition, AudioSpatialResult SpatialResult, float GainDbOffset, AudioCueOptions? CueOptions, AudioSpatialOptions? SpatialOptions, long ArrivalOrder)` | 表示一条在当前去重帧批中等待冲刷的音效载荷（支持标准与 2D 空间两类调度）。 |
+| 属性 | `AudioCueOptions? CueOptions { get; init; }` | 可选单次音效覆写选项。 |
+| 属性 | `AudioCuePlayRequest Request { get; init; }` | 已解析清单与空间增益后的音效播放请求。 |
+| 属性 | `AudioSpatialOptions? SpatialOptions { get; init; }` | 可选空间衰减配置。 |
+| 属性 | `AudioSpatialResult SpatialResult { get; init; }` | 预计算的空间衰减与声像结果。 |
+| 属性 | `bool IsSpatial { get; init; }` | 是否为 2D 空间音效载荷。 |
+| 属性 | `float GainDbOffset { get; init; }` | 调用方附加分贝增益偏移。 |
+| 属性 | `long ArrivalOrder { get; init; }` | 同帧内单调递增到达序（同优先级时保持先到先播）。 |
+| 属性 | `Vector2 ListenerPosition { get; init; }` | 听者世界坐标。 |
+| 属性 | `Vector2 WorldPosition { get; init; }` | 声源世界坐标。 |
 
 ### `AudioCuePlayRequest` {#type-gframework-godot-audio-audiocueplayrequest}
 
@@ -267,6 +330,47 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `AudioMuteChangedEventArgs(bool isMuted)` | 包含全局静音状态变更通知的事件参数。 |
 | 属性 | `bool IsMuted { get; }` | 获取当前是否处于全局静音状态。 |
+
+### `AudioPlaybackHistoryBuffer` {#type-gframework-godot-audio-audioplaybackhistorybuffer}
+
+`public sealed class AudioPlaybackHistoryBuffer`
+
+线程安全的有界音频播放历史环形缓冲区：记录准入与拒绝的音效调度历史， 当 `AudioPlaybackHistoryBuffer.Capacity` 为 `0` 时作为零分配空操作禁用历史留痕。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioPlaybackHistoryBuffer(int capacity)` | 使用指定容量初始化音频播放历史环形缓冲区。 |
+| 属性 | `bool IsEnabled { get; }` | 获取缓冲区当前是否启用了记录采集。 |
+| 属性 | `int Capacity { get; }` | 获取缓冲区容量（`0` 表示已禁用）。 |
+| 属性 | `int Count { get; }` | 获取当前缓冲区中保留的记录条数。 |
+| 属性 | `long LatestSequence { get; }` | 获取最近一次写入记录的单调递增序列号；尚未记录时为 `0`。 |
+| 方法 | `AudioPlaybackRecord[] GetSince(long sinceSequence)` | 按时间从旧到新返回序列号严格大于 `sinceSequence` 的增量记录副本。 返回：新增记录数组。 |
+| 方法 | `AudioPlaybackRecord[] Snapshot()` | 按时间从旧到新返回缓冲区内保留的全部播放记录副本。 返回：按序列号升序排列的记录数组。 |
+| 方法 | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason)` | 写入一条音效播放历史记录（当缓冲区禁用时直接返回 `0` 且不分配内存）。 返回：分配的单调递增序列号；禁用时返回 `0`。 |
+| 方法 | `void Clear(bool resetSequence)` | 清空当前保留的播放历史记录。 |
+| 方法 | `void Resize(int capacity)` | 调整历史缓冲区容量并清空既有缓冲内容。 |
+
+### `AudioPlaybackRecord` {#type-gframework-godot-audio-audioplaybackrecord}
+
+`public readonly struct AudioPlaybackRecord`
+
+单条有界音频播放历史记录，用于回放诊断、限流审计与自动化集成测试断言。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioPlaybackRecord(long Sequence, ulong TimestampMsec, string CueId, string VoiceGroup, int ChannelIndex, float EffectiveGainDb, float PitchScale, float Pan, bool IsSpatial2D, bool PlaybackSuppressed, bool Admitted, string? OutcomeReason)` | 单条有界音频播放历史记录，用于回放诊断、限流审计与自动化集成测试断言。 |
+| 属性 | `bool Admitted { get; init; }` | 是否通过限流与声道准入。 |
+| 属性 | `bool IsSpatial2D { get; init; }` | 是否使用 2D 空间声道派发。 |
+| 属性 | `bool PlaybackSuppressed { get; init; }` | 是否因无头/静音抑制了硬件输出。 |
+| 属性 | `float EffectiveGainDb { get; init; }` | 实际生效分贝增益（dB）。 |
+| 属性 | `float Pan { get; init; }` | 归一化立体声声像偏移（`-1..+1`）。 |
+| 属性 | `float PitchScale { get; init; }` | 实际生效音高倍率。 |
+| 属性 | `int ChannelIndex { get; init; }` | 分配到的声道槽索引；未准入时为 `-1`。 |
+| 属性 | `long Sequence { get; init; }` | 单调递增记录序列号（从 1 开始）。 |
+| 属性 | `string CueId { get; init; }` | 音效标识键。 |
+| 属性 | `string VoiceGroup { get; init; }` | 命中的声道组名称。 |
+| 属性 | `string? OutcomeReason { get; init; }` | 可选结果说明标签（如 `"admitted"`、`"rejected"`、`"spatial_culled"`、`"frame_deduplicated"`）。 |
+| 属性 | `ulong TimestampMsec { get; init; }` | 记录时刻的单调毫秒时间戳。 |
 
 ### `AudioPlaybackTelemetry` {#type-gframework-godot-audio-audioplaybacktelemetry}
 
@@ -371,6 +475,38 @@ generated: true
 | 属性 | `string TrackId { get; init; }` | 获取或设置音轨唯一标识键。 |
 | 属性 | `string? BusOverride { get; init; }` | 获取或设置可选默认音频总线覆写。 |
 
+### `AudioTrackGainMode` {#type-gframework-godot-audio-audiotrackgainmode}
+
+`public enum AudioTrackGainMode`
+
+控制 `GodotAudioService` 播放 BGM 或环境音轨时，调用方分贝增益参数与清单定义基准增益的合成方式。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `AbsoluteOverride` | 绝对覆盖：直接使用调用方传入的目标分贝增益，忽略清单 `AudioTrackDefinition.GainDb`。 |
+| 字段 | `RelativeToDefinition` | 相对清单定义叠加（默认）：将调用方增益偏移叠加到清单 `AudioTrackDefinition.GainDb` 之上 （`effectiveGainDb = callerGainDb + definition.GainDb`）。 |
+
+### `AudioVoiceDispatchedEventArgs` {#type-gframework-godot-audio-audiovoicedispatchedeventargs}
+
+`public sealed class AudioVoiceDispatchedEventArgs`
+
+表示一条音效在底层播放器（标准 `AudioStreamPlayer` 或 2D 空间 `AudioStreamPlayer2D`） 上完成调度并开始播放时的统一事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioVoiceDispatchedEventArgs(AudioCuePlayRequest request, int channelIndex, AudioStreamPlayer standardPlayer, string resolvedBusName, float effectiveGainDb, float pitchScale)` | 使用标准非空间播放器初始化统一声道派发事件参数。 |
+| 构造函数 | `AudioVoiceDispatchedEventArgs(AudioCuePlayRequest request, int channelIndex, AudioStreamPlayer2D spatialPlayer, string resolvedBusName, float effectiveGainDb, float pitchScale, Vector2 worldPosition)` | 使用 2D 空间播放器初始化统一声道派发事件参数。 |
+| 属性 | `AudioCuePlayRequest Request { get; }` | 获取本次派发的音效播放请求（声像已夹取至 `[-1, +1]`）。 |
+| 属性 | `AudioStreamPlayer2D? SpatialPlayer { get; }` | 当 `AudioVoiceDispatchedEventArgs.IsSpatial2D` 为 `true` 时返回对应的 2D 空间播放器节点。 |
+| 属性 | `AudioStreamPlayer? StandardPlayer { get; }` | 当 `AudioVoiceDispatchedEventArgs.IsSpatial2D` 为 `false` 时返回对应的标准播放器节点。 |
+| 属性 | `bool IsSpatial2D { get; }` | 获取本次播放是否通过 2D 空间播放器（`AudioStreamPlayer2D`）派发。 |
+| 属性 | `float EffectiveGainDb { get; }` | 获取实际应用到播放器的分贝增益（dB）。 |
+| 属性 | `float PitchScale { get; }` | 获取实际应用到播放器的音高倍率。 |
+| 属性 | `int ChannelIndex { get; }` | 获取分配到的统一声道槽索引。 |
+| 属性 | `Node? PlayerNode { get; }` | 获取实际承载播放的统一 `Node` 引用（纯托管测试场景下可能为 `null`）。 |
+| 属性 | `string ResolvedBusName { get; }` | 获取最终解析生效的音频总线名称。 |
+| 属性 | `Vector2? WorldPosition { get; }` | 当 `AudioVoiceDispatchedEventArgs.IsSpatial2D` 为 `true` 时返回 2D 空间坐标；标准声道为 `null`。 |
+
 ### `AudioVoiceGroupConfig` {#type-gframework-godot-audio-audiovoicegroupconfig}
 
 `public sealed class AudioVoiceGroupConfig`
@@ -463,6 +599,8 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 构造函数 | `GodotAudioService()` | 使用默认配置初始化 Godot 运行期音频服务节点。 |
 | 构造函数 | `GodotAudioService(GodotAudioServiceOptions options)` | Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（含限流、优先级抢占、统一立体声声像与确定性音高抖动/偏移）、 清单驱动的多变体音效与 BGM/环境音库、双声道等功率 BGM 交叉淡入淡出、可选环境音铺底、全局主总线静音与无头/冒烟抑制模式。 |
 | 属性 | `AudioCueCatalog Catalog { get; }` | 获取当前音频服务关联的音效清单目录（用于查询定义或注册多变体策略）。 |
+| 属性 | `AudioCueFrameDeduplicator FrameDeduplicator { get; }` | 获取单帧最大优先级音效去重器。 |
+| 属性 | `AudioPlaybackHistoryBuffer PlaybackHistory { get; }` | 获取可选有界音频播放历史环形缓冲区（仅在 `GodotAudioServiceOptions.PlaybackHistoryCapacity` 大于 0 时记录条目）。 |
 | 属性 | `AudioPlaybackTelemetry Telemetry { get; }` | 获取音效播放遥测计数器（准入/拒绝次数、按组统计与峰值并发声道数）。 |
 | 属性 | `AudioStreamPlayer? AmbientPlayer { get; }` | 获取底层环境音铺底播放器实例（供派生子类进行频谱探测、自定义总线或混音钩子扩展）。 |
 | 属性 | `bool IsMuted { get; }` | 获取当前主总线是否处于静音状态；节点初始化完成后实时对齐 `AudioServer.IsBusMute(int)`， 避免外部设置应用器直接修改主总线静音状态后读取到过期缓存。 |
@@ -470,8 +608,10 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `bool IsPlaybackSuspended { get; }` | 获取当前是否处于窗口失焦/挂起暂停状态（通过 `GodotAudioService.SetPlaybackSuspended(bool)` 切换全部活跃播放器的 `StreamPaused`）。 |
 | 属性 | `int AdmittedCueCount { get; }` | 获取累计通过限流与声道分配的音效播放次数。 |
 | 属性 | `IReadOnlyList<AudioStreamPlayer> BgmPlayers { get; }` | 获取底层双声道背景音乐播放器只读列表（供派生子类同步播放进度、状态或自定义混音）。 |
+| 属性 | `IReadOnlyList<string> NamedAmbientChannels { get; }` | 获取当前已创建的命名环境音通道名称只读列表。 |
 | 属性 | `string? RequestedAmbient { get; }` | 获取最新请求的环境音轨键。 |
 | 属性 | `string? RequestedBgm { get; }` | 获取最新请求的背景音乐音轨键。 |
+| 方法 | `AudioPlaybackRecord[] GetRecentPlaybackRecords()` | 获取最近保留的有界音频播放历史记录副本；未启用历史缓冲时返回空数组。 返回：按时间升序排列的播放记录数组。 |
 | 方法 | `bool HasAmbient(string trackId)` | 检查环境音库是否已注册指定音轨键。 返回：已注册时返回 `true`。 |
 | 方法 | `bool HasBgm(string trackId)` | 检查背景音乐库是否已注册指定音轨键。 返回：已注册时返回 `true`。 |
 | 方法 | `bool HasSfx(string cueId)` | 检查音效库是否已注册指定音效键。 返回：已注册时返回 `true`。 |
@@ -489,34 +629,47 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)` | 返回实际登记的音频流；返回值指示是否使用外部资源。 返回：是否成功使用外部资源。 |
 | 方法 | `bool TryLoadAmbient(string trackId, bool enableLoop, params string[] candidatePaths)` | 按顺序尝试从候选资源路径加载一条环境底噪音轨并注册到环境音库（可选自动开启 OGG/MP3/WAV 循环）。 返回：成功加载并注册时返回 `true`。 |
 | 方法 | `bool TryLoadBgm(string trackId, bool enableLoop, params string[] candidatePaths)` | 按顺序尝试从候选资源路径加载一条背景音乐流并注册到音轨库（可选自动开启 OGG/MP3/WAV 循环）。 返回：成功加载并注册时返回 `true`。 |
+| 方法 | `bool UnregisterBusEffectsController(GodotAudioBusEffectsController? controller)` | 从当前音频服务的自动清理列表中注销指定总线效果控制器（不立即释放该控制器）。 返回：成功注销返回 `true`。 |
+| 方法 | `int EndFrame()` | 结束当前去重批处理作用域并在最外层关闭时按优先级降序冲刷派发所有去重后的胜出音效。 返回：本次冲刷提交调度的去重胜出条目数量。 |
 | 方法 | `int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds)` | 平滑淡出并停止指定声道组中所有正在播放的音效通道（含伴随 2D 空间音效声道，适用于切场或跳过过场时消除突兀截断）。 返回：受到淡出或停止影响的活跃通道数量。 |
 | 方法 | `int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader)` | 从 `audio_manifest.json` 文本批量注册本次清单中的多变体音效（`cues`）、背景音乐（`bgm`）与环境音（`ambient`）。 返回：本次清单中成功注册至少一条音频流的条目总数。 |
 | 方法 | `int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream?>? streamLoader)` | 从指定 Godot 资源路径（如 `res://audio/audio_manifest.json`）读取清单文本并批量注册音效、BGM 与环境音定义。 返回：成功注册的音频条目总数；文件缺失或读取失败返回 `0`。 |
 | 方法 | `string ResolveBus(string preferredBus)` | 将首选总线名称解析为当前 Godot 音频布局中存在的总线，不存在时回退至主总线。 返回：解析后的可用总线名称。 |
+| 方法 | `string? GetRequestedAmbient(string channel)` | 获取指定命名环境音通道最新请求的环境音轨键。 返回：请求中的音轨键；通道未创建或已停播时返回 `null`。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void BeginFrame()` | 开启单帧最大优先级音效去重批处理作用域；在对应的 `GodotAudioService.EndFrame()` 调用前， 同标识音效请求将按最高优先级（其次更高分贝增益）折叠为一条胜出请求。 |
 | 方法 | `void ConfigureOptions(GodotAudioServiceOptions options)` | 在节点进入场景树前替换音频服务配置。 |
 | 方法 | `void EnsureActiveStreamsAlive()` | 检查当前期望处于播放状态的背景音乐与环境音播放器；若因音频设备切换或驱动中断意外停止， 则在非抑制、非挂起且音轨配置为循环播放时自动拉起对应音频流。 |
 | 方法 | `void OnAudioProcess(double delta)` | 子类可扩展钩子：在基础 BGM 与环境音混音更新后执行自定义动态混音逻辑（例如战斗紧张度 EQ）。 |
 | 方法 | `void OnAudioReady()` | 子类可扩展钩子：在基础声道池创建完成后注册游戏专属音效库或配置总线效果。 |
-| 方法 | `void OnVoiceDispatched(AudioStreamPlayer player, AudioCuePlayRequest request)` | 子类可扩展钩子：在单条音效开始于池化播放器上播放后触发，可用于应用自定义立体声声像或空间总线路由。 |
+| 方法 | `void OnSpatial2DVoiceDispatched(AudioStreamPlayer2D player, AudioCuePlayRequest request, Vector2 worldPosition)` | 子类可扩展钩子：在单条音效开始于 2D 空间播放器上播放后触发。 |
+| 方法 | `void OnVoiceDispatched(AudioStreamPlayer player, AudioCuePlayRequest request)` | 子类可扩展钩子：在单条音效开始于标准池化播放器上播放后触发，可用于应用自定义立体声声像或空间总线路由。 |
+| 方法 | `void OnVoiceDispatched(AudioVoiceDispatchedEventArgs args)` | 子类可扩展统一钩子：在标准声道或 2D 空间声道派发播放时均触发。 |
 | 方法 | `void RegisterAmbient(string trackId, AudioStream stream)` | 向环境音库注册一条音频流。 |
 | 方法 | `void RegisterBgm(string trackId, AudioStream stream)` | 向背景音乐库注册一条音频流。 |
+| 方法 | `void RegisterBusEffectsController(GodotAudioBusEffectsController controller)` | 注册一个由当前音频服务托管生命周期的总线效果控制器；在 `GodotAudioService.Shutdown()` 或 `GodotAudioService._ExitTree()` 时将自动安全释放。 |
 | 方法 | `void RegisterSfx(string cueId, AudioStream stream)` | 向音效库注册一条已加载或程序化生成的音效流。 |
 | 方法 | `void RegisterSfxVariants(string cueId, IReadOnlyList<AudioStream> streams)` | 向音效库注册同一标识的多个音频变体，播放时自动按确定性无连续重复策略轮选。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SetAmbient(string channel, string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | 在指定命名环境音通道上平滑切换环境音轨（支持多层并行环境音，例如天气、场景氛围与背景人声）； 传入 `null` 或未注册音轨将平滑淡出该通道。 |
 | 方法 | `void SetAmbient(string? trackId, float targetGainDb)` | 平滑切换背景环境音铺底；传入 `null` 或未注册音轨将淡出至静音。 |
+| 方法 | `void SetAmbient(string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | 按指定增益合成模式平滑切换主环境音铺底；传入 `null` 或未注册音轨将淡出至静音。 |
+| 方法 | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定增益合成模式与过渡模式切换背景音乐。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | 平滑交叉淡入淡出切换到目标背景音乐；传入 `null` 或未注册音轨将淡出至静音。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定过渡模式切换背景音乐（支持等功率交叉淡入或淡出-静默留白-淡入三拍式过渡）。 |
 | 方法 | `void SetMuted(bool muted)` | 设置全局主总线静音状态并在变化时触发 `GodotAudioService.MuteChanged`； 写入前先核对 `AudioServer.IsBusMute(int)` 实时状态，确保外部修改主总线静音后仍可准确覆盖。 |
 | 方法 | `void SetPlaybackSuspended(bool suspended)` | 切换全部池化音频播放器的 `AudioStreamPlayer.StreamPaused` 挂起状态（适用于应用失焦/后台挂起与恢复）， 保留音轨播放位置与淡入淡出状态机而不强制停止音频流。 |
 | 方法 | `void Shutdown()` | 停止全部播放器并释放音频流引用，供宿主在优雅关闭前调用。 |
+| 方法 | `void StopAllAmbientChannels(bool immediate)` | 停止主环境音通道以及全部命名环境音通道。 |
 | 方法 | `void StopAmbient(bool immediate)` | 停止当前环境音铺底播放；支持平滑淡出或立即停止并彻底清理流引用与挂起追踪状态。 |
+| 方法 | `void StopAmbient(string channel, bool immediate)` | 停止指定命名环境音通道（支持平滑淡出或立即停止）。 |
 | 方法 | `void ToggleMute()` | 切换全局主总线静音状态。 |
 | 事件 | `event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted` | 当某条音效请求通过限流与声道分配时触发（包括抑制播放模式）。 |
 | 事件 | `event EventHandler<AudioMuteChangedEventArgs>? MuteChanged` | 当全局静音状态变化时触发。 |
+| 事件 | `event EventHandler<AudioVoiceDispatchedEventArgs>? VoiceDispatched` | 当标准声道或 2D 空间声道完成底层播放器派发并开始播放时统一触发。 |
 
 ### `GodotAudioService.GodotInternal` {#type-gframework-godot-audio-godotaudioservice-godotinternal}
 
@@ -541,17 +694,21 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName ApplyFadeChannelVolume` | — |
 | 字段 | `static readonly StringName ApplyInitialSuspensionState` | — |
+| 字段 | `static readonly StringName BeginFrame` | — |
 | 字段 | `static readonly StringName CancelVoiceFadeForChannel` | — |
 | 字段 | `static readonly StringName ComputePanOffsetX` | — |
 | 字段 | `static readonly StringName ComputeUnscaledDeltaSeconds` | — |
 | 字段 | `static readonly StringName CountActiveSfxVoices` | — |
-| 字段 | `static readonly StringName DispatchSpatial2DVoice` | — |
 | 字段 | `static readonly StringName EnableLoopIfSupported` | — |
+| 字段 | `static readonly StringName EndFrame` | — |
 | 字段 | `static readonly StringName EnsureActiveStreamsAlive` | — |
+| 字段 | `static readonly StringName EnsureSpatial2DPlayerForChannel` | — |
+| 字段 | `static readonly StringName EnsureSpatial2DPoolSlots` | — |
 | 字段 | `static readonly StringName FadeOutSpatial2DVoiceGroup` | — |
 | 字段 | `static readonly StringName FadeOutStandardVoiceGroup` | — |
 | 字段 | `static readonly StringName FadeOutVoiceGroup` | — |
 | 字段 | `static readonly StringName GetOrCreateBusStringName` | — |
+| 字段 | `static readonly StringName GetRequestedAmbient` | — |
 | 字段 | `static readonly StringName HasAmbient` | — |
 | 字段 | `static readonly StringName HasBgm` | — |
 | 字段 | `static readonly StringName HasSfx` | — |
@@ -567,6 +724,9 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName OnAudioReady` | — |
 | 字段 | `static readonly StringName PlaySfx` | — |
 | 字段 | `static readonly StringName ReadEffectiveMuteState` | — |
+| 字段 | `static readonly StringName RecordAdmittedPlay` | — |
+| 字段 | `static readonly StringName RecordPlaybackHistory` | — |
+| 字段 | `static readonly StringName RecordRejectedPlay` | — |
 | 字段 | `static readonly StringName RegisterAmbient` | — |
 | 字段 | `static readonly StringName RegisterBgm` | — |
 | 字段 | `static readonly StringName RegisterSfx` | — |
@@ -575,15 +735,23 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ResolveCurrentListenerPosition2D` | — |
 | 字段 | `static readonly StringName ResolveCurrentPanSpanPixels` | — |
 | 字段 | `static readonly StringName ResumeSuspendedPlayers` | — |
+| 字段 | `static readonly StringName ReviveNamedAmbientChannels` | — |
 | 字段 | `static readonly StringName SetAmbient` | — |
 | 字段 | `static readonly StringName SetMuted` | — |
 | 字段 | `static readonly StringName SetPlaybackSuspended` | — |
+| 字段 | `static readonly StringName ShouldAllocateSpatial2DEagerly` | — |
+| 字段 | `static readonly StringName ShouldLazyCreateSpatial2DPlayer` | — |
 | 字段 | `static readonly StringName ShouldReviveStream` | — |
 | 字段 | `static readonly StringName ShouldUseSpatialPanning` | — |
 | 字段 | `static readonly StringName Shutdown` | — |
+| 字段 | `static readonly StringName StartAmbientOnPlayer` | — |
+| 字段 | `static readonly StringName StopAllAmbientChannels` | — |
 | 字段 | `static readonly StringName StopAmbient` | — |
+| 字段 | `static readonly StringName StopAmbientPlayer` | — |
 | 字段 | `static readonly StringName StopAmbientPlayerImmediate` | — |
+| 字段 | `static readonly StringName StopAndClearNamedAmbientPlayers` | — |
 | 字段 | `static readonly StringName StopAndClearPlayers` | — |
+| 字段 | `static readonly StringName StopAndClearSpatialPlayers` | — |
 | 字段 | `static readonly StringName StopCompanionSpatialPlayer` | — |
 | 字段 | `static readonly StringName StopCompanionStandardPlayer` | — |
 | 字段 | `static readonly StringName StopFadeChannel` | — |
@@ -642,7 +810,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 构造函数 | `GodotAudioServiceOptions()` | 使用与默认 `AudioBusMap` 对齐的参数初始化 `GodotAudioServiceOptions`。 |
 | 构造函数 | `GodotAudioServiceOptions(AudioBusMap busMap)` | 基于指定的声明式 `AudioBusMap` 初始化 `GodotAudioServiceOptions`， 自动对齐总线名称、静音底噪下限（默认 `-72f`）、环境音通道开关及默认声道组目标总线。 |
 | 属性 | `bool EnableAmbientChannel { get; set; }` | 获取或设置是否启用独立环境音铺底播放器，默认 `true`。 |
-| 属性 | `bool EnableSpatial2DPool { get; set; }` | 获取或设置是否启用 2D 立体声声像池（基于 `AudioStreamPlayer2D`），开启后 `GodotAudioService.PlayCueAt(string, Vector2, Vector2, AudioSpatialOptions, float)` 将在世界坐标处渲染左右声像。 默认为 `false`。 |
+| 属性 | `bool EnableSpatial2DPool { get; set; }` | 获取或设置是否启用 2D 立体声声像池（基于 `AudioStreamPlayer2D`），开启后 `GodotAudioService.PlayCueAt(string, Vector2, Vector2, AudioSpatialOptions, float)` 将在世界坐标处渲染左右声像。 默认为 `false`；设为 `true` 时若当前为 `Spatial2DPoolMode.Disabled` 将切换为 `Spatial2DPoolMode.Eager`， 若已配置为 `Spatial2DPoolMode.LazyOnDemand` 则保持按需懒加载模式。 |
 | 属性 | `float AmbientFadeInRate { get; set; }` | 获取或设置环境音进入时的淡入速率（每秒线性增益增长量），默认 `1.4f`。 |
 | 属性 | `float AmbientFadeOutRate { get; set; }` | 获取或设置环境音切轨时的淡出速率（每秒线性增益衰减量），默认 `2.2f`。 |
 | 属性 | `float DefaultCrossfadeSeconds { get; set; }` | 获取或设置双声道 BGM 默认交叉淡入淡出时长（秒），默认 `0.85f`。 |
@@ -652,12 +820,15 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `float Spatial2DPanningStrength { get; set; }` | 获取或设置 2D 空间音效池播放器的立体声声像强度（默认 `1f`）。 |
 | 属性 | `float StreamLivenessWatchdogIntervalSeconds { get; set; }` | 获取或设置活跃 BGM / 环境音流保活看门狗巡检周期（秒）；不大于 `0f` 时禁用自动巡检（默认 `0f`）。 |
 | 属性 | `IList<AudioVoiceGroupConfig> VoiceGroups { get; set; }` | 获取或设置音效声道组配置列表；默认包含 `AudioVoiceGroups.Combat`(8)、 `AudioVoiceGroups.Interface`(2) 与 `AudioVoiceGroups.Priority`(2)。 |
+| 属性 | `int PlaybackHistoryCapacity { get; set; }` | 获取或设置可选有界音频播放历史环形缓冲区容量（默认 `0` 表示禁用以保持零额外开销）。 |
 | 属性 | `int Spatial2DPoolSize { get; set; }` | 获取或设置 2D 空间音效池容量（默认 `8`）。 |
+| 属性 | `Spatial2DPoolMode Spatial2DPoolMode { get; set; }` | 获取或设置 2D 空间与立体声声像（`AudioStreamPlayer2D`）声道池分配模式； 默认 `Spatial2DPoolMode.Disabled`，与 `GodotAudioServiceOptions.EnableSpatial2DPool` 保持双向同步。 |
 | 属性 | `string AmbientBusName { get; set; }` | 获取或设置环境音铺底总线名称，默认 `AudioBusMap.DefaultAmbientBus`（`"Ambient"`）。 |
 | 属性 | `string MasterBusName { get; set; }` | 获取或设置主总线名称，默认 `AudioBusMap.DefaultMasterBus`（`"Master"`）。 |
 | 属性 | `string MusicBusName { get; set; }` | 获取或设置背景音乐总线名称，默认 `AudioBusMap.DefaultBgmBus`（`"Music"`）。 |
 | 属性 | `string Spatial2DBusName { get; set; }` | 获取或设置 2D 空间音效池默认路由总线（默认 `AudioBusMap.DefaultSfxBus`，即 `"SFX"`）。 |
 | 属性 | `uint PitchRngSeed { get; set; }` | 获取或设置确定性音高抖动随机发生器的非零种子，默认 `0x13579BDFu`。 |
+| 属性 | `ulong PerFrameCueDedupWindowMsec { get; set; }` | 获取或设置可选同音效滑动去重窗口时长（毫秒，默认 `0` 表示禁用）； 非零时在窗口期内仅允许严格更高优先级的同标识音效打断放行。 |
 | 方法 | `GodotAudioServiceOptions ApplyBusMap(AudioBusMap busMap)` | 将指定 `AudioBusMap` 中的主总线、音乐、音效、界面音效、环境音总线名称、静音底噪与环境管理开关同步应用到当前选项。 返回：当前选项实例，便于链式配置。 |
 | 方法 | `GodotAudioServiceOptions FromBusMap(AudioBusMap busMap)` | 基于指定 `AudioBusMap` 构造一份总线与静音阈值完全对齐的 `GodotAudioServiceOptions` 实例。 返回：配置完成的服务选项实例。 |
 | 方法 | `void Reset()` | 将所有音频服务选项重置为框架默认值。 |
@@ -905,7 +1076,33 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `Square` | 带 PolyBLEP 抗混叠的方波。 |
 | 字段 | `Triangle` | 三角波。 |
 
+### `Spatial2DPoolMode` {#type-gframework-godot-audio-spatial2dpoolmode}
+
+`public enum Spatial2DPoolMode`
+
+控制 `GodotAudioService` 的 2D 空间与立体声声像（`AudioStreamPlayer2D`）声道池分配策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Disabled` | 禁用 2D 空间声像池（默认）：不创建任何 `AudioStreamPlayer2D` 节点，所有 SFX 通过标准非空间播放器播放。 |
+| 字段 | `Eager` | 预热急加载：在音频服务初始化时立即预先创建完整 2D 空间声像池，消除首次播放空间音效时的节点分配开销。 |
+| 字段 | `LazyOnDemand` | 按需懒加载：启动时不预先创建 2D 播放器节点，仅在首次收到非零声像（`Pan`）或 2D 空间播放请求时按通道按需创建并复用。 |
+
 ## `GFramework.Godot.Camera` {#ns-gframework-godot-camera}
+
+### `CameraInputModifiers` {#type-gframework-godot-camera-camerainputmodifiers}
+
+`public enum CameraInputModifiers`
+
+用于配置 `GodotTopDownCamera2D` 输入抑制规则的键盘修饰键位标志集合。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Alt` | 按下 `Key.Alt` 时抑制对应相机操作。 |
+| 字段 | `Ctrl` | 按下 `Key.Ctrl` 时抑制对应相机操作。 |
+| 字段 | `Meta` | 按下 `Key.Meta`（Command / Super）时抑制对应相机操作。 |
+| 字段 | `None` | 不抑制任何修饰键组合（默认）。 |
+| 字段 | `Shift` | 按下 `Key.Shift` 时抑制对应相机操作。 |
 
 ### `GodotTopDownCamera2D` {#type-gframework-godot-camera-godottopdowncamera2d}
 
@@ -930,16 +1127,20 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `float ZoomSpeedScale { get; }` | 获取当前生效的缩放速度倍率（只读探测属性，便于测试与诊断）。 |
 | 属性 | `GodotTopDownCameraOptions Options { get; set; }` | 获取或设置相机行为参数选项。 |
 | 属性 | `Rect2 WorldBounds { get; }` | 获取当前世界边界矩形。 |
+| 方法 | `bool IsModifierSuppressed(CameraInputModifiers activeModifiers, CameraInputModifiers globalSuppressModifiers, CameraInputModifiers actionSuppressModifiers)` | 判定当前按下的修饰键集合是否命中全局或单类操作的修饰键抑制配置（纯托管静态方法，便于单元测试）。 返回：命中任意已配置的抑制修饰键时返回 `true`。 |
 | 方法 | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | 判定当前帧是否应抑制屏幕边缘滚动（纯托管静态方法，便于单元测试）。 返回：应抑制边缘滚动时返回 `true`。 |
 | 方法 | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | 判定当前帧是否应抑制键盘平移（纯托管静态方法，便于单元测试）。 返回：应抑制键盘平移时返回 `true`。 |
 | 方法 | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | 判定当前帧是否应抑制平滑滚轮缩放（纯托管静态方法，便于单元测试）。 返回：输入阻塞或外部抑制闸门激活时返回 `true`。 |
+| 方法 | `CameraInputModifiers CombineModifiers(bool ctrlPressed, bool altPressed, bool shiftPressed, bool metaPressed)` | 将四个布尔修饰键状态组合为 `CameraInputModifiers` 位标志（纯托管静态辅助）。 返回：组合后的修饰键位标志。 |
 | 方法 | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | 夹取帧时间增量以防止断点恢复或长卡顿造成相机位置与缩放瞬移（纯托管静态方法，便于单元测试）。 返回：非负且不超过上限的帧时间增量。 |
 | 方法 | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | 按世界像素跨度计算自适应最小缩放下限（纯托管静态方法，便于单元测试）。 返回：位于 `[AbsoluteMinZoom, DefaultMinZoom]` 之间的缩放下限。 |
 | 方法 | `float ComputePostJumpCooldownRemaining(float currentCooldownSeconds, float deltaSeconds)` | 计算推进 `deltaSeconds` 后的剩余跳转后边缘滚动冷却时间（纯托管静态方法，便于单元测试）。 返回：推进后的剩余冷却秒数（不小于 `0f`）。 |
 | 方法 | `float StepExponentialZoom(float currentZoom, float targetZoom, float speed, float deltaSeconds, float snapThreshold)` | 使用帧率无关指数阻尼 `1 - exp(-speed * dt)` 推进平滑缩放倍率（纯托管静态方法，便于单元测试）。 返回：本帧平滑后的缩放倍率。 |
 | 方法 | `Rect2 GetVisibleWorldRect()` | 获取当前相机在世界坐标系中的可见矩形。 返回：世界坐标系可见矩形。 |
+| 方法 | `TopDownCameraProbeSnapshot CaptureProbeSnapshot()` | 捕获当前相机状态的不可变探测快照（供集成测试与调试覆盖层原子读取）。 返回：相机探测快照。 |
 | 方法 | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | 结合窗口焦点状态与实时鼠标按键物理状态消除粘滞拖拽（纯托管静态方法，便于单元测试）。 返回：修正后的拖拽状态三元组。 |
 | 方法 | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds, bool hasActiveSmoothPanTween)` | 评估单帧平滑滚轮缩放状态推进结果（纯托管静态方法，便于单元测试）： 当正在执行脚本运镜/缩放补间（`hasActiveSmoothPanTween` 为 `true`）时， 保留脚本目标缩放且不推进滚轮平滑缩放（即使当前处于输入阻塞态，也不会用中间帧缩放覆盖脚本目标）； 当无活跃补间且输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 `currentZoom`、 清除光标锚点标志，防止打开模态弹窗后镜头在背后继续缩放或漂移。 返回：包含本帧输出缩放 `NextZoom`、更新后目标缩放 `NextTargetZoom` 以及是否保留光标锚点 `KeepCursorAnchor` 的三元组。 |
+| 方法 | `ValueTuple<Vector2, float, float, float> StepDeterministicFrame(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, CameraInputModifiers activeModifiers, bool isInputBlocked, bool isTextInputFocused, float panSpeedScale, float edgePanCooldownRemaining)` | 无引擎确定性相机单帧推进探针（纯托管静态方法）：串联帧间隔夹取、跳转冷却衰减、平滑缩放、 修饰键抑制感知的键盘平移以及边界夹取，供单元测试与确定性回放验证完整运动契约。 返回：推进后的位置、缩放、目标缩放与剩余冷却时间。 |
 | 方法 | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | 将世界坐标夹取到含留白的世界边界内（纯托管静态方法，便于单元测试）。 返回：夹取后的世界坐标。 |
 | 方法 | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | 计算以屏幕光标为锚点从 `oldZoom` 缩放到 `newZoom` 后的新相机中心世界坐标， 使光标指向的世界点在缩放前后保持同一屏幕位置（纯托管静态方法，便于单元测试）。 返回：保持光标世界锚点不变的新相机世界坐标。 |
 | 方法 | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | 根据鼠标位置与视口尺寸计算归一化边缘滚动方向向量（纯托管静态方法，便于单元测试）。 返回：各分量在 `[-1, 1]` 范围内的边缘推力向量。 |
@@ -960,6 +1161,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SetCameraImmediate(Vector2 worldPos, float zoom)` | 立即设置相机世界坐标与缩放倍率。 |
 | 方法 | `void SetInputBlocked(bool blocked)` | 设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态）。 |
+| 方法 | `void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport)` | 确定性注入窗口指针状态（供无头或自动化集成测试在不移动系统光标的前提下测试边缘滚动）。 |
 | 方法 | `void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)` | 设置平移与缩放速度倍率（夹取至 `[0.5, 2.0]`）。 |
 | 方法 | `void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)` | 平滑同步平移并缩放至目标世界坐标与缩放倍率。 |
 | 方法 | `void SmoothPanToWorld(Vector2 worldPos, float durationSeconds)` | 平滑缓动平移至目标世界坐标（玩家手动平移或拖拽会自动中止）。 |
@@ -1001,6 +1203,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ClampPosition` | — |
 | 字段 | `static readonly StringName ClampToBounds` | — |
 | 字段 | `static readonly StringName ClearDragState` | — |
+| 字段 | `static readonly StringName CombineModifiers` | — |
 | 字段 | `static readonly StringName ComputeCursorAnchoredZoomPosition` | — |
 | 字段 | `static readonly StringName ComputeEdgePanVector` | — |
 | 字段 | `static readonly StringName ComputePostJumpCooldownRemaining` | — |
@@ -1010,15 +1213,19 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName HandleMouseMotion` | — |
 | 字段 | `static readonly StringName IsExternallySuppressed` | — |
 | 字段 | `static readonly StringName IsHoveringBlockingGui` | — |
+| 字段 | `static readonly StringName IsModifierSuppressed` | — |
 | 字段 | `static readonly StringName IsPanInputPressed` | — |
 | 字段 | `static readonly StringName OnSmoothPanTweenFinished` | — |
 | 字段 | `static readonly StringName OnWindowFocusExited` | — |
 | 字段 | `static readonly StringName OnWindowMouseEntered` | — |
 | 字段 | `static readonly StringName OnWindowMouseExited` | — |
 | 字段 | `static readonly StringName ReadArrowPanDirection` | — |
+| 字段 | `static readonly StringName ReadCurrentKeyboardModifiers` | — |
+| 字段 | `static readonly StringName ReadEventModifiers` | — |
 | 字段 | `static readonly StringName ReconcileStickyDragState` | — |
 | 字段 | `static readonly StringName SetCameraImmediate` | — |
 | 字段 | `static readonly StringName SetInputBlocked` | — |
+| 字段 | `static readonly StringName SetProbeWindowState` | — |
 | 字段 | `static readonly StringName SetSpeedScales` | — |
 | 字段 | `static readonly StringName ShouldHandleActiveDragMotionInInput` | — |
 | 字段 | `static readonly StringName ShouldIgnoreWheelInput` | — |
@@ -1100,6 +1307,10 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `bool SuppressEdgePanOverGui { get; set; }` | 获取或设置当鼠标悬停在可拦截鼠标的 GUI 控件上时是否抑制边缘滚动（默认 `true`）。 |
 | 属性 | `bool SuppressPanWhenTextInputFocused { get; set; }` | 获取或设置当焦点位于 `LineEdit`、`TextEdit` 或 `CodeEdit` 时是否抑制键盘平移（默认 `true`）。 |
 | 属性 | `bool ZoomTowardCursor { get; set; }` | 获取或设置滚轮缩放时是否以鼠标光标所在世界坐标为锚点进行缩放（默认 `false` 以保持既有中心缩放行为）。 |
+| 属性 | `CameraInputModifiers SuppressDragModifiers { get; set; }` | 获取或设置专门抑制鼠标拖拽平移的修饰键组合（默认 `CameraInputModifiers.None`）。 |
+| 属性 | `CameraInputModifiers SuppressInputModifiers { get; set; }` | 获取或设置全局抑制所有相机交互（键盘平移、拖拽与滚轮缩放）的修饰键组合（例如设为 `CameraInputModifiers.Ctrl` 以防止 `Ctrl+方向键` 或 `Ctrl+滚轮` 快捷键误移动相机；默认 `CameraInputModifiers.None`）。 |
+| 属性 | `CameraInputModifiers SuppressKeyboardPanModifiers { get; set; }` | 获取或设置专门抑制键盘平移的修饰键组合（默认 `CameraInputModifiers.None`）。 |
+| 属性 | `CameraInputModifiers SuppressZoomModifiers { get; set; }` | 获取或设置专门抑制滚轮缩放的修饰键组合（默认 `CameraInputModifiers.None`）。 |
 | 属性 | `float AbsoluteMinZoom { get; set; }` | 获取或设置超大世界尺寸时的绝对最小缩放下限（默认 `0.25f`）。 |
 | 属性 | `float BoundsPaddingPx { get; set; }` | 获取或设置世界边界外允许相机中心继续越界留白的像素宽度（默认 `140f`）。 |
 | 属性 | `float DefaultFrameZoom { get; set; }` | 获取或设置调用 `GodotTopDownCamera2D.FrameMap(Rect2, Vector2, float?)` 时的默认初始缩放倍率（默认 `1.55f`）。 |
@@ -1119,6 +1330,31 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `string? PanLeftAction { get; set; }` | 获取或设置可选的可重绑向左平移输入动作名；为空时回退至方向键左。 |
 | 属性 | `string? PanRightAction { get; set; }` | 获取或设置可选的可重绑向右平移输入动作名；为空时回退至方向键右。 |
 | 属性 | `string? PanUpAction { get; set; }` | 获取或设置可选的可重绑向上平移输入动作名；为空时回退至方向键上。 |
+
+### `TopDownCameraProbeSnapshot` {#type-gframework-godot-camera-topdowncameraprobesnapshot}
+
+`public readonly struct TopDownCameraProbeSnapshot`
+
+`GodotTopDownCamera2D` 的只读确定性探测快照，供集成测试与诊断面板原子读取相机当前状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `TopDownCameraProbeSnapshot(Vector2 Position, float Zoom, float TargetZoom, float CurrentMinZoom, Rect2 WorldBounds, bool IsInputBlocked, bool IsDragging, bool EdgePanEnabled, bool EdgePanSuppressed, float EdgePanHoldTime, float EdgePanCooldownRemaining, bool IsMouseInWindow, bool HasSmoothPanTween, float PanSpeedScale, float ZoomSpeedScale)` | `GodotTopDownCamera2D` 的只读确定性探测快照，供集成测试与诊断面板原子读取相机当前状态。 |
+| 属性 | `bool EdgePanEnabled { get; init; }` | 屏幕边缘滚动总开关状态。 |
+| 属性 | `bool EdgePanSuppressed { get; init; }` | 屏幕边缘滚动是否被临时抑制。 |
+| 属性 | `bool HasSmoothPanTween { get; init; }` | 是否存在正在运行的脚本平滑运镜补间。 |
+| 属性 | `bool IsDragging { get; init; }` | 是否正处于中键或右键拖拽态。 |
+| 属性 | `bool IsInputBlocked { get; init; }` | 输入是否处于阻塞状态。 |
+| 属性 | `bool IsMouseInWindow { get; init; }` | 鼠标指针当前是否位于窗口内。 |
+| 属性 | `float CurrentMinZoom { get; init; }` | 当前世界边界对应的自适应最小缩放倍率。 |
+| 属性 | `float EdgePanCooldownRemaining { get; init; }` | 跳转聚焦后剩余的边缘滚动冷却时长（秒）。 |
+| 属性 | `float EdgePanHoldTime { get; init; }` | 当前边缘滚动连续驻留坡道计时（秒）。 |
+| 属性 | `float PanSpeedScale { get; init; }` | 当前平移速度倍率。 |
+| 属性 | `float TargetZoom { get; init; }` | 平滑滚轮缩放追踪的目标缩放倍率。 |
+| 属性 | `float Zoom { get; init; }` | 当前水平缩放倍率。 |
+| 属性 | `float ZoomSpeedScale { get; init; }` | 当前滚轮缩放速度倍率。 |
+| 属性 | `Rect2 WorldBounds { get; init; }` | 当前生效的世界边界矩形。 |
+| 属性 | `Vector2 Position { get; init; }` | 当前世界坐标位置。 |
 
 ## `GFramework.Godot.Content` {#ns-gframework-godot-content}
 
@@ -1368,12 +1604,17 @@ Godot 时间源实现，用于为协程调度器提供缩放时间或真实时�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotAssetCache(IGodotResourceLoaderBackend? backend, bool cacheMissing)` | 支持负缓存（缺失资源记忆）与派生变体缓存的 Godot 懒加载资产缓存器； 可在渲染热路径安全重复查询可选资产，并在宿主退出时通过 `GodotAssetCache.Clear()` 或 `GodotAssetCache.Dispose()` 统一释放引用。 |
+| 属性 | `Action<string, Type>? OnMissingAsset { get; set; }` | 获取或设置可选缺失资产遥测回调（当后端未命中资源时在缓存锁外触发，参数为资源路径与请求类型）。 |
+| 属性 | `Func<string, Type, object?>? MissingAssetPlaceholderFactory { get; set; }` | 获取或设置可选缺失资产占位资源工厂（当后端未命中资源时在缓存锁外触发；若返回兼容目标类型的实例则作为回退资源返回并按负缓存策略缓存）。 |
 | 属性 | `int CachedResourceCount { get; }` | 获取当前资源缓存表中的条目数量（含负缓存条目）。 |
 | 属性 | `int CachedVariantCount { get; }` | 获取当前派生变体缓存表中的条目数量（含负缓存条目）。 |
+| 属性 | `long MissingAssetCount { get; }` | 获取自创建以来通过后端探测到的缺失资源累计次数（包含触发占位回退的缺失请求）。 |
 | 方法 | `bool Invalidate(string resourcePath)` | 失效指定资源路径对应的全部已缓存资源条目（不限于单一资源类型）。 返回：移除了至少一条缓存记录时返回 `true`。 |
 | 方法 | `bool InvalidateMetadata<TKey, TValue>(TKey key)` | 使指定的值类型元数据及未完成的创建操作失效。 返回：是否移除了既有条目。 |
 | 方法 | `bool InvalidateVariant<TKey, TValue>(TKey key)` | 失效指定变体键与值类型对应的缓存条目。 返回：成功移除条目时返回 `true`。 |
+| 方法 | `bool TryComputeAtlasCellRect(int index, int columns, int cellWidth, int cellHeight, out Rect2 region, int? textureWidth, int? textureHeight)` | 计算规则网格图集单元格对应的像素矩形区域并可选校验底图边界（纯托管静态方法，便于单元测试）。 返回：参数合法且未越界返回 `true`。 |
 | 方法 | `bool TryGet<TResource>(string resourcePath, out TResource? resource)` | 尝试懒加载并缓存指定路径与类型的资源。 返回：成功获取到资源时返回 `true`。 |
+| 方法 | `bool TryGetAtlasCell(string resPath, int index, int columns, int cellWidth, int cellHeight, out AtlasTexture? texture)` | 从规则网格图集资源中按单元格索引懒加载并缓存 `AtlasTexture` 切片（命中后零重复分配，随源资源路径一起失效）。 返回：图集存在、索引在底图范围内且切片构建成功时返回 `true`。 |
 | 方法 | `bool TryGetAudioStream(string resourcePath, out AudioStream? stream)` | 尝试懒加载并缓存音频流资源。 返回：加载成功时返回 `true`。 |
 | 方法 | `bool TryGetFont(string resourcePath, out Font? font)` | 尝试懒加载并缓存字体资源。 返回：加载成功时返回 `true`。 |
 | 方法 | `bool TryGetOrAddVariant<TKey, TValue>(TKey key, Func<TKey, TValue?> factory, out TValue? value)` | 尝试获取或按需创建派生资产变体（例如染色贴图、解析后的图集元数据或解压后的只读图像）。 工厂委托在缓存锁外执行，可安全回调同一缓存实例上的 `GodotAssetCache.TryGet<T>(string, ref TMethod)`。 返回：存在有效变体时返回 `true`。 |
@@ -1525,6 +1766,40 @@ Godot资源仓储实现类，用于管理Godot资源的存储和加载。 实现
 | 属性 | `string Content { get; init; }` | 已剥离 UTF-8 BOM 并按需截断和脱敏的日志尾部文本。 |
 | 属性 | `string FileName { get; init; }` | 日志文件名（不含目录路径）。 |
 
+### `DiagnosticSummaryOptions` {#type-gframework-godot-diagnostics-diagnosticsummaryoptions}
+
+`public sealed class DiagnosticSummaryOptions`
+
+配置标准诊断包 `summary.txt` 构建辅助器的附加元数据、峰值摘要与自定义分段内容。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DiagnosticSummaryOptions()` | — |
+| 属性 | `GodotEngineGaugePeaksSnapshot? EnginePeaks { get; set; }` | 获取或设置可选的 0.5 秒周期引擎峰值指标快照。 |
+| 属性 | `int? ExportIndex { get; set; }` | 获取或设置可选导出序号（大于 0 时输出）。 |
+| 属性 | `IReadOnlyDictionary<string, string>? ExtraMetadata { get; set; }` | 获取或设置可选的附加键值对元数据（自动做单行与敏感路径脱敏）。 |
+| 属性 | `IReadOnlyDictionary<string, string>? WatermarkCounters { get; set; }` | 获取或设置可选的诊断水印计数器快照字典。 |
+| 属性 | `IReadOnlyList<string>? ExtraSections { get; set; }` | 获取或设置可选的附加自定义文本段落（自动做敏感路径与凭据脱敏）。 |
+| 属性 | `long? LatestHitchSequence { get; set; }` | 获取或设置可选的最新卡顿单调序列号。 |
+| 属性 | `long? TotalHitchCount { get; set; }` | 获取或设置可选的累计检测到的卡顿次数（用于快速概览）。 |
+| 属性 | `string? PreviousUncleanSummaryLine { get; set; }` | 获取或设置可选的上一次异常退出会话单行摘要。 |
+| 属性 | `string? SessionId { get; set; }` | 获取或设置可选会话标识符。 |
+
+### `EngineGaugePeakTracker` {#type-gframework-godot-diagnostics-enginegaugepeaktracker}
+
+`public sealed class EngineGaugePeakTracker`
+
+纯托管 0.5 秒周期引擎指标峰值追踪器：记录每次周期采样到的渲染/场景/内存高水位峰值， 并可将标准 `peak.*` 指标同步发布到 `IRuntimePerformanceMonitor`。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `EngineGaugePeakTracker()` | — |
+| 方法 | `GodotEngineGaugePeaksSnapshot CaptureSnapshot()` | 捕获当前各项引擎峰值指标的不可变快照。 返回：引擎峰值指标快照。 |
+| 方法 | `void PublishToMonitor(IRuntimePerformanceMonitor monitor)` | 将当前已记录的引擎高水位峰值写入目标 `IRuntimePerformanceMonitor` 指标表。 |
+| 方法 | `void RecordManagedMemoryOnly(double managedMemoryBytes, double workingSetBytes)` | 仅记录跨线程安全可得的 .NET 托管堆与进程工作集内存峰值。 |
+| 方法 | `void RecordSample(double processMs, double physicsMs, double drawCalls, double primitives, double videoMemBytes, double objects, double nodes, double resources, double orphanNodes, double managedMemoryBytes, double workingSetBytes)` | 记录一次完整的 Godot 引擎与托管内存周期采样并更新各项高水位峰值。 |
+| 方法 | `void Reset()` | 清空全部峰值与采样计数。 |
+
 ### `GodotDiagnosticEnvironmentCollector` {#type-gframework-godot-diagnostics-godotdiagnosticenvironmentcollector}
 
 `public static class GodotDiagnosticEnvironmentCollector`
@@ -1534,9 +1809,12 @@ Godot 运行环境采集与通用诊断包条目装配辅助器（纯托管格�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `GodotEnvironmentSummary CollectCurrent()` | 采集当前 Godot 运行时的脱敏软硬件环境信息（不含用户名或本机绝对路径）。 返回：脱敏环境信息快照。 |
+| 方法 | `GodotEnvironmentSummary CollectCurrent(string? appVersionOverride)` | 采集当前 Godot 运行时的脱敏软硬件环境信息，并支持显式覆盖应用版本号（例如读取自定义版本文件或构建元数据）。 返回：脱敏环境信息快照。 |
 | 方法 | `IReadOnlyList<DiagnosticBundleEntry> BuildBundleEntries(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, IReadOnlyList<string>? warningLines, IEnumerable<DiagnosticBundleEntry>? extraEntries)` | 将脱敏环境信息、性能快照与告警日志装配为标准诊断包条目集合，支持追加调用方自定义条目。 返回：可直接传入 `IDiagnosticBundleWriter.WriteZip(string, IEnumerable<DiagnosticBundleEntry>)` 的条目列表。 |
+| 方法 | `string BuildStandardSummaryDocument(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options)` | 构建标准化的脱敏诊断包 `summary.txt` 正文，自动融合环境信息、性能快照、会话/导出序号、 异常退出提示、0.5 秒周期引擎峰值、卡顿统计、诊断水印计数器及自定义元数据段落。 返回：经过路径与凭据脱敏的多行标准 `summary.txt` 正文。 |
 | 方法 | `string FormatSummaryDocument(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot)` | 生成人类可读的脱敏运行环境与性能排查摘要正文。 返回：多行诊断摘要文本。 |
 | 方法 | `string FormatWarningsDocument(IReadOnlyList<string>? warningLines)` | 将告警日志行格式化为纯文本日志内容。 返回：合并后的文本内容。 |
+| 方法 | `string ResolveApplicationVersion(string? appVersionOverride, string? projectSettingVersion)` | 解析最终应用版本号：优先使用显式覆盖值，其次回退至 Godot 项目配置版本号，最后回退为 `"dev"`（纯托管可测试辅助）。 返回：清洗为单行的有效应用版本号。 |
 | 方法 | `string SanitizeSingleLine(string? raw, string fallback)` | 清洗单行文本字段，移除换行符并回退默认值。 返回：安全的单行字符串。 |
 
 ### `GodotDiagnosticExportResult` {#type-gframework-godot-diagnostics-godotdiagnosticexportresult}
@@ -1577,17 +1855,25 @@ Godot 运行环境采集与通用诊断包条目装配辅助器（纯托管格�
 | 方法 | `bool RemoveWatermarkCounter(string key)` | 移除指定名称的自定义诊断水印计数器。 返回：成功移除返回 `true`；未注册或键为空白返回 `false`。 |
 | 方法 | `bool TryWriteArtifact(string relativeFileName, string content)` | 向当前会话目录安全写入相对文件名的文本产物。 返回：写入成功返回 `true`；已释放或发生 I/O 异常返回 `false`。 |
 | 方法 | `bool WriteCrashReport(Exception? exception, string? contextSummary)` | 写入崩溃报告并同步向结构化诊断事件缓冲记录一条 Fatal 事件。 返回：成功落盘返回 `true`；协调器已释放时返回 `false`。 |
+| 方法 | `DiagnosticBundleEntry CreateStandardSummaryEntry(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options, GodotPerformanceMonitorNode? monitorNode)` | 构建可直接写入诊断压缩包的标准 `summary.txt` 条目。 返回：路径为 `summary.txt` 的诊断包条目。 |
 | 方法 | `DiagnosticEventEntry? RecordEvent(string category, string severity, string message)` | 记录一条自动脱敏的结构化诊断事件。 返回：入队后的事件条目；空白消息返回 `null`。 |
 | 方法 | `GodotDiagnosticExportResult ExportBundle(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry> entries, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride)` | 同步将给定诊断条目按体积预算打包写出至 `diagnostic_bundles/`（或自定义输出目录）。 返回：结构化导出结果。 |
 | 方法 | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | 一站式同步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）： 自动预留水位、采集引擎日志增量与历史会话、按体积预算写出压缩包并在成功后提交水位游标。 返回：结构化导出结果。 |
+| 方法 | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc, Func<long>? hitchSequenceProvider)` | 一站式同步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目与外部卡顿单调序列号提供器）： 自动预留水位、采集引擎日志增量与历史会话、按体积预算写出压缩包并在成功后提交水位游标。 返回：结构化导出结果。 |
+| 方法 | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, Func<long> hitchSequenceProvider, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | 一站式同步导出诊断压缩包（便捷具名参数重载，接受必填外部卡顿单调序列号提供器）。 返回：结构化导出结果。 |
 | 方法 | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc)` | 一站式同步导出诊断压缩包：自动预留单调导出水位、采集引擎日志增量与历史会话、 按体积预算写出压缩包并在成功后内部提交水位游标（无需调用方手动维护序号与偏移量）。 返回：结构化导出结果。 |
+| 方法 | `GodotDiagnosticExportResult ExportBundleWithWatermark(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, DateTime? generatedUtc, Func<long>? hitchSequenceProvider)` | 一站式同步导出诊断压缩包（支持外部自定义卡顿单调序列号提供器）： 自动预留水位、采集引擎日志增量与历史会话，并在写出成功后连同自定义卡顿水位一起原子提交。 返回：结构化导出结果。 |
 | 方法 | `IDisposable AttachGlobalCrashHandlers(Action<Exception, string>? onUnhandledException, bool markUnobservedTaskObserved)` | 挂载进程级未捕获异常与未观察任务异常处理器： 自动将异常写入当前会话崩溃报告与结构化事件缓冲，并可在返回的句柄或协调器释放时幂等解绑。 返回：用于主动解除订阅的幂等 `IDisposable` 句柄。 |
 | 方法 | `IDisposable RegisterWatermarkCounter(string key, Func<string?> valueProvider)` | 注册一个动态自定义诊断水印计数器（按需在捕获快照或格式化水印覆盖层时求值）； 同名键会覆盖既有注册，返回可用于注销该计数器的幂等 `IDisposable` 句柄。 返回：释放时仅注销本次注册（不误删后续同名覆盖注册）的句柄。 |
 | 方法 | `IReadOnlyDictionary<string, string> CaptureWatermarkCountersSnapshot()` | 捕获所有自定义诊断水印计数器的有序只读快照；动态回调在锁外求值，避免死锁并隔离单个回调异常。 返回：按注册顺序排列的键值快照字典。 |
+| 方法 | `string BuildStandardSummaryText(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, DiagnosticSummaryOptions? options, GodotPerformanceMonitorNode? monitorNode)` | 使用当前协调器会话标识、异常退出记录、已注册水印计数器与可选性能监控节点峰值/卡顿状态， 构建标准化的脱敏诊断包 `summary.txt` 正文。 返回：标准脱敏 `summary.txt` 文本。 |
 | 方法 | `string FormatWatermarkCounters(string separator, string keyValueSeparator)` | 将当前全部自定义诊断水印计数器格式化为适合诊断水印浮层（如 `GodotFpsOverlay.ExtraLinesProvider`）展示的文本。 返回：格式化后的文本；无计数器时返回空字符串。 |
 | 方法 | `string? FormatPreviousUncleanSummaryLine()` | 将检测到的上次异常退出会话格式化为单行摘要文本；无异常会话时返回 `null`。 返回：脱敏后的单行异常退出说明或 `null`。 |
 | 方法 | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | 一站式异步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）： 自动预留水位、非阻塞采集引擎日志增量并在后台线程写出预算压缩包，成功后内部提交水位游标。 返回：结构化导出结果任务。 |
+| 方法 | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, Func<long>? hitchSequenceProvider, CancellationToken cancellationToken)` | 一站式异步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目与外部卡顿单调序列号提供器）： 自动预留水位、非阻塞采集引擎日志增量并在后台线程写出预算压缩包，成功后内部提交水位游标。 返回：结构化导出结果任务。 |
+| 方法 | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, Func<long> hitchSequenceProvider, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | 一站式异步导出诊断压缩包（便捷具名参数重载，接受必填外部卡顿单调序列号提供器）。 返回：结构化导出结果任务。 |
 | 方法 | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, CancellationToken cancellationToken)` | 一站式异步导出诊断压缩包：自动预留水位、非阻塞刷盘性能日志并采集引擎日志增量、 在后台线程按体积预算写出压缩包，并在成功后自动提交水位游标。 返回：结构化导出结果任务。 |
+| 方法 | `Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry>? extraEntries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride, Func<long>? hitchSequenceProvider, CancellationToken cancellationToken)` | 一站式异步导出诊断压缩包（支持外部自定义卡顿单调序列号提供器）。 返回：结构化导出结果任务。 |
 | 方法 | `Task<ValueTuple<long, string>> AppendEngineAndRecentSessionEntriesAsync(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes, int flushTimeoutMs, CancellationToken cancellationToken)` | 非阻塞异步刷盘性能监控节点日志后，采集当前与前一次 Godot 引擎日志及最近历史会话产物。 返回：包含本次读取后的活动引擎日志字节总长与增量切片的结果元组。 |
 | 方法 | `void AppendEngineAndRecentSessionEntries(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, out long currentLogByteLength, out string logDeltaSlice, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes)` | 采集当前与前一次 Godot 引擎日志尾部、自 `previousLogByteOffset` 之后的增量引擎日志切片， 以及最近历史会话产物与对应性能告警日志，并追加至目标条目列表。 在 Godot 主线程中建议优先调用非阻塞的 `GodotDiagnosticsCoordinator.AppendEngineAndRecentSessionEntriesAsync(ICollection<DiagnosticBundleEntry>, GodotPerformanceMonitorNode, string, long, int, int, int, int, CancellationToken)`。 |
 | 方法 | `void ClearWatermarkCounters()` | 清空全部已注册的自定义诊断水印计数器。 |
@@ -1596,6 +1882,28 @@ Godot 运行环境采集与通用诊断包条目装配辅助器（纯托管格�
 | 方法 | `void MarkCleanShutdown()` | 标记当前会话为正常退出，避免下次启动误判为异常崩溃。 |
 | 方法 | `void SetWatermarkCounter(string key, long value)` | 设置一个整数值的自定义诊断水印计数器（按 `CultureInfo.InvariantCulture` 格式化）。 |
 | 方法 | `void SetWatermarkCounter(string key, string value)` | 设置一个静态字符串值的自定义诊断水印计数器；同名键会覆盖既有值或动态提供器。 |
+
+### `GodotEngineGaugePeaksSnapshot` {#type-gframework-godot-diagnostics-godotenginegaugepeakssnapshot}
+
+`public readonly struct GodotEngineGaugePeaksSnapshot`
+
+以 0.5 秒（可配置）周期采样的 Godot 引擎与托管运行时峰值指标只读快照。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotEngineGaugePeaksSnapshot(long SampleCount, double PeakProcessMs, double PeakPhysicsMs, double PeakDrawCalls, double PeakPrimitives, double PeakVideoMemBytes, double PeakObjects, double PeakNodes, double PeakResources, double PeakOrphanNodes, double PeakManagedMemoryBytes, double PeakWorkingSetBytes)` | 以 0.5 秒（可配置）周期采样的 Godot 引擎与托管运行时峰值指标只读快照。 |
+| 属性 | `double PeakDrawCalls { get; init; }` | 观测到的单帧最大 Draw Call 数。 |
+| 属性 | `double PeakManagedMemoryBytes { get; init; }` | 观测到的最大 .NET 托管堆内存（字节）。 |
+| 属性 | `double PeakNodes { get; init; }` | 观测到的最大场景树节点数。 |
+| 属性 | `double PeakObjects { get; init; }` | 观测到的最大 Godot 对象总数。 |
+| 属性 | `double PeakOrphanNodes { get; init; }` | 观测到的最大孤儿节点数。 |
+| 属性 | `double PeakPhysicsMs { get; init; }` | 观测到的 `time.physics_ms` 峰值（毫秒）。 |
+| 属性 | `double PeakPrimitives { get; init; }` | 观测到的单帧最大图元数。 |
+| 属性 | `double PeakProcessMs { get; init; }` | 观测到的 `time.process_ms` 峰值（毫秒）。 |
+| 属性 | `double PeakResources { get; init; }` | 观测到的最大资源对象数。 |
+| 属性 | `double PeakVideoMemBytes { get; init; }` | 观测到的最大显存占用（字节）。 |
+| 属性 | `double PeakWorkingSetBytes { get; init; }` | 观测到的最大进程工作集内存（字节）。 |
+| 属性 | `long SampleCount { get; init; }` | 累计完成的周期采样次数。 |
 
 ### `GodotEngineLogCollector` {#type-gframework-godot-diagnostics-godotenginelogcollector}
 
@@ -1742,6 +2050,25 @@ Godot 引擎日志文件采集器： 从日志目录读取当前活动日志（`
 | 属性 | `string Subtitle { get; init; }` | 引导玩家收集诊断信息或退出的说明文案。 |
 | 属性 | `string Title { get; init; }` | 致命错误面板标题文案。 |
 
+### `GodotHitchRecord` {#type-gframework-godot-diagnostics-godothitchrecord}
+
+`public readonly struct GodotHitchRecord`
+
+单次 EMA 检测到的帧卡顿诊断样本，存储于 `GodotPerformanceMonitorNode.Hitches` 环形缓冲区中。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotHitchRecord(long Sequence, DateTime TimestampUtc, double FrameMs, double EmaBaselineMs, double EffectiveThresholdMs, bool IsSevere, int GcGen0Delta, int GcGen1Delta, int GcGen2Delta)` | 单次 EMA 检测到的帧卡顿诊断样本，存储于 `GodotPerformanceMonitorNode.Hitches` 环形缓冲区中。 |
+| 属性 | `bool IsSevere { get; init; }` | 是否达到严重卡顿绝对阈值。 |
+| 属性 | `DateTime TimestampUtc { get; init; }` | 记录时刻的 UTC 时间。 |
+| 属性 | `double EffectiveThresholdMs { get; init; }` | 本次触发的有效阈值（毫秒）。 |
+| 属性 | `double EmaBaselineMs { get; init; }` | 评估前的 EMA 基线耗时（毫秒）。 |
+| 属性 | `double FrameMs { get; init; }` | 本帧耗时（毫秒）。 |
+| 属性 | `int GcGen0Delta { get; init; }` | 本帧 Gen0 GC 次数增量。 |
+| 属性 | `int GcGen1Delta { get; init; }` | 本帧 Gen1 GC 次数增量。 |
+| 属性 | `int GcGen2Delta { get; init; }` | 本帧 Gen2 GC 次数增量。 |
+| 属性 | `long Sequence { get; init; }` | 单调递增卡顿序列号。 |
+
 ### `GodotPerformanceMonitorNode` {#type-gframework-godot-diagnostics-godotperformancemonitornode}
 
 `public class GodotPerformanceMonitorNode`
@@ -1753,17 +2080,30 @@ Godot 运行时性能监控适配节点： 驱动 `IRuntimePerformanceMonitor` �
 | 构造函数 | `GodotPerformanceMonitorNode()` | 初始化 Godot 运行时性能监控节点，并生成默认的进程级会话标识符与启动时间戳。 |
 | 属性 | `bool EmitGodotWarnings { get; set; }` | 获取或设置是否将告警转发至 `GD.PushWarning(string)`（默认开启）。 |
 | 属性 | `bool SuppressOnFocusLoss { get; set; }` | 获取或设置是否在窗口失焦期间自动抑制告警（默认开启）。 |
+| 属性 | `bool SuppressOnPause { get; set; }` | 获取或设置在场景树暂停及恢复后宽限帧期间是否自动抑制卡顿与告警（默认开启）。 |
 | 属性 | `DateTime ProcessStartUtc { get; }` | 获取当前性能监控节点的启动 UTC 时间戳。 |
 | 属性 | `double GaugeSampleIntervalSeconds { get; set; }` | 获取或设置 Godot 引擎指标轮询周期（秒），默认 `0.5` 秒。 |
+| 属性 | `EmaHitchDetector HitchDetector { get; }` | 获取内置 EMA 自适应帧卡顿检测器。 |
+| 属性 | `EngineGaugePeakTracker EnginePeaks { get; }` | 获取底层 0.5 秒周期引擎峰值追踪器。 |
 | 属性 | `Func<PerformanceAlert, RuntimePerformanceSnapshot, string>? AlertFormatter { get; set; }` | 获取或设置可选的自定义告警行格式化器；为空时使用 `RuntimePerformanceMonitor.FormatAlertLine(PerformanceAlert, RuntimePerformanceSnapshot)`。 |
 | 属性 | `Func<string>? SessionLogHeaderProvider { get; set; }` | 获取或设置可选的会话日志头信息提供器；首次创建会话日志文件时追加写入于标准会话头之后。 |
+| 属性 | `HitchRingBuffer<GodotHitchRecord> Hitches { get; }` | 获取记录检测到的帧卡顿样本的有界环形缓冲区。 |
+| 属性 | `int LastGcGen0Delta { get; }` | 获取上一帧观测到的常驻 Gen0 GC 次数增量。 |
+| 属性 | `int LastGcGen1Delta { get; }` | 获取上一帧观测到的常驻 Gen1 GC 次数增量。 |
+| 属性 | `int LastGcGen2Delta { get; }` | 获取上一帧观测到的常驻 Gen2 GC 次数增量。 |
 | 属性 | `int MaxBufferedWarningLines { get; set; }` | 获取或设置内存保留告警行上限（默认 400）。 |
 | 属性 | `int MaxRetainedLogFiles { get; set; }` | 获取或设置目录内最多保留的会话日志文件数量（默认 10）。 |
+| 属性 | `int PostResumeHitchSuppressionFrames { get; set; }` | 获取或设置窗口重新聚焦或场景取消暂停后抑制卡顿误报的宽限帧数（默认 `2` 帧，范围 `0..60`）。 |
 | 属性 | `int StartupWarmupFrames { get; set; }` | 获取或设置节点挂载与配置监控器时自动应用的启动预热帧数（默认 0，范围 0..600）。 |
 | 属性 | `IRuntimePerformanceMonitor Monitor { get; set; }` | 获取或设置底层运行时性能监控器。 |
+| 属性 | `long LatestHitchSequence { get; }` | 获取最新一条记录的帧卡顿单调递增序列号（可直接透传给 `GodotDiagnosticsCoordinator.ExportBundleWithWatermark(string, IEnumerable<DiagnosticBundleEntry>, GodotPerformanceMonitorNode, string, DiagnosticBundleBudgetOptions, string, DateTime?, Func<long>)`）。 |
+| 属性 | `long TotalGcGen0 { get; }` | 获取当前会话累计的常驻 Gen0 GC 次数。 |
+| 属性 | `long TotalGcGen1 { get; }` | 获取当前会话累计的常驻 Gen1 GC 次数。 |
+| 属性 | `long TotalGcGen2 { get; }` | 获取当前会话累计的常驻 Gen2 GC 次数。 |
 | 属性 | `string SessionId { get; set; }` | 获取或设置当前会话标识符（默认按 `yyyyMMdd_HHmmss_<4hex>` 自动生成）； 建议在首次写入告警日志前设置为与 `DiagnosticSessionJournal.SessionId` 一致的值。 |
 | 属性 | `string? LogDirectoryPath { get; set; }` | 获取或设置可选的告警日志输出目录（物理路径）；为空时仅写入内存缓冲与引擎警告输出。 |
 | 属性 | `string? SessionLogFilePath { get; }` | 获取当前会话告警日志文件的完整物理路径；在首次成功落盘前为 `null`。 |
+| 方法 | `GodotEngineGaugePeaksSnapshot CaptureEnginePeaksSnapshot()` | 获取当前累计的 0.5 秒周期引擎峰值指标快照。 返回：引擎峰值快照。 |
 | 方法 | `IReadOnlyList<string> GetBufferedWarningLines()` | 获取当前会话缓冲的告警日志行副本。 返回：告警日志行只读列表。 |
 | 方法 | `RuntimePerformanceSnapshot CaptureSnapshotWithEngineGauges()` | 立即采样 Godot 引擎指标并返回最新性能快照。 返回：最新性能快照。 |
 | 方法 | `Task<bool> FlushLogWriterAsync(int timeoutMs, CancellationToken cancellationToken)` | 非阻塞异步刷盘当前已入队的会话告警日志，避免在 Godot 主线程上同步等待磁盘 I/O。 返回：在超时前完成刷盘或队列空闲返回 `true`；超时或取消返回 `false`。 |
@@ -1775,9 +2115,11 @@ Godot 运行时性能监控适配节点： 驱动 `IRuntimePerformanceMonitor` �
 | 方法 | `void ClearBufferedWarningLines()` | 清空当前会话的内存告警缓冲行。 |
 | 方法 | `void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)` | 同步配置更新、重置帧计时基准并联动每帧轮询开关。 |
 | 方法 | `void FlushLogWriter(int timeoutMs)` | 在指定超时时间内安全刷盘当前已入队的会话告警日志，且保持后台写入通道持续可用（后续告警仍可正常落盘，且不会淘汰队列中的告警日志）。 若在 Godot 主线程调用，请优先使用非阻塞的 `GodotPerformanceMonitorNode.FlushLogWriterAsync(int, CancellationToken)`。 |
-| 方法 | `void Reset()` | 重置底层性能监控器统计、内存告警缓冲与本地采样计时状态。 |
+| 方法 | `void NotifyPauseStateChanged(bool isPaused)` | 显式同步暂停状态变化（同时支持由宿主暂停服务直接调用或由 `SceneTree.Paused` 变化自动触发）， 暂停期间抑制卡顿，恢复后自动重置帧计时基线并触发 2 帧（可配置）卡顿抑制窗口。 |
+| 方法 | `void Reset()` | 重置底层性能监控器统计、内存告警缓冲、卡顿缓冲、引擎峰值、常驻 GC 增量计数与本地采样计时状态。 |
+| 方法 | `void ResetEnginePeaks()` | 清空当前 0.5 秒周期引擎峰值高水位计数。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
-| 方法 | `void SampleEngineGauges()` | 立即从 Godot `Performance` 与 .NET 运行时拉取标准引擎、对象及内存指标。 |
+| 方法 | `void SampleEngineGauges()` | 立即从 Godot `Performance` 与 .NET 运行时拉取标准引擎、对象、内存及 0.5 秒周期峰值指标。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SetMonitoringEnabled(bool enabled)` | 快捷切换底层性能监控器的启用状态，并在关闭时立即停止 `_Process` 帧轮询。 |
 
@@ -1806,17 +2148,22 @@ Godot 运行时性能监控适配节点： 驱动 `IRuntimePerformanceMonitor` �
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName AppendSessionLogLine` | — |
 | 字段 | `static readonly StringName ApplyFocusSuppression` | — |
+| 字段 | `static readonly StringName ApplyPauseSuppression` | — |
 | 字段 | `static readonly StringName ApplyStartupWarmupFramesIfConfigured` | — |
 | 字段 | `static readonly StringName AttachAlertSubscription` | — |
 | 字段 | `static readonly StringName ClearBufferedWarningLines` | — |
 | 字段 | `static readonly StringName DetachAlertSubscription` | — |
 | 字段 | `static readonly StringName EnqueueSessionLogLine` | — |
 | 字段 | `static readonly StringName EnsureSessionHeaderCapturedOnCallerThread` | — |
+| 字段 | `static readonly StringName EvaluateFrameHitch` | — |
 | 字段 | `static readonly StringName FlushLogWriter` | — |
 | 字段 | `static readonly StringName IsOnMainThread` | — |
+| 字段 | `static readonly StringName NotifyPauseStateChanged` | — |
 | 字段 | `static readonly StringName PruneOldLogs` | — |
 | 字段 | `static readonly StringName ReleaseFocusSuppression` | — |
+| 字段 | `static readonly StringName ReleasePauseSuppression` | — |
 | 字段 | `static readonly StringName Reset` | — |
+| 字段 | `static readonly StringName ResetEnginePeaks` | — |
 | 字段 | `static readonly StringName SampleEngineGauges` | — |
 | 字段 | `static readonly StringName SanitizeSessionId` | — |
 | 字段 | `static readonly StringName SetMonitoringEnabled` | — |
@@ -1832,24 +2179,47 @@ Godot 运行时性能监控适配节点： 驱动 `IRuntimePerformanceMonitor` �
 | 字段 | `static readonly StringName _capturedSessionHeader` | — |
 | 字段 | `static readonly StringName _focusSuppressionActive` | — |
 | 字段 | `static readonly StringName _gaugeAccumulator` | — |
+| 字段 | `static readonly StringName _gcDeltaBaselineInitialized` | — |
 | 字段 | `static readonly StringName _hasPendingStartupWarmup` | — |
+| 字段 | `static readonly StringName _lastGc0Count` | — |
+| 字段 | `static readonly StringName _lastGc1Count` | — |
+| 字段 | `static readonly StringName _lastGc2Count` | — |
+| 字段 | `static readonly StringName _lastGcGen0Delta` | — |
+| 字段 | `static readonly StringName _lastGcGen1Delta` | — |
+| 字段 | `static readonly StringName _lastGcGen2Delta` | — |
 | 字段 | `static readonly StringName _lastProcessTimestamp` | — |
 | 字段 | `static readonly StringName _mainThreadId` | — |
+| 字段 | `static readonly StringName _pauseSuppressionActive` | — |
+| 字段 | `static readonly StringName _postResumeHitchSuppressionFrames` | — |
+| 字段 | `static readonly StringName _sceneTreePaused` | — |
 | 字段 | `static readonly StringName _sessionHeaderCaptured` | — |
 | 字段 | `static readonly StringName _sessionId` | — |
 | 字段 | `static readonly StringName _sessionLogFilePath` | — |
 | 字段 | `static readonly StringName _startupWarmupFrames` | — |
 | 字段 | `static readonly StringName _subscribed` | — |
 | 字段 | `static readonly StringName _suppressOnFocusLoss` | — |
+| 字段 | `static readonly StringName _suppressOnPause` | — |
+| 字段 | `static readonly StringName _totalGcGen0` | — |
+| 字段 | `static readonly StringName _totalGcGen1` | — |
+| 字段 | `static readonly StringName _totalGcGen2` | — |
 | 字段 | `static readonly StringName EmitGodotWarnings` | — |
 | 字段 | `static readonly StringName GaugeSampleIntervalSeconds` | — |
+| 字段 | `static readonly StringName LastGcGen0Delta` | — |
+| 字段 | `static readonly StringName LastGcGen1Delta` | — |
+| 字段 | `static readonly StringName LastGcGen2Delta` | — |
+| 字段 | `static readonly StringName LatestHitchSequence` | — |
 | 字段 | `static readonly StringName LogDirectoryPath` | — |
 | 字段 | `static readonly StringName MaxBufferedWarningLines` | — |
 | 字段 | `static readonly StringName MaxRetainedLogFiles` | — |
+| 字段 | `static readonly StringName PostResumeHitchSuppressionFrames` | — |
 | 字段 | `static readonly StringName SessionId` | — |
 | 字段 | `static readonly StringName SessionLogFilePath` | — |
 | 字段 | `static readonly StringName StartupWarmupFrames` | — |
 | 字段 | `static readonly StringName SuppressOnFocusLoss` | — |
+| 字段 | `static readonly StringName SuppressOnPause` | — |
+| 字段 | `static readonly StringName TotalGcGen0` | — |
+| 字段 | `static readonly StringName TotalGcGen1` | — |
+| 字段 | `static readonly StringName TotalGcGen2` | — |
 
 ### `GodotPerformanceMonitorNode.SignalName` {#type-gframework-godot-diagnostics-godotperformancemonitornode-signalname}
 
@@ -2731,6 +3101,7 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `void Sync(Control host, SubViewport? viewport, int minPixels, int maxPixels)` | 按宿主控件的布局大小和所在视口的拉伸比例同步子视口分辨率。 |
+| 方法 | `void Sync(Control host, SubViewport? viewport, int minPixels, int maxPixels, Viewport.Msaa? requestedMsaa2D, Viewport.Msaa? requestedMsaa3D)` | 按宿主控件的布局大小和所在视口的拉伸比例同步子视口分辨率，并可选按当前渲染后端安全应用 2D/3D MSAA 抗锯齿等级。 |
 
 ### `ShaderPrewarmParticleEntry` {#type-gframework-godot-rendering-shaderprewarmparticleentry}
 
@@ -2763,18 +3134,59 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 
 `public sealed class SubViewportBakeGate`
 
-纯托管离屏 `SubViewport` 烘焙帧门控状态机： 在触发一次烘焙请求后连续允许指定预热帧渲染，随后自动转入就绪/休眠状态，避免静态子视口每帧重复重绘。
+纯托管离屏 `SubViewport` 烘焙 4 态 GPU 屏障门控状态机（`Idle -> PendingDraw -> DrawSubmitted -> Ready`）： 提供线程静态 `_Draw()` 重入保护（`DrawScope`）、可注入的 `RenderingServer.ViewportGetUpdateMode(Rid)` 就绪探针、无头渲染回退、4 帧卡死看门狗以及按序列号隔离的 `SubViewportBakeGate.HasReadyTexture` 屏障，避免读取未渲染完成或上一轮过期的离屏纹理。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SubViewportBakeGate(int requiredFrames)` | 初始化子视口烘焙门控。 |
-| 属性 | `bool IsReady { get; }` | 获取本次烘焙是否已渲染足够帧并进入就绪态。 |
+| 构造函数 | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | 使用完整的看门狗阈值、无头回退与可注入 `ViewportUpdateMode` 探针初始化烘焙门控。 |
+| 属性 | `bool HasReadyTexture { get; }` | 获取当前最新烘焙序列号是否已有就绪纹理可安全读取（仅在 `SubViewportBakeGate.State` 为 `SubViewportBakeState.Ready` 且 `SubViewportBakeGate.ReadySerial` 严格等于当前 `SubViewportBakeGate.BakeSerial` 时为 `true`）。 |
+| 属性 | `bool IsHeadless { get; set; }` | 获取或设置是否启用无头渲染回退模式。 |
+| 属性 | `bool IsInsideDraw { get; }` | 获取当前线程是否正处于 `DrawScope` 保护的 `_Draw()` 重入临界区内。 |
+| 属性 | `bool IsReady { get; }` | 获取本次烘焙是否已渲染足够帧并通过 GPU 屏障进入就绪态。 |
 | 属性 | `bool ShouldRenderThisFrame { get; }` | 获取当前帧是否仍需要触发子视口渲染。 |
+| 属性 | `bool WasCompletedByWatchdog { get; }` | 获取最近一次就绪是否由看门狗超时兜底完成。 |
 | 属性 | `int RemainingFrames { get; }` | 获取当前剩余待烘焙帧数。 |
-| 方法 | `bool OnFrameRendered()` | 在每次渲染帧推进后调用，递减剩余帧数并在归零时标记就绪。 返回：若本帧刚完成烘焙转入就绪态返回 `true`。 |
-| 方法 | `void ApplyTo(SubViewport viewport)` | 将门控状态直接同步到指定 `SubViewport` 的更新模式。 |
-| 方法 | `void RequestBake(int? framesOverride)` | 请求重新烘焙子视口（清除就绪状态并重置剩余帧数）。 |
-| 方法 | `void Reset()` | 重置门控回未烘焙状态。 |
+| 属性 | `int StallFramesElapsed { get; }` | 获取当前已提交烘焙状态连续等待 GPU 完成的帧数。 |
+| 属性 | `int StallWatchdogFrames { get; }` | 获取配置的卡死看门狗等待帧数上限。 |
+| 属性 | `long BakeSerial { get; }` | 获取最近一次 `SubViewportBakeGate.RequestBake(int?)` 分配的单调递增烘焙序列号。 |
+| 属性 | `long ReadySerial { get; }` | 获取最近一次完成就绪的烘焙序列号；尚未就绪或已重置时为 `0`。 |
+| 属性 | `long WatchdogFallbackCount { get; }` | 获取累计触发看门狗超时兜底恢复的次数。 |
+| 属性 | `SubViewportBakeState State { get; }` | 获取当前 4 态 GPU 屏障状态。 |
+| 方法 | `bool MarkDrawSubmitted()` | 显式通知门控 `_Draw()` 已提交绘制，将状态由 `SubViewportBakeState.PendingDraw` 推进至 `SubViewportBakeState.DrawSubmitted`。 返回：发生有效状态转移时返回 `true`。 |
+| 方法 | `bool OnFrameRendered()` | 在每次渲染帧推进后调用：推进 4 态 GPU 屏障（`PendingDraw -> DrawSubmitted -> Ready`）、 评估可选 `ViewportUpdateMode` 就绪探针、无头回退与 4 帧卡死看门狗。 返回：若本帧刚完成烘焙转入 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | 使用可选探针覆写推进一帧并检测离屏烘焙是否完成 GPU 同步屏障（纯托管可测试核心）。 返回：若本次轮询刚好将门控推进至 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool PollViewportReadiness(SubViewport viewport)` | 使用实时 `RenderingServer.ViewportGetUpdateMode(Rid)` 探针与自动无头检测轮询目标 `SubViewport` 的烘焙就绪状态。 返回：若本次轮询刚好进入 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | 尝试为当前烘焙门控进入 `_Draw()` 重入保护作用域；若已发生重入则返回 `false`。 返回：未发生重入并成功进入返回 `true`。 |
+| 方法 | `long RequestBake(int? framesOverride)` | 请求重新烘焙子视口：递增序列号使旧纹理失效、清除就绪态并进入 `SubViewportBakeState.PendingDraw`。 返回：为本次烘焙分配的新单调递增序列号。 |
+| 方法 | `SubViewportBakeGate.DrawScope EnterDrawScope()` | 进入当前线程的 `_Draw()` 重入保护作用域；若当前线程已在绘制中，返回的 `DrawScope.Entered` 为 `false`。 返回：退出时自动解除保护的零分配作用域令牌。 |
+| 方法 | `void ApplyTo(SubViewport viewport)` | 将门控状态直接同步到指定 `SubViewport` 的更新模式（在 `_Draw()` 重入期内自动跳过以防止递归重绘）。 |
+| 方法 | `void Reset()` | 重置门控回 `SubViewportBakeState.Idle` 状态并清除就绪序列号（保留单调递增的 `SubViewportBakeGate.BakeSerial`）。 |
+| 字段 | `const int DefaultStallWatchdogFrames` | 默认卡死看门狗最大等待帧数（`4` 帧）。 |
+
+### `SubViewportBakeGate.DrawScope` {#type-gframework-godot-rendering-subviewportbakegate-drawscope}
+
+`public readonly struct SubViewportBakeGate.DrawScope`
+
+基于线程静态计数器的零分配 `_Draw()` 重入保护作用域令牌。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool Entered { get; }` | 获取本次作用域是否成功进入临界区（为 `false` 表示检测到重入）。 |
+| 方法 | `void Dispose()` | 释放当前线程的 `_Draw()` 重入守卫。 |
+
+### `SubViewportBakeState` {#type-gframework-godot-rendering-subviewportbakestate}
+
+`public enum SubViewportBakeState`
+
+离屏 `SubViewport` 烘焙门控的 4 态 GPU 同步屏障状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `DrawSubmitted` | 已提交态：`_Draw()` 已提交绘制，正等待 GPU / `RenderingServer` 完成渲染并自动切回禁用更新。 |
+| 字段 | `Idle` | 空闲态：尚未发起烘焙或已重置，不持有有效纹理屏障。 |
+| 字段 | `PendingDraw` | 待绘制态：已请求重绘并开启视口更新，等待宿主 `_Draw()` 提交绘制指令。 |
+| 字段 | `Ready` | 就绪态：当前序列号对应的烘焙已完成（或由无头/看门狗回退完成），离屏纹理可安全读取。 |
 
 ### `ThrottledSubViewportController` {#type-gframework-godot-rendering-throttledsubviewportcontroller}
 
@@ -2785,11 +3197,14 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ThrottledSubViewportController(double targetFps)` | 以目标刷新率初始化节流子视口控制器。 |
+| 构造函数 | `ThrottledSubViewportController(double targetFps, int warmupFrames)` | 以目标刷新率与初始连续预热帧数初始化节流子视口控制器。 |
+| 属性 | `bool HasPendingOneShotRefresh { get; }` | 获取是否存在尚未消费的单次穿透暂停刷新请求。 |
 | 属性 | `bool IsCountedActive { get; }` | 获取当前控制器是否已计入 `ThrottledSubViewportController.ActiveViewportCount`。 |
 | 属性 | `bool IsPaused { get; set; }` | 获取或设置是否暂停子视口刷新（例如所在面板隐藏或窗口失焦时）；设为 `true` 时自动递减活跃子视口计数。 |
 | 属性 | `bool ToggleChildrenProcessModeWhenIdle { get; set; }` | 获取或设置在子视口处于闲置非渲染帧或暂停状态时是否自动将子节点 `Node.ProcessMode` 切换为 `ProcessModeEnum.Disabled`（默认 `false`）。 |
 | 属性 | `double TargetIntervalSeconds { get; }` | 获取当前目标刷新间隔（秒）。 |
 | 属性 | `int ActiveViewportCount { get; }` | 获取当前进程中处于活跃（非暂停且未释放）状态的节流子视口总数。 |
+| 属性 | `int WarmupFramesRemaining { get; }` | 获取当前剩余待执行的连续预热帧数。 |
 | 属性 | `Node.ProcessModeEnum ActiveChildProcessMode { get; set; }` | 获取或设置子视口处于活跃刷新帧时为子节点恢复的 `ProcessModeEnum`（默认 `ProcessModeEnum.Inherit`）。 |
 | 属性 | `Node.ProcessModeEnum? LastAppliedChildProcessMode { get; }` | 获取最近一次应用到子视口子节点的 `ProcessModeEnum`；尚未切换时为 `null`。 |
 | 方法 | `bool Step(double deltaSeconds)` | 按帧时间推进节流计时器并返回本帧是否应刷新子视口。 返回：需要刷新时返回 `true`。 |
@@ -2797,6 +3212,8 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 方法 | `Node.ProcessModeEnum ResolveChildProcessMode(bool shouldRender, bool isPaused, bool toggleChildrenWhenIdle, Node.ProcessModeEnum activeMode)` | 根据当前帧是否渲染、是否暂停以及子节点处理模式开关计算目标 `ProcessModeEnum`（纯托管静态方法，便于单元测试）。 返回：应当应用到子节点的处理模式。 |
 | 方法 | `void Dispose()` | 释放控制器占用的活跃子视口计数。 |
 | 方法 | `void MarkDirty()` | 标记内容已变化，强制在下次非暂停帧立即触发一次刷新。 |
+| 方法 | `void RequestOneShotRefresh()` | 请求一次单帧刷新快照（即使控制器处于 `ThrottledSubViewportController.IsPaused` 暂停态也会在下一帧触发一次渲染，随后立即恢复暂停静默）。 |
+| 方法 | `void RequestWarmup(int frames)` | 追加或重置连续全速预热帧数（适用于尺寸变更或场景切换后确保前若干帧连续渲染稳定布局）。 |
 | 方法 | `void SetTargetFps(double targetFps)` | 更新目标刷新帧率（Hz）。 |
 | 方法 | `void SetViewportActive(bool active)` | 显式更新当前控制器的活跃子视口计数状态（幂等操作，供外部生命周期管理或无头单元测试调用）。 |
 

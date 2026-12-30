@@ -32,6 +32,30 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     private readonly Dictionary<VariantCacheKey, object?> _variants = [];
     // 仅未完成的加载持有票据，按键失效不会影响其它资源或长驻已失效的键。
     private readonly Dictionary<object, LoadTicket> _pending = [];
+    private long _missingAssetCount;
+
+    /// <summary>
+    ///     获取自创建以来通过后端探测到的缺失资源累计次数（包含触发占位回退的缺失请求）。
+    /// </summary>
+    public long MissingAssetCount => Interlocked.Read(ref _missingAssetCount);
+
+    /// <summary>
+    ///     获取或设置可选缺失资产遥测回调（当后端未命中资源时在缓存锁外触发，参数为资源路径与请求类型）。
+    /// </summary>
+    public Action<string, Type>? OnMissingAsset
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置可选缺失资产占位资源工厂（当后端未命中资源时在缓存锁外触发；若返回兼容目标类型的实例则作为回退资源返回并按负缓存策略缓存）。
+    /// </summary>
+    public Func<string, Type, object?>? MissingAssetPlaceholderFactory
+    {
+        get;
+        set;
+    }
 
     private sealed class LoadTicket
     {
@@ -126,24 +150,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
             ticket = BeginLoad(resourcePath);
         }
 
-        TResource? loaded = null;
-        try
-        {
-            if (_backend.Exists(resourcePath))
-            {
-                loaded = _backend.Load(resourcePath, typeof(TResource)) as TResource;
-            }
-        }
-        catch
-        {
-            lock (_sync)
-            {
-                FinishLoad(resourcePath, ticket);
-            }
-
-            throw;
-        }
-
+        var (loaded, backendMissing) = LoadResourceOutsideLock<TResource>(resourcePath, ticket);
         lock (_sync)
         {
             if (!FinishLoad(resourcePath, ticket))
@@ -158,7 +165,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 return resource is not null;
             }
 
-            if (loaded is not null || _cacheMissing)
+            if ((loaded is not null && !backendMissing) || _cacheMissing)
             {
                 _resources[key] = loaded;
             }
@@ -166,6 +173,44 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
         resource = loaded;
         return loaded is not null;
+    }
+
+    private (TResource? Loaded, bool BackendMissing) LoadResourceOutsideLock<TResource>(string resourcePath, LoadTicket ticket)
+        where TResource : class
+    {
+        try
+        {
+            TResource? loaded = null;
+            if (_backend.Exists(resourcePath))
+            {
+                loaded = _backend.Load(resourcePath, typeof(TResource)) as TResource;
+            }
+
+            if (loaded is null)
+            {
+                return (HandleMissingResource<TResource>(resourcePath), BackendMissing: true);
+            }
+
+            return (loaded, BackendMissing: false);
+        }
+        catch
+        {
+            lock (_sync)
+            {
+                FinishLoad(resourcePath, ticket);
+            }
+
+            throw;
+        }
+    }
+
+    private TResource? HandleMissingResource<TResource>(string resourcePath)
+        where TResource : class
+    {
+        Interlocked.Increment(ref _missingAssetCount);
+        OnMissingAsset?.Invoke(resourcePath, typeof(TResource));
+        var placeholder = MissingAssetPlaceholderFactory?.Invoke(resourcePath, typeof(TResource));
+        return placeholder as TResource;
     }
 
     /// <summary>尝试懒加载并缓存 2D 贴图资源。</summary>
@@ -195,6 +240,148 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// <returns>加载成功时返回 <see langword="true" />。</returns>
     public bool TryGetAudioStream(string resourcePath, [NotNullWhen(true)] out AudioStream? stream) =>
         TryGet(resourcePath, out stream);
+
+    /// <summary>
+    ///     计算规则网格图集单元格对应的像素矩形区域并可选校验底图边界（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="index">零基行优先单元格索引。</param>
+    /// <param name="columns">图集每行列数（至少为 1）。</param>
+    /// <param name="cellWidth">单个单元格像素宽度（至少为 1）。</param>
+    /// <param name="cellHeight">单个单元格像素高度（至少为 1）。</param>
+    /// <param name="region">计算成功时输出对应像素矩形。</param>
+    /// <param name="textureWidth">可选底图总像素宽度；提供时校验单元格不越界。</param>
+    /// <param name="textureHeight">可选底图总像素高度；提供时校验单元格不越界。</param>
+    /// <returns>参数合法且未越界返回 <see langword="true" />。</returns>
+    public static bool TryComputeAtlasCellRect(
+        int index,
+        int columns,
+        int cellWidth,
+        int cellHeight,
+        out Rect2 region,
+        int? textureWidth = null,
+        int? textureHeight = null)
+    {
+        if (index < 0 || columns < 1 || cellWidth < 1 || cellHeight < 1)
+        {
+            region = default;
+            return false;
+        }
+
+        var col = index % columns;
+        var row = index / columns;
+        var x = (long)col * cellWidth;
+        var y = (long)row * cellHeight;
+        if (x > int.MaxValue || y > int.MaxValue)
+        {
+            region = default;
+            return false;
+        }
+
+        if ((textureWidth.HasValue && (textureWidth.Value <= 0 || x + cellWidth > textureWidth.Value)) ||
+            (textureHeight.HasValue && (textureHeight.Value <= 0 || y + cellHeight > textureHeight.Value)))
+        {
+            region = default;
+            return false;
+        }
+
+        region = new Rect2(x, y, cellWidth, cellHeight);
+        return true;
+    }
+
+    /// <summary>
+    ///     从规则网格图集资源中按单元格索引懒加载并缓存 <see cref="AtlasTexture" /> 切片（命中后零重复分配，随源资源路径一起失效）。
+    /// </summary>
+    /// <param name="resPath">图集底图资源路径。</param>
+    /// <param name="index">零基行优先单元格索引。</param>
+    /// <param name="columns">图集每行列数（至少为 1）。</param>
+    /// <param name="cellWidth">单个单元格像素宽度（至少为 1）。</param>
+    /// <param name="cellHeight">单个单元格像素高度（至少为 1）。</param>
+    /// <param name="texture">成功时输出缓存的 <see cref="AtlasTexture" /> 实例。</param>
+    /// <returns>图集存在、索引在底图范围内且切片构建成功时返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Constructs native Godot AtlasTexture backed by Texture2D.")]
+    public bool TryGetAtlasCell(
+        string resPath,
+        int index,
+        int columns,
+        int cellWidth,
+        int cellHeight,
+        [NotNullWhen(true)] out AtlasTexture? texture)
+    {
+        return TryGetAtlasCellCore<Texture2D, AtlasTexture>(
+            resPath,
+            index,
+            columns,
+            cellWidth,
+            cellHeight,
+            static tex => (tex.GetWidth(), tex.GetHeight()),
+            static (tex, region) => new AtlasTexture
+            {
+                Atlas = tex,
+                Region = region,
+            },
+            out texture);
+    }
+
+    /// <summary>
+    ///     纯托管可测试的图集单元格切片缓存核心：校验区域、复用底图缓存并按 <see cref="AtlasCellCacheKey" /> 缓存切片结果。
+    /// </summary>
+    /// <typeparam name="TAtlas">底图资源类型。</typeparam>
+    /// <typeparam name="TCell">单元格切片结果类型。</typeparam>
+    /// <param name="resPath">底图资源路径。</param>
+    /// <param name="index">零基单元格索引。</param>
+    /// <param name="columns">每行列数。</param>
+    /// <param name="cellWidth">单元格宽度。</param>
+    /// <param name="cellHeight">单元格高度。</param>
+    /// <param name="dimensionsSelector">提取底图宽高的委托。</param>
+    /// <param name="cellFactory">基于底图与像素矩形创建切片实例的工厂。</param>
+    /// <param name="cell">成功时输出切片实例。</param>
+    /// <returns>成功获取或创建切片时返回 <see langword="true" />。</returns>
+    internal bool TryGetAtlasCellCore<TAtlas, TCell>(
+        string resPath,
+        int index,
+        int columns,
+        int cellWidth,
+        int cellHeight,
+        Func<TAtlas, (int Width, int Height)> dimensionsSelector,
+        Func<TAtlas, Rect2, TCell> cellFactory,
+        [NotNullWhen(true)] out TCell? cell)
+        where TAtlas : class
+        where TCell : class
+    {
+        if (string.IsNullOrWhiteSpace(resPath) ||
+            !TryComputeAtlasCellRect(index, columns, cellWidth, cellHeight, out _))
+        {
+            cell = null;
+            return false;
+        }
+
+        var key = new AtlasCellCacheKey(resPath, index, columns, cellWidth, cellHeight);
+        return TryGetOrAddVariant(
+            key,
+            atlasKey =>
+            {
+                if (!TryGet<TAtlas>(atlasKey.Path, out var atlas))
+                {
+                    return null;
+                }
+
+                var (width, height) = dimensionsSelector(atlas);
+                if (!TryComputeAtlasCellRect(
+                        atlasKey.Index,
+                        atlasKey.Columns,
+                        atlasKey.CellWidth,
+                        atlasKey.CellHeight,
+                        out var region,
+                        width,
+                        height))
+                {
+                    return null;
+                }
+
+                return cellFactory(atlas, region);
+            },
+            out cell);
+    }
 
     /// <summary>
     ///     根据缓存的着色器资源创建一个新的 <see cref="ShaderMaterial" /> 实例。
@@ -334,18 +521,70 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 }
             }
 
-            if (toRemove is null)
+            var removedAny = false;
+            if (toRemove is not null)
             {
-                return false;
+                foreach (var key in toRemove)
+                {
+                    _resources.Remove(key);
+                }
+
+                removedAny = true;
             }
 
-            foreach (var key in toRemove)
+            // 同步失效依赖同一底图路径的图集单元格切片变体及其在途加载票据。
+            if (InvalidateAtlasVariantsLocked(resourcePath))
             {
-                _resources.Remove(key);
+                removedAny = true;
             }
 
-            return true;
+            return removedAny;
         }
+    }
+
+    private bool InvalidateAtlasVariantsLocked(string resourcePath)
+    {
+        var removed = false;
+        List<VariantCacheKey>? atlasVariantsToRemove = null;
+        foreach (var variantKey in _variants.Keys)
+        {
+            if (variantKey.Key is AtlasCellCacheKey atlasKey &&
+                string.Equals(atlasKey.Path, resourcePath, StringComparison.Ordinal))
+            {
+                (atlasVariantsToRemove ??= []).Add(variantKey);
+            }
+        }
+
+        if (atlasVariantsToRemove is not null)
+        {
+            foreach (var variantKey in atlasVariantsToRemove)
+            {
+                _variants.Remove(variantKey);
+                _pending.Remove(variantKey);
+            }
+
+            removed = true;
+        }
+
+        List<object>? pendingAtlasToRemove = null;
+        foreach (var pendingKey in _pending.Keys)
+        {
+            if (pendingKey is VariantCacheKey { Key: AtlasCellCacheKey atlasKey } &&
+                string.Equals(atlasKey.Path, resourcePath, StringComparison.Ordinal))
+            {
+                (pendingAtlasToRemove ??= []).Add(pendingKey);
+            }
+        }
+
+        if (pendingAtlasToRemove is not null)
+        {
+            foreach (var pendingKey in pendingAtlasToRemove)
+            {
+                _pending.Remove(pendingKey);
+            }
+        }
+
+        return removed;
     }
 
     /// <summary>
@@ -391,4 +630,6 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     private readonly record struct ResourceCacheKey(Type ResourceType, string Path);
 
     private readonly record struct VariantCacheKey(Type KeyType, Type ValueType, object Key);
+
+    private readonly record struct AtlasCellCacheKey(string Path, int Index, int Columns, int CellWidth, int CellHeight);
 }

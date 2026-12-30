@@ -34,12 +34,12 @@ public partial class GodotAudioService
             spatialOptions);
         if (spatial.IsCulled)
         {
-            _telemetry.RecordRejected();
+            RecordRejectedPlay(cueId, cueOptions?.VoiceGroup ?? _catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Combat), cueOptions?.GainDb ?? 0f, spatial.Pan, isSpatial2D: _options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled, "spatial_culled");
             return false;
         }
 
         var extraGainDb = cueOptions?.GainDb ?? 0f;
-        if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
+        if (_options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled)
         {
             return PlayCueAtSpatial2D(
                 cueId,
@@ -70,7 +70,7 @@ public partial class GodotAudioService
     /// <summary>
     ///     基于 2D 声源与听者坐标计算距离衰减与声像后，按清单策略播放音效。
     ///     启用 2D 空间池时在对应逻辑 <see cref="GodotAudioServiceOptions.VoiceGroups" /> 预算内渲染左右声像；
-    ///     否则通过标准池应用距离分贝衰减，并把夹取后的声像透传给 <see cref="CueAdmitted" /> 与 <see cref="OnVoiceDispatched" />。
+    ///     否则通过标准池应用距离分贝衰减，并把夹取后的声像透传给 <see cref="CueAdmitted" /> 与 <see cref="OnVoiceDispatched(AudioStreamPlayer, AudioCuePlayRequest)" />。
     /// </summary>
     /// <param name="cueId">音效标识键。</param>
     /// <param name="worldPosition">声源世界坐标。</param>
@@ -93,11 +93,11 @@ public partial class GodotAudioService
             spatialOptions);
         if (spatial.IsCulled)
         {
-            _telemetry.RecordRejected();
+            RecordRejectedPlay(cueId, _catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Combat), gainDbOffset, spatial.Pan, isSpatial2D: _options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled, "spatial_culled");
             return false;
         }
 
-        if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
+        if (_options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled)
         {
             return PlayCueAtSpatial2D(
                 cueId,
@@ -134,7 +134,7 @@ public partial class GodotAudioService
         for (var channel = 0; channel < _spatial2DPool.Length; channel++)
         {
             var player = _spatial2DPool[channel];
-            if (!GodotObject.IsInstanceValid(player) || !player.Playing)
+            if (player is null || !GodotObject.IsInstanceValid(player) || !player.Playing)
             {
                 continue;
             }
@@ -194,17 +194,72 @@ public partial class GodotAudioService
         AudioCueOptions? cueOptions,
         AudioSpatialOptions? spatialOptions)
     {
-        if (_voicePool is null || string.IsNullOrEmpty(cueId) || !HasSfx(cueId))
+        var request = BuildSpatial2DPlayRequest(cueId, spatial, gainDbOffset, cueOptions, out _);
+        if (_frameDeduplicator.IsFrameActive)
         {
-            _telemetry.RecordRejected();
+            var kept = _frameDeduplicator.EnqueueSpatial(
+                request,
+                worldPosition,
+                listenerPosition,
+                spatial,
+                gainDbOffset,
+                cueOptions,
+                spatialOptions);
+            if (!kept)
+            {
+                RecordPlaybackHistory(
+                    request.CueId,
+                    request.VoiceGroup,
+                    channelIndex: -1,
+                    request.GainDb,
+                    pitchScale: 1f,
+                    spatial.Pan,
+                    isSpatial2D: true,
+                    playbackSuppressed: IsPlaybackSuppressed || IsMuted,
+                    admitted: false,
+                    "frame_deduplicated");
+            }
+
+            return kept;
+        }
+
+        return PlayCueAtSpatial2DImmediate(request, worldPosition, listenerPosition, spatial, spatialOptions);
+    }
+
+    private void DispatchDeferredSpatialFrameCue(AudioCueFrameDeduplicator.PendingFrameCue cue)
+    {
+        _ = PlayCueAtSpatial2DImmediate(
+            cue.Request,
+            cue.WorldPosition,
+            cue.ListenerPosition,
+            cue.SpatialResult,
+            cue.SpatialOptions);
+    }
+
+    private bool PlayCueAtSpatial2DImmediate(
+        AudioCuePlayRequest request,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialResult spatial,
+        AudioSpatialOptions? spatialOptions)
+    {
+        if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
+        {
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, spatial.Pan, isSpatial2D: true, "unregistered");
             return false;
         }
 
-        var request = BuildSpatial2DPlayRequest(cueId, spatial, gainDbOffset, cueOptions, out var logicalVoiceGroup);
-        if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbJitter) ||
-            !TryResolveStream(cueId, out var stream))
+        if (_options.PerFrameCueDedupWindowMsec > 0UL &&
+            !_frameDeduplicator.TryAdmitInWindow(request.CueId, request.Priority, Time.GetTicksMsec(), _options.PerFrameCueDedupWindowMsec))
         {
-            _telemetry.RecordRejected();
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, spatial.Pan, isSpatial2D: true, "frame_deduplicated");
+            return false;
+        }
+
+        if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbJitter) ||
+            !TryResolveStream(request.CueId, out var stream))
+        {
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, spatial.Pan, isSpatial2D: true, "voice_pool_rejected");
             return false;
         }
 
@@ -214,9 +269,10 @@ public partial class GodotAudioService
             spatialOptions,
             _options.Spatial2DMaxDistance,
             worldPosition.DistanceTo(listenerPosition));
+        EnsureSpatial2DPoolSlots(Math.Max(channel + 1, _voicePool.TotalChannels));
         if ((uint)channel < (uint)_spatial2DChannelGroups.Length)
         {
-            _spatial2DChannelGroups[channel] = logicalVoiceGroup;
+            _spatial2DChannelGroups[channel] = request.VoiceGroup;
         }
 
         if (!suppressed)
@@ -225,20 +281,19 @@ public partial class GodotAudioService
             var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
                 ? _voicePool.GetChannelDefaultBus(channel)
                 : request.BusOverride;
-            DispatchSpatial2DVoice(channel, stream, worldPosition, preferredBus, effectiveGainDb, pitchScale, maxDistance);
+            DispatchSpatial2DVoice(channel, stream, worldPosition, preferredBus, effectiveGainDb, pitchScale, maxDistance, request);
         }
 
         CancelVoiceFadeForChannel(channel);
-        AdmittedCueCount++;
-        _telemetry.RecordAdmitted(logicalVoiceGroup, CountActiveSfxVoices());
-        CueAdmitted?.Invoke(this, new AudioCueAdmittedEventArgs(
+        RecordAdmittedPlay(
             request.CueId,
-            logicalVoiceGroup,
+            request.VoiceGroup,
             channel,
             effectiveGainDb,
             pitchScale,
-            suppressed,
-            spatial.Pan));
+            spatial.Pan,
+            isSpatial2D: true,
+            suppressed);
         return true;
     }
 
@@ -253,7 +308,7 @@ public partial class GodotAudioService
         var hasDef = catalog.TryGetDefinition(cueId, out var def);
         logicalVoiceGroup = !string.IsNullOrWhiteSpace(cueOptions?.VoiceGroup)
             ? cueOptions!.VoiceGroup!
-            : (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Combat);
+            : catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Combat);
         var defPitchBias = hasDef && float.IsFinite(def!.PitchScaleBias) ? def.PitchScaleBias : 0f;
         var optionPitchBias = cueOptions is not null && float.IsFinite(cueOptions.PitchScaleBias)
             ? cueOptions.PitchScaleBias
@@ -354,15 +409,11 @@ public partial class GodotAudioService
         string? busOverride,
         float volumeDb,
         float pitchScale,
-        float maxDistance)
+        float maxDistance,
+        AudioCuePlayRequest request)
     {
-        if ((uint)channel >= (uint)_spatial2DPool.Length)
-        {
-            return;
-        }
-
-        var player = _spatial2DPool[channel];
-        if (!GodotObject.IsInstanceValid(player))
+        var player = EnsureSpatial2DPlayerForChannel(channel);
+        if (player is null || !GodotObject.IsInstanceValid(player))
         {
             return;
         }
@@ -372,14 +423,24 @@ public partial class GodotAudioService
             player.Stop();
         }
 
+        var resolvedBus = ResolveBus(string.IsNullOrWhiteSpace(busOverride) ? _options.Spatial2DBusName : busOverride);
         player.GlobalPosition = worldPosition;
         player.MaxDistance = maxDistance;
         player.Stream = stream;
-        player.Bus = ResolveBusName(string.IsNullOrWhiteSpace(busOverride) ? _options.Spatial2DBusName : busOverride);
+        player.Bus = GetOrCreateBusStringName(resolvedBus);
         player.VolumeDb = volumeDb;
         player.PitchScale = pitchScale;
         player.Play();
         ApplyInitialSuspensionState(player);
+        OnSpatial2DVoiceDispatched(player, request, worldPosition);
+        NotifyUnifiedVoiceDispatched(new AudioVoiceDispatchedEventArgs(
+            request,
+            channel,
+            player,
+            resolvedBus,
+            volumeDb,
+            pitchScale,
+            worldPosition));
     }
 
     /// <summary>
