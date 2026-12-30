@@ -9,6 +9,7 @@
 ## 开发
 
 - [开发与验证](development/workflow.md)
+- [C# 规范、测试与源码生成器](development/csharp-and-testing.md)
 - [文档维护](development/documentation.md)
 - [文档写作风格指南](development/docs-style-guide.md)
 - [贡献规则](../AGENTS.md)

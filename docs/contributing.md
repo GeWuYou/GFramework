@@ -59,16 +59,16 @@ python3 scripts/license-header.py --fix
 
 ## Commit message conventions {#commits}
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) with a clear scope:
+Use [Conventional Commits](https://www.conventionalcommits.org/) (`<type>(<scope>): <summary>`) with a concise Simplified Chinese summary (keeping established English technical terms such as `API`, `CQRS`, `Schema`, and `NuGet`) and unordered Chinese verb bullets (`新增`, `修复`, `优化`, `更新`, `补充`, `重构`) in the commit body:
 
 | Type | When to use | Example |
 | --- | --- | --- |
-| `feat` | New public capability or package feature | `feat(networking): add reconnect grace window metrics` |
-| `fix` | Bug fix in runtime, generator, analyzer, or tool | `fix(godot): prevent duplicate signal bind on re-entry` |
-| `docs` | Documentation-only updates (VitePress pages, samples docs, comments) | `docs(source-generators): document schema config diagnostics` |
-| `refactor` | Internal restructuring with no behavior change | `refactor(cqrs): simplify invoker descriptor emission` |
-| `test` | Test additions or reliability fixes | `test(game): cover save migration rollback failure` |
-| `chore` | Build scripts, dependency bumps, CI maintenance | `chore(deps): align central package versions` |
+| `feat` | New public capability or package feature | `feat(networking): 新增重连宽限窗口指标` |
+| `fix` | Bug fix in runtime, generator, analyzer, or tool | `fix(godot): 修复重复进入时信号重复绑定问题` |
+| `docs` | Documentation-only updates (VitePress pages, samples docs, comments) | `docs(source-generators): 补充 Schema 配置诊断说明` |
+| `refactor` | Internal restructuring with no behavior change | `refactor(cqrs): 简化调用描述符生成逻辑` |
+| `test` | Test additions or reliability fixes | `test(game): 补充存档迁移回滚失败回归测试` |
+| `chore` | Build scripts, dependency bumps, CI maintenance | `chore(deps): 对齐中央包管理依赖版本` |
 
 ## Pull request expectations {#pull-requests}
 

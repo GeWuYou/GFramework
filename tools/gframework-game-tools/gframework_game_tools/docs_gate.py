@@ -96,6 +96,10 @@ class DocsGateConfig:
     repo_path_prefixes: tuple[str, ...] = DEFAULT_REPO_PATH_PREFIXES
     max_total_bytes: int = 12288
     max_handwritten_bytes: int = 8192
+    max_lines: int = 0
+    max_nested_agents_bytes: int = 0
+    max_nested_agents_lines: int = 0
+    companion_files: Mapping[str, int] = field(default_factory=dict)
     max_line_chars: int = 350
     max_paragraph_chars: int = 1600
     max_binary_file_bytes: int = 2 * 1024 * 1024
@@ -189,6 +193,29 @@ def _normalize_skip_dir_segments(segments: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
+def _discover_nested_agents_files(root: Path, cfg: DocsGateConfig) -> list[Path]:
+    """Discover nested ``**/AGENTS.md`` files excluding root ``cfg.agents_file`` and skipped directories."""
+    root_agents = (root / cfg.agents_file).resolve() if cfg.agents_file else None
+    skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        cur = Path(dirpath)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if not any(seg in f"/{(cur / d).relative_to(root).as_posix()}/" for seg in skip_segments)
+        )
+        if "AGENTS.md" in filenames:
+            candidate = (cur / "AGENTS.md").resolve()
+            if candidate == root_agents or not candidate.is_relative_to(root):
+                continue
+            rel_slash = "/" + candidate.relative_to(root).as_posix()
+            if any(seg in rel_slash for seg in skip_segments):
+                continue
+            found.append(candidate)
+    found.sort(key=lambda p: p.relative_to(root).as_posix())
+    return found
+
+
 def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path], list[Path]]:
     """Return ``(all_checked_md, docs_dir_md)`` in deterministic sorted order."""
     seen: set[Path] = set()
@@ -198,7 +225,7 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
     has_docs_dir = bool(docs_path is not None and docs_path.is_dir())
     skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
 
-    def add_file(p: Path) -> None:
+    def add_file(p: Path, *, include_in_docs_md: bool = True) -> None:
         resolved = p.resolve()
         if not resolved.is_file() or resolved in seen:
             return
@@ -209,12 +236,26 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
             return
         seen.add(resolved)
         all_md.append(resolved)
-        if has_docs_dir and docs_path is not None and resolved.is_relative_to(docs_path):
+        if (
+            include_in_docs_md
+            and resolved.name != "AGENTS.md"
+            and has_docs_dir
+            and docs_path is not None
+            and resolved.is_relative_to(docs_path)
+        ):
             docs_md.append(resolved)
 
     for top_name in (cfg.agents_file, "README.md", *cfg.entrypoint_docs):
         if top_name:
             add_file(root / top_name)
+
+    for comp_name in cfg.companion_files:
+        if comp_name:
+            add_file(root / comp_name, include_in_docs_md=False)
+
+    if cfg.max_nested_agents_bytes > 0 or cfg.max_nested_agents_lines > 0:
+        for nested in _discover_nested_agents_files(root, cfg):
+            add_file(nested, include_in_docs_md=False)
 
     if has_docs_dir and docs_path is not None:
         for md in sorted(docs_path.rglob("*.md")):
@@ -298,7 +339,7 @@ def _check_doc001_links_and_paths(
     """Validate relative links, #anchors, and backtick repo paths; return link adjacency graph for DOC005."""
     anchors_cache: dict[Path, set[str]] = {}
     link_graph: dict[str, set[str]] = {}
-    prefixes = tuple(p.lstrip("./") for p in cfg.repo_path_prefixes if p)
+    prefixes = tuple(re.sub(r"^(?:\./)+", "", p) for p in cfg.repo_path_prefixes if p)
     skip_segments = _normalize_skip_dir_segments(cfg.skip_dir_segments)
 
     def get_anchors(target: Path) -> set[str]:
@@ -376,7 +417,7 @@ def _check_doc001_links_and_paths(
                     token = cm.group(1).strip()
                     if not token or " " in token or "\t" in token:
                         continue
-                    candidate = token.lstrip("./")
+                    candidate = re.sub(r"^(?:\./)+", "", token)
                     if not candidate.startswith(prefixes):
                         continue
                     if _is_template_or_glob(candidate):
@@ -402,66 +443,143 @@ def _check_doc001_links_and_paths(
     return link_graph
 
 
-def _check_doc002_agents_budget(
-    root: Path,
-    cfg: DocsGateConfig,
+def _check_prose_line_lengths(
+    rel: str,
+    text: str,
+    max_line_chars: int,
     diags: list[DocsDiagnostic],
+    *,
+    skip_start_line: int = -1,
+    skip_end_line: int = -1,
 ) -> None:
-    agents_path = root / cfg.agents_file
-    if not agents_path.is_file():
-        return
-    rel = agents_path.relative_to(root).as_posix()
-    text = agents_path.read_text(encoding="utf-8", errors="replace")
-    total_bytes = len(text.encode("utf-8"))
-    if total_bytes > cfg.max_total_bytes:
-        diags.append(
-            DocsDiagnostic(
-                rel,
-                1,
-                "DOC002",
-                f"{rel} total size {total_bytes} B exceeds budget {cfg.max_total_bytes} B.",
-            )
-        )
-
-    start_idx = text.find(AI_INDEX_START)
-    end_idx = text.find(AI_INDEX_END)
-    if start_idx != -1 and end_idx != -1 and end_idx >= start_idx:
-        managed_block = text[start_idx : end_idx + len(AI_INDEX_END)]
-        handwritten_bytes = total_bytes - len(managed_block.encode("utf-8"))
-        managed_start_line = text.count("\n", 0, start_idx) + 1
-        managed_end_line = text.count("\n", 0, end_idx + len(AI_INDEX_END)) + 1
-    else:
-        handwritten_bytes = total_bytes
-        managed_start_line = -1
-        managed_end_line = -1
-
-    if handwritten_bytes > cfg.max_handwritten_bytes:
-        diags.append(
-            DocsDiagnostic(
-                rel,
-                1,
-                "DOC002",
-                f"{rel} handwritten size {handwritten_bytes} B exceeds budget {cfg.max_handwritten_bytes} B.",
-            )
-        )
-
     for line_no, line in _iter_non_fenced_lines(text):
-        if managed_start_line <= line_no <= managed_end_line:
+        if skip_start_line <= line_no <= skip_end_line:
             continue
         stripped = line.strip()
         if not stripped or stripped.startswith("|") or stripped.startswith("#"):
             continue
         if _IGNORE_MARKER in line:
             continue
-        if len(line) > cfg.max_line_chars:
+        if len(line) > max_line_chars:
             diags.append(
                 DocsDiagnostic(
                     rel,
                     line_no,
                     "DOC002",
-                    f"{rel} line length {len(line)} chars exceeds max_line_chars={cfg.max_line_chars}.",
+                    f"{rel} line length {len(line)} chars exceeds max_line_chars={max_line_chars}.",
                 )
             )
+
+
+def _check_doc002_agents_budget(
+    root: Path,
+    cfg: DocsGateConfig,
+    diags: list[DocsDiagnostic],
+) -> None:
+    agents_path = root / cfg.agents_file
+    if agents_path.is_file():
+        rel = agents_path.relative_to(root).as_posix()
+        text = agents_path.read_text(encoding="utf-8", errors="replace")
+        total_bytes = len(text.encode("utf-8"))
+        total_lines = len(text.splitlines())
+        if total_bytes > cfg.max_total_bytes:
+            diags.append(
+                DocsDiagnostic(
+                    rel,
+                    1,
+                    "DOC002",
+                    f"{rel} total size {total_bytes} B exceeds budget {cfg.max_total_bytes} B.",
+                )
+            )
+        if cfg.max_lines > 0 and total_lines > cfg.max_lines:
+            diags.append(
+                DocsDiagnostic(
+                    rel,
+                    1,
+                    "DOC002",
+                    f"{rel} line count {total_lines} exceeds budget max_lines={cfg.max_lines}.",
+                )
+            )
+
+        start_idx = text.find(AI_INDEX_START)
+        end_idx = text.find(AI_INDEX_END)
+        if start_idx != -1 and end_idx != -1 and end_idx >= start_idx:
+            managed_block = text[start_idx : end_idx + len(AI_INDEX_END)]
+            handwritten_bytes = total_bytes - len(managed_block.encode("utf-8"))
+            managed_start_line = text.count("\n", 0, start_idx) + 1
+            managed_end_line = text.count("\n", 0, end_idx + len(AI_INDEX_END)) + 1
+        else:
+            handwritten_bytes = total_bytes
+            managed_start_line = -1
+            managed_end_line = -1
+
+        if handwritten_bytes > cfg.max_handwritten_bytes:
+            diags.append(
+                DocsDiagnostic(
+                    rel,
+                    1,
+                    "DOC002",
+                    f"{rel} handwritten size {handwritten_bytes} B exceeds budget {cfg.max_handwritten_bytes} B.",
+                )
+            )
+
+        _check_prose_line_lengths(
+            rel,
+            text,
+            cfg.max_line_chars,
+            diags,
+            skip_start_line=managed_start_line,
+            skip_end_line=managed_end_line,
+        )
+
+    # Nested **/AGENTS.md budgets
+    if cfg.max_nested_agents_bytes > 0 or cfg.max_nested_agents_lines > 0:
+        for nested in _discover_nested_agents_files(root, cfg):
+            rel = nested.relative_to(root).as_posix()
+            text = nested.read_text(encoding="utf-8", errors="replace")
+            size_b = len(text.encode("utf-8"))
+            line_cnt = len(text.splitlines())
+            if cfg.max_nested_agents_bytes > 0 and size_b > cfg.max_nested_agents_bytes:
+                diags.append(
+                    DocsDiagnostic(
+                        rel,
+                        1,
+                        "DOC002",
+                        f"{rel} size {size_b} B exceeds nested AGENTS.md budget {cfg.max_nested_agents_bytes} B.",
+                    )
+                )
+            if cfg.max_nested_agents_lines > 0 and line_cnt > cfg.max_nested_agents_lines:
+                diags.append(
+                    DocsDiagnostic(
+                        rel,
+                        1,
+                        "DOC002",
+                        f"{rel} line count {line_cnt} exceeds nested AGENTS.md budget max_nested_agents_lines={cfg.max_nested_agents_lines}.",
+                    )
+                )
+            _check_prose_line_lengths(rel, text, cfg.max_line_chars, diags)
+
+    # Companion instruction file byte budgets (e.g. CLAUDE.md)
+    resolved_root = root.resolve()
+    for comp_rel, max_bytes in sorted(cfg.companion_files.items()):
+        if max_bytes <= 0:
+            continue
+        comp_path = (resolved_root / comp_rel).resolve()
+        if not comp_path.is_relative_to(resolved_root) or not comp_path.is_file():
+            continue
+        rel = comp_path.relative_to(resolved_root).as_posix()
+        text = comp_path.read_text(encoding="utf-8", errors="replace")
+        size_b = len(text.encode("utf-8"))
+        if size_b > max_bytes:
+            diags.append(
+                DocsDiagnostic(
+                    rel,
+                    1,
+                    "DOC002",
+                    f"{rel} size {size_b} B exceeds companion budget {max_bytes} B.",
+                )
+            )
+        _check_prose_line_lengths(rel, text, cfg.max_line_chars, diags)
 
 
 def _extract_ssot_value(source_path: Path, rule: DocsSsotRule) -> str | None:
