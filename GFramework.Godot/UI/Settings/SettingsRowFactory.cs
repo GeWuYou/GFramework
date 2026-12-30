@@ -137,6 +137,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             MaxValue = spec.Max,
             Step = spec.Step,
             Value = clampedInitial,
+            Scrollable = _options.SliderScrollable,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             TooltipText = spec.Tooltip ?? string.Empty,
@@ -262,5 +263,247 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         row.AddChild(titleLabel);
         row.AddChild(editorControl);
         return (row, titleLabel);
+    }
+
+    /// <summary>
+    ///     使用 <see cref="SettingsRowFactoryOptions.RowWrapper" /> 包装指定行控件；未配置包装委托时原样返回。
+    /// </summary>
+    /// <param name="row">原始行控件。</param>
+    /// <returns>包装后的外层控件或原始行控件。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="row" /> 为 <see langword="null" /> 时抛出。</exception>
+    [ExcludeFromCodeCoverage(Justification = "Wraps live Godot Control nodes.")]
+    public Control WrapRow(Control row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return _options.RowWrapper?.Invoke(row) ?? row;
+    }
+
+    /// <summary>
+    ///     创建支持可选副标题/提示说明以及自定义卡片外层包装（<see cref="SettingsRowFactoryOptions.RowWrapper" />）的自定义设置行。
+    /// </summary>
+    /// <param name="label">主标题展示文本。</param>
+    /// <param name="editorControl">右侧交互控件。</param>
+    /// <param name="subtitle">可选显示在主标题下方的副标题/说明文本。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>包装后的根节点、内部水平行容器、主标题标签以及可选副标题标签。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (Control Root, HBoxContainer Row, Label Label, Label? SubtitleLabel) CreateLabeledRow(
+        string label,
+        Control editorControl,
+        string? subtitle = null,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(editorControl);
+
+        var row = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0f, _options.RowMinHeight),
+            TooltipText = tooltip ?? string.Empty,
+        };
+        row.AddThemeConstantOverride("separation", _options.RowSeparation);
+
+        var titleLabel = new Label
+        {
+            Text = label,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            VerticalAlignment = VerticalAlignment.Center,
+            TooltipText = tooltip ?? string.Empty,
+        };
+        if (!string.IsNullOrWhiteSpace(_options.RowLabelVariation))
+        {
+            titleLabel.ThemeTypeVariation = _options.RowLabelVariation;
+        }
+
+        Label? subtitleLabel = null;
+        if (string.IsNullOrWhiteSpace(subtitle))
+        {
+            titleLabel.CustomMinimumSize = new Vector2(_options.LabelMinWidth, 0f);
+            row.AddChild(titleLabel);
+        }
+        else
+        {
+            var labelColumn = new VBoxContainer
+            {
+                CustomMinimumSize = new Vector2(_options.LabelMinWidth, 0f),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            };
+            labelColumn.AddThemeConstantOverride("separation", 2);
+            subtitleLabel = new Label
+            {
+                Text = subtitle,
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                TooltipText = tooltip ?? string.Empty,
+            };
+            if (!string.IsNullOrWhiteSpace(_options.SubtitleLabelVariation))
+            {
+                subtitleLabel.ThemeTypeVariation = _options.SubtitleLabelVariation;
+            }
+
+            labelColumn.AddChild(titleLabel);
+            labelColumn.AddChild(subtitleLabel);
+            row.AddChild(labelColumn);
+        }
+
+        row.AddChild(editorControl);
+        return (WrapRow(row), row, titleLabel, subtitleLabel);
+    }
+
+    /// <summary>创建支持可选副标题与自定义卡片包装的布尔开关设置行。</summary>
+    /// <param name="label">主标题文本。</param>
+    /// <param name="initialValue">初始开关状态。</param>
+    /// <param name="onChanged">切换回调。</param>
+    /// <param name="subtitle">可选副标题/提示说明文本。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>包装后的根节点、行容器、主标题标签、可选副标题标签与开关控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (Control Root, HBoxContainer Row, Label Label, Label? SubtitleLabel, CheckButton Toggle) CreateToggleRowWithHint(
+        string label,
+        bool initialValue,
+        Action<bool> onChanged,
+        string? subtitle = null,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(onChanged);
+        var toggle = new CheckButton
+        {
+            ButtonPressed = initialValue,
+            TooltipText = tooltip ?? string.Empty,
+        };
+        toggle.Toggled += pressed => onChanged(pressed);
+        var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(label, toggle, subtitle, tooltip);
+        return (root, row, titleLabel, subtitleLabel, toggle);
+    }
+
+    /// <summary>创建支持可选副标题（来自 <see cref="SettingsSliderRowSpec.Subtitle" />）与自定义卡片包装的滑条设置行。</summary>
+    /// <param name="spec">滑条规格配置。</param>
+    /// <returns>包装后的根节点、行容器、主标题标签、可选副标题标签、滑条控件与数值读数标签。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (Control Root, HBoxContainer Row, Label Label, Label? SubtitleLabel, HSlider Slider, Label ValueLabel) CreateSliderRowWithHint(
+        SettingsSliderRowSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        if (spec.OnChanged is null)
+        {
+            throw new ArgumentException("SettingsSliderRowSpec.OnChanged cannot be null.", nameof(spec));
+        }
+
+        if (!double.IsFinite(spec.Step) || spec.Step <= 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(spec), "Slider step must be a positive finite number.");
+        }
+
+        var clampedInitial = ClampSliderValue(spec.InitialValue, spec.Min, spec.Max);
+        var formatter = spec.ValueFormatter ?? (static v => FormatDecimal(v));
+
+        var editorBox = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+        };
+        editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
+
+        var slider = new HSlider
+        {
+            MinValue = spec.Min,
+            MaxValue = spec.Max,
+            Step = spec.Step,
+            Value = clampedInitial,
+            Scrollable = _options.SliderScrollable,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            TooltipText = spec.Tooltip ?? string.Empty,
+        };
+
+        var valueLabel = new Label
+        {
+            Text = formatter(clampedInitial),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            CustomMinimumSize = new Vector2(_options.SliderValueMinWidth, 0f),
+        };
+
+        slider.ValueChanged += newValue =>
+        {
+            valueLabel.Text = formatter(newValue);
+            spec.OnChanged(newValue);
+        };
+
+        editorBox.AddChild(slider);
+        editorBox.AddChild(valueLabel);
+
+        var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(spec.Label, editorBox, spec.Subtitle, spec.Tooltip);
+        return (root, row, titleLabel, subtitleLabel, slider, valueLabel);
+    }
+
+    /// <summary>创建支持可选副标题与自定义卡片包装的下拉选项设置行。</summary>
+    /// <param name="label">主标题文本。</param>
+    /// <param name="items">选项展示文本列表。</param>
+    /// <param name="selectedIndex">初始选中索引。</param>
+    /// <param name="onSelected">选择变更回调。</param>
+    /// <param name="subtitle">可选副标题/提示说明文本。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>包装后的根节点、行容器、主标题标签、可选副标题标签与下拉控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (Control Root, HBoxContainer Row, Label Label, Label? SubtitleLabel, OptionButton Option) CreateOptionRowWithHint(
+        string label,
+        IReadOnlyList<string> items,
+        int selectedIndex,
+        Action<int> onSelected,
+        string? subtitle = null,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(onSelected);
+
+        var option = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = tooltip ?? string.Empty,
+        };
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            option.AddItem(items[i] ?? string.Empty, i);
+        }
+
+        if (items.Count > 0)
+        {
+            option.Selected = Math.Clamp(selectedIndex, 0, items.Count - 1);
+        }
+
+        option.ItemSelected += index => onSelected((int)index);
+        var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(label, option, subtitle, tooltip);
+        return (root, row, titleLabel, subtitleLabel, option);
+    }
+
+    /// <summary>创建支持可选副标题与自定义卡片包装的动作按钮设置行。</summary>
+    /// <param name="label">主标题文本。</param>
+    /// <param name="buttonText">按钮展示文本。</param>
+    /// <param name="onPressed">点击回调。</param>
+    /// <param name="subtitle">可选副标题/提示说明文本。</param>
+    /// <param name="tooltip">可选悬停提示文本。</param>
+    /// <returns>包装后的根节点、行容器、主标题标签、可选副标题标签与按钮控件。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    public (Control Root, HBoxContainer Row, Label Label, Label? SubtitleLabel, Button Button) CreateActionRowWithHint(
+        string label,
+        string buttonText,
+        Action onPressed,
+        string? subtitle = null,
+        string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(onPressed);
+        var button = new Button
+        {
+            Text = buttonText ?? string.Empty,
+            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
+            TooltipText = tooltip ?? string.Empty,
+        };
+        button.Pressed += onPressed;
+        var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(label, button, subtitle, tooltip);
+        return (root, row, titleLabel, subtitleLabel, button);
     }
 }

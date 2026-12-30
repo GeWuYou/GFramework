@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 348 |
+| 已记录类型数 | 358 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -34,7 +34,7 @@ generated: true
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
-| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 6 |
+| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 14 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
@@ -48,7 +48,7 @@ generated: true
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 80 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 32 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -1883,6 +1883,57 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 
 ## `GFramework.Godot.Input` {#ns-gframework-godot-input}
 
+### `ControllerGlyphFamilyChangedEventArgs` {#type-gframework-godot-input-controllerglyphfamilychangedeventargs}
+
+`public sealed class ControllerGlyphFamilyChangedEventArgs`
+
+包含活跃手柄键位提示家族变更前后状态的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ControllerGlyphFamilyChangedEventArgs(ControllerGlyphFamily previousFamily, ControllerGlyphFamily currentFamily, int? deviceIndex, string? deviceName)` | 包含活跃手柄键位提示家族变更前后状态的事件参数。 |
+| 属性 | `ControllerGlyphFamily CurrentFamily { get; }` | 获取变更后的手柄键位提示布局家族。 |
+| 属性 | `ControllerGlyphFamily PreviousFamily { get; }` | 获取变更前的手柄键位提示布局家族。 |
+| 属性 | `int? DeviceIndex { get; }` | 获取关联的手柄设备索引（无关联设备时为 `null`）。 |
+| 属性 | `string DeviceName { get; }` | 获取关联的手柄设备名称。 |
+
+### `GodotGamepadGlyphFormatting` {#type-gframework-godot-input-godotgamepadglyphformatting}
+
+`public static class GodotGamepadGlyphFormatting`
+
+提供跨平台手柄（Xbox/Steam Deck、PlayStation、Nintendo）按钮与扳机/摇杆轴的可读键位提示格式化工具， 并支持将通用 `InputBindingDescriptor` 统一格式化为标准或紧凑键帽文案。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `ControllerGlyphFamily ToGlyphFamily(GodotControllerFamily controllerFamily)` | 将 `GodotControllerFamily` 转换为对应的 `ControllerGlyphFamily`（Steam Deck 映射为 Xbox ABXY 布局）。 返回：对应的按键提示布局家族。 |
+| 方法 | `string FormatBinding(InputBindingDescriptor? binding, ControllerGlyphFamily family, bool compact, string unboundText)` | 将任意 `InputBindingDescriptor`（键盘、鼠标按键、手柄按键或手柄轴）格式化为适合提示展示的键帽/手柄标签。 返回：格式化后的按键提示文本。 |
+| 方法 | `string FormatJoyAxis(JoyAxis axis, float direction, ControllerGlyphFamily family)` | 按指定手柄布局家族格式化手柄轴与方向（如 LT/L2/ZL、RT/R2/ZR 与左右摇杆方向）。 返回：可读的手柄轴提示文本。 |
+| 方法 | `string FormatJoyButton(JoyButton button, ControllerGlyphFamily family, bool compact, string unboundText)` | 按指定手柄布局家族格式化手柄按键文本（例如 `JoyButton.A` 在 Xbox 下为 `"A"`，PlayStation 下为 `"Cross"`/`"✕"`，Nintendo 下为 `"B"`）。 返回：适合显示在 HUD 或设置界面的手柄按键提示文本。 |
+
+### `GodotGamepadInputHelper` {#type-gframework-godot-input-godotgamepadinputhelper}
+
+`public sealed class GodotGamepadInputHelper`
+
+零分配的 Godot 多手柄（默认 4 槽位）轮询辅助器： 直接按固定设备槽位 `[0, MaxPads)` 查询摇杆、按键与扳机状态， 彻底规避 `Input.GetConnectedJoypads()` 每帧分配原生集合带来的托管 GC 压力， 并内置径向死区/幂曲线整形、45° 八方向量化与双阈值扳机迟滞边沿检测。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotGamepadInputHelper(int maxPads, float stickDeadzone, float stickExponent, float triggerPressThreshold, float triggerReleaseThreshold)` | 使用默认的 Godot 原生 `Input` 后端与可配置参数初始化零分配手柄轮询辅助器。 |
+| 属性 | `bool IsLeftTriggerPressed { get; }` | 获取左扳机（LT / L2 / ZL）当前迟滞逻辑按压态。 |
+| 属性 | `bool IsRightTriggerPressed { get; }` | 获取右扳机（RT / R2 / ZR）当前迟滞逻辑按压态。 |
+| 属性 | `int MaxPads { get; }` | 获取当前配置的固定轮询槽位数量。 |
+| 方法 | `bool IsJoyButtonHeld(JoyButton button)` | 零分配扫描 `0..MaxPads-1` 号手柄，判断任意手柄是否正按住指定按钮。 返回：任意槽位按住返回 `true`。 |
+| 方法 | `bool IsJoyButtonHeld(JoyButton button, out int activeDevice)` | 零分配扫描 `0..MaxPads-1` 号手柄，判断任意手柄是否正按住指定按钮并输出首个命中槽位。 返回：任意槽位按住返回 `true`。 |
+| 方法 | `float ReadStrongestPositiveAxis(JoyAxis axis)` | 零分配扫描 `0..MaxPads-1` 号手柄，读取指定单轴（如扳机轴）的最大正向数值。 返回：所有槽位中的最大非负有限轴值。 |
+| 方法 | `TriggerHysteresisResult PollLeftTrigger()` | 轮询左扳机（`JoyAxis.TriggerLeft`）并基于双阈值迟滞状态机返回按压与边沿状态。 返回：本帧左扳机迟滞评估结果。 |
+| 方法 | `TriggerHysteresisResult PollRightTrigger()` | 轮询右扳机（`JoyAxis.TriggerRight`）并基于双阈值迟滞状态机返回按压与边沿状态。 返回：本帧右扳机迟滞评估结果。 |
+| 方法 | `Vector2 ReadStrongestStick(JoyAxis xAxis, JoyAxis yAxis)` | 零分配扫描 `0..MaxPads-1` 号手柄并经径向死区与幂曲线整形后，返回幅度最大的摇杆向量。 返回：最强有效摇杆向量；所有手柄均在死区内时返回 `Vector2.Zero`。 |
+| 方法 | `Vector2 ReadStrongestStick(out int activeDevice, JoyAxis xAxis, JoyAxis yAxis)` | 零分配扫描 `0..MaxPads-1` 号手柄，返回幅度最大的整形摇杆向量及其来源设备槽位索引。 返回：最强有效摇杆向量。 |
+| 方法 | `Vector2I ReadStrongestStickOctant(JoyAxis xAxis, JoyAxis yAxis)` | 零分配读取最强摇杆并按 45° 扇区量化为八方向离散网格向量。 返回：离散八方向向量（各分量取值 `-1`、`0` 或 `+1`）。 |
+| 方法 | `void ResetTriggerStates()` | 重置左右扳机的迟滞按压状态（适用于切场景、失焦或暂停恢复时清除残留状态）。 |
+| 字段 | `const int DefaultMaxPads` | 默认轮询的固定手柄槽位数量（覆盖本地 4 人手柄与 Steam Deck + 外接手柄场景）。 |
+| 字段 | `const int MaxSupportedPads` | 允许配置的最大手柄槽位上限。 |
+
 ### `GodotImeKeyHelper` {#type-gframework-godot-input-godotimekeyhelper}
 
 `public static class GodotImeKeyHelper`
@@ -1916,7 +1967,11 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | 属性 | `int CachedCount { get; }` | 获取当前缓存的主键帽条目数量。 |
 | 属性 | `long CacheVersion { get; }` | 获取单调递增的缓存版本号，每次失效（绑定变更、语言切换或手动 `GodotInputActionLabelCache.Invalidate()`）后加 1。 |
 | 方法 | `IReadOnlyList<string> GetAllLabels(string actionName)` | 获取指定动作所有有效绑定格式化后的键帽标签集合（自动去重并忽略空白结果，结果按动作缓存）。 返回：格式化后的键帽标签只读列表；无绑定时返回空列表。 |
+| 方法 | `string GetPrimaryLabel(string actionName, InputDeviceKind preferredDevice, ControllerGlyphFamily family, bool compact, string unboundFallback)` | 按目标输入设备族与手柄布局家族获取指定动作的最佳键帽/手柄提示标签（优先匹配同设备族绑定，未命中时回退至首个绑定）， 结果按 `(actionName, preferredDevice, family, compact)` 缓存并在绑定或语言变更时自动失效。 返回：格式化后的按键提示标签。 |
 | 方法 | `string GetPrimaryLabel(string actionName, string unboundFallback)` | 获取指定动作主绑定的格式化键帽标签；未绑定时返回 `unboundFallback`。 返回：格式化键帽标签。 |
+| 方法 | `string SubstituteActionTokens(string? template, Func<string, string> labelResolver)` | 纯托管动态动作占位符替换辅助方法：单趟扫描模板并将合法的 `%ACTION%`（允许字母、数字、`_`、`.`、`-`） 委托给 `labelResolver` 解析；`%%` 转义为单个 `%`，未闭合或非法片段原样保留。 返回：替换后的字符串；模板为空时返回空字符串。 |
+| 方法 | `string SubstituteActionTokens(string? template, InputDeviceKind preferredDevice, ControllerGlyphFamily family, bool compact, string unboundFallback)` | 按指定活跃设备与手柄布局家族，将本地化文案模板中的 `%ACTION%` 动态占位符替换为对应设备的键帽或手柄提示标签。 返回：完成动态按键替换后的最终文案。 |
+| 方法 | `string SubstituteActionTokens(string? template, string unboundFallback)` | 将本地化文案模板中的 `%ACTION%` 动态动作占位符替换为当前缓存的主按键标签（支持 `%%` 转义字面百分号）。 返回：完成动态按键替换后的最终文案。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Invalidate()` | 手动清空缓存、递增 `GodotInputActionLabelCache.CacheVersion` 并广播 `GodotInputActionLabelCache.Invalidated` 事件。 |
 | 事件 | `event EventHandler? Invalidated` | 当底层绑定或语言变更导致缓存失效清空时触发。 |
@@ -1933,23 +1988,72 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | --- | --- | --- |
 | 构造函数 | `GodotInputBindingStore()` | 初始化一个基于全局 `InputMap` 的输入绑定存储。 |
 | 构造函数 | `GodotInputBindingStore(InputRebindOptions? options)` | 使用可选的重绑作用域与保留键选项初始化基于全局 `InputMap` 的输入绑定存储。 |
+| 属性 | `ControllerGlyphFamily ActiveControllerFamily { get; }` | 获取当前活跃的手柄键位提示布局家族（Xbox/Steam Deck、PlayStation 或 Nintendo）。 |
+| 属性 | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | 获取内置的迟滞设备与热插拔手柄布局追踪器。 |
 | 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | 仅接受能无损写回单键字段的逻辑键，避免丢失物理键或修饰符。 返回：是否能写回单键字段。 |
+| 方法 | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | 尝试从输入绑定描述符无损提取 Godot 鼠标按键枚举。 返回：属于合法鼠标按键绑定时返回 `true`。 |
+| 方法 | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | 使用带迟滞滤波的规则（摇杆 `0.35f`、鼠标位移 `144px²`）从原生输入事件更新活跃设备与手柄布局家族， 有效避免摇杆轻微漂移或鼠标微颤导致 UI 图标闪烁。 返回：若触发设备切换或手柄家族变更返回 `true`。 |
+| 方法 | `IDisposable AttachJoyConnectionChanged()` | 订阅 Godot `Input.JoyConnectionChanged` 信号以自动跟踪手柄热插拔布局家族，返回释放时自动退订的句柄。 返回：退订句柄。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `InputBindingDescriptor LogicalKey(Key key)` | 从旧配置的单个逻辑键构造绑定，不需要初始化引擎。 返回：可传给重绑存储的键盘描述。 |
+| 方法 | `InputBindingDescriptor MouseButton(MouseButton button)` | 从 Godot 鼠标按键构造绑定描述符，无需初始化原生引擎。 返回：可传给重绑存储的鼠标按键绑定描述。 |
 | 方法 | `InputBindingDraft CreateDraft()` | 基于当前 Godot `InputMap` 状态与默认基线创建一份隔离的输入绑定事务草稿， 提交时一次性同步回底层 `InputMap` 并仅触发一次 `GodotInputBindingStore.BindingsChanged`。 返回：可编辑、提交或回滚的输入绑定草稿。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主键槽位 `0` 或次键槽位 `>= 1`）上执行无重复冲突互换重绑， 仅将实际变更的动作同步回底层 Godot `InputMap`。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将输入绑定草稿的当前快照原子同步回底层 `InputMap`。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `void MergeSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `void NotifyJoyConnectionChanged(long device, bool connected, string? joyName, string? joyGuid)` | 转发手柄热插拔事件以同步已连接手柄的控制器布局家族并在必要时触发 `GodotInputBindingStore.ControllerFamilyChanged`。 |
 | 方法 | `void ResetAction(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `void ResetAll()` | 继承自基类或接口文档。 |
 | 方法 | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
 | 方法 | `void UpdateDeviceFromInput(InputEvent inputEvent)` | 使用 Godot 原生输入事件更新当前活跃设备上下文。 |
+| 事件 | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ControllerFamilyChanged` | 当活跃手柄键位提示布局家族（含热插拔变化）变更时触发。 |
+| 事件 | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | 当经由迟滞追踪器触发的活跃输入设备类型切换时触发。 |
 | 事件 | `event EventHandler? BindingsChanged` | 继承自基类或接口文档。 |
+
+### `GodotInputDeviceHysteresisTracker` {#type-gframework-godot-input-godotinputdevicehysteresistracker}
+
+`public sealed class GodotInputDeviceHysteresisTracker`
+
+带迟滞滤波的输入设备与热插拔手柄布局追踪器： 对键鼠鼠标移动施加 `144px²` 阈值、对模拟摇杆/扳机施加 `0.35f` 阈值， 并监听 `Input.JoyConnectionChanged` 维护已连接手柄的 Xbox/Steam Deck、PlayStation 与 Nintendo 键位布局家族。
+
+> 使用可选迟滞阈值配置初始化输入设备与手柄家族追踪器。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotInputDeviceHysteresisTracker(GodotInputDeviceSwitchOptions? options)` | 带迟滞滤波的输入设备与热插拔手柄布局追踪器： 对键鼠鼠标移动施加 `144px²` 阈值、对模拟摇杆/扳机施加 `0.35f` 阈值， 并监听 `Input.JoyConnectionChanged` 维护已连接手柄的 Xbox/Steam Deck、PlayStation 与 Nintendo 键位布局家族。 |
+| 属性 | `ControllerGlyphFamily ActiveControllerFamily { get; }` | 获取当前活跃的手柄键位布局家族（未识别时默认为 `ControllerGlyphFamily.Xbox`）。 |
+| 属性 | `GodotInputDeviceSwitchOptions Options { get; }` | 获取当前配置的设备切换迟滞选项。 |
+| 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
+| 方法 | `bool ProcessGamepadAxisMotion(int device, float axisValue, string? joyName, string? joyGuid)` | 处理手柄模拟轴移动并应用 `GodotInputDeviceSwitchOptions.GamepadAxisThreshold` 迟滞阈值， 过滤低于阈值的摇杆漂移噪声。 返回：轴幅度达到阈值且引起设备或家族变化时返回 `true`。 |
+| 方法 | `bool ProcessGamepadButtonInput(int device, string? joyName, string? joyGuid)` | 处理手柄按键事件，立即切换至手柄模式并更新该设备对应的控制器键位布局家族。 返回：设备类型或布局家族发生变化时返回 `true`。 |
+| 方法 | `bool ProcessInputEvent(InputEvent inputEvent)` | 根据 Godot 原生 `InputEvent` 应用迟滞规则更新当前活跃设备与手柄布局家族。 返回：若触发设备切换或布局家族更新返回 `true`。 |
+| 方法 | `bool ProcessKeyboardOrMouseButtonInput()` | 处理按键或鼠标按键事件并立即切换至键鼠模式。 返回：若活跃设备类型发生实际切换返回 `true`。 |
+| 方法 | `bool ProcessMouseMotion(float relativeX, float relativeY)` | 处理鼠标相对位移并应用 `GodotInputDeviceSwitchOptions.MouseMotionDistanceSquared` 迟滞阈值， 过滤小于阈值的微小桌面震动或传感器漂移。 返回：位移达到阈值并实际切换到键鼠模式时返回 `true`。 |
+| 方法 | `bool TryGetConnectedControllerFamily(int device, out ControllerGlyphFamily family)` | 查询指定设备索引已记录的控制器键位布局家族；未连接时返回 `false`。 返回：该设备存在热插拔记录返回 `true`。 |
+| 方法 | `IDisposable AttachJoyConnectionChanged()` | 订阅 Godot `Input.JoyConnectionChanged` 信号以自动追踪手柄热插拔，返回释放时自动退订的句柄。 返回：调用 `IDisposable.Dispose()` 即可安全退订的生命周期句柄。 |
+| 方法 | `void HandleJoyConnectionChanged(long device, bool connected, string? joyName, string? joyGuid)` | 响应手柄热插拔连接/断开事件，维护已连接手柄的控制器布局家族表并在影响活跃手柄时广播 `GodotInputDeviceHysteresisTracker.ControllerFamilyChanged`。 |
+| 事件 | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ControllerFamilyChanged` | 当活跃手柄键位布局家族（例如 Xbox 切换为 PlayStation 或热插拔切换）发生变化时触发。 |
+| 事件 | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | 当活跃输入设备类型（例如键鼠与手柄之间）发生切换时触发。 |
+
+### `GodotInputDeviceSwitchOptions` {#type-gframework-godot-input-godotinputdeviceswitchoptions}
+
+`public sealed class GodotInputDeviceSwitchOptions`
+
+配置键鼠与手柄之间的自动设备切换迟滞阈值，防止摇杆轻微漂移或桌面震动引起鼠标微颤导致提示图标来回闪烁。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotInputDeviceSwitchOptions()` | — |
+| 属性 | `float GamepadAxisThreshold { get; init; }` | 获取或设置模拟手柄轴触发切换至手柄模式的最小绝对值阈值（范围 `(0, 1]`，默认 `0.35f`）。 |
+| 属性 | `float MouseMotionDistanceSquared { get; init; }` | 获取或设置鼠标移动触发切换至键鼠模式的最小位移平方像素值（必须为有限非负数，默认 `144f`）。 |
+| 字段 | `const float DefaultGamepadAxisThreshold` | 默认模拟摇杆/扳机触发切换至手柄模式所需的最小绝对值阈值（`0.35f`）。 |
+| 字段 | `const float DefaultMouseMotionDistanceSquared` | 默认鼠标移动触发切换至键鼠模式所需的最小单事件位移平方（`144f`，即 `12px`）。 |
 
 ### `GodotInputRebindOptions` {#type-gframework-godot-input-godotinputrebindoptions}
 
@@ -1973,7 +2077,10 @@ Godot 键盘按键键帽标签格式化与常用保留/修饰键分类辅助工�
 | 方法 | `bool IsStandardSystemKey(Key key)` | 判断指定键码是否为常见的系统保留键（如未定义、Escape、Meta、锁键、Print/Pause/Menu）。 返回：属于标准系统保留键时返回 `true`。 |
 | 方法 | `string FormatKey(Key key, string unboundText)` | 将 Godot 逻辑键码格式化为清晰紧凑的键帽展示文本。 返回：适合展示在设置列表或局内快捷键提示中的键帽标签。 |
 | 方法 | `string FormatKeyCombo(Key key, KeyModifierMask modifiers, string unboundText)` | 将键码与修饰键掩码组合格式化为快捷键展示文本（如 `"Ctrl+Shift+S"`）。 返回：格式化后的组合键标签。 |
+| 方法 | `string FormatKeyComboCompact(Key key, KeyModifierMask modifiers, string unboundText)` | 将主逻辑键码与修饰键组合格式化为紧凑快捷键标签（如 `"C+S+K"` 或 `"CTRL+SPC"`）。 返回：紧凑组合键标签。 |
+| 方法 | `string FormatKeyCompact(Key key, string unboundText)` | 将 Godot 逻辑键码格式化为超紧凑键帽标签（如 `SPC`、`ESC`、`BKSP`、`ENT`），适合固定宽度的图标键帽。 返回：紧凑键帽标签。 |
 | 方法 | `string FormatMouseButton(MouseButton button, string unboundText)` | 将 Godot 鼠标按键枚举格式化为紧凑提示标签（如 `LMB`、`RMB`、`MMB`）。 返回：鼠标按键标签。 |
+| 方法 | `string FormatMouseButtonCompact(MouseButton button, string unboundText)` | 将 Godot 鼠标按键枚举格式化为超紧凑键帽标签（如 `LMB`、`MW↑`、`MB4`），适合窄徽章或 HUD 提示条。 返回：紧凑鼠标按键标签。 |
 
 ### `InputBindingStoreExportExtensions` {#type-gframework-godot-input-inputbindingstoreexportextensions}
 
@@ -1985,6 +2092,45 @@ Godot 键盘按键键帽标签格式化与常用保留/修饰键分类辅助工�
 | --- | --- | --- |
 | 方法 | `string ExportSanitizedJson(IInputBindingStore store, bool indented, IReadOnlySet<string>? allowedActions)` | 从输入绑定存储导出经过排序、长度截断与控制字符净化的确定性 JSON 文本，适合诊断包与支持工单附带。 返回：脱敏后的 UTF-8 JSON 字符串。 |
 | 方法 | `string ExportSanitizedJson(InputBindingSnapshot snapshot, bool indented, IReadOnlySet<string>? allowedActions)` | 将输入绑定快照序列化为经过排序、控制字符净化与上限裁剪的确定性 JSON 文本（零反射，兼容 NativeAOT）。 返回：脱敏后的 JSON 字符串。 |
+
+### `InputDeviceChangedEventArgs` {#type-gframework-godot-input-inputdevicechangedeventargs}
+
+`public sealed class InputDeviceChangedEventArgs`
+
+包含活跃输入设备切换结果的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `InputDeviceChangedEventArgs(InputDeviceContext device)` | 包含活跃输入设备切换结果的事件参数。 |
+| 属性 | `InputDeviceContext Device { get; }` | 获取切换后的活跃输入设备上下文。 |
+
+### `ScopedInputBindingsApplicator` {#type-gframework-godot-input-scopedinputbindingsapplicator}
+
+`public sealed class ScopedInputBindingsApplicator`
+
+受作用域保护的输入绑定应用器： 在向 `IInputBindingStore` 合并快照、应用差量覆盖或批量重置时，自动过滤受保护动作 （默认保护全部 `ui_*` 动作，如 `ui_accept`、`ui_cancel`）及超出白名单的动作， 确保游戏级键位配置绝不会静默破坏引擎内置 UI 导航键位。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ScopedInputBindingsApplicator(IInputBindingStore store, ScopedInputBindingsApplicatorOptions? options)` | 使用目标输入绑定存储与可选作用域配置初始化受保护应用器。 |
+| 属性 | `IInputBindingStore Store { get; }` | 获取底层输入绑定存储实例。 |
+| 方法 | `bool IsActionInScope(string? actionName)` | 判断指定动作名称是否处于当前应用器允许修改的作用域内（非受保护且在白名单内）。 返回：允许修改返回 `true`；受保护或超出白名单返回 `false`。 |
+| 方法 | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 仅将处于作用域内的差量覆盖应用到底层存储，自动剥离对受保护动作（如 `ui_accept`）的覆盖尝试， 并在应用期间完整保留所有受保护动作当前的绑定不被重置。 返回：实际传递给底层存储的合法作用域覆盖数量。 |
+| 方法 | `int MergeSnapshot(InputBindingSnapshot snapshot)` | 仅合并快照中处于作用域内的动作绑定，跳过受保护动作（如 `ui_accept`）与作用域外动作。 返回：实际纳入合并的动作数量。 |
+| 方法 | `int ResetScopedActions()` | 仅重置作用域内的动作绑定，保持所有受保护动作（如 `ui_accept`）原样不变。 返回：已执行重置的作用域内动作数量。 |
+
+### `ScopedInputBindingsApplicatorOptions` {#type-gframework-godot-input-scopedinputbindingsapplicatoroptions}
+
+`public sealed class ScopedInputBindingsApplicatorOptions`
+
+配置 `ScopedInputBindingsApplicator` 的作用域白名单与受保护内置动作策略， 防止游戏级键位合并、覆盖导入或重置操作误覆盖 `ui_accept` 等引擎内置 UI 动作。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ScopedInputBindingsApplicatorOptions()` | — |
+| 属性 | `IReadOnlyCollection<string> ProtectedActionPrefixes { get; init; }` | 获取或设置默认受保护的动作名称前缀（默认包含 `"ui_"`，保护 `ui_accept`、`ui_cancel` 等内置动作）。 |
+| 属性 | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | 获取或设置允许写入与重置的游戏动作白名单；为 `null` 或空集合时表示除受保护动作外的全部动作均允许。 |
+| 属性 | `IReadOnlyCollection<string>? ProtectedActions { get; init; }` | 获取或设置显式受保护的完整动作名称集合（优先级高于 `ScopedInputBindingsApplicatorOptions.AllowedActions`）。 |
 
 ## `GFramework.Godot.Localization` {#ns-gframework-godot-localization}
 
@@ -2880,8 +3026,10 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotInputBindingsSettings(ISettingsModel model, IInputBindingStore bindingStore)` | 使用设置模型与输入绑定存储初始化输入绑定设置应用器。 |
+| 构造函数 | `GodotInputBindingsSettings(ISettingsModel model, IInputBindingStore bindingStore, ScopedInputBindingsApplicatorOptions? scopeOptions)` | 使用设置模型、输入绑定存储与可选的作用域保护选项初始化输入绑定设置应用器， 启用作用域选项时自动保护 `ui_accept` 等内置动作不被覆盖或清空。 |
 | 属性 | `IInputBindingStore BindingStore { get; }` | 获取该应用器绑定的底层输入绑定存储。 |
 | 属性 | `ISettingsData Data { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ScopedInputBindingsApplicator? ScopedApplicator { get; }` | 获取可选的作用域保护应用器（仅在构造时配置了 `ScopedInputBindingsApplicatorOptions` 时非空）。 |
 | 属性 | `Type DataType { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task ApplyAsync(CancellationToken cancellationToken)` | 将模型中的 `InputBindingsSettings.Overrides` 应用到关联的输入绑定存储。 返回：已完成的异步任务。 |
 | 方法 | `void Reset()` | 清空模型中的输入绑定覆盖以恢复默认值。 |
@@ -2893,11 +3041,15 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 将持久化的语言设置同步应用到统一的 `ILocalizationService` 与可选的 Godot 引擎语言回调。
 
+> 使用设置模型、语言映射表与可选 `LocalizationSettingsOptions` 初始化本地化设置应用器， 支持项目自定义默认语言回退与重置目标同时保持无参/既有构造行为完全不变。
+
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 将持久化的语言设置同步应用到统一的 `ILocalizationService` 与可选的 Godot 引擎语言回调。 |
+| 构造函数 | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 使用设置模型、语言映射表、可选统一本地化服务与可选 Godot 语言回调初始化本地化设置应用器。 |
+| 构造函数 | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | 将持久化的语言设置同步应用到统一的 `ILocalizationService` 与可选的 Godot 引擎语言回调。 |
 | 属性 | `ILocalizationService? LocalizationService { get; }` | 获取已绑定的统一本地化服务（若构造时提供）。 |
 | 属性 | `ISettingsData Data { get; }` | 继承自基类或接口文档。 |
+| 属性 | `LocalizationSettingsOptions? Options { get; }` | 获取可选的本地化设置配置选项（未提供时为 `null`）。 |
 | 属性 | `Type DataType { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task ApplyAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Reset()` | 继承自基类或接口文档。 |
@@ -2987,6 +3139,7 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 | 构造函数 | `LocalizationMap(IReadOnlyDictionary<string, string> languageMap, IReadOnlyDictionary<string, string> frameworkLanguageMap)` | 使用外部提供的映射初始化本地化设置。 构造函数会复制输入字典，避免调用方在实例创建后继续修改内部状态。 |
 | 属性 | `IReadOnlyDictionary<string, string> FrameworkLanguageMap { get; }` | 获取用户语言到 GFramework 本地化语言码的只读映射表。 |
 | 属性 | `IReadOnlyDictionary<string, string> LanguageMap { get; }` | 获取用户语言到 Godot locale 的只读映射表。 |
+| 方法 | `string NormalizeLocaleAlias(string? locale)` | 将常见语言显示名、Steam 语言名、ISO-639 代码或 BCP-47 区域变体规范化为标准 Godot locale 标识 （如 `zh_CN`、`zh_TW`、`en`、`ja`、`ko`、`fr`、`de`、`es`、`pt`、`ru`）。 返回：规范化后的标准 locale 标识；未识别时返回去除首尾空白并将 `-` 转为 `_` 后的原值，空白输入返回空字符串。 |
 | 方法 | `string ResolveFrameworkLanguage(string? storedLanguage)` | 解析用户保存的语言值对应的框架语言码。 返回：对应的框架语言码；未知值时回退为英文。 |
 | 方法 | `string ResolveFrameworkLanguage(string? storedLanguage, string? fallbackLanguage)` | 解析用户保存的语言值对应的框架语言码，并在输入为空或未知时使用调用方指定的默认语言回退。 返回：对应的框架语言码。 |
 | 方法 | `string ResolveGodotLocale(string? storedLanguage)` | 解析用户保存的语言值对应的 Godot locale。 返回：对应的 Godot locale；未知值时回退为英文。 |
@@ -5233,6 +5386,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | 使用 `InputBindingDraft` 初始化交互式改键行控件。 |
 | 属性 | `bool IsListening { get; }` | 获取当前是否处于监听输入状态。 |
 | 属性 | `float JoypadAxisCaptureThreshold { get; set; }` | 获取或设置监听态捕获 `InputEventJoypadMotion`（如 LT/RT 扳机轴）所需的最小绝对值阈值（范围 `(0, 1]`，默认 `0.5`）。 |
+| 属性 | `GodotRebindRowElements Elements { get; }` | 获取强类型内部控件句柄集合，供外部安全定制主题与布局样式。 |
 | 属性 | `RebindConflictInfo? PendingConflict { get; }` | 获取当前等待用户确认的键位冲突信息。 |
 | 属性 | `RebindRowController Controller { get; }` | 获取内部纯逻辑改键控制器。 |
 | 属性 | `string ActionName { get; }` | 获取目标动作名称。 |
@@ -5248,6 +5402,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功提交时触发。 |
 | 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要确认的键位冲突时触发。 |
+| 事件 | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | 当单项恢复默认按钮或 `GodotRebindRow.ResetToDefault()` 执行完成后触发。 |
 | 字段 | `const float DefaultJoypadAxisCaptureThreshold` | 监听态捕获手柄轴（如 LT/RT 扳机或摇杆）的默认绝对值阈值。 |
 
 ### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
@@ -5270,6 +5425,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Notification` | — |
+| 字段 | `static readonly StringName ApplyVariationAndName` | — |
 | 字段 | `static readonly StringName BeginListening` | — |
 | 字段 | `static readonly StringName CancelConflict` | — |
 | 字段 | `static readonly StringName CancelListening` | — |
@@ -5313,6 +5469,25 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `SignalName()` | — |
 
+### `GodotRebindRowElements` {#type-gframework-godot-ui-settings-godotrebindrowelements}
+
+`public sealed class GodotRebindRowElements`
+
+强类型封装 `GodotRebindRow` 内部的子控件句柄，供自定义样式委托或宿主主题系统直接访问， 彻底避免通过脆弱的 `GetChild(0).GetChild(0..2)` 下标索引定位控件。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotRebindRowElements(GodotRebindRow Row, HBoxContainer MainRow, Label ActionLabel, Button BindingButton, Button ResetButton, HBoxContainer ConflictBar, Label ConflictLabel, Button ConfirmButton, Button CancelButton)` | 强类型封装 `GodotRebindRow` 内部的子控件句柄，供自定义样式委托或宿主主题系统直接访问， 彻底避免通过脆弱的 `GetChild(0).GetChild(0..2)` 下标索引定位控件。 |
+| 属性 | `Button BindingButton { get; init; }` | 当前绑定按键与监听触发按钮。 |
+| 属性 | `Button CancelButton { get; init; }` | 取消冲突确认按钮。 |
+| 属性 | `Button ConfirmButton { get; init; }` | 确认冲突互换按钮。 |
+| 属性 | `Button ResetButton { get; init; }` | 单项恢复默认按钮。 |
+| 属性 | `GodotRebindRow Row { get; init; }` | 外层改键行根容器。 |
+| 属性 | `HBoxContainer ConflictBar { get; init; }` | 内联冲突确认条容器。 |
+| 属性 | `HBoxContainer MainRow { get; init; }` | 包含动作标签、绑定按钮与重置按钮的主行水平容器。 |
+| 属性 | `Label ActionLabel { get; init; }` | 动作名称展示标签。 |
+| 属性 | `Label ConflictLabel { get; init; }` | 冲突提示文案标签。 |
+
 ### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
 
 `public sealed class GodotRebindRowOptions`
@@ -5322,6 +5497,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotRebindRowOptions()` | — |
+| 属性 | `Action<GodotRebindRowElements>? StyleRow { get; init; }` | 获取或设置在子控件创建完成后执行的强类型自定义样式委托，避免通过下标访问子节点。 |
 | 属性 | `bool PromptOnConflict { get; init; }` | 获取或设置发生冲突时是否弹出内联确认条（默认 `true`）。 |
 | 属性 | `Func<InputBindingDescriptor, string>? BindingDisplayFormatter { get; init; }` | 获取或设置绑定展示标签自定义格式化委托。 |
 | 属性 | `Func<RebindConflictInfo, string>? ConflictPromptFormatter { get; init; }` | 获取或设置冲突提示文案格式化委托。 |
@@ -5330,6 +5506,18 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `string ResetButtonText { get; init; }` | 获取或设置恢复默认按钮文本。 |
 | 属性 | `string SwapConfirmText { get; init; }` | 获取或设置冲突确认按钮文本。 |
 | 属性 | `string UnboundText { get; init; }` | 获取或设置动作未绑定时的展示文本。 |
+| 属性 | `string? ActionLabelName { get; init; }` | 获取或设置动作标题标签的稳定节点名称（便于主题调试或自动化定位）。 |
+| 属性 | `string? ActionLabelThemeTypeVariation { get; init; }` | 获取或设置动作标题标签的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? BindingButtonName { get; init; }` | 获取或设置绑定按钮的稳定节点名称。 |
+| 属性 | `string? BindingButtonThemeTypeVariation { get; init; }` | 获取或设置绑定按钮的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? CancelButtonThemeTypeVariation { get; init; }` | 获取或设置冲突取消按钮的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ConfirmButtonThemeTypeVariation { get; init; }` | 获取或设置冲突确认按钮的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ConflictLabelThemeTypeVariation { get; init; }` | 获取或设置冲突提示标签的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ResetButtonName { get; init; }` | 获取或设置重置按钮的稳定节点名称。 |
+| 属性 | `string? ResetButtonThemeTypeVariation { get; init; }` | 获取或设置重置按钮的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ThemeTypeVariation { get; init; }` | 获取或设置整行根容器的 `ThemeTypeVariation` 名称。 |
+| 属性 | `Vector2? BindingButtonMinSize { get; init; }` | 获取或设置绑定按钮最小尺寸；为空时保持默认宽度 `(160, 0)`。 |
+| 属性 | `Vector2? ResetButtonMinSize { get; init; }` | 获取或设置重置按钮最小尺寸；为空时由主题内容自动决定。 |
 
 ### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
 
@@ -5540,6 +5728,18 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `string ConflictingAction { get; init; }` | 当前占用该键位的另一动作名称。 |
 | 属性 | `string TargetAction { get; init; }` | 当前正在改键的动作名称。 |
 
+### `RebindResetEventArgs` {#type-gframework-godot-ui-settings-rebindreseteventargs}
+
+`public sealed class RebindResetEventArgs`
+
+当改键行执行单项恢复默认操作完成后的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindResetEventArgs(string actionName, InputBindingDescriptor? restoredBinding)` | 当改键行执行单项恢复默认操作完成后的事件参数。 |
+| 属性 | `InputBindingDescriptor? RestoredBinding { get; }` | 获取恢复默认后的当前主绑定描述。 |
+| 属性 | `string ActionName { get; }` | 获取已恢复默认的逻辑动作名称。 |
+
 ### `RebindRowController` {#type-gframework-godot-ui-settings-rebindrowcontroller}
 
 `public sealed class RebindRowController`
@@ -5563,6 +5763,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void ResetToDefault()` | 将当前动作重置为默认绑定。 |
 | 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功应用到草稿或存储时触发。 |
 | 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要用户确认的键位冲突时触发。 |
+| 事件 | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | 当单项恢复默认操作完成时触发。 |
 | 事件 | `event EventHandler? StateChanged` | 当状态或挂起冲突变化时触发。 |
 
 ### `RebindRowStatus` {#type-gframework-godot-ui-settings-rebindrowstatus}
@@ -5623,10 +5824,16 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | 统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性，并返回行标签（`Label`）与交互控件句柄以支持运行期本地化文案刷新。 |
 | 属性 | `SettingsRowFactoryOptions Options { get; }` | 获取当前工厂生效的布局配置。 |
+| 方法 | `Control WrapRow(Control row)` | 使用 `SettingsRowFactoryOptions.RowWrapper` 包装指定行控件；未配置包装委托时原样返回。 返回：包装后的外层控件或原始行控件。 |
 | 方法 | `double ClampSliderValue(double value, double min, double max)` | 将滑条输入值夹取并对齐到合法范围 `[min, max]`。 返回：处于 `[min, max]` 内的有限数值。 |
 | 方法 | `Label CreateSectionHeader(string title)` | 创建用于分隔设置子组的标题标签。 返回：配置好的 `Label` 控件。 |
 | 方法 | `string FormatDecimal(double value, int decimals)` | 将数值格式化为固定小数位文本。 返回：不变区域格式化的数值字符串。 |
 | 方法 | `string FormatPercentage(double ratio)` | 将浮点比例（例如 `0.0..1.0`）格式化为整数百分比文本（如 `"80%"`）。 返回：格式化后的百分比字符串。 |
+| 方法 | `ValueTuple<Control, HBoxContainer, Label, Label?, Button> CreateActionRowWithHint(string label, string buttonText, Action onPressed, string? subtitle, string? tooltip)` | 创建支持可选副标题与自定义卡片包装的动作按钮设置行。 返回：包装后的根节点、行容器、主标题标签、可选副标题标签与按钮控件。 |
+| 方法 | `ValueTuple<Control, HBoxContainer, Label, Label?, CheckButton> CreateToggleRowWithHint(string label, bool initialValue, Action<bool> onChanged, string? subtitle, string? tooltip)` | 创建支持可选副标题与自定义卡片包装的布尔开关设置行。 返回：包装后的根节点、行容器、主标题标签、可选副标题标签与开关控件。 |
+| 方法 | `ValueTuple<Control, HBoxContainer, Label, Label?, HSlider, Label> CreateSliderRowWithHint(SettingsSliderRowSpec spec)` | 创建支持可选副标题（来自 `SettingsSliderRowSpec.Subtitle`）与自定义卡片包装的滑条设置行。 返回：包装后的根节点、行容器、主标题标签、可选副标题标签、滑条控件与数值读数标签。 |
+| 方法 | `ValueTuple<Control, HBoxContainer, Label, Label?, OptionButton> CreateOptionRowWithHint(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? subtitle, string? tooltip)` | 创建支持可选副标题与自定义卡片包装的下拉选项设置行。 返回：包装后的根节点、行容器、主标题标签、可选副标题标签与下拉控件。 |
+| 方法 | `ValueTuple<Control, HBoxContainer, Label, Label?> CreateLabeledRow(string label, Control editorControl, string? subtitle, string? tooltip)` | 创建支持可选副标题/提示说明以及自定义卡片外层包装（`SettingsRowFactoryOptions.RowWrapper`）的自定义设置行。 返回：包装后的根节点、内部水平行容器、主标题标签以及可选副标题标签。 |
 | 方法 | `ValueTuple<HBoxContainer, Label, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | 创建带单个动作按钮（`Button`）的设置行。 返回：行容器、标题 `Label` 与内部 `Button` 控件。 |
 | 方法 | `ValueTuple<HBoxContainer, Label, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | 创建带布尔开关（`CheckButton`）的设置行。 返回：行容器、标题 `Label` 与内部 `CheckButton` 控件。 |
 | 方法 | `ValueTuple<HBoxContainer, Label, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | 创建带水平滑条（`HSlider`）与实时数值读数的设置行。 返回：行容器、标题 `Label`、滑条与数值读数标签。 |
@@ -5642,13 +5849,16 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsRowFactoryOptions()` | — |
+| 属性 | `bool SliderScrollable { get; init; }` | 获取或设置由 `SettingsRowFactory` 创建的 `HSlider` 是否响应鼠标滚轮直接调值。 默认为 `false`，防止玩家在可滚动设置页中滚动滚轮时误改音量或灵敏度滑条。 |
 | 属性 | `float ControlMinWidth { get; init; }` | 获取或设置右侧编辑控件最小宽度（像素）。 |
 | 属性 | `float LabelMinWidth { get; init; }` | 获取或设置标签列最小宽度（像素）。 |
 | 属性 | `float RowMinHeight { get; init; }` | 获取或设置单行最小高度（像素）。 |
 | 属性 | `float SliderValueMinWidth { get; init; }` | 获取或设置滑条数值读数标签的最小宽度（像素）。 |
+| 属性 | `Func<Control, Control>? RowWrapper { get; init; }` | 获取或设置可选的自定义卡片/行外层包装委托（例如包入 `PanelContainer` 或带内边距的 `MarginContainer`）； 为空时直接返回原始行容器。 |
 | 属性 | `int RowSeparation { get; init; }` | 获取或设置单行内左右元素之间的水平间距（像素）。 |
 | 属性 | `string? RowLabelVariation { get; init; }` | 获取或设置行标签使用的可选 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? SectionHeaderVariation { get; init; }` | 获取或设置分组小标题使用的可选 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? SubtitleLabelVariation { get; init; }` | 获取或设置行副标题/说明文案标签使用的可选 `ThemeTypeVariation` 名称。 |
 
 ### `SettingsSectionOrders` {#type-gframework-godot-ui-settings-settingssectionorders}
 
@@ -5741,6 +5951,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `double Step { get; init; }` | 滑条步进值（必须大于 0）。 |
 | 属性 | `Func<double, string>? ValueFormatter { get; init; }` | 可选数值读数格式化器；为空时按小数格式化。 |
 | 属性 | `string Label { get; init; }` | 设置项展示标签。 |
+| 属性 | `string? Subtitle { get; init; }` | 获取或设置显示在主标签下方的可选副标题/提示说明文本。 |
 | 属性 | `string? Tooltip { get; init; }` | 可选悬停说明文本。 |
 
 ## `GFramework.Godot.Versioning` {#ns-gframework-godot-versioning}

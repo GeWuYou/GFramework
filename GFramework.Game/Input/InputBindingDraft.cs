@@ -58,6 +58,19 @@ public sealed class InputBindingDraft
         bool swapIfTaken = true) =>
         _working.TrySetPrimaryBinding(actionName, binding, swapIfTaken);
 
+    /// <summary>在草稿内按指定绑定槽位（主/次键）执行无重复冲突互换重绑。</summary>
+    /// <param name="actionName">目标动作名称。</param>
+    /// <param name="binding">新输入绑定。</param>
+    /// <param name="slotIndex">目标槽位索引（<c>0</c> 为主键，<c>1</c> 为第一副键）。</param>
+    /// <param name="swapIfTaken">冲突时是否自动互换。</param>
+    /// <returns>重绑结果。</returns>
+    public InputRebindResult RebindWithConflictSwap(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex = 0,
+        bool swapIfTaken = true) =>
+        _working.RebindWithConflictSwap(actionName, binding, slotIndex, swapIfTaken);
+
     /// <summary>将草稿中指定动作恢复为默认绑定。</summary>
     /// <param name="actionName">动作名称。</param>
     public void ResetAction(string actionName) => _working.ResetAction(actionName);

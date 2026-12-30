@@ -121,6 +121,24 @@ public class LocalizationMap
         return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, effectiveFallback);
     }
 
+    /// <summary>
+    ///     将常见语言显示名、Steam 语言名、ISO-639 代码或 BCP-47 区域变体规范化为标准 Godot locale 标识
+    ///     （如 <c>zh_CN</c>、<c>zh_TW</c>、<c>en</c>、<c>ja</c>、<c>ko</c>、<c>fr</c>、<c>de</c>、<c>es</c>、<c>pt</c>、<c>ru</c>）。
+    /// </summary>
+    /// <param name="locale">原始语言或 locale 字符串。</param>
+    /// <returns>规范化后的标准 locale 标识；未识别时返回去除首尾空白并将 <c>-</c> 转为 <c>_</c> 后的原值，空白输入返回空字符串。</returns>
+    public static string NormalizeLocaleAlias(string? locale)
+    {
+        if (string.IsNullOrWhiteSpace(locale))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = locale.Trim();
+        var group = ResolveCanonicalLocaleGroup(trimmed);
+        return group ?? trimmed.Replace('-', '_');
+    }
+
     private static string ResolveFromMaps(
         Dictionary<string, string> targetMap,
         Dictionary<string, string> peerMap,
@@ -148,23 +166,21 @@ public class LocalizationMap
             return peerMapped;
         }
 
-        Func<string, bool>? groupMatcher = IsEnglishLocale(trimmed)
-            ? IsEnglishLocale
-            : IsSimplifiedChineseLocale(trimmed)
-                ? IsSimplifiedChineseLocale
-                : null;
-
-        if (groupMatcher is not null)
+        var targetGroup = ResolveCanonicalLocaleGroup(trimmed);
+        if (targetGroup is not null)
         {
+            bool GroupMatcher(string candidate) =>
+                string.Equals(ResolveCanonicalLocaleGroup(candidate), targetGroup, StringComparison.Ordinal);
+
             // 当两张映射表存在共享候选键时，按 Ordinal 字典序确定性选出同一个共享键，
             // 避免因两表枚举顺序相反导致 Godot 侧与框架侧解析到不同语言条目。
-            if (TryResolveDeterministicSharedKey(targetMap, peerMap, groupMatcher, out var sharedCanonicalValue))
+            if (TryResolveDeterministicSharedKey(targetMap, peerMap, GroupMatcher, out var sharedCanonicalValue))
             {
                 return sharedCanonicalValue;
             }
 
             // 若两表使用不同键（无共享候选键），则保留当前映射表自身的标准 locale 匹配。
-            if (TryFindValueByPredicate(targetMap, groupMatcher, out var canonicalValue))
+            if (TryFindValueByPredicate(targetMap, GroupMatcher, out var canonicalValue))
             {
                 return canonicalValue;
             }
@@ -305,22 +321,167 @@ public class LocalizationMap
         return false;
     }
 
-    private static bool IsEnglishLocale(string input)
+    private static readonly Dictionary<string, string> ExactCanonicalAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        return string.Equals(input, "en", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "eng", StringComparison.OrdinalIgnoreCase) ||
-               input.StartsWith("en_", StringComparison.OrdinalIgnoreCase) ||
-               input.StartsWith("en-", StringComparison.OrdinalIgnoreCase);
-    }
+        // Simplified Chinese
+        ["zh"] = "zh_CN",
+        ["zhs"] = "zh_CN",
+        ["zh_CN"] = "zh_CN",
+        ["zh-CN"] = "zh_CN",
+        ["zh_SG"] = "zh_CN",
+        ["zh-SG"] = "zh_CN",
+        ["zh_Hans"] = "zh_CN",
+        ["zh-Hans"] = "zh_CN",
+        ["zh_Hans_CN"] = "zh_CN",
+        ["zh-Hans-CN"] = "zh_CN",
+        ["zh_Hans_SG"] = "zh_CN",
+        ["zh-Hans-SG"] = "zh_CN",
+        ["schinese"] = "zh_CN",
+        ["简体中文"] = "zh_CN",
+        ["中文(简体)"] = "zh_CN",
 
-    private static bool IsSimplifiedChineseLocale(string input)
+        // Traditional Chinese
+        ["zht"] = "zh_TW",
+        ["zh_TW"] = "zh_TW",
+        ["zh-TW"] = "zh_TW",
+        ["zh_HK"] = "zh_TW",
+        ["zh-HK"] = "zh_TW",
+        ["zh_MO"] = "zh_TW",
+        ["zh-MO"] = "zh_TW",
+        ["zh_Hant"] = "zh_TW",
+        ["zh-Hant"] = "zh_TW",
+        ["zh_Hant_TW"] = "zh_TW",
+        ["zh-Hant-TW"] = "zh_TW",
+        ["zh_Hant_HK"] = "zh_TW",
+        ["zh-Hant-HK"] = "zh_TW",
+        ["tchinese"] = "zh_TW",
+        ["繁體中文"] = "zh_TW",
+        ["繁体中文"] = "zh_TW",
+        ["正體中文"] = "zh_TW",
+
+        // English
+        ["en"] = "en",
+        ["eng"] = "en",
+        ["english"] = "en",
+
+        // Japanese
+        ["ja"] = "ja",
+        ["jp"] = "ja",
+        ["jpn"] = "ja",
+        ["japanese"] = "ja",
+        ["日本語"] = "ja",
+
+        // Korean
+        ["ko"] = "ko",
+        ["kr"] = "ko",
+        ["kor"] = "ko",
+        ["korean"] = "ko",
+        ["koreana"] = "ko",
+        ["한국어"] = "ko",
+
+        // French
+        ["fr"] = "fr",
+        ["fra"] = "fr",
+        ["fre"] = "fr",
+        ["french"] = "fr",
+        ["français"] = "fr",
+        ["francais"] = "fr",
+
+        // German
+        ["de"] = "de",
+        ["deu"] = "de",
+        ["ger"] = "de",
+        ["german"] = "de",
+        ["deutsch"] = "de",
+
+        // Spanish
+        ["es"] = "es",
+        ["spa"] = "es",
+        ["spanish"] = "es",
+        ["latam"] = "es",
+        ["español"] = "es",
+        ["espanol"] = "es",
+
+        // Portuguese
+        ["pt"] = "pt",
+        ["por"] = "pt",
+        ["portuguese"] = "pt",
+        ["brazilian"] = "pt",
+        ["português"] = "pt",
+        ["portugues"] = "pt",
+
+        // Russian
+        ["ru"] = "ru",
+        ["rus"] = "ru",
+        ["russian"] = "ru",
+        ["русский"] = "ru",
+
+        // Italian
+        ["it"] = "it",
+        ["ita"] = "it",
+        ["italian"] = "it",
+        ["italiano"] = "it",
+
+        // Polish
+        ["pl"] = "pl",
+        ["pol"] = "pl",
+        ["polish"] = "pl",
+        ["polski"] = "pl",
+
+        // Turkish
+        ["tr"] = "tr",
+        ["tur"] = "tr",
+        ["turkish"] = "tr",
+        ["türkçe"] = "tr",
+        ["turkce"] = "tr",
+    };
+
+    private static string? ResolveCanonicalLocaleGroup(string input)
     {
-        return string.Equals(input, "zh", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "zhs", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "zh_CN", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "zh-CN", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "zh_Hans", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(input, "zh-Hans", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        var trimmed = input.Trim();
+        var dotIndex = trimmed.IndexOf('.', StringComparison.Ordinal);
+        if (dotIndex > 0)
+        {
+            trimmed = trimmed[..dotIndex];
+        }
+
+        if (ExactCanonicalAliases.TryGetValue(trimmed, out var exact))
+        {
+            return exact;
+        }
+
+        var normalized = trimmed.Replace('-', '_');
+        if (ExactCanonicalAliases.TryGetValue(normalized, out var normalizedExact))
+        {
+            return normalizedExact;
+        }
+
+        if (normalized.StartsWith("zh_Hant", StringComparison.OrdinalIgnoreCase))
+        {
+            return "zh_TW";
+        }
+
+        if (normalized.StartsWith("zh_Hans", StringComparison.OrdinalIgnoreCase))
+        {
+            return "zh_CN";
+        }
+
+        var separatorIndex = normalized.IndexOf('_', StringComparison.Ordinal);
+        if (separatorIndex > 0)
+        {
+            var prefix = normalized[..separatorIndex];
+            if (ExactCanonicalAliases.TryGetValue(prefix, out var prefixCanonical))
+            {
+                return prefixCanonical;
+            }
+        }
+
+        return null;
     }
 
     private static Dictionary<string, string> CreateDefaultLanguageMap()

@@ -130,6 +130,38 @@ public sealed class InputBindingStore : IInputBindingStore
         return result;
     }
 
+    /// <summary>
+    ///     在指定绑定槽位（主绑定槽位 <c>0</c> 或次绑定槽位 <c>&gt;= 1</c>）上执行无重复冲突互换重绑：
+    ///     当目标键被其他互斥动作的主绑定或次绑定占用时，将该冲突槽位与当前槽位旧绑定精确互换，
+    ///     同时避免在源动作中遗留重复旧键，确保主/次键全局互斥清晰。
+    /// </summary>
+    /// <param name="actionName">目标动作名称。</param>
+    /// <param name="binding">新的输入绑定描述。</param>
+    /// <param name="slotIndex">目标槽位索引（<c>0</c> 表示主绑定，<c>1</c> 表示第一副绑定；默认 <c>0</c>）。</param>
+    /// <param name="swapIfTaken">存在冲突时是否自动互换；为 <see langword="false" /> 时仅探测冲突并拒绝修改。</param>
+    /// <returns>包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。</returns>
+    /// <exception cref="ArgumentException"><paramref name="actionName" /> 为空或空白时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="binding" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slotIndex" /> 小于 <c>0</c> 时抛出。</exception>
+    public InputRebindResult RebindWithConflictSwap(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex = 0,
+        bool swapIfTaken = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentOutOfRangeException.ThrowIfNegative(slotIndex);
+
+        var result = ApplySlotBindingWithConflictSwapCore(actionName, binding, slotIndex, swapIfTaken);
+        if (result.Changed)
+        {
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return result;
+    }
+
     /// <inheritdoc />
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
     {
@@ -446,6 +478,142 @@ public sealed class InputBindingStore : IInputBindingStore
             swappedOwner,
             previousPrimary,
             binding);
+    }
+
+    private InputRebindResult ApplySlotBindingWithConflictSwapCore(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex,
+        bool swapIfTaken)
+    {
+        var effectiveSlot = _singleBinding ? 0 : slotIndex;
+        var currentList = _currentBindings.TryGetValue(actionName, out var existingList) ? existingList : null;
+        var previousSlotBinding = currentList is not null && effectiveSlot < currentList.Count
+            ? currentList[effectiveSlot]
+            : null;
+
+        if (!IsActionAllowed(actionName) || binding.BindingKind == InputBindingKind.Unbound || IsReservedBinding(binding))
+        {
+            return new InputRebindResult(Changed: false, actionName, SwappedActionName: null, previousSlotBinding, binding);
+        }
+
+        if (previousSlotBinding is not null && AreEquivalent(previousSlotBinding, binding))
+        {
+            var trim = _singleBinding && currentList is { Count: > 1 };
+            if (trim)
+            {
+                ReplaceSingle(currentList!, previousSlotBinding);
+            }
+
+            return new InputRebindResult(trim, actionName, SwappedActionName: null, previousSlotBinding, binding);
+        }
+
+        if (!TryResolveSlotConflict(actionName, binding, previousSlotBinding, swapIfTaken, out var swappedOwner, out var rejection))
+        {
+            return rejection!;
+        }
+
+        var targetBindings = GetOrCreateBindings(actionName);
+        if (_singleBinding)
+        {
+            ReplaceSingle(targetBindings, binding);
+        }
+        else
+        {
+            AssignSlotWithoutDuplicates(targetBindings, effectiveSlot, binding);
+        }
+
+        return new InputRebindResult(Changed: true, actionName, swappedOwner, previousSlotBinding, binding);
+    }
+
+    private bool TryResolveSlotConflict(
+        string actionName,
+        InputBindingDescriptor binding,
+        InputBindingDescriptor? previousSlotBinding,
+        bool swapIfTaken,
+        out string? swappedOwner,
+        out InputRebindResult? rejection)
+    {
+        swappedOwner = null;
+        rejection = null;
+
+        var conflictingOwners = FindConflictingOwners(actionName, binding);
+        if (conflictingOwners.Count == 0)
+        {
+            return true;
+        }
+
+        if (!swapIfTaken || (_areActionsMutuallyExclusive is not null && conflictingOwners.Count > 1))
+        {
+            rejection = new InputRebindResult(Changed: false, actionName, conflictingOwners[0], previousSlotBinding, binding);
+            return false;
+        }
+
+        swappedOwner = conflictingOwners[0];
+        var ownerBindings = GetOrCreateBindings(swappedOwner);
+        if (_singleBinding)
+        {
+            ReplaceSingle(ownerBindings, previousSlotBinding);
+        }
+        else
+        {
+            ReplaceBindingWithoutDuplicates(ownerBindings, binding, previousSlotBinding);
+        }
+
+        return true;
+    }
+
+    private static void AssignSlotWithoutDuplicates(
+        List<InputBindingDescriptor> targetBindings,
+        int slotIndex,
+        InputBindingDescriptor binding)
+    {
+        var existingDuplicateIndex = targetBindings.FindIndex(existing => AreEquivalent(existing, binding));
+        if (slotIndex < targetBindings.Count)
+        {
+            if (existingDuplicateIndex >= 0 && existingDuplicateIndex != slotIndex)
+            {
+                // 同动作内部主/次槽位互换，避免重复键。
+                targetBindings[existingDuplicateIndex] = targetBindings[slotIndex];
+            }
+
+            targetBindings[slotIndex] = binding;
+            return;
+        }
+
+        if (existingDuplicateIndex >= 0)
+        {
+            targetBindings.RemoveAt(existingDuplicateIndex);
+        }
+
+        targetBindings.Add(binding);
+    }
+
+    private static void ReplaceBindingWithoutDuplicates(
+        List<InputBindingDescriptor> ownerBindings,
+        InputBindingDescriptor bindingToReplace,
+        InputBindingDescriptor? replacement)
+    {
+        var conflictIndex = ownerBindings.FindIndex(existing => AreEquivalent(existing, bindingToReplace));
+        if (conflictIndex < 0)
+        {
+            return;
+        }
+
+        if (replacement is null)
+        {
+            ownerBindings.RemoveAt(conflictIndex);
+            return;
+        }
+
+        var alreadyHasReplacement = ownerBindings.FindIndex(existing => AreEquivalent(existing, replacement));
+        if (alreadyHasReplacement >= 0)
+        {
+            ownerBindings.RemoveAt(conflictIndex);
+            return;
+        }
+
+        ownerBindings[conflictIndex] = replacement;
     }
 
     private void SetTargetBinding(List<InputBindingDescriptor> targetBindings, InputBindingDescriptor binding)

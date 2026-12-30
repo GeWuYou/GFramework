@@ -96,6 +96,9 @@ public sealed class RebindRowController
     /// <summary>当检测到需要用户确认的键位冲突时触发。</summary>
     public event EventHandler<RebindConflictEventArgs>? ConflictDetected;
 
+    /// <summary>当单项恢复默认操作完成时触发。</summary>
+    public event EventHandler<RebindResetEventArgs>? ResetCommitted;
+
     /// <summary>读取当前动作的主绑定描述（若未绑定或为 Unbound 则返回 <see langword="null" />）。</summary>
     /// <returns>主绑定描述或 <see langword="null" />。</returns>
     public InputBindingDescriptor? GetCurrentPrimaryBinding()
@@ -176,6 +179,7 @@ public sealed class RebindRowController
         Status = RebindRowStatus.Idle;
         _resetAction(_actionName);
         StateChanged?.Invoke(this, EventArgs.Empty);
+        ResetCommitted?.Invoke(this, new RebindResetEventArgs(_actionName, GetCurrentPrimaryBinding()));
     }
 
     private RebindAttemptOutcome TryApplyWithConflictPrompt(InputBindingDescriptor candidate)

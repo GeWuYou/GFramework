@@ -48,8 +48,13 @@ public class SettingsModel<TRepository>(
     private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
     private readonly AsyncLocal<bool> _inSaveExecution = new();
 
+    private const int DefaultDebounceIntervalMilliseconds = 250;
     private Task? _initializingTask;
     private TaskCompletionSource? _activeSaveCycle;
+    private TaskCompletionSource? _activeDebounceCycle;
+    private CancellationTokenSource? _debounceTimerCts;
+    private long _debounceGeneration;
+    private TimeSpan _debounceInterval = TimeSpan.FromMilliseconds(DefaultDebounceIntervalMilliseconds);
     private TaskCompletionSource? _directSavesDrained;
     private int _activeDirectSaves;
     private long _requestedSaveRevision;
@@ -58,6 +63,34 @@ public class SettingsModel<TRepository>(
     private volatile bool _initialized;
     private volatile bool _stopping;
     private volatile bool _disposed;
+
+    /// <summary>
+    ///     获取或设置 <see cref="RequestSaveDebouncedAsync(CancellationToken)" /> 使用的默认防抖等待时间间隔（默认 <c>250ms</c>）。
+    ///     设为 <see cref="TimeSpan.Zero" /> 时退化为立即合并写盘。
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">传入负时间间隔时抛出。</exception>
+    public TimeSpan DebounceInterval
+    {
+        get
+        {
+            lock (_lifecycleLock)
+            {
+                return _debounceInterval;
+            }
+        }
+        set
+        {
+            if (value < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Debounce interval cannot be negative.");
+            }
+
+            lock (_lifecycleLock)
+            {
+                _debounceInterval = value;
+            }
+        }
+    }
 
     /// <inheritdoc />
     public bool IsInitialized => _initialized;
@@ -348,6 +381,8 @@ public class SettingsModel<TRepository>(
         cancellationToken.ThrowIfCancellationRequested();
 
         Task cycleTask;
+        CancellationTokenSource? pendingDebounceCts = null;
+        TaskCompletionSource? pendingDebounceCompletion = null;
         lock (_lifecycleLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -356,11 +391,85 @@ public class SettingsModel<TRepository>(
                 throw new InvalidOperationException("Settings are stopping.");
             }
 
+            if (_activeDebounceCycle is not null)
+            {
+                _debounceGeneration++;
+                pendingDebounceCts = _debounceTimerCts;
+                _debounceTimerCts = null;
+                pendingDebounceCompletion = _activeDebounceCycle;
+                _activeDebounceCycle = null;
+            }
+
             _requestedSaveRevision++;
             cycleTask = EnsureCoalescedSaveCycleLocked();
         }
 
+        CancelAndDisposeTimerCts(pendingDebounceCts);
+        if (pendingDebounceCompletion is not null)
+        {
+            BridgeDebounceCompletion(pendingDebounceCompletion, cycleTask);
+        }
+
         return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
+    }
+
+    /// <summary>
+    ///     以当前配置的 <see cref="DebounceInterval" /> 预约一次防抖合并写盘；在静默窗口内再次调用会重置计时器，
+    ///     避免滑条连续拖动触发高频磁盘写入；调用 <see cref="FlushAsync" /> 或 <see cref="StopAsync" /> 会立即触发落盘而不丢失变更。
+    /// </summary>
+    /// <param name="cancellationToken">仅取消当前调用方的等待；已受理的防抖落盘任务仍会继续完成以保障数据一致性。</param>
+    /// <returns>在本次防抖窗口到期并完成对应落盘（或被显式 <see cref="FlushAsync" /> 提前落盘）后完成的任务。</returns>
+    public Task RequestSaveDebouncedAsync(CancellationToken cancellationToken = default)
+    {
+        return RequestSaveDebouncedAsync(DebounceInterval, cancellationToken);
+    }
+
+    /// <summary>
+    ///     使用指定静默时间窗口预约一次防抖合并写盘；窗口内到达的新请求将重置计时器并合并为单次快照写入。
+    /// </summary>
+    /// <param name="delay">防抖等待时长；必须大于等于 <see cref="TimeSpan.Zero" />，为 <see cref="TimeSpan.Zero" /> 时立即退化为 <see cref="RequestSaveAsync" />。</param>
+    /// <param name="cancellationToken">仅取消当前调用方的等待；已受理的防抖落盘仍会继续完成。</param>
+    /// <returns>在覆盖本次请求的落盘完成后完成的任务。</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay" /> 小于 <see cref="TimeSpan.Zero" /> 时抛出。</exception>
+    public Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken = default)
+    {
+        if (delay < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(delay), delay, "Debounce delay cannot be negative.");
+        }
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (delay == TimeSpan.Zero)
+        {
+            return RequestSaveAsync(cancellationToken);
+        }
+
+        Task debounceTask;
+        CancellationTokenSource? previousTimerCts;
+        CancellationTokenSource nextTimerCts;
+        long generation;
+        lock (_lifecycleLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stopping)
+            {
+                throw new InvalidOperationException("Settings are stopping.");
+            }
+
+            _debounceGeneration++;
+            generation = _debounceGeneration;
+            previousTimerCts = _debounceTimerCts;
+            nextTimerCts = new CancellationTokenSource();
+            _debounceTimerCts = nextTimerCts;
+            _activeDebounceCycle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            debounceTask = _activeDebounceCycle.Task;
+        }
+
+        CancelAndDisposeTimerCts(previousTimerCts);
+        _ = RunDebouncedSaveTimerAsync(delay, generation, nextTimerCts);
+        return cancellationToken.CanBeCanceled ? debounceTask.WaitAsync(cancellationToken) : debounceTask;
     }
 
     /// <inheritdoc />
@@ -370,9 +479,22 @@ public class SettingsModel<TRepository>(
         cancellationToken.ThrowIfCancellationRequested();
 
         Task? cycleTask;
+        CancellationTokenSource? pendingDebounceCts = null;
+        TaskCompletionSource? pendingDebounceCompletion = null;
         lock (_lifecycleLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_activeDebounceCycle is not null)
+            {
+                // 显式 Flush/Stop 时立即抢占挂起的防抖计时器并升级为合并写盘，确保绝不丢失最后一次滑条变更。
+                _debounceGeneration++;
+                pendingDebounceCts = _debounceTimerCts;
+                _debounceTimerCts = null;
+                pendingDebounceCompletion = _activeDebounceCycle;
+                _activeDebounceCycle = null;
+                _requestedSaveRevision++;
+            }
+
             if (_activeSaveCycle is not null)
             {
                 cycleTask = _activeSaveCycle.Task;
@@ -385,6 +507,12 @@ public class SettingsModel<TRepository>(
             {
                 cycleTask = null;
             }
+        }
+
+        CancelAndDisposeTimerCts(pendingDebounceCts);
+        if (pendingDebounceCompletion is not null)
+        {
+            BridgeDebounceCompletion(pendingDebounceCompletion, cycleTask ?? Task.CompletedTask);
         }
 
         if (cycleTask is null)
@@ -431,11 +559,21 @@ public class SettingsModel<TRepository>(
     /// <inheritdoc />
     public void DiscardPending()
     {
+        CancellationTokenSource? pendingDebounceCts;
+        TaskCompletionSource? pendingDebounceCompletion;
         lock (_lifecycleLock)
         {
             _discardGeneration++;
+            _debounceGeneration++;
             _completedSaveRevision = _requestedSaveRevision;
+            pendingDebounceCts = _debounceTimerCts;
+            _debounceTimerCts = null;
+            pendingDebounceCompletion = _activeDebounceCycle;
+            _activeDebounceCycle = null;
         }
+
+        CancelAndDisposeTimerCts(pendingDebounceCts);
+        pendingDebounceCompletion?.TrySetResult();
     }
 
     /// <inheritdoc />
@@ -446,7 +584,7 @@ public class SettingsModel<TRepository>(
             return;
         }
 
-        await StopAsync().ConfigureAwait(false);
+        await StopAsync(CancellationToken.None).ConfigureAwait(false);
         bool shouldDisposeResources;
         lock (_lifecycleLock)
         {
@@ -461,6 +599,8 @@ public class SettingsModel<TRepository>(
 
         if (shouldDisposeResources)
         {
+            CancelAndDisposeTimerCts(_debounceTimerCts);
+            _debounceTimerCts = null;
             _ownedResource?.Dispose();
             _saveExecutionGate.Dispose();
         }
@@ -490,6 +630,95 @@ public class SettingsModel<TRepository>(
         }
 
         ObserverNotification.Notify(publishEvent, (object)new SettingsResetAllEvent(_data.Values), _logger);
+    }
+
+    private async Task RunDebouncedSaveTimerAsync(
+        TimeSpan delay,
+        long generation,
+        CancellationTokenSource timerCts)
+    {
+        try
+        {
+            await Task.Delay(delay, timerCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        Task? saveTask;
+
+        TaskCompletionSource? debounceCompletion;
+
+        CancellationTokenSource? ctsToDispose;
+        lock (_lifecycleLock)
+        {
+            if (_disposed || _debounceGeneration != generation)
+            {
+                return;
+            }
+
+            ctsToDispose = _debounceTimerCts;
+            _debounceTimerCts = null;
+            debounceCompletion = _activeDebounceCycle;
+            _activeDebounceCycle = null;
+            _requestedSaveRevision++;
+            saveTask = EnsureCoalescedSaveCycleLocked();
+        }
+
+        CancelAndDisposeTimerCts(ctsToDispose);
+        if (debounceCompletion is not null && saveTask is not null)
+        {
+            BridgeDebounceCompletion(debounceCompletion, saveTask);
+        }
+    }
+
+    private static void BridgeDebounceCompletion(TaskCompletionSource completion, Task saveTask)
+    {
+        _ = saveTask.ContinueWith(
+            static (completed, state) =>
+            {
+                var tcs = (TaskCompletionSource)state!;
+                if (completed.IsFaulted && completed.Exception is not null)
+                {
+                    tcs.TrySetException(completed.Exception.InnerExceptions);
+                }
+                else if (completed.IsCanceled)
+                {
+                    tcs.TrySetCanceled();
+                }
+                else
+                {
+                    tcs.TrySetResult();
+                }
+            },
+            completion,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private static void CancelAndDisposeTimerCts(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已释放时忽略即可。
+        }
+
+        cts.Dispose();
     }
 
     private Task EnsureCoalescedSaveCycleLocked()

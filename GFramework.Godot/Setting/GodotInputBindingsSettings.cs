@@ -4,6 +4,7 @@
 using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Godot.Input;
 
 namespace GFramework.Godot.Setting;
 
@@ -15,6 +16,7 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
 {
     private readonly ISettingsModel _model;
     private readonly IInputBindingStore _bindingStore;
+    private readonly ScopedInputBindingsApplicator? _scopedApplicator;
 
     /// <summary>
     ///     使用设置模型与输入绑定存储初始化输入绑定设置应用器。
@@ -25,9 +27,30 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
     ///     <paramref name="model" /> 或 <paramref name="bindingStore" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
     public GodotInputBindingsSettings(ISettingsModel model, IInputBindingStore bindingStore)
+        : this(model, bindingStore, scopeOptions: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用设置模型、输入绑定存储与可选的作用域保护选项初始化输入绑定设置应用器，
+    ///     启用作用域选项时自动保护 <c>ui_accept</c> 等内置动作不被覆盖或清空。
+    /// </summary>
+    /// <param name="model">设置模型，提供 <see cref="InputBindingsSettings" /> 持久化数据访问。</param>
+    /// <param name="bindingStore">目标输入绑定存储实例。</param>
+    /// <param name="scopeOptions">可选作用域保护选项；非空时通过 <see cref="ScopedInputBindingsApplicator" /> 过滤并保护受限动作。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 或 <paramref name="bindingStore" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotInputBindingsSettings(
+        ISettingsModel model,
+        IInputBindingStore bindingStore,
+        ScopedInputBindingsApplicatorOptions? scopeOptions)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _bindingStore = bindingStore ?? throw new ArgumentNullException(nameof(bindingStore));
+        _scopedApplicator = scopeOptions is null
+            ? null
+            : new ScopedInputBindingsApplicator(_bindingStore, scopeOptions);
         Data = _model.GetData<InputBindingsSettings>();
     }
 
@@ -35,6 +58,11 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
     ///     获取该应用器绑定的底层输入绑定存储。
     /// </summary>
     public IInputBindingStore BindingStore => _bindingStore;
+
+    /// <summary>
+    ///     获取可选的作用域保护应用器（仅在构造时配置了 <see cref="ScopedInputBindingsApplicatorOptions" /> 时非空）。
+    /// </summary>
+    public ScopedInputBindingsApplicator? ScopedApplicator => _scopedApplicator;
 
     /// <inheritdoc />
     public ISettingsData Data
@@ -58,7 +86,15 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
         var overrides = settings.Overrides is null
             ? new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
             : new Dictionary<string, InputBindingDescriptor>(settings.Overrides, StringComparer.Ordinal);
-        _bindingStore.ApplyOverrides(overrides);
+        if (_scopedApplicator is not null)
+        {
+            _ = _scopedApplicator.ApplyOverrides(overrides);
+        }
+        else
+        {
+            _bindingStore.ApplyOverrides(overrides);
+        }
+
         return Task.CompletedTask;
     }
 

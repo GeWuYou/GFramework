@@ -1,0 +1,332 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Input;
+using GFramework.Game.Setting;
+using NUnit.Framework;
+
+namespace GFramework.Game.Tests.Setting;
+
+/// <summary>
+///     验证 v5.3.0 新增的 <see cref="SettingsModel{TRepository}.RequestSaveDebouncedAsync" /> 防抖落盘、
+///     <see cref="InputBindingStore.RebindWithConflictSwap" /> 次键冲突互换、
+///     <see cref="LocalizationSettingsOptions" /> 向后兼容默认值以及五个无头设置分组控制器契约。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class SettingsSectionControllersAndDebounceTests
+{
+    /// <summary>验证默认 <see cref="LocalizationSettings" /> 保持历史默认语言 <c>"简体中文"</c>，且通过 <see cref="LocalizationSettingsOptions" /> 可自定义默认语言与重置目标。</summary>
+    [Test]
+    public void LocalizationSettings_ShouldPreserveLegacyDefaultAndSupportConfigurableOptions()
+    {
+        var legacy = new LocalizationSettings
+        {
+            Language = "English",
+        };
+        legacy.Reset();
+
+        var customOptions = new LocalizationSettingsOptions
+        {
+            DefaultLanguage = "en",
+            SupportedLanguages = ["en", "zh_CN", "ja"],
+        };
+        var custom = new LocalizationSettings(customOptions)
+        {
+            Language = "ja",
+        };
+        var cloned = (LocalizationSettings)custom.Clone();
+        custom.Reset();
+        cloned.Reset();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(legacy.DefaultLanguage, Is.EqualTo("简体中文"));
+            Assert.That(legacy.Language, Is.EqualTo("简体中文"));
+            Assert.That(custom.DefaultLanguage, Is.EqualTo("en"));
+            Assert.That(custom.Language, Is.EqualTo("en"));
+            Assert.That(cloned.DefaultLanguage, Is.EqualTo("en"));
+            Assert.That(cloned.Language, Is.EqualTo("en"));
+        });
+    }
+
+    /// <summary>验证 <see cref="InputBindingStore.RebindWithConflictSwap" /> 支持主/次键冲突互换且不在源动作遗留重复绑定。</summary>
+    [Test]
+    public void InputBindingStore_RebindWithConflictSwap_ShouldSwapSecondaryBindingsWithoutDuplicates()
+    {
+        var keyW = KeyBinding("key:87", "W");
+        var keyUp = KeyBinding("key:4194320", "Up");
+        var keyS = KeyBinding("key:83", "S");
+        var keyDown = KeyBinding("key:4194322", "Down");
+
+        var store = new InputBindingStore(new InputBindingSnapshot(
+        [
+            new InputActionBinding("move_up", [keyW, keyUp]),
+            new InputActionBinding("move_down", [keyS, keyDown]),
+        ]));
+
+        // 将 move_up 主键(slot 0)改绑为 move_down 的次键 Down：move_up -> [Down, Up], move_down -> [S, W]。
+        var swapPrimaryWithSecondary = store.RebindWithConflictSwap("move_up", keyDown, slotIndex: 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(swapPrimaryWithSecondary.Changed, Is.True);
+            Assert.That(swapPrimaryWithSecondary.SwappedActionName, Is.EqualTo("move_down"));
+            Assert.That(store.GetBindings("move_up").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:4194322", "key:4194320"]));
+            Assert.That(store.GetBindings("move_down").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:83", "key:87"]));
+        });
+
+        // 将 move_up 次键(slot 1)改绑为 move_down 的主键 S：move_up -> [Down, S], move_down -> [Up, W]。
+        var swapSecondaryWithPrimary = store.RebindWithConflictSwap("move_up", keyS, slotIndex: 1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(swapSecondaryWithPrimary.Changed, Is.True);
+            Assert.That(swapSecondaryWithPrimary.SwappedActionName, Is.EqualTo("move_down"));
+            Assert.That(store.GetBindings("move_up").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:4194322", "key:83"]));
+            Assert.That(store.GetBindings("move_down").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:4194320", "key:87"]));
+        });
+
+        // 同动作内部主次互换不产生重复项。
+        var intraActionSwap = store.RebindWithConflictSwap("move_up", keyS, slotIndex: 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(intraActionSwap.Changed, Is.True);
+            Assert.That(store.GetBindings("move_up").Bindings.Select(static b => b.Code), Is.EqualTo((string[])["key:83", "key:4194322"]));
+        });
+    }
+
+    /// <summary>验证高频防抖保存仅落盘一次且保留最新滑条数值，并验证 <see cref="SettingsModel{TRepository}.FlushAsync" /> 立即抢占落盘与 <see cref="SettingsModel{TRepository}.DiscardPending" /> 取消落盘。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SettingsModel_RequestSaveDebouncedAsync_ShouldCoalesceBurstAndHonorFlushAndDiscard()
+    {
+        var repository = new CountingSettingsRepository();
+        await using var model = new SettingsModel<CountingSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository)
+        {
+            DebounceInterval = TimeSpan.FromMilliseconds(80),
+        };
+        var audio = model.GetData<AudioSettings>();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => model.DebounceInterval = TimeSpan.FromMilliseconds(-1));
+
+        var tasks = new List<Task>();
+        for (var i = 1; i <= 15; i++)
+        {
+            audio.MasterVolume = i / 15f;
+            tasks.Add(model.RequestSaveDebouncedAsync());
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.WriteCount, Is.EqualTo(1));
+            Assert.That(repository.LastMasterVolume, Is.EqualTo(1.0f).Within(1e-4f));
+        });
+
+        // 长防抖窗口下调用 FlushAsync 应立即落盘而不等待窗口结束。
+        audio.MasterVolume = 0.35f;
+        var longDebounceTask = model.RequestSaveDebouncedAsync(TimeSpan.FromSeconds(30));
+        await model.FlushAsync().ConfigureAwait(false);
+        await longDebounceTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.WriteCount, Is.EqualTo(2));
+            Assert.That(repository.LastMasterVolume, Is.EqualTo(0.35f).Within(1e-4f));
+        });
+
+        // DiscardPending 应取消尚未触发的防抖计时器并不再写盘。
+        audio.MasterVolume = 0.12f;
+        var discardedTask = model.RequestSaveDebouncedAsync(TimeSpan.FromSeconds(30));
+        model.DiscardPending();
+        await discardedTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.That(repository.WriteCount, Is.EqualTo(2));
+    }
+
+    /// <summary>验证音频与显示无头设置分组控制器的实时预览、几何变更判定、校验与提交契约。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task AudioAndDisplaySectionControllers_ShouldManageDraftPreviewValidationAndCommit()
+    {
+        var repository = new CountingSettingsRepository();
+        await using var model = new SettingsModel<CountingSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository);
+
+        var previewedVolumes = new List<float>();
+        var audioController = new AudioSettingsSectionController(
+            model,
+            applyRuntimeAsync: (s, _) =>
+            {
+                previewedVolumes.Add(s.MasterVolume);
+                return Task.CompletedTask;
+            });
+        await audioController.PreviewAsync(static s => s.MasterVolume = 0.4f).ConfigureAwait(false);
+        Assert.That(audioController.IsDirty, Is.True);
+        await audioController.RevertAsync().ConfigureAwait(false);
+        Assert.That(previewedVolumes[^1], Is.EqualTo(1.0f).Within(1e-4f));
+
+        audioController.SetMasterVolume(1.5f);
+        audioController.SetBgmVolume(-0.2f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(audioController.Current.MasterVolume, Is.EqualTo(1.0f));
+            Assert.That(audioController.Current.BgmVolume, Is.EqualTo(0.0f));
+            Assert.That(audioController.Validate(), Is.Empty);
+        });
+        Assert.That(await audioController.CommitAsync().ConfigureAwait(false), Is.True);
+        Assert.That(model.GetData<AudioSettings>().BgmVolume, Is.EqualTo(0.0f));
+
+        var displayController = new DisplaySettingsSectionController(model);
+        displayController.SetVSync(vsync: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(displayController.IsDirty, Is.True);
+            Assert.That(displayController.HasGeometryChanges, Is.False);
+        });
+        displayController.SetResolution(1600, 900);
+        Assert.That(displayController.HasGeometryChanges, Is.True);
+        Assert.Throws<ArgumentOutOfRangeException>(() => displayController.SetResolution(0, 720));
+        Assert.Throws<ArgumentOutOfRangeException>(() => displayController.SetMaxFps(-10));
+        Assert.That(await displayController.CommitAsync().ConfigureAwait(false), Is.True);
+        Assert.That(model.GetData<GraphicsSettings>().ResolutionWidth, Is.EqualTo(1600));
+    }
+
+    /// <summary>验证控制设置分组控制器的主/次键冲突互换、脏态与提交回调契约。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task ControlsSectionController_ShouldSwapBindingsAndCommit()
+    {
+        var keyW = KeyBinding("key:87", "W");
+        var keyS = KeyBinding("key:83", "S");
+        var keyUp = KeyBinding("key:4194320", "Up");
+        var bindingStore = new InputBindingStore(new InputBindingSnapshot(
+        [
+            new InputActionBinding("move_up", [keyW, keyUp]),
+            new InputActionBinding("move_down", [keyS]),
+        ]));
+        var controlsCommittedCount = 0;
+        var controlsController = new ControlsSettingsSectionController(
+            bindingStore,
+            onCommittedAsync: (_, _) =>
+            {
+                controlsCommittedCount++;
+                return Task.CompletedTask;
+            });
+        var swap = controlsController.RebindWithConflictSwap("move_down", keyUp, slotIndex: 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(swap.Changed, Is.True);
+            Assert.That(controlsController.IsDirty, Is.True);
+        });
+        Assert.That(await controlsController.CommitAsync().ConfigureAwait(false), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(controlsCommittedCount, Is.EqualTo(1));
+            Assert.That(bindingStore.GetBindings("move_down").Bindings[0].Code, Is.EqualTo("key:4194320"));
+            Assert.That(bindingStore.GetBindings("move_up").Bindings[1].Code, Is.EqualTo("key:83"));
+        });
+    }
+
+    /// <summary>验证无障碍与语言两个无头设置分组控制器的白名单校验、重置与提交契约。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task AccessibilityAndLocalizationControllers_ShouldManageDraftResetAndCommit()
+    {
+        var repository = new CountingSettingsRepository();
+        await using var model = new SettingsModel<CountingSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository);
+
+        var accessibilityController = new AccessibilitySettingsSectionController(model);
+        accessibilityController.SetReducedMotion(enabled: true);
+        accessibilityController.SetUiScale(1.25f);
+        accessibilityController.SetTextScaleIndex(2);
+        Assert.That(accessibilityController.Validate(), Is.Empty);
+        Assert.That(await accessibilityController.CommitAsync().ConfigureAwait(false), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetData<AccessibilitySettings>().ReducedMotion, Is.True);
+            Assert.That(model.GetData<AccessibilitySettings>().UiScale, Is.EqualTo(1.25f).Within(1e-4f));
+            Assert.That(model.GetData<AccessibilitySettings>().TextScaleIndex, Is.EqualTo(2));
+        });
+
+        var localeOptions = new LocalizationSettingsOptions
+        {
+            DefaultLanguage = "en",
+            SupportedLanguages = ["en", "zh_CN", "ja"],
+        };
+        var localeController = new LocalizationSettingsSectionController(model, localeOptions);
+        Assert.That(localeController.TrySetLanguage("fr"), Is.False);
+        Assert.That(localeController.TrySetLanguage("ja"), Is.True);
+        Assert.That(await localeController.CommitAsync().ConfigureAwait(false), Is.True);
+        Assert.That(model.GetData<LocalizationSettings>().Language, Is.EqualTo("ja"));
+
+        localeController.ResetToDefaults();
+        Assert.That(localeController.Current.Language, Is.EqualTo("en"));
+    }
+
+    private static InputBindingDescriptor KeyBinding(string code, string displayName) =>
+        new(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, code, displayName);
+
+    private sealed class CountingSettingsRepository : ISettingsDataRepository
+    {
+        private int _writeCount;
+        private float _lastMasterVolume;
+
+        /// <summary>获取累计写盘次数。</summary>
+        public int WriteCount => Volatile.Read(ref _writeCount);
+
+        /// <summary>获取最近一次保存的主音量值。</summary>
+        public float LastMasterVolume => Volatile.Read(ref _lastMasterVolume);
+
+        /// <inheritdoc />
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
+
+        /// <inheritdoc />
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        /// <inheritdoc />
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _writeCount);
+            var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().FirstOrDefault();
+            if (audio is not null)
+            {
+                Volatile.Write(ref _lastMasterVolume, audio.MasterVolume);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+
+        /// <inheritdoc />
+        public void RegisterDataType(IDataLocation location, Type type)
+        {
+        }
+    }
+}

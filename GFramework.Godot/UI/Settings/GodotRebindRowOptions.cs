@@ -39,4 +39,82 @@ public sealed record GodotRebindRowOptions
     {
         get; init;
     }
+
+    /// <summary>获取或设置整行根容器的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? ThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置动作标题标签的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? ActionLabelThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置绑定按钮的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? BindingButtonThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置重置按钮的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? ResetButtonThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突提示标签的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? ConflictLabelThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突确认按钮的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? ConfirmButtonThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突取消按钮的 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? CancelButtonThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置绑定按钮最小尺寸；为空时保持默认宽度 <c>(160, 0)</c>。</summary>
+    public Vector2? BindingButtonMinSize
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置重置按钮最小尺寸；为空时由主题内容自动决定。</summary>
+    public Vector2? ResetButtonMinSize
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置动作标题标签的稳定节点名称（便于主题调试或自动化定位）。</summary>
+    public string? ActionLabelName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置绑定按钮的稳定节点名称。</summary>
+    public string? BindingButtonName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置重置按钮的稳定节点名称。</summary>
+    public string? ResetButtonName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置在子控件创建完成后执行的强类型自定义样式委托，避免通过下标访问子节点。</summary>
+    public Action<GodotRebindRowElements>? StyleRow
+    {
+        get; init;
+    }
 }
