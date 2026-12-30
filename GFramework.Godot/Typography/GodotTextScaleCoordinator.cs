@@ -30,6 +30,9 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
     private readonly Dictionary<ulong, TrackedNodeEntry<Control>> _trackedControls = [];
     private readonly ConditionalWeakTable<Window, TrackedNodeEntry<Window>> _windowEntries = [];
     private readonly Dictionary<ulong, TrackedNodeEntry<Window>> _trackedWindows = [];
+    private readonly List<(string ThemeType, string PropertyName, TRole Role)> _themeFontSizeProperties = [];
+    private readonly List<(string ThemeType, string PropertyName, TRole FontRole)> _themeFontRoles = [];
+    private readonly List<Action<Theme, TPreset>> _themeSyncHooks = [];
     private IReadOnlyList<string> _windowTitleThemeTypeNames = [];
     private IReadOnlyList<StringName>? _resolvedWindowTitleThemeTypes;
     private TRole? _windowTitleRole;
@@ -93,6 +96,14 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
 
     /// <summary>获取当前关联的语言字体回退栈；未绑定时为 <see langword="null" />。</summary>
     public GodotLocaleFontStack? BoundFontStack => _fontStack;
+
+    /// <summary>获取已登记的主题控件特殊字号属性映射只读列表（如 <c>RichTextLabel.bold_font_size</c>）。</summary>
+    public IReadOnlyList<(string ThemeType, string PropertyName, TRole Role)> RegisteredThemeFontSizeProperties =>
+        _themeFontSizeProperties;
+
+    /// <summary>获取已登记的主题控件特殊字体角色映射只读列表（如 <c>ConfirmDialogTitle.font</c>）。</summary>
+    public IReadOnlyList<(string ThemeType, string PropertyName, TRole FontRole)> RegisteredThemeFontRoles =>
+        _themeFontRoles;
 
     /// <summary>当全局文字档位发生实际变更后触发。</summary>
     public event EventHandler? TextSizeChanged;
@@ -202,6 +213,90 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
     }
 
     /// <summary>
+    ///     为活跃 <see cref="Theme" /> 注册指定主题类型与特殊字号属性名（例如 <c>RichTextLabel</c> 的 <c>bold_font_size</c> / <c>normal_font_size</c>）的自动缩放同步。
+    /// </summary>
+    /// <param name="themeType">主题类型名称（例如 <c>"RichTextLabel"</c>）。</param>
+    /// <param name="fontSizeProperty">字号属性名称（例如 <c>"bold_font_size"</c>）。</param>
+    /// <param name="role">用于解析字号的语义角色。</param>
+    /// <exception cref="ArgumentException"><paramref name="themeType" /> 或 <paramref name="fontSizeProperty" /> 为空或空白时抛出。</exception>
+    public void RegisterThemeFontSizeProperty(string themeType, string fontSizeProperty, TRole role)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(themeType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fontSizeProperty);
+        var normalizedType = themeType.Trim();
+        var normalizedProp = fontSizeProperty.Trim();
+        for (var i = 0; i < _themeFontSizeProperties.Count; i++)
+        {
+            if (string.Equals(_themeFontSizeProperties[i].ThemeType, normalizedType, StringComparison.Ordinal) &&
+                string.Equals(_themeFontSizeProperties[i].PropertyName, normalizedProp, StringComparison.Ordinal))
+            {
+                _themeFontSizeProperties[i] = (normalizedType, normalizedProp, role);
+                return;
+            }
+        }
+
+        _themeFontSizeProperties.Add((normalizedType, normalizedProp, role));
+    }
+
+    /// <summary>
+    ///     为活跃 <see cref="Theme" /> 注册指定主题类型与特殊字体属性（例如 <c>ConfirmDialogTitle</c> 的展示字体）的角色字体同步。
+    /// </summary>
+    /// <param name="themeType">主题类型名称（例如 <c>"ConfirmDialogTitle"</c>）。</param>
+    /// <param name="fontRole">用于通过 <c>roleFontResolver</c> 解析字体的语义角色。</param>
+    /// <param name="fontProperty">主题字体属性名（默认 <c>"font"</c>）。</param>
+    /// <exception cref="ArgumentException"><paramref name="themeType" /> 或 <paramref name="fontProperty" /> 为空或空白时抛出。</exception>
+    public void RegisterThemeFontRole(string themeType, TRole fontRole, string fontProperty = "font")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(themeType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fontProperty);
+        var normalizedType = themeType.Trim();
+        var normalizedProp = fontProperty.Trim();
+        for (var i = 0; i < _themeFontRoles.Count; i++)
+        {
+            if (string.Equals(_themeFontRoles[i].ThemeType, normalizedType, StringComparison.Ordinal) &&
+                string.Equals(_themeFontRoles[i].PropertyName, normalizedProp, StringComparison.Ordinal))
+            {
+                _themeFontRoles[i] = (normalizedType, normalizedProp, fontRole);
+                return;
+            }
+        }
+
+        _themeFontRoles.Add((normalizedType, normalizedProp, fontRole));
+    }
+
+    /// <summary>
+    ///     注册在每次活跃 <see cref="Theme" /> 同步时执行的自定义主题同步钩子，返回释放时自动注销的句柄。
+    /// </summary>
+    /// <param name="hook">接收目标 <see cref="Theme" /> 与当前字号档位的同步回调。</param>
+    /// <returns>释放时移除该钩子的 <see cref="IDisposable" /> 句柄。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="hook" /> 为 <see langword="null" /> 时抛出。</exception>
+    public IDisposable RegisterThemeSyncHook(Action<Theme, TPreset> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        _themeSyncHooks.Add(hook);
+        return new ThemeSyncHookHandle(this, hook);
+    }
+
+    private sealed class ThemeSyncHookHandle(
+        GodotTextScaleCoordinator<TRole, TPreset> owner,
+        Action<Theme, TPreset> hook) : IDisposable
+    {
+        private bool _disposed;
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            owner._themeSyncHooks.Remove(hook);
+        }
+    }
+
+    /// <summary>
     ///     将本文字缩放协调器与 <see cref="GodotLocaleFontStack" /> 双向联动：
     ///     立即把当前档位缩放倍率同步至字体栈，此后档位变化时自动推进字体栈缩放，
     ///     且语言字体栈完成 <see cref="GodotLocaleFontStack.LocaleSynced" /> 时自动触发场景树刷新与 <see cref="FontStackSynced" />。
@@ -261,6 +356,7 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
         _disposed = true;
         UnbindFontStack();
         DetachAllTrackedNodes();
+        _themeSyncHooks.Clear();
         TextSizeChanged = null;
         FontStackSynced = null;
     }

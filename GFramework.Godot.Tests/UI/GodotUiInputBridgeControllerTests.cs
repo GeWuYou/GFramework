@@ -7,6 +7,7 @@ using Godot;
 
 namespace GFramework.Godot.Tests.UI;
 
+#pragma warning disable CS0618, GF_GODOT_0618 // Deliberately verifies v5.x obsolete GodotControllerFamily and GodotStickDeadzoneShaper compatibility.
 /// <summary>
 ///     验证 <see cref="GodotControllerFamilyDetector" />、<see cref="GodotInputGlyphResolver" />、
 ///     <see cref="GodotStickDeadzoneShaper" /> 与 <see cref="GodotUiInputBridgeController" /> 的纯逻辑行为。
@@ -177,3 +178,4 @@ public sealed class GodotUiInputBridgeControllerTests
         });
     }
 }
+#pragma warning restore CS0618, GF_GODOT_0618

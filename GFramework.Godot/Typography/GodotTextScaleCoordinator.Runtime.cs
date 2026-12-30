@@ -26,6 +26,66 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
     }
 
     /// <summary>
+    ///     为单个控件应用正交的字号角色与字体角色（字号由 <paramref name="sizeRole" /> 解析，字体由 <paramref name="fontRole" /> 解析），
+    ///     并登记可卸载的场景树生命周期追踪。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="sizeRole">用于解析像素字号的语义角色。</param>
+    /// <param name="fontRole">用于解析字体的语义角色。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void Apply(Control control, TRole sizeRole, TRole fontRole)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        var entry = GetOrCreateControlEntry(control);
+        entry.ConfigureOrthogonalRoles(sizeRole, fontRole);
+        entry.AttachSignals(control);
+        ApplyControlOverrides(control, entry, CurrentPreset);
+    }
+
+    /// <summary>
+    ///     为单个控件应用语义字号角色与自定义字体提供器（保持非均匀字号阶梯在档位切换时精确重算），
+    ///     并登记可卸载的场景树生命周期追踪。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="sizeRole">用于解析像素字号的语义角色。</param>
+    /// <param name="fontProvider">可选动态字体提供器；为空时回退至默认正文字体。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void Apply(Control control, TRole sizeRole, Func<Font?>? fontProvider)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        var entry = GetOrCreateControlEntry(control);
+        entry.ConfigureRoleWithCustomFont(sizeRole, fontProvider);
+        entry.AttachSignals(control);
+        ApplyControlOverrides(control, entry, CurrentPreset);
+    }
+
+    /// <summary>
+    ///     为单个控件应用任意正整数基准像素字号与自定义字体提供器（无需伪造语义角色枚举），
+    ///     并登记可卸载的场景树生命周期追踪以便后续档位切换或字体栈更新时同步重算。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="fontProvider">可选动态字体提供器；为空时回退至默认正文字体。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void Apply(
+        Control control,
+        int baseFontSize,
+        Func<Font?>? fontProvider,
+        int minSize = 10,
+        int maxSize = 96)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentOutOfRangeException.ThrowIfLessThan(baseFontSize, 1);
+
+        var entry = GetOrCreateControlEntry(control);
+        entry.ConfigureCustomBaseSize(baseFontSize, fontRole: null, minSize, maxSize, fontProvider);
+        entry.AttachSignals(control);
+        ApplyControlOverrides(control, entry, CurrentPreset);
+    }
+
+    /// <summary>
     ///     为单个控件应用任意正整数基准像素字号（按当前档位比例缩放并钳制）与可选角色字体，
     ///     并登记可卸载的场景树生命周期追踪，以便后续切换档位时同步重算字号。
     /// </summary>
@@ -204,6 +264,11 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
     private Font? ResolveEntryFont<TNode>(TrackedNodeEntry<TNode> entry)
         where TNode : Node
     {
+        if (entry.CustomFontProvider is { } provider)
+        {
+            return provider() ?? _defaultFontResolver?.Invoke();
+        }
+
         if (entry.UsesCustomBaseSize)
         {
             return entry.OptionalFontRole.HasValue
@@ -211,7 +276,8 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
                 : _defaultFontResolver?.Invoke();
         }
 
-        return _roleFontResolver?.Invoke(entry.Role);
+        var fontRole = entry.OptionalFontRole ?? entry.Role;
+        return _roleFontResolver?.Invoke(fontRole);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and LabelSettings.")]
@@ -291,10 +357,36 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
             ApplyThemeRegularFonts(theme, regularFont);
             theme.DefaultFontSize = defaultSize;
             ApplyThemeScaledSizes(theme, preset);
+            ApplyThemeSpecialProperties(theme, preset, regularFont);
 
             if (syncWindowTitles)
             {
                 ApplyThemeWindowTitles(theme, windowTitleSize, windowTitleFont);
+            }
+
+            for (var i = 0; i < _themeSyncHooks.Count; i++)
+            {
+                _themeSyncHooks[i](theme, preset);
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Theme special font_size and font entries.")]
+    private void ApplyThemeSpecialProperties(Theme theme, TPreset preset, Font? regularFont)
+    {
+        for (var i = 0; i < _themeFontSizeProperties.Count; i++)
+        {
+            var (themeType, propertyName, role) = _themeFontSizeProperties[i];
+            theme.SetFontSize(new StringName(propertyName), new StringName(themeType), ResolveSize(role, preset));
+        }
+
+        for (var i = 0; i < _themeFontRoles.Count; i++)
+        {
+            var (themeType, propertyName, fontRole) = _themeFontRoles[i];
+            var font = _roleFontResolver?.Invoke(fontRole) ?? regularFont;
+            if (font is not null)
+            {
+                theme.SetFont(new StringName(propertyName), new StringName(themeType), font);
             }
         }
     }
@@ -522,6 +614,11 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
             get; private set;
         }
 
+        public Func<Font?>? CustomFontProvider
+        {
+            get; private set;
+        }
+
         public int MinSize { get; private set; } = 10;
 
         public int MaxSize { get; private set; } = 96;
@@ -536,13 +633,36 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
             UsesCustomBaseSize = false;
             Role = role;
             OptionalFontRole = null;
+            CustomFontProvider = null;
         }
 
-        public void ConfigureCustomBaseSize(int baseFontSize, TRole? fontRole, int minSize, int maxSize)
+        public void ConfigureOrthogonalRoles(TRole sizeRole, TRole fontRole)
+        {
+            UsesCustomBaseSize = false;
+            Role = sizeRole;
+            OptionalFontRole = fontRole;
+            CustomFontProvider = null;
+        }
+
+        public void ConfigureRoleWithCustomFont(TRole sizeRole, Func<Font?>? customFontProvider)
+        {
+            UsesCustomBaseSize = false;
+            Role = sizeRole;
+            OptionalFontRole = null;
+            CustomFontProvider = customFontProvider;
+        }
+
+        public void ConfigureCustomBaseSize(
+            int baseFontSize,
+            TRole? fontRole,
+            int minSize,
+            int maxSize,
+            Func<Font?>? customFontProvider = null)
         {
             UsesCustomBaseSize = true;
             CustomBaseSize = baseFontSize;
             OptionalFontRole = fontRole;
+            CustomFontProvider = customFontProvider;
             MinSize = minSize;
             MaxSize = maxSize;
         }

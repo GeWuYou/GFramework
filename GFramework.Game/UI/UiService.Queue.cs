@@ -102,7 +102,32 @@ public sealed partial class UiService
     {
         var views = Array.AsReadOnly(_entries.OrderBy(static entry => entry.Options.Layer)
             .ThenBy(static entry => entry.Order).Select(ToSnapshot).ToArray());
-        Volatile.Write(ref _snapshot, new UiSnapshot(views, _busy, _stopping));
+        var next = new UiSnapshot(views, _busy, _stopping);
+        Volatile.Write(ref _snapshot, next);
+        NotifySnapshotChanged(next);
+    }
+
+    /// <summary>Notifies <see cref="SnapshotChanged" /> subscribers with per-handler exception isolation.</summary>
+    private void NotifySnapshotChanged(UiSnapshot snapshot)
+    {
+        var handlers = SnapshotChanged;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        var stackSnapshot = UiStackSnapshot.FromSnapshot(snapshot);
+        foreach (var single in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action<UiStackSnapshot>)single)(stackSnapshot);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "UI SnapshotChanged subscriber threw an unhandled exception.");
+            }
+        }
     }
 
     /// <summary>Observes cancellation cleanup without allowing cancellation callbacks to throw into their caller.</summary>

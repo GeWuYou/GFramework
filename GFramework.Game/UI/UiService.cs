@@ -62,6 +62,33 @@ public sealed partial class UiService : IUiService
     public UiSnapshot Snapshot => Volatile.Read(ref _snapshot);
 
     /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "MA0046:Use EventHandler<T> to declare events",
+        Justification = "Explicit immutable snapshot callback contract exposed for lightweight UI stack observers.")]
+    public event Action<UiStackSnapshot>? SnapshotChanged;
+
+    /// <inheritdoc />
+    public bool IsOpen(string routeKey)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return false;
+        }
+
+        var views = Snapshot.Views;
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (string.Equals(views[i].RouteKey, routeKey, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
     public Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args,
         CancellationToken cancellationToken = default) =>
         QueueAsync(ct => OpenResolvedAsync(route, UiRouteKind.Page, args, replace: false, openOptions: null, ct), cancellationToken);
@@ -121,6 +148,59 @@ public sealed partial class UiService : IUiService
     }
 
     /// <inheritdoc />
+    public Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp));
+        }
+
+        if (TryGetOwnActionHandle(out var ownHandle) &&
+            Find(ownHandle) is { } ownEntry &&
+            string.Equals(ownEntry.Route.Key, routeKey, StringComparison.Ordinal))
+        {
+            return RunOwnActionCloseAsync(
+                () => CloseGuardedAsync(ownEntry, accepted: false, value: null, cancellationToken),
+                cancellationToken);
+        }
+
+        return QueueAsync(
+            ct =>
+            {
+                var target = InFrontOrder().FirstOrDefault(
+                    entry => string.Equals(entry.Route.Key, routeKey, StringComparison.Ordinal));
+                return CloseGuardedAsync(target, accepted: false, value: null, ct);
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return QueueAsync(
+            ct => MountExternalCoreAsync(view, explicitRouteKey: null, options, ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        string routeKey,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        return QueueAsync(
+            ct => MountExternalCoreAsync(view, routeKey.Trim(), options, ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<UiOperationResult> BackAsync(CancellationToken cancellationToken = default) =>
         QueueAsync(BackCoreAsync, cancellationToken);
 
@@ -172,14 +252,22 @@ public sealed partial class UiService : IUiService
     public Task StopAsync()
     {
         RejectReentrancy();
+        Task stopTask;
+        UiSnapshot? stoppingSnapshot = null;
         lock (_queueLock)
         {
+            var wasStopping = _stopping;
             _stopping = true;
-            Volatile.Write(ref _snapshot, Snapshot with
+            if (!wasStopping)
             {
-                IsStopping = true,
-            });
-            return _stopTask ??= AppendAsync(async _ =>
+                stoppingSnapshot = Snapshot with
+                {
+                    IsStopping = true,
+                };
+                Volatile.Write(ref _snapshot, stoppingSnapshot);
+            }
+
+            stopTask = _stopTask ??= AppendAsync(async _ =>
             {
                 var errors = new List<Exception>();
                 try
@@ -213,6 +301,13 @@ public sealed partial class UiService : IUiService
                 return true;
             }, CancellationToken.None);
         }
+
+        if (stoppingSnapshot is not null)
+        {
+            NotifySnapshotChanged(stoppingSnapshot);
+        }
+
+        return stopTask;
     }
 
     /// <inheritdoc />

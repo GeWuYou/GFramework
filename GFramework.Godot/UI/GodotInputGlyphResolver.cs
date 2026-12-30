@@ -3,6 +3,7 @@
 
 namespace GFramework.Godot.UI;
 
+#pragma warning disable CS0618 // Legacy GodotControllerFamily glyph resolver; scheduled for removal in v6.0.0.
 /// <summary>
 ///     按动作名称与当前控制器家族动态解析按键提示图标键（Glyph Key），支持按家族显式覆写、默认动作回退及规范化前缀回退。
 /// </summary>
@@ -88,3 +89,4 @@ public sealed class GodotInputGlyphResolver
         };
     }
 }
+#pragma warning restore CS0618

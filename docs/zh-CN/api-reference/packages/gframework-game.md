@@ -1415,15 +1415,20 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager? pause, ILogger<UiService>? logger, IEnumerable<IUiGuard>? guards)` | — |
 | 属性 | `UiSnapshot Snapshot { get; }` | 继承自基类或接口文档。 |
+| 方法 | `bool IsOpen(string routeKey)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, string routeKey, UiRouteOptions? options, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, UiRouteOptions? options, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
+| 事件 | `event Action<UiStackSnapshot>? SnapshotChanged` | 继承自基类或接口文档。 |

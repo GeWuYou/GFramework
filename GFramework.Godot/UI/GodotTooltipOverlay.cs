@@ -31,6 +31,12 @@ public partial class GodotTooltipOverlay : CanvasLayer
     /// <summary>获取底层纯托管悬停状态机。</summary>
     public TooltipHoverStateMachine StateMachine { get; } = new();
 
+    /// <summary>获取内部提示面板节点；在 <see cref="_Ready" /> 前或已释放时返回 <see langword="null" />。</summary>
+    public PanelContainer? Panel => _panel is not null && GodotObject.IsInstanceValid(_panel) ? _panel : null;
+
+    /// <summary>获取当前提示覆盖层是否处于可见展示状态。</summary>
+    public bool IsTooltipVisible => StateMachine.IsVisible && Panel is { Visible: true };
+
     /// <summary>获取或设置首次悬停延迟（秒，默认 <c>0.35</c>）。</summary>
     public double HoverDelaySeconds
     {
@@ -111,6 +117,93 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
     /// <summary>获取或设置是否在存在 <see cref="AttachAutoHover(Control, Func{string}, Func{string?}?, bool)" /> 注册项时自动轮询 <c>Viewport.GuiGetHoveredControl()</c>（默认 <see langword="true" />）。</summary>
     public bool AutoWatchHoveredControl { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置是否启用全局 <see cref="Control.TooltipText" /> 自动悬停侦测（默认 <see langword="false" />，显式开启后
+    ///     自动沿悬停控件祖先链查找首个非空 <c>TooltipText</c> 并在本主题化覆盖层中渲染）。
+    /// </summary>
+    public bool WatchGlobalTooltipText
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置自动悬停提示是否跟随鼠标光标定位（默认 <see langword="false" />，使用锚点控件矩形）。
+    /// </summary>
+    public bool FollowCursor
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置启用 <see cref="FollowCursor" /> 时相对鼠标位置的虚拟锚点尺寸偏移（默认 <c>(14, 18)</c>）。
+    /// </summary>
+    public Vector2 CursorOffset { get; set; } = new(14f, 18f);
+
+    /// <summary>
+    ///     获取或设置当用户按下鼠标按键或键盘按键时是否自动隐藏当前可见提示（默认 <see langword="true" />）。
+    /// </summary>
+    public bool DismissOnInput { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置在视口拖拽操作（<c>Viewport.GuiIsDragging()</c>）或鼠标按住期间是否自动隐藏提示（默认 <see langword="true" />）。
+    /// </summary>
+    public bool DismissWhileDragging { get; set; } = true;
+
+    /// <summary>
+    ///     计算跟随光标模式下的虚拟锚点矩形（纯托管数学函数）。
+    /// </summary>
+    /// <param name="cursorPosition">当前视口鼠标坐标。</param>
+    /// <param name="cursorOffset">虚拟光标占位偏移（非有限或负值将被夹取至不小于 0）。</param>
+    /// <returns>供定位器使用的光标锚点矩形。</returns>
+    public static Rect2 ComputeCursorAnchorRect(Vector2 cursorPosition, Vector2 cursorOffset)
+    {
+        var safeX = float.IsFinite(cursorPosition.X) ? cursorPosition.X : 0f;
+        var safeY = float.IsFinite(cursorPosition.Y) ? cursorPosition.Y : 0f;
+        var offX = float.IsFinite(cursorOffset.X) ? MathF.Max(0f, cursorOffset.X) : 0f;
+        var offY = float.IsFinite(cursorOffset.Y) ? MathF.Max(0f, cursorOffset.Y) : 0f;
+        return new Rect2(safeX, safeY, offX, offY);
+    }
+
+    /// <summary>
+    ///     判定在收到按键/鼠标点击输入事件时是否应主动收起当前提示（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="dismissOnInput">是否启用了点击/按键自动收起。</param>
+    /// <param name="isVisible">提示当前是否处于可见状态。</param>
+    /// <param name="isDismissingEvent">输入事件是否为鼠标按下或非回声按键按下。</param>
+    /// <returns>应当立即隐藏提示返回 <see langword="true" />。</returns>
+    internal static bool ShouldDismissTooltipOnInput(bool dismissOnInput, bool isVisible, bool isDismissingEvent) =>
+        dismissOnInput && isVisible && isDismissingEvent;
+
+    /// <summary>
+    ///     从悬停节点向上遍历祖先链，查找首个具备非空提示文案的节点（纯托管可测试辅助，供全局 <c>TooltipText</c> 侦测使用）。
+    /// </summary>
+    /// <typeparam name="TNode">节点抽象类型。</typeparam>
+    /// <param name="hovered">当前悬停叶子节点。</param>
+    /// <param name="getParent">获取父节点的委托。</param>
+    /// <param name="tryGetTooltipText">提取节点有效非空提示文案的委托。</param>
+    /// <returns>命中的节点及其文案；未命中返回 <c>(null, string.Empty)</c>。</returns>
+    internal static (TNode? Target, string Text) FindGlobalTooltipTarget<TNode>(
+        TNode? hovered,
+        Func<TNode, TNode?> getParent,
+        Func<TNode, string?> tryGetTooltipText)
+        where TNode : class
+    {
+        ArgumentNullException.ThrowIfNull(getParent);
+        ArgumentNullException.ThrowIfNull(tryGetTooltipText);
+        for (var cursor = hovered; cursor is not null; cursor = getParent(cursor))
+        {
+            var text = tryGetTooltipText(cursor);
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return (cursor, text);
+            }
+        }
+
+        return (null, string.Empty);
+    }
 
     /// <summary>
     ///     计算规范化后的提示框最小宽度与最大宽度边界（纯托管数学函数），
@@ -357,10 +450,30 @@ public partial class GodotTooltipOverlay : CanvasLayer
     }
 
     /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent runtime.")]
+    public override void _Input(InputEvent @event)
+    {
+        var isDismissingEvent = @event is InputEventMouseButton { Pressed: true }
+            or InputEventKey { Pressed: true, Echo: false };
+        if (ShouldDismissTooltipOnInput(DismissOnInput, StateMachine.IsVisible, isDismissingEvent))
+        {
+            HideActiveAutoHoverTooltip();
+        }
+    }
+
+    /// <inheritdoc />
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Viewport runtime.")]
     public override void _Process(double delta)
     {
-        if (AutoWatchHoveredControl && _autoHoverEntries.Count > 0)
+        var viewport = GetViewport();
+        if (DismissWhileDragging &&
+            viewport is not null &&
+            GodotObject.IsInstanceValid(viewport) &&
+            viewport.GuiIsDragging())
+        {
+            HideActiveAutoHoverTooltip();
+        }
+        else if ((AutoWatchHoveredControl && _autoHoverEntries.Count > 0) || WatchGlobalTooltipText)
         {
             UpdateAutoHoverWatch();
         }
@@ -452,38 +565,13 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Viewport and Control runtime.")]
     private void UpdateAutoHoverWatch()
     {
-        var hovered = GetViewport()?.GuiGetHoveredControl();
-        var matched = hovered is not null && GodotObject.IsInstanceValid(hovered)
-            ? FindMatchingAutoHoverTarget<Node>(
-                hovered,
-                static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
-                node => node is Control candidate &&
-                        GodotObject.IsInstanceValid(candidate) &&
-                        candidate.IsVisibleInTree() &&
-                        _autoHoverEntries.ContainsKey(candidate)) as Control
-            : null;
-
-        if (matched is not null && _autoHoverEntries.TryGetValue(matched, out var entry))
+        var viewport = GetViewport();
+        var hovered = viewport?.GuiGetHoveredControl();
+        if (hovered is not null &&
+            GodotObject.IsInstanceValid(hovered) &&
+            TryResolveHoveredTooltip(hovered, out var matched, out var body, out var title, out var useRich))
         {
-            var body = entry.BodyProvider() ?? string.Empty;
-            var title = entry.TitleProvider?.Invoke();
-            var useRich = entry.UseRichText || UseRichTextBody;
-            var anchorRect = matched.GetGlobalRect();
-            var targetChanged = !ReferenceEquals(_activeAutoHoverTarget, matched);
-
-            if (!ShouldDispatchAutoHoverUpdate(_lastAutoHoverDispatch, matched, body, title, useRich, anchorRect))
-            {
-                return;
-            }
-
-            _activeAutoHoverTarget = matched;
-            _lastAutoHoverDispatch = new AutoHoverDispatchState(matched, body, title, useRich, anchorRect);
-            if (targetChanged && _overlayTheme is null && InheritThemeFromAnchor)
-            {
-                ApplyThemeToPanel(ResolveEffectiveTheme(matched));
-            }
-
-            ShowAtRect(matched, body, anchorRect, title, useRich);
+            DispatchAutoHoverTooltip(viewport, matched, body, title, useRich);
             return;
         }
 
@@ -494,6 +582,97 @@ public partial class GodotTooltipOverlay : CanvasLayer
             _lastAutoHoverDispatch = null;
             HideTooltip(previous);
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    private bool TryResolveHoveredTooltip(
+        Control hovered,
+        out Control matched,
+        out string body,
+        out string? title,
+        out bool useRich)
+    {
+        if (AutoWatchHoveredControl && _autoHoverEntries.Count > 0)
+        {
+            var autoMatched = FindMatchingAutoHoverTarget<Node>(
+                hovered,
+                static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
+                node => node is Control candidate &&
+                        GodotObject.IsInstanceValid(candidate) &&
+                        candidate.IsVisibleInTree() &&
+                        _autoHoverEntries.ContainsKey(candidate)) as Control;
+            if (autoMatched is not null && _autoHoverEntries.TryGetValue(autoMatched, out var entry))
+            {
+                matched = autoMatched;
+                body = entry.BodyProvider() ?? string.Empty;
+                title = entry.TitleProvider?.Invoke();
+                useRich = entry.UseRichText || UseRichTextBody;
+                return true;
+            }
+        }
+
+        if (WatchGlobalTooltipText)
+        {
+            var (globalTarget, globalText) = FindGlobalTooltipTarget<Node>(
+                hovered,
+                static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
+                static node => node is Control candidate &&
+                               GodotObject.IsInstanceValid(candidate) &&
+                               candidate.IsVisibleInTree() &&
+                               !string.IsNullOrWhiteSpace(candidate.TooltipText)
+                    ? candidate.TooltipText
+                    : null);
+            if (globalTarget is Control globalControl)
+            {
+                matched = globalControl;
+                body = globalText;
+                title = null;
+                useRich = UseRichTextBody;
+                return true;
+            }
+        }
+
+        matched = null!;
+        body = string.Empty;
+        title = null;
+        useRich = UseRichTextBody;
+        return false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Viewport and Control runtime.")]
+    private void DispatchAutoHoverTooltip(
+        Viewport? viewport,
+        Control matched,
+        string body,
+        string? title,
+        bool useRich)
+    {
+        var anchorRect = FollowCursor && viewport is not null && GodotObject.IsInstanceValid(viewport)
+            ? ComputeCursorAnchorRect(viewport.GetMousePosition(), CursorOffset)
+            : matched.GetGlobalRect();
+        var targetChanged = !ReferenceEquals(_activeAutoHoverTarget, matched);
+
+        if (!ShouldDispatchAutoHoverUpdate(_lastAutoHoverDispatch, matched, body, title, useRich, anchorRect))
+        {
+            return;
+        }
+
+        _activeAutoHoverTarget = matched;
+        _lastAutoHoverDispatch = new AutoHoverDispatchState(matched, body, title, useRich, anchorRect);
+        if (targetChanged && _overlayTheme is null && InheritThemeFromAnchor)
+        {
+            ApplyThemeToPanel(ResolveEffectiveTheme(matched));
+        }
+
+        ShowAtRect(matched, body, anchorRect, title, useRich);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Hides active hover or global tooltip state.")]
+    private void HideActiveAutoHoverTooltip()
+    {
+        _activeAutoHoverTarget = null;
+        _lastAutoHoverDispatch = null;
+        HideTooltip();
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]

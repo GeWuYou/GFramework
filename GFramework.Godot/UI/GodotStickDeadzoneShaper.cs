@@ -6,6 +6,7 @@ namespace GFramework.Godot.UI;
 /// <summary>
 ///     提供摇杆单轴与二维径向死区整形、外圈饱和重映射与非线性响应曲线计算。
 /// </summary>
+[Obsolete("Use ControllerGlyphFamily / GamepadStickMath; scheduled for removal in v6.0.0.")]
 public static class GodotStickDeadzoneShaper
 {
     /// <summary>默认内圈死区阈值。</summary>

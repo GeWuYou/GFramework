@@ -14,6 +14,7 @@ namespace GFramework.Godot.Input;
 /// </summary>
 public static class GodotGamepadGlyphFormatting
 {
+#pragma warning disable CS0618 // Legacy GodotControllerFamily conversion bridge; scheduled for removal in v6.0.0.
     /// <summary>
     ///     将 <see cref="GodotControllerFamily" /> 转换为对应的 <see cref="ControllerGlyphFamily" />（Steam Deck 映射为 Xbox ABXY 布局）。
     /// </summary>
@@ -25,6 +26,7 @@ public static class GodotGamepadGlyphFormatting
         GodotControllerFamily.Nintendo => ControllerGlyphFamily.Nintendo,
         _ => ControllerGlyphFamily.Xbox,
     };
+#pragma warning restore CS0618
 
     /// <summary>
     ///     按指定手柄布局家族格式化手柄按键文本（例如 <see cref="JoyButton.A" /> 在 Xbox 下为 <c>"A"</c>，PlayStation 下为 <c>"Cross"</c>/<c>"✕"</c>，Nintendo 下为 <c>"B"</c>）。

@@ -1316,15 +1316,20 @@ Standalone UI runtime with explicit factories, host, dispatcher and optional pau
 | --- | --- | --- |
 | Constructor | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager? pause, ILogger<UiService>? logger, IEnumerable<IUiGuard>? guards)` | Creates an independent UI host. Dependencies are externally owned; view leases are service-owned. |
 | Property | `UiSnapshot Snapshot { get; }` | Inherited documentation. |
+| Method | `bool IsOpen(string routeKey)` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, string routeKey, UiRouteOptions? options, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, UiRouteOptions? options, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
+| Event | `event Action<UiStackSnapshot>? SnapshotChanged` | Inherited documentation. |

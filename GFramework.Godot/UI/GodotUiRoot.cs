@@ -38,7 +38,7 @@ public partial class GodotUiRoot : Node, IUiHost
     }
 
     /// <summary>
-    ///     获取或设置关联到当前 UI 根节点的 <see cref="GodotUiInputBridge" /> 实例（由 <see cref="Host.GodotRuntimeExtensions.AddGodotGameRuntime" /> 自动写入，
+    ///     获取或设置关联到当前 UI 根节点的 <see cref="GodotUiInputBridge" /> 实例（由 <see cref="Host.GodotRuntimeExtensions" /> 自动写入，
     ///     也支持手动挂载桥接节点时由宿主写入，避免通过节点名称查找场景树）。当底层原生节点已释放或已入删除队列时自动返回 <see langword="null" />。
     /// </summary>
     public GodotUiInputBridge? InputBridge

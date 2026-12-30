@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Setting;
 
 namespace GFramework.Godot.UI.Settings;
 
 /// <summary>
 ///     可复用的标签页式 Godot 设置弹窗外壳容器：
+///     实现 <see cref="IUiActionTarget" />、<see cref="IGodotUiInitialFocus" /> 与 <see cref="IGodotUiLifecycle" />，
 ///     通过 <see cref="IGameSettingsSection" /> 或跨分组共享草稿 <see cref="IGameSettingsSection{TDraft}" />
 ///     插件化承载音频、画面、键位、无障碍与语言分组，并在 <see cref="_Ready" /> 中延迟构建节点树、
 ///     在 <see cref="_ExitTree" /> 中完整反订阅信号与取消在途操作，杜绝构造函数建节点与 <c>async void</c> 信号处理。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and wires Godot UI signals.")]
-public partial class GodotSettingsShell : PanelContainer
+public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodotUiInitialFocus, IGodotUiLifecycle
 {
     private readonly SettingsShellController _controller = new();
     private readonly SettingsRowFactory _rowFactory;
@@ -27,6 +29,7 @@ public partial class GodotSettingsShell : PanelContainer
     private Button? _resetButton;
     private Button? _revertButton;
     private Button? _applyButton;
+    private Button? _closeButton;
     private Task _pendingOperationTask = Task.CompletedTask;
 
     /// <summary>
@@ -44,6 +47,7 @@ public partial class GodotSettingsShell : PanelContainer
     public GodotSettingsShell(GodotSettingsShellOptions? options)
     {
         _options = options ?? new GodotSettingsShellOptions();
+        ConfirmUnsavedChangesAsync = _options.ConfirmUnsavedChangesAsync;
         _rowFactory = new SettingsRowFactory(_options.RowFactoryOptions);
         _treeLifecycle = new SettingsShellTreeLifecycle(
             BuildVisualTree,
@@ -55,6 +59,19 @@ public partial class GodotSettingsShell : PanelContainer
 
     /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
     public event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed;
+
+    /// <summary>当设置外壳已完成未保存检查并请求宿主关闭当前设置界面时触发。</summary>
+    public event EventHandler? CloseRequested;
+
+    /// <summary>
+    ///     获取或设置存在未保存修改并请求关闭时触发的可选三态确认委托；
+    ///     默认初始化自 <see cref="GodotSettingsShellOptions.ConfirmUnsavedChangesAsync" />。
+    /// </summary>
+    public Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync
+    {
+        get;
+        set;
+    }
 
     /// <summary>获取内部纯逻辑设置外壳协调器。</summary>
     public SettingsShellController Controller => _controller;
@@ -93,9 +110,162 @@ public partial class GodotSettingsShell : PanelContainer
         {
             _treeLifecycle.OnPermanentDestroy();
         }
+        else if (what == NotificationResized && _options.ClampToViewport && _treeLifecycle.IsTreeBuilt)
+        {
+            ClampToViewportIfEnabled();
+        }
 
         base._Notification(what);
     }
+
+    /// <inheritdoc />
+    public Control? GetInitialFocusControl()
+    {
+        if (_controller.ActiveSection is { } active &&
+            _sectionViews.TryGetValue(active.SectionId, out var activeView) &&
+            GodotObject.IsInstanceValid(activeView))
+        {
+            var focusables = GodotFocusHelper.CollectFocusableControls(activeView);
+            if (focusables.Count > 0)
+            {
+                return focusables[0];
+            }
+        }
+
+        if (_tabBar is not null && GodotFocusHelper.CanReceiveFocus(_tabBar))
+        {
+            return _tabBar;
+        }
+
+        if (_applyButton is not null && GodotFocusHelper.CanReceiveFocus(_applyButton))
+        {
+            return _applyButton;
+        }
+
+        if (_revertButton is not null && GodotFocusHelper.CanReceiveFocus(_revertButton))
+        {
+            return _revertButton;
+        }
+
+        return _closeButton is not null && GodotFocusHelper.CanReceiveFocus(_closeButton) ? _closeButton : null;
+    }
+
+    /// <inheritdoc />
+    public Task OpenAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RefreshAll();
+        RefreshLocalizedTexts();
+        ClampToViewportIfEnabled();
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public async Task CloseAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var pending = _pendingOperationTask;
+        if (!pending.IsCompleted)
+        {
+            await pending.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default)
+    {
+        if (action != UiInputAction.Cancel)
+        {
+            return Task.FromResult(false);
+        }
+
+        return HandleCancelActionAsync(cancellationToken);
+    }
+
+    /// <summary>
+    ///     异步请求关闭设置外壳：按“活动分组/忙碌拦截 -> 未保存确认回调或回滚策略 -> 触发 <see cref="CloseRequested" />”执行。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>允许关闭并已触发 <see cref="CloseRequested" /> 时返回 <see langword="true" />；被取消或拦截保持打开返回 <see langword="false" />。</returns>
+    public async Task<bool> RequestCloseAsync(CancellationToken cancellationToken = default)
+    {
+        var consumed = await HandleCancelActionAsync(cancellationToken).ConfigureAwait(true);
+        return !consumed;
+    }
+
+    /// <summary>
+    ///     执行取消/关闭决策状态机（纯托管可测试辅助）：
+    ///     返回值遵循 <see cref="IUiActionTarget.HandleActionAsync" /> 语义——返回 <see langword="true" /> 表示动作已被外壳内部消费（应保持弹窗打开），
+    ///     返回 <see langword="false" /> 表示可以安全关闭并触发 <paramref name="onCloseRequested" />。
+    /// </summary>
+    /// <param name="controller">内部设置外壳控制器。</param>
+    /// <param name="revertUnsavedChangesOnCancel">无确认回调时，存在未保存变更是否先回滚草稿。</param>
+    /// <param name="confirmUnsavedChangesAsync">可选三态未保存确认回调。</param>
+    /// <param name="onCloseRequested">允许关闭时触发的通知回调。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>保持弹窗打开（已消费 Cancel）返回 <see langword="true" />；可关闭弹窗返回 <see langword="false" />。</returns>
+    internal static async Task<bool> EvaluateCancelActionCoreAsync(
+        SettingsShellController controller,
+        bool revertUnsavedChangesOnCancel,
+        Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+        Action? onCloseRequested,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        if (controller.HandleCancelInput())
+        {
+            return true;
+        }
+
+        if (!controller.HasUnsavedChanges)
+        {
+            onCloseRequested?.Invoke();
+            return false;
+        }
+
+        if (confirmUnsavedChangesAsync is not null)
+        {
+            var decision = await confirmUnsavedChangesAsync().ConfigureAwait(true);
+            switch (decision)
+            {
+                case SettingsCloseDecision.SaveAndClose:
+                    if (!await controller.TryApplyAllAsync(cancellationToken).ConfigureAwait(true))
+                    {
+                        return true;
+                    }
+
+                    onCloseRequested?.Invoke();
+                    return false;
+                case SettingsCloseDecision.DiscardAndClose:
+                    if (!await controller.TryRevertAllAsync(cancellationToken).ConfigureAwait(true))
+                    {
+                        return true;
+                    }
+
+                    onCloseRequested?.Invoke();
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        if (revertUnsavedChangesOnCancel)
+        {
+            _ = await controller.TryRevertAllAsync(cancellationToken).ConfigureAwait(true);
+            return true;
+        }
+
+        onCloseRequested?.Invoke();
+        return false;
+    }
+
+    private Task<bool> HandleCancelActionAsync(CancellationToken cancellationToken) =>
+        EvaluateCancelActionCoreAsync(
+            _controller,
+            _options.RevertUnsavedChangesOnCancel,
+            ConfirmUnsavedChangesAsync,
+            () => CloseRequested?.Invoke(this, EventArgs.Empty),
+            cancellationToken);
 
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
@@ -202,6 +372,11 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void BuildVisualTree()
     {
+        if (!string.IsNullOrWhiteSpace(_options.PanelThemeTypeVariation))
+        {
+            ThemeTypeVariation = _options.PanelThemeTypeVariation;
+        }
+
         var rootBox = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -213,12 +388,17 @@ public partial class GodotSettingsShell : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
+        if (!string.IsNullOrWhiteSpace(_options.TabBarThemeTypeVariation))
+        {
+            _tabBar.ThemeTypeVariation = _options.TabBarThemeTypeVariation;
+        }
 
         (_scrollContainer, _contentHost) = BuildScrollRegion();
-        var (footer, resetButton, revertButton, applyButton) = BuildFooter();
+        var (footer, resetButton, revertButton, applyButton, closeButton) = BuildFooter();
         _resetButton = resetButton;
         _revertButton = revertButton;
         _applyButton = applyButton;
+        _closeButton = closeButton;
 
         rootBox.AddChild(_tabBar);
         rootBox.AddChild(_scrollContainer);
@@ -232,6 +412,7 @@ public partial class GodotSettingsShell : PanelContainer
         DisplaySection(_controller.ActiveSection);
         RefreshFooterTexts();
         UpdateControlStates();
+        ClampToViewportIfEnabled();
     }
 
     private void WireSignalsAndEvents()
@@ -240,6 +421,7 @@ public partial class GodotSettingsShell : PanelContainer
         _resetButton?.Pressed += OnResetPressed;
         _revertButton?.Pressed += OnRevertPressed;
         _applyButton?.Pressed += OnApplyPressed;
+        _closeButton?.Pressed += OnClosePressed;
 
         _controller.SectionsChanged += OnSectionsChanged;
         _controller.ActiveSectionChanged += OnActiveSectionChanged;
@@ -270,6 +452,11 @@ public partial class GodotSettingsShell : PanelContainer
             _applyButton.Pressed -= OnApplyPressed;
         }
 
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Pressed -= OnClosePressed;
+        }
+
         _controller.SectionsChanged -= OnSectionsChanged;
         _controller.ActiveSectionChanged -= OnActiveSectionChanged;
         _controller.DirtyStateChanged -= OnDirtyOrBusyStateChanged;
@@ -277,7 +464,7 @@ public partial class GodotSettingsShell : PanelContainer
         _controller.OperationFailed -= OnControllerOperationFailed;
     }
 
-    private static (ScrollContainer Scroll, MarginContainer Host) BuildScrollRegion()
+    private (ScrollContainer Scroll, MarginContainer Host) BuildScrollRegion()
     {
         var scroll = new ScrollContainer
         {
@@ -291,11 +478,17 @@ public partial class GodotSettingsShell : PanelContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
+        var rightPad = Math.Max(0, _options.ScrollPaddingRight);
+        if (rightPad > 0)
+        {
+            host.AddThemeConstantOverride("margin_right", rightPad);
+        }
+
         scroll.AddChild(host);
         return (scroll, host);
     }
 
-    private (HBoxContainer Footer, Button ResetButton, Button RevertButton, Button ApplyButton) BuildFooter()
+    private (HBoxContainer Footer, Button ResetButton, Button RevertButton, Button ApplyButton, Button? CloseButton) BuildFooter()
     {
         var footer = new HBoxContainer
         {
@@ -303,33 +496,56 @@ public partial class GodotSettingsShell : PanelContainer
         };
         footer.AddThemeConstantOverride("separation", _options.FooterSeparation);
 
-        var resetButton = new Button
-        {
-            Text = ResolveResetButtonText(),
-            Disabled = true,
-        };
-
+        var resetButton = CreateFooterButton(ResolveResetButtonText(), _options.ResetSectionButtonThemeTypeVariation, disabled: true);
         var spacer = new Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-
-        var revertButton = new Button
-        {
-            Text = ResolveRevertButtonText(),
-        };
-
-        var applyButton = new Button
-        {
-            Text = ResolveApplyButtonText(),
-            Disabled = true,
-        };
+        var revertButton = CreateFooterButton(ResolveRevertButtonText(), _options.RevertButtonThemeTypeVariation, disabled: false);
+        var applyButton = CreateFooterButton(ResolveApplyButtonText(), _options.ApplyButtonThemeTypeVariation, disabled: true);
+        Button? closeButton = null;
 
         footer.AddChild(resetButton);
         footer.AddChild(spacer);
         footer.AddChild(revertButton);
         footer.AddChild(applyButton);
-        return (footer, resetButton, revertButton, applyButton);
+
+        if (_options.ShowCloseButton)
+        {
+            closeButton = CreateFooterButton(ResolveCloseButtonText(), _options.CloseButtonThemeTypeVariation, disabled: false);
+            footer.AddChild(closeButton);
+        }
+
+        return (footer, resetButton, revertButton, applyButton, closeButton);
+    }
+
+    private static Button CreateFooterButton(string text, string? themeVariation, bool disabled)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Disabled = disabled,
+        };
+        if (!string.IsNullOrWhiteSpace(themeVariation))
+        {
+            button.ThemeTypeVariation = themeVariation;
+        }
+
+        return button;
+    }
+
+    private void ClampToViewportIfEnabled()
+    {
+        if (!_options.ClampToViewport || !IsInsideTree())
+        {
+            return;
+        }
+
+        _ = GodotUiLayoutMeasure.ClampAndResetModal(
+            this,
+            _options.ViewportPreferredSize,
+            _options.ViewportMargin,
+            _options.CenterInViewport);
     }
 
     private void RebuildTabs()
@@ -386,6 +602,11 @@ public partial class GodotSettingsShell : PanelContainer
         if (_resetButton is not null && GodotObject.IsInstanceValid(_resetButton))
         {
             _resetButton.Text = ResolveResetButtonText();
+        }
+
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Text = ResolveCloseButtonText();
         }
     }
 
@@ -446,6 +667,11 @@ public partial class GodotSettingsShell : PanelContainer
             _resetButton.Disabled = busy || _controller.ActiveSection is null;
         }
 
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Disabled = busy;
+        }
+
         if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
         {
             for (var i = 0; i < _tabBar.TabCount; i++)
@@ -497,6 +723,9 @@ public partial class GodotSettingsShell : PanelContainer
     private string ResolveResetButtonText() =>
         _options.ResetSectionButtonTextProvider?.Invoke() ?? _options.ResetSectionButtonText;
 
+    private string ResolveCloseButtonText() =>
+        _options.CloseButtonTextProvider?.Invoke() ?? _options.CloseButtonText;
+
     private void OnTabSelected(long tabIndex) => _controller.SelectSection((int)tabIndex);
 
     private void OnSectionsChanged(object? sender, EventArgs e)
@@ -521,4 +750,6 @@ public partial class GodotSettingsShell : PanelContainer
     private void OnRevertPressed() => StartObservedOperation(_controller.TryRevertAllAsync);
 
     private void OnResetPressed() => StartObservedOperation(_controller.TryResetActiveSectionAsync);
+
+    private void OnClosePressed() => StartObservedOperation(RequestCloseAsync);
 }

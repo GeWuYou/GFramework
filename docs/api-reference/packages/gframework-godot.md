@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 375 |
+| Documented Types | 386 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -40,15 +40,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
 | [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 11 |
-| [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
+| [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 35 |
 | [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
 | [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 1 |
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
-| [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 9 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 83 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 32 |
+| [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 86 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 33 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -1908,6 +1908,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName QuitTree` | Cached name for the 'QuitTree' method. |
 | Field | `static readonly StringName ReconcileFocusIfNeeded` | Cached name for the 'ReconcileFocusIfNeeded' method. |
 | Field | `static readonly StringName RequestQuit` | Cached name for the 'RequestQuit' method. |
+| Field | `static readonly StringName TryGetSceneMountRoot` | Cached name for the 'TryGetSceneMountRoot' method. |
 | Field | `static readonly StringName UpdateApplicationFocus` | Cached name for the 'UpdateApplicationFocus' method. |
 
 ### `GodotGameHost.PropertyName` {#type-gframework-godot-host-godotgamehost-propertyname}
@@ -1978,6 +1979,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost uiRoot, Func<IServiceProvider, ISceneFactory> sceneFactoryProvider, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, GodotRuntimeOptions? options)` | — |
+| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, GodotRuntimeOptions? options)` | — |
 | Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation, GodotRuntimeOptions? options)` | — |
 
 ### `GodotRuntimeOptions` {#type-gframework-godot-host-godotruntimeoptions}
@@ -1987,8 +1990,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotRuntimeOptions()` | — |
+| Property | `bool BindSceneMountRootToGameplayPause { get; set; }` | — |
+| Property | `bool PauseDuringTransition { get; set; }` | — |
 | Property | `bool WireUiInputBridge { get; set; }` | — |
 | Property | `GodotUiInputBridgeOptions UiInputBridge { get; set; }` | — |
+| Property | `PauseGroup TransitionPauseGroup { get; set; }` | — |
 
 ### `GodotThemeSync` {#type-gframework-godot-host-godotthemesync}
 
@@ -3033,6 +3039,101 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `double SkipFadeOutSeconds { get; init; }` | — |
 | Property | `SplashSlideTiming Default { get; }` | — |
 | Property | `SplashSlideTiming Quick { get; }` | — |
+
+### `TechStackSplashCanvas` {#type-gframework-godot-scene-techstacksplashcanvas}
+
+`public class TechStackSplashCanvas`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TechStackSplashCanvas()` | — |
+| Constructor | `TechStackSplashCanvas(Texture2D? engineIcon, Texture2D? frameworkIcon, string poweredByText, string engineText, string frameworkText, TechStackSplashOptions? options)` | — |
+| Property | `string EngineText { get; }` | — |
+| Property | `string FrameworkText { get; }` | — |
+| Property | `string PoweredByText { get; }` | — |
+| Property | `TechStackSplashOptions Options { get; }` | — |
+| Method | `float ComputeEntranceOffsetY(SplashSlideProgress progress, float scale)` | — |
+| Method | `float ComputeLayoutScale(Vector2 canvasSize)` | — |
+| Method | `GodotSplashSlide CreateSlide(SplashSlideTiming? timing, bool allowSkip, Texture2D? engineIcon, Texture2D? frameworkIcon, string poweredByText, string engineText, string frameworkText, TechStackSplashOptions? options)` | — |
+| Method | `void _Draw()` | Inherited documentation. |
+| Method | `void ApplyProgress(SplashSlideProgress progress)` | — |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Field | `const string DefaultEngineText` | — |
+| Field | `const string DefaultFrameworkText` | — |
+| Field | `const string DefaultPoweredByText` | — |
+
+### `TechStackSplashCanvas.GodotInternal` {#type-gframework-godot-scene-techstacksplashcanvas-godotinternal}
+
+`protected static class TechStackSplashCanvas.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `TechStackSplashCanvas.MethodName` {#type-gframework-godot-scene-techstacksplashcanvas-methodname}
+
+`public class TechStackSplashCanvas.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _Draw` | Cached name for the '_Draw' method. |
+| Field | `static readonly StringName ComputeLayoutScale` | Cached name for the 'ComputeLayoutScale' method. |
+| Field | `static readonly StringName DrawBrandPair` | Cached name for the 'DrawBrandPair' method. |
+| Field | `static readonly StringName DrawLockupRow` | Cached name for the 'DrawLockupRow' method. |
+| Field | `static readonly StringName DrawMicroLabel` | Cached name for the 'DrawMicroLabel' method. |
+| Field | `static readonly StringName DrawSeparator` | Cached name for the 'DrawSeparator' method. |
+| Field | `static readonly StringName DrawTrackedString` | Cached name for the 'DrawTrackedString' method. |
+| Field | `static readonly StringName MeasureTrackedWidth` | Cached name for the 'MeasureTrackedWidth' method. |
+
+### `TechStackSplashCanvas.PropertyName` {#type-gframework-godot-scene-techstacksplashcanvas-propertyname}
+
+`public class TechStackSplashCanvas.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _engineIcon` | Cached name for the '_engineIcon' field. |
+| Field | `static readonly StringName _engineText` | Cached name for the '_engineText' field. |
+| Field | `static readonly StringName _frameworkIcon` | Cached name for the '_frameworkIcon' field. |
+| Field | `static readonly StringName _frameworkText` | Cached name for the '_frameworkText' field. |
+| Field | `static readonly StringName _poweredByText` | Cached name for the '_poweredByText' field. |
+| Field | `static readonly StringName EngineText` | Cached name for the 'EngineText' property. |
+| Field | `static readonly StringName FrameworkText` | Cached name for the 'FrameworkText' property. |
+| Field | `static readonly StringName PoweredByText` | Cached name for the 'PoweredByText' property. |
+
+### `TechStackSplashCanvas.SignalName` {#type-gframework-godot-scene-techstacksplashcanvas-signalname}
+
+`public class TechStackSplashCanvas.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `TechStackSplashOptions` {#type-gframework-godot-scene-techstacksplashoptions}
+
+`public sealed class TechStackSplashOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TechStackSplashOptions()` | — |
+| Property | `Color DividerColor { get; init; }` | — |
+| Property | `Color IconModulate { get; init; }` | — |
+| Property | `Color PrimaryTextColor { get; init; }` | — |
+| Property | `Color SubtitleTextColor { get; init; }` | — |
+| Property | `Font? FontOverride { get; init; }` | — |
+| Property | `string? SeparatorText { get; init; }` | — |
+| Method | `TechStackSplashOptions FromThemeTokens(GodotThemeTokens tokens)` | — |
 
 ## `GFramework.Godot.Setting` {#ns-gframework-godot-setting}
 
@@ -4129,19 +4230,25 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int TrackedControlCount { get; }` | — |
 | Property | `int TrackedWindowCount { get; }` | — |
 | Property | `IReadOnlyList<string> WindowTitleThemeTypes { get; }` | — |
+| Property | `IReadOnlyList<ValueTuple<string, string, TRole>> RegisteredThemeFontRoles { get; }` | — |
+| Property | `IReadOnlyList<ValueTuple<string, string, TRole>> RegisteredThemeFontSizeProperties { get; }` | — |
 | Property | `TPreset CurrentPreset { get; }` | — |
 | Property | `TRole? WindowTitleRole { get; }` | — |
 | Method | `bool Unregister(Control control)` | — |
 | Method | `bool Unregister(Window window)` | — |
 | Method | `float ResolveScaleFactor(TPreset preset)` | — |
+| Method | `IDisposable RegisterThemeSyncHook(Action<Theme, TPreset> hook)` | — |
 | Method | `int ResolveCanvasSize(int baseSize, int minSize, int maxSize)` | — |
 | Method | `int ResolveSize(int baseFontSize, int minSize, int maxSize)` | — |
 | Method | `int ResolveSize(int baseFontSize, TPreset preset, int minSize, int maxSize)` | — |
 | Method | `int ResolveSize(TRole role)` | — |
 | Method | `int ResolveSize(TRole role, TPreset preset)` | — |
 | Method | `int ResolveWindowTitleSize(TPreset? preset)` | — |
+| Method | `void Apply(Control control, int baseFontSize, Func<Font?>? fontProvider, int minSize, int maxSize)` | — |
 | Method | `void Apply(Control control, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | — |
 | Method | `void Apply(Control control, TRole role)` | — |
+| Method | `void Apply(Control control, TRole sizeRole, Func<Font?>? fontProvider)` | — |
+| Method | `void Apply(Control control, TRole sizeRole, TRole fontRole)` | — |
 | Method | `void Apply(Window window, int baseFontSize, TRole? fontRole, int minSize, int maxSize)` | — |
 | Method | `void Apply(Window window, TRole role)` | — |
 | Method | `void BindFontStack(GodotLocaleFontStack fontStack, bool applyToSceneTree)` | — |
@@ -4149,9 +4256,35 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ConfigureWindowTitleSync(TRole windowTitleRole, IReadOnlyList<StringName> windowTitleThemeTypes)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void RefreshSceneTree()` | — |
+| Method | `void RegisterThemeFontRole(string themeType, TRole fontRole, string fontProperty)` | — |
+| Method | `void RegisterThemeFontSizeProperty(string themeType, string fontSizeProperty, TRole role)` | — |
 | Method | `void SetPreset(TPreset preset, bool applyToSceneTree)` | — |
 | Method | `void UnbindFontStack()` | — |
 | Event | `event EventHandler<GodotLocaleSyncedEventArgs>? FontStackSynced` | — |
+| Event | `event EventHandler? TextSizeChanged` | — |
+
+### `GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset>` {#type-gframework-godot-typography-godottextscalecoordinator-3}
+
+`public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotTextScaleCoordinator(TPreset initialPreset, TSizeTier defaultBodyTier, Func<TSizeTier, TPreset, int> sizeResolver, Func<TFontRole, Font?>? fontRoleResolver, Func<TPreset, TPreset>? presetNormalizer, Func<Font?>? defaultFontResolver, IReadOnlyList<StringName>? regularFontThemeTypes, IReadOnlyList<ValueTuple<StringName, TSizeTier>>? scaledThemeTypes)` | — |
+| Property | `float CurrentScaleFactor { get; }` | — |
+| Property | `GodotTextScaleCoordinator<TSizeTier, TPreset> Inner { get; }` | — |
+| Property | `int TrackedControlCount { get; }` | — |
+| Property | `TPreset CurrentPreset { get; }` | — |
+| Method | `bool Unregister(Control control)` | — |
+| Method | `Font? ResolveFont(TFontRole fontRole)` | — |
+| Method | `IDisposable RegisterThemeFontRole(string themeType, TFontRole fontRole, string fontProperty)` | — |
+| Method | `int ResolveSize(TSizeTier sizeTier)` | — |
+| Method | `int ResolveSize(TSizeTier sizeTier, TPreset preset)` | — |
+| Method | `void Apply(Control control, int baseFontSize, TFontRole fontRole, int minSize, int maxSize)` | — |
+| Method | `void Apply(Control control, TSizeTier sizeTier, TFontRole fontRole)` | — |
+| Method | `void BindFontStack(GodotLocaleFontStack fontStack, bool applyToSceneTree)` | — |
+| Method | `void Dispose()` | Inherited documentation. |
+| Method | `void RegisterThemeFontSizeProperty(string themeType, string fontSizeProperty, TSizeTier sizeTier)` | — |
+| Method | `void SetPreset(TPreset preset, bool applyToSceneTree)` | — |
 | Event | `event EventHandler? TextSizeChanged` | — |
 
 ### `GodotTextScalePreset` {#type-gframework-godot-typography-godottextscalepreset}
@@ -4302,7 +4435,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `Color ComputeLuminanceModulate(Color baseModulate, bool hovered, bool focused, bool pressed, float hoverBrightness, float pressedBrightness)` | — |
 | Method | `GodotButtonFeedback Attach(BaseButton button, float hoverScale, float pressedScale, Func<bool>? reducedMotion, Action<bool, bool, bool>? render)` | — |
+| Method | `GodotButtonFeedback AttachLuminance(BaseButton button, float hoverBrightness, float pressedBrightness, Func<bool>? reducedMotion)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Reset()` | — |
 
@@ -4356,6 +4491,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName CreateMessageLabel` | Cached name for the 'CreateMessageLabel' method. |
 | Field | `static readonly StringName CreateTitleLabel` | Cached name for the 'CreateTitleLabel' method. |
 | Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
+| Field | `static readonly StringName HandleStandaloneScrimClick` | Cached name for the 'HandleStandaloneScrimClick' method. |
 | Field | `static readonly StringName IsConfirmDebounced` | Cached name for the 'IsConfirmDebounced' method. |
 | Field | `static readonly StringName IsStandaloneCancelInput` | Cached name for the 'IsStandaloneCancelInput' method. |
 | Field | `static readonly StringName PlayOptionalCue` | Cached name for the 'PlayOptionalCue' method. |
@@ -4414,10 +4550,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Action<GodotConfirmDialogControls>? CustomizeDialogControls { get; init; }` | — |
 | Property | `Action<PanelContainer, Label, Label, Button, Button>? CustomizeControls { get; set; }` | — |
 | Property | `bool AnimatePopup { get; init; }` | — |
+| Property | `bool DismissOnScrimClick { get; set; }` | — |
+| Property | `Color StandaloneScrimColor { get; set; }` | — |
 | Property | `float MaxWidth { get; set; }` | — |
 | Property | `float MinWidth { get; set; }` | — |
 | Property | `IAudioCuePlayer? AudioCuePlayer { get; init; }` | — |
 | Property | `int ConfirmDebounceMs { get; init; }` | — |
+| Property | `int StandaloneLayer { get; set; }` | — |
 | Property | `string MessageThemeTypeVariation { get; set; }` | — |
 | Property | `string TitleThemeTypeVariation { get; set; }` | — |
 | Property | `string? CancelButtonThemeTypeVariation { get; set; }` | — |
@@ -4899,11 +5038,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotToastStack()` | — |
 | Constructor | `GodotToastStack(int maxVisible, double defaultDurationSeconds)` | — |
 | Property | `Action<Control, float>? ExitCardAnimator { get; set; }` | — |
+| Property | `Action<Control, ToastMessage>? CardUpdater { get; set; }` | — |
 | Property | `Control? HostControl { get; set; }` | — |
 | Property | `double ExitHoldDurationSeconds { get; set; }` | — |
 | Property | `float MaxCorridorHeightPx { get; set; }` | — |
 | Property | `Func<ToastMessage, GodotThemeTokens, Control>? CardFactory { get; set; }` | — |
 | Property | `int MaxQueuedItems { get; set; }` | — |
+| Property | `int MaxVisible { get; set; }` | — |
 | Property | `SafeAreaInsets CorridorInsets { get; set; }` | — |
 | Property | `ToastAlignment Alignment { get; set; }` | — |
 | Property | `ToastQueueController Controller { get; }` | — |
@@ -4974,6 +5115,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName HostControl` | Cached name for the 'HostControl' property. |
 | Field | `static readonly StringName MaxCorridorHeightPx` | Cached name for the 'MaxCorridorHeightPx' property. |
 | Field | `static readonly StringName MaxQueuedItems` | Cached name for the 'MaxQueuedItems' property. |
+| Field | `static readonly StringName MaxVisible` | Cached name for the 'MaxVisible' property. |
 
 ### `GodotToastStack.SignalName` {#type-gframework-godot-ui-godottoaststack-signalname}
 
@@ -4993,25 +5135,34 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotTooltipOverlay()` | — |
 | Property | `bool AutoWatchHoveredControl { get; set; }` | — |
+| Property | `bool DismissOnInput { get; set; }` | — |
+| Property | `bool DismissWhileDragging { get; set; }` | — |
+| Property | `bool FollowCursor { get; set; }` | — |
 | Property | `bool InheritThemeFromAnchor { get; set; }` | — |
+| Property | `bool IsTooltipVisible { get; }` | — |
 | Property | `bool UseRichTextBody { get; set; }` | — |
+| Property | `bool WatchGlobalTooltipText { get; set; }` | — |
 | Property | `double HoverDelaySeconds { get; set; }` | — |
 | Property | `double SwitchDelaySeconds { get; set; }` | — |
 | Property | `float AnchorGap { get; set; }` | — |
 | Property | `float MaxWidth { get; set; }` | — |
 | Property | `float MinWidth { get; set; }` | — |
 | Property | `float ViewportMargin { get; set; }` | — |
+| Property | `PanelContainer? Panel { get; }` | — |
 | Property | `string? BodyThemeTypeVariation { get; set; }` | — |
 | Property | `string? PanelThemeTypeVariation { get; set; }` | — |
 | Property | `string? TitleThemeTypeVariation { get; set; }` | — |
 | Property | `Theme? OverlayTheme { get; set; }` | — |
 | Property | `TooltipHoverStateMachine StateMachine { get; }` | — |
+| Property | `Vector2 CursorOffset { get; set; }` | — |
 | Method | `bool DetachAutoHover(Control control)` | — |
 | Method | `IDisposable AttachAutoHover(Control control, Func<string> bodyProvider, Func<string?>? titleProvider, bool useRichText)` | — |
 | Method | `IDisposable AttachAutoHover(Control control, string body, string? title, bool useRichText)` | — |
+| Method | `Rect2 ComputeCursorAnchorRect(Vector2 cursorPosition, Vector2 cursorOffset)` | — |
 | Method | `TNode? FindMatchingAutoHoverTarget<TNode>(TNode? hovered, Func<TNode, TNode?> getParent, Func<TNode, bool> isRegistered)` | — |
 | Method | `ValueTuple<float, float> ComputeTooltipWidthBounds(float minWidth, float maxWidth)` | — |
 | Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void HideTooltip(object? targetKey)` | — |
@@ -5043,15 +5194,20 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName ApplyThemeToPanel` | Cached name for the 'ApplyThemeToPanel' method. |
+| Field | `static readonly StringName ComputeCursorAnchorRect` | Cached name for the 'ComputeCursorAnchorRect' method. |
 | Field | `static readonly StringName CreateTooltipLabel` | Cached name for the 'CreateTooltipLabel' method. |
 | Field | `static readonly StringName CreateTooltipPanel` | Cached name for the 'CreateTooltipPanel' method. |
 | Field | `static readonly StringName CreateTooltipRichBodyLabel` | Cached name for the 'CreateTooltipRichBodyLabel' method. |
 | Field | `static readonly StringName DetachAllAutoHover` | Cached name for the 'DetachAllAutoHover' method. |
 | Field | `static readonly StringName DetachAutoHover` | Cached name for the 'DetachAutoHover' method. |
+| Field | `static readonly StringName DispatchAutoHoverTooltip` | Cached name for the 'DispatchAutoHoverTooltip' method. |
+| Field | `static readonly StringName HideActiveAutoHoverTooltip` | Cached name for the 'HideActiveAutoHoverTooltip' method. |
 | Field | `static readonly StringName ResolveEffectiveTheme` | Cached name for the 'ResolveEffectiveTheme' method. |
+| Field | `static readonly StringName ShouldDismissTooltipOnInput` | Cached name for the 'ShouldDismissTooltipOnInput' method. |
 | Field | `static readonly StringName ShowForControl` | Cached name for the 'ShowForControl' method. |
 | Field | `static readonly StringName SyncVisualState` | Cached name for the 'SyncVisualState' method. |
 | Field | `static readonly StringName UpdateAutoHoverWatch` | Cached name for the 'UpdateAutoHoverWatch' method. |
@@ -5074,16 +5230,23 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName AnchorGap` | Cached name for the 'AnchorGap' property. |
 | Field | `static readonly StringName AutoWatchHoveredControl` | Cached name for the 'AutoWatchHoveredControl' property. |
 | Field | `static readonly StringName BodyThemeTypeVariation` | Cached name for the 'BodyThemeTypeVariation' property. |
+| Field | `static readonly StringName CursorOffset` | Cached name for the 'CursorOffset' property. |
+| Field | `static readonly StringName DismissOnInput` | Cached name for the 'DismissOnInput' property. |
+| Field | `static readonly StringName DismissWhileDragging` | Cached name for the 'DismissWhileDragging' property. |
+| Field | `static readonly StringName FollowCursor` | Cached name for the 'FollowCursor' property. |
 | Field | `static readonly StringName HoverDelaySeconds` | Cached name for the 'HoverDelaySeconds' property. |
 | Field | `static readonly StringName InheritThemeFromAnchor` | Cached name for the 'InheritThemeFromAnchor' property. |
+| Field | `static readonly StringName IsTooltipVisible` | Cached name for the 'IsTooltipVisible' property. |
 | Field | `static readonly StringName MaxWidth` | Cached name for the 'MaxWidth' property. |
 | Field | `static readonly StringName MinWidth` | Cached name for the 'MinWidth' property. |
 | Field | `static readonly StringName OverlayTheme` | Cached name for the 'OverlayTheme' property. |
+| Field | `static readonly StringName Panel` | Cached name for the 'Panel' property. |
 | Field | `static readonly StringName PanelThemeTypeVariation` | Cached name for the 'PanelThemeTypeVariation' property. |
 | Field | `static readonly StringName SwitchDelaySeconds` | Cached name for the 'SwitchDelaySeconds' property. |
 | Field | `static readonly StringName TitleThemeTypeVariation` | Cached name for the 'TitleThemeTypeVariation' property. |
 | Field | `static readonly StringName UseRichTextBody` | Cached name for the 'UseRichTextBody' property. |
 | Field | `static readonly StringName ViewportMargin` | Cached name for the 'ViewportMargin' property. |
+| Field | `static readonly StringName WatchGlobalTooltipText` | Cached name for the 'WatchGlobalTooltipText' property. |
 
 ### `GodotTooltipOverlay.SignalName` {#type-gframework-godot-ui-godottooltipoverlay-signalname}
 
@@ -5108,7 +5271,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 `public class GodotUiInputBridge`
 
-Connects native Godot input to UI navigation, focus recovery, controller-family detection, dynamic glyph resolution, stick deadzone shaping, and decoupled buffering/coyote action hooks.
+Connects native Godot input to UI navigation, focus recovery, unified hysteresis device tracking, focus policy coordination (`UiFocusPolicy`), dynamic glyph resolution, stick deadzone shaping, and decoupled buffering/coyote action hooks.
 
 > The host supplies its observed asynchronous action boundary; all action failures remain visible to that host.
 
@@ -5122,21 +5285,25 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Property | `bool GateWorldInput { get; set; }` | Gets or sets whether unhandled world pointer and gameplay action events are gated while any visible UI view declares `UiRouteOptions.Modal`, `UiRouteOptions.BlocksWorldPointerInput`, or `UiRouteOptions.BlocksWorldActionInput` (default `true`). |
 | Property | `bool IsWorldActionInputBlocked { get; }` | Gets whether visible UI views currently block world gameplay action input. |
 | Property | `bool IsWorldPointerInputBlocked { get; }` | Gets whether visible UI views currently block world pointer input. |
+| Property | `ControllerGlyphFamily ActiveControllerFamily { get; }` | Gets the active gamepad glyph layout family reported by `GodotUiInputBridge.DeviceTracker`. |
 | Property | `float StickInnerDeadzone { get; set; }` | Gets or sets the radial/axial stick inner deadzone threshold. |
 | Property | `float StickOuterThreshold { get; set; }` | Gets or sets the stick outer saturation threshold. |
 | Property | `float StickResponseExponent { get; set; }` | Gets or sets the stick response curve exponent. |
 | Property | `Func<Control?>? FocusRecoveryFallback { get; set; }` | Gets or sets an optional fallback control resolver used when the previously focused control is unavailable. |
+| Property | `Func<Control?>? FocusRootResolver { get; set; }` | Gets or sets an optional resolver returning the currently active top-level focus root control when `GodotUiInputBridge.FocusPolicy` is `UiFocusPolicy.GamepadOnly`. |
 | Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | Gets or sets the decoupled coyote/window gate evaluated before dispatching actions. |
 | Property | `Func<Task>? UnhandledCancelAsync { get; set; }` | Gets or sets the observed fallback when no UI owns Cancel, for example opening a gameplay pause menu. |
 | Property | `GodotControllerFamily CurrentControllerFamily { get; }` | Gets the currently detected controller family. |
+| Property | `GodotInputDeviceHysteresisTracker DeviceTracker { get; }` | Gets the unified hysteresis input device and hot-plug controller tracker backing this bridge. |
 | Property | `GodotInputGlyphResolver GlyphResolver { get; }` | Gets the dynamic glyph key resolver bound to this bridge. |
-| Property | `GodotUiInputBridgeController Controller { get; }` | Gets the underlying pure controller owning device state, glyph resolution, and action hooks. |
+| Property | `GodotUiInputBridgeController Controller { get; }` | Gets the underlying pure controller owning unified device tracking, glyph resolution, and action hooks. |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
 | Property | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | Gets or sets optional action names forwarded to `GodotUiInputBridge.RecordBufferedInput` on non-echo press. |
 | Property | `IReadOnlyList<string>? NavigationActions { get; set; }` | Gets or sets the native navigation action names that trigger automatic focus recovery when no control owns focus. When `null`, defaults to `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_focus_next`, `ui_focus_prev`, and `ui_accept`. |
 | Property | `IUiService Service { get; set; }` | Gets or sets the service belonging to this scene tree. |
 | Property | `string CancelAction { get; set; }` | Gets or sets the native action name used for Back/Cancel. |
 | Property | `string ConfirmAction { get; set; }` | Gets or sets the native action name used for semantic UI Confirm dispatch (default `"ui_accept"`). |
+| Property | `UiFocusPolicy FocusPolicy { get; set; }` | Gets or sets the interactive control focus policy (default `UiFocusPolicy.Always`). When set to `UiFocusPolicy.GamepadOnly`, interactive controls are switched to `FocusModeEnum.All` with automatic `ScrollContainer` focus tracking on Gamepad, and restored to `FocusModeEnum.None` with non-text focus released on Keyboard/Mouse. |
 | Method | `bool HasCapturingView(UiSnapshot? snapshot, UiInputAction action)` | — |
 | Method | `bool ShouldBlockWorldActionInput(UiSnapshot? snapshot)` | — |
 | Method | `bool ShouldBlockWorldPointerInput(UiSnapshot? snapshot)` | — |
@@ -5144,14 +5311,20 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Method | `float ShapeAxis(float rawValue)` | Applies the configured deadzone and response curve to a single stick axis. Returns: Shaped axis value. |
 | Method | `string ResolveGlyphKey(string actionName)` | Resolves the glyph key for `actionName` using the currently active controller family. Returns: Resolved glyph key. |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | Applies the configured radial deadzone and response curve to a 2D stick vector. Returns: Shaped 2D stick vector. |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Clears cached weak focus references and notifies runtime ownership tracking when leaving the scene tree. |
 | Method | `void _Input(InputEvent inputEvent)` | Tracks active input device family, remembers focus ownership, and forwards buffered/recovery/priority UI input. |
 | Method | `void _Ready()` | Keeps UI navigation available while gameplay is paused. |
 | Method | `void _UnhandledInput(InputEvent inputEvent)` | Dispatches non-repeated Cancel/Confirm after native GUI controls have had their turn, and gates blocked world input. |
 | Method | `void ApplyOptions(GodotUiInputBridgeOptions options)` | — |
+| Method | `void RequestFocusPolicySync()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SyncFocusPolicyState()` | — |
+| Event | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ActiveControllerFamilyChanged` | Occurs when the unified `GodotUiInputBridge.DeviceTracker` detects a gamepad glyph family change. |
 | Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | Occurs when the active controller family transitions between input devices. |
+| Event | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | Occurs when the unified `GodotUiInputBridge.DeviceTracker` detects an active input device change. |
+| Field | `const string GamepadFocusableMetaKey` | — |
 
 ### `GodotUiInputBridge.GodotInternal` {#type-gframework-godot-ui-godotuiinputbridge-godotinternal}
 
@@ -5173,21 +5346,40 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName _UnhandledInput` | Cached name for the '_UnhandledInput' method. |
+| Field | `static readonly StringName AttachDeviceAndFocusPolicyHooks` | Cached name for the 'AttachDeviceAndFocusPolicyHooks' method. |
+| Field | `static readonly StringName AttachFocusPolicyHooks` | Cached name for the 'AttachFocusPolicyHooks' method. |
 | Field | `static readonly StringName CaptureCurrentFocusOwner` | Cached name for the 'CaptureCurrentFocusOwner' method. |
+| Field | `static readonly StringName ClearGamepadOnlyFocusIfNeeded` | Cached name for the 'ClearGamepadOnlyFocusIfNeeded' method. |
+| Field | `static readonly StringName DetachDeviceAndFocusPolicyHooks` | Cached name for the 'DetachDeviceAndFocusPolicyHooks' method. |
+| Field | `static readonly StringName DetachFocusPolicyHooks` | Cached name for the 'DetachFocusPolicyHooks' method. |
+| Field | `static readonly StringName DisposePolicyScrollHandles` | Cached name for the 'DisposePolicyScrollHandles' method. |
+| Field | `static readonly StringName EnableFocusAndAttachScrollTrackers` | Cached name for the 'EnableFocusAndAttachScrollTrackers' method. |
+| Field | `static readonly StringName FlushPendingFocusPolicySync` | Cached name for the 'FlushPendingFocusPolicySync' method. |
 | Field | `static readonly StringName ForwardBufferedActions` | Cached name for the 'ForwardBufferedActions' method. |
 | Field | `static readonly StringName GetEffectiveNavigationActions` | Cached name for the 'GetEffectiveNavigationActions' method. |
+| Field | `static readonly StringName HandleGamepadOnlyInput` | Cached name for the 'HandleGamepadOnlyInput' method. |
 | Field | `static readonly StringName IsFocusableControl` | Cached name for the 'IsFocusableControl' method. |
 | Field | `static readonly StringName IsFocusRecoveryTrigger` | Cached name for the 'IsFocusRecoveryTrigger' method. |
+| Field | `static readonly StringName IsGamepadOnlyInteractiveControl` | Cached name for the 'IsGamepadOnlyInteractiveControl' method. |
 | Field | `static readonly StringName NotifyExitedTree` | Cached name for the 'NotifyExitedTree' method. |
+| Field | `static readonly StringName OnFocusPolicyChanged` | Cached name for the 'OnFocusPolicyChanged' method. |
+| Field | `static readonly StringName OnFocusPolicyTreeNodeChanged` | Cached name for the 'OnFocusPolicyTreeNodeChanged' method. |
+| Field | `static readonly StringName OnFocusPolicyViewportFocusChanged` | Cached name for the 'OnFocusPolicyViewportFocusChanged' method. |
+| Field | `static readonly StringName ReleaseNonTextFocus` | Cached name for the 'ReleaseNonTextFocus' method. |
+| Field | `static readonly StringName RequestFocusPolicySync` | Cached name for the 'RequestFocusPolicySync' method. |
+| Field | `static readonly StringName ResolveActiveFocusRoot` | Cached name for the 'ResolveActiveFocusRoot' method. |
 | Field | `static readonly StringName ResolveGlyphKey` | Cached name for the 'ResolveGlyphKey' method. |
+| Field | `static readonly StringName RestoreManagedControlsForAlwaysPolicy` | Cached name for the 'RestoreManagedControlsForAlwaysPolicy' method. |
 | Field | `static readonly StringName ShapeAxis` | Cached name for the 'ShapeAxis' method. |
 | Field | `static readonly StringName ShapeStick` | Cached name for the 'ShapeStick' method. |
 | Field | `static readonly StringName ShouldDeferConfirmToFocusedControl` | Cached name for the 'ShouldDeferConfirmToFocusedControl' method. |
 | Field | `static readonly StringName ShouldSwallowWorldEvent` | Cached name for the 'ShouldSwallowWorldEvent' method. |
+| Field | `static readonly StringName SyncFocusPolicyState` | Cached name for the 'SyncFocusPolicyState' method. |
 | Field | `static readonly StringName TrackControllerFamily` | Cached name for the 'TrackControllerFamily' method. |
 | Field | `static readonly StringName TryDispatchSemanticUiAction` | Cached name for the 'TryDispatchSemanticUiAction' method. |
 | Field | `static readonly StringName TryGrabFallbackFocusControl` | Cached name for the 'TryGrabFallbackFocusControl' method. |
@@ -5208,11 +5400,18 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _cachedConfirmAction` | Cached name for the '_cachedConfirmAction' field. |
 | Field | `static readonly StringName _cachedConfirmActionName` | Cached name for the '_cachedConfirmActionName' field. |
 | Field | `static readonly StringName _cachedNavigationActions` | Cached name for the '_cachedNavigationActions' field. |
+| Field | `static readonly StringName _policyDeviceHooked` | Cached name for the '_policyDeviceHooked' field. |
+| Field | `static readonly StringName _policyHookedTree` | Cached name for the '_policyHookedTree' field. |
+| Field | `static readonly StringName _policyHookedViewport` | Cached name for the '_policyHookedViewport' field. |
+| Field | `static readonly StringName _policySyncQueued` | Cached name for the '_policySyncQueued' field. |
+| Field | `static readonly StringName _policyWasGamepadMode` | Cached name for the '_policyWasGamepadMode' field. |
+| Field | `static readonly StringName ActiveControllerFamily` | Cached name for the 'ActiveControllerFamily' property. |
 | Field | `static readonly StringName CancelAction` | Cached name for the 'CancelAction' property. |
 | Field | `static readonly StringName ConfirmAction` | Cached name for the 'ConfirmAction' property. |
 | Field | `static readonly StringName CurrentControllerFamily` | Cached name for the 'CurrentControllerFamily' property. |
 | Field | `static readonly StringName DispatchInInputPhase` | Cached name for the 'DispatchInInputPhase' property. |
 | Field | `static readonly StringName EnableFocusRecovery` | Cached name for the 'EnableFocusRecovery' property. |
+| Field | `static readonly StringName FocusPolicy` | Cached name for the 'FocusPolicy' property. |
 | Field | `static readonly StringName GateWorldInput` | Cached name for the 'GateWorldInput' property. |
 | Field | `static readonly StringName IsWorldActionInputBlocked` | Cached name for the 'IsWorldActionInputBlocked' property. |
 | Field | `static readonly StringName IsWorldPointerInputBlocked` | Cached name for the 'IsWorldPointerInputBlocked' property. |
@@ -5237,23 +5436,35 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotUiInputBridgeController(GodotInputGlyphResolver? glyphResolver)` | — |
+| Constructor | `GodotUiInputBridgeController(GodotInputGlyphResolver? glyphResolver, GodotInputDeviceHysteresisTracker? deviceTracker)` | — |
 | Property | `Action<string, double>? RecordBufferedInput { get; set; }` | — |
 | Property | `Action<string, GodotControllerFamily>? OnActionDispatched { get; set; }` | — |
+| Property | `ControllerGlyphFamily ActiveControllerFamily { get; }` | — |
 | Property | `float StickInnerDeadzone { get; set; }` | — |
 | Property | `float StickOuterThreshold { get; set; }` | — |
 | Property | `float StickResponseExponent { get; set; }` | — |
 | Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | — |
 | Property | `GodotControllerFamily CurrentControllerFamily { get; }` | — |
+| Property | `GodotInputDeviceHysteresisTracker DeviceTracker { get; }` | — |
 | Property | `GodotInputGlyphResolver GlyphResolver { get; }` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
+| Property | `UiFocusPolicy FocusPolicy { get; set; }` | — |
 | Method | `bool NotifyActionPressed(string actionName, double timestampSeconds)` | — |
 | Method | `bool NotifyGamepadInput(int deviceIndex, string? joyName, string? joyGuid)` | — |
 | Method | `bool NotifyKeyboardMouseInput()` | — |
+| Method | `bool ProcessGamepadAxisMotion(int deviceIndex, float axisValue, string? joyName, string? joyGuid)` | — |
+| Method | `bool ProcessInputEvent(InputEvent inputEvent)` | — |
+| Method | `bool ProcessMouseMotion(float relativeX, float relativeY)` | — |
+| Method | `bool ShouldEnableInteractiveFocus(UiFocusPolicy policy, InputDeviceKind deviceKind)` | — |
+| Method | `bool ShouldRecoverFocusOnNavigation(UiFocusPolicy policy, InputDeviceKind deviceKind, bool enableFocusRecovery)` | — |
 | Method | `bool TryRecoverFocus(bool hasActiveFocus, Func<bool> tryFocusPreferred, Func<bool>? tryFocusFallback)` | — |
 | Method | `float ShapeAxis(float rawValue)` | — |
 | Method | `string ResolveGlyphKey(string actionName)` | — |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | — |
+| Method | `void HandleJoyConnectionChanged(long device, bool connected, string? joyName, string? joyGuid)` | — |
+| Event | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ActiveControllerFamilyChanged` | — |
 | Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
+| Event | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | — |
 
 ### `GodotUiInputBridgeOptions` {#type-gframework-godot-ui-godotuiinputbridgeoptions}
 
@@ -5272,12 +5483,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float? StickOuterThreshold { get; set; }` | — |
 | Property | `float? StickResponseExponent { get; set; }` | — |
 | Property | `Func<Control?>? FocusRecoveryFallback { get; set; }` | — |
+| Property | `Func<Control?>? FocusRootResolver { get; set; }` | — |
 | Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | — |
 | Property | `Func<Task>? UnhandledCancelAsync { get; set; }` | — |
+| Property | `GodotInputDeviceSwitchOptions? DeviceSwitchOptions { get; set; }` | — |
 | Property | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | — |
 | Property | `IReadOnlyList<string>? NavigationActions { get; set; }` | — |
 | Property | `string CancelAction { get; set; }` | — |
 | Property | `string ConfirmAction { get; set; }` | — |
+| Property | `UiFocusPolicy FocusPolicy { get; set; }` | — |
 
 ### `GodotUiLayoutMeasure` {#type-gframework-godot-ui-godotuilayoutmeasure}
 
@@ -5290,7 +5504,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `float ComputeWrappedWidth(float targetWidth, float customMinWidth, float scaleX)` | — |
 | Method | `float MeasurePanelHeightForWidth(PanelContainer panel, float panelWidth, float minHeight)` | — |
 | Method | `float MeasureRichTextHeightForWidth(RichTextLabel label, float width, float minHeight)` | — |
+| Method | `float ResolveModalTierWidth(ModalWidthTier tier, float viewportWidth, float margin)` | — |
 | Method | `Rect2 ClampAndResetModal(Control modal, float margin, bool center)` | — |
+| Method | `Rect2 ClampAndResetModal(Control modal, ModalWidthTier widthTier, float preferredHeight, float margin, bool center)` | — |
 | Method | `Rect2 ClampAndResetModal(Control modal, Vector2 preferredSize, float margin, bool center)` | — |
 | Method | `Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, float margin)` | — |
 | Method | `Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, SafeAreaInsets viewportInsets)` | — |
@@ -5299,11 +5515,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, PopoverPlacement placement, float margin, float gap)` | — |
 | Method | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, PopoverPlacement placement, SafeAreaInsets viewportInsets, float gap)` | — |
 | Method | `Rect2 ResolveLogicalViewportRect(Control control)` | — |
+| Method | `ValueTuple<float, float> GetModalWidthBounds(ModalWidthTier tier)` | — |
 | Method | `Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I viewportPixelSize, float contentScaleFactor, bool isSubViewport)` | — |
 | Method | `Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor)` | — |
 | Method | `Vector2 ResolveLogicalViewportSize(Control control)` | — |
 | Method | `void SyncWrappedLabelWidth(Label label, float targetWidth)` | — |
 | Method | `void SyncWrappedLabelWidths(Control root, float availableWidth)` | — |
+| Method | `void SyncWrappedLabelWidths(Control root, float availableWidth, bool includeHiddenRoot)` | — |
 
 ### `GodotUiMotion` {#type-gframework-godot-ui-godotuimotion}
 
@@ -5351,6 +5569,7 @@ Registers ordinary Control factories and PackedScene resources without generated
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `Task<IAsyncDisposable> MountExternalControlAsync(IUiService service, Control control, UiRouteOptions? options, bool ownsControl, string? routeKey, CancellationToken cancellationToken)` | — |
 | Method | `UiRoute RegisterGodotRetained(UiRegistry registry, string routeKey, Control instance, UiRouteOptions? options, bool ownsControl)` | — |
 | Method | `void RegisterGodot(UiRegistry registry, UiRoute route, Func<UiViewContext, Control> create)` | Registers a parameterless native view factory without placeholder route arguments. |
 | Method | `void RegisterGodot(UiRegistry registry, UiRoute route, IServiceProvider services, Func<IServiceProvider, UiViewContext, Control> create)` | Registers a DI-backed parameterless native view factory. |
@@ -5496,6 +5715,26 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool? Enabled { get; init; }` | — |
 | Property | `Color? ScrimColor { get; init; }` | — |
 
+### `GodotUiThemeExtensions` {#type-gframework-godot-ui-godotuithemeextensions}
+
+`public static class GodotUiThemeExtensions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool ApplyScrollPadding(ScrollContainer scrollContainer, int paddingRight, int paddingLeft, int paddingTop, int paddingBottom)` | — |
+| Method | `bool TryParseHexColor(string? hex, out Color color)` | — |
+| Method | `GridContainer ApplySeparation(GridContainer container, int horizontal, int vertical)` | — |
+| Method | `GridContainer ApplySeparation(GridContainer container, int separation)` | — |
+| Method | `MarginContainer ApplyMargins(MarginContainer container, int all)` | — |
+| Method | `MarginContainer ApplyMargins(MarginContainer container, int horizontal, int vertical)` | — |
+| Method | `MarginContainer ApplyMargins(MarginContainer container, int left, int top, int right, int bottom)` | — |
+| Method | `MarginContainer ApplyMargins(MarginContainer container, SafeAreaInsets insets)` | — |
+| Method | `MarginContainer ApplyScrollPadding(MarginContainer contentHost, int paddingRight, int paddingLeft, int paddingTop, int paddingBottom)` | — |
+| Method | `string ToHex(Color color, bool includeAlpha)` | — |
+| Method | `TContainer ApplySeparation<TContainer>(TContainer container, int separation)` | — |
+| Method | `TControl ApplyTextOutline<TControl>(TControl control, int outlineSize, Color outlineColor)` | — |
+| Method | `TControl ApplyTextShadow<TControl>(TControl control, Color shadowColor, int offsetX, int offsetY, int outlineSize)` | — |
+
 ### `GodotUiView` {#type-gframework-godot-ui-godotuiview}
 
 `public sealed class GodotUiView`
@@ -5551,6 +5790,17 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | --- | --- | --- |
 | Method | `Task CloseAsync(CancellationToken cancellationToken)` | Unsubscribes business events before the host detaches the scene. Returns: Cleanup completion. |
 | Method | `Task OpenAsync(CancellationToken cancellationToken)` | Prepares a mounted, hidden scene. Subscribe to business events here. Returns: Preparation completion. |
+
+### `ModalWidthTier` {#type-gframework-godot-ui-modalwidthtier}
+
+`public enum ModalWidthTier`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Compact` | — |
+| Field | `ExtraWide` | — |
+| Field | `Standard` | — |
+| Field | `Wide` | — |
 
 ### `PopoverPlacement` {#type-gframework-godot-ui-popoverplacement}
 
@@ -5631,6 +5881,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Property | `float ItemSpacingPx { get; set; }` | — |
 | Property | `float MaxCorridorHeightPx { get; set; }` | — |
 | Property | `int MaxQueuedItems { get; set; }` | — |
+| Property | `int MaxVisible { get; set; }` | — |
 | Property | `int OccupiedSlotCount { get; }` | — |
 | Property | `IReadOnlyList<ToastMessage> ActiveMessages { get; }` | — |
 | Property | `IReadOnlyList<ToastMessage> ExitingMessages { get; }` | — |
@@ -5678,6 +5929,15 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `bool RequestShow(object targetKey, string body, Rect2 anchorRect, string? title, bool isRichText)` | — |
 | Method | `bool Update(double deltaSeconds)` | — |
 | Method | `Rect2 ComputeSnappedRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, float margin, float gap)` | — |
+
+### `UiFocusPolicy` {#type-gframework-godot-ui-uifocuspolicy}
+
+`public enum UiFocusPolicy`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Always` | — |
+| Field | `GamepadOnly` | — |
 
 ## `GFramework.Godot.UI.Settings` {#ns-gframework-godot-ui-settings}
 
@@ -5843,12 +6103,18 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotSettingsShell()` | — |
 | Constructor | `GodotSettingsShell(GodotSettingsShellOptions? options)` | — |
+| Property | `Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync { get; set; }` | — |
 | Property | `SettingsRowFactory RowFactory { get; }` | — |
 | Property | `SettingsShellController Controller { get; }` | — |
 | Property | `Task PendingOperationTask { get; }` | — |
 | Method | `bool HandleCancelInput()` | — |
 | Method | `bool UnregisterSection(string sectionId)` | — |
+| Method | `Control? GetInitialFocusControl()` | Inherited documentation. |
+| Method | `Task CloseAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task OpenAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task RevertAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
@@ -5863,6 +6129,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Event | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | — |
+| Event | `event EventHandler? CloseRequested` | — |
 
 ### `GodotSettingsShell.GodotInternal` {#type-gframework-godot-ui-settings-godotsettingsshell-godotinternal}
 
@@ -5889,9 +6156,13 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
+| Field | `static readonly StringName ClampToViewportIfEnabled` | Cached name for the 'ClampToViewportIfEnabled' method. |
+| Field | `static readonly StringName CreateFooterButton` | Cached name for the 'CreateFooterButton' method. |
 | Field | `static readonly StringName Dispose` | Cached name for the 'Dispose' method. |
+| Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
 | Field | `static readonly StringName HandleCancelInput` | Cached name for the 'HandleCancelInput' method. |
 | Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
+| Field | `static readonly StringName OnClosePressed` | Cached name for the 'OnClosePressed' method. |
 | Field | `static readonly StringName OnResetPressed` | Cached name for the 'OnResetPressed' method. |
 | Field | `static readonly StringName OnRevertPressed` | Cached name for the 'OnRevertPressed' method. |
 | Field | `static readonly StringName OnTabSelected` | Cached name for the 'OnTabSelected' method. |
@@ -5901,6 +6172,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName RefreshLocalizedTexts` | Cached name for the 'RefreshLocalizedTexts' method. |
 | Field | `static readonly StringName RefreshTabTitles` | Cached name for the 'RefreshTabTitles' method. |
 | Field | `static readonly StringName ResolveApplyButtonText` | Cached name for the 'ResolveApplyButtonText' method. |
+| Field | `static readonly StringName ResolveCloseButtonText` | Cached name for the 'ResolveCloseButtonText' method. |
 | Field | `static readonly StringName ResolveResetButtonText` | Cached name for the 'ResolveResetButtonText' method. |
 | Field | `static readonly StringName ResolveRevertButtonText` | Cached name for the 'ResolveRevertButtonText' method. |
 | Field | `static readonly StringName SyncVisualState` | Cached name for the 'SyncVisualState' method. |
@@ -5919,6 +6191,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
+| Field | `static readonly StringName _closeButton` | Cached name for the '_closeButton' field. |
 | Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
@@ -5942,16 +6215,31 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotSettingsShellOptions()` | — |
+| Property | `bool CenterInViewport { get; init; }` | — |
+| Property | `bool ClampToViewport { get; init; }` | — |
 | Property | `bool RevertUnsavedChangesOnCancel { get; init; }` | — |
+| Property | `bool ShowCloseButton { get; init; }` | — |
+| Property | `float ViewportMargin { get; init; }` | — |
 | Property | `Func<string>? ApplyButtonTextProvider { get; init; }` | — |
+| Property | `Func<string>? CloseButtonTextProvider { get; init; }` | — |
 | Property | `Func<string>? ResetSectionButtonTextProvider { get; init; }` | — |
 | Property | `Func<string>? RevertButtonTextProvider { get; init; }` | — |
+| Property | `Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync { get; init; }` | — |
 | Property | `int FooterSeparation { get; init; }` | — |
+| Property | `int ScrollPaddingRight { get; init; }` | — |
 | Property | `int ShellSeparation { get; init; }` | — |
 | Property | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | — |
 | Property | `string ApplyButtonText { get; init; }` | — |
+| Property | `string CloseButtonText { get; init; }` | — |
 | Property | `string ResetSectionButtonText { get; init; }` | — |
 | Property | `string RevertButtonText { get; init; }` | — |
+| Property | `string? ApplyButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? CloseButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? PanelThemeTypeVariation { get; init; }` | — |
+| Property | `string? ResetSectionButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? RevertButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? TabBarThemeTypeVariation { get; init; }` | — |
+| Property | `Vector2 ViewportPreferredSize { get; init; }` | — |
 
 ### `IGameSettingsSection` {#type-gframework-godot-ui-settings-igamesettingssection}
 
@@ -6090,6 +6378,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `SettingsCancelRequestedEventArgs(bool hasUnsavedChanges)` | — |
 | Property | `bool Handled { get; set; }` | — |
 | Property | `bool HasUnsavedChanges { get; }` | — |
+
+### `SettingsCloseDecision` {#type-gframework-godot-ui-settings-settingsclosedecision}
+
+`public enum SettingsCloseDecision`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Cancel` | — |
+| Field | `DiscardAndClose` | — |
+| Field | `SaveAndClose` | — |
 
 ### `SettingsDirtyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsdirtystatechangedeventargs}
 

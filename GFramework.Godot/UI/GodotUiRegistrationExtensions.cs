@@ -601,6 +601,47 @@ public static class GodotUiRegistrationExtensions
         registry.RegisterGodotDialog(route, (args, context) => new GodotConfirmDialog(args, context, options));
     }
 
+    /// <summary>
+    ///     将场景自持的原生 <see cref="Control" />（如局内玩法模态覆层）直接挂载到统一 <see cref="IUiService" /> 栈上，
+    ///     使其复用统一模态屏蔽、取消返回、暂停策略与焦点恢复而无需预先注册静态路由。
+    /// </summary>
+    /// <param name="service">目标 UI 服务。</param>
+    /// <param name="control">要挂载的 Godot <see cref="Control" />。</param>
+    /// <param name="options">可选路由策略；为空时默认作为支持返回关闭的模态窗口挂载。</param>
+    /// <param name="ownsControl">为 <see langword="true" /> 时由框架在卸载时释放控件；默认 <see langword="false" /> 保留调用方所有权并仅恢复输入与隐藏。</param>
+    /// <param name="routeKey">可选稳定路由键，便于通过 <see cref="IUiService.IsOpen(string)" /> 与 <see cref="IUiService.CloseByRouteKeyAsync(string, CancellationToken)" /> 管理。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>释放时幂等卸载该外部视图的异步句柄。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Wraps a live Godot Control into GodotUiView.")]
+    public static Task<IAsyncDisposable> MountExternalControlAsync(
+        this IUiService service,
+        Control control,
+        UiRouteOptions? options = null,
+        bool ownsControl = false,
+        string? routeKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(control);
+        var effectiveOptions = (options ?? new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+            AllowBack = true,
+            BlocksWorldPointerInput = true,
+            BlocksWorldActionInput = true,
+            CapturedActions = UiInputActionMask.Cancel,
+        }) with
+        {
+            Kind = UiRouteKind.Window,
+            RetainInstance = false,
+        };
+        var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey);
+        return string.IsNullOrWhiteSpace(routeKey)
+            ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
+            : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken);
+    }
+
     private static void RegisterGodotSceneCore<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route,
         PackedScene scene, Action<TControl, TArgs, UiViewContext>? bind) where TControl : Control
     {
