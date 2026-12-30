@@ -84,34 +84,9 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             .Select(static (compilation, _) => DetectGodotCapabilities(compilation));
         var hasGodotNode = godotCapabilities.Select(static (caps, _) => caps.HasGodotNode);
 
-        var projectFiles = context.AdditionalTextsProvider
-            .Where(static file =>
-                string.Equals(Path.GetFileName(file.Path), ProjectFileName, StringComparison.OrdinalIgnoreCase))
-            .Select(static (file, cancellationToken) => ParseProjectFile(file, cancellationToken))
-            .Collect()
-            .Select(static (items, _) => new EquatableArray<ProjectMetadataParseResult>(items));
-
-        var audioBusFiles = context.AdditionalTextsProvider
-            .Where(static file => string.Equals(Path.GetExtension(file.Path), ".tres", StringComparison.OrdinalIgnoreCase))
-            .Select(static (file, cancellationToken) => ParseAudioBusLayoutFile(file, cancellationToken))
-            .Where(static result => result.HasValue)
-            .Select(static (result, _) => result!.Value)
-            .Collect()
-            .Select(static (items, _) => new EquatableArray<AudioBusLayoutParseResult>(items));
-
-        var typeCandidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax
-                {
-                    BaseList.Types.Count: > 0,
-                } or ClassDeclarationSyntax
-                {
-                    AttributeLists.Count: > 0,
-                },
-                static (syntaxContext, cancellationToken) => TransformTypeCandidate(syntaxContext, cancellationToken))
-            .Where(static item => item.HasValue)
-            .Select(static (item, _) => item!.Value)
-            .Collect()
-            .Select(static (items, _) => new EquatableArray<GodotAutoLoadTypeModel>(items));
+        var projectFiles = CreateProjectFilesProvider(context);
+        var audioBusFiles = CreateAudioBusFilesProvider(context);
+        var typeCandidates = CreateTypeCandidatesProvider(context);
 
         // 拆分独立输出管线：InputActions、LayerNames 与 AudioBuses 不依赖 C# 节点类型候选项，
         // 避免任意业务 C# 文件变更导致无关元数据源码反复重生成。
@@ -127,9 +102,16 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
                 input.Left.Right,
                 input.Right));
 
+        var defaultAudioBusLayoutPath = projectFiles
+            .Select(static (files, _) => ResolveConfiguredAudioBusLayoutPath(files));
+
         context.RegisterSourceOutput(
-            hasGodotNode.Combine(audioBusFiles),
-            static (productionContext, input) => EmitAudioBusesMetadata(productionContext, input.Left, input.Right));
+            hasGodotNode.Combine(audioBusFiles).Combine(defaultAudioBusLayoutPath),
+            static (productionContext, input) => EmitAudioBusesMetadata(
+                productionContext,
+                input.Left.Left,
+                input.Left.Right,
+                input.Right));
 
         var invalidAutoLoadDiagnostics = hasGodotNode.Combine(projectFiles).Combine(typeCandidates)
             .SelectMany(static (input, _) =>
@@ -138,6 +120,47 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             invalidAutoLoadDiagnostics.Combine(context.CompilationProvider),
             static (productionContext, pair) =>
                 productionContext.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
+    }
+
+    private static IncrementalValueProvider<EquatableArray<ProjectMetadataParseResult>> CreateProjectFilesProvider(
+        IncrementalGeneratorInitializationContext context)
+    {
+        return context.AdditionalTextsProvider
+            .Where(static file =>
+                string.Equals(Path.GetFileName(file.Path), ProjectFileName, StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, cancellationToken) => ParseProjectFile(file, cancellationToken))
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<ProjectMetadataParseResult>(items));
+    }
+
+    private static IncrementalValueProvider<EquatableArray<AudioBusLayoutParseResult>> CreateAudioBusFilesProvider(
+        IncrementalGeneratorInitializationContext context)
+    {
+        return context.AdditionalTextsProvider
+            .Where(static file => string.Equals(Path.GetExtension(file.Path), ".tres", StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, cancellationToken) => ParseAudioBusLayoutFile(file, cancellationToken))
+            .Where(static result => result.HasValue)
+            .Select(static (result, _) => result!.Value)
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<AudioBusLayoutParseResult>(items));
+    }
+
+    private static IncrementalValueProvider<EquatableArray<GodotAutoLoadTypeModel>> CreateTypeCandidatesProvider(
+        IncrementalGeneratorInitializationContext context)
+    {
+        return context.SyntaxProvider.CreateSyntaxProvider(
+                static (node, _) => node is ClassDeclarationSyntax
+                {
+                    BaseList.Types.Count: > 0,
+                } or ClassDeclarationSyntax
+                {
+                    AttributeLists.Count: > 0,
+                },
+                static (syntaxContext, cancellationToken) => TransformTypeCandidate(syntaxContext, cancellationToken))
+            .Where(static item => item.HasValue)
+            .Select(static (item, _) => item!.Value)
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<GodotAutoLoadTypeModel>(items));
     }
 
     private static void RegisterEmbeddedAttributes(IncrementalGeneratorInitializationContext context)
@@ -304,17 +327,28 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             SourceText.From(GenerateAutoLoadSource(autoLoadMembers, capabilities.HasNodePath), Encoding.UTF8));
     }
 
+    private static string? ResolveConfiguredAudioBusLayoutPath(
+        EquatableArray<ProjectMetadataParseResult> projectFileResults)
+    {
+        if (projectFileResults.IsDefaultOrEmpty)
+            return null;
+
+        var projectResult = projectFileResults
+            .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
+            .First();
+        return projectResult.DefaultAudioBusLayoutPath;
+    }
+
     private static void EmitAudioBusesMetadata(
         SourceProductionContext context,
         bool hasGodotNode,
-        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults)
+        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults,
+        string? configuredBusLayoutPath)
     {
         if (!hasGodotNode || audioBusLayoutResults.IsDefaultOrEmpty)
             return;
 
-        var busLayout = audioBusLayoutResults
-            .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
-            .First();
+        var busLayout = SelectAudioBusLayout(audioBusLayoutResults, configuredBusLayoutPath);
         if (busLayout.BusNames.IsDefaultOrEmpty)
             return;
 
@@ -322,6 +356,47 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         context.AddSource(
             "GFramework_Godot_Generated_AudioBuses.g.cs",
             SourceText.From(GenerateAudioBusesSource(busMembers), Encoding.UTF8));
+    }
+
+    private static AudioBusLayoutParseResult SelectAudioBusLayout(
+        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults,
+        string? configuredBusLayoutPath)
+    {
+        var ordered = audioBusLayoutResults
+            .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (!string.IsNullOrWhiteSpace(configuredBusLayoutPath))
+        {
+            var configuredMatch = FindBusLayoutByResourcePath(ordered, configuredBusLayoutPath!);
+            if (configuredMatch.HasValue)
+                return configuredMatch.Value;
+        }
+
+        var defaultLayoutMatch = FindBusLayoutByResourcePath(ordered, "default_bus_layout.tres");
+        return defaultLayoutMatch ?? ordered[0];
+    }
+
+    private static AudioBusLayoutParseResult? FindBusLayoutByResourcePath(
+        AudioBusLayoutParseResult[] orderedLayouts,
+        string resourcePath)
+    {
+        var suffix = NormalizeResourceSuffix(resourcePath);
+        if (string.IsNullOrEmpty(suffix))
+            return null;
+
+        var suffixWithSlash = "/" + suffix;
+        foreach (var layout in orderedLayouts)
+        {
+            var normalizedLayoutPath = layout.FilePath.Replace('\\', '/');
+            if (string.Equals(normalizedLayoutPath, suffix, StringComparison.OrdinalIgnoreCase) ||
+                normalizedLayoutPath.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
+            {
+                return layout;
+            }
+        }
+
+        return null;
     }
 
     private static Dictionary<string, GodotAutoLoadTypeModel> BuildTypedMappings(
@@ -851,7 +926,8 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         EquatableArray<ProjectAutoLoadEntry> AutoLoads,
         EquatableArray<string> InputActions,
         EquatableArray<ProjectLayerNameEntry> LayerNames,
-        EquatableArray<DiagnosticInfo> Diagnostics);
+        EquatableArray<DiagnosticInfo> Diagnostics,
+        string? DefaultAudioBusLayoutPath = null);
 
     /// <summary>
     ///     初始化一个生成后的 AutoLoad 成员描述。

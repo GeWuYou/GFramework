@@ -196,4 +196,88 @@ public sealed class DeterminismAnalyzerTests
             Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
         });
     }
+
+    private const string ScopedCoreCombatSource = """
+        using System;
+
+        namespace SampleGame.Core.Combat
+        {
+            public sealed class DamageStep
+            {
+                public int Roll() => new Random(1).Next();
+            }
+        }
+        """;
+
+    private const string ScopedCoreDiagnosticsSource = """
+        using System;
+
+        namespace SampleGame.Core.Diagnostics
+        {
+            public sealed class TraceLogger
+            {
+                public DateTime Stamp() => DateTime.UtcNow;
+            }
+        }
+        """;
+
+    private const string ScopedHostGlueSource = """
+        using System;
+
+        namespace SampleGame.Host.Bootstrap
+        {
+            public sealed class BootClock
+            {
+                public Guid RunId() => Guid.NewGuid();
+            }
+        }
+        """;
+
+    private const string ScopedStoragePathSource = """
+        using System;
+
+        namespace SampleGame.Core.Storage
+        {
+            public sealed class LocalClock
+            {
+                public DateTime Read() => DateTime.UtcNow;
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     Verifies <c>gframework_determinism_include_namespaces</c>, <c>gframework_determinism_exclude_namespaces</c>,
+    ///     and <c>gframework_determinism_exclude_paths</c> scope <c>GF_Det_001</c> to simulation namespaces while
+    ///     exempting host, diagnostics, and storage glue without <c>#pragma</c> suppressions.
+    /// </summary>
+    [Test]
+    public async Task DeterminismAnalyzer_RespectsIncludeExcludeNamespacesAndExcludePaths()
+    {
+        const string editorConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Det_001.severity = error
+            gframework_determinism_include_namespaces = *.Core, *.Core.*
+            gframework_determinism_exclude_namespaces = *.Core.Diagnostics, *.Core.Diagnostics.*
+            gframework_determinism_exclude_paths = game/Storage/**, tools/
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<DeterminismAnalyzer>(
+            [
+                ("game/Core/DamageStep.cs", ScopedCoreCombatSource),
+                ("game/Core/TraceLogger.cs", ScopedCoreDiagnosticsSource),
+                ("game/Host/BootClock.cs", ScopedHostGlueSource),
+                ("game/Storage/LocalClock.cs", ScopedStoragePathSource),
+                ("tools/ExportHelper.cs", ScopedCoreCombatSource),
+            ],
+            editorConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(1));
+            Assert.That(diagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
+            Assert.That(diagnostics[0].Location.SourceTree?.FilePath, Is.EqualTo("game/Core/DamageStep.cs"));
+        });
+    }
 }

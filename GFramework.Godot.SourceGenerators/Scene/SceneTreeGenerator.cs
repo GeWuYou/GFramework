@@ -97,8 +97,12 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => new EquatableArray<NodeScriptCandidate>(items));
 
+        var referencedGodotTypeNames = scenes
+            .Select(static (parsedScenes, _) => GodotNodeTypeResolver.CollectReferencedGodotTypeNames(parsedScenes));
+
         var knownGodotTypes = context.CompilationProvider
-            .Select(static (compilation, _) => CollectKnownGodotNodeTypes(compilation));
+            .Combine(referencedGodotTypeNames)
+            .Select(static (pair, _) => GodotNodeTypeResolver.ResolveGodotTypeMappings(pair.Left, pair.Right));
 
         var combined = targets
             .Combine(scenes)
@@ -189,60 +193,6 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             TscnSceneParser.NormalizePath(classDecl.SyntaxTree.FilePath),
             symbol.IsPubliclyAccessible());
-    }
-
-    /// <summary>
-    ///     收集当前编译中所有 <c>Godot.Node</c> 派生类型，建立引擎类名（优先读取 <c>[GodotClassName]</c> 特性）
-    ///     与 C# 类型名的映射，使 <c>.tscn</c> 中如 <c>GPUParticles2D</c> 的引擎名能准确解析为 <c>GpuParticles2D</c>。
-    /// </summary>
-    private static EquatableArray<GodotTypeMapping> CollectKnownGodotNodeTypes(Compilation compilation)
-    {
-        var godotNs = compilation.GlobalNamespace
-            .GetNamespaceMembers()
-            .FirstOrDefault(static ns => string.Equals(ns.Name, "Godot", StringComparison.Ordinal));
-        var nodeType = compilation.GetTypeByMetadataName("Godot.Node");
-        if (godotNs is null || nodeType is null)
-            return EquatableArray<GodotTypeMapping>.Empty;
-
-        var godotClassNameAttr = compilation.GetTypeByMetadataName("Godot.GodotClassNameAttribute");
-        var mappings = ImmutableArray.CreateBuilder<GodotTypeMapping>();
-        foreach (var type in godotNs.GetTypeMembers())
-        {
-            if (type.TypeKind != TypeKind.Class || !type.IsAssignableTo(nodeType))
-                continue;
-
-            var csharpName = type.Name;
-            mappings.Add(new GodotTypeMapping(csharpName, csharpName));
-
-            var engineName = TryReadGodotClassName(type, godotClassNameAttr);
-            if (!string.IsNullOrEmpty(engineName) &&
-                !string.Equals(engineName, csharpName, StringComparison.Ordinal))
-            {
-                mappings.Add(new GodotTypeMapping(engineName!, csharpName));
-            }
-        }
-
-        mappings.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.TscnTypeName, b.TscnTypeName));
-        return new EquatableArray<GodotTypeMapping>(mappings.ToImmutable());
-    }
-
-    private static string? TryReadGodotClassName(INamedTypeSymbol type, INamedTypeSymbol? godotClassNameAttr)
-    {
-        foreach (var attr in type.GetAttributes())
-        {
-            var isMatch = godotClassNameAttr is not null
-                ? SymbolEqualityComparer.Default.Equals(attr.AttributeClass, godotClassNameAttr)
-                : string.Equals(attr.AttributeClass?.Name, "GodotClassNameAttribute", StringComparison.Ordinal);
-            if (isMatch &&
-                attr.ConstructorArguments.Length == 1 &&
-                attr.ConstructorArguments[0].Value is string name &&
-                !string.IsNullOrWhiteSpace(name))
-            {
-                return name;
-            }
-        }
-
-        return null;
     }
 
     private static void Execute(
@@ -371,8 +321,9 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var results = new List<GeneratedSceneNodeProperty>();
+        var effectiveNodes = TscnSceneParser.ResolveEffectiveNodes(scene, scenes);
 
-        foreach (var node in scene.Nodes)
+        foreach (var node in effectiveNodes)
         {
             var isDirectChild = node.RelativePath.IndexOf('/') < 0;
             if (!node.IsUniqueName && (uniqueNamesOnly || !isDirectChild))
@@ -470,7 +421,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             if (string.IsNullOrEmpty(normalized) || !visited.Add(normalized))
                 return null;
 
-            var matchedScene = FindSingleSceneByResourceSuffix(scenes, normalized);
+            var matchedScene = TscnSceneParser.FindSingleSceneByResourceSuffix(scenes, normalized);
             if (!matchedScene.HasValue)
                 return null;
 
@@ -506,34 +457,6 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         }
 
         return null;
-    }
-
-    /// <summary>
-    ///     按规范化后的 <c>res://</c> 后缀在已解析场景列表中查找唯一匹配项；
-    ///     若存在多个同后缀候选则返回 <see langword="null" /> 以保守回退至 <c>Godot.Node</c>，避免静默选错同名子场景。
-    /// </summary>
-    private static TscnSceneModel? FindSingleSceneByResourceSuffix(
-        EquatableArray<TscnSceneModel> scenes,
-        string normalizedSuffix)
-    {
-        var withSlash = "/" + normalizedSuffix;
-        TscnSceneModel? matched = null;
-
-        foreach (var scene in scenes)
-        {
-            if (!string.Equals(scene.FilePath, normalizedSuffix, StringComparison.OrdinalIgnoreCase) &&
-                !scene.FilePath.EndsWith(withSlash, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (matched.HasValue)
-                return null;
-
-            matched = scene;
-        }
-
-        return matched;
     }
 
     private static NodeScriptCandidate? ResolveScriptType(
@@ -768,10 +691,6 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         string FullyQualifiedName,
         string SourceFilePath,
         bool IsPubliclyAccessible);
-
-    private readonly record struct GodotTypeMapping(
-        string TscnTypeName,
-        string CSharpTypeName);
 
     /// <summary>
     ///     描述待生成的单个强类型场景节点属性及其缓存字段元数据。
