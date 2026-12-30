@@ -574,6 +574,47 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
         }
     }
 
+    /// <summary>
+    ///     验证在旧基线修订 100 写入尚未完成时调用 <see cref="GuardedDocumentSlot{T}.ResetDebounceState" />
+    ///     并标记新基线修订 1 后，旧写入完成不会把 <see cref="GuardedDocumentSlot{T}.LastFlushedRevision" />
+    ///     回写为 100 或清除新基线脏标记，确保修订 1 被正常保存。
+    /// </summary>
+    [Test]
+    public async Task ResetDebounceState_WhilePriorRevisionWriteIsInFlight_ShouldNotDropNewBaselineRevision()
+    {
+        var gated = new BlockingWriteStorage(new InMemoryStorage());
+        var slot = new GuardedDocumentSlot<TestDoc>(gated, "user://reset_gen.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            gated.BlockNextWrite();
+            slot.MarkDirty(revision: 100);
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("old-rev-100")), Is.True);
+            await gated.WriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            slot.ResetDebounceState();
+            slot.MarkDirty(revision: 1);
+
+            gated.ReleaseWrite();
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(slot.LastFlushedRevision, Is.Zero);
+                Assert.That(slot.IsCoalescedDirty, Is.True);
+            });
+
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("new-rev-1")), Is.True);
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(slot.LastFlushedRevision, Is.EqualTo(1));
+                Assert.That(slot.IsCoalescedDirty, Is.False);
+                Assert.That(slot.Value?.Name, Is.EqualTo("new-rev-1"));
+            });
+        }
+    }
+
     private sealed class BlockingWriteStorage(IStorage inner) : IStorage
     {
         private readonly TaskCompletionSource _releaseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);

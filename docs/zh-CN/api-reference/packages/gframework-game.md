@@ -394,7 +394,7 @@ generated: true
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void EnqueueCoalescedSave(T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 将文档快照非阻塞入队至内置最新优先合并写入器（受 `GuardedDocumentSlot<T>.CanWritePredicate` 约束）。 |
 | 方法 | `void MarkDirty(long revision, bool highPriority)` | 使用显式单调修订号标记当前槽位已变脏；若修订号不高于已落盘修订号则短路跳过。 |
-| 方法 | `void ResetDebounceState()` | 重置防抖脏态与计时器（保留当前 `GuardedDocumentSlot<T>.CoalesceDebounceOptions` 配置）。 |
+| 方法 | `void ResetDebounceState()` | 重置防抖脏态与计时器（保留当前 `GuardedDocumentSlot<T>.CoalesceDebounceOptions` 配置）。 递增防抖代次以隔离重置前仍在途的旧写入完成回调，防止旧修订号覆盖新基线。 |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
 

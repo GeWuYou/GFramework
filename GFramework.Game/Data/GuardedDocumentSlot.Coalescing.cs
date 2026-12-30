@@ -27,6 +27,7 @@ public sealed partial class GuardedDocumentSlot<T>
     private long _inFlightRevision;
     private long _dispatchSequence;
     private long _lastFlushedDispatchId;
+    private long _debounceGeneration;
     private long _autoRevisionCounter;
     private double _idleElapsedSeconds;
     private double _dirtyAgeSeconds;
@@ -325,6 +326,7 @@ public sealed partial class GuardedDocumentSlot<T>
                 confirmRecovery,
                 Revision: adoptedRevision,
                 DispatchId: adoptedDispatchId,
+                DebounceGeneration: _debounceGeneration,
                 onCompleted,
                 onError));
         }
@@ -372,12 +374,13 @@ public sealed partial class GuardedDocumentSlot<T>
         var dt = double.IsFinite(deltaSeconds) && deltaSeconds > 0.0 ? deltaSeconds : 0.0;
         long targetRevision;
         long dispatchId;
+        long debounceGeneration;
         DebounceRollbackState rollback;
         lock (_coalesceSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             AdvanceDebounceTimersLocked(dt);
-            if (!TryReserveDirtyFlushLocked(out targetRevision, out dispatchId, out rollback))
+            if (!TryReserveDirtyFlushLocked(out targetRevision, out dispatchId, out debounceGeneration, out rollback))
             {
                 return false;
             }
@@ -389,34 +392,54 @@ public sealed partial class GuardedDocumentSlot<T>
                            ?? throw new InvalidOperationException("Coalesced save snapshot factory returned null.");
             if (!CanWriteDocument(snapshot))
             {
-                AbortReservedFlush(targetRevision, dispatchId, rollback);
+                AbortReservedFlush(targetRevision, dispatchId, debounceGeneration, rollback);
                 return false;
             }
 
-            lock (_coalesceSync)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (dispatchId != _dispatchSequence)
-                {
-                    // 捕获快照期间已有更新的修订或写入抢先入队，放弃陈旧快照防止倒序覆盖较新进度。
-                    return false;
-                }
-
-                var writer = EnsureCoalescingWriterLocked();
-                writer.Enqueue(new CoalescedWriteItem(
-                    snapshot,
-                    confirmRecovery,
-                    targetRevision,
-                    dispatchId,
-                    onCompleted,
-                    onError));
-                return true;
-            }
+            return TryEnqueueReservedSnapshot(
+                snapshot,
+                confirmRecovery,
+                targetRevision,
+                dispatchId,
+                debounceGeneration,
+                onCompleted,
+                onError);
         }
         catch
         {
-            AbortReservedFlush(targetRevision, dispatchId, rollback);
+            AbortReservedFlush(targetRevision, dispatchId, debounceGeneration, rollback);
             throw;
+        }
+    }
+
+    private bool TryEnqueueReservedSnapshot(
+        T snapshot,
+        bool confirmRecovery,
+        long targetRevision,
+        long dispatchId,
+        long debounceGeneration,
+        Action<DocumentSaveResult>? onCompleted,
+        Action<Exception>? onError)
+    {
+        lock (_coalesceSync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (debounceGeneration != _debounceGeneration || dispatchId != _dispatchSequence)
+            {
+                // 捕获快照期间发生防抖代次重置或更新修订抢先入队，放弃陈旧快照防止倒序覆盖较新进度。
+                return false;
+            }
+
+            var writer = EnsureCoalescingWriterLocked();
+            writer.Enqueue(new CoalescedWriteItem(
+                snapshot,
+                confirmRecovery,
+                targetRevision,
+                dispatchId,
+                debounceGeneration,
+                onCompleted,
+                onError));
+            return true;
         }
     }
 
@@ -440,11 +463,15 @@ public sealed partial class GuardedDocumentSlot<T>
 
     /// <summary>
     ///     重置防抖脏态与计时器（保留当前 <see cref="CoalesceDebounceOptions" /> 配置）。
+    ///     递增防抖代次以隔离重置前仍在途的旧写入完成回调，防止旧修订号覆盖新基线。
     /// </summary>
     public void ResetDebounceState()
     {
         lock (_coalesceSync)
         {
+            _debounceGeneration++;
+            _dispatchSequence++;
+            _lastFlushedDispatchId = _dispatchSequence;
             _isCoalescedDirty = false;
             _pendingHighPriorityFlush = false;
             _hasFlushedRevision = false;
@@ -453,8 +480,6 @@ public sealed partial class GuardedDocumentSlot<T>
             _dirtyRevision = 0;
             _lastFlushedRevision = 0;
             _inFlightRevision = 0;
-            _dispatchSequence = 0;
-            _lastFlushedDispatchId = 0;
             _idleElapsedSeconds = 0.0;
             _dirtyAgeSeconds = 0.0;
             _sinceLastFlushSeconds = double.PositiveInfinity;
@@ -567,7 +592,9 @@ public sealed partial class GuardedDocumentSlot<T>
 
         lock (_coalesceSync)
         {
-            if (_hasQueuedTrackedRevision && item.DispatchId == _dispatchSequence)
+            if (item.DebounceGeneration == _debounceGeneration &&
+                _hasQueuedTrackedRevision &&
+                item.DispatchId == _dispatchSequence)
             {
                 _hasQueuedTrackedRevision = false;
             }
@@ -583,6 +610,12 @@ public sealed partial class GuardedDocumentSlot<T>
 
         lock (_coalesceSync)
         {
+            if (item.DebounceGeneration != _debounceGeneration)
+            {
+                // 属于 ResetDebounceState 之前的旧代次写入，忽略其完成或失败结算以免污染新基线。
+                return;
+            }
+
             if (_hasInFlightRevision && _inFlightRevision == revision && item.DispatchId == _dispatchSequence)
             {
                 _hasInFlightRevision = false;
@@ -623,12 +656,14 @@ public sealed partial class GuardedDocumentSlot<T>
     private bool TryReserveDirtyFlushLocked(
         out long targetRevision,
         out long dispatchId,
+        out long debounceGeneration,
         out DebounceRollbackState rollback)
     {
         if (!EvaluateDebounceReadyLocked())
         {
             targetRevision = 0;
             dispatchId = 0;
+            debounceGeneration = 0;
             rollback = default;
             return false;
         }
@@ -639,6 +674,7 @@ public sealed partial class GuardedDocumentSlot<T>
             _dirtyAgeSeconds,
             _sinceLastFlushSeconds);
         targetRevision = _dirtyRevision;
+        debounceGeneration = _debounceGeneration;
         _isCoalescedDirty = false;
         _pendingHighPriorityFlush = false;
         _idleElapsedSeconds = 0.0;
@@ -651,10 +687,19 @@ public sealed partial class GuardedDocumentSlot<T>
         return true;
     }
 
-    private void AbortReservedFlush(long targetRevision, long dispatchId, DebounceRollbackState rollback)
+    private void AbortReservedFlush(
+        long targetRevision,
+        long dispatchId,
+        long debounceGeneration,
+        DebounceRollbackState rollback)
     {
         lock (_coalesceSync)
         {
+            if (debounceGeneration != _debounceGeneration)
+            {
+                return;
+            }
+
             if (_hasInFlightRevision && _inFlightRevision == targetRevision && dispatchId == _dispatchSequence)
             {
                 _hasInFlightRevision = false;
@@ -781,6 +826,7 @@ public sealed partial class GuardedDocumentSlot<T>
         bool ConfirmRecovery,
         long? Revision,
         long DispatchId,
+        long DebounceGeneration,
         Action<DocumentSaveResult>? OnCompleted,
         Action<Exception>? OnError);
 }
