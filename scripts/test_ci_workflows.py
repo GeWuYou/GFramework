@@ -153,6 +153,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("  schedule:", codeql)
         self.assertNotIn("  pull_request:", codeql)
 
+    def test_codeql_category_and_ctrf_comment_overwrite_are_configured(self):
+        codeql = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        analyze_step = codeql.split("      - name: Perform CodeQL Analysis\n", 1)[1]
+        self.assertIn("uses: github/codeql-action/analyze@v4", analyze_step)
+        self.assertIn('category: "/language:csharp"', analyze_step)
+
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        publish_step = ci.split("      - name: Publish Test Report\n", 1)[1].split(
+            "      - name: Preserve test diagnostics\n", 1
+        )[0]
+        self.assertIn("uses: ctrf-io/github-test-reporter@v1", publish_step)
+        self.assertIn("overwrite-comment: true", publish_step)
+        self.assertIn("comment-tag: 'ci-test-report'", publish_step)
+
     def test_docs_use_the_shared_pinned_bun_toolchain(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         docs = workflow.split("\n  docs:\n", 1)[1].split("\n  codeql:\n", 1)[0]

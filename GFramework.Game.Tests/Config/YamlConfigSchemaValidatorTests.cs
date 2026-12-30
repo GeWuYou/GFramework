@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO;
+using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
 using GFramework.Game.Yaml.Config;
 
@@ -184,6 +185,40 @@ public sealed class YamlConfigSchemaValidatorTests
             Assert.That(references[0].ReferencedTableName, Is.EqualTo("item"));
             Assert.That(references[0].RawValue, Is.EqualTo("potion"));
         });
+    }
+
+    /// <summary>
+    ///     验证自引用锚点序列作为映射键时，校验器会抛出可捕获的 <see cref="ConfigLoadException" />，
+    ///     而不是在底层 YAML 解析阶段触发无法捕获的 <see cref="StackOverflowException" />（CVE-2026-142212）。
+    /// </summary>
+    /// <param name="yamlText">包含自引用锚点映射键的恶意 YAML 文本。</param>
+    [TestCase("&a [*a]: 1")]
+    [TestCase("? &a [*a]\n: 1")]
+    public void Validate_Should_Throw_Catchable_ConfigLoadException_For_SelfAliasing_MappingKey(string yamlText)
+    {
+        var schemaPath = CreateSchemaFile(
+            "schemas/monster.schema.json",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+            """);
+        var schema = YamlConfigSchemaValidator.Load("monster", schemaPath);
+
+        var exception = Assert.Throws<ConfigLoadException>(() => YamlConfigSchemaValidator.Validate(
+            "monster",
+            schema,
+            "monster/self-aliasing.yaml",
+            yamlText));
+
+        Assert.That(
+            exception!.Diagnostic.FailureKind,
+            Is.EqualTo(ConfigLoadFailureKind.InvalidYamlDocument).Or.EqualTo(ConfigLoadFailureKind.YamlParseFailed));
     }
 
     /// <summary>
