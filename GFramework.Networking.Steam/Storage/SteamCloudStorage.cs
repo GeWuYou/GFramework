@@ -54,8 +54,7 @@ public sealed class SteamCloudStorage(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
-        var payload = RemoteStorage.ReadAllBytes(resolvedKey)
-            ?? throw new FileNotFoundException($"Steam Cloud file '{resolvedKey}' was not found.", resolvedKey);
+        var payload = ReadRequiredPayload(resolvedKey);
         return Task.FromResult(DecodePayload<T>(payload));
     }
 
@@ -64,6 +63,7 @@ public sealed class SteamCloudStorage(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
+        EnsureAvailable(resolvedKey);
         var payload = EncodePayload(value);
         if (!RemoteStorage.WriteAllBytes(resolvedKey, payload))
         {
@@ -78,9 +78,10 @@ public sealed class SteamCloudStorage(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
-        if (RemoteStorage.FileExists(resolvedKey))
+        EnsureAvailable(resolvedKey);
+        if (RemoteStorage.FileExists(resolvedKey) && !RemoteStorage.DeleteFile(resolvedKey))
         {
-            _ = RemoteStorage.DeleteFile(resolvedKey);
+            throw new IOException($"Failed to delete Steam Cloud file '{resolvedKey}'.");
         }
 
         return Task.CompletedTask;
@@ -91,8 +92,7 @@ public sealed class SteamCloudStorage(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var resolvedKey = ResolveKey(key);
-        var payload = RemoteStorage.ReadAllBytes(resolvedKey)
-            ?? throw new FileNotFoundException($"Steam Cloud file '{resolvedKey}' was not found.", resolvedKey);
+        var payload = ReadRequiredPayload(resolvedKey);
         return Task.FromResult(new StorageSnapshot(payload));
     }
 
@@ -102,6 +102,7 @@ public sealed class SteamCloudStorage(
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(snapshot);
         var resolvedKey = ResolveKey(key);
+        EnsureAvailable(resolvedKey);
         if (!RemoteStorage.WriteAllBytes(resolvedKey, snapshot.ToArray()))
         {
             throw new IOException($"Failed to write Steam Cloud snapshot '{resolvedKey}'.");
@@ -126,6 +127,7 @@ public sealed class SteamCloudStorage(
         lock (backendGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            EnsureAvailable(resolvedKey);
             if (RemoteStorage.FileExists(resolvedKey))
             {
                 return Task.FromResult(false);
@@ -138,6 +140,33 @@ public sealed class SteamCloudStorage(
 
             return Task.FromResult(true);
         }
+    }
+
+    private void EnsureAvailable(string resolvedKey)
+    {
+        if (!RemoteStorage.IsAvailable)
+        {
+            throw new IOException($"Steam Cloud storage is unavailable while accessing '{resolvedKey}'.");
+        }
+    }
+
+    private byte[] ReadRequiredPayload(string resolvedKey)
+    {
+        EnsureAvailable(resolvedKey);
+        var payload = RemoteStorage.ReadAllBytes(resolvedKey);
+        if (payload is not null)
+        {
+            return payload;
+        }
+
+        // 区分 Steam 离线/读取 I/O 失败与真实文件缺失，防止上层 VersionedDocumentStore 误判为 Missing 而覆盖云存档。
+        EnsureAvailable(resolvedKey);
+        if (RemoteStorage.FileExists(resolvedKey))
+        {
+            throw new IOException($"Failed to read Steam Cloud file '{resolvedKey}'.");
+        }
+
+        throw new FileNotFoundException($"Steam Cloud file '{resolvedKey}' was not found.", resolvedKey);
     }
 
     /// <inheritdoc />

@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
+using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Storage;
 using NUnit.Framework;
 
@@ -165,6 +166,100 @@ public sealed partial class SteamCloudStorageTests
             Assert.That(backend.WriteCount, Is.EqualTo(1));
             Assert.That(persisted.Fingerprint, Is.EqualTo(results[0] ? snapA.Fingerprint : snapB.Fingerprint));
         });
+    }
+
+    /// <summary>
+    ///     验证 Steam 离线（<c>!IsAvailable</c>）时 <see cref="SteamCloudStorage" /> 抛出 <see cref="IOException" />
+    ///     而非 <see cref="FileNotFoundException" />（避免上层 <c>VersionedDocumentStore</c> 误判为 <c>Missing</c>），
+    ///     且文件存在但 <see cref="ISteamRemoteStorage.DeleteFile" /> 返回 <see langword="false" /> 时 <see cref="SteamCloudStorage.DeleteAsync" /> 抛出 <see cref="IOException" />。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SteamCloudStorage_WhenOfflineOrDeleteFails_ShouldThrowIOExceptionNotFileNotFound()
+    {
+        var offlineStorage = new SteamCloudStorage(NullSteamRemoteStorage.Instance);
+
+        var readEx = await Assert.ThrowsAsync<IOException>(() => offlineStorage.ReadAsync<string>("save.json")).ConfigureAwait(false);
+        var snapEx = await Assert.ThrowsAsync<IOException>(() => offlineStorage.ReadSnapshotAsync("save.json")).ConfigureAwait(false);
+        var writeEx = await Assert.ThrowsAsync<IOException>(() => offlineStorage.WriteAsync("save.json", "payload")).ConfigureAwait(false);
+        var writeSnapEx = await Assert.ThrowsAsync<IOException>(() =>
+            offlineStorage.WriteSnapshotAsync("save.json", new StorageSnapshot([1, 2, 3]))).ConfigureAwait(false);
+        var tryCreateEx = await Assert.ThrowsAsync<IOException>(() =>
+            offlineStorage.TryCreateSnapshotAsync("save.json", new StorageSnapshot([1, 2, 3]))).ConfigureAwait(false);
+        var deleteOfflineEx = await Assert.ThrowsAsync<IOException>(() => offlineStorage.DeleteAsync("save.json")).ConfigureAwait(false);
+
+        var failingDeleteBackend = new FailingDeleteRemoteStorage();
+        failingDeleteBackend.WriteAllBytes("locked.dat", [9, 8, 7]);
+        var deleteStorage = new SteamCloudStorage(failingDeleteBackend);
+        var deleteFailedEx = await Assert.ThrowsAsync<IOException>(() => deleteStorage.DeleteAsync("locked.dat")).ConfigureAwait(false);
+        await deleteStorage.DeleteAsync("absent.dat").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(readEx, Is.TypeOf<IOException>());
+            Assert.That(snapEx, Is.TypeOf<IOException>());
+            Assert.That(writeEx, Is.TypeOf<IOException>());
+            Assert.That(writeSnapEx, Is.TypeOf<IOException>());
+            Assert.That(tryCreateEx, Is.TypeOf<IOException>());
+            Assert.That(deleteOfflineEx, Is.TypeOf<IOException>());
+            Assert.That(deleteFailedEx, Is.TypeOf<IOException>());
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SteamworksRemoteStorage" /> 在后台线程调用时通过 <see cref="SteamMainThreadDispatcher" />
+    ///     封送回 Steam 主线程执行原生委托。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public void SteamworksRemoteStorage_ExecuteOnMainThread_ShouldMarshalBackgroundCallsToOwnerThread()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        var ownerThreadId = Environment.CurrentManagedThreadId;
+        dispatcher.BindCurrentThread();
+        var storage = new SteamworksRemoteStorage(
+            static () => true,
+            log: null,
+            mainThreadDispatcher: dispatcher,
+            operationTimeout: TimeSpan.FromSeconds(5));
+
+        var executedThreadId = 0;
+        var bgTask = Task.Run(() =>
+            storage.ExecuteOnMainThread(
+                () =>
+                {
+                    executedThreadId = Environment.CurrentManagedThreadId;
+                    return 42;
+                },
+                fallback: -1,
+                operationLabel: "TestMarshal"));
+
+        // 保持在已绑定的主线程上等待入队并排空，避免 async await 切换到其他线程池线程。
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+        dispatcher.Drain();
+        var result = bgTask.GetAwaiter().GetResult();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(42));
+            Assert.That(executedThreadId, Is.EqualTo(ownerThreadId));
+        });
+    }
+
+    private sealed class FailingDeleteRemoteStorage : ISteamRemoteStorage
+    {
+        private readonly InMemorySteamRemoteStorage _inner = new();
+
+        public bool IsAvailable => _inner.IsAvailable;
+        public bool IsCloudEnabledForAccount => _inner.IsCloudEnabledForAccount;
+        public bool IsCloudEnabledForApp => _inner.IsCloudEnabledForApp;
+        public bool FileExists(string fileName) => _inner.FileExists(fileName);
+        public int GetFileSize(string fileName) => _inner.GetFileSize(fileName);
+        public byte[]? ReadAllBytes(string fileName) => _inner.ReadAllBytes(fileName);
+        public bool WriteAllBytes(string fileName, byte[] data) => _inner.WriteAllBytes(fileName, data);
+        public bool DeleteFile(string fileName) => false;
+        public IReadOnlyList<SteamCloudFileInfo> ListFiles() => _inner.ListFiles();
+        public bool TryGetQuota(out SteamCloudQuota quota) => _inner.TryGetQuota(out quota);
     }
 
     /// <summary>云存档序列化测试模型。</summary>

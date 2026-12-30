@@ -62,8 +62,8 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _options = options ?? new SteamPlatformOptions();
         SteamPlatformOptions.Validate(_options);
         _shutdownSteamApi = shutdownSteamApi ?? throw new ArgumentNullException(nameof(shutdownSteamApi));
-        _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log);
-        _leaderboards = new SteamworksLeaderboardClient(() => IsAvailable, _options.LobbyOperationTimeout, Log);
+        _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log, _mainThreadDispatcher, _options.LobbyOperationTimeout);
+        _leaderboards = new SteamworksLeaderboardClient(() => IsAvailable, _options.LobbyOperationTimeout, Log, _mainThreadDispatcher);
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
     }
 
@@ -467,6 +467,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         LeaveCurrentLobby();
         DrainMainThreadActions();
         DisposeActiveBackends();
+        _leaderboards.Shutdown();
         DisposePendingCallsAndCallbacks();
         _initialized = false;
         _mainThreadDispatcher.Reset();

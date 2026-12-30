@@ -1,11 +1,15 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Loopback;
 using NUnit.Framework;
+using Steamworks;
 
 namespace GFramework.Networking.Steam.Tests.Leaderboards;
 
@@ -102,6 +106,76 @@ public sealed class SteamLeaderboardTests
         Assert.That(nullPlatform.Leaderboards.IsAvailable, Is.False);
         var nullResult = await nullPlatform.Leaderboards.QueryEntriesAsync(new SteamLeaderboardQueryRequest("speedrun_ms"));
         Assert.That(nullResult.Success, Is.False);
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SteamworksLeaderboardClient" /> 对 <see cref="SteamAPICall_t.Invalid" /> 立即失败而不等待 15 秒超时，
+    ///     且后台线程调用的原生启动、句柄绑定与释放均经由 <see cref="SteamMainThreadDispatcher" /> 回到主线程执行。
+    /// </summary>
+    [Test]
+    public void SteamworksLeaderboardClient_ShouldRejectInvalidApiCallImmediatelyAndMarshalToMainThread()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        var ownerThreadId = Environment.CurrentManagedThreadId;
+        dispatcher.BindCurrentThread();
+        var client = new SteamworksLeaderboardClient(
+            static () => true,
+            operationTimeout: TimeSpan.FromSeconds(15),
+            log: null,
+            mainThreadDispatcher: dispatcher);
+
+        var stopwatch = Stopwatch.StartNew();
+        var invalidResult = client.ExecuteMarshaledOperationAsync(
+            static () => SteamAPICall_t.Invalid,
+            static _ => throw new AssertionException("Bind should not run for SteamAPICall_t.Invalid."),
+            unavailableResult: "unavailable",
+            invalidCallResult: "invalid-call").GetAwaiter().GetResult();
+        stopwatch.Stop();
+
+        var startThreadId = 0;
+        var bindThreadId = 0;
+        var disposeThreadId = 0;
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var bgOperation = Task.Run(() => client.ExecuteMarshaledOperationAsync(
+            () =>
+            {
+                startThreadId = Environment.CurrentManagedThreadId;
+                return new SteamAPICall_t(12345UL);
+            },
+            _ =>
+            {
+                bindThreadId = Environment.CurrentManagedThreadId;
+                return (new CallbackDisposable(() => disposeThreadId = Environment.CurrentManagedThreadId), completion.Task);
+            },
+            unavailableResult: "unavailable",
+            invalidCallResult: "invalid-call"));
+
+        // 保持在已绑定的主线程上等待入队并排空，避免 async await 切换到其他线程池线程。
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+        dispatcher.Drain();
+        Assert.That(client.ActiveCallResultCount, Is.EqualTo(1));
+
+        completion.SetResult("ok");
+        var okResult = bgOperation.GetAwaiter().GetResult();
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0 || disposeThreadId != 0, TimeSpan.FromSeconds(3)), Is.True);
+        dispatcher.Drain();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(invalidResult, Is.EqualTo("invalid-call"));
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+            Assert.That(okResult, Is.EqualTo("ok"));
+            Assert.That(startThreadId, Is.EqualTo(ownerThreadId));
+            Assert.That(bindThreadId, Is.EqualTo(ownerThreadId));
+            Assert.That(disposeThreadId, Is.EqualTo(ownerThreadId));
+            Assert.That(client.ActiveCallResultCount, Is.Zero);
+        });
+    }
+
+    private sealed class CallbackDisposable(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
     }
 
     private static LoopbackSteamPlatform CreateInitializedPlatformWithSeededBoard(bool initialize)

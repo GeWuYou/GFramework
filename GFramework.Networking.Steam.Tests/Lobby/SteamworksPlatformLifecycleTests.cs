@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
+using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Transport;
 using NUnit.Framework;
@@ -173,6 +174,45 @@ public sealed class SteamworksPlatformLifecycleTests
         var countAfterShutdown = timeline.Count;
         transport.Dispose();
         Assert.That(timeline, Has.Count.EqualTo(countAfterShutdown));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SteamworksPlatform.Shutdown" /> 在调用底层 <c>SteamAPI.Shutdown</c> 前释放所有已追踪的排行榜
+    ///     <c>CallResult</c> 句柄并清空排行榜句柄缓存。
+    /// </summary>
+    [Test]
+    public void SteamworksPlatform_Shutdown_ShouldDisposeTrackedLeaderboardCallsAndClearCacheBeforeSteamShutdown()
+    {
+        var timeline = new List<string>();
+        using var platform = new SteamworksPlatform(
+            options: null,
+            shutdownSteamApi: () => timeline.Add("steam_api_shutdown"));
+        platform.MarkInitializedForTesting();
+
+        var leaderboards = (SteamworksLeaderboardClient)platform.Leaderboards;
+        leaderboards.SeedHandleForTesting("daily", new SteamLeaderboard_t(777UL));
+        var trackedCall = new TimelineDisposable(timeline, "leaderboard_call_disposed");
+        leaderboards.TrackCallResultForTesting(trackedCall);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(leaderboards.CachedHandleCount, Is.EqualTo(1));
+            Assert.That(leaderboards.ActiveCallResultCount, Is.EqualTo(1));
+        });
+
+        platform.Shutdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(leaderboards.CachedHandleCount, Is.Zero);
+            Assert.That(leaderboards.ActiveCallResultCount, Is.Zero);
+            Assert.That(timeline, Is.EqualTo((string[])["leaderboard_call_disposed", "steam_api_shutdown"]));
+        });
+    }
+
+    private sealed class TimelineDisposable(List<string> timeline, string label) : IDisposable
+    {
+        public void Dispose() => timeline.Add(label);
     }
 
     private static void RunOnBackgroundThread(Action action)
