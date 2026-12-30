@@ -273,19 +273,23 @@ var audioSection = new AudioSettingsSectionController(
     model,
     applyRuntimeAsync: (preview, ct) =>
     {
-        // Write the preview/reverted snapshot onto the model data before applying audio buses
+        // Preview or revert audio buses without persisting uncommitted draft values to disk
         model.GetData<AudioSettings>().LoadFrom(preview);
         return audioApplicator.ApplyAsync(ct);
     },
     saveOnCommit: false);
 
-// Live preview during slider drag + debounced save without 60x/s disk writes
+// 1) Transactional dialog: preview live audio, then either RevertAsync() or CommitAsync() + save
 await audioSection.PreviewAsync(settings => settings.MasterVolume = 0.65f);
-_ = model.RequestSaveDebouncedAsync();
+if (await audioSection.CommitAsync(cancellationToken))
+{
+    await model.RequestSaveAsync(cancellationToken);
+}
 
-// Commit confirmed edits or revert live preview on Cancel
-await audioSection.CommitAsync(cancellationToken);
-await model.FlushAsync(cancellationToken);
+// 2) Instant-apply slider (no Cancel button): coalesce rapid drags into one debounced disk write
+model.GetData<AudioSettings>().SfxVolume = 0.50f;
+await audioApplicator.ApplyAsync(cancellationToken);
+_ = model.RequestSaveDebouncedAsync(); // flush on dialog close via await model.FlushAsync(cancellationToken)
 
 // Commit display edits before choosing non-geometry vs full window apply
 var displaySection = new DisplaySettingsSectionController(model);

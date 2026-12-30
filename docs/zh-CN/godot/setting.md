@@ -273,19 +273,23 @@ var audioSection = new AudioSettingsSectionController(
     model,
     applyRuntimeAsync: (preview, ct) =>
     {
-        // 先将实时预览或回滚快照写入模型数据，再应用音频总线
+        // 仅同步实时试听或取消回滚状态到音频总线，不落盘未确认草稿
         model.GetData<AudioSettings>().LoadFrom(preview);
         return audioApplicator.ApplyAsync(ct);
     },
     saveOnCommit: false);
 
-// 滑条拖动期间实时试听并按防抖窗口合并写盘，避免每秒 60 次磁盘写入
+// 1) 事务型设置弹窗：先实时试听，取消时调用 RevertAsync()，确认后再提交并落盘
 await audioSection.PreviewAsync(settings => settings.MasterVolume = 0.65f);
-_ = model.RequestSaveDebouncedAsync();
+if (await audioSection.CommitAsync(cancellationToken))
+{
+    await model.RequestSaveAsync(cancellationToken);
+}
 
-// 确认提交后立即冲刷，或取消时通过 RevertAsync 回滚实时试听
-await audioSection.CommitAsync(cancellationToken);
-await model.FlushAsync(cancellationToken);
+// 2) 即时生效滑条（无“取消”回滚）：防抖合并高频拖动为单次落盘，关闭弹窗时调用 FlushAsync
+model.GetData<AudioSettings>().SfxVolume = 0.50f;
+await audioApplicator.ApplyAsync(cancellationToken);
+_ = model.RequestSaveDebouncedAsync(); // 关闭页面时调用 await model.FlushAsync(cancellationToken)
 
 // 先提交显示草稿使变更写入模型并入队保存，再根据是否涉及几何变更选择非几何或全量应用
 var displaySection = new DisplaySettingsSectionController(model);
