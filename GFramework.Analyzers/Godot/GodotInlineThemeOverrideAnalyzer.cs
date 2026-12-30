@@ -144,8 +144,12 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
         return resolved;
     }
 
+    /// <summary>
+    ///     Compiled theme facade type and file-path allowlist parsed from <c>.editorconfig</c> for <c>GF_Godot_003</c>.
+    /// </summary>
     private sealed class ThemeFacadePolicy
     {
+        /// <summary>Gets an empty policy that exempts no types or files.</summary>
         public static ThemeFacadePolicy Empty
         {
             get;
@@ -157,16 +161,24 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
             FacadePaths = facadePaths;
         }
 
+        /// <summary>Gets the compiled facade type-name matcher.</summary>
         public TypeNamePatternMatcher FacadeTypes
         {
             get;
         }
 
+        /// <summary>Gets the compiled facade file-path matcher.</summary>
         public PathPatternMatcher FacadePaths
         {
             get;
         }
 
+        /// <summary>
+        ///     Parses raw <c>gframework_theme_facade_types</c> and <c>gframework_theme_facade_paths</c> options.
+        /// </summary>
+        /// <param name="rawTypes">Raw type allowlist option value.</param>
+        /// <param name="rawPaths">Raw path allowlist option value.</param>
+        /// <returns>The compiled <see cref="ThemeFacadePolicy" />.</returns>
         public static ThemeFacadePolicy Parse(string? rawTypes, string? rawPaths)
         {
             var types = TypeNamePatternMatcher.Parse(rawTypes);
@@ -174,6 +186,13 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
             return types.IsEmpty && paths.IsEmpty ? Empty : new ThemeFacadePolicy(types, paths);
         }
 
+        /// <summary>
+        ///     Determines whether a call inside <paramref name="filePath" /> and <paramref name="enclosingType" />
+        ///     is exempted from <c>GF_Godot_003</c>.
+        /// </summary>
+        /// <param name="filePath">The syntax tree file path.</param>
+        /// <param name="enclosingType">The enclosing type symbol containing the call.</param>
+        /// <returns><see langword="true" /> when the call is exempted.</returns>
         public bool IsExempt(string? filePath, INamedTypeSymbol? enclosingType)
         {
             return FacadePaths.IsMatch(filePath) || FacadeTypes.IsMatch(enclosingType);

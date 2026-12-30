@@ -259,6 +259,9 @@ public sealed class PoLocalizationGeneratorTests
         msgstr ""
         "Language: en\n"
 
+        msgid "app.title"
+        msgstr "Sample App"
+
         msgctxt "menu"
         msgid "open"
         msgstr "Open Menu"
@@ -281,6 +284,9 @@ public sealed class PoLocalizationGeneratorTests
         msgstr ""
         "Language: zh_CN\n"
 
+        msgid "app.title"
+        msgstr "示例应用"
+
         msgctxt "menu"
         msgid "open"
         msgstr "打开菜单"
@@ -296,6 +302,19 @@ public sealed class PoLocalizationGeneratorTests
         msgctxt "shop"
         msgid "ui.confirm"
         msgstr "购买"
+        """;
+
+    private const string MsgCtxtMissingInZhPo = """
+        msgid ""
+        msgstr ""
+        "Language: zh_CN\n"
+
+        msgid "app.title"
+        msgstr "示例应用"
+
+        msgctxt "menu"
+        msgid "open"
+        msgstr "打开菜单"
         """;
 
     private const string DuplicateContextPo = """
@@ -314,7 +333,7 @@ public sealed class PoLocalizationGeneratorTests
 
     /// <summary>
     ///     验证 <c>msgctxt</c> 上下文键不会产生重复键误报（<c>GF_GodotL10n_001</c>）或标识符冲突（<c>GF_GodotL10n_004</c>），
-    ///     同时相同上下文内的真实重复键仍会被正常拦截。
+    ///     不生成会静默丢弃上下文的 <c>_service.Get("open")</c> 访问器，同时保留对上下文词条的重复键与缺失键诊断。
     /// </summary>
     [Test]
     public void Generator_ShouldSupportMsgCtxtWithoutFalseDuplicateDiagnostics()
@@ -325,21 +344,31 @@ public sealed class PoLocalizationGeneratorTests
             out var outputCompilation);
 
         var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        var keysSource = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_LocalizationKeys.g.cs"];
+        var sources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var keysSource = sources["GFramework_Godot_Generated_LocalizationKeys.g.cs"];
+        var accessorSource = sources["GFramework_Godot_Generated_LocalizationAccessor.g.cs"];
 
         var dupResult = AdditionalTextGeneratorTestDriver.Run<PoLocalizationGenerator>(
             "namespace SampleConsumer { public sealed class Dummy { } }",
             ("localization/en/dup.po", DuplicateContextPo));
 
+        var missingContextResult = AdditionalTextGeneratorTestDriver.Run<PoLocalizationGenerator>(
+            "namespace SampleConsumer { public sealed class Dummy { } }",
+            ("localization/en/ui.po", MsgCtxtEnPo),
+            ("localization/zh_CN/ui.po", MsgCtxtMissingInZhPo));
+
         Assert.Multiple(() =>
         {
             Assert.That(result.Diagnostics, Is.Empty);
             Assert.That(compileErrors, Is.Empty);
-            Assert.That(keysSource, Does.Contain("public static partial class Menu"));
-            Assert.That(keysSource, Does.Contain("public static partial class Chest"));
-            Assert.That(keysSource, Does.Contain("public const string CombatConfirm = \"ui.confirm\";"));
-            Assert.That(keysSource, Does.Contain("public const string ShopConfirm = \"ui.confirm\";"));
+            Assert.That(keysSource, Does.Contain("public const string Title = \"app.title\";"));
+            Assert.That(accessorSource, Does.Contain("_service.Get(\"app.title\")"));
+            Assert.That(keysSource, Does.Not.Contain("\"open\""));
+            Assert.That(keysSource, Does.Not.Contain("\"ui.confirm\""));
+            Assert.That(accessorSource, Does.Not.Contain("_service.Get(\"open\")"));
+            Assert.That(accessorSource, Does.Not.Contain("_service.Get(\"ui.confirm\")"));
             Assert.That(dupResult.Diagnostics.Select(static d => d.Id), Is.EqualTo(["GF_GodotL10n_001"]));
+            Assert.That(missingContextResult.Diagnostics.Select(static d => d.Id), Has.Some.EqualTo("GF_GodotL10n_002"));
         });
     }
 

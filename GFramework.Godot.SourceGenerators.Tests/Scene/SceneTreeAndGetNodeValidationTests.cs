@@ -726,4 +726,89 @@ public sealed class SceneTreeAndGetNodeValidationTests
             Assert.That(generated, Does.Contain("\"%ActionButton\""));
         });
     }
+
+    private const string GpuParticlesGetNodeStubs = """
+        using System;
+
+        namespace Godot
+        {
+            [AttributeUsage(AttributeTargets.Class)]
+            public sealed class GodotClassNameAttribute(string name) : Attribute
+            {
+                public string Name { get; } = name;
+            }
+
+            public class GodotObject { }
+
+            public class Node : GodotObject
+            {
+                public virtual void _Ready() { }
+                public T GetNode<T>(string path) where T : Node => throw new InvalidOperationException(path);
+                public T? GetNodeOrNull<T>(string path) where T : Node => default;
+            }
+
+            public class Control : Node { }
+            public class Label : Control { }
+
+            [GodotClassName("GPUParticles2D")]
+            public class GpuParticles2D : Node { }
+        }
+        """;
+
+    private const string GpuParticlesGetNodeScene = """
+        [gd_scene load_steps=3 format=3]
+        [ext_resource type="Script" path="res://fx/ParticlesHost.cs" id="1"]
+        [ext_resource type="Script" path="res://fx/MyParticles.cs" id="2"]
+
+        [node name="ParticlesHost" type="Control"]
+        script = ExtResource("1")
+
+        [node name="HitFx" type="GPUParticles2D" parent="."]
+        unique_name_in_owner = true
+        script = ExtResource("2")
+        """;
+
+    private const string GpuParticlesGetNodeSource = """
+        #nullable enable
+        namespace SampleFx
+        {
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+
+            public partial class MyParticles : GpuParticles2D { }
+
+            public partial class ParticlesHost : Control
+            {
+                [GetNode("%HitFx")]
+                private MyParticles _hitFx = null!;
+
+                [GetNode("%HitFx")]
+                private Label _wrongType = null!;
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     验证 <c>[GetNode]</c> 校验对存在 <c>[GodotClassName]</c> 大小写差异的节点（例如 <c>GPUParticles2D</c> →
+    ///     <c>GpuParticles2D</c>）及其自定义脚本派生类（<c>MyParticles : GpuParticles2D</c>）不产生
+    ///     <c>GF_GodotGetNode_008</c> 误报，同时仍拦截不兼容类型绑定。
+    /// </summary>
+    [Test]
+    public void GetNode_EngineClassNameWithDerivedCustomScript_ShouldNotFalseReportMismatch()
+    {
+        var result = AdditionalTextGeneratorTestDriver.Run<GetNodeGenerator>(
+            GpuParticlesGetNodeStubs + "\n" + GpuParticlesGetNodeSource,
+            ("fx/particles_host.tscn", GpuParticlesGetNodeScene));
+
+        var mismatchDiags = result.Diagnostics
+            .Where(static d => string.Equals(d.Id, "GF_GodotGetNode_008", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mismatchDiags, Has.Length.EqualTo(1));
+            Assert.That(mismatchDiags[0].GetMessage(), Does.Contain("_wrongType"));
+            Assert.That(mismatchDiags[0].GetMessage(), Does.Not.Contain("_hitFx"));
+        });
+    }
 }

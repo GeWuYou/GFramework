@@ -719,6 +719,44 @@ public class GodotProjectMetadataGeneratorTests
         });
     }
 
+    /// <summary>
+    ///     验证 <c>project.godot</c> 带引号键名中的 Godot 转义序列（<c>\uXXXX</c>、<c>\UXXXXXXXX</c>、<c>\t</c>、<c>\\</c>、
+    ///     <c>\"</c>）会正确解码为对应字符。
+    /// </summary>
+    [Test]
+    public void Run_Should_Decode_Godot_String_Escapes_In_Quoted_Keys()
+    {
+        const string projectFile = """
+            [autoload]
+            "Hub\u0041\U00000042"="*res://autoload/hub.tscn"
+
+            [input]
+            "move\u0041\t\\quoted\""={
+            "deadzone": 0.5
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotProjectMetadataGenerator>(
+            [("Stubs.cs", CreateSource(string.Empty))],
+            [("project.godot", projectFile)],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var generatedSources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var autoLoadsSource = generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"];
+        var inputActionsSource = generatedSources["GFramework_Godot_Generated_InputActions.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(autoLoadsSource, Does.Contain("GetRequiredNode<global::Godot.Node>(\"HubAB\")"));
+            Assert.That(inputActionsSource, Does.Contain("= \"moveA\\t\\\\quoted\\\"\";"));
+        });
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string source,
         string projectFile)

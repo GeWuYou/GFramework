@@ -566,6 +566,13 @@ public sealed class AnalyzerCodeFixProviderTests
         });
     }
 
+    /// <summary>
+    ///     Runs <see cref="GodotControlAnchorAnalyzer" /> and applies <see cref="GodotControlAnchorCodeFixProvider" />
+    ///     against the full Godot 4 anchor stub compilation.
+    /// </summary>
+    /// <param name="filePath">Virtual source file path to analyze and fix.</param>
+    /// <param name="source">C# source text containing a <c>SetAnchorsPreset</c> call.</param>
+    /// <returns>The rewritten source text.</returns>
     private static Task<string> ApplyFullAnchorFixAsync(string filePath, string source)
     {
         return CodeFixTestRunner.ApplyAnalyzerFixAsync<GodotControlAnchorAnalyzer, GodotControlAnchorCodeFixProvider>(

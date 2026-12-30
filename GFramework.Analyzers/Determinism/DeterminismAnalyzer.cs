@@ -452,10 +452,14 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             apiName));
     }
 
+    /// <summary>
+    ///     Compiled namespace and path filter policy parsed from <c>.editorconfig</c> for <c>GF_Det_001</c>.
+    /// </summary>
     private sealed class DeterminismFilterPolicy
     {
         private static readonly char[] Separators = [',', ';'];
 
+        /// <summary>Gets the default unrestricted policy that checks all namespaces and paths.</summary>
         public static DeterminismFilterPolicy Default
         {
             get;
@@ -473,26 +477,37 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             InvalidEntries = invalidEntries;
         }
 
+        /// <summary>Gets the compiled included namespace patterns.</summary>
         public ImmutableArray<NamespacePattern> IncludeNamespaces
         {
             get;
         }
 
+        /// <summary>Gets the compiled excluded namespace patterns.</summary>
         public ImmutableArray<NamespacePattern> ExcludeNamespaces
         {
             get;
         }
 
+        /// <summary>Gets the compiled excluded file path matcher.</summary>
         public PathPatternMatcher ExcludePaths
         {
             get;
         }
 
+        /// <summary>Gets invalid namespace pattern entries collected while parsing.</summary>
         public ImmutableArray<(string OptionKey, string InvalidValue)> InvalidEntries
         {
             get;
         }
 
+        /// <summary>
+        ///     Parses raw <c>.editorconfig</c> determinism filter options into an immutable policy.
+        /// </summary>
+        /// <param name="rawIncludeNamespaces">Raw <c>gframework_determinism_include_namespaces</c> value.</param>
+        /// <param name="rawExcludeNamespaces">Raw <c>gframework_determinism_exclude_namespaces</c> value.</param>
+        /// <param name="rawExcludePaths">Raw <c>gframework_determinism_exclude_paths</c> value.</param>
+        /// <returns>The compiled <see cref="DeterminismFilterPolicy" />.</returns>
         public static DeterminismFilterPolicy Parse(
             string? rawIncludeNamespaces,
             string? rawExcludeNamespaces,
@@ -520,6 +535,13 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             return new DeterminismFilterPolicy(includes, excludes, excludePaths, invalid.ToImmutable());
         }
 
+        /// <summary>
+        ///     Determines whether an operation in <paramref name="filePath" /> and <paramref name="containingSymbol" />
+        ///     is in scope for <c>GF_Det_001</c>.
+        /// </summary>
+        /// <param name="filePath">The syntax tree file path.</param>
+        /// <param name="containingSymbol">The enclosing symbol containing the operation.</param>
+        /// <returns><see langword="true" /> when the operation should be checked.</returns>
         public bool ShouldAnalyze(string? filePath, ISymbol? containingSymbol)
         {
             if (ExcludePaths.IsMatch(filePath))

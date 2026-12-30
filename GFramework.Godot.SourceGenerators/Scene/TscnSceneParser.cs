@@ -684,6 +684,11 @@ internal static class TscnSceneParser
         }
     }
 
+    /// <summary>
+    ///     逐行解析单个 <c>.tscn</c> 场景文本并收集根节点元数据与子节点列表的状态累加器。
+    /// </summary>
+    /// <param name="extResources">当前场景已声明的外部资源映射表。</param>
+    /// <param name="nodes">目标子节点不可变构建器。</param>
     private sealed class SceneParseAccumulator(
         Dictionary<string, string> extResources,
         ImmutableArray<TscnNodeModel>.Builder nodes)
@@ -691,23 +696,29 @@ internal static class TscnSceneParser
         private MutableNodeState? _currentNode;
         private MultilineValueTracker _valueTracker;
 
+        /// <summary>获取根节点挂载脚本的 <c>res://</c> 资源路径（如有）。</summary>
         public string? RootScriptPath
         {
             get; private set;
         }
 
+        /// <summary>获取根节点声明的 Godot 内置类型名。</summary>
         public string RootGodotType { get; private set; } = string.Empty;
 
+        /// <summary>获取继承场景根节点引用的基础场景路径（如有）。</summary>
         public string? RootInstanceScenePath
         {
             get; private set;
         }
 
+        /// <summary>获取根节点是否显式声明了 <c>script = ...</c>。</summary>
         public bool RootHasExplicitScript
         {
             get; private set;
         }
 
+        /// <summary>处理单行场景文本，跟踪多行属性块并解析节头或节点属性。</summary>
+        /// <param name="rawLine">原始行文本。</param>
         public void ProcessLine(string rawLine)
         {
             if (_valueTracker.IsInsideMultilineValue)
@@ -737,6 +748,7 @@ internal static class TscnSceneParser
             }
         }
 
+        /// <summary>提交当前正在解析的节点状态到根节点属性或子节点列表。</summary>
         public void FlushCurrentNode()
         {
             var rootScript = RootScriptPath;
@@ -751,6 +763,9 @@ internal static class TscnSceneParser
         }
     }
 
+    /// <summary>
+    ///     跟踪 <c>.tscn</c> 多行集合与字符串定界符嵌套深度，避免嵌套 <c>[...]</c> 行提前结束当前节点。
+    /// </summary>
     private struct MultilineValueTracker
     {
         private int _bracketDepth;
@@ -758,9 +773,12 @@ internal static class TscnSceneParser
         private int _parenDepth;
         private bool _inString;
 
+        /// <summary>获取当前是否正处于未闭合的多行属性值内部。</summary>
         public readonly bool IsInsideMultilineValue =>
             _bracketDepth > 0 || _braceDepth > 0 || _parenDepth > 0 || _inString;
 
+        /// <summary>扫描文本片段并更新字符串、方括号、花括号与圆括号嵌套状态。</summary>
+        /// <param name="segment">待扫描的文本片段。</param>
         public void ConsumeLine(string segment)
         {
             for (var i = 0; i < segment.Length; i++)

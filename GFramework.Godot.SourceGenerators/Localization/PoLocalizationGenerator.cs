@@ -81,16 +81,21 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
         var primaryLocale = ResolvePrimaryLocale(options.DefaultLocale, projectFallbackLocale, localeCatalogs);
         var resolvedKeys = ReconcileLocales(context, localeCatalogs, localeFilePaths, primaryLocale);
-        if (resolvedKeys.Count == 0)
+        // ILocalizationService.Get(key, ...) 不携带 gettext msgctxt 上下文参数；
+        // 对含 msgctxt 的词条仍执行完整跨语言诊断（001/002/003/005），但不生成会静默丢弃上下文的查询方法与常量。
+        var contextlessKeys = resolvedKeys
+            .Where(static k => string.IsNullOrEmpty(k.Context))
+            .ToList();
+        if (contextlessKeys.Count == 0)
             return;
 
         var primaryFilePath = localeFilePaths.TryGetValue(primaryLocale, out var resolvedPath)
             ? resolvedPath
             : orderedFiles[0].FilePath;
-        var groups = BuildGeneratedGroups(context, resolvedKeys, primaryFilePath);
+        var groups = BuildGeneratedGroups(context, contextlessKeys, primaryFilePath);
         context.AddSource(
             "GFramework_Godot_Generated_LocalizationKeys.g.cs",
-            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, resolvedKeys), Encoding.UTF8));
+            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, contextlessKeys), Encoding.UTF8));
 
         if (hasLocalizationService)
         {
@@ -279,26 +284,10 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         foreach (var item in resolvedKeys)
         {
             var dotIndex = item.Key.IndexOf('.');
-            string rawGroup;
-            string rawMember;
-            if (string.IsNullOrEmpty(item.Context))
-            {
-                rawGroup = dotIndex > 0 ? item.Key.Substring(0, dotIndex) : "General";
-                rawMember = dotIndex > 0 && dotIndex + 1 < item.Key.Length
-                    ? item.Key.Substring(dotIndex + 1)
-                    : item.Key;
-            }
-            else if (dotIndex > 0 && dotIndex + 1 < item.Key.Length)
-            {
-                rawGroup = item.Key.Substring(0, dotIndex);
-                rawMember = string.Concat(item.Context, ".", item.Key.Substring(dotIndex + 1));
-            }
-            else
-            {
-                rawGroup = item.Context!;
-                rawMember = item.Key;
-            }
-
+            var rawGroup = dotIndex > 0 ? item.Key.Substring(0, dotIndex) : "General";
+            var rawMember = dotIndex > 0 && dotIndex + 1 < item.Key.Length
+                ? item.Key.Substring(dotIndex + 1)
+                : item.Key;
             var groupId = SanitizeGroupIdentifier(rawGroup);
 
             if (!rawGroups.TryGetValue(groupId, out var list))
@@ -434,17 +423,23 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             : char.ToUpperInvariant(token[0]) + token.Substring(1));
     }
 
+    /// <summary>表示本地化源生成器的全局 MSBuild 配置项。</summary>
     private readonly record struct PoGeneratorOptions(string Namespace, string? DefaultLocale);
 
+    /// <summary>表示由可选 <c>msgctxt</c> 上下文与 <c>msgid</c> 组成的唯一翻译条目键。</summary>
     private readonly record struct PoEntryKey(string? Context, string Key)
     {
+        /// <summary>获取用于诊断展示的条目键文本。</summary>
         public string DisplayName => string.IsNullOrEmpty(Context) ? Key : $"{Context}|{Key}";
     }
 
+    /// <summary>按 <c>Key</c> 与 <c>Context</c> 的 Ordinal 顺序排序 <see cref="PoEntryKey" /> 的比较器。</summary>
     private sealed class PoEntryKeyComparer : IComparer<PoEntryKey>
     {
+        /// <summary>获取共享单例比较器。</summary>
         public static PoEntryKeyComparer Instance { get; } = new();
 
+        /// <inheritdoc />
         public int Compare(PoEntryKey x, PoEntryKey y)
         {
             var keyCmp = StringComparer.Ordinal.Compare(x.Key, y.Key);
@@ -455,6 +450,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         }
     }
 
+    /// <summary>表示从单个 <c>.po</c> 文件解析出的单条翻译元数据。</summary>
     private readonly record struct PoEntryInfo(
         string? Context,
         string Key,
@@ -462,12 +458,14 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         bool HasTranslation,
         bool IsPlural);
 
+    /// <summary>表示单个 <c>.po</c> 文件的纯值相等解析结果。</summary>
     private readonly record struct PoFileParseResult(
         string FilePath,
         string Locale,
         EquatableArray<PoEntryInfo> Entries,
         EquatableArray<DiagnosticInfo> Diagnostics);
 
+    /// <summary>表示跨语言对账后的本地化键及其基线占位符参数个数。</summary>
     private readonly record struct ResolvedLocalizationKey(string? Context, string Key, int PlaceholderCount);
 
     /// <summary>

@@ -328,30 +328,43 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
     private static bool IsWritableFileStreamOptions(IOperation valueOperation)
     {
         var unwrapped = UnwrapConversions(valueOperation);
-        if (unwrapped is not IObjectCreationOperation { Initializer: { } initializer })
+        if (unwrapped is not IObjectCreationOperation creation)
         {
+            // Non-inline FileStreamOptions variables/parameters/calls cannot be proven read-only.
+            return true;
+        }
+
+        if (creation.Initializer is null)
+        {
+            // Bare new FileStreamOptions() defaults to Mode = FileMode.Open and Access = FileAccess.Read.
             return false;
         }
 
         int? modeValue = null;
         int? accessValue = null;
-        foreach (var init in initializer.Initializers)
+        foreach (var init in creation.Initializer.Initializers)
         {
-            if (init is not ISimpleAssignmentOperation
-                {
-                    Target: IPropertyReferenceOperation propRef,
-                    Value.ConstantValue: { HasValue: true, Value: int enumVal },
-                })
+            if (init is not ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assignment)
             {
                 continue;
             }
 
             if (string.Equals(propRef.Property.Name, "Mode", StringComparison.Ordinal))
             {
+                if (assignment.Value.ConstantValue is not { HasValue: true, Value: int enumVal })
+                {
+                    return true;
+                }
+
                 modeValue = enumVal;
             }
             else if (string.Equals(propRef.Property.Name, "Access", StringComparison.Ordinal))
             {
+                if (assignment.Value.ConstantValue is not { HasValue: true, Value: int enumVal })
+                {
+                    return true;
+                }
+
                 accessValue = enumVal;
             }
         }
@@ -390,24 +403,17 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         if (unwrapped is IFieldReferenceOperation fieldRef
             && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.GodotModeFlagsSymbol))
         {
-            return fieldRef.Field.Name is "Write" or "WriteRead" or "ReadWrite";
+            return !string.Equals(fieldRef.Field.Name, "Read", StringComparison.Ordinal);
         }
 
         if (valueOperation.ConstantValue is { HasValue: true, Value: not null } constant
             && TryToInt64(constant.Value, out var numericValue))
         {
-            if (numericValue == symbols.GodotModeReadValue)
-            {
-                return false;
-            }
-
-            return numericValue == symbols.GodotModeWriteValue
-                   || numericValue == symbols.GodotModeReadWriteValue
-                   || numericValue == symbols.GodotModeWriteReadValue
-                   || (symbols.GodotModeWriteValue != 0 && (numericValue & symbols.GodotModeWriteValue) != 0);
+            return numericValue != symbols.GodotModeReadValue;
         }
 
-        return false;
+        // Non-constant ModeFlags variables/parameters cannot be proven read-only.
+        return true;
     }
 
     private static IOperation UnwrapConversions(IOperation operation)
@@ -455,6 +461,9 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>
+    ///     Resolves and caches file-write-related BCL and Godot type symbols once per compilation.
+    /// </summary>
     private sealed class KnownFileWriteSymbols
     {
         private KnownFileWriteSymbols(Compilation compilation)
@@ -468,71 +477,65 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             GodotModeFlagsSymbol = compilation.GetTypeByMetadataName("Godot.FileAccess+ModeFlags");
 
             GodotModeReadValue = ReadEnumConstant(GodotModeFlagsSymbol, "Read", defaultValue: 1L);
-            GodotModeWriteValue = ReadEnumConstant(GodotModeFlagsSymbol, "Write", defaultValue: 2L);
-            GodotModeReadWriteValue = ReadEnumConstant(GodotModeFlagsSymbol, "ReadWrite", defaultValue: 3L);
-            GodotModeWriteReadValue = ReadEnumConstant(GodotModeFlagsSymbol, "WriteRead", defaultValue: 7L);
         }
 
+        /// <summary>Gets <c>System.IO.File</c>.</summary>
         public INamedTypeSymbol? FileSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>System.IO.FileStream</c>.</summary>
         public INamedTypeSymbol? FileStreamSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>System.IO.FileMode</c>.</summary>
         public INamedTypeSymbol? FileModeSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>System.IO.FileAccess</c>.</summary>
         public INamedTypeSymbol? FileAccessSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>System.IO.FileStreamOptions</c>.</summary>
         public INamedTypeSymbol? FileStreamOptionsSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>Godot.FileAccess</c>.</summary>
         public INamedTypeSymbol? GodotFileAccessSymbol
         {
             get;
         }
 
+        /// <summary>Gets <c>Godot.FileAccess.ModeFlags</c>.</summary>
         public INamedTypeSymbol? GodotModeFlagsSymbol
         {
             get;
         }
 
+        /// <summary>Gets the numeric value of <c>Godot.FileAccess.ModeFlags.Read</c>.</summary>
         public long GodotModeReadValue
         {
             get;
         }
 
-        public long GodotModeWriteValue
-        {
-            get;
-        }
-
-        public long GodotModeReadWriteValue
-        {
-            get;
-        }
-
-        public long GodotModeWriteReadValue
-        {
-            get;
-        }
-
+        /// <summary>Gets a value indicating whether any tracked file-write type was resolved.</summary>
         public bool HasAny =>
             FileSymbol is not null
             || FileStreamSymbol is not null
             || GodotFileAccessSymbol is not null;
 
+        /// <summary>Resolves all tracked file-write symbols for a compilation.</summary>
+        /// <param name="compilation">The active compilation.</param>
+        /// <returns>The resolved symbol container.</returns>
         public static KnownFileWriteSymbols Create(Compilation compilation) => new(compilation);
 
         private static long ReadEnumConstant(INamedTypeSymbol? enumSymbol, string memberName, long defaultValue)

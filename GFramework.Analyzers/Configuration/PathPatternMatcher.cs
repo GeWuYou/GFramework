@@ -106,6 +106,9 @@ internal sealed class PathPatternMatcher
         return normalized;
     }
 
+    /// <summary>
+    ///     Represents a single compiled path glob or segment-boundary prefix pattern.
+    /// </summary>
     private readonly struct CompiledPathPattern
     {
         private readonly string _pattern;
@@ -121,6 +124,11 @@ internal sealed class PathPatternMatcher
             _directoryOnly = directoryOnly;
         }
 
+        /// <summary>
+        ///     Compiles a normalized forward-slash path pattern into a matcher value.
+        /// </summary>
+        /// <param name="normalized">The normalized pattern string.</param>
+        /// <returns>The compiled path pattern.</returns>
         public static CompiledPathPattern Create(string normalized)
         {
             var hasWildcards = normalized.IndexOf('*') >= 0 || normalized.IndexOf('?') >= 0;
@@ -131,6 +139,11 @@ internal sealed class PathPatternMatcher
             return new CompiledPathPattern(trimmedPattern, hasWildcards, isRooted, directoryOnly);
         }
 
+        /// <summary>
+        ///     Tests whether the normalized source file path matches this compiled pattern.
+        /// </summary>
+        /// <param name="normalizedPath">The forward-slash normalized file path.</param>
+        /// <returns><see langword="true" /> when the path matches.</returns>
         public bool IsMatch(string normalizedPath)
         {
             if (_pattern.Length == 0)

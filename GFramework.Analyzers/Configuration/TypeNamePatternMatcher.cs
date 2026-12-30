@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Text;
+using GFramework.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
 
 namespace GFramework.Analyzers.Configuration;
@@ -93,11 +96,35 @@ internal sealed class TypeNamePatternMatcher
 
     private static string BuildQualifiedName(INamedTypeSymbol typeSymbol)
     {
-        var displayName = typeSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
-        var genericTick = displayName.IndexOf('<');
-        return genericTick >= 0 ? displayName.Substring(0, genericTick) : displayName;
+        var typeNames = new Stack<string>();
+        for (var current = typeSymbol; current is not null; current = current.ContainingType)
+        {
+            typeNames.Push(current.Name);
+        }
+
+        var namespaceName = SymbolAnalysisHelper.GetFullNamespace(typeSymbol.ContainingNamespace);
+        var sb = new StringBuilder();
+        if (namespaceName.Length > 0)
+        {
+            sb.Append(namespaceName);
+        }
+
+        while (typeNames.Count > 0)
+        {
+            if (sb.Length > 0)
+            {
+                sb.Append('.');
+            }
+
+            sb.Append(typeNames.Pop());
+        }
+
+        return sb.ToString();
     }
 
+    /// <summary>
+    ///     Represents a single compiled type-name allowlist entry.
+    /// </summary>
     private readonly struct CompiledTypePattern
     {
         private readonly string _pattern;
@@ -111,6 +138,11 @@ internal sealed class TypeNamePatternMatcher
             _hasWildcard = hasWildcard;
         }
 
+        /// <summary>
+        ///     Compiles a trimmed type-name pattern token, stripping any leading <c>global::</c> prefix.
+        /// </summary>
+        /// <param name="trimmed">The trimmed pattern text.</param>
+        /// <returns>The compiled type pattern.</returns>
         public static CompiledTypePattern Create(string trimmed)
         {
             var normalized = trimmed.StartsWith("global::", StringComparison.Ordinal)
@@ -122,6 +154,12 @@ internal sealed class TypeNamePatternMatcher
                 normalized.IndexOf('*') >= 0);
         }
 
+        /// <summary>
+        ///     Evaluates whether the specified simple or namespace-qualified type name matches this pattern.
+        /// </summary>
+        /// <param name="simpleName">The unqualified type name without generic arguments.</param>
+        /// <param name="qualifiedName">The namespace- and containing-type-qualified name without generic arguments.</param>
+        /// <returns><see langword="true" /> when the pattern matches.</returns>
         public bool IsMatch(string simpleName, string qualifiedName)
         {
             if (!_hasWildcard)

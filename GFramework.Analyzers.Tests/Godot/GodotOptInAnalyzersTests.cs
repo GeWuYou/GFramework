@@ -748,4 +748,114 @@ public sealed class GodotOptInAnalyzersTests
             Assert.That(optOutDiags.Select(static d => d.GetMessage()), Has.None.Contains("'_UnhandledInput'"));
         });
     }
+
+    private const string GenericNestedThemeFacadeSource = """
+        using Godot;
+
+        namespace Demo
+        {
+            public static class Styles<T>
+            {
+                public sealed class ThemeFacade
+                {
+                    public void Apply(Button button) => button.AddThemeColorOverride("font_color", new object());
+                }
+
+                public sealed class OtherPanel
+                {
+                    public void Apply(Button button) => button.AddThemeColorOverride("font_color", new object());
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     Verifies <c>gframework_theme_facade_types</c> strips generic type parameter lists without truncating
+    ///     nested types such as <c>Demo.Styles&lt;T&gt;.ThemeFacade</c>.
+    /// </summary>
+    [Test]
+    public async Task InlineThemeOverrideAnalyzer_MatchesNestedFacadeInsideGenericType()
+    {
+        const string editorConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Godot_003.severity = error
+            gframework_theme_facade_types = Demo.Styles.ThemeFacade
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotInlineThemeOverrideAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GodotStubs),
+                ("game/UI/GenericStyles.cs", GenericNestedThemeFacadeSource),
+            ],
+            editorConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(1));
+            Assert.That(diagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.InlineThemeOverride));
+            Assert.That(diagnostics[0].Location.GetLineSpan().StartLinePosition.Line, Is.GreaterThan(10));
+        });
+    }
+
+    private const string NonConstantFileWriteSource = """
+        using System.IO;
+        using Godot;
+
+        namespace SampleGame.Gameplay
+        {
+            public sealed class DynamicFileWriter
+            {
+                public void Run(
+                    FileStreamOptions externalOptions,
+                    FileMode dynamicMode,
+                    System.IO.FileAccess dynamicAccess,
+                    Godot.FileAccess.ModeFlags dynamicFlags)
+                {
+                    // Non-constant options/flags cannot be proven read-only and must be flagged (4 calls):
+                    using (var s1 = new FileStream("a.bin", externalOptions)) { _ = s1; }
+                    using (var s2 = new FileStream("a.bin", new FileStreamOptions { Mode = dynamicMode, Access = System.IO.FileAccess.Read })) { _ = s2; }
+                    using (var s3 = new FileStream("a.bin", new FileStreamOptions { Mode = FileMode.Open, Access = dynamicAccess })) { _ = s3; }
+                    _ = Godot.FileAccess.Open("user://a.bin", dynamicFlags);
+
+                    // Proven read-only calls must remain exempt:
+                    const Godot.FileAccess.ModeFlags readOnlyMode = Godot.FileAccess.ModeFlags.Read;
+                    _ = Godot.FileAccess.Open("user://a.bin", readOnlyMode);
+                    using (var r1 = new FileStream("a.bin", new FileStreamOptions())) { _ = r1; }
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     Verifies <c>GF_Godot_006</c> reports non-constant <c>FileStreamOptions</c>, non-constant
+    ///     <c>Mode</c>/<c>Access</c> initializers, and non-constant <c>Godot.FileAccess.ModeFlags</c> while
+    ///     exempting proven read-only defaults and constants.
+    /// </summary>
+    [Test]
+    public async Task RawFileWriteAnalyzer_FlagsNonConstantFileStreamOptionsAndGodotModeFlags()
+    {
+        const string editorConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Godot_006.severity = error
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotRawFileWriteAnalyzer>(
+            [
+                ("stubs/GodotFileAccess.g.cs", GodotFileAccessStubs),
+                ("game/Gameplay/DynamicFileWriter.cs", NonConstantFileWriteSource),
+            ],
+            editorConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(4));
+            Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
+            Assert.That(diagnostics.Count(static d => d.GetMessage().Contains("new System.IO.FileStream", StringComparison.Ordinal)), Is.EqualTo(3));
+            Assert.That(diagnostics.Count(static d => d.GetMessage().Contains("Godot.FileAccess.Open", StringComparison.Ordinal)), Is.EqualTo(1));
+        });
+    }
 }

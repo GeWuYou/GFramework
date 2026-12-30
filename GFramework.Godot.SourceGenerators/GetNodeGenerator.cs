@@ -554,9 +554,9 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         if (items.IsDefaultOrEmpty || scenes.IsDefaultOrEmpty)
             return [];
 
-        var hierarchyLookup = new Dictionary<string, EquatableArray<string>>(StringComparer.Ordinal);
+        var hierarchyLookup = new Dictionary<string, GodotTypeHierarchyEntry>(StringComparer.Ordinal);
         foreach (var entry in godotTypeHierarchy)
-            hierarchyLookup[entry.TypeName] = entry.BaseTypeNames;
+            hierarchyLookup[entry.TypeName] = entry;
 
         ImmutableArray<SceneValidationDiagnostic>.Builder? builder = null;
         foreach (var group in GroupByTypeKey(items))
@@ -593,7 +593,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
     private static void ValidateTypeBindingsAgainstScene(
         IReadOnlyList<FieldAnalysisModel> group,
         EquatableArray<TscnSceneModel> scenes,
-        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        Dictionary<string, GodotTypeHierarchyEntry> hierarchyLookup,
         ref ImmutableArray<SceneValidationDiagnostic>.Builder? builder)
     {
         var typeInfo = group[0].Type;
@@ -628,7 +628,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         NodeBindingModel binding,
         string sceneFileName,
         ImmutableArray<TscnNodeModel> effectiveNodes,
-        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        Dictionary<string, GodotTypeHierarchyEntry> hierarchyLookup,
         ref ImmutableArray<SceneValidationDiagnostic>.Builder? builder)
     {
         if (binding.Path.StartsWith(GodotAbsolutePathPrefix, StringComparison.Ordinal) ||
@@ -701,21 +701,22 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         NodeBindingModel binding,
         TscnNodeModel sceneNode,
         string sceneFileName,
-        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        Dictionary<string, GodotTypeHierarchyEntry> hierarchyLookup,
         ref ImmutableArray<SceneValidationDiagnostic>.Builder? builder)
     {
         if (sceneNode.IsInstancedScene || string.IsNullOrEmpty(sceneNode.GodotType))
             return;
 
-        if (!hierarchyLookup.TryGetValue(sceneNode.GodotType, out var sceneNodeAncestors))
+        if (!hierarchyLookup.TryGetValue(sceneNode.GodotType, out var hierarchyEntry))
             return;
 
-        if (ContainsTypeName(sceneNodeAncestors, binding.FieldTypeSimpleName))
+        if (ContainsTypeName(hierarchyEntry.BaseTypeNames, binding.FieldTypeSimpleName))
             return;
 
-        // 当场景节点挂有自定义脚本且字段类型继承自该 Godot 内置类型时，运行时脚本可能就是该派生类。
+        // 当场景节点挂有自定义脚本且字段类型继承自解析后的 C# Godot 原生类型（如 GPUParticles2D -> GpuParticles2D）时，
+        // 运行时脚本可能就是该派生类。
         if (!string.IsNullOrEmpty(sceneNode.ScriptResourcePath) &&
-            ContainsTypeName(binding.FieldTypeBaseNames, sceneNode.GodotType))
+            ContainsTypeName(binding.FieldTypeBaseNames, hierarchyEntry.CSharpTypeName))
         {
             return;
         }

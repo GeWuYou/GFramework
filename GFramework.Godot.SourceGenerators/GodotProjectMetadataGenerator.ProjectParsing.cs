@@ -41,6 +41,10 @@ public sealed partial class GodotProjectMetadataGenerator
         return state.BuildResult();
     }
 
+    /// <summary>
+    ///     逐行解析 <c>project.godot</c> 并累积各节元数据与诊断的状态对象。
+    /// </summary>
+    /// <param name="filePath"><c>project.godot</c> 文件路径。</param>
     private sealed class ProjectParseState(string filePath)
     {
         private readonly ImmutableArray<ProjectAutoLoadEntry>.Builder _autoLoads =
@@ -60,6 +64,8 @@ public sealed partial class GodotProjectMetadataGenerator
         private string? _defaultAudioBusLayoutPath;
         private ProjectMultilineValueTracker _valueTracker;
 
+        /// <summary>处理单行原始文本，跟踪多行值状态并提取节与键值条目。</summary>
+        /// <param name="rawLine">原始行文本。</param>
         public void ProcessLine(string rawLine)
         {
             if (_valueTracker.IsInsideMultilineValue)
@@ -92,6 +98,8 @@ public sealed partial class GodotProjectMetadataGenerator
             TryCollectInputAction(_currentSection, key, _seenInputActions, _inputActions, _diagnostics, filePath);
         }
 
+        /// <summary>构建不可变的纯值相等解析结果。</summary>
+        /// <returns>聚合后的项目元数据模型。</returns>
         public ProjectMetadataParseResult BuildResult()
         {
             return new ProjectMetadataParseResult(
@@ -278,15 +286,86 @@ public sealed partial class GodotProjectMetadataGenerator
         var sb = new StringBuilder(inner.Length);
         for (var i = 0; i < inner.Length; i++)
         {
-            if (inner[i] == '\\' && i + 1 < inner.Length)
+            if (inner[i] != '\\' || i + 1 >= inner.Length)
             {
-                i++;
+                sb.Append(inner[i]);
+                continue;
             }
 
-            sb.Append(inner[i]);
+            i++;
+            AppendGodotEscape(sb, inner, ref i);
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendGodotEscape(StringBuilder sb, string text, ref int index)
+    {
+        var escaped = text[index];
+        switch (escaped)
+        {
+            case 'a':
+                sb.Append('\a');
+                return;
+            case 'b':
+                sb.Append('\b');
+                return;
+            case 'f':
+                sb.Append('\f');
+                return;
+            case 'n':
+                sb.Append('\n');
+                return;
+            case 'r':
+                sb.Append('\r');
+                return;
+            case 't':
+                sb.Append('\t');
+                return;
+            case 'v':
+                sb.Append('\v');
+                return;
+            case '"':
+            case '\'':
+            case '\\':
+                sb.Append(escaped);
+                return;
+            case 'u':
+                if (TryConsumeHexEscape(text, ref index, 4, out var utf16Unit))
+                {
+                    sb.Append((char)utf16Unit);
+                    return;
+                }
+
+                break;
+            case 'U':
+                if ((TryConsumeHexEscape(text, ref index, 8, out var utf32CodePoint)
+                     || TryConsumeHexEscape(text, ref index, 6, out utf32CodePoint))
+                    && utf32CodePoint is >= 0 and <= 0x10FFFF
+                    && (utf32CodePoint < 0xD800 || utf32CodePoint > 0xDFFF))
+                {
+                    sb.Append(char.ConvertFromUtf32(utf32CodePoint));
+                    return;
+                }
+
+                break;
+        }
+
+        sb.Append(escaped);
+    }
+
+    private static bool TryConsumeHexEscape(string text, ref int index, int hexLength, out int codePoint)
+    {
+        codePoint = 0;
+        if (index + hexLength >= text.Length)
+            return false;
+
+        var hex = text.Substring(index + 1, hexLength);
+        if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
+            return false;
+
+        index += hexLength;
+        return true;
     }
 
     private static bool TryUpdateSection(string content, ref string currentSection)
@@ -435,6 +514,9 @@ public sealed partial class GodotProjectMetadataGenerator
         return -1;
     }
 
+    /// <summary>
+    ///     跟踪 <c>project.godot</c> 多行集合与字符串定界符嵌套深度，防止值内部以 <c>[...]</c> 起止的行误改当前节。
+    /// </summary>
     private struct ProjectMultilineValueTracker
     {
         private int _bracketDepth;
@@ -442,9 +524,12 @@ public sealed partial class GodotProjectMetadataGenerator
         private int _parenDepth;
         private bool _inString;
 
+        /// <summary>获取当前是否正处于未闭合的多行值内部。</summary>
         public readonly bool IsInsideMultilineValue =>
             _bracketDepth > 0 || _braceDepth > 0 || _parenDepth > 0 || _inString;
 
+        /// <summary>扫描文本片段并更新字符串、方括号、花括号与圆括号嵌套状态。</summary>
+        /// <param name="segment">待扫描的文本片段。</param>
         public void ConsumeLine(string segment)
         {
             for (var i = 0; i < segment.Length; i++)

@@ -133,7 +133,10 @@ internal static class GodotNodeTypeResolver
             var resolved = ResolveGodotNodeSymbol(compilation, nodeType, tscnTypeName, ref engineNameMap);
             if (resolved is not null)
             {
-                entries.Add(new GodotTypeHierarchyEntry(tscnTypeName, ExtractBaseTypeSimpleNames(resolved)));
+                entries.Add(new GodotTypeHierarchyEntry(
+                    tscnTypeName,
+                    resolved.Name,
+                    ExtractBaseTypeSimpleNames(resolved)));
             }
         }
 
