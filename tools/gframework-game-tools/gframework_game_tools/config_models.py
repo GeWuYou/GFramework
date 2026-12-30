@@ -8,6 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .docs_gate import (
+    DEFAULT_ENTRYPOINT_DOCS,
+    DEFAULT_REPO_PATH_PREFIXES,
+    DocsSsotRule,
+)
 from .export import EXPORT_PROFILES
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
 from .ui_chrome_gate import NineSliceAssetSpec
@@ -75,22 +80,32 @@ class LocalizationGateConfig:
     ref_config: str | None = None
     call_heads: tuple[str, ...] = ()
     check_unused_keys: bool = False
+    extra_scan_dirs: tuple[str, ...] = ()
+    scan_scene_and_yaml: bool = True
 
 
 @dataclass(frozen=True)
 class L10nHygieneGateConfig:
-    """Settings for static C# UI literal and PO whitespace hygiene checks."""
+    """Settings for static C# UI literal, PO whitespace, orphan-key, and CJK hygiene checks."""
 
     enabled: bool = False
     source_dirs: tuple[str, ...] = ()
     manifest: str | None = None
     han_only: bool = False
     allow_key_prefixes: tuple[str, ...] = ()
+    extra_rules: tuple[str, ...] = ()
+    check_orphan_po_keys: bool = False
+    dynamic_key_patterns: tuple[str, ...] = ()
+    check_hardcoded_cjk: bool = False
+    allowed_cjk_literals: tuple[str, ...] = ()
+    excluded_cjk_prefixes: tuple[str, ...] = ()
+    cjk_bridge_files: tuple[str, ...] = ()
+    scan_scene_and_yaml_for_orphans: bool = True
 
 
 @dataclass(frozen=True)
 class UiThemeConfig:
-    """Settings for Godot ``.tscn``/``.tres`` UI theme discipline checks."""
+    """Settings for Godot ``.tscn``/``.tres`` and optional C# UI theme discipline checks."""
 
     enabled: bool = False
     scene_dirs: tuple[str, ...] = ()
@@ -99,11 +114,20 @@ class UiThemeConfig:
     min_font_size: int = 12
     allowlist: tuple[str, ...] = ()
     disabled_rules: tuple[str, ...] = ()
+    extra_rules: tuple[str, ...] = ()
+    source_dirs: tuple[str, ...] = ()
+    tokens_file: str | None = None
+    theme_facade_files: tuple[str, ...] = ()
+    style_facade_files: tuple[str, ...] = ()
+    forbid_inline_colors: bool = False
+    color_allowlist: tuple[str, ...] = ()
+    check_cs_variations: bool = False
+    forbid_reduced_motion_false: bool = False
 
 
 @dataclass(frozen=True)
 class UiChromeConfig:
-    """Settings for UI 9-slice chrome safety checks and optional procedural baking."""
+    """Settings for UI 9-slice chrome safety checks, parity rules, and optional procedural baking."""
 
     enabled: bool = False
     resource_dirs: tuple[str, ...] = ()
@@ -115,11 +139,19 @@ class UiChromeConfig:
     manifest_path: str | None = None
     nine_slice_assets: tuple[NineSliceAssetSpec, ...] = ()
     alpha_bleed_threshold_explicit: bool = False
+    extra_rules: tuple[str, ...] = ()
+    check_button_state_parity: bool = False
+    parity_theme_files: tuple[str, ...] = ()
+    button_variations: tuple[str, ...] = ()
+    min_scroll_right_padding: float | None = None
+    forbid_flat_button_overrides: bool = False
+    source_dirs: tuple[str, ...] = ()
+    flat_button_allowlist: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class UiLayoutConfig:
-    """Settings for static Godot UI layout safety guards."""
+    """Settings for static Godot UI layout and optional modal/input safety guards."""
 
     enabled: bool = False
     scene_dirs: tuple[str, ...] = ()
@@ -127,6 +159,14 @@ class UiLayoutConfig:
     max_min_width: float = 1280.0
     max_min_height: float = 720.0
     max_unwrapped_chars: int = 48
+    extra_rules: tuple[str, ...] = ()
+    check_modal_input_guards: bool = False
+    modal_show_methods: tuple[str, ...] = ("ShowModalAnimated",)
+    modal_signature_files: tuple[str, ...] = ()
+    modal_ticking_tokens: tuple[str, ...] = ("elapsed", "Elapsed", "Seconds", "Tick", "Rtt", "Ping")
+    escape_handler_excluded_prefixes: tuple[str, ...] = ()
+    escape_handler_allowlist: tuple[str, ...] = ()
+    escape_consumed_patterns: tuple[str, ...] = ("SetInputAsHandled", "AcceptEvent")
 
 
 @dataclass(frozen=True)
@@ -138,6 +178,74 @@ class AudioConfig:
     manifest_path: str | None = None
     flag_orphans: bool = False
     max_file_size_bytes: int | None = None
+    extra_rules: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FontGlyphsGateConfig:
+    """Settings for pure-Python bundled font cmap coverage and emoji checks."""
+
+    enabled: bool = False
+    font_stacks: tuple[tuple[str, ...], ...] = ()
+    locale_dir: str | None = None
+    reject_emoji: bool = True
+
+
+@dataclass(frozen=True)
+class ExportHygieneGateConfig:
+    """Settings for static export_presets.cfg, artifact leak, and GDPC .pck forensic checks."""
+
+    enabled: bool = False
+    presets_path: str | None = None
+    required_presets: tuple[str, ...] = ()
+    required_exclude_tokens: tuple[str, ...] = ()
+    forbid_console_wrapper: bool = False
+    require_company_and_copyright: bool = False
+    artifact_dirs: tuple[str, ...] = ()
+    pck_paths: tuple[str, ...] = ()
+    forbidden_pck_markers: tuple[str, ...] = ()
+    forbidden_pck_path_patterns: tuple[str, ...] = ()
+    scan_artifact_pcks: bool = True
+
+
+@dataclass(frozen=True)
+class DocsGateSectionConfig:
+    """Settings for pure-stdlib DOC001..DOC006 documentation hygiene checks."""
+
+    enabled: bool = False
+    agents_file: str = "AGENTS.md"
+    docs_dir: str = "docs"
+    archive_dir: str = "docs/archive"
+    skills_dir: str = ".agents/skills"
+    entrypoint_docs: tuple[str, ...] = DEFAULT_ENTRYPOINT_DOCS
+    repo_path_prefixes: tuple[str, ...] = DEFAULT_REPO_PATH_PREFIXES
+    max_total_bytes: int = 12288
+    max_handwritten_bytes: int = 8192
+    max_line_chars: int = 350
+    max_paragraph_chars: int = 1600
+    max_binary_file_bytes: int = 2 * 1024 * 1024
+    archive_banner_marker: str = ""
+    ssot: tuple[DocsSsotRule, ...] = ()
+    banned_stale_terms: tuple[str, ...] = ()
+    expected_gate_ranges: Mapping[str, str] = field(default_factory=dict)
+    check_ci_wheel_parity: bool = True
+    check_editorconfig_parity: bool = True
+    check_orphan_docs: bool = True
+    orphan_allowlist: tuple[str, ...] = ()
+    check_ai_index_offline: bool = True
+    fail_on_warnings: bool = False
+    disabled_rules: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CheckConfig:
+    """Execution settings for ``gft check`` parallel DAG, CPU budgeting, and fast mode."""
+
+    parallel: bool = False
+    max_cpu: int | None = None
+    fast_skip_steps: tuple[str, ...] = ("import", "smoke")
+    skip_analyzers_on_debug_preflight: bool = True
+    verify_trx_executed: bool = True
 
 
 @dataclass(frozen=True)
@@ -164,6 +272,9 @@ class GatesConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
     python_tests: bool = True
     extra: tuple[ExtraGateConfig, ...] = ()
+    font_glyphs: FontGlyphsGateConfig = field(default_factory=FontGlyphsGateConfig)
+    export_hygiene: ExportHygieneGateConfig = field(default_factory=ExportHygieneGateConfig)
+    docs: DocsGateSectionConfig = field(default_factory=DocsGateSectionConfig)
 
 
 @dataclass(frozen=True)
@@ -222,6 +333,7 @@ class GameToolsConfig:
     gates: GatesConfig = field(default_factory=GatesConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
     release: ReleaseConfig = field(default_factory=ReleaseConfig)
+    check: CheckConfig = field(default_factory=CheckConfig)
 
     def resolve_path(self, rel_or_abs: str | Path) -> Path:
         """Resolve a repository-relative path against ``self.root``."""

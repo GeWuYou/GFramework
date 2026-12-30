@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 
+from .localization_ref_check import split_call_args, strip_cs_comments
 from .png_io import read_png
 
 GD_RESOURCE_RE = re.compile(r'^\[gd_resource\b[^\]]*\btype="(?P<type>[^"]+)"')
@@ -20,6 +21,18 @@ SUB_RESOURCE_RE = re.compile(r'^\[sub_resource\s+type="(?P<type>[^"]+)"\s+id="(?
 NODE_HEADER_RE = re.compile(r'^\[node\s+name="(?P<name>[^"]+)"(?:\s+type="(?P<type>[^"]+)")?')
 FLOAT_PROP_RE = re.compile(r"^(?P<key>[a-z0-9_]+)\s*=\s*(?P<val>-?\d+(?:\.\d+)?)\s*$")
 BOOL_PROP_RE = re.compile(r"^(?P<key>[a-z0-9_]+)\s*=\s*(?P<val>true|false)\s*$")
+TEXTURE_PROP_RE = re.compile(r'^texture\s*=\s*ExtResource\("(?P<id>[^"]+)"\)\s*$')
+STYLE_ASSIGN_RE = re.compile(
+    r'^(?P<var>[A-Za-z0-9_]+)/styles/(?P<state>[a-z0-9_]+)\s*=\s*SubResource\("(?P<id>[^"]+)"\)\s*$'
+)
+_STYLEBOX_OVERRIDE_CALL_RE = re.compile(r"\bAddThemeStyleboxOverride\s*\(")
+_BUTTON_STATE_ARG_RE = re.compile(r'^"(normal|hover|pressed|disabled|hover_pressed)"$')
+_FLAT_STYLEBOX_EXPR_RE = re.compile(
+    r"\bnew\s+StyleBoxFlat\b|\b(?:CreateFlatBox|CreateFlatCard|CreateBadgePill|CreateFloatingIsland)\s*\("
+)
+_MARGIN_EDGES = ("left", "top", "right", "bottom")
+_BUTTON_STATES = ("normal", "hover", "pressed", "disabled")
+_CHROME_IGNORE_MARKER = "ui-chrome:ignore"
 
 
 @dataclass(frozen=True)
@@ -46,13 +59,20 @@ class NineSliceAssetSpec:
 
 @dataclass(frozen=True)
 class UiChromeGateConfig:
-    """Configuration for UIB001..UIB005 chrome and container safety checks."""
+    """Configuration for UIB001..UIB008 chrome, container, and button-parity safety checks."""
 
     resource_dirs: tuple[str, ...] = ("game",)
     nine_slice_assets: tuple[NineSliceAssetSpec, ...] = ()
     required_assets: tuple[str, ...] = ()
     alpha_bleed_threshold: int = 16
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
+    check_button_state_parity: bool = False
+    parity_theme_files: tuple[str, ...] = ()
+    button_variations: tuple[str, ...] = ()
+    min_scroll_right_padding: float | None = None
+    forbid_flat_button_overrides: bool = False
+    source_dirs: tuple[str, ...] = ()
+    flat_button_allowlist: tuple[str, ...] = ()
 
 
 UiChromeRuleFn = Callable[[Path, UiChromeGateConfig], Iterable[UiChromeDiagnostic]]
@@ -252,13 +272,183 @@ def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) ->
     flush_all()
 
 
+def _parse_theme_subresources(
+    text: str,
+) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, tuple[int, str]]]]:
+    sub_resources: dict[str, dict[str, object]] = {}
+    variation_styles: dict[str, dict[str, tuple[int, str]]] = {}
+    current_sub_id: str | None = None
+    in_resource = False
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            current_sub_id = None
+            in_resource = line == "[resource]"
+            sub_m = SUB_RESOURCE_RE.match(line)
+            if sub_m:
+                current_sub_id = sub_m.group("id")
+                sub_resources[current_sub_id] = {
+                    "type": sub_m.group("type"),
+                    "line": line_no,
+                    "texture": None,
+                    "props": {},
+                }
+            continue
+        if current_sub_id is not None:
+            entry = sub_resources[current_sub_id]
+            tex_m = TEXTURE_PROP_RE.match(line)
+            if tex_m:
+                entry["texture"] = tex_m.group("id")
+                continue
+            float_m = FLOAT_PROP_RE.match(line)
+            if float_m:
+                props = entry["props"]
+                assert isinstance(props, dict)
+                props[float_m.group("key")] = float(float_m.group("val"))
+        elif in_resource:
+            assign_m = STYLE_ASSIGN_RE.match(line)
+            if assign_m:
+                variation_styles.setdefault(assign_m.group("var"), {})[assign_m.group("state")] = (
+                    line_no,
+                    assign_m.group("id"),
+                )
+    return sub_resources, variation_styles
+
+
+def _check_theme_button_parity_and_scroll_padding(
+    rel: str,
+    text: str,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    sub_resources, variation_styles = _parse_theme_subresources(text)
+    if cfg.check_button_state_parity:
+        if cfg.button_variations:
+            target_vars = list(cfg.button_variations)
+        else:
+            target_vars = [
+                var_name
+                for var_name, styles in sorted(variation_styles.items())
+                if sum(
+                    1
+                    for st in _BUTTON_STATES
+                    if st in styles and sub_resources.get(styles[st][1], {}).get("type") == "StyleBoxTexture"
+                )
+                >= 2
+            ]
+        for var_name in target_vars:
+            styles = variation_styles.get(var_name, {})
+            states = list(_BUTTON_STATES) + (["hover_pressed"] if "hover_pressed" in styles else [])
+            ref_tex: tuple[float, ...] | None = None
+            ref_cnt: tuple[float, ...] | None = None
+            ref_state: str | None = None
+            for state in states:
+                entry_ref = styles.get(state)
+                if entry_ref is None:
+                    if cfg.button_variations:
+                        diags.append(UiChromeDiagnostic(rel, 1, "UIB006", f"{var_name}/styles/{state} is missing StyleBoxTexture."))
+                    continue
+                line_no, sub_id = entry_ref
+                sub = sub_resources.get(sub_id)
+                if sub is None or sub["type"] != "StyleBoxTexture" or not sub["texture"]:
+                    diags.append(UiChromeDiagnostic(rel, line_no, "UIB006", f"{var_name}/styles/{state} must be a textured StyleBoxTexture."))
+                    continue
+                props = sub["props"]
+                assert isinstance(props, dict)
+                tex_m = tuple(float(props.get(f"texture_margin_{e}", 0.0)) for e in _MARGIN_EDGES)
+                cnt_m = tuple(float(props.get(f"content_margin_{e}", 0.0)) for e in _MARGIN_EDGES)
+                for edge, tm, cm in zip(_MARGIN_EDGES, tex_m, cnt_m):
+                    if tm <= 0.0 or cm < tm:
+                        diags.append(
+                            UiChromeDiagnostic(
+                                rel,
+                                line_no,
+                                "UIB006",
+                                f"{var_name}/styles/{state} invalid {edge} margins (texture_margin={tm:g}, content_margin={cm:g}).",
+                            )
+                        )
+                if ref_tex is None:
+                    ref_tex, ref_cnt, ref_state = tex_m, cnt_m, state
+                elif tex_m != ref_tex or cnt_m != ref_cnt:
+                    diags.append(
+                        UiChromeDiagnostic(
+                            rel,
+                            line_no,
+                            "UIB006",
+                            f"{var_name}/styles/{state} 9-slice margins mismatch '{ref_state}' state.",
+                        )
+                    )
+
+    if cfg.min_scroll_right_padding is not None:
+        scroll_styles = variation_styles.get("ScrollContainer", {})
+        panel_ref = scroll_styles.get("panel")
+        if panel_ref is not None:
+            line_no, sub_id = panel_ref
+            sub = sub_resources.get(sub_id)
+            if sub is not None:
+                props = sub["props"]
+                assert isinstance(props, dict)
+                right_pad = float(props.get("content_margin_right", 0.0))
+                if right_pad < cfg.min_scroll_right_padding:
+                    diags.append(
+                        UiChromeDiagnostic(
+                            rel,
+                            line_no,
+                            "UIB007",
+                            f"ScrollContainer/styles/panel content_margin_right ({right_pad:g}) is below minimum {cfg.min_scroll_right_padding:g}px.",
+                        )
+                    )
+
+
+def _check_flat_button_overrides(
+    root: Path,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    if not cfg.forbid_flat_button_overrides:
+        return
+    allow = set(cfg.flat_button_allowlist)
+    scan_dirs = cfg.source_dirs or cfg.resource_dirs
+    for base in scan_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for cs_path in sorted(base_dir.rglob("*.cs")):
+            rel = cs_path.relative_to(root).as_posix()
+            rel_slash = "/" + rel
+            if any(seg in rel_slash for seg in cfg.skip_dir_segments) or rel in allow:
+                continue
+            raw = cs_path.read_text(encoding="utf-8", errors="replace")
+            raw_lines = raw.splitlines()
+            clean = strip_cs_comments(raw)
+            for m in _STYLEBOX_OVERRIDE_CALL_RE.finditer(clean):
+                args = split_call_args(clean, m.end())
+                if not args or len(args) < 2:
+                    continue
+                sm = _BUTTON_STATE_ARG_RE.match(args[0].strip())
+                if sm and _FLAT_STYLEBOX_EXPR_RE.search(args[1]):
+                    line_no = clean.count("\n", 0, m.start()) + 1
+                    if 1 <= line_no <= len(raw_lines) and _CHROME_IGNORE_MARKER in raw_lines[line_no - 1]:
+                        continue
+                    diags.append(
+                        UiChromeDiagnostic(
+                            rel,
+                            line_no,
+                            "UIB008",
+                            f"Overrides button state '{sm.group(1)}' with a flat StyleBox; use a 9-slice ThemeTypeVariation.",
+                        )
+                    )
+
+
 def check_ui_chrome_gate(
     root: Path,
     config: UiChromeGateConfig | None = None,
     *,
     extra_rules: Mapping[str, UiChromeRuleFn] | Sequence[UiChromeRuleFn] | None = None,
 ) -> tuple[list[UiChromeDiagnostic], dict[str, int]]:
-    """Run UIB001..UIB005 checks plus any registered or per-call custom rules."""
+    """Run UIB001..UIB008 checks plus any registered or per-call custom rules."""
     cfg = config or UiChromeGateConfig()
     diags: list[UiChromeDiagnostic] = []
     assets_checked = _check_nine_slice_assets(root, cfg, diags)
@@ -268,6 +458,8 @@ def check_ui_chrome_gate(
             diags.append(UiChromeDiagnostic(rel, 1, "UIB005", f"Required UI chrome asset is missing: '{rel}'."))
 
     resources_scanned = 0
+    parity_targets = set(cfg.parity_theme_files)
+    checked_parity: set[str] = set()
     for base in cfg.resource_dirs:
         base_dir = root / base
         if not base_dir.is_dir():
@@ -279,7 +471,23 @@ def check_ui_chrome_gate(
                     continue
                 resources_scanned += 1
                 rel = path.relative_to(root).as_posix()
-                _scan_resource_file(rel, path.read_text(encoding="utf-8", errors="replace"), diags)
+                text = path.read_text(encoding="utf-8", errors="replace")
+                _scan_resource_file(rel, text, diags)
+                if path.suffix == ".tres" and (
+                    (cfg.check_button_state_parity and (not parity_targets or rel in parity_targets))
+                    or cfg.min_scroll_right_padding is not None
+                ):
+                    checked_parity.add(rel)
+                    _check_theme_button_parity_and_scroll_padding(rel, text, cfg, diags)
+
+    for rel in sorted(parity_targets - checked_parity):
+        p = root / rel
+        if not p.is_file():
+            diags.append(UiChromeDiagnostic(rel, 1, "UIB006", f"Configured parity theme file not found: '{rel}'."))
+        else:
+            _check_theme_button_parity_and_scroll_padding(rel, p.read_text(encoding="utf-8", errors="replace"), cfg, diags)
+
+    _check_flat_button_overrides(root, cfg, diags)
 
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:

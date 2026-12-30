@@ -679,3 +679,49 @@ test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnos
     )
   })
 })
+
+test('11. Freshness gate: AGENTS.md is validated alongside CLAUDE.md for retired TFMs, packages, APIs, and diagnostics', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(
+      join(repoRoot, 'GFramework.Core/GFramework.Core.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><PackageId>GeWuYou.GFramework.Core</PackageId></PropertyGroup></Project>'
+    )
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n' }))
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    writeText(join(repoRoot, 'AGENTS.md'), '# AGENTS.md\n\nAll runtime packages target `net10.0`.\n')
+
+    const navRoutes = ['api-reference/index']
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    writeText(
+      join(repoRoot, 'AGENTS.md'),
+      '# AGENTS.md\n\nLegacy target `net8.0`, `AbstractArchitecture`, `GF_Godot_GetNode_001`, and `GeWuYou.GFramework.Godot.SourceGenerators.Abstractions`.\n'
+    )
+    const failed = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      failed.errors.some(e => e.includes('AGENTS.md') && e.includes('net8.0')),
+      `Expected net8.0 freshness violation in AGENTS.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('AGENTS.md') && e.includes('AbstractArchitecture')),
+      `Expected AbstractArchitecture freshness violation in AGENTS.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('AGENTS.md') && e.includes('GF_Godot_GetNode_001')),
+      `Expected GF_Godot_GetNode_001 freshness violation in AGENTS.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('AGENTS.md') && e.includes('GeWuYou.GFramework.Godot.SourceGenerators.Abstractions')),
+      `Expected retired package violation in AGENTS.md, got: ${failed.errors.join('; ')}`
+    )
+  })
+})

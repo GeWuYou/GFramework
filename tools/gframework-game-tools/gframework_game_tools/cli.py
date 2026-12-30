@@ -20,6 +20,9 @@ from .toolchain import ToolError
 _OPTIONAL_CONFIG_COMMANDS = frozenset({
     "version",
     "check-file-size",
+    "check-font-glyphs",
+    "check-export-hygiene",
+    "check-docs",
     "bake-ui-chrome",
     "edition-strip",
     "auto-tag",
@@ -57,9 +60,18 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("--update-locks", action="store_true")
     res.add_argument("--timeout", type=int, default=300)
 
-    for cmd_name in ("build", "test", "import"):
+    for cmd_name in ("build", "import"):
         c = sub.add_parser(cmd_name, help=f"run project {cmd_name}")
         c.add_argument("--timeout", type=int, default=300)
+
+    tst = sub.add_parser("test", help="run Python and C# tests (optionally filtered by NUnit --category)")
+    tst.add_argument("--category", default=None, help="NUnit TestCategory filter (verifies TRX executed > 0)")
+    tst.add_argument("--project", type=Path, default=None, help="Optional specific test .csproj path")
+    tst.add_argument("--out-dir", type=Path, default=None, help="Optional report output directory for category runs")
+    tst.add_argument("--report-dir-env", default=None, help="Environment variable receiving --out-dir")
+    tst.add_argument("--no-build", dest="no_build", action=argparse.BooleanOptionalAction, default=True)
+    tst.add_argument("--parallel", action="store_true", help="run Python tool test modules concurrently")
+    tst.add_argument("--timeout", type=int, default=300)
 
     sm = sub.add_parser("smoke", help="run headless smoke or isolated Xvfb capture")
     sm.add_argument("--capture", type=Path, default=None)
@@ -68,9 +80,46 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--desktop", action="store_true")
     sm.add_argument("--timeout", type=int, default=180)
 
+    aud = sub.add_parser("audit", help="run isolated Linux Xvfb UI readability audit and render audit-report.md")
+    aud.add_argument("--out-dir", type=Path, default=None)
+    aud.add_argument("--resolution", default="1280x720")
+    aud.add_argument("--capture-flag", default="--newbie-audit-capture")
+    aud.add_argument("--expected-png", action="append", dest="expected_pngs", default=None)
+    aud.add_argument("--title", default="UI Readability Audit Report")
+    aud.add_argument("--no-fail-on-errors", action="store_true")
+    aud.add_argument("--timeout", type=int, default=180)
+
+    prb = sub.add_parser("dev-probe", help="run a scripted isolated Xvfb dev probe and verify JSON report")
+    prb_src = prb.add_mutually_exclusive_group(required=True)
+    prb_src.add_argument("--script", default=None, help="inline semicolon/newline-separated probe script")
+    prb_src.add_argument("--script-file", type=Path, default=None, help="path to probe script file")
+    prb.add_argument("--report", type=Path, default=None, help="optional path to write structured JSON report")
+    prb.add_argument("--resolution", default="1280x720")
+    prb.add_argument("--skip-import", action="store_true")
+    prb.add_argument("--marker", default="DEV_PROBE_PASS")
+    prb.add_argument("--timeout", type=int, default=180)
+
+    ns = sub.add_parser("net-smoke", help="run dual-process headless networking smoke (host + client)")
+    ns.add_argument("--host-arg", action="append", dest="host_args", default=None)
+    ns.add_argument("--client-arg", action="append", dest="client_args", default=None)
+    ns.add_argument("--host-marker", default="")
+    ns.add_argument("--client-marker", default="")
+    ns.add_argument("--port", type=int, default=0, help="UDP port (0 allocates an ephemeral localhost port)")
+    ns.add_argument("--resolution", default="1280x720")
+    ns.add_argument("--timeout", type=int, default=180)
+
     chk = sub.add_parser("check", help="run all enabled gates, extra hooks, and build/test/import/smoke pipeline")
     chk.add_argument("--release", action="store_true", help="include release-only gates and ExportRelease restores")
-    chk.add_argument("--parallel", action="store_true", help="execute static quality gates concurrently")
+    chk.add_argument(
+        "--parallel",
+        dest="parallel",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="execute cgroup-aware 3-phase parallel DAG (overrides [check].parallel)",
+    )
+    chk.add_argument("--fast", action="store_true", help="skip slow native steps configured in [check].fast_skip_steps")
+    chk.add_argument("--only", default="", help="comma-separated list of check steps to run")
+    chk.add_argument("--skip", default="", help="comma-separated list of check steps to skip")
     chk.add_argument(
         "--gates-only",
         action="store_true",
@@ -97,8 +146,23 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--resolution", default="1280x720")
     rn.add_argument("--timeout", type=int, default=0)
 
-    ed = sub.add_parser("editor", help="open project in pinned Godot editor")
+    ed = sub.add_parser("editor", help="open project in pinned Godot editor (supports --ai bridge)")
+    ed.add_argument("--ai", action="store_true", help="enable checkout-isolated pinned Godot AI editor bridge")
+    ed.add_argument("--http-port", type=int, default=None)
+    ed.add_argument("--ws-port", type=int, default=None)
+    ed.add_argument("--mcp-server-name", default=None)
     ed.add_argument("--timeout", type=int, default=0)
+
+    snap = sub.add_parser("snapshot", help="package Windows snapshots/releases and publish to Gitea")
+    snap.add_argument("--app-name", default=None)
+    snap.add_argument("--exe-name", default=None)
+    snap.add_argument("--preset-name", default=None)
+    snap.add_argument("--platform-slug", default="win-x64")
+    snap.add_argument(
+        "snapshot_args",
+        nargs=argparse.REMAINDER,
+        help="subcommand and flags forwarded to snapshot CLI (version|package|upload-artifact|prune-artifacts|publish-release)",
+    )
 
     sub.add_parser("runtime-bind", help="bind checkout to PREVIEW_TASK_ID")
     sub.add_parser("runtime-status", help="inspect checkout runtime receipt")
@@ -136,6 +200,38 @@ def build_parser() -> argparse.ArgumentParser:
     for gate_cmd in ("check-ui-theme", "check-ui-chrome", "check-ui-layout", "check-audio"):
         gc = sub.add_parser(gate_cmd, help=f"run {gate_cmd} gate")
         gc.add_argument("--json", action="store_true")
+
+    fg = sub.add_parser("check-font-glyphs", help="validate bundled font cmap glyph coverage and emoji policy on .po files")
+    fg.add_argument("--locale-dir", type=Path, default=None)
+    fg.add_argument(
+        "--font-stack",
+        action="append",
+        dest="font_stacks",
+        default=None,
+        help="comma-separated font paths forming one fallback stack (repeatable for Regular/Bold stacks)",
+    )
+    fg.add_argument("--allow-emoji", action="store_true")
+    fg.add_argument("--json", action="store_true")
+
+    eh = sub.add_parser("check-export-hygiene", help="validate export_presets.cfg, artifact leaks, and GDPC .pck forensics")
+    eh.add_argument("--presets", default=None)
+    eh.add_argument("--require-preset", action="append", dest="required_presets", default=None)
+    eh.add_argument("--require-exclude", action="append", dest="required_exclude_tokens", default=None)
+    eh.add_argument("--forbid-console-wrapper", action="store_true", default=None)
+    eh.add_argument("--require-company-and-copyright", action="store_true", default=None)
+    eh.add_argument("--artifact-dir", action="append", dest="artifact_dirs", default=None)
+    eh.add_argument("--pck", action="append", dest="pck_paths", default=None)
+    eh.add_argument("--forbidden-marker", action="append", dest="forbidden_pck_markers", default=None)
+    eh.add_argument("--forbidden-pck-pattern", action="append", dest="forbidden_pck_path_patterns", default=None)
+    eh.add_argument("--json", action="store_true")
+
+    cd = sub.add_parser("check-docs", help="run pure-stdlib DOC001..DOC006 documentation hygiene gate")
+    cd.add_argument("--max-total-bytes", type=int, default=None)
+    cd.add_argument("--max-handwritten-bytes", type=int, default=None)
+    cd.add_argument("--max-line-chars", type=int, default=None)
+    cd.add_argument("--max-paragraph-chars", type=int, default=None)
+    cd.add_argument("--fail-on-warnings", action="store_true", default=None)
+    cd.add_argument("--json", action="store_true")
 
     bk = sub.add_parser("bake-ui-chrome", help="bake procedural 4x-supersampled 9-slice UI chrome PNGs")
     bk.add_argument("--spec", type=Path, default=None)
@@ -185,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     ai_sync.add_argument("--capability-map", type=Path, default=None, help="override capability-map.json path")
     ai_sync.add_argument("--skills-source", type=Path, default=None, help="override source skills directory")
     ai_sync.add_argument("--check", action="store_true", help="verify zero drift without writing files")
+    ai_sync.add_argument("--offline", action="store_true", help="verify lockfile-only AI index freshness without NuGet restore")
     ai_sync.add_argument("--json", action="store_true")
 
     aie_cmd = sub.add_parser("ai-editor", help="manage pinned checkout-local Godot AI editor bridge")
@@ -346,6 +443,7 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
                 as_json=args.json,
                 capability_map=args.capability_map,
                 skills_source=args.skills_source,
+                offline=args.offline,
             )
         raise ToolError(f"Unknown ai subcommand: {args.ai_command}")
     if cmd == "ai-editor":
@@ -362,6 +460,45 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             tighten=args.tighten,
             check_monotonicity=args.check_monotonicity,
             base_ref=args.base_ref,
+        )
+    if cmd == "check-font-glyphs":
+        parsed_stacks = tuple(
+            tuple(part.strip() for part in raw_stack.split(",") if part.strip())
+            for raw_stack in (args.font_stacks or ())
+        )
+        return gate_cli.run_check_font_glyphs(
+            cfg,
+            root=args.root_override or Path.cwd(),
+            locale_dir=args.locale_dir,
+            font_stacks=parsed_stacks,
+            reject_emoji=(False if args.allow_emoji else None),
+            as_json=args.json,
+        )
+    if cmd == "check-export-hygiene":
+        return gate_cli.run_check_export_hygiene(
+            cfg,
+            root=args.root_override or Path.cwd(),
+            presets=args.presets,
+            required_presets=tuple(args.required_presets or ()),
+            required_exclude_tokens=tuple(args.required_exclude_tokens or ()),
+            forbid_console_wrapper=args.forbid_console_wrapper,
+            require_company_and_copyright=args.require_company_and_copyright,
+            artifact_dirs=tuple(args.artifact_dirs or ()),
+            pck_paths=tuple(args.pck_paths or ()),
+            forbidden_pck_markers=tuple(args.forbidden_pck_markers or ()),
+            forbidden_pck_path_patterns=tuple(args.forbidden_pck_path_patterns or ()),
+            as_json=args.json,
+        )
+    if cmd == "check-docs":
+        return gate_cli.run_check_docs(
+            cfg,
+            root=args.root_override or Path.cwd(),
+            max_total_bytes=args.max_total_bytes,
+            max_handwritten_bytes=args.max_handwritten_bytes,
+            max_line_chars=args.max_line_chars,
+            max_paragraph_chars=args.max_paragraph_chars,
+            fail_on_warnings=args.fail_on_warnings,
+            as_json=args.json,
         )
     if cmd == "bake-ui-chrome":
         return gate_cli.run_bake_ui_chrome(
@@ -411,7 +548,16 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     if cmd == "build":
         return dev_cli.run_build(cfg, args.timeout)
     if cmd == "test":
-        return dev_cli.run_test(cfg, args.timeout)
+        return dev_cli.run_test(
+            cfg,
+            args.timeout,
+            category=args.category,
+            project=args.project,
+            out_dir=args.out_dir,
+            report_dir_env=args.report_dir_env,
+            no_build=args.no_build,
+            parallel=args.parallel,
+        )
     if cmd == "import":
         return dev_cli.run_import(cfg, args.timeout)
     if cmd == "smoke":
@@ -423,12 +569,41 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             desktop=args.desktop,
             timeout=args.timeout,
         )
+    if cmd == "audit":
+        return dev_cli.run_audit(
+            cfg,
+            out_dir=args.out_dir,
+            resolution=args.resolution,
+            capture_flag=args.capture_flag,
+            expected_pngs=tuple(args.expected_pngs or ()),
+            title=args.title,
+            fail_on_errors=not args.no_fail_on_errors,
+            timeout=args.timeout,
+        )
+    if cmd == "dev-probe":
+        return dev_cli.run_dev_probe(cfg, args)
+    if cmd == "net-smoke":
+        return dev_cli.run_net_smoke(
+            cfg,
+            host_args=tuple(args.host_args or ()),
+            client_args=tuple(args.client_args or ()),
+            host_marker=args.host_marker,
+            client_marker=args.client_marker,
+            port=args.port,
+            resolution=args.resolution,
+            timeout=args.timeout,
+        )
     if cmd == "check":
+        only_steps = tuple(s.strip() for s in args.only.split(",") if s.strip())
+        skip_steps = tuple(s.strip() for s in args.skip.split(",") if s.strip())
         return dev_cli.run_check(
             cfg,
             release=args.release,
             parallel=args.parallel,
             gates_only=args.gates_only,
+            fast=args.fast,
+            only=only_steps,
+            skip=skip_steps,
             timeout=args.timeout,
         )
     if cmd == "export":
@@ -438,7 +613,28 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     if cmd == "run":
         return dev_cli.run_game(cfg, headless=args.headless, resolution=args.resolution, timeout=args.timeout)
     if cmd == "editor":
-        return dev_cli.run_editor(cfg, timeout=args.timeout)
+        return dev_cli.run_editor(
+            cfg,
+            timeout=args.timeout,
+            ai=args.ai,
+            http_port=args.http_port,
+            ws_port=args.ws_port,
+            mcp_server_name=args.mcp_server_name,
+        )
+    if cmd == "snapshot":
+        snap_argv = list(args.snapshot_args or ())
+        if snap_argv and snap_argv[0] == "--":
+            snap_argv = snap_argv[1:]
+        if not snap_argv:
+            snap_argv = ["--help"]
+        return dev_cli.run_snapshot(
+            cfg,
+            snap_argv,
+            app_name=args.app_name,
+            exe_name=args.exe_name,
+            preset_name=args.preset_name,
+            platform_slug=args.platform_slug,
+        )
     if cmd in ("runtime-bind", "runtime-status", "runtime-stop", "runtime-destroy"):
         return dev_cli.run_runtime_command(
             cfg,

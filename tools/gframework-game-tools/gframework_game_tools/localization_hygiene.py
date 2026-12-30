@@ -13,8 +13,19 @@ from pathlib import Path
 import re
 import sys
 
-from .localization import LocalizationConfigError, load_manifest
-from .localization_ref_check import DEFAULT_SKIP_DIR_SEGMENTS, strip_cs_comments
+from .localization import LocalizationConfigError, LocalizationManifest, load_manifest
+from .localization_ref_check import (
+    ANY_PREFIXED_LITERAL_RE,
+    DEFAULT_SKIP_DIR_SEGMENTS,
+    HOLE_RE,
+    INTERP_KEY_RE,
+    SINGLE_QUOTED_PREFIXED_LITERAL_RE,
+    TYPED_REF_RE,
+    YAML_UNQUOTED_KEY_RE,
+    _strip_cs_string_literals,
+    build_typed_localization_map,
+    strip_cs_comments,
+)
 from .po_codec import LocalizationDiagnostic, parse_po_file
 from .toolchain import ToolError
 
@@ -24,17 +35,29 @@ UI_TEXT_ASSIGN_HEAD_RE = re.compile(
 HAN_RE = re.compile(r"[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
 ALPHA_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 IGNORE_MARKER = "l10n-hygiene:ignore"
+_BRIDGE_MATCH_BEFORE_RE = re.compile(
+    r"(?:\[\s*$|\bContains\s*\(\s*$|\bEndsWith\s*\(\s*$|\bStartsWith\s*\(\s*$|"
+    r"==\s*$|!=\s*$|\bor\s+$|\bcase\s+$|\bsuffix\s*=\s*$)"
+)
+_BRIDGE_MATCH_AFTER_RE = re.compile(r"^\s*(?:\]\s*=|\s*=>|\s*\bor\b)")
 
 
 @dataclass(frozen=True)
 class LocalizationHygieneConfig:
-    """Configuration for C# UI hardcoded text and .po punctuation/whitespace hygiene checks."""
+    """Configuration for C# UI hardcoded text, .po hygiene, orphan key, and CJK literal checks."""
 
     source_dirs: tuple[str, ...] = ("game",)
     skip_dir_segments: tuple[str, ...] = DEFAULT_SKIP_DIR_SEGMENTS
     allow_key_prefixes: tuple[str, ...] = ("l10n.", "ui.", "common.", "settings.")
     check_ascii_words: bool = True
     check_po_whitespace_parity: bool = True
+    check_orphan_po_keys: bool = False
+    dynamic_key_patterns: tuple[str, ...] = ()
+    check_hardcoded_cjk: bool = False
+    allowed_cjk_literals: tuple[str, ...] = ()
+    excluded_cjk_prefixes: tuple[str, ...] = ()
+    cjk_bridge_files: tuple[str, ...] = ()
+    scan_scene_and_yaml_for_orphans: bool = True
 
 
 LocalizationHygieneRuleFn = Callable[
@@ -406,6 +429,178 @@ def _check_po_hygiene(
     return checked
 
 
+def _compile_interp_pattern(template: str) -> re.Pattern[str]:
+    parts = HOLE_RE.split(template)
+    regex_parts = [re.escape(parts[0])]
+    for idx in range(1, len(parts), 2):
+        regex_parts.append(r"([^.]+)")
+        regex_parts.append(re.escape(parts[idx + 1]))
+    return re.compile("^" + "".join(regex_parts) + "$")
+
+
+def _find_debug_console_ranges(clean: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for match in re.finditer(r"\bnew\s+GodotDebugConsoleLabels\s*\{", clean):
+        depth = 1
+        i = match.end()
+        n = len(clean)
+        while i < n and depth > 0:
+            ch = clean[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        spans.append((match.start(), i))
+    return spans
+
+
+def check_orphan_po_keys(
+    root: Path,
+    manifest: LocalizationManifest,
+    config: LocalizationHygieneConfig,
+) -> tuple[list[LocalizationDiagnostic], dict[str, int]]:
+    """Emit L10N201 for default-locale .po keys not referenced by C#, LocalizationKeys.*, templates, or scene/YAML."""
+    locale_dir = root / manifest.localization_dir / manifest.default_locale
+    entries: list[tuple[str, int, str]] = []
+    if locale_dir.is_dir():
+        for po_path in sorted(locale_dir.glob("*.po"), key=lambda p: p.name):
+            rel = po_path.relative_to(root).as_posix()
+            parsed = parse_po_file(po_path, rel, manifest.default_locale)
+            for entry in parsed.entries:
+                entries.append((rel, entry.line, entry.key))
+
+    prefixes = frozenset(p.split(".", 1)[0] for d in manifest.domains for p in d.prefixes)
+    typed_map = build_typed_localization_map([key for _, _, key in entries])
+    direct_refs: set[str] = set()
+    template_patterns: list[re.Pattern[str]] = [re.compile(pat) for pat in config.dynamic_key_patterns]
+
+    for base in config.source_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for cs_path in sorted(base_dir.rglob("*.cs")):
+            rel = cs_path.relative_to(root).as_posix()
+            rel_slash = "/" + rel
+            if any(seg in rel_slash for seg in config.skip_dir_segments):
+                continue
+            if any(rel.startswith(prefix) for prefix in config.excluded_cjk_prefixes):
+                continue
+            clean = strip_cs_comments(cs_path.read_text(encoding="utf-8", errors="replace"))
+            for match in ANY_PREFIXED_LITERAL_RE.finditer(clean):
+                literal = match.group(1)
+                if literal.split(".", 1)[0] in prefixes:
+                    direct_refs.add(literal)
+            code_only = _strip_cs_string_literals(clean)
+            for match in TYPED_REF_RE.finditer(code_only):
+                resolved = typed_map.get((match.group(1), match.group(2)))
+                if resolved is not None:
+                    direct_refs.add(resolved)
+            for match in INTERP_KEY_RE.finditer(clean):
+                template = match.group(1)
+                if template.split(".", 1)[0] in prefixes:
+                    template_patterns.append(_compile_interp_pattern(template))
+
+        if config.scan_scene_and_yaml_for_orphans:
+            for suffix in ("*.tscn", "*.tres", "*.yaml", "*.yml"):
+                for asset_path in sorted(base_dir.rglob(suffix)):
+                    rel_slash = "/" + asset_path.relative_to(root).as_posix()
+                    if any(seg in rel_slash for seg in config.skip_dir_segments):
+                        continue
+                    text = asset_path.read_text(encoding="utf-8", errors="replace")
+                    for match in ANY_PREFIXED_LITERAL_RE.finditer(text):
+                        lit = match.group(1)
+                        if lit.split(".", 1)[0] in prefixes:
+                            direct_refs.add(lit)
+                    if asset_path.suffix.lower() in (".yaml", ".yml"):
+                        for pat in (SINGLE_QUOTED_PREFIXED_LITERAL_RE, YAML_UNQUOTED_KEY_RE):
+                            for match in pat.finditer(text):
+                                lit = match.group(1)
+                                if lit.split(".", 1)[0] in prefixes:
+                                    direct_refs.add(lit)
+
+    diags: list[LocalizationDiagnostic] = []
+    referenced = 0
+    for rel, line, key in entries:
+        if key in direct_refs or any(pat.fullmatch(key) for pat in template_patterns):
+            referenced += 1
+            continue
+        diags.append(
+            LocalizationDiagnostic(
+                rel,
+                line,
+                1,
+                "L10N201",
+                f"Orphan localization key '{key}' is not referenced in configured source/scene/YAML files.",
+            )
+        )
+    return sorted(set(diags)), {
+        "totalCatalogKeys": len(entries),
+        "referencedCatalogKeys": referenced,
+        "orphanKeys": len(diags),
+    }
+
+
+def check_hardcoded_cjk_literals(
+    root: Path,
+    config: LocalizationHygieneConfig,
+) -> list[LocalizationDiagnostic]:
+    """Emit L10N203 for hardcoded CJK string literals in non-excluded C# source files."""
+    diags: list[LocalizationDiagnostic] = []
+    allowed = set(config.allowed_cjk_literals)
+    bridge_files = set(config.cjk_bridge_files)
+
+    for base in config.source_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for cs_path in sorted(base_dir.rglob("*.cs")):
+            rel = cs_path.relative_to(root).as_posix()
+            rel_slash = "/" + rel
+            if any(seg in rel_slash for seg in config.skip_dir_segments):
+                continue
+            if any(rel.startswith(prefix) for prefix in config.excluded_cjk_prefixes):
+                continue
+            raw = cs_path.read_text(encoding="utf-8", errors="replace")
+            raw_lines = raw.splitlines()
+            clean = strip_cs_comments(raw)
+            debug_spans = _find_debug_console_ranges(clean)
+            debug_starts = [s for s, _ in debug_spans]
+            is_bridge = rel in bridge_files
+            for start, end in _collect_cs_literal_spans(clean):
+                if clean[start] == "'":
+                    continue
+                parsed = _parse_cs_string_literal(clean, start)
+                body = parsed[0] if parsed is not None else clean[start:end].strip('"')
+                if not HAN_RE.search(body):
+                    continue
+                if body in allowed:
+                    continue
+                if _is_inside_spans(start, debug_starts, debug_spans):
+                    continue
+                line = _line_of(clean, start)
+                if 1 <= line <= len(raw_lines) and IGNORE_MARKER in raw_lines[line - 1]:
+                    continue
+                line_start = clean.rfind("\n", 0, start) + 1
+                before_line = clean[line_start:start]
+                if "GD.PushError" in before_line or "GD.PushWarning" in before_line:
+                    continue
+                if is_bridge:
+                    after_slice = clean[end : end + 24]
+                    if _BRIDGE_MATCH_BEFORE_RE.search(before_line) or _BRIDGE_MATCH_AFTER_RE.search(after_slice):
+                        continue
+                diags.append(
+                    LocalizationDiagnostic(
+                        rel,
+                        line,
+                        1,
+                        "L10N203",
+                        f'Hardcoded CJK string literal found in C#: "{body.strip()}"; route through localization catalog.',
+                    )
+                )
+    return sorted(set(diags))
+
+
 def check_localization_hygiene(
     root: Path,
     manifest_path: Path | None = None,
@@ -413,11 +608,21 @@ def check_localization_hygiene(
     *,
     extra_rules: Mapping[str, LocalizationHygieneRuleFn] | Sequence[LocalizationHygieneRuleFn] | None = None,
 ) -> tuple[list[LocalizationDiagnostic], dict[str, int]]:
-    """Run static UI hardcoded-text (L10N201), .po whitespace-parity (L10N202), and custom plug-in checks."""
+    """Run static UI hardcoded-text (L10N201), .po whitespace-parity (L10N202), optional orphan/CJK (L10N201/L10N203), and custom checks."""
     cfg = config or LocalizationHygieneConfig()
     diags: list[LocalizationDiagnostic] = []
     cs_files = _check_cs_ui_literals(root, cfg, diags)
     po_entries = _check_po_hygiene(root, manifest_path, diags) if cfg.check_po_whitespace_parity else 0
+    orphan_stats: dict[str, int] = {}
+    if cfg.check_orphan_po_keys and manifest_path is not None:
+        manifest = load_manifest(manifest_path)
+        orphan_diags, orphan_stats = check_orphan_po_keys(root, manifest, cfg)
+        diags.extend(orphan_diags)
+    cjk_count = 0
+    if cfg.check_hardcoded_cjk:
+        cjk_diags = check_hardcoded_cjk_literals(root, cfg)
+        cjk_count = len(cjk_diags)
+        diags.extend(cjk_diags)
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:
         diags.extend(rule_fn(root, manifest_path, cfg))
@@ -425,6 +630,8 @@ def check_localization_hygiene(
         "csFiles": cs_files,
         "poEntries": po_entries,
         "customRulesExecuted": len(custom_rules),
+        **orphan_stats,
+        "cjkViolations": cjk_count,
     }
     return sorted(set(diags)), stats
 

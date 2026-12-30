@@ -20,7 +20,8 @@ from . import development
 from .toolchain import ToolError
 
 
-def _verify_trx_executed_tests(trx_path: Path, suite_label: str) -> None:
+def verify_trx_executed_tests(trx_path: Path, suite_label: str) -> int:
+    """Verify a VSTest/NUnit TRX file exists, parses cleanly, and executed at least one test."""
     if not trx_path.is_file():
         raise ToolError(f"{suite_label} did not produce a TRX test result file at {trx_path}.")
     try:
@@ -35,6 +36,10 @@ def _verify_trx_executed_tests(trx_path: Path, suite_label: str) -> None:
             break
     if executed <= 0:
         raise ToolError(f"{suite_label} executed 0 tests; verify the NUnit Category filter matches existing tests.")
+    return executed
+
+
+_verify_trx_executed_tests = verify_trx_executed_tests
 
 
 def run_nunit_category_suite(

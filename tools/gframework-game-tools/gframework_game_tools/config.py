@@ -13,10 +13,14 @@ from typing import Any
 from . import toolchain
 from .config_models import (
     AudioConfig,
+    CheckConfig,
     ConfigError,
+    DocsGateSectionConfig,
     ExportConfig,
+    ExportHygieneGateConfig,
     ExtraGateConfig,
     FileSizeGateConfig,
+    FontGlyphsGateConfig,
     GameToolsConfig,
     GatesConfig,
     L10nHygieneGateConfig,
@@ -28,16 +32,22 @@ from .config_models import (
     UiLayoutConfig,
     UiThemeConfig,
 )
+from .docs_gate import DEFAULT_ENTRYPOINT_DOCS, DEFAULT_REPO_PATH_PREFIXES, DocsSsotRule
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
 from .ui_chrome_gate import NineSliceAssetSpec
 
 __all__ = [
     "AudioConfig",
     "CONFIG_FILENAME",
+    "CheckConfig",
     "ConfigError",
+    "DocsGateSectionConfig",
+    "DocsSsotRule",
     "ExportConfig",
+    "ExportHygieneGateConfig",
     "ExtraGateConfig",
     "FileSizeGateConfig",
+    "FontGlyphsGateConfig",
     "GameToolsConfig",
     "GatesConfig",
     "L10nHygieneGateConfig",
@@ -333,21 +343,88 @@ def _parse_nine_slice_assets(raw: Any) -> tuple[NineSliceAssetSpec, ...]:
     return tuple(specs)
 
 
+def _parse_docs_ssot_rules(raw: Any) -> tuple[DocsSsotRule, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("'gates.docs.ssot' must be an array of tables ([[gates.docs.ssot]]).")
+    allowed = {"name", "source", "targets", "pattern", "json_path", "xml_tag", "doc_pattern", "use_regex"}
+    rules: list[DocsSsotRule] = []
+    for idx, item in enumerate(raw):
+        label = f"gates.docs.ssot[{idx}]"
+        tbl = _expect_table(item, label)
+        _reject_unknown_keys(tbl, allowed, label)
+        for req in ("name", "source", "targets"):
+            if req not in tbl:
+                raise ConfigError(f"{label} requires '{req}'.")
+        pattern = _expect_str(tbl["pattern"], f"{label}.pattern", allow_empty=True) if "pattern" in tbl else ""
+        json_path = _expect_optional_str(tbl.get("json_path"), f"{label}.json_path")
+        xml_tag = _expect_optional_str(tbl.get("xml_tag"), f"{label}.xml_tag")
+        if not (pattern or json_path or xml_tag):
+            raise ConfigError(f"{label} requires one of 'pattern', 'json_path', or 'xml_tag'.")
+        rules.append(
+            DocsSsotRule(
+                name=_expect_str(tbl["name"], f"{label}.name"),
+                source=_expect_str(tbl["source"], f"{label}.source"),
+                targets=_expect_str_tuple(tbl["targets"], f"{label}.targets", allow_single_str=True),
+                pattern=pattern,
+                json_path=json_path,
+                xml_tag=xml_tag,
+                doc_pattern=_expect_str(tbl.get("doc_pattern", "{value}"), f"{label}.doc_pattern"),
+                use_regex=_expect_bool(tbl.get("use_regex", False), f"{label}.use_regex"),
+            )
+        )
+    return tuple(rules)
+
+
+def _parse_font_stacks(raw: Any) -> tuple[tuple[str, ...], ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("'gates.font_glyphs.font_stacks' must be a list of lists of font paths.")
+    stacks: list[tuple[str, ...]] = []
+    for idx, item in enumerate(raw):
+        stack = _expect_str_tuple(item, f"gates.font_glyphs.font_stacks[{idx}]", allow_single_str=True)
+        if not stack:
+            raise ConfigError(f"'gates.font_glyphs.font_stacks[{idx}]' must not be empty.")
+        stacks.append(stack)
+    return tuple(stacks)
+
+
 def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
     allowed = {
         "file_size", "localization", "l10n_hygiene", "ui_theme", "ui_chrome",
-        "ui_layout", "audio", "python_tests", "extra",
+        "ui_layout", "audio", "font_glyphs", "export_hygiene", "docs",
+        "python_tests", "extra",
     }
     _reject_unknown_keys(raw, allowed, "gates")
 
     loc_en, loc_tbl = _unpack_gate_section(raw, "localization", default_enabled=True)
-    _reject_unknown_keys(loc_tbl, {"enabled", "manifest", "ref_check", "ref_config", "call_heads", "check_unused_keys"}, "gates.localization")
+    _reject_unknown_keys(
+        loc_tbl,
+        {"enabled", "manifest", "ref_check", "ref_config", "call_heads", "check_unused_keys", "extra_scan_dirs", "scan_scene_and_yaml"},
+        "gates.localization",
+    )
 
     hyg_en, hyg_tbl = _unpack_gate_section(raw, "l10n_hygiene", default_enabled=False)
-    _reject_unknown_keys(hyg_tbl, {"enabled", "source_dirs", "manifest", "han_only", "allow_key_prefixes"}, "gates.l10n_hygiene")
+    _reject_unknown_keys(
+        hyg_tbl,
+        {
+            "enabled", "source_dirs", "manifest", "han_only", "allow_key_prefixes",
+            "extra_rules", "check_orphan_po_keys", "dynamic_key_patterns",
+            "check_hardcoded_cjk", "allowed_cjk_literals", "excluded_cjk_prefixes",
+            "cjk_bridge_files", "scan_scene_and_yaml_for_orphans",
+        },
+        "gates.l10n_hygiene",
+    )
 
     th_en, th_tbl = _unpack_gate_section(raw, "ui_theme", default_enabled=False)
-    _reject_unknown_keys(th_tbl, {"enabled", "scene_dirs", "theme_files", "max_inline_overrides", "min_font_size", "allowlist", "disabled_rules"}, "gates.ui_theme")
+    _reject_unknown_keys(
+        th_tbl,
+        {
+            "enabled", "scene_dirs", "theme_files", "max_inline_overrides", "min_font_size",
+            "allowlist", "disabled_rules", "extra_rules", "source_dirs", "tokens_file",
+            "theme_facade_files", "style_facade_files", "forbid_inline_colors",
+            "color_allowlist", "check_cs_variations", "forbid_reduced_motion_false",
+        },
+        "gates.ui_theme",
+    )
 
     ch_en, ch_tbl = _unpack_gate_section(raw, "ui_chrome", default_enabled=False)
     _reject_unknown_keys(
@@ -362,15 +439,73 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "spec_path",
             "out_dir",
             "manifest_path",
+            "extra_rules",
+            "check_button_state_parity",
+            "parity_theme_files",
+            "button_variations",
+            "min_scroll_right_padding",
+            "forbid_flat_button_overrides",
+            "source_dirs",
+            "flat_button_allowlist",
         },
         "gates.ui_chrome",
     )
 
     lay_en, lay_tbl = _unpack_gate_section(raw, "ui_layout", default_enabled=False)
-    _reject_unknown_keys(lay_tbl, {"enabled", "scene_dirs", "source_dirs", "max_min_width", "max_min_height", "max_unwrapped_chars"}, "gates.ui_layout")
+    _reject_unknown_keys(
+        lay_tbl,
+        {
+            "enabled", "scene_dirs", "source_dirs", "max_min_width", "max_min_height",
+            "max_unwrapped_chars", "extra_rules", "check_modal_input_guards",
+            "modal_show_methods", "modal_signature_files", "modal_ticking_tokens",
+            "escape_handler_excluded_prefixes", "escape_handler_allowlist",
+            "escape_consumed_patterns",
+        },
+        "gates.ui_layout",
+    )
 
     aud_en, aud_tbl = _unpack_gate_section(raw, "audio", default_enabled=False)
-    _reject_unknown_keys(aud_tbl, {"enabled", "audio_dirs", "manifest_path", "flag_orphans", "max_file_size_bytes"}, "gates.audio")
+    _reject_unknown_keys(
+        aud_tbl,
+        {"enabled", "audio_dirs", "manifest_path", "flag_orphans", "max_file_size_bytes", "extra_rules"},
+        "gates.audio",
+    )
+
+    fg_en, fg_tbl = _unpack_gate_section(raw, "font_glyphs", default_enabled=False)
+    _reject_unknown_keys(fg_tbl, {"enabled", "font_stacks", "locale_dir", "reject_emoji"}, "gates.font_glyphs")
+
+    eh_en, eh_tbl = _unpack_gate_section(raw, "export_hygiene", default_enabled=False)
+    _reject_unknown_keys(
+        eh_tbl,
+        {
+            "enabled", "presets_path", "required_presets", "required_exclude_tokens",
+            "forbid_console_wrapper", "require_company_and_copyright", "artifact_dirs",
+            "pck_paths", "forbidden_pck_markers", "forbidden_pck_path_patterns",
+            "scan_artifact_pcks",
+        },
+        "gates.export_hygiene",
+    )
+
+    doc_en, doc_tbl = _unpack_gate_section(raw, "docs", default_enabled=False)
+    _reject_unknown_keys(
+        doc_tbl,
+        {
+            "enabled", "agents_file", "docs_dir", "archive_dir", "skills_dir",
+            "entrypoint_docs", "repo_path_prefixes", "max_total_bytes",
+            "max_handwritten_bytes", "max_line_chars", "max_paragraph_chars",
+            "max_binary_file_bytes", "archive_banner_marker", "ssot",
+            "banned_stale_terms", "expected_gate_ranges", "check_ci_wheel_parity",
+            "check_editorconfig_parity", "check_orphan_docs", "orphan_allowlist",
+            "check_ai_index_offline", "fail_on_warnings", "disabled_rules",
+        },
+        "gates.docs",
+    )
+    expected_gate_ranges: dict[str, str] = {}
+    if "expected_gate_ranges" in doc_tbl:
+        for k, v in _expect_table(doc_tbl["expected_gate_ranges"], "gates.docs.expected_gate_ranges").items():
+            expected_gate_ranges[_expect_str(k, "gates.docs.expected_gate_ranges key")] = _expect_str(
+                v, f"gates.docs.expected_gate_ranges.{k}"
+            )
 
     return GatesConfig(
         file_size=_parse_file_size_gate(raw),
@@ -381,6 +516,8 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             ref_config=_expect_optional_str(loc_tbl.get("ref_config"), "gates.localization.ref_config"),
             call_heads=_expect_str_tuple(loc_tbl["call_heads"], "gates.localization.call_heads") if "call_heads" in loc_tbl else (),
             check_unused_keys=_expect_bool(loc_tbl.get("check_unused_keys", False), "gates.localization.check_unused_keys"),
+            extra_scan_dirs=_expect_str_tuple(loc_tbl["extra_scan_dirs"], "gates.localization.extra_scan_dirs", allow_single_str=True) if "extra_scan_dirs" in loc_tbl else (),
+            scan_scene_and_yaml=_expect_bool(loc_tbl.get("scan_scene_and_yaml", True), "gates.localization.scan_scene_and_yaml"),
         ),
         l10n_hygiene=L10nHygieneGateConfig(
             enabled=hyg_en,
@@ -388,6 +525,14 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             manifest=_expect_optional_str(hyg_tbl.get("manifest"), "gates.l10n_hygiene.manifest"),
             han_only=_expect_bool(hyg_tbl.get("han_only", False), "gates.l10n_hygiene.han_only"),
             allow_key_prefixes=_expect_str_tuple(hyg_tbl["allow_key_prefixes"], "gates.l10n_hygiene.allow_key_prefixes") if "allow_key_prefixes" in hyg_tbl else (),
+            extra_rules=_expect_str_tuple(hyg_tbl["extra_rules"], "gates.l10n_hygiene.extra_rules", allow_single_str=True) if "extra_rules" in hyg_tbl else (),
+            check_orphan_po_keys=_expect_bool(hyg_tbl.get("check_orphan_po_keys", False), "gates.l10n_hygiene.check_orphan_po_keys"),
+            dynamic_key_patterns=_expect_str_tuple(hyg_tbl["dynamic_key_patterns"], "gates.l10n_hygiene.dynamic_key_patterns") if "dynamic_key_patterns" in hyg_tbl else (),
+            check_hardcoded_cjk=_expect_bool(hyg_tbl.get("check_hardcoded_cjk", False), "gates.l10n_hygiene.check_hardcoded_cjk"),
+            allowed_cjk_literals=_expect_str_tuple(hyg_tbl["allowed_cjk_literals"], "gates.l10n_hygiene.allowed_cjk_literals") if "allowed_cjk_literals" in hyg_tbl else (),
+            excluded_cjk_prefixes=_expect_str_tuple(hyg_tbl["excluded_cjk_prefixes"], "gates.l10n_hygiene.excluded_cjk_prefixes") if "excluded_cjk_prefixes" in hyg_tbl else (),
+            cjk_bridge_files=_expect_str_tuple(hyg_tbl["cjk_bridge_files"], "gates.l10n_hygiene.cjk_bridge_files") if "cjk_bridge_files" in hyg_tbl else (),
+            scan_scene_and_yaml_for_orphans=_expect_bool(hyg_tbl.get("scan_scene_and_yaml_for_orphans", True), "gates.l10n_hygiene.scan_scene_and_yaml_for_orphans"),
         ),
         ui_theme=UiThemeConfig(
             enabled=th_en,
@@ -397,6 +542,15 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             min_font_size=_expect_int(th_tbl.get("min_font_size", 12), "gates.ui_theme.min_font_size", min_value=1),
             allowlist=_expect_str_tuple(th_tbl["allowlist"], "gates.ui_theme.allowlist") if "allowlist" in th_tbl else (),
             disabled_rules=_expect_str_tuple(th_tbl["disabled_rules"], "gates.ui_theme.disabled_rules") if "disabled_rules" in th_tbl else (),
+            extra_rules=_expect_str_tuple(th_tbl["extra_rules"], "gates.ui_theme.extra_rules", allow_single_str=True) if "extra_rules" in th_tbl else (),
+            source_dirs=_expect_str_tuple(th_tbl["source_dirs"], "gates.ui_theme.source_dirs", allow_single_str=True) if "source_dirs" in th_tbl else (),
+            tokens_file=_expect_optional_str(th_tbl.get("tokens_file"), "gates.ui_theme.tokens_file"),
+            theme_facade_files=_expect_str_tuple(th_tbl["theme_facade_files"], "gates.ui_theme.theme_facade_files", allow_single_str=True) if "theme_facade_files" in th_tbl else (),
+            style_facade_files=_expect_str_tuple(th_tbl["style_facade_files"], "gates.ui_theme.style_facade_files", allow_single_str=True) if "style_facade_files" in th_tbl else (),
+            forbid_inline_colors=_expect_bool(th_tbl.get("forbid_inline_colors", False), "gates.ui_theme.forbid_inline_colors"),
+            color_allowlist=_expect_str_tuple(th_tbl["color_allowlist"], "gates.ui_theme.color_allowlist") if "color_allowlist" in th_tbl else (),
+            check_cs_variations=_expect_bool(th_tbl.get("check_cs_variations", False), "gates.ui_theme.check_cs_variations"),
+            forbid_reduced_motion_false=_expect_bool(th_tbl.get("forbid_reduced_motion_false", False), "gates.ui_theme.forbid_reduced_motion_false"),
         ),
         ui_chrome=UiChromeConfig(
             enabled=ch_en,
@@ -409,6 +563,14 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             spec_path=_expect_optional_str(ch_tbl.get("spec_path"), "gates.ui_chrome.spec_path"),
             out_dir=_expect_optional_str(ch_tbl.get("out_dir"), "gates.ui_chrome.out_dir"),
             manifest_path=_expect_optional_str(ch_tbl.get("manifest_path"), "gates.ui_chrome.manifest_path"),
+            extra_rules=_expect_str_tuple(ch_tbl["extra_rules"], "gates.ui_chrome.extra_rules", allow_single_str=True) if "extra_rules" in ch_tbl else (),
+            check_button_state_parity=_expect_bool(ch_tbl.get("check_button_state_parity", False), "gates.ui_chrome.check_button_state_parity"),
+            parity_theme_files=_expect_str_tuple(ch_tbl["parity_theme_files"], "gates.ui_chrome.parity_theme_files", allow_single_str=True) if "parity_theme_files" in ch_tbl else (),
+            button_variations=_expect_str_tuple(ch_tbl["button_variations"], "gates.ui_chrome.button_variations") if "button_variations" in ch_tbl else (),
+            min_scroll_right_padding=_expect_float(ch_tbl["min_scroll_right_padding"], "gates.ui_chrome.min_scroll_right_padding", min_value=0.0) if "min_scroll_right_padding" in ch_tbl else None,
+            forbid_flat_button_overrides=_expect_bool(ch_tbl.get("forbid_flat_button_overrides", False), "gates.ui_chrome.forbid_flat_button_overrides"),
+            source_dirs=_expect_str_tuple(ch_tbl["source_dirs"], "gates.ui_chrome.source_dirs", allow_single_str=True) if "source_dirs" in ch_tbl else (),
+            flat_button_allowlist=_expect_str_tuple(ch_tbl["flat_button_allowlist"], "gates.ui_chrome.flat_button_allowlist") if "flat_button_allowlist" in ch_tbl else (),
         ),
         ui_layout=UiLayoutConfig(
             enabled=lay_en,
@@ -417,6 +579,14 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             max_min_width=_expect_float(lay_tbl.get("max_min_width", 1280.0), "gates.ui_layout.max_min_width", min_value=1.0),
             max_min_height=_expect_float(lay_tbl.get("max_min_height", 720.0), "gates.ui_layout.max_min_height", min_value=1.0),
             max_unwrapped_chars=_expect_int(lay_tbl.get("max_unwrapped_chars", 48), "gates.ui_layout.max_unwrapped_chars", min_value=1),
+            extra_rules=_expect_str_tuple(lay_tbl["extra_rules"], "gates.ui_layout.extra_rules", allow_single_str=True) if "extra_rules" in lay_tbl else (),
+            check_modal_input_guards=_expect_bool(lay_tbl.get("check_modal_input_guards", False), "gates.ui_layout.check_modal_input_guards"),
+            modal_show_methods=_expect_str_tuple(lay_tbl["modal_show_methods"], "gates.ui_layout.modal_show_methods") if "modal_show_methods" in lay_tbl else ("ShowModalAnimated",),
+            modal_signature_files=_expect_str_tuple(lay_tbl["modal_signature_files"], "gates.ui_layout.modal_signature_files") if "modal_signature_files" in lay_tbl else (),
+            modal_ticking_tokens=_expect_str_tuple(lay_tbl["modal_ticking_tokens"], "gates.ui_layout.modal_ticking_tokens") if "modal_ticking_tokens" in lay_tbl else ("elapsed", "Elapsed", "Seconds", "Tick", "Rtt", "Ping"),
+            escape_handler_excluded_prefixes=_expect_str_tuple(lay_tbl["escape_handler_excluded_prefixes"], "gates.ui_layout.escape_handler_excluded_prefixes") if "escape_handler_excluded_prefixes" in lay_tbl else (),
+            escape_handler_allowlist=_expect_str_tuple(lay_tbl["escape_handler_allowlist"], "gates.ui_layout.escape_handler_allowlist") if "escape_handler_allowlist" in lay_tbl else (),
+            escape_consumed_patterns=_expect_str_tuple(lay_tbl["escape_consumed_patterns"], "gates.ui_layout.escape_consumed_patterns") if "escape_consumed_patterns" in lay_tbl else ("SetInputAsHandled", "AcceptEvent"),
         ),
         audio=AudioConfig(
             enabled=aud_en,
@@ -424,9 +594,78 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             manifest_path=_expect_optional_str(aud_tbl.get("manifest_path"), "gates.audio.manifest_path"),
             flag_orphans=_expect_bool(aud_tbl.get("flag_orphans", False), "gates.audio.flag_orphans"),
             max_file_size_bytes=_expect_int(aud_tbl["max_file_size_bytes"], "gates.audio.max_file_size_bytes", min_value=1) if "max_file_size_bytes" in aud_tbl else None,
+            extra_rules=_expect_str_tuple(aud_tbl["extra_rules"], "gates.audio.extra_rules", allow_single_str=True) if "extra_rules" in aud_tbl else (),
         ),
         python_tests=_expect_bool(raw.get("python_tests", True), "gates.python_tests"),
         extra=_parse_extra_gates(raw),
+        font_glyphs=FontGlyphsGateConfig(
+            enabled=fg_en,
+            font_stacks=_parse_font_stacks(fg_tbl["font_stacks"]) if "font_stacks" in fg_tbl else (),
+            locale_dir=_expect_optional_str(fg_tbl.get("locale_dir"), "gates.font_glyphs.locale_dir"),
+            reject_emoji=_expect_bool(fg_tbl.get("reject_emoji", True), "gates.font_glyphs.reject_emoji"),
+        ),
+        export_hygiene=ExportHygieneGateConfig(
+            enabled=eh_en,
+            presets_path=_expect_optional_str(eh_tbl.get("presets_path"), "gates.export_hygiene.presets_path"),
+            required_presets=_expect_str_tuple(eh_tbl["required_presets"], "gates.export_hygiene.required_presets") if "required_presets" in eh_tbl else (),
+            required_exclude_tokens=_expect_str_tuple(eh_tbl["required_exclude_tokens"], "gates.export_hygiene.required_exclude_tokens") if "required_exclude_tokens" in eh_tbl else (),
+            forbid_console_wrapper=_expect_bool(eh_tbl.get("forbid_console_wrapper", False), "gates.export_hygiene.forbid_console_wrapper"),
+            require_company_and_copyright=_expect_bool(eh_tbl.get("require_company_and_copyright", False), "gates.export_hygiene.require_company_and_copyright"),
+            artifact_dirs=_expect_str_tuple(eh_tbl["artifact_dirs"], "gates.export_hygiene.artifact_dirs", allow_single_str=True) if "artifact_dirs" in eh_tbl else (),
+            pck_paths=_expect_str_tuple(eh_tbl["pck_paths"], "gates.export_hygiene.pck_paths", allow_single_str=True) if "pck_paths" in eh_tbl else (),
+            forbidden_pck_markers=_expect_str_tuple(eh_tbl["forbidden_pck_markers"], "gates.export_hygiene.forbidden_pck_markers") if "forbidden_pck_markers" in eh_tbl else (),
+            forbidden_pck_path_patterns=_expect_str_tuple(eh_tbl["forbidden_pck_path_patterns"], "gates.export_hygiene.forbidden_pck_path_patterns") if "forbidden_pck_path_patterns" in eh_tbl else (),
+            scan_artifact_pcks=_expect_bool(eh_tbl.get("scan_artifact_pcks", True), "gates.export_hygiene.scan_artifact_pcks"),
+        ),
+        docs=DocsGateSectionConfig(
+            enabled=doc_en,
+            agents_file=_expect_str(doc_tbl.get("agents_file", "AGENTS.md"), "gates.docs.agents_file"),
+            docs_dir=_expect_str(doc_tbl.get("docs_dir", "docs"), "gates.docs.docs_dir"),
+            archive_dir=_expect_str(doc_tbl.get("archive_dir", "docs/archive"), "gates.docs.archive_dir", allow_empty=True),
+            skills_dir=_expect_str(doc_tbl.get("skills_dir", ".agents/skills"), "gates.docs.skills_dir"),
+            entrypoint_docs=_expect_str_tuple(doc_tbl["entrypoint_docs"], "gates.docs.entrypoint_docs") if "entrypoint_docs" in doc_tbl else DEFAULT_ENTRYPOINT_DOCS,
+            repo_path_prefixes=_expect_str_tuple(doc_tbl["repo_path_prefixes"], "gates.docs.repo_path_prefixes") if "repo_path_prefixes" in doc_tbl else DEFAULT_REPO_PATH_PREFIXES,
+            max_total_bytes=_expect_int(doc_tbl.get("max_total_bytes", 12288), "gates.docs.max_total_bytes", min_value=1),
+            max_handwritten_bytes=_expect_int(doc_tbl.get("max_handwritten_bytes", 8192), "gates.docs.max_handwritten_bytes", min_value=1),
+            max_line_chars=_expect_int(doc_tbl.get("max_line_chars", 350), "gates.docs.max_line_chars", min_value=1),
+            max_paragraph_chars=_expect_int(doc_tbl.get("max_paragraph_chars", 1600), "gates.docs.max_paragraph_chars", min_value=0),
+            max_binary_file_bytes=_expect_int(doc_tbl.get("max_binary_file_bytes", 2 * 1024 * 1024), "gates.docs.max_binary_file_bytes", min_value=0),
+            archive_banner_marker=_expect_str(doc_tbl.get("archive_banner_marker", ""), "gates.docs.archive_banner_marker", allow_empty=True),
+            ssot=_parse_docs_ssot_rules(doc_tbl["ssot"]) if "ssot" in doc_tbl else (),
+            banned_stale_terms=_expect_str_tuple(doc_tbl["banned_stale_terms"], "gates.docs.banned_stale_terms") if "banned_stale_terms" in doc_tbl else (),
+            expected_gate_ranges=expected_gate_ranges,
+            check_ci_wheel_parity=_expect_bool(doc_tbl.get("check_ci_wheel_parity", True), "gates.docs.check_ci_wheel_parity"),
+            check_editorconfig_parity=_expect_bool(doc_tbl.get("check_editorconfig_parity", True), "gates.docs.check_editorconfig_parity"),
+            check_orphan_docs=_expect_bool(doc_tbl.get("check_orphan_docs", True), "gates.docs.check_orphan_docs"),
+            orphan_allowlist=_expect_str_tuple(doc_tbl["orphan_allowlist"], "gates.docs.orphan_allowlist") if "orphan_allowlist" in doc_tbl else (),
+            check_ai_index_offline=_expect_bool(doc_tbl.get("check_ai_index_offline", True), "gates.docs.check_ai_index_offline"),
+            fail_on_warnings=_expect_bool(doc_tbl.get("fail_on_warnings", False), "gates.docs.fail_on_warnings"),
+            disabled_rules=_expect_str_tuple(doc_tbl["disabled_rules"], "gates.docs.disabled_rules") if "disabled_rules" in doc_tbl else (),
+        ),
+    )
+
+
+def _parse_check(raw: Mapping[str, Any]) -> CheckConfig:
+    allowed = {
+        "parallel",
+        "max_cpu",
+        "fast_skip_steps",
+        "skip_analyzers_on_debug_preflight",
+        "verify_trx_executed",
+    }
+    _reject_unknown_keys(raw, allowed, "check")
+    return CheckConfig(
+        parallel=_expect_bool(raw.get("parallel", False), "check.parallel"),
+        max_cpu=_expect_int(raw["max_cpu"], "check.max_cpu", min_value=1) if "max_cpu" in raw else None,
+        fast_skip_steps=_expect_str_tuple(raw["fast_skip_steps"], "check.fast_skip_steps") if "fast_skip_steps" in raw else ("import", "smoke"),
+        skip_analyzers_on_debug_preflight=_expect_bool(
+            raw.get("skip_analyzers_on_debug_preflight", True),
+            "check.skip_analyzers_on_debug_preflight",
+        ),
+        verify_trx_executed=_expect_bool(
+            raw.get("verify_trx_executed", True),
+            "check.verify_trx_executed",
+        ),
     )
 
 
@@ -480,7 +719,7 @@ def parse_config_dict(
     config_path: Path | None = None,
 ) -> GameToolsConfig:
     """Validate a parsed ``game_tools.toml`` mapping and construct a typed ``GameToolsConfig``."""
-    _reject_unknown_keys(data, {"project", "paths", "gates", "export", "release"}, "root")
+    _reject_unknown_keys(data, {"project", "paths", "gates", "export", "release", "check"}, "root")
     if "project" not in data:
         raise ConfigError("game_tools.toml requires a [project] section.")
     project = _parse_project(_expect_table(data["project"], "project"))
@@ -488,6 +727,7 @@ def parse_config_dict(
     gates = _parse_gates(_expect_table(data.get("gates", {}), "gates"))
     export_cfg = _parse_export(_expect_table(data.get("export", {}), "export"))
     release_cfg = _parse_release(_expect_table(data.get("release", {}), "release"))
+    check_cfg = _parse_check(_expect_table(data.get("check", {}), "check"))
     return GameToolsConfig(
         root=root.resolve(),
         config_path=config_path.resolve() if config_path is not None else None,
@@ -496,6 +736,7 @@ def parse_config_dict(
         gates=gates,
         export=export_cfg,
         release=release_cfg,
+        check=check_cfg,
     )
 
 

@@ -29,7 +29,9 @@ DEFAULT_ENUM_HOLE_SUFFIXES: tuple[str, ...] = (
 DIRECT_LITERAL_RE = re.compile(r'^(?:[A-Za-z_][A-Za-z0-9_]*\s*:\s*)?"([^"\r\n]+)"$')
 TERNARY_LITERAL_RE = re.compile(r'^.+\?\s*"([^"\r\n]+)"\s*:\s*"([^"\r\n]+)"$', re.DOTALL)
 ANY_PREFIXED_LITERAL_RE = re.compile(r'"([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)"')
-INTERP_KEY_RE = re.compile(r'\$"([a-z0-9][a-z0-9_]*\.[^"\r\n]+)"')
+SINGLE_QUOTED_PREFIXED_LITERAL_RE = re.compile(r"'([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)'")
+YAML_UNQUOTED_KEY_RE = re.compile(r"(?:^|[:\s,\[\{])([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)(?=$|[\s,\]\}#])", re.MULTILINE)
+INTERP_KEY_RE = re.compile(r'(?:\$@|@\$|\$)"([a-z0-9][a-z0-9_]*\.[^"\r\n]+)"')
 HOLE_RE = re.compile(r"\{([^}]+)\}")
 ENUM_DECL_RE = re.compile(r"\benum\s+(\w+)\s*(?::\s*\w+\s*)?\{([^}]+)\}", re.DOTALL)
 PASS_THROUGH_ARGS_RE = re.compile(r"^(?:args|arguments|parameters|formatArgs)$")
@@ -104,6 +106,8 @@ class LocalizationRefCheckConfig:
     extra_regex_key_checks: tuple[RegexKeyCheck, ...] = field(default_factory=tuple)
     json_key_suffixes: tuple[str, ...] = ("key",)
     check_unused_keys: bool = False
+    extra_scan_dirs: tuple[str, ...] = ()
+    scan_scene_and_yaml: bool = True
 
 
 def _add(diags: list[LocalizationDiagnostic], rel: str, line: int, code: str, msg: str) -> None:
@@ -156,6 +160,11 @@ def strip_cs_comments(text: str) -> str:
                 i += 2
         elif ch == "@" and i + 2 < n and text[i + 1] == "$" and text[i + 2] == '"':
             out.append('@$"')
+            in_str = True
+            verbatim = True
+            i += 3
+        elif ch == "$" and i + 2 < n and text[i + 1] == "@" and text[i + 2] == '"':
+            out.append('$@"')
             in_str = True
             verbatim = True
             i += 3
@@ -227,6 +236,18 @@ def split_call_args(source: str, start: int) -> list[str] | None:
                 if ch == '"':
                     in_str = False
             i += 1
+            continue
+        if ch == "@" and i + 2 < n and source[i + 1] == "$" and source[i + 2] == '"':
+            cur.append('@$"')
+            in_str = True
+            verbatim = True
+            i += 3
+            continue
+        if ch == "$" and i + 2 < n and source[i + 1] == "@" and source[i + 2] == '"':
+            cur.append('$@"')
+            in_str = True
+            verbatim = True
+            i += 3
             continue
         if ch == "@" and i + 1 < n and source[i + 1] == '"':
             cur.append('@"')
@@ -900,6 +921,48 @@ def _check_ui_probe_sync(
         )
 
 
+def _scan_scene_and_yaml_references(
+    root: Path,
+    config: LocalizationRefCheckConfig,
+    prefixes: frozenset[str],
+    catalog: dict[str, int],
+    referenced_keys: set[str],
+) -> int:
+    """Scan .tscn/.tres/.yaml/.yml files for catalog keys so L10N106 avoids false orphans."""
+    if not config.scan_scene_and_yaml:
+        return 0
+    scan_dirs = tuple(dict.fromkeys((*config.source_dirs, *config.extra_scan_dirs)))
+    matched = 0
+    seen_files: set[Path] = set()
+    for base in scan_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for suffix in ("*.tscn", "*.tres", "*.yaml", "*.yml"):
+            for path in sorted(base_dir.rglob(suffix)):
+                resolved = path.resolve()
+                if resolved in seen_files:
+                    continue
+                rel_slash = "/" + path.relative_to(root).as_posix()
+                if any(seg in rel_slash for seg in config.skip_dir_segments):
+                    continue
+                seen_files.add(resolved)
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for m in ANY_PREFIXED_LITERAL_RE.finditer(text):
+                    key = m.group(1)
+                    if key.split(".", 1)[0] in prefixes and key in catalog:
+                        referenced_keys.add(key)
+                        matched += 1
+                if path.suffix.lower() in (".yaml", ".yml"):
+                    for pat in (SINGLE_QUOTED_PREFIXED_LITERAL_RE, YAML_UNQUOTED_KEY_RE):
+                        for m in pat.finditer(text):
+                            key = m.group(1)
+                            if key.split(".", 1)[0] in prefixes and key in catalog:
+                                referenced_keys.add(key)
+                                matched += 1
+    return matched
+
+
 def check_localization_references(
     root: Path,
     manifest_path: Path,
@@ -946,6 +1009,7 @@ def check_localization_references(
         )
 
     json_checked = _check_json_rule_keys(root, cfg.json_rule_files, cfg.json_key_suffixes, catalog, diags, referenced_keys)
+    scene_yaml_checked = _scan_scene_and_yaml_references(root, cfg, prefixes, catalog, referenced_keys)
     _check_enum_and_regex_families(root, cfg, parsed_enums, catalog, diags, referenced_keys)
     _check_ui_probe_sync(root, cfg.ui_probe_file, prefixes, diags)
 
@@ -953,7 +1017,7 @@ def check_localization_references(
         manifest_rel = manifest_path.relative_to(root).as_posix() if manifest_path.is_relative_to(root) else manifest_path.as_posix()
         for key in catalog_keys:
             if key not in referenced_keys:
-                _add(diags, manifest_rel, 1, "L10N106", f"Unused localization key '{key}' has no static C#/JSON reference.")
+                _add(diags, manifest_rel, 1, "L10N106", f"Unused localization key '{key}' has no static C#/JSON/scene/YAML reference.")
 
     stats = {
         "csFiles": len(cs_files),
@@ -961,6 +1025,7 @@ def check_localization_references(
         "typedRefs": typed_refs,
         "templates": templates_checked,
         "jsonKeys": json_checked,
+        "sceneAndYamlKeys": scene_yaml_checked,
         "referencedKeys": len(referenced_keys),
     }
     return sorted(set(diags)), stats
@@ -974,8 +1039,9 @@ _CONFIG_TUPLE_KEYS = frozenset({
     "enum_hole_suffixes",
     "json_rule_files",
     "json_key_suffixes",
+    "extra_scan_dirs",
 })
-_CONFIG_SCALAR_KEYS = frozenset({"non_ui_context_pattern", "ui_probe_file", "check_unused_keys"})
+_CONFIG_SCALAR_KEYS = frozenset({"non_ui_context_pattern", "ui_probe_file", "check_unused_keys", "scan_scene_and_yaml"})
 _CONFIG_ALLOWED_KEYS = _CONFIG_TUPLE_KEYS | _CONFIG_SCALAR_KEYS | frozenset({
     "enum_key_families",
     "extra_regex_key_checks",

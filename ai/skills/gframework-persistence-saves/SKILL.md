@@ -25,14 +25,16 @@ gft api show DirtyFlushDebouncePolicy --signatures
      - Unit tests: `GFramework.Testing.Storage.InMemoryStorage` (or `GFramework.Game.Storage.InMemoryStorage`).
    - `GF_Godot_006` intentionally guards both Godot shell projects and engine-free `*.Core` assemblies (where save services live). Exempt only legitimate non-runtime boundaries in `.editorconfig` (`[tests/**.cs]`, `[game/acceptance/**.cs]`, `[tools/**.cs]`), or set `<GFrameworkAnalyzerPreset>CoreAot</GFrameworkAnalyzerPreset>` on offline CLI tool projects under `tools/`.
 
-2. **Versioned Saves & Migrations (`GeWuYou.GFramework.Game`)**
-   - Single structured document: `VersionedDocumentStore<T>` with explicit schema version, `JsonTypeInfo<T>` (source-generated `JsonSerializerContext` for NativeAOT), and ordered migration steps.
-   - Multi-slot save management: `SaveCatalogStore<TEntry, TPayload>` for catalog index + per-slot payloads.
+2. **Versioned Saves, Coalesced Writes & Catalogs (`GeWuYou.GFramework.Game`)**
+   - Single structured document: `VersionedDocumentStore<T>` with explicit schema version, `JsonTypeInfo<T>` (source-generated `JsonSerializerContext` for NativeAOT), ordered migration steps, and opt-in `.corrupt`/`.bak` sidecar preservation (`LoadBackupAsync`).
+   - Background latest-wins coalescing writes: `CoalescingDocumentWriter<T>` (`Enqueue`, `FlushPendingWritesAsync`, graceful `DisposeAsync`) so rapid mutations never thrash disk I/O.
+   - Multi-slot save management: `SaveCatalogStore<TEntry, TPayload>` with `SaveCatalogStoreCodec<TEntry, TPayload>`, `SaveCatalogHeader`, retention policies, and `SweepOrphanPayloadsAsync`.
    - End-to-end load/save/backup/fingerprint guard: `GuardedSaveWorkflow<TProfile, TCheckpoint>` so corrupt saves, schema downgrades, and interrupted writes are handled safely instead of silently overwritten.
    - Use first-class `IStorage` snapshot APIs (`ReadSnapshotAsync` / `WriteSnapshotAsync` / `ExistsAsync`) — GFramework v5+ `IStorage` is async-only with zero synchronous wrappers.
 
-3. **Settings Lifecycle (`UnifiedSettingsDataRepository` + `SettingsModel`)**
+3. **Settings Lifecycle & Section Controllers (`UnifiedSettingsDataRepository` + `SettingsModel`)**
    - Use `SettingsModel<UnifiedSettingsDataRepository>` for single-layer UTF-8 settings persistence with coalesced writes and deterministic `IAsyncDisposable` flush on shutdown.
+   - Reuse built-in section controllers (`AudioSettingsSectionController`, `DisplaySettingsSectionController`, `ControlsSettingsSectionController`, `AccessibilitySettingsSectionController`, `LocalizationSettingsSectionController` with `LocalizationSettingsOptions`) instead of hand-rolling per-tab draft/commit/rollback logic.
    - Generate typed settings boilerplate with `[GenerateSettingsData]` from `GeWuYou.GFramework.Game.SourceGenerators`.
 
 4. **Coalesced Autosave Debouncing (`DirtyFlushDebouncePolicy`)**

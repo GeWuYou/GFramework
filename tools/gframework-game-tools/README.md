@@ -10,7 +10,7 @@ Install the prebuilt wheel attached to a GFramework GitHub Release (or build loc
 
 ```bash
 # Install from a downloaded GitHub Release wheel
-python3 -m pip install --no-deps gframework_game_tools-2.2.1-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.3.0-py3-none-any.whl
 
 # Or install directly from this directory in editable mode
 python3 -m pip install -e tools/gframework-game-tools
@@ -84,31 +84,32 @@ provider = "github"
 ## `gft` CLI Overview
 
 - **Lifecycle & Native**: `gft doctor`, `gft bootstrap-tools`, `gft bootstrap-templates`, `gft restore`,
-  `gft build`, `gft test`, `gft import`, `gft smoke`, `gft check [--release] [--parallel] [--gates-only]`,
-  `gft run`, `gft editor`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
+  `gft build`, `gft test [--category <Name>]`, `gft import`, `gft smoke`, `gft audit`, `gft dev-probe`,
+  `gft net-smoke`, `gft check [--release] [--parallel] [--fast] [--only ...] [--skip ...] [--gates-only]`,
+  `gft run`, `gft editor [--ai]`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
 - **Export & Release**: `gft export --preset <rid-or-name>`, `gft export-smoke --artifact <path>`,
-  `gft edition-strip`, `gft auto-tag [--dry-run]`
-- **Quality Gates**: `gft check-file-size`, `gft check-localization`, `gft format-localization`,
-  `gft check-l10n-hygiene`, `gft check-ui-theme`, `gft check-ui-chrome`, `gft check-ui-layout`,
-  `gft check-audio`, `gft bake-ui-chrome`
+  `gft check-export-hygiene`, `gft edition-strip`, `gft snapshot`, `gft auto-tag [--dry-run]`
+- **Quality & Docs Gates**: `gft check-file-size`, `gft check-localization`, `gft format-localization`,
+  `gft check-l10n-hygiene`, `gft check-font-glyphs`, `gft check-ui-theme`, `gft check-ui-chrome`,
+  `gft check-ui-layout`, `gft check-audio`, `gft check-docs`, `gft bake-ui-chrome`
 - **AI Discovery & Editor Bridge**: `gft api search <query>`, `gft api show <TypeOrMember> [--signatures]` (shorthand: `gft api <TypeOrMember>`),
-  `gft ai sync [--check]`, `gft ai-editor {install,status,call}`
+  `gft ai sync [--check] [--offline]`, `gft ai-editor {install,status,call}`
 
-## Included Python Modules (`2.2.1`)
+## Included Python Modules (`2.3.0`)
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
-- `config`, `cli`, `dev_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`: Declarative `game_tools.toml` schema, unified `gft` CLI,
-  workflow orchestrator, reusable Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / AGENTS.md sync.
-- `toolchain`, `development`, `runtime`, `export`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
-  Pinned .NET/Godot resolution, locked restores, isolated Xvfb capture, task-scoped runtime supervision,
-  export version stamping/layout verification, and probe/audit runners.
-- `quality`, `release`, `snapshot`, `snapshot_gitea`, `snapshot_release`: File-size governance, SemVer
+- `config`, `cli`, `dev_cli`, `gate_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`: Declarative `game_tools.toml` schema (with `[check]` DAG config and `extra_rules` hooks), unified `gft` CLI,
+  cgroup-aware 3-phase parallel workflow orchestrator, reusable Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / lockfile-offline AGENTS.md sync.
+- `toolchain`, `development`, `runtime`, `export`, `export_hygiene_gate`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
+  Pinned .NET/Godot resolution, cgroup CPU budgeting, locked restores, isolated Xvfb capture, task-scoped runtime supervision,
+  export version stamping/layout/GDPC `.pck` forensic hygiene (`EXP001`–`EXP003`), and probe/audit/net-smoke runners.
+- `docs_gate`, `quality`, `release`, `snapshot`, `snapshot_gitea`, `snapshot_release`: Pure-stdlib `DOC001`–`DOC006` documentation hygiene gate, file-size governance, SemVer
   release/snapshot calculators, and release bundle publishing.
 - `po_codec`, `localization`, `localization_ref_check`, `localization_hygiene`, `font_glyph_check`:
-  Multi-domain `.po` management, static C#/JSON key/arity verification, UI text hygiene, and font glyph checks.
+  Multi-domain `.po` management, static C# (including `$@"` verbatim interpolated)/JSON/scene/YAML key/arity verification, orphan `.po` & hardcoded CJK hygiene, and font glyph checks.
 - `png_io`, `ui_theme_gate`, `ui_chrome_gate`, `bake_ui_chrome`, `ui_layout_guards`, `audio_gate`, `edition_strip`:
-  Stdlib PNG codec, UI theme/chrome/layout gates, procedural 9-slice chrome baker, acoustic WAV gate,
+  Stdlib PNG codec, UI theme (`THEME*`/`UIT*`), chrome parity (`UIB001`–`UIB008`), layout/modal-input (`UIL001`–`UIL004`, `UIM001`–`UIM003`) gates, procedural 9-slice chrome baker, acoustic WAV gate,
   and JSON/`.po`/`.pck` allowlist stripping.
 
 ## Development & Legacy Vendoring
@@ -119,5 +120,5 @@ Run the full test suite locally:
 python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
 ```
 
-Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.2.1` remains
+Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.3.0` remains
 available for repositories migrating from vendored copies to the standard wheel distribution.
