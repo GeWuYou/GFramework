@@ -406,6 +406,60 @@ public sealed class SaveCatalogStoreEnhancementsTests
         });
     }
 
+    /// <summary>
+    ///     验证跨实例目录协调锁可彻底消除并发保存与孤立载荷清理间的 TOCTOU 竞态：
+    ///     当 Store B 已写出槽位载荷但尚未提交目录索引时，共享同一底层存储的 Store A 调用
+    ///     <see cref="SaveCatalogStore{TEntry, TPayload}.SweepOrphanPayloadsAsync" />（以及通过 <see cref="ScopedStorage" />
+    ///     访问同一目录的 Store C）必须等待 Store B 落盘完成且绝不误删其载荷。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SweepOrphanPayloadsAsync_ConcurrentWithAnotherStoreSave_Should_WaitAndNeverDeleteInFlightPayload()
+    {
+        var backing = new InMemoryStorage();
+        var gatedStorage = new WriteGatedStorage(backing, pausedWriteKey: "saves/slot_b.json");
+        await backing.WriteSnapshotAsync("saves/orphan.json", new StorageSnapshot("orphan"u8.ToArray()))
+            .ConfigureAwait(false);
+
+        using var storeA = CreateJsonEnvelopeStore(gatedStorage, "saves/catalog.json");
+        using var storeB = CreateJsonEnvelopeStore(gatedStorage, "saves/catalog.json");
+        using var scopedStoreC = CreateJsonEnvelopeStore(new ScopedStorage(gatedStorage, "saves"), "catalog.json");
+
+        var saveTask = storeB.SaveSlotAsync(
+            new CatalogSlotEntry("slot_b", "saves/slot_b.json", "InFlight"),
+            new SlotPayload(3, "HeroB", 42));
+
+        // 等待 Store B 将 saves/slot_b.json 写入底层存储后暂停在目录提交之前。
+        await gatedStorage.PausedWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(backing.TryGetSnapshot("saves/slot_b.json", out _), Is.True);
+
+        // 此时 Store A 并发发起孤立载荷清理、Store C（ScopedStorage）发起加载，均必须被跨实例协调锁阻塞直到 Store B 完成目录持久化。
+        var sweepTask = storeA.SweepOrphanPayloadsAsync("saves");
+        var scopedLoadTask = scopedStoreC.LoadCatalogAsync();
+        var completedEarly = await Task.WhenAny(sweepTask, scopedLoadTask, Task.Delay(120)).ConfigureAwait(false);
+        Assert.That(completedEarly, Is.Not.SameAs(sweepTask));
+        Assert.That(completedEarly, Is.Not.SameAs(scopedLoadTask));
+
+        // 放行 Store B 完成目录提交，随后验证 Store A 仅清理 orphan.json、保留 slot_b.json，且 ScopedStorage 实例立即可见 slot_b。
+        gatedStorage.ReleasePausedWrite.TrySetResult();
+
+        var saved = await saveTask.ConfigureAwait(false);
+        var sweep = await sweepTask.ConfigureAwait(false);
+        var scopedStatus = await scopedLoadTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saved, Is.True);
+            Assert.That(scopedStatus, Is.EqualTo(DocumentLoadStatus.Valid));
+            Assert.That(sweep.SweptKeys, Is.EqualTo((string[])["saves/orphan.json"]));
+            Assert.That(backing.TryGetSnapshot("saves/slot_b.json", out _), Is.True);
+            Assert.That(backing.TryGetSnapshot("saves/orphan.json", out _), Is.False);
+            Assert.That(storeA.FindEntry("slot_b"), Is.Not.Null);
+            Assert.That(scopedStoreC.FindEntry("slot_b"), Is.Not.Null);
+            Assert.That(VersionedDocumentStoreLocks.GetActiveGateCount(gatedStorage), Is.Zero);
+        });
+    }
+
     /// <summary>验证仅元数据更新在载荷键仅变更大小写时严格按序拒绝，防止在区分大小写的文件系统上造成槽位失配。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]
@@ -537,6 +591,76 @@ public sealed class SaveCatalogStoreEnhancementsTests
         {
             Record(key);
             return inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            inner.ListDirectoriesAsync(path, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) =>
+            inner.ListFilesAsync(path, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) =>
+            inner.DirectoryExistsAsync(path, cancellationToken);
+
+        /// <inheritdoc />
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            inner.CreateDirectoryAsync(path, cancellationToken);
+    }
+
+    /// <summary>在写入指定键后暂停等待外部放行的测试存储包装器，用于确定性复现跨实例保存与清理竞态窗口。</summary>
+    private sealed class WriteGatedStorage(InMemoryStorage inner, string pausedWriteKey) : IStorage
+    {
+        /// <summary>当目标键快照写入底层存储并进入暂停点时完成的信号。</summary>
+        public TaskCompletionSource PausedWriteEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>释放暂停点以继续后续目录持久化的控制信号。</summary>
+        public TaskCompletionSource ReleasePausedWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <inheritdoc />
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.ExistsAsync(key, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync<T>(key, cancellationToken);
+
+        /// <inheritdoc />
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(key, value, cancellationToken);
+
+        /// <inheritdoc />
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.DeleteAsync(key, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.ReadSnapshotAsync(key, cancellationToken);
+
+        /// <inheritdoc />
+        public async Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            await inner.WriteSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+            if (string.Equals(key, pausedWriteKey, StringComparison.OrdinalIgnoreCase))
+            {
+                PausedWriteEntered.TrySetResult();
+                await ReleasePausedWrite.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            var created = await inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+            if (created && string.Equals(key, pausedWriteKey, StringComparison.OrdinalIgnoreCase))
+            {
+                PausedWriteEntered.TrySetResult();
+                await ReleasePausedWrite.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return created;
         }
 
         /// <inheritdoc />

@@ -15,7 +15,8 @@ namespace GFramework.Game.Data;
 /// <typeparam name="TEntry">目录索引条目类型。</typeparam>
 /// <typeparam name="TPayload">独立槽位载荷业务类型。</typeparam>
 /// <remarks>
-///     线程安全契约：内部通过内置非重入 <see cref="SemaphoreSlim" /> 串行化所有异步读写与维护操作，
+///     线程安全契约：内部通过内置非重入 <see cref="SemaphoreSlim" /> 与基于规范化底层存储与目录键的进程内跨实例协调锁
+///     串行化所有异步读写与维护操作，防止并发保存与孤立载荷清理之间出现 TOCTOU 竞态；
 ///     同时通过不可变快照暴露 <see cref="Entries" />、<see cref="Header" /> 与 <see cref="FindEntry" /> 的无锁只读视图。
 ///     调用方保留底层 <see cref="IStorage" /> 的所有权，<see cref="Dispose" /> 仅释放内部目录文档槽与并发闸门。
 /// </remarks>
@@ -24,9 +25,12 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
     where TPayload : class
 {
     private const string DefaultVersionPropertyName = "version";
+    private const string CatalogCoordinationLockPrefix = "__save_catalog_coord__/";
 
     private readonly IStorage _storage;
     private readonly string _catalogKey;
+    private readonly object _coordinationLockStorage;
+    private readonly string _coordinationLockKey;
     private readonly Func<TEntry, string> _getSlotId;
     private readonly Func<TEntry, string> _getPayloadKey;
     private readonly Func<TPayload, string>? _serializePayloadText;
@@ -158,6 +162,9 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
         _storage = storage;
         _catalogKey = catalogKey;
+        var (canonicalStorage, canonicalCatalogKey) = VersionedDocumentStoreLocks.ResolveCanonicalTarget(storage, catalogKey);
+        _coordinationLockStorage = canonicalStorage;
+        _coordinationLockKey = CatalogCoordinationLockPrefix + canonicalCatalogKey;
         _getSlotId = codec.GetSlotId;
         _getPayloadKey = codec.GetPayloadKey;
         _serializePayloadText = codec.SerializePayloadText;
@@ -499,7 +506,25 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
             throw;
         }
 
-        return new GateLease(this);
+        VersionedDocumentStoreLocks.LockLease coordinationLease;
+        try
+        {
+            // 按固定顺序（实例闸门 -> 跨实例目录协调锁）获取共享锁，确保同存储同目录的多实例保存/删除/清理严格互斥，
+            // 且使用独立前缀键与底层 _catalogSlot 文档锁隔离，杜绝重入死锁。
+            coordinationLease = await VersionedDocumentStoreLocks.AcquireAsync(
+                    _coordinationLockStorage,
+                    _coordinationLockKey,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            _gate.Release();
+            ReleaseGateUser();
+            throw;
+        }
+
+        return new GateLease(this, coordinationLease);
     }
 
     private bool TryAddGateUser()
@@ -868,8 +893,10 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         };
     }
 
-    /// <summary>表示一次内置并发闸门的持有租约。</summary>
-    private sealed class GateLease(SaveCatalogStore<TEntry, TPayload> owner) : IDisposable
+    /// <summary>表示一次内置实例闸门与跨实例目录协调锁的组合持有租约。</summary>
+    private sealed class GateLease(
+        SaveCatalogStore<TEntry, TPayload> owner,
+        VersionedDocumentStoreLocks.LockLease coordinationLease) : IDisposable
     {
         private int _released;
 
@@ -881,8 +908,15 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
                 return;
             }
 
-            owner._gate.Release();
-            owner.ReleaseGateUser();
+            try
+            {
+                coordinationLease.Dispose();
+            }
+            finally
+            {
+                owner._gate.Release();
+                owner.ReleaseGateUser();
+            }
         }
     }
 }

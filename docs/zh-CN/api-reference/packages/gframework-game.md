@@ -578,7 +578,7 @@ generated: true
 
 通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档（支持可选 `SaveCatalogHeader` 头部元数据） 与多份独立槽位载荷文档，写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
 
-> 线程安全契约：内部通过内置非重入 `SemaphoreSlim` 串行化所有异步读写与维护操作， 同时通过不可变快照暴露 `SaveCatalogStore<T1, T2>.Entries`、`SaveCatalogStore<T1, T2>.Header` 与 `SaveCatalogStore<T1, T2>.FindEntry(string)` 的无锁只读视图。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽与并发闸门。
+> 线程安全契约：内部通过内置非重入 `SemaphoreSlim` 与基于规范化底层存储与目录键的进程内跨实例协调锁 串行化所有异步读写与维护操作，防止并发保存与孤立载荷清理之间出现 TOCTOU 竞态； 同时通过不可变快照暴露 `SaveCatalogStore<T1, T2>.Entries`、`SaveCatalogStore<T1, T2>.Header` 与 `SaveCatalogStore<T1, T2>.FindEntry(string)` 的无锁只读视图。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽与并发闸门。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
