@@ -60,6 +60,40 @@ public readonly record struct GodotStyleBoxSpec
         init;
     }
 
+    /// <summary>获取或初始化圆角细分段数（默认 <c>8</c>，最小 <c>1</c>）。</summary>
+    public int CornerDetail { get; init; } = 8;
+
+    /// <summary>获取或初始化是否绘制背景填充中心区域（默认 <see langword="true" />；设为 <see langword="false" /> 可构建纯描边框）。</summary>
+    public bool DrawCenter { get; init; } = true;
+
+    /// <summary>获取或初始化左侧外扩边距（像素，默认 <c>0f</c>）。</summary>
+    public float ExpandMarginLeft
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或初始化顶部外扩边距（像素，默认 <c>0f</c>）。</summary>
+    public float ExpandMarginTop
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或初始化右侧外扩边距（像素，默认 <c>0f</c>）。</summary>
+    public float ExpandMarginRight
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或初始化底部外扩边距（像素，默认 <c>0f</c>）。</summary>
+    public float ExpandMarginBottom
+    {
+        get;
+        init;
+    }
+
     /// <summary>获取或初始化左侧内容内边距（像素）。</summary>
     public float PadLeft
     {
@@ -168,10 +202,15 @@ public readonly record struct GodotStyleBoxSpec
             BorderRight = br,
             BorderBottom = bb,
             CornerRadius = Math.Max(0, CornerRadius),
+            CornerDetail = Math.Max(1, CornerDetail),
             PadLeft = EnforcePaddingFloor ? GodotStyleBoxFactory.ApplyPaddingFloor(PadLeft, bl) : MathF.Max(0f, PadLeft),
             PadTop = EnforcePaddingFloor ? GodotStyleBoxFactory.ApplyPaddingFloor(PadTop, bt) : MathF.Max(0f, PadTop),
             PadRight = EnforcePaddingFloor ? GodotStyleBoxFactory.ApplyPaddingFloor(PadRight, br) : MathF.Max(0f, PadRight),
             PadBottom = EnforcePaddingFloor ? GodotStyleBoxFactory.ApplyPaddingFloor(PadBottom, bb) : MathF.Max(0f, PadBottom),
+            ExpandMarginLeft = float.IsFinite(ExpandMarginLeft) ? ExpandMarginLeft : 0f,
+            ExpandMarginTop = float.IsFinite(ExpandMarginTop) ? ExpandMarginTop : 0f,
+            ExpandMarginRight = float.IsFinite(ExpandMarginRight) ? ExpandMarginRight : 0f,
+            ExpandMarginBottom = float.IsFinite(ExpandMarginBottom) ? ExpandMarginBottom : 0f,
             ShadowSize = Math.Max(0, ShadowSize),
         };
     }

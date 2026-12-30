@@ -195,6 +195,55 @@ public sealed class GodotAcceptance : IAcceptanceContext
         audio.IsPlaybackSuppressed = IsIsolated;
     }
 
+    /// <summary>
+    ///     创建与当前验收模式匹配的诊断根目录作用域：
+    ///     隔离模式下自动在系统临时目录下创建唯一隔离目录并于 <see cref="IDisposable.Dispose" /> 时自动清理；
+    ///     非隔离模式下复用指定目录（或 <c>user://</c> 全局路径）且默认不自动删除。
+    /// </summary>
+    /// <param name="nonIsolatedRootDirectory">非隔离模式下使用的物理根目录；为空时回退至 Godot <c>user://</c> 全局路径。</param>
+    /// <param name="tempDirectoryPrefix">隔离模式下临时目录前缀（默认 <c>"gf-smoke-diag"</c>）。</param>
+    /// <param name="autoCleanup">可选显式覆盖释放时自动清理策略；为空时在隔离模式下为 <see langword="true" />，非隔离模式下为 <see langword="false" />。</param>
+    /// <returns>受控生命周期的诊断根目录作用域。</returns>
+    public GodotDiagnosticsRootScope CreateDiagnosticsRoot(
+        string? nonIsolatedRootDirectory = null,
+        string? tempDirectoryPrefix = null,
+        bool? autoCleanup = null)
+    {
+        if (IsIsolated)
+        {
+            var safePrefix = SanitizeTempPrefix(tempDirectoryPrefix);
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"{safePrefix}-{Guid.NewGuid():N}");
+            return new GodotDiagnosticsRootScope(tempRoot, isIsolated: true, autoCleanup: autoCleanup ?? true);
+        }
+
+        var targetRoot = string.IsNullOrWhiteSpace(nonIsolatedRootDirectory)
+            ? ProjectSettings.GlobalizePath("user://")
+            : Path.GetFullPath(nonIsolatedRootDirectory);
+        return new GodotDiagnosticsRootScope(targetRoot, isIsolated: false, autoCleanup: autoCleanup ?? false);
+    }
+
+    private static string SanitizeTempPrefix(string? prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix))
+        {
+            return "gf-smoke-diag";
+        }
+
+        var trimmed = prefix.Trim();
+        var chars = new char[trimmed.Length];
+        var len = 0;
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            var ch = trimmed[i];
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
+            {
+                chars[len++] = ch;
+            }
+        }
+
+        return len == 0 ? "gf-smoke-diag" : new string(chars, 0, len);
+    }
+
     /// <summary>等待指定数量的处理帧。</summary>
     /// <param name="node">在树中的宿主节点。</param>
     /// <param name="count">非负帧数。</param>

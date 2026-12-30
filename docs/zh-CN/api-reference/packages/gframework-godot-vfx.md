@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Vfx` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 8 |
-| 已记录类型数 | 69 |
+| 已记录类型数 | 84 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-vfx)或 IDE IntelliSense。
@@ -26,13 +26,13 @@ generated: true
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 12 |
-| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 19 |
+| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 20 |
 | [`GFramework.Godot.Vfx.Portraits`](#ns-gframework-godot-vfx-portraits) | 23 |
 | [`GFramework.Godot.Vfx.Preview`](#ns-gframework-godot-vfx-preview) | 1 |
-| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 1 |
+| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 10 |
 | [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 1 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 7 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 12 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -289,6 +289,29 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SignalName()` | — |
+
+### `GodotSprite2DPool` {#type-gframework-godot-vfx-pooling-godotsprite2dpool}
+
+`public sealed class GodotSprite2DPool`
+
+可复用 `Sprite2D` 对象池管理器： 在指定父节点下缓存并复用 `Sprite2D` 实例，提供容量上限控制、预热、批量归还、清空与释放时原生节点安全销毁， 避免高频 2D 特效或弹幕反复创建销毁节点导致的帧时间抖动。
+
+> 线程安全契约：本对象池仅允许在所属 Godot 场景树主线程调用；若外部手动销毁了池中节点，池会在借出时自动跳过无效实例。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSprite2DPool(Node parent, int maxCapacity, Func<Sprite2D>? factory)` | 初始化 `Sprite2D` 对象池。 |
+| 属性 | `bool IsDisposed { get; }` | 获取该对象池是否已释放。 |
+| 属性 | `int ActiveCount { get; }` | 获取当前已借出且处于活跃状态的 `Sprite2D` 数量。 |
+| 属性 | `int IdleCount { get; }` | 获取当前在空闲池中等待复用的 `Sprite2D` 数量。 |
+| 属性 | `int MaxCapacity { get; }` | 获取对象池允许的最大实例容量。 |
+| 属性 | `int TotalCount { get; }` | 获取当前池中追踪的活跃与空闲实例总数。 |
+| 方法 | `bool Release(Sprite2D? sprite)` | 将活跃 `Sprite2D` 归还至空闲池（幂等；忽略非本池活跃实例或空引用）。 返回：成功从活跃态归还返回 `true`。 |
+| 方法 | `Sprite2D? Acquire(Texture2D? texture, Vector2? position, bool visible)` | 从对象池借出一个干净复位后的 `Sprite2D`；达到 `GodotSprite2DPool.MaxCapacity` 上限时返回 `null`。 返回：借出的 `Sprite2D` 实例；池已满或父节点失效时返回 `null`。 |
+| 方法 | `void Clear()` | 销毁并移除全部活跃与空闲 `Sprite2D` 节点（不标记对象池为已释放，后续仍可继续借用）。 |
+| 方法 | `void Dispose()` | 幂等释放对象池并清理全部托管的原生 `Sprite2D` 节点。 |
+| 方法 | `void Prewarm(int count)` | 预先创建并缓存指定数量的隐藏 `Sprite2D` 实例（不超过 `GodotSprite2DPool.MaxCapacity`）。 |
+| 方法 | `void ReleaseAll()` | 将全部当前活跃的 `Sprite2D` 批量隐藏并归还至空闲池。 |
 
 ### `GodotVfxInstance` {#type-gframework-godot-vfx-pooling-godotvfxinstance}
 
@@ -897,6 +920,108 @@ generated: true
 
 ## `GFramework.Godot.Vfx.Rendering` {#ns-gframework-godot-vfx-rendering}
 
+### `DualLayerBurstOverlay` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay}
+
+`public class DualLayerBurstOverlay`
+
+双层（普通 Alpha 底纹 + Additive 加法辉光）池化爆发特效覆盖节点（`Node2D`）： 使用两套受容量约束的 `GodotSprite2DPool` 零分配复用精灵节点，并在 `DualLayerBurstOverlay._ExitTree()` 中 完整回收对象池与共享加法混合材质，防止原生节点与着色器材质泄漏。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DualLayerBurstOverlay()` | — |
+| 属性 | `int ActiveBurstCount { get; }` | 获取当前处于活跃播放状态的爆发特效数量。 |
+| 属性 | `int MaxConcurrentBursts { get; set; }` | 获取或设置允许同时活跃的双层爆发实例上限（至少为 1，默认 `32`）。 |
+| 方法 | `bool SpawnBurst(DualLayerBurstSpec spec)` | 按给定规格在双层对象池中生成一个爆发特效；若已达到并发上限或两层纹理均为空则返回 `false`。 返回：成功生成返回 `true`。 |
+| 方法 | `DualLayerBurstSample EvaluateBurstSample(double ageSeconds, double durationSeconds, float startScale, float endScale, float additiveScaleMultiplier, bool reducedMotion)` | 计算指定存活时刻下双层爆发特效的缩放与不透明度曲线采样（纯托管静态方法，便于单元测试）。 返回：当前时刻采样结果。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void Clear()` | 立即停用并归还全部活跃爆发实例至对象池。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+
+### `DualLayerBurstOverlay.GodotInternal` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-godotinternal}
+
+`protected static class DualLayerBurstOverlay.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `DualLayerBurstOverlay.MethodName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-methodname}
+
+`public class DualLayerBurstOverlay.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName Clear` | — |
+| 字段 | `static readonly StringName EnsureLayersAndPools` | — |
+
+### `DualLayerBurstOverlay.PropertyName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-propertyname}
+
+`public class DualLayerBurstOverlay.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _additiveLayer` | — |
+| 字段 | `static readonly StringName _additiveMaterial` | — |
+| 字段 | `static readonly StringName _alphaLayer` | — |
+| 字段 | `static readonly StringName _maxConcurrentBursts` | — |
+| 字段 | `static readonly StringName ActiveBurstCount` | — |
+| 字段 | `static readonly StringName MaxConcurrentBursts` | — |
+
+### `DualLayerBurstOverlay.SignalName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-signalname}
+
+`public class DualLayerBurstOverlay.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `DualLayerBurstSample` {#type-gframework-godot-vfx-rendering-duallayerburstsample}
+
+`public readonly struct DualLayerBurstSample`
+
+双层爆发视觉特效在指定存活时刻的纯托管缩放与不透明度采样结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DualLayerBurstSample(float NormalizedAge, float AlphaScale, float AdditiveScale, float AlphaOpacity, float AdditiveOpacity, bool IsExpired)` | 双层爆发视觉特效在指定存活时刻的纯托管缩放与不透明度采样结果。 |
+| 属性 | `bool IsExpired { get; init; }` | 爆发寿命是否已结束。 |
+| 属性 | `float AdditiveOpacity { get; init; }` | 加法辉光层当前不透明度系数（`[0, 1]`）。 |
+| 属性 | `float AdditiveScale { get; init; }` | 加法辉光层当前缩放倍率。 |
+| 属性 | `float AlphaOpacity { get; init; }` | 底纹层当前不透明度系数（`[0, 1]`）。 |
+| 属性 | `float AlphaScale { get; init; }` | 底纹层当前缩放倍率。 |
+| 属性 | `float NormalizedAge { get; init; }` | 归一化存活进度（`[0, 1]`）。 |
+
+### `DualLayerBurstSpec` {#type-gframework-godot-vfx-rendering-duallayerburstspec}
+
+`public sealed class DualLayerBurstSpec`
+
+双层（普通 Alpha 底纹层 + Additive 加法辉光层）瞬态爆发视觉特效的生成规格。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DualLayerBurstSpec(Vector2 Position, Texture2D? AlphaTexture, Texture2D? AdditiveTexture, Color AlphaColor, Color AdditiveColor, float StartScale, float EndScale, float DurationSeconds, float RotationRadians, float AdditiveScaleMultiplier)` | 双层（普通 Alpha 底纹层 + Additive 加法辉光层）瞬态爆发视觉特效的生成规格。 |
+| 属性 | `Color AdditiveColor { get; init; }` | 加法辉光层初始调制颜色。 |
+| 属性 | `Color AlphaColor { get; init; }` | 底纹层初始调制颜色。 |
+| 属性 | `float AdditiveScaleMultiplier { get; init; }` | 加法辉光层相对底纹层的额外缩放系数（默认 `1.15f`）。 |
+| 属性 | `float DurationSeconds { get; init; }` | 爆发总持续时长（秒，默认 `0.35f`）。 |
+| 属性 | `float EndScale { get; init; }` | 结束缩放倍率（默认 `1.6f`）。 |
+| 属性 | `float RotationRadians { get; init; }` | 初始旋转弧度（默认 `0f`）。 |
+| 属性 | `float StartScale { get; init; }` | 起始缩放倍率（默认 `0.5f`）。 |
+| 属性 | `Texture2D? AdditiveTexture { get; init; }` | 加法混合辉光层纹理（可为空表示仅播放底纹层）。 |
+| 属性 | `Texture2D? AlphaTexture { get; init; }` | 普通混合底纹层纹理（可为空表示仅播放辉光层）。 |
+| 属性 | `Vector2 Position { get; init; }` | 爆发中心的局部或世界坐标。 |
+
 ### `GodotMultiMesh2DBuffer` {#type-gframework-godot-vfx-rendering-godotmultimesh2dbuffer}
 
 `public sealed class GodotMultiMesh2DBuffer`
@@ -922,6 +1047,33 @@ generated: true
 | 方法 | `void PackInstance2D(Span<float> destination, int instanceIndex, Transform2D transform, bool useColors, Color color, bool useCustomData, Color customData)` | 按 Godot 4 `TransformFormatEnum.Transform2D` 原生内存布局将单个实例打包至目标浮点切片 （纯托管静态方法，便于单元测试）。 |
 | 方法 | `void Push(Transform2D transform, Color? color, Color? customData)` | 向当前帧缓冲区追加一个 2D 实例变换与可选颜色及自定义数据。 |
 | 方法 | `void TrimExcess()` | 立即将缓冲区容量收缩至不低于当前实例数与 `GodotMultiMesh2DBuffer.ShrinkFloorCapacity` 的最小 2 的幂容量。 |
+
+### `HollowRingMeshData` {#type-gframework-godot-vfx-rendering-hollowringmeshdata}
+
+`public sealed class HollowRingMeshData`
+
+程序化空心圆环 2D 网格的纯托管顶点、UV 与三角形索引几何数据包。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `HollowRingMeshData(Vector2[] Vertices, Vector2[] Uvs, int[] Indices, float InnerRadius, float OuterRadius, int Segments)` | 程序化空心圆环 2D 网格的纯托管顶点、UV 与三角形索引几何数据包。 |
+| 属性 | `float InnerRadius { get; init; }` | 圆环内半径（像素）。 |
+| 属性 | `float OuterRadius { get; init; }` | 圆环外半径（像素）。 |
+| 属性 | `int Segments { get; init; }` | 圆周分段数。 |
+| 属性 | `int[] Indices { get; init; }` | 三角形列表索引数组（长度为 `Segments * 6`）。 |
+| 属性 | `Vector2[] Uvs { get; init; }` | 对应的纹理坐标数组（`U` 沿圆周 `[0, 1]`，`V` 内环为 `0`、外环为 `1`）。 |
+| 属性 | `Vector2[] Vertices { get; init; }` | 按内环/外环交替排列的 2D 顶点数组（长度为 `(Segments + 1) * 2`）。 |
+
+### `ProceduralVfxMeshBuilder` {#type-gframework-godot-vfx-rendering-proceduralvfxmeshbuilder}
+
+`public static class ProceduralVfxMeshBuilder`
+
+程序化 2D 特效网格构建工具：提供纯托管几何生成与 Godot `ArrayMesh` 封装（如范围指示/冲击波空心圆环网格）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `ArrayMesh CreateHollowRingMesh(float innerRadius, float outerRadius, int segments)` | 创建可直接赋值给 `MeshInstance2D` 或 `MultiMesh` 的 2D 空心圆环 `ArrayMesh`。 返回：包含 2D 顶点、纹理 UV 与索引缓冲的 `ArrayMesh` 实例。 |
+| 方法 | `HollowRingMeshData BuildHollowRingGeometry(float innerRadius, float outerRadius, int segments)` | 生成以原点为圆心的 2D 空心圆环顶点、连续接缝 UV 与三角形索引（纯托管静态方法，便于单元测试）。 返回：包含顶点、UV 与三角形索引的几何数据包。 |
 
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
@@ -963,18 +1115,23 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PixelRegionAnimator(IEnumerable<Rect2> frames, double fps, bool loop, bool pingPong)` | 初始化像素区域动画器。 |
+| 构造函数 | `PixelRegionAnimator(IEnumerable<Rect2> frames, IEnumerable<double> frameDurationsSeconds, bool loop, bool pingPong)` | 使用逐帧可变持续时长初始化像素区域动画器（例如前摇长、打击帧短的非均匀帧动画）。 |
+| 属性 | `bool HasVariableFrameDurations { get; }` | 获取当前是否启用逐帧可变持续时长模式。 |
 | 属性 | `bool IsDirty { get; }` | 获取自上次消费以来帧区域是否发生变化。 |
 | 属性 | `bool IsFinished { get; }` | 获取单次播放动画是否已到达尾帧。 |
 | 属性 | `bool Loop { get; set; }` | 获取或设置是否循环播放。 |
 | 属性 | `bool PingPong { get; set; }` | 获取或设置是否采用往返播放。 |
+| 属性 | `double CurrentFrameDurationSeconds { get; }` | 获取当前激活帧的持续时长（秒）。 |
 | 属性 | `int CurrentFrameIndex { get; }` | 获取当前帧索引。 |
 | 属性 | `int FrameCount { get; }` | 获取总帧数。 |
 | 属性 | `Rect2 CurrentRegion { get; }` | 获取当前激活的图集区域矩形。 |
 | 方法 | `bool ApplyDirtyImageUpdate(ref ImageTexture? texture, Image source, ref bool dirty)` | 仅当脏标记为真时将更新后的 `Image` 像素数据上传到已有 `ImageTexture`（尺寸一致时零重新分配）。 返回：实际执行了纹理上传或创建时返回 `true`。 |
 | 方法 | `bool ConsumeDirty()` | 消费并清除当前脏标记。 返回：调用前为脏返回 `true`。 |
 | 方法 | `bool Update(double deltaSeconds)` | 按帧增量推进动画并在帧索引变化时置位 `PixelRegionAnimator.IsDirty`。 返回：本帧发生了帧索引切换时返回 `true`。 |
+| 方法 | `double GetFrameDuration(int frameIndex)` | 获取指定帧索引的持续时长（秒）。 返回：该帧的持续时长（秒）。 |
 | 方法 | `void Reset()` | 重置动画回到第 0 帧并置位脏标记。 |
-| 方法 | `void SetFps(double fps)` | 更新播放帧率。 |
+| 方法 | `void SetFps(double fps)` | 更新播放帧率并切换回均匀帧时长模式。 |
+| 方法 | `void SetFrameDurations(IEnumerable<double> frameDurationsSeconds)` | 设置与各帧一一对应的可变持续时长（秒），切换至逐帧时长模式。 |
 
 ### `SpriteFramesBuilder` {#type-gframework-godot-vfx-sprites-spriteframesbuilder}
 
@@ -1078,6 +1235,101 @@ generated: true
 | 属性 | `string DisplayText { get; init; }` | 最终渲染文本。 |
 | 属性 | `Vector2 WorldPosition { get; init; }` | 当前世界坐标。 |
 
+### `GodotWorldTextControlLayer` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer}
+
+`public class GodotWorldTextControlLayer`
+
+基于 `Control` 的世界空间飘字 HUD 图层宿主： 适用于需要将飘字挂载到 UI `CanvasLayer` / `Control` 层级并自动避让 HUD 面板矩形的场景， 共享 `FloatingNumberAggregator` 与 `GodotWorldTextOverlay` 的投影、弹性弹出与描边算法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotWorldTextControlLayer()` | 使用默认聚合器初始化 Control 飘字图层。 |
+| 构造函数 | `GodotWorldTextControlLayer(FloatingNumberAggregator aggregator)` | 使用指定飘字聚合器初始化 Control 飘字图层。 |
+| 属性 | `bool AutoUpdate { get; set; }` | 获取或设置是否在 `GodotWorldTextControlLayer._Process(double)` 中自动推进飘字寿命与位移（默认 `true`）。 |
+| 属性 | `bool DrawOutline { get; set; }` | 获取或设置是否启用 4 向回退描边（仅在未启用原生描边时生效）。 |
+| 属性 | `bool DrawShadow { get; set; }` | 获取或设置是否绘制文字阴影（默认 `true`）。 |
+| 属性 | `bool EnablePopOvershoot { get; set; }` | 获取或设置是否启用生成初期弹性过冲缩放曲线（默认 `true`）。 |
+| 属性 | `bool ShowNumbers { get; set; }` | 获取或设置是否允许显示飘字（默认 `true`）。 |
+| 属性 | `bool UseStringOutline { get; set; }` | 获取或设置是否启用原生 `CanvasItem.DrawStringOutline` 描边（默认 `true`）。 |
+| 属性 | `Color OutlineColor { get; set; }` | 获取或设置描边颜色。 |
+| 属性 | `float HudAvoidPaddingPx { get; set; }` | 获取或设置避让 HUD 矩形时附加的安全边距（像素，默认 `6f`）。 |
+| 属性 | `float OutlineThicknessPx { get; set; }` | 获取或设置 4 向描边厚度（像素，默认 `1.5f`）。 |
+| 属性 | `float PopDurationNormalized { get; set; }` | 获取或设置弹性弹出占总寿命的归一化时长比例（默认 `0.22f`）。 |
+| 属性 | `float PopOvershootPeakScale { get; set; }` | 获取或设置弹性弹出峰值缩放倍率（默认 `1.35f`）。 |
+| 属性 | `float PopStartScale { get; set; }` | 获取或设置弹性弹出起始缩放倍率（默认 `0.65f`）。 |
+| 属性 | `FloatingNumberAggregator Aggregator { get; }` | 获取底层飘字数值聚合器。 |
+| 属性 | `Font? Font { get; set; }` | 获取或设置绘制飘字使用的字体；为空时回退至 `ThemeDB.FallbackFont`。 |
+| 属性 | `Func<Transform2D>? WorldCanvasTransformProvider { get; set; }` | 获取或设置可选的世界画布变换提供器（例如 `() => worldViewport.GetCanvasTransform()`）； 为空时自动从当前 `Node.GetViewport()` 读取 `Viewport.GetCanvasTransform()`。 |
+| 属性 | `int BaseFontSize { get; set; }` | 获取或设置基准字号（像素，默认 `18`）。 |
+| 属性 | `int OutlineSizePx { get; set; }` | 获取或设置原生描边像素宽度（默认 `2`）。 |
+| 属性 | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | 获取或设置需要避让的屏幕空间 HUD 矩形集合。 |
+| 属性 | `Rect2? ViewportClampRect { get; set; }` | 获取或设置可选的视口夹取矩形；为空时默认使用当前控件的可见矩形。 |
+| 方法 | `Transform2D ComputeViewportSpaceDrawTransform(Transform2D globalTransformWithCanvas)` | 计算用于抵消当前控件画布全局变换（`CanvasItem.GetGlobalTransformWithCanvas()`）的绘制矩阵（纯托管静态方法，便于单元测试）， 使投影后的视口像素坐标直接在 1:1 视口坐标系下渲染，避免重复叠加父级 HUD 控件平移/缩放或世界画布相机变换。 返回：非奇异时返回 `globalTransformWithCanvas` 的仿射逆矩阵； 若变换矩阵包含非有限分量或行列式接近零（奇异变换），则安全回退为 `Transform2D.Identity`。 |
+| 方法 | `void _Draw()` | 继承自基类或接口文档。 |
+| 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void Step(double deltaSeconds)` | 按外部时钟增量推进飘字聚合器并在必要时请求重绘。 |
+| 方法 | `void Step(double deltaSeconds, bool reducedMotion)` | 按外部时钟增量与显式减少动态标志推进飘字聚合器并在必要时请求重绘。 |
+| 方法 | `void Update(float deltaSeconds)` | 单精度外部时钟推进便捷重载。 |
+
+### `GodotWorldTextControlLayer.GodotInternal` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-godotinternal}
+
+`protected static class GodotWorldTextControlLayer.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotWorldTextControlLayer.MethodName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-methodname}
+
+`public class GodotWorldTextControlLayer.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _Draw` | — |
+| 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ComputeViewportSpaceDrawTransform` | — |
+| 字段 | `static readonly StringName Step` | — |
+| 字段 | `static readonly StringName Update` | — |
+
+### `GodotWorldTextControlLayer.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-propertyname}
+
+`public class GodotWorldTextControlLayer.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName AutoUpdate` | — |
+| 字段 | `static readonly StringName BaseFontSize` | — |
+| 字段 | `static readonly StringName DrawOutline` | — |
+| 字段 | `static readonly StringName DrawShadow` | — |
+| 字段 | `static readonly StringName EnablePopOvershoot` | — |
+| 字段 | `static readonly StringName Font` | — |
+| 字段 | `static readonly StringName HudAvoidPaddingPx` | — |
+| 字段 | `static readonly StringName OutlineColor` | — |
+| 字段 | `static readonly StringName OutlineSizePx` | — |
+| 字段 | `static readonly StringName OutlineThicknessPx` | — |
+| 字段 | `static readonly StringName PopDurationNormalized` | — |
+| 字段 | `static readonly StringName PopOvershootPeakScale` | — |
+| 字段 | `static readonly StringName PopStartScale` | — |
+| 字段 | `static readonly StringName ShowNumbers` | — |
+| 字段 | `static readonly StringName UseStringOutline` | — |
+
+### `GodotWorldTextControlLayer.SignalName` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer-signalname}
+
+`public class GodotWorldTextControlLayer.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
 ### `GodotWorldTextOverlay` {#type-gframework-godot-vfx-text-godotworldtextoverlay}
 
 `public class GodotWorldTextOverlay`
@@ -1088,21 +1340,38 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `GodotWorldTextOverlay()` | 使用默认聚合器配置初始化世界空间飘字覆盖节点。 |
 | 构造函数 | `GodotWorldTextOverlay(FloatingNumberAggregator aggregator)` | 使用指定飘字聚合器初始化覆盖节点。 |
+| 属性 | `bool AutoUpdate { get; set; }` | 获取或设置是否在 `GodotWorldTextOverlay._Process(double)` 中自动推进飘字寿命与位移（默认 `true`）； 设为 `false` 时可由外部确定性时钟显式调用 `GodotWorldTextOverlay.Step(double)` 或 `GodotWorldTextOverlay.Update(float)` 驱动。 |
 | 属性 | `bool DrawOutline { get; set; }` | 获取或设置是否绘制 4 向（上下左右）轮廓描边以在复杂背景上保持清晰可读（默认 `false`）。 |
 | 属性 | `bool DrawShadow { get; set; }` | 获取或设置是否绘制文字阴影以提升战场对比度（默认 `true`）。 |
+| 属性 | `bool EnablePopOvershoot { get; set; }` | 获取或设置是否在飘字生成初期启用弹性过冲缩放曲线（默认 `false` 以保持既有字号行为）。 |
 | 属性 | `bool ShowNumbers { get; set; }` | 获取或设置是否允许显示飘字（可绑定至 `AccessibilitySettings.ShowDamageNumbers`，默认 `true`）。 |
 | 属性 | `bool UseScreenSpaceProjection { get; set; }` | 获取或设置是否将世界坐标投影至整数对齐的 1:1 屏幕像素空间绘制（默认 `false`）， 启用后可避免相机缩放导致的字体模糊与亚像素抖动。 |
+| 属性 | `bool UseStringOutline { get; set; }` | 获取或设置是否使用 Godot 原生 `CanvasItem.DrawStringOutline` 绘制文字描边（默认 `false`）； 当 `GodotWorldTextOverlay.OutlineSizePx` 为正数时也会自动启用原生描边。 |
 | 属性 | `Color OutlineColor { get; set; }` | 获取或设置 4 向轮廓描边颜色（默认高对比深黑）。 |
+| 属性 | `float HudAvoidPaddingPx { get; set; }` | 获取或设置飘字避让 HUD 矩形时额外保留的外边距像素（默认 `6f`）。 |
 | 属性 | `float OutlineThicknessPx { get; set; }` | 获取或设置 4 向轮廓描边偏移厚度（像素，默认 `1.5f`）。 |
+| 属性 | `float PopDurationNormalized { get; set; }` | 获取或设置弹性过冲弹出阶段占总寿命的归一化时长比例（默认 `0.22f`）。 |
+| 属性 | `float PopOvershootPeakScale { get; set; }` | 获取或设置弹性过冲弹出动画的峰值缩放倍率（默认 `1.35f`）。 |
+| 属性 | `float PopStartScale { get; set; }` | 获取或设置弹性过冲弹出动画的起始缩放倍率（默认 `0.65f`）。 |
 | 属性 | `FloatingNumberAggregator Aggregator { get; }` | 获取底层飘字数值聚合器。 |
 | 属性 | `Font? Font { get; set; }` | 获取或设置绘制飘字使用的字体；为空时回退至 `ThemeDB.FallbackFont`。 |
 | 属性 | `int BaseFontSize { get; set; }` | 获取或设置基准字号（像素，默认 `18`）。 |
+| 属性 | `int OutlineSizePx { get; set; }` | 获取或设置原生 `CanvasItem.DrawStringOutline` 描边像素尺寸（默认 `0` 表示未显式指定； 大于 `0` 时优先于 4 向手动描边启用单次原生描边绘制）。 |
+| 属性 | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | 获取或设置屏幕空间 HUD 避让矩形列表（例如血条、小地图或技能栏区域）； 启用 `GodotWorldTextOverlay.UseScreenSpaceProjection` 且列表非空时自动将重叠飘字推离 HUD 区域。 |
+| 属性 | `Rect2? ViewportClampRect { get; set; }` | 获取或设置可选的屏幕空间夹取边界矩形；避让 HUD 后确保飘字仍留在视口可见范围内。 |
+| 方法 | `float EvaluateOvershootPopScale(float normalizedAge, float startScale, float peakScale, float popDurationNormalized, bool reducedMotion)` | 计算飘字生成初期的弹性过冲弹出缩放倍率（纯托管静态方法，便于单元测试）： 前 45% 弹出时长由 `startScale` 缓出跃升至 `peakScale`， 后 55% 平滑回落并稳定至 `1.0f`；开启 `reducedMotion` 时恒定返回 `1.0f`。 返回：当前帧应乘算的缩放系数。 |
+| 方法 | `int ResolveStringOutlineSize(bool useStringOutline, int outlineSizePx, float fallbackThicknessPx)` | 解析最终生效的原生 `CanvasItem.DrawStringOutline` 描边像素大小（纯托管静态方法，便于单元测试）。 返回：大于 `0` 表示启用原生描边的整数像素宽度；`0` 表示未启用原生描边。 |
+| 方法 | `Rect2 NudgeOutsideAvoidRects(Rect2 textRect, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | 将屏幕空间文本包围盒沿最小位移方向推离所有重叠的 HUD 避让矩形，并可选夹取至视口边界内（纯托管静态方法，便于单元测试）。 返回：调整后的文本外接矩形。 |
+| 方法 | `Vector2 NudgeBaselineOriginOutsideAvoidRects(Vector2 baselineOrigin, Vector2 measuredSize, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | 将基于基线左端坐标的文本通过 `GodotWorldTextOverlay.NudgeOutsideAvoidRects(Rect2, IReadOnlyList<Rect2>, Rect2?, float)` 推离 HUD 避让矩形并返回调整后的基线左端坐标（纯托管静态方法）。 返回：调整后的基线左端坐标。 |
 | 方法 | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | 使用指定画布变换将世界坐标投影为整数对齐的屏幕像素坐标（纯托管静态方法，便于单元测试）。 返回：四舍五入至整像素的屏幕坐标。 |
 | 方法 | `void _Draw()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void GetFourWayOutlineOffsets(float thicknessPx, Span<Vector2> destination)` | 生成 4 向（左、右、上、下）描边绘制偏移向量并写入 `destination`（纯托管静态方法，便于单元测试）。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void Step(double deltaSeconds)` | 按外部时钟增量推进飘字聚合器并在存在活跃/刚过期条目时请求重绘。 |
+| 方法 | `void Step(double deltaSeconds, bool reducedMotion)` | 按外部时钟增量与显式减少动态标志推进飘字聚合器并在必要时请求重绘。 |
+| 方法 | `void Update(float deltaSeconds)` | 单精度外部时钟推进便捷重载（转发至 `GodotWorldTextOverlay.Step(double)`）。 |
 
 ### `GodotWorldTextOverlay.GodotInternal` {#type-gframework-godot-vfx-text-godotworldtextoverlay-godotinternal}
 
@@ -1124,8 +1393,13 @@ generated: true
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Draw` | — |
 | 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName ClampRectInsideBounds` | — |
 | 字段 | `static readonly StringName ComputeCenteredDrawOrigin` | — |
+| 字段 | `static readonly StringName EvaluateOvershootPopScale` | — |
 | 字段 | `static readonly StringName ProjectWorldToCrispScreen` | — |
+| 字段 | `static readonly StringName ResolveStringOutlineSize` | — |
+| 字段 | `static readonly StringName Step` | — |
+| 字段 | `static readonly StringName Update` | — |
 
 ### `GodotWorldTextOverlay.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-propertyname}
 
@@ -1134,14 +1408,22 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName AutoUpdate` | — |
 | 字段 | `static readonly StringName BaseFontSize` | — |
 | 字段 | `static readonly StringName DrawOutline` | — |
 | 字段 | `static readonly StringName DrawShadow` | — |
+| 字段 | `static readonly StringName EnablePopOvershoot` | — |
 | 字段 | `static readonly StringName Font` | — |
+| 字段 | `static readonly StringName HudAvoidPaddingPx` | — |
 | 字段 | `static readonly StringName OutlineColor` | — |
+| 字段 | `static readonly StringName OutlineSizePx` | — |
 | 字段 | `static readonly StringName OutlineThicknessPx` | — |
+| 字段 | `static readonly StringName PopDurationNormalized` | — |
+| 字段 | `static readonly StringName PopOvershootPeakScale` | — |
+| 字段 | `static readonly StringName PopStartScale` | — |
 | 字段 | `static readonly StringName ShowNumbers` | — |
 | 字段 | `static readonly StringName UseScreenSpaceProjection` | — |
+| 字段 | `static readonly StringName UseStringOutline` | — |
 
 ### `GodotWorldTextOverlay.SignalName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-signalname}
 

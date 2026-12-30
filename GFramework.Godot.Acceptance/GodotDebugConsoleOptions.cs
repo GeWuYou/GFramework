@@ -54,6 +54,24 @@ public sealed class GodotDebugConsoleOptions
         set;
     }
 
+    /// <summary>获取或设置是否启用手柄默认组合键呼出/关闭控制台（默认 <see langword="true" />）。</summary>
+    public bool EnableGamepadToggle { get; set; } = true;
+
+    /// <summary>获取或设置手柄呼出控制台的主按键（默认左摇杆按下 <see cref="JoyButton.LeftStick" />）。</summary>
+    public JoyButton GamepadTogglePrimaryButton { get; set; } = JoyButton.LeftStick;
+
+    /// <summary>
+    ///     获取或设置手柄呼出控制台的辅助组合键（默认右摇杆按下 <see cref="JoyButton.RightStick" />）；
+    ///     设为 <see cref="JoyButton.Invalid" /> 时仅需单按 <see cref="GamepadTogglePrimaryButton" /> 即可切换。
+    /// </summary>
+    public JoyButton GamepadToggleSecondaryButton { get; set; } = JoyButton.RightStick;
+
+    /// <summary>获取或设置是否启用内置 <c>/help</c> 与 <c>/clear</c> 命令（默认 <see langword="true" />）。</summary>
+    public bool EnableBuiltInCommands { get; set; } = true;
+
+    /// <summary>获取或设置控制台打开时是否拦截底层世界输入事件（默认 <see langword="true" />）。</summary>
+    public bool BlockWorldInputWhenOpen { get; set; } = true;
+
     /// <summary>获取或设置可选的自定义面板背景样式；为空时使用内置深色调试面板样式。</summary>
     public StyleBox? PanelStyle
     {

@@ -15,6 +15,7 @@ namespace GFramework.Godot.Vfx.Sprites;
 public sealed class PixelRegionAnimator
 {
     private readonly List<Rect2> _frames = [];
+    private double[]? _frameDurationsSeconds;
     private double _frameDurationSeconds;
     private double _accumulator;
     private int _direction = 1;
@@ -41,6 +42,24 @@ public sealed class PixelRegionAnimator
         Loop = loop;
         PingPong = pingPong;
         IsDirty = true;
+    }
+
+    /// <summary>使用逐帧可变持续时长初始化像素区域动画器（例如前摇长、打击帧短的非均匀帧动画）。</summary>
+    /// <param name="frames">非空的图集区域帧列表。</param>
+    /// <param name="frameDurationsSeconds">与 <paramref name="frames" /> 一一对应的逐帧持续时长（秒，每项均须为有限正数）。</param>
+    /// <param name="loop">是否循环播放（默认 <see langword="true" />）。</param>
+    /// <param name="pingPong">是否采用往返循环模式（仅在 <paramref name="loop" /> 为 <see langword="true" /> 时生效）。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="frames" /> 或 <paramref name="frameDurationsSeconds" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">帧列表为空或时长数量与帧数不匹配时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">任一帧时长非有限或非正数时抛出。</exception>
+    public PixelRegionAnimator(
+        IEnumerable<Rect2> frames,
+        IEnumerable<double> frameDurationsSeconds,
+        bool loop = true,
+        bool pingPong = false)
+        : this(frames, fps: 10.0, loop, pingPong)
+    {
+        SetFrameDurations(frameDurationsSeconds);
     }
 
     /// <summary>获取总帧数。</summary>
@@ -81,7 +100,24 @@ public sealed class PixelRegionAnimator
         get; private set;
     }
 
-    /// <summary>更新播放帧率。</summary>
+    /// <summary>获取当前是否启用逐帧可变持续时长模式。</summary>
+    public bool HasVariableFrameDurations => _frameDurationsSeconds is not null;
+
+    /// <summary>获取当前激活帧的持续时长（秒）。</summary>
+    public double CurrentFrameDurationSeconds => GetFrameDuration(CurrentFrameIndex);
+
+    /// <summary>获取指定帧索引的持续时长（秒）。</summary>
+    /// <param name="frameIndex">帧索引（<c>0..FrameCount - 1</c>）。</param>
+    /// <returns>该帧的持续时长（秒）。</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frameIndex" /> 越界时抛出。</exception>
+    public double GetFrameDuration(int frameIndex)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(frameIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(frameIndex, _frames.Count);
+        return _frameDurationsSeconds is not null ? _frameDurationsSeconds[frameIndex] : _frameDurationSeconds;
+    }
+
+    /// <summary>更新播放帧率并切换回均匀帧时长模式。</summary>
     /// <param name="fps">目标帧率（必须为有限正数）。</param>
     public void SetFps(double fps)
     {
@@ -90,7 +126,40 @@ public sealed class PixelRegionAnimator
             throw new ArgumentOutOfRangeException(nameof(fps), fps, "FPS must be a finite positive number.");
         }
 
+        _frameDurationsSeconds = null;
         _frameDurationSeconds = 1.0 / fps;
+    }
+
+    /// <summary>设置与各帧一一对应的可变持续时长（秒），切换至逐帧时长模式。</summary>
+    /// <param name="frameDurationsSeconds">长度必须等于 <see cref="FrameCount" /> 的有限正数时长序列。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="frameDurationsSeconds" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">时长数量与 <see cref="FrameCount" /> 不一致时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">任一帧时长非有限或非正数时抛出。</exception>
+    public void SetFrameDurations(IEnumerable<double> frameDurationsSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(frameDurationsSeconds);
+        var durations = new List<double>(_frames.Count);
+        foreach (var duration in frameDurationsSeconds)
+        {
+            if (!double.IsFinite(duration) || duration <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(frameDurationsSeconds),
+                    duration,
+                    "Every frame duration must be a finite positive number.");
+            }
+
+            durations.Add(duration);
+        }
+
+        if (durations.Count != _frames.Count)
+        {
+            throw new ArgumentException(
+                "Frame durations count must match frame region count.",
+                nameof(frameDurationsSeconds));
+        }
+
+        _frameDurationsSeconds = [.. durations];
     }
 
     /// <summary>重置动画回到第 0 帧并置位脏标记。</summary>
@@ -126,6 +195,7 @@ public sealed class PixelRegionAnimator
             return false;
         }
 
+        const double durationEpsilon = 1e-12;
         if (_frames.Count == 1)
         {
             if (Loop)
@@ -134,7 +204,7 @@ public sealed class PixelRegionAnimator
             }
 
             _accumulator += deltaSeconds;
-            if (_accumulator >= _frameDurationSeconds)
+            if (_accumulator + durationEpsilon >= CurrentFrameDurationSeconds)
             {
                 _accumulator = 0.0;
                 IsFinished = true;
@@ -145,9 +215,9 @@ public sealed class PixelRegionAnimator
 
         _accumulator += deltaSeconds;
         var changed = false;
-        while (_accumulator >= _frameDurationSeconds)
+        while (_accumulator + durationEpsilon >= CurrentFrameDurationSeconds)
         {
-            _accumulator -= _frameDurationSeconds;
+            _accumulator = Math.Max(0.0, _accumulator - CurrentFrameDurationSeconds);
             if (!StepSingleFrame())
             {
                 break;

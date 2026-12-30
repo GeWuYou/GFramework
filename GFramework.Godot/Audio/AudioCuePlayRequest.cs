@@ -45,4 +45,13 @@ public readonly record struct AudioCuePlayRequest(
     {
         get; init;
     }
+
+    /// <summary>
+    ///     可选的加性音高倍率偏移（默认 <c>0f</c> 表示基准音高 <c>1.0f</c>；例如 <c>+0.15f</c> 表示中心音高 <c>1.15f</c>，
+    ///     在叠加 <see cref="PitchJitter" /> 后钳制不低于 <c>0.05f</c>）。
+    /// </summary>
+    public float PitchScaleBias
+    {
+        get; init;
+    }
 }

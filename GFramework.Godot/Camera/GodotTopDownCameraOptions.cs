@@ -81,4 +81,29 @@ public sealed class GodotTopDownCameraOptions
         get;
         set;
     }
+
+    /// <summary>获取或设置是否启用滚轮平滑指数缩放过渡（默认 <see langword="true" />；设为 <see langword="false" /> 时立即跳变缩放）。</summary>
+    public bool SmoothZoomEnabled { get; set; } = true;
+
+    /// <summary>获取或设置滚轮平滑指数缩放速率系数（默认 <c>14f</c>；遵循 <c>1 - exp(-speed * dt)</c>）。</summary>
+    public float SmoothZoomSpeed { get; set; } = 14f;
+
+    /// <summary>获取或设置 <c>_Process</c> 帧增量上限（秒，默认 <c>0.05f</c>），防止卡顿或断点恢复时产生相机瞬移。</summary>
+    public float MaxDeltaSeconds { get; set; } = 0.05f;
+
+    /// <summary>获取或设置当焦点位于 <see cref="LineEdit" />、<see cref="TextEdit" /> 或 <see cref="CodeEdit" /> 时是否抑制键盘平移（默认 <see langword="true" />）。</summary>
+    public bool SuppressPanWhenTextInputFocused { get; set; } = true;
+
+    /// <summary>获取或设置当鼠标悬停在可拦截鼠标的 GUI 控件上时是否抑制边缘滚动（默认 <see langword="true" />）。</summary>
+    public bool SuppressEdgePanOverGui { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置可选的外部平移抑制闸门谓词；返回 <see langword="true" /> 时暂停键盘平移、边缘滚动、滚轮缩放与拖拽，
+    ///     适合接入模态面板、控制台或剧情演出状态。
+    /// </summary>
+    public Func<bool>? PanSuppressPredicate
+    {
+        get;
+        set;
+    }
 }

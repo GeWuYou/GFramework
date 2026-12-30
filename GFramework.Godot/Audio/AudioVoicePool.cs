@@ -183,7 +183,7 @@ public sealed class AudioVoicePool
         _channelSequences[selected] = ++_sequenceCounter;
         _channelCueIds[selected] = request.CueId;
         channelIndex = selected;
-        pitchScale = ComputePitchScale(request.PitchJitter);
+        pitchScale = ComputePitchScale(request.PitchJitter, request.PitchScaleBias);
         gainDbOffset = ComputeGainDbOffset(request.VolumeJitterDb);
         return true;
     }
@@ -264,15 +264,16 @@ public sealed class AudioVoicePool
         return -1;
     }
 
-    private float ComputePitchScale(float pitchJitter)
+    private float ComputePitchScale(float pitchJitter, float pitchScaleBias)
     {
+        var basePitch = 1f + (float.IsFinite(pitchScaleBias) ? pitchScaleBias : 0f);
         if (!float.IsFinite(pitchJitter) || pitchJitter <= 0f)
         {
-            return 1f;
+            return MathF.Max(0.05f, basePitch);
         }
 
         var signed = NextSigned();
-        return MathF.Max(0.05f, 1f + (signed * pitchJitter));
+        return MathF.Max(0.05f, basePitch + (signed * pitchJitter));
     }
 
     private float ComputeGainDbOffset(float volumeJitterDb)

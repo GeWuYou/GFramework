@@ -100,9 +100,7 @@ public partial class GodotAudioService
                 continue;
             }
 
-            var stream = streamLoader is not null
-                ? streamLoader(path)
-                : (ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null);
+            var stream = LoadStreamFromPath(path, streamLoader);
             if (stream is null)
             {
                 continue;
@@ -148,11 +146,37 @@ public partial class GodotAudioService
     }
 
     /// <summary>
-    ///     从指定 Godot 资源路径（如 <c>res://audio/audio_manifest.json</c>）读取清单文本并批量注册音效定义。
+    ///     注册单条清单背景音乐音轨定义并尝试按候选路径加载第一条可用音频流（按需自动开启 OGG/MP3/WAV 循环）。
+    /// </summary>
+    /// <param name="definition">背景音乐音轨定义。</param>
+    /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
+    /// <returns>成功加载并注册音频流时返回 <see langword="true" />。</returns>
+    public bool RegisterBgmDefinition(AudioTrackDefinition definition, Func<string, AudioStream?>? streamLoader = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        _catalog.RegisterBgmDefinition(definition);
+        return TryLoadTrackDefinition(_bgmBank, definition, streamLoader);
+    }
+
+    /// <summary>
+    ///     注册单条清单环境音轨定义并尝试按候选路径加载第一条可用音频流（按需自动开启 OGG/MP3/WAV 循环）。
+    /// </summary>
+    /// <param name="definition">环境音轨定义。</param>
+    /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
+    /// <returns>成功加载并注册音频流时返回 <see langword="true" />。</returns>
+    public bool RegisterAmbientDefinition(AudioTrackDefinition definition, Func<string, AudioStream?>? streamLoader = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        _catalog.RegisterAmbientDefinition(definition);
+        return TryLoadTrackDefinition(_ambientBank, definition, streamLoader);
+    }
+
+    /// <summary>
+    ///     从指定 Godot 资源路径（如 <c>res://audio/audio_manifest.json</c>）读取清单文本并批量注册音效、BGM 与环境音定义。
     /// </summary>
     /// <param name="manifestPath">清单文件路径。</param>
     /// <param name="streamLoader">可选自定义流加载委托。</param>
-    /// <returns>成功注册的音效条目数；文件缺失或读取失败返回 <c>0</c>。</returns>
+    /// <returns>成功注册的音频条目总数；文件缺失或读取失败返回 <c>0</c>。</returns>
     public int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream?>? streamLoader = null)
     {
         if (string.IsNullOrWhiteSpace(manifestPath) || !FileAccess.FileExists(manifestPath))
@@ -171,19 +195,36 @@ public partial class GodotAudioService
     }
 
     /// <summary>
-    ///     从 <c>audio_manifest.json</c> 文本批量注册本次清单中的多变体音效与默认播放策略（不重复加载先前已合并的清单条目）。
+    ///     从 <c>audio_manifest.json</c> 文本批量注册本次清单中的多变体音效（<c>cues</c>）、背景音乐（<c>bgm</c>）与环境音（<c>ambient</c>）。
     /// </summary>
     /// <param name="json">清单 JSON 文本。</param>
     /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
-    /// <returns>本次清单中成功注册至少一条音频流的音效条目数量。</returns>
+    /// <returns>本次清单中成功注册至少一条音频流的条目总数。</returns>
     public int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader = null)
     {
-        var added = _catalog.MergeJson(json);
+        var merged = _catalog.MergeManifestJson(json);
         var rate = _catalog.SampleRate > 0 ? _catalog.SampleRate : 24000;
         var registered = 0;
-        foreach (var def in added)
+
+        foreach (var def in merged.Cues)
         {
             if (RegisterCueDefinition(def, streamLoader, rate))
+            {
+                registered++;
+            }
+        }
+
+        foreach (var bgmDef in merged.BgmTracks)
+        {
+            if (RegisterBgmDefinition(bgmDef, streamLoader))
+            {
+                registered++;
+            }
+        }
+
+        foreach (var ambientDef in merged.AmbientTracks)
+        {
+            if (RegisterAmbientDefinition(ambientDef, streamLoader))
             {
                 registered++;
             }
@@ -217,10 +258,10 @@ public partial class GodotAudioService
     }
 
     /// <summary>
-    ///     按顺序尝试从候选资源路径加载一条背景音乐流并注册到音轨库（可选自动开启 OGG/WAV 循环）。
+    ///     按顺序尝试从候选资源路径加载一条背景音乐流并注册到音轨库（可选自动开启 OGG/MP3/WAV 循环）。
     /// </summary>
     /// <param name="trackId">音轨标识键。</param>
-    /// <param name="enableLoop">是否对加载的 OGG/WAV 流开启循环播放。</param>
+    /// <param name="enableLoop">是否对加载的 OGG/MP3/WAV 流开启循环播放。</param>
     /// <param name="candidatePaths">按优先级排列的候选资源路径。</param>
     /// <returns>成功加载并注册时返回 <see langword="true" />。</returns>
     public bool TryLoadBgm(string trackId, bool enableLoop = true, params string[] candidatePaths)
@@ -229,15 +270,51 @@ public partial class GodotAudioService
     }
 
     /// <summary>
-    ///     按顺序尝试从候选资源路径加载一条环境底噪音轨并注册到环境音库（可选自动开启 OGG/WAV 循环）。
+    ///     按顺序尝试从候选资源路径加载一条环境底噪音轨并注册到环境音库（可选自动开启 OGG/MP3/WAV 循环）。
     /// </summary>
     /// <param name="trackId">环境音轨标识键。</param>
-    /// <param name="enableLoop">是否对加载的 OGG/WAV 流开启循环播放。</param>
+    /// <param name="enableLoop">是否对加载的 OGG/MP3/WAV 流开启循环播放。</param>
     /// <param name="candidatePaths">按优先级排列的候选资源路径。</param>
     /// <returns>成功加载并注册时返回 <see langword="true" />。</returns>
     public bool TryLoadAmbient(string trackId, bool enableLoop = true, params string[] candidatePaths)
     {
         return TryLoadTrack(_ambientBank, trackId, enableLoop, candidatePaths);
+    }
+
+    private static bool TryLoadTrackDefinition(
+        Dictionary<string, AudioStream> bank,
+        AudioTrackDefinition definition,
+        Func<string, AudioStream?>? streamLoader)
+    {
+        foreach (var path in definition.Paths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            if (LoadStreamFromPath(path, streamLoader) is not { } stream)
+            {
+                continue;
+            }
+
+            if (definition.Loop)
+            {
+                EnableLoopIfSupported(stream);
+            }
+
+            bank[definition.TrackId] = stream;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static AudioStream? LoadStreamFromPath(string path, Func<string, AudioStream?>? streamLoader)
+    {
+        return streamLoader is not null
+            ? streamLoader(path)
+            : (ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null);
     }
 
     private static bool TryLoadTrack(
@@ -289,11 +366,20 @@ public partial class GodotAudioService
     /// <returns>已注册时返回 <see langword="true" />。</returns>
     public bool HasAmbient(string trackId) => !string.IsNullOrEmpty(trackId) && _ambientBank.ContainsKey(trackId);
 
+    /// <summary>
+    ///     对支持循环的 Godot 音频流（<see cref="AudioStreamOggVorbis" />、<see cref="AudioStreamMP3" /> 与 <see cref="AudioStreamWav" />）
+    ///     统一开启循环播放。
+    /// </summary>
+    /// <param name="stream">目标音频流。</param>
     private static void EnableLoopIfSupported(AudioStream stream)
     {
         if (stream is AudioStreamOggVorbis ogg)
         {
             ogg.Loop = true;
+        }
+        else if (stream is AudioStreamMP3 mp3)
+        {
+            mp3.Loop = true;
         }
         else if (stream is AudioStreamWav wav && wav.LoopMode == AudioStreamWav.LoopModeEnum.Disabled)
         {

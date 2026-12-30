@@ -177,7 +177,7 @@ public partial class SettingsHeaderView : Control
 
 Godot's native `ConfirmationDialog` spawns a separate OS sub-window that breaks fullscreen theming and controller focus. `GodotConfirmDialog` is a pure `Control` tree implementing both `IUiActionTarget` and `IGodotUiInitialFocus`:
 
-- **Destructive guard**: When `ConfirmDialogArgs.IsDestructive` is `true`, `GetInitialFocusControl()` focuses **Cancel** by default and ignores `UiInputAction.Confirm` shortcut presses.
+- **Destructive guard & notice mode**: When `ConfirmDialogArgs.IsDestructive` is `true`, `GetInitialFocusControl()` focuses **Cancel** by default and `UiInputAction.Confirm` respects whichever button currently holds focus. For single-button alerts, call `GodotConfirmDialog.ShowNoticeAsync(...)` (or `ConfirmDialogArgs.Notice(...)`), and share global dialog styling across calls via `GodotConfirmDialog.DefaultOptions`.
 - **Two-choice or three-choice**: Register `UiDialogRoute<ConfirmDialogArgs, bool>` via `routes.RegisterGodotConfirmDialog(route, options)`, or register `UiDialogRoute<ConfirmDialogArgs, ConfirmDialogChoice>` with `ConfirmDialogArgs.SecondaryText` for "Save / Don't Save / Cancel" flows (`ConfirmDialogChoice.Confirmed`, `Secondary`, or `Cancelled`).
 
 ```csharp
@@ -208,7 +208,7 @@ public static class ConfirmRoutes
 
 ### Non-blocking toast stack (`GodotToastStack`) {#toast-stack}
 
-`GodotToastStack` is a `CanvasLayer` (`Layer = 90`, `ProcessMode = ProcessModeEnum.Always`) backed by the pure C# `ToastQueueController`, with max visible count, `deduplicationKey` repeat collapsing (e.g., `Progress saved (x3)`), and automatic expiration:
+`GodotToastStack` is a `CanvasLayer` (`Layer = 90`, `ProcessMode = ProcessModeEnum.Always`) backed by the pure C# `ToastQueueController`, with six alignment presets (`ToastAlignment`: `TopRight`, `TopCenter`, `BottomRight`, `BottomCenter`, `TopLeft`, `BottomLeft`), optional overflow queueing (`MaxQueuedItems`), pixel-height corridor budgeting (`MaxCorridorHeightPx`), exit-animation hold slots (`ExitHoldDurationSeconds`), `deduplicationKey` repeat collapsing (e.g., `Progress saved (x3)`), and automatic expiration:
 
 ```csharp
 using GFramework.Godot.UI;
@@ -217,6 +217,10 @@ public static class ToastUsage
 {
     public static void NotifySaved(GodotToastStack toasts)
     {
+        toasts.Alignment = ToastAlignment.TopRight;
+        toasts.MaxQueuedItems = 8;
+        toasts.MaxCorridorHeightPx = 280f;
+        toasts.ExitHoldDurationSeconds = 0.25;
         toasts.Show(
             text: "Progress saved",
             severity: ToastSeverity.Success,
@@ -228,7 +232,50 @@ public static class ToastUsage
 
 ### Viewport-clamped anchored popover (`GodotAnchoredPopover`) {#anchored-popover}
 
-For skill tooltips, context menus, side-rail panels, or item comparison cards, `GodotAnchoredPopover` extends `PanelContainer`. Set `Placement` to `PopoverPlacement.BelowOrAbove` (default), `AboveOrBelow`, `LeftOrRight` (ideal for right-side rail overlays), or `RightOrLeft`. Calling `ShowAnchoredTo(anchorControl)` or `ShowAtAnchorRect(rect)` uses `GodotUiLayoutMeasure.ComputeClampedPopoverRect` to flip along the configured axis automatically and clamp inside the viewport, dismissing on outside click or `Escape` (`DismissOnOutsideClick = true`).
+For skill tooltips, context menus, side-rail panels, or item comparison cards, `GodotAnchoredPopover` extends `PanelContainer`. Set `Placement` to `PopoverPlacement.BelowOrAbove` (default), `AboveOrBelow`, `LeftOrRight` (ideal for right-side rail overlays), or `RightOrLeft`, and optionally set per-edge `ViewportInsets` (`SafeAreaInsets`). Calling `ShowAnchoredTo(anchorControl)` or `ShowAtAnchorRect(rect)` resolves the logical viewport safely (including `SubViewport` isolation and `Window.ContentScaleFactor`), flips along the configured axis, and clamps inside the safe area. Outside wheel scroll does not close the popover by default (`DismissOnOutsideScroll = false`), while `ui_cancel` / `Escape` / gamepad B dismissal (`DismissOnCancel = true`) operates independently of `DismissOnOutsideClick`.
+
+## Hover tooltips, persistent gameplay overlays & StyleBox specs {#tooltips-overlays-styleboxes}
+
+- **Built-in hover tooltips (`GodotTooltipOverlay`)**: Mount `GodotTooltipOverlay` (`Layer = 100`) and register controls with `AttachAutoHover(control, bodyProvider, titleProvider, useRichText)`. The overlay watches `Viewport.GuiGetHoveredControl()` across ancestor chains, inherits the anchor's `Theme` automatically (or uses `OverlayTheme`), supports BBCode `RichTextLabel` bodies (`UseRichTextBody`), removes the forced 240px floor on short tips (`MinWidth = 0f` by default), and auto-detaches on `TreeExiting` or handle disposal.
+- **Persistent gameplay overlays (`PersistentOverlay` & `GodotUiRoot`)**: Mark long-lived HUD window routes with `UiRouteOptions { Kind = UiRouteKind.Window, PersistentOverlay = true }` (rejected on `UiRouteKind.Page` routes) so they survive gameplay page transitions and default `IUiService.ClearAsync()` until explicitly cleared via `ClearAsync(includePersistentOverlays: true)` or `CloseAsync`. For lightweight non-routed HUD controls, mount directly into `GodotUiRoot.AttachPersistentOverlay(control)` and clear via `ClearPersistentOverlays()`.
+- **Extended StyleBox specs & quantized cache (`GodotStyleBoxSpec` / `GodotStyleBoxCache`)**: `GodotStyleBoxSpec` supports `CornerDetail`, `DrawCenter`, and `ExpandMargin*`, while `GodotStyleBoxTextureSpec` (9-slice patch margins, `RegionRect`, axis stretch modes) and `GodotStyleBoxEmptySpec` share bounded FIFO quantized reuse through `GodotStyleBoxCache.GetOrCreate(...)`.
+- **Directional focus graph wiring (`GodotFocusHelper`)**: Wire detached or live menus deterministically with `EnableVerticalFocusChain`, `EnableHorizontalFocusChain`, `WireHorizontalTabsAndFooter`, and `WireVerticalActionsAndFooter`, and pair scrollable lists with event-driven `AttachFocusScrollTracking(scrollContainer)` (`Viewport.GuiFocusChanged`, zero per-frame DFS).
+
+## CJK font atlas prewarming & typography coordination {#cjk-typography}
+
+Unify locale fallback chains and accessible text scaling by binding `GodotLocaleFontStack` to `GodotTextScaleCoordinator` (`coordinator.BindFontStack(fontStack)`), which supports arbitrary base pixel sizes (`ResolveSize(int)` / `Apply(control, baseFontSize)`), clone-once `LabelSettings` isolation, `ConfirmDialogTitle` / `Window.title_font` synchronization, and tracked `TreeExiting` cleanup.
+
+For CJK-heavy UIs and world-space labels, use `GodotCjkFontAtlasManager` to prevent first-frame glyph rasterization hitches and UI/world oversampling collisions:
+
+```csharp
+using GFramework.Godot.Typography;
+using Godot;
+
+public static class TypographyAtlasSetup
+{
+    public static GodotCjkFontAtlasManager SetupCjkPrewarm(FontFile sharedFont, string poContent)
+    {
+        var (uiFont, worldFont) = GodotCjkFontAtlasManager.CreateIsolatedUiAndWorldFonts(
+            sharedFont,
+            uiOversampling: 1.5f,
+            worldOversampling: 2.0f);
+
+        // Build tabular-numeral and weighted FontVariations without mutating the base FontFile
+        var hudCounterFont = GodotCjkFontAtlasManager.CreateOpenTypeVariation(
+            uiFont,
+            weight: 600f,
+            tabularNumerals: true);
+
+        var atlasManager = new GodotCjkFontAtlasManager(defaultGlyphsPerSlice: 16);
+        atlasManager.EnqueuePoContent(poContent, fontSize: 16, font: uiFont);
+        atlasManager.EnqueueGlyphs("0123456789%+-", fontSize: 18, font: hudCounterFont, includeAscii: true);
+        _ = worldFont;
+        return atlasManager;
+    }
+}
+```
+
+Drive `atlasManager.StepPrewarmOnIdle(lastFrameDeltaSeconds)` from `_Process` so glyph prewarming only advances during idle frame budget windows, and call `ClearPending()` if you cancel a pending locale queue before re-enqueueing another batch.
 
 ## Reduced-motion UI tweens & interaction feedback {#motion-and-feedback}
 

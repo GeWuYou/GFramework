@@ -957,11 +957,17 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool Acquire(string key, PauseGroup group)` | — |
+| Method | `bool HasReason(string reason, PauseGroup group)` | — |
+| Method | `bool HasReasonInAnyGroup(string reason)` | — |
 | Method | `bool IsPaused(PauseGroup group)` | — |
 | Method | `bool Pop(PauseToken token)` | — |
+| Method | `bool PopShared(string reason, PauseGroup group)` | — |
 | Method | `bool Release(string key)` | — |
+| Method | `IDisposable AcquireSharedScope(string reason, PauseGroup group)` | — |
 | Method | `IDisposable PauseScope(string reason, PauseGroup group)` | — |
 | Method | `int GetPauseDepth(PauseGroup group)` | — |
+| Method | `int GetSharedReasonCount(string reason, PauseGroup group)` | — |
+| Method | `int PushShared(string reason, PauseGroup group)` | — |
 | Method | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | — |
 | Method | `PauseToken Push(string reason, PauseGroup group)` | — |
 | Method | `void ClearAll()` | — |

@@ -64,10 +64,21 @@ public interface IUiService : IAsyncDisposable
     /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
     /// <returns>Back outcome.</returns>
     Task<UiOperationResult> BackAsync(CancellationToken cancellationToken = default);
-    /// <summary>Closes every view only if all leave guards accept.</summary>
+    /// <summary>Closes every non-persistent view only if all leave guards accept; routes marked <see cref="UiRouteOptions.PersistentOverlay" /> survive unless explicitly cleared.</summary>
     /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
     /// <returns>Clear outcome.</returns>
     Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    ///     Closes open views after leave guards accept, optionally including routes marked with
+    ///     <see cref="UiRouteOptions.PersistentOverlay" />.
+    /// </summary>
+    /// <param name="includePersistentOverlays">
+    ///     When <see langword="true" />, also closes persistent gameplay overlays; when <see langword="false" />, preserves them.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
+    /// <returns>Clear outcome.</returns>
+    Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken = default) =>
+        ClearAsync(cancellationToken);
     /// <summary>Dispatches to the highest eligible capturing view, using normal back behavior for unhandled Cancel.</summary>
     /// <param name="action">Semantic action.</param>
     /// <param name="cancellationToken">Cancellation of dispatch.</param>

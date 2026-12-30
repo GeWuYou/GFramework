@@ -23,6 +23,7 @@ public partial class GodotToastStack : CanvasLayer
     private readonly Dictionary<long, CardRecord> _cards = [];
     private GodotThemeTokens _tokens = GodotThemeTokens.CreateDefaultDark();
     private SafeAreaInsets _corridorInsets = new(Left: 18, Top: 18, Right: 18, Bottom: 18);
+    private ToastAlignment _alignment = ToastAlignment.TopRight;
     private Control? _hostControl;
     private MarginContainer? _marginContainer;
     private VBoxContainer? _stackContainer;
@@ -79,6 +80,88 @@ public partial class GodotToastStack : CanvasLayer
         }
     }
 
+    /// <summary>获取或设置轻提示栈在视口内的停靠对齐预设（默认 <see cref="ToastAlignment.TopRight" />）。</summary>
+    public ToastAlignment Alignment
+    {
+        get => _alignment;
+        set
+        {
+            _alignment = value;
+            ApplyAlignmentLayout();
+        }
+    }
+
+    /// <summary>获取或设置溢出等待队列最大容量（转发至 <see cref="ToastQueueController.MaxQueuedItems" />）。</summary>
+    public int MaxQueuedItems
+    {
+        get => _controller.MaxQueuedItems;
+        set => _controller.MaxQueuedItems = value;
+    }
+
+    /// <summary>获取或设置走廊最大像素高度预算（转发至 <see cref="ToastQueueController.MaxCorridorHeightPx" />）。</summary>
+    public float MaxCorridorHeightPx
+    {
+        get => _controller.MaxCorridorHeightPx;
+        set => _controller.MaxCorridorHeightPx = value;
+    }
+
+    /// <summary>获取或设置退出动画占位槽时长（秒，转发至 <see cref="ToastQueueController.ExitHoldDurationSeconds" />）。</summary>
+    public double ExitHoldDurationSeconds
+    {
+        get => _controller.ExitHoldDurationSeconds;
+        set => _controller.ExitHoldDurationSeconds = value;
+    }
+
+    /// <summary>获取或设置可选的自定义退出动画回调（参数为退出中卡片与归一化剩余进度 <c>0..1</c>）；为空时执行默认平滑淡出。</summary>
+    public Action<Control, float>? ExitCardAnimator
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     根据 <see cref="ToastAlignment" /> 解析锚点预设、水平/垂直生长方向与堆栈对齐模式（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="alignment">目标对齐预设。</param>
+    /// <returns>对应的容器布局预设、水平生长方向、垂直生长方向与堆栈对齐模式。</returns>
+    public static (
+        Control.LayoutPreset Preset,
+        Control.GrowDirection GrowHorizontal,
+        Control.GrowDirection GrowVertical,
+        BoxContainer.AlignmentMode StackAlignment) ResolveAlignmentLayout(ToastAlignment alignment) => alignment switch
+        {
+            ToastAlignment.TopLeft => (
+                Control.LayoutPreset.TopLeft,
+                Control.GrowDirection.End,
+                Control.GrowDirection.End,
+                BoxContainer.AlignmentMode.Begin),
+            ToastAlignment.TopCenter => (
+                Control.LayoutPreset.CenterTop,
+                Control.GrowDirection.Both,
+                Control.GrowDirection.End,
+                BoxContainer.AlignmentMode.Begin),
+            ToastAlignment.BottomLeft => (
+                Control.LayoutPreset.BottomLeft,
+                Control.GrowDirection.End,
+                Control.GrowDirection.Begin,
+                BoxContainer.AlignmentMode.End),
+            ToastAlignment.BottomCenter => (
+                Control.LayoutPreset.CenterBottom,
+                Control.GrowDirection.Both,
+                Control.GrowDirection.Begin,
+                BoxContainer.AlignmentMode.End),
+            ToastAlignment.BottomRight => (
+                Control.LayoutPreset.BottomRight,
+                Control.GrowDirection.Begin,
+                Control.GrowDirection.Begin,
+                BoxContainer.AlignmentMode.End),
+            _ => (
+                Control.LayoutPreset.TopRight,
+                Control.GrowDirection.Begin,
+                Control.GrowDirection.End,
+                BoxContainer.AlignmentMode.Begin),
+        };
+
     /// <summary>配置主题令牌并刷新后续提示卡片外观。</summary>
     /// <param name="tokens">主题令牌。</param>
     public void SetTokens(GodotThemeTokens tokens)
@@ -96,9 +179,6 @@ public partial class GodotToastStack : CanvasLayer
             Name = "ToastCorridorMargin",
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        _marginContainer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
-        // TopRight 锚点必须向左扩展（Begin），否则卡片容器会向右溢出视口右边界。
-        _marginContainer.GrowHorizontal = Control.GrowDirection.Begin;
         ApplyCorridorInsets();
         AttachMarginContainerToHost();
 
@@ -110,6 +190,7 @@ public partial class GodotToastStack : CanvasLayer
         };
         _stackContainer.AddThemeConstantOverride(CachedNames.Separation, 8);
         _marginContainer.AddChild(_stackContainer);
+        ApplyAlignmentLayout();
         SyncCards();
     }
 
@@ -129,6 +210,7 @@ public partial class GodotToastStack : CanvasLayer
     public override void _Process(double delta)
     {
         _controller.Update(delta);
+        UpdateExitingCardVisuals();
     }
 
     /// <inheritdoc />
@@ -234,6 +316,53 @@ public partial class GodotToastStack : CanvasLayer
         _marginContainer.AddThemeConstantOverride(CachedNames.MarginBottom, Math.Max(0, _corridorInsets.Bottom));
     }
 
+    private void ApplyAlignmentLayout()
+    {
+        if (_marginContainer is null || !GodotObject.IsInstanceValid(_marginContainer))
+        {
+            return;
+        }
+
+        var (preset, growHorizontal, growVertical, stackAlignment) = ResolveAlignmentLayout(_alignment);
+        _marginContainer.SetAnchorsAndOffsetsPreset(preset);
+        _marginContainer.GrowHorizontal = growHorizontal;
+        _marginContainer.GrowVertical = growVertical;
+        if (_stackContainer is not null && GodotObject.IsInstanceValid(_stackContainer))
+        {
+            _stackContainer.Alignment = stackAlignment;
+        }
+    }
+
+    private void UpdateExitingCardVisuals()
+    {
+        if (_controller.ExitingMessages.Count == 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < _controller.ExitingMessages.Count; i++)
+        {
+            var exiting = _controller.ExitingMessages[i];
+            if (!_cards.TryGetValue(exiting.Id, out var record) || !GodotObject.IsInstanceValid(record.Node))
+            {
+                continue;
+            }
+
+            var normalizedRemaining = exiting.DurationSeconds > 0.0
+                ? (float)Math.Clamp(exiting.RemainingSeconds / exiting.DurationSeconds, 0.0, 1.0)
+                : 0f;
+            if (ExitCardAnimator is not null)
+            {
+                ExitCardAnimator(record.Node, normalizedRemaining);
+            }
+            else
+            {
+                var modulate = record.Node.Modulate;
+                record.Node.Modulate = new Color(modulate.R, modulate.G, modulate.B, normalizedRemaining);
+            }
+        }
+    }
+
     /// <summary>
     ///     增量协调活跃轻提示卡片（纯托管可测试辅助）：仅移除已退出消息的卡片、按需更新视觉内容发生变化的卡片，
     ///     绝不在 <see cref="PauseExpiration" /> 仅切换暂停状态时销毁并重建已有卡片，避免悬停卡片自毁。
@@ -326,8 +455,9 @@ public partial class GodotToastStack : CanvasLayer
             proxy[id] = (record, record.LastVisualState);
         }
 
+        var visibleMessages = BuildVisibleMessageList();
         SyncCardsCore(
-            _controller.ActiveMessages,
+            visibleMessages,
             proxy,
             static record => GodotObject.IsInstanceValid(record.Node),
             CreateAndAttachCardRecord,
@@ -342,7 +472,30 @@ public partial class GodotToastStack : CanvasLayer
             {
                 LastVisualState = entry.VisualState,
             };
+            if (_controller.MaxCorridorHeightPx > 0f && GodotObject.IsInstanceValid(entry.Card.Node))
+            {
+                var measuredHeight = MathF.Max(
+                    entry.Card.Node.Size.Y,
+                    entry.Card.Node.GetCombinedMinimumSize().Y);
+                if (measuredHeight > 0.5f)
+                {
+                    _controller.ReportItemHeight(id, measuredHeight);
+                }
+            }
         }
+    }
+
+    private IReadOnlyList<ToastMessage> BuildVisibleMessageList()
+    {
+        if (_controller.ExitingMessages.Count == 0)
+        {
+            return _controller.ActiveMessages;
+        }
+
+        var combined = new List<ToastMessage>(_controller.ActiveMessages.Count + _controller.ExitingMessages.Count);
+        combined.AddRange(_controller.ActiveMessages);
+        combined.AddRange(_controller.ExitingMessages);
+        return combined;
     }
 
     private void RebuildCards()

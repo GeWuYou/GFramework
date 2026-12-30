@@ -17,7 +17,7 @@ Runtime acceptance harness, dev script runner, UI readability probe, and debug c
 | Assembly | `GFramework.Godot.Acceptance` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 27 |
+| Documented Types | 35 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-acceptance) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 27 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 35 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -52,6 +52,33 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsValid { get; init; }` | — |
 | Property | `IReadOnlyList<string> Errors { get; init; }` | — |
 
+### `FloatingPopoverGeometryOptions` {#type-gframework-godot-acceptance-floatingpopovergeometryoptions}
+
+`public sealed class FloatingPopoverGeometryOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FloatingPopoverGeometryOptions()` | — |
+| Property | `float MaxAspectRatio { get; set; }` | — |
+| Property | `float MaxBlankRatio { get; set; }` | — |
+| Property | `float MaxReflowHeightRatio { get; set; }` | — |
+| Property | `float MaxViewportHeightRatio { get; set; }` | — |
+| Property | `float MaxViewportWidthRatio { get; set; }` | — |
+| Property | `float ViewportClipTolerancePx { get; set; }` | — |
+| Property | `float? BaselineHeightPx { get; set; }` | — |
+
+### `FloatingPopoverGeometryResult` {#type-gframework-godot-acceptance-floatingpopovergeometryresult}
+
+`public sealed class FloatingPopoverGeometryResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FloatingPopoverGeometryResult(bool IsValid, float BlankRatio, float AspectRatio, IReadOnlyList<UiReadabilityIssue> Issues)` | — |
+| Property | `bool IsValid { get; init; }` | — |
+| Property | `float AspectRatio { get; init; }` | — |
+| Property | `float BlankRatio { get; init; }` | — |
+| Property | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
+
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
 `public sealed class GodotAcceptance`
@@ -64,6 +91,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `IReadOnlyList<string> Arguments { get; }` | Inherited documentation. |
 | Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | Inherited documentation. |
 | Method | `bool Has(string flag)` | — |
+| Method | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | — |
 | Method | `IStorage CreateStorage()` | — |
 | Method | `IStorage CreateStorage(ISerializer? serializer)` | — |
 | Method | `string? Value(string flag)` | — |
@@ -105,6 +133,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotDebugConsoleOptions()` | — |
+| Property | `bool BlockWorldInputWhenOpen { get; set; }` | — |
+| Property | `bool EnableBuiltInCommands { get; set; }` | — |
+| Property | `bool EnableGamepadToggle { get; set; }` | — |
 | Property | `Control? QuickDockSlot { get; set; }` | — |
 | Property | `Func<SlashCommandDefinition, bool>? CommandVisibilityFilter { get; set; }` | — |
 | Property | `Func<string, IReadOnlyList<GodotDebugConsoleSuggestion>>? CompletionProvider { get; set; }` | — |
@@ -114,6 +145,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Layer { get; set; }` | — |
 | Property | `int MaxHistoryEntries { get; set; }` | — |
 | Property | `int MaxLogLines { get; set; }` | — |
+| Property | `JoyButton GamepadTogglePrimaryButton { get; set; }` | — |
+| Property | `JoyButton GamepadToggleSecondaryButton { get; set; }` | — |
 | Property | `SlashCommandRegistry? Registry { get; set; }` | — |
 | Property | `string? ToggleActionName { get; set; }` | — |
 | Property | `StyleBox? PanelStyle { get; set; }` | — |
@@ -128,12 +161,17 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsOpen { get; }` | — |
 | Property | `IReadOnlyList<string> CommandHistory { get; }` | — |
 | Property | `IReadOnlyList<string> LogLines { get; }` | — |
+| Method | `bool IsGamepadToggleChordTriggered(JoyButton pressedButton, JoyButton primaryButton, JoyButton secondaryButton, Func<JoyButton, bool> isButtonHeld)` | — |
+| Method | `string ApplySuggestionText(string? currentInput, GodotDebugConsoleSuggestion suggestion)` | — |
+| Method | `string FormatBuiltInHelpText(SlashCommandRegistry? registry, Func<SlashCommandDefinition, bool>? visibilityFilter, string? topic)` | — |
 | Method | `string GetPlainTextLog()` | — |
 | Method | `Task<SlashCommandResult> SubmitCommandAsync(string rawInput)` | — |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
+| Method | `void _ShortcutInput(InputEvent event)` | Inherited documentation. |
 | Method | `void _UnhandledInput(InputEvent event)` | Inherited documentation. |
+| Method | `void _UnhandledKeyInput(InputEvent event)` | Inherited documentation. |
 | Method | `void AppendLine(string message, string hexColor)` | — |
 | Method | `void ApplyLabels(GodotDebugConsoleLabels labels)` | — |
 | Method | `void ClearOutput()` | — |
@@ -168,7 +206,9 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName _ShortcutInput` | Cached name for the '_ShortcutInput' method. |
 | Field | `static readonly StringName _UnhandledInput` | Cached name for the '_UnhandledInput' method. |
+| Field | `static readonly StringName _UnhandledKeyInput` | Cached name for the '_UnhandledKeyInput' method. |
 | Field | `static readonly StringName AcceptSelectedSuggestion` | Cached name for the 'AcceptSelectedSuggestion' method. |
 | Field | `static readonly StringName AppendLine` | Cached name for the 'AppendLine' method. |
 | Field | `static readonly StringName ApplyIncrementalOutputUpdate` | Cached name for the 'ApplyIncrementalOutputUpdate' method. |
@@ -181,16 +221,21 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
 | Field | `static readonly StringName ClearOutput` | Cached name for the 'ClearOutput' method. |
 | Field | `static readonly StringName Close` | Cached name for the 'Close' method. |
+| Field | `static readonly StringName ContainsInnerWhitespace` | Cached name for the 'ContainsInnerWhitespace' method. |
 | Field | `static readonly StringName CreateDefaultPanelStyle` | Cached name for the 'CreateDefaultPanelStyle' method. |
+| Field | `static readonly StringName FindLastWhitespaceIndex` | Cached name for the 'FindLastWhitespaceIndex' method. |
 | Field | `static readonly StringName FlushBufferedLinesToOutputView` | Cached name for the 'FlushBufferedLinesToOutputView' method. |
 | Field | `static readonly StringName FocusInputLine` | Cached name for the 'FocusInputLine' method. |
 | Field | `static readonly StringName GetPlainTextLog` | Cached name for the 'GetPlainTextLog' method. |
 | Field | `static readonly StringName HandleOpenKeyInput` | Cached name for the 'HandleOpenKeyInput' method. |
 | Field | `static readonly StringName HasActiveOutputSelection` | Cached name for the 'HasActiveOutputSelection' method. |
 | Field | `static readonly StringName HideSuggestions` | Cached name for the 'HideSuggestions' method. |
+| Field | `static readonly StringName IsActionToggleTriggered` | Cached name for the 'IsActionToggleTriggered' method. |
 | Field | `static readonly StringName IsDefaultToggleKey` | Cached name for the 'IsDefaultToggleKey' method. |
+| Field | `static readonly StringName IsFullLineReplacement` | Cached name for the 'IsFullLineReplacement' method. |
+| Field | `static readonly StringName IsGamepadToggleEventTriggered` | Cached name for the 'IsGamepadToggleEventTriggered' method. |
+| Field | `static readonly StringName IsKeyboardToggleTriggered` | Cached name for the 'IsKeyboardToggleTriggered' method. |
 | Field | `static readonly StringName IsPointInsideConsolePanel` | Cached name for the 'IsPointInsideConsolePanel' method. |
-| Field | `static readonly StringName IsToggleTriggered` | Cached name for the 'IsToggleTriggered' method. |
 | Field | `static readonly StringName MoveSuggestionSelection` | Cached name for the 'MoveSuggestionSelection' method. |
 | Field | `static readonly StringName NavigateHistory` | Cached name for the 'NavigateHistory' method. |
 | Field | `static readonly StringName OnCopyPressed` | Cached name for the 'OnCopyPressed' method. |
@@ -202,7 +247,8 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName RefreshSuggestions` | Cached name for the 'RefreshSuggestions' method. |
 | Field | `static readonly StringName ResolveToggleActionName` | Cached name for the 'ResolveToggleActionName' method. |
 | Field | `static readonly StringName SetButtonText` | Cached name for the 'SetButtonText' method. |
-| Field | `static readonly StringName ShouldConsumeMouseInInput` | Cached name for the 'ShouldConsumeMouseInInput' method. |
+| Field | `static readonly StringName ShouldConsumeOpenInput` | Cached name for the 'ShouldConsumeOpenInput' method. |
+| Field | `static readonly StringName ShouldConsumeOpenMouseButton` | Cached name for the 'ShouldConsumeOpenMouseButton' method. |
 | Field | `static readonly StringName Toggle` | Cached name for the 'Toggle' method. |
 
 ### `GodotDebugConsoleOverlay.PropertyName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-propertyname}
@@ -342,12 +388,31 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string? ArtifactPath { get; init; }` | — |
 | Property | `string? Message { get; init; }` | — |
 
+### `GodotDiagnosticsRootScope` {#type-gframework-godot-acceptance-godotdiagnosticsrootscope}
+
+`public sealed class GodotDiagnosticsRootScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotDiagnosticsRootScope(string rootDirectory, bool isIsolated, bool autoCleanup)` | — |
+| Property | `bool AutoCleanup { get; }` | — |
+| Property | `bool IsDisposed { get; }` | — |
+| Property | `bool IsIsolated { get; }` | — |
+| Property | `string RootDirectory { get; }` | — |
+| Method | `GodotDiagnosticsCoordinator CreateCoordinator(string appVersion, bool? skipEngineLogCollection, string? sessionId)` | — |
+| Method | `void Dispose()` | — |
+
 ### `GodotUiReadabilityProbe` {#type-gframework-godot-acceptance-godotuireadabilityprobe}
 
 `public static class GodotUiReadabilityProbe`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(Control popover, Viewport? viewport, FloatingPopoverGeometryOptions? options)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> AssertButtonChromeFit(Node root, float marginParityTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> AssertNoCollapsedWrappedLabels(Node root, float minWrappedWidthPx, float verticalClipTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> AssertSubpixelSafeBorders(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
+| Method | `string GetControlNodePath(Node node)` | — |
 | Method | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | — |
 | Method | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | — |
 
@@ -380,6 +445,42 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string GeneratedAtUtc { get; init; }` | — |
 | Property | `string Resolution { get; init; }` | — |
 
+### `UiAuditMatrix` {#type-gframework-godot-acceptance-uiauditmatrix}
+
+`public static class UiAuditMatrix`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `IReadOnlyList<GodotTextScalePreset> DefaultTextScalePresets { get; }` | — |
+| Property | `IReadOnlyList<Vector2I> DefaultResolutions { get; }` | — |
+| Method | `float ResolveDefaultScaleFactor(GodotTextScalePreset preset)` | — |
+| Method | `GodotTextScalePreset MapScaleFactorToNearestPreset(float scaleFactor)` | — |
+| Method | `IReadOnlyList<UiAuditMatrixEntry> BuildMatrix(IEnumerable<Vector2I>? resolutions, IEnumerable<float> textScaleFactors)` | — |
+| Method | `IReadOnlyList<UiAuditMatrixEntry> BuildMatrix(IEnumerable<Vector2I>? resolutions, IEnumerable<GodotTextScalePreset>? textScalePresets, Func<GodotTextScalePreset, float>? scaleFactorResolver)` | — |
+| Method | `Task<IReadOnlyList<UiAuditMatrixRunResult<TResult>>> RunMatrixAsync<TResult>(IReadOnlyList<UiAuditMatrixEntry> entries, Func<UiAuditMatrixEntry, CancellationToken, Task<TResult>> runner, CancellationToken cancellationToken)` | — |
+
+### `UiAuditMatrixEntry` {#type-gframework-godot-acceptance-uiauditmatrixentry}
+
+`public sealed class UiAuditMatrixEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiAuditMatrixEntry(Vector2I Resolution, GodotTextScalePreset TextScalePreset, float TextScaleFactor, string Label)` | — |
+| Property | `float TextScaleFactor { get; init; }` | — |
+| Property | `GodotTextScalePreset TextScalePreset { get; init; }` | — |
+| Property | `string Label { get; init; }` | — |
+| Property | `Vector2I Resolution { get; init; }` | — |
+
+### `UiAuditMatrixRunResult<TResult>` {#type-gframework-godot-acceptance-uiauditmatrixrunresult-1}
+
+`public sealed class UiAuditMatrixRunResult<TResult>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiAuditMatrixRunResult(UiAuditMatrixEntry Entry, TResult Result)` | — |
+| Property | `TResult Result { get; init; }` | — |
+| Property | `UiAuditMatrixEntry Entry { get; init; }` | — |
+
 ### `UiAuditScreenEntry` {#type-gframework-godot-acceptance-uiauditscreenentry}
 
 `public sealed class UiAuditScreenEntry`
@@ -410,6 +511,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string Title { get; init; }` | — |
 | Property | `UiContrastSummary Contrast { get; init; }` | — |
 
+### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
+
+`public readonly struct UiBoxMargins`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiBoxMargins(float Left, float Top, float Right, float Bottom)` | — |
+| Property | `float Bottom { get; init; }` | — |
+| Property | `float HorizontalTotal { get; }` | — |
+| Property | `float Left { get; init; }` | — |
+| Property | `float Right { get; init; }` | — |
+| Property | `float Top { get; init; }` | — |
+| Property | `float VerticalTotal { get; }` | — |
+
 ### `UiContrastSummary` {#type-gframework-godot-acceptance-uicontrastsummary}
 
 `public sealed class UiContrastSummary`
@@ -422,6 +537,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int CriticalContrastCount { get; init; }` | — |
 | Property | `int EvaluatedLabels { get; init; }` | — |
 | Property | `int LowContrastCount { get; init; }` | — |
+
+### `UiOverlapCandidate<TTag>` {#type-gframework-godot-acceptance-uioverlapcandidate-1}
+
+`public readonly struct UiOverlapCandidate<TTag>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiOverlapCandidate(TTag Tag, string ScopeKey, Rect2 Rect)` | — |
+| Property | `Rect2 Rect { get; init; }` | — |
+| Property | `string ScopeKey { get; init; }` | — |
+| Property | `TTag Tag { get; init; }` | — |
 
 ### `UiReadabilityAnalyzer` {#type-gframework-godot-acceptance-uireadabilityanalyzer}
 
@@ -437,6 +563,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | — |
 | Method | `double ComputeRelativeLuminance(Color color)` | — |
 | Method | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | — |
+| Method | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(string nodePath, Rect2 popoverRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, FloatingPopoverGeometryOptions? options)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> CheckCollapsedWrappedLabel(string nodePath, string? text, Vector2 actualSize, float requiredContentHeight, int fontSizePx, bool isAutowrapped, bool isScrollable, float minWrappedWidthPx, float verticalClipTolerancePx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> CheckSubpixelSafeBorder(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, float contentScaleFactor, float tolerancePx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> ValidateButtonChromeFit(string nodePath, Vector2 buttonSize, UiBoxMargins normalContentMargins, UiBoxMargins? patchMargins, IReadOnlyDictionary<string, UiBoxMargins>? stateContentMargins, float marginParityTolerancePx)` | — |
+| Method | `IReadOnlyList<ValueTuple<TTag, TTag, float>> FindOverlappingPairs<TTag>(IReadOnlyList<UiOverlapCandidate<TTag>> candidates, float overlapThreshold, Func<TTag, TTag, bool>? isExempt)` | — |
 | Method | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | — |
 | Method | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | — |
 
@@ -459,17 +590,25 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `UiReadabilityOptions()` | — |
+| Property | `bool CheckButtonChromeFit { get; set; }` | — |
+| Property | `bool CheckCollapsedWrappedLabels { get; set; }` | — |
+| Property | `bool CheckSubpixelSafeBorders { get; set; }` | — |
 | Property | `bool DisallowEmptyInteractiveLabels { get; set; }` | — |
 | Property | `bool RequireFocusVisibleOnInteractive { get; set; }` | — |
+| Property | `bool ScopeOverlapsByCanvasLayer { get; set; }` | — |
 | Property | `bool SkipScrollClippedControls { get; set; }` | — |
 | Property | `double CriticalWcagContrast { get; set; }` | — |
 | Property | `double MinBlankLumaStdDev { get; set; }` | — |
 | Property | `double MinNonBlackRatio { get; set; }` | — |
 | Property | `double MinWcagContrast { get; set; }` | — |
 | Property | `double? MaxHudCoveragePercent { get; set; }` | — |
+| Property | `float ButtonChromeMarginParityTolerancePx { get; set; }` | — |
+| Property | `float CollapsedLabelVerticalClipTolerancePx { get; set; }` | — |
 | Property | `float MinButtonHeight { get; set; }` | — |
 | Property | `float MinButtonWidth { get; set; }` | — |
+| Property | `float MinWrappedLabelWidthPx { get; set; }` | — |
 | Property | `float OverlapThreshold { get; set; }` | — |
+| Property | `float SubpixelBorderTolerancePx { get; set; }` | — |
 | Property | `float TruncationTolerancePx { get; set; }` | — |
 | Property | `float ViewportClipTolerancePx { get; set; }` | — |
 | Property | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | — |

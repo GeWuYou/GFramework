@@ -63,6 +63,7 @@ generated: true
 | 构造函数 | `AudioCueOptions()` | — |
 | 属性 | `float GainDb { get; set; }` | 获取或设置附加分贝增益偏移（dB），默认 `0f`。 |
 | 属性 | `float Pan { get; set; }` | 获取或设置可选立体声声像位置（`-1` 最左，`0` 居中，`+1` 最右），默认 `0f`。 |
+| 属性 | `float PitchScaleBias { get; set; }` | 获取或设置附加加性音高倍率偏移（例如 `+0.15f` 表示在基准 `1.0` 音高上额外提升 15%），默认 `0f`。 |
 | 属性 | `float? PitchJitter { get; set; }` | 获取或设置音高对称抖动幅度覆写；为空时使用清单默认值。 |
 | 属性 | `float? VolumeJitterDb { get; set; }` | 获取或设置分贝增益对称抖动幅度覆写；为空时使用清单默认值。 |
 | 属性 | `int? MaxConcurrentSameCue { get; set; }` | 获取或设置同一音效在同声道组内的最大并发上限覆写；为空时使用清单默认值。 |
@@ -1402,6 +1403,7 @@ generated: true
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | — |
+| 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
@@ -1502,6 +1504,7 @@ generated: true
 | 属性 | `bool? AllowBack { get; init; }` | 获取可选的默认返回键关闭策略覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `bool? Modal { get; init; }` | 获取可选的模态覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `bool? PauseWhileVisible { get; init; }` | 获取可选的可见期间暂停策略覆盖值；为 `null` 时沿用路由默认配置。 |
+| 属性 | `bool? PersistentOverlay { get; init; }` | 获取可选的常驻玩法覆盖层标记覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `int? Layer { get; init; }` | 获取可选的视觉层级覆盖值；为 `null` 时沿用路由默认配置。 |
 
 ### `UiOperationResult` {#type-gframework-game-abstractions-ui-uioperationresult}
@@ -1566,6 +1569,7 @@ generated: true
 | 属性 | `bool ContinueProcessingWhenPaused { get; init; }` | — |
 | 属性 | `bool Modal { get; init; }` | — |
 | 属性 | `bool PauseWhileVisible { get; init; }` | — |
+| 属性 | `bool PersistentOverlay { get; init; }` | — |
 | 属性 | `bool RetainInstance { get; init; }` | — |
 | 属性 | `bool? DismissOnScrimClick { get; init; }` | — |
 | 属性 | `bool? ShowScrim { get; init; }` | — |

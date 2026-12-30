@@ -25,4 +25,7 @@ public enum GodotFontRole
 
     /// <summary>HUD 数值与等宽计数显示。</summary>
     NumericHud = 5,
+
+    /// <summary>确认弹窗与系统窗口标题栏（<c>Window.title_font</c> / <c>title_font_size</c>）。</summary>
+    ConfirmDialogTitle = 6,
 }

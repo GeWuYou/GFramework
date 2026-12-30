@@ -8,7 +8,7 @@ namespace GFramework.Godot.Acceptance;
 /// <summary>
 ///     纯托管 UI 可读性几何与像素指标计算内核，与原生场景树解耦，便于单元测试与跨工程复用。
 /// </summary>
-public static class UiReadabilityAnalyzer
+public static partial class UiReadabilityAnalyzer
 {
     private const double NonBlackLumaThreshold = 0.015;
     private const int HudSampleGridAxis = 40;

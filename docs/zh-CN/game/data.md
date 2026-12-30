@@ -250,6 +250,49 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 - **大存档后台序列化**：如果单份存档体积较大、在主线程序列化会掉帧，可将 `VersionedDocumentStore<T>.OffloadSerialization = true`（或 `GuardedDocumentSlot<T>.OffloadSerialization = true` / `SaveCatalogStore<,>.OffloadSerialization = true`），把序列化委托放到后台线程池执行（前提是你传进去的对象在保存完成前不会被主线程继续改动）。
 - **损坏设置文件的只读锁存**：给 `UnifiedSettingsDataRepository` 配置 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 后，一旦设置文件损坏，仓库会锁死为只读（`IsReadOnlyLatched == true`）并拒绝写入，直到玩家明确确认重置并调用 `await ClearReadOnlyLatchAsync(...)`（详见[玩家设置](./setting.md)）。
 
+## 合并后台写入、侧车保护与目录维护 {#coalescing-and-maintenance}
+
+当背包变更、养成属性或高频局内进度短时间内连续触发保存时，可以用 `CoalescingDocumentWriter<T>` 把突发写入汇聚到单一的“最新快照优先（latest-wins）”后台通道中，既避免频繁写盘抖动，又不丢失最终状态：
+
+```csharp
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+
+using var slot = new GuardedDocumentSlot<ProfileDoc>(
+    storage,
+    "profile.json",
+    SerializeProfileUtf8,
+    ParseProfileUtf8)
+{
+    PreserveBackupSnapshot = true,
+    PreserveCorruptSnapshot = true,
+};
+
+// 首次写入前必须先加载并校验槽位状态，让 GuardedDocumentSlot 建立当前指纹基线
+var loadResult = await slot.LoadAsync().ConfigureAwait(false);
+if (loadResult.Status is not (DocumentLoadStatus.Valid or DocumentLoadStatus.Missing))
+{
+    throw new InvalidOperationException($"档案槽位状态为 {loadResult.Status}，恢复确认前不可启动后台自动保存。");
+}
+
+await using var writer = CoalescingDocumentWriter.ForSlot(
+    slot,
+    onWriteError: ex => logger.LogWarning(ex, "后台档案保存失败。"));
+
+// 始终传入不可变或深拷贝快照；尚未开始落盘的中间状态会自动合并为最新一份
+writer.Enqueue(state.CaptureImmutableProfileSnapshot());
+
+// 切场景或退出前等待截至当前的所有入队写入落盘
+await writer.FlushPendingWritesAsync().ConfigureAwait(false);
+```
+
+- **快照所有权与优雅停机**：传入 `Enqueue` 的对象必须不可变或已独立深拷贝，避免主线程后续修改与后台序列化并发竞争。退出流程中调用 `await writer.DisposeAsync()` 可优雅排空最后一份待写快照（若未配置 `onWriteError` 回调，未观测的最终写入异常会在 `DisposeAsync` 中抛出）；同步 `Dispose()` 会立即取消在途写入而不阻塞 UI 线程。
+- **可选 `.bak` 与 `.corrupt` 侧车保护**：在 `VersionedDocumentStore<T>` 或 `GuardedDocumentSlot<T>` 上开启 `PreserveBackupSnapshot` 与 `PreserveCorruptSnapshot` 后，覆盖前会尽力保留最近一次有效副本到 `<key>.bak`（可通过 `LoadBackupAsync` 读取），遇到损坏字节时会尽力留存到 `<key>.corrupt`，且侧车写入失败不会阻断主流程回退。
+- **多槽位目录维护（`SaveCatalogStore<TEntry, TPayload>`）**：
+  - 使用 `SaveCatalogStoreCodec.CreateJsonEnvelopeUtf8(...)` 可在目录 JSON 中保存可选 `SaveCatalogHeader`（`FormatVersion`、`ActiveSlotId`、`UpdatedAtUtc`、`Metadata`），同时向后兼容旧版裸数组目录。
+  - 通过 `UpdateEntryMetadataAsync`（严格按序校验载荷键不可改名或仅改大小写）与 `UpdateCatalogHeaderAsync` 仅更新目录索引，无需重写大体积载荷文件。
+  - 通过 `MaxEntries`、`IsPinnedPredicate` 与 `EvictionOrderComparer` 配置自动或显式（`ApplyRetentionAsync`）保留淘汰；配置 `PayloadMigrationGraph` + `PayloadTargetVersion` 在读档时透明迁移槽位载荷；调用 `SweepOrphanPayloadsAsync`（清理前会在并发锁下重新刷新存储目录，且在目录损坏时拒绝清理）安全回收孤立载荷文件。
+
 ## 常见踩坑 {#common-pitfalls}
 
 ::: warning 坑 1：把损坏存档直接用默认值覆盖回去
@@ -268,8 +311,9 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 | `JsonSaveDocumentCodec` | `GFramework.Game.Data` | 严格 UTF-8 JSON 信封与 DTO 编解码器，强制零反射 `IJsonTypeInfoResolver` / `JsonTypeInfo<T>` |
 | `SaveMigrationGraph` | `GFramework.Game.Data` | 单调最短路径的存档结构升级/降级规划与转换器 |
 | `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹校验、可选 `SaveMigrationGraph` 与后台 `OffloadSerialization` 的单文件 UTF-8/文本存储 |
-| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护最近一次 `Observed` 指纹状态 |
-| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 支持 UTF-8/文本编解码的目录索引 + 多槽位载荷事务式存储 |
+| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护最近一次 `Observed` 指纹状态及可选 `.bak`/`.corrupt` 侧车副本 |
+| `CoalescingDocumentWriter<T>` | `GFramework.Game.Data` | 单通道最新快照优先的后台合并写入器，支持 `FlushPendingWritesAsync` 与优雅 `DisposeAsync` 排空 |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 内置并发门控的多槽位目录存储器，支持 `SaveCatalogHeader`、仅元数据更新、固定槽位保留淘汰、载荷迁移图与孤立文件清理 |
 | `GuardedSaveWorkflow` | `GFramework.Game.Data` | 通用多槽位异构文档守卫工作流，支持统一加载、恢复巡检与两阶段结算 |
 | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | 主档案 + 局内断点自动保存合并、代际安全结算与附加命名槽位 |
 
