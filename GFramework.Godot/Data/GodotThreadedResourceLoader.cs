@@ -86,25 +86,28 @@ public sealed class GodotThreadedResourceLoader
         }
 
         // 在启动单飞任务前先登记取消回调：即使在首次同步轮询内立即取消，若已无其他等待者也能即时取消内部轮询令牌。
-        using var cancelRegistration = cancellationToken.CanBeCanceled
+        var cancelRegistration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(ReleaseOnce)
             : default;
 
-        if (isOwner)
-        {
-            _ = ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode);
-        }
-
         object? loaded;
-        try
+        await using (cancelRegistration.ConfigureAwait(true))
         {
-            loaded = await (cancellationToken.CanBeCanceled
-                ? inFlight.Task.WaitAsync(cancellationToken)
-                : inFlight.Task).ConfigureAwait(true);
-        }
-        finally
-        {
-            ReleaseOnce();
+            if (isOwner)
+            {
+                _ = ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode);
+            }
+
+            try
+            {
+                loaded = await (cancellationToken.CanBeCanceled
+                    ? inFlight.Task.WaitAsync(cancellationToken)
+                    : inFlight.Task).ConfigureAwait(true);
+            }
+            finally
+            {
+                ReleaseOnce();
+            }
         }
 
         return ValidateLoadedResource<TResource>(normalizedPath, loaded, progress);

@@ -268,7 +268,7 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         setter(from);
         var tween = CreateTween()
             .SetPauseMode(Tween.TweenPauseMode.Process)
-            .SetIgnoreTimeScale(true)
+            .SetIgnoreTimeScale(ignore: true)
             .SetEase(Tween.EaseType.InOut)
             .SetTrans(Tween.TransitionType.Cubic);
         var finishedCallable = Callable.From(() => done.TrySetResult());

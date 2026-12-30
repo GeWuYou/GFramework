@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GFramework.Godot.Vfx.Choreography;
 using GFramework.Godot.Vfx.Rendering;
 using GFramework.Godot.Vfx.Text;
@@ -89,11 +90,11 @@ public sealed class VfxAndCameraEnhancementsTests
     {
         var calls = new List<string>();
         GodotMultiMesh2DBuffer.ConfigureMultiMeshLayout(
-            count => calls.Add($"InstanceCount={count}"),
+            count => calls.Add(string.Create(CultureInfo.InvariantCulture, $"InstanceCount={count}")),
             format => calls.Add($"TransformFormat={format}"),
             colors => calls.Add($"UseColors={colors}"),
             customData => calls.Add($"UseCustomData={customData}"),
-            visible => calls.Add($"VisibleInstanceCount={visible}"),
+            visible => calls.Add(string.Create(CultureInfo.InvariantCulture, $"VisibleInstanceCount={visible}")),
             initialCapacity: 64,
             useColors: true,
             useCustomData: true);

@@ -165,8 +165,8 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         var (succeeded, resolvedQuota) = ExecuteOnMainThread(
             static () => SteamRemoteStorage.GetQuota(out var totalBytes, out var availableBytes)
                 ? (true, new SteamCloudQuota(totalBytes, availableBytes))
-                : (false, default(SteamCloudQuota)),
-            fallback: (false, default(SteamCloudQuota)),
+                : (false, default),
+            fallback: (false, default),
             operationLabel: "GetQuota");
         quota = resolvedQuota;
         return succeeded;

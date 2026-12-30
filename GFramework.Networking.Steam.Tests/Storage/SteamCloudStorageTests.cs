@@ -210,7 +210,6 @@ public sealed partial class SteamCloudStorageTests
     ///     验证 <see cref="SteamworksRemoteStorage" /> 在后台线程调用时通过 <see cref="SteamMainThreadDispatcher" />
     ///     封送回 Steam 主线程执行原生委托。
     /// </summary>
-    /// <returns>异步测试任务。</returns>
     [Test]
     public void SteamworksRemoteStorage_ExecuteOnMainThread_ShouldMarshalBackgroundCallsToOwnerThread()
     {

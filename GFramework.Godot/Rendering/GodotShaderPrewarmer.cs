@@ -84,7 +84,9 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         if (_pending.Count == 0)
         {
             Volatile.Write(ref _running, 0);
+            _scheduledAttachGeneration = 0;
             StopPrewarmSubscription();
+            DisposeTemporaryQuad();
             PrewarmCompleted?.Invoke(this, EventArgs.Empty);
             return;
         }
@@ -212,7 +214,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
 
     /// <summary>
     ///     判定延迟挂载回调执行时应忽略旧代次、释放孤儿节点还是正式挂载（纯托管可测试辅助）。
-    ///     陈旧代次回调必须直接忽略而不得销毁已被新代次接管的临时四边形。
+    ///     陈旧代次回调必须直接忽略而不得销毁已被新代次接管的临时四边形；空列表重启会由启动路径主动释放未用四边形。
     /// </summary>
     /// <param name="scheduledGeneration">排队时捕获的代次。</param>
     /// <param name="currentGeneration">节点当前代次。</param>

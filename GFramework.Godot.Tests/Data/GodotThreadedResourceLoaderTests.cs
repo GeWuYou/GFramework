@@ -136,8 +136,8 @@ public sealed class GodotThreadedResourceLoaderTests
 
         using var callerACts = new CancellationTokenSource();
         var taskA = loader.LoadAsync<FakeSceneResource>("res://scenes/level1.tscn", cancellationToken: callerACts.Token);
-        await pollStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-        var taskB = loader.LoadAsync<FakeSceneResource>(" res://scenes\\level1.tscn ");
+        await pollStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var taskB = loader.LoadAsync<FakeSceneResource>(" res://scenes\\level1.tscn ", cancellationToken: CancellationToken.None);
 
         await callerACts.CancelAsync().ConfigureAwait(false);
         _ = await Assert.CatchAsync<OperationCanceledException>(() => taskA).ConfigureAwait(false);

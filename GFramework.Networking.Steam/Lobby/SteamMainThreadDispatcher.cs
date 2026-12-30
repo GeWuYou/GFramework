@@ -96,7 +96,7 @@ internal sealed class SteamMainThreadDispatcher
         {
             if (Interlocked.CompareExchange(ref workState, WorkStateRunning, WorkStatePending) != WorkStatePending)
             {
-                completion.TrySetCanceled();
+                completion.TrySetCanceled(lifetimeToken);
                 return;
             }
 
@@ -149,16 +149,17 @@ internal sealed class SteamMainThreadDispatcher
 
         var lifetimeToken = CaptureLifetimeToken();
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
-        linkedCts.Token.ThrowIfCancellationRequested();
+        var linkedToken = linkedCts.Token;
+        linkedToken.ThrowIfCancellationRequested();
 
         var workState = WorkStatePending;
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingActions.Enqueue(() =>
         {
-            if (linkedCts.IsCancellationRequested ||
+            if (linkedToken.IsCancellationRequested ||
                 Interlocked.CompareExchange(ref workState, WorkStateRunning, WorkStatePending) != WorkStatePending)
             {
-                completion.TrySetCanceled();
+                completion.TrySetCanceled(linkedToken);
                 return;
             }
 
@@ -174,7 +175,7 @@ internal sealed class SteamMainThreadDispatcher
 
         try
         {
-            return await completion.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+            return await completion.Task.WaitAsync(linkedToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

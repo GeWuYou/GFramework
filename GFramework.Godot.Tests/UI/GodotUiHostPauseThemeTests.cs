@@ -504,6 +504,10 @@ public sealed class GodotUiHostPauseThemeTests
             Assert.That(
                 GodotShaderPrewarmer.EvaluateDeferredAttach(scheduledGeneration: 2, currentGeneration: 2, isValidInTree: false, isRunning: true),
                 Is.EqualTo(GodotShaderPrewarmer.DeferredAttachDecision.DisposeOrphan));
+            // 紧随非空启动之后的空列表启动将代次推进至 3 并停机，旧代次 1/2 回调均应安全忽略而由空启动路径即时释放临时四边形。
+            Assert.That(
+                GodotShaderPrewarmer.EvaluateDeferredAttach(scheduledGeneration: 2, currentGeneration: 3, isValidInTree: true, isRunning: false),
+                Is.EqualTo(GodotShaderPrewarmer.DeferredAttachDecision.IgnoreStale));
             Assert.That(
                 GodotShaderPrewarmer.ShouldProcessDeferredStep(scheduledGeneration: 1, currentGeneration: 2, isRunning: true),
                 Is.False);

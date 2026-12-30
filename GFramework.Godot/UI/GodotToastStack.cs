@@ -340,7 +340,7 @@ public partial class GodotToastStack : CanvasLayer
         {
             _cards[id] = entry.Card with
             {
-                LastVisualState = entry.VisualState
+                LastVisualState = entry.VisualState,
             };
         }
     }

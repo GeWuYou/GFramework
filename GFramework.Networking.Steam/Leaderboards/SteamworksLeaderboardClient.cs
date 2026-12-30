@@ -148,7 +148,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownToken);
         timeoutCts.CancelAfter(_operationTimeout);
 
-        var dispatch = await _mainThreadDispatcher.InvokeAsync<(bool Started, IDisposable? Handle, Task<TResult>? Completion, TResult Immediate)>(
+        var (Started, Handle, Completion, Immediate) = await _mainThreadDispatcher.InvokeAsync<(bool Started, IDisposable? Handle, Task<TResult>? Completion, TResult Immediate)>(
             () =>
             {
                 if (!IsAvailable)
@@ -168,18 +168,18 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             },
             timeoutCts.Token).ConfigureAwait(false);
 
-        if (!dispatch.Started || dispatch.Handle is null || dispatch.Completion is null)
+        if (!Started || Handle is null || Completion is null)
         {
-            return dispatch.Immediate;
+            return Immediate;
         }
 
         try
         {
-            return await dispatch.Completion.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            return await Completion.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         finally
         {
-            ReleaseCallResult(dispatch.Handle);
+            ReleaseCallResult(Handle);
         }
     }
 
@@ -383,7 +383,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         var tcs = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // 将全部 SteamUserStats 原生调用与 CallResult.Create/Set 封送回 Steam 主线程，避免 ConfigureAwait(false) 后在线程池调用原生接口。
-        var dispatch = await _mainThreadDispatcher.InvokeAsync<(bool Started, CallResult<TNative>? Handle, TResult Immediate)>(
+        var (Started, Handle, Immediate) = await _mainThreadDispatcher.InvokeAsync<(bool Started, CallResult<TNative>? Handle, TResult Immediate)>(
             () =>
             {
                 if (!IsAvailable)
@@ -414,9 +414,9 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             },
             timeoutCts.Token).ConfigureAwait(false);
 
-        if (!dispatch.Started || dispatch.Handle is null)
+        if (!Started || Handle is null)
         {
-            return dispatch.Immediate;
+            return Immediate;
         }
 
         try
@@ -425,12 +425,12 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         }
         catch
         {
-            CancelCallResult(dispatch.Handle);
+            CancelCallResult(Handle);
             throw;
         }
         finally
         {
-            ReleaseCallResult(dispatch.Handle);
+            ReleaseCallResult(Handle);
         }
     }
 

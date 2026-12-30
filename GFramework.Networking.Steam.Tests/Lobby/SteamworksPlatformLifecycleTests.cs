@@ -249,8 +249,8 @@ public sealed class SteamworksPlatformLifecycleTests
         Assert.That(abandonedExecuted, Is.Zero);
 
         // 若主线程在超时前已进入 Running，调用方应等待其完成并拿到实际结果而非出现“报超时却已生效”分裂。
-        using var started = new ManualResetEventSlim(false);
-        using var allowFinish = new ManualResetEventSlim(false);
+        using var started = new ManualResetEventSlim(initialState: false);
+        using var allowFinish = new ManualResetEventSlim(initialState: false);
         var inFlightResult = 0;
         var inFlightThread = new Thread(() =>
         {
