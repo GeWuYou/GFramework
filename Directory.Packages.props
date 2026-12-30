@@ -30,7 +30,7 @@
         <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="1.1.4"/>
         <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.SourceGenerators.Testing" Version="1.1.4"/>
         <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0"/>
-        <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21"/>
+        <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.23"/>
 
         <!-- Engine, ECS, Modding & Serialization -->
         <PackageVersion Include="Arch" Version="2.2.0"/>
