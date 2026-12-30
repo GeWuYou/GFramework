@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import hashlib
+import importlib
+import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
@@ -14,7 +18,10 @@ from . import (
     audio_gate,
     auto_tag_cli,
     bake_ui_chrome,
+    docs_gate,
     edition_strip,
+    export_hygiene_gate,
+    font_glyph_check,
     localization,
     localization_hygiene,
     localization_ref_check,
@@ -25,6 +32,63 @@ from . import (
 )
 from .config_models import GameToolsConfig
 from .toolchain import ToolError
+
+_MODULE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_ATTR_PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
+
+
+def load_extra_rules(root: Path, specs: tuple[str, ...]) -> list[Any]:
+    """Load declarative ``extra_rules`` hooks from ``module:callable`` or ``rel/path.py:callable`` specs."""
+    if not specs:
+        return []
+    resolved_root = root.resolve()
+    loaded: list[Any] = []
+    for raw_spec in specs:
+        spec = raw_spec.strip()
+        if ":" not in spec:
+            raise ToolError(
+                f"Invalid extra_rules hook {raw_spec!r}: expected 'module.path:callable' or 'relative/script.py:callable'."
+            )
+        target, attr_path = spec.rsplit(":", 1)
+        target = target.strip()
+        attr_path = attr_path.strip()
+        if not target or not _ATTR_PATH_RE.fullmatch(attr_path):
+            raise ToolError(f"Invalid extra_rules hook {raw_spec!r}: malformed module/path or callable name.")
+
+        if target.endswith(".py") or "/" in target or "\\" in target:
+            norm_rel = target.replace("\\", "/")
+            rel_path = Path(norm_rel)
+            if rel_path.is_absolute() or (len(norm_rel) >= 2 and norm_rel[1] == ":") or ".." in rel_path.parts:
+                raise ToolError(f"extra_rules script path {target!r} must be relative and stay within repository root.")
+            script_path = (resolved_root / rel_path).resolve()
+            if not script_path.is_relative_to(resolved_root):
+                raise ToolError(f"extra_rules script path {target!r} escapes repository root '{resolved_root}'.")
+            if not script_path.is_file():
+                raise ToolError(f"extra_rules script not found: {script_path}")
+            digest = hashlib.sha256(str(script_path).encode("utf-8")).hexdigest()[:12]
+            mod_name = f"_gft_extra_rule_{digest}"
+            mod_spec = importlib.util.spec_from_file_location(mod_name, script_path)
+            if mod_spec is None or mod_spec.loader is None:
+                raise ToolError(f"Failed to load Python module spec from {script_path}.")
+            module = importlib.util.module_from_spec(mod_spec)
+            mod_spec.loader.exec_module(module)
+        else:
+            if not _MODULE_IDENT_RE.fullmatch(target):
+                raise ToolError(f"Invalid extra_rules Python module name: {target!r}.")
+            try:
+                module = importlib.import_module(target)
+            except ImportError as exc:
+                raise ToolError(f"Failed to import extra_rules module {target!r}: {exc}") from exc
+
+        obj: Any = module
+        for attr in attr_path.split("."):
+            if not hasattr(obj, attr):
+                raise ToolError(f"extra_rules callable {attr_path!r} not found in {target!r}.")
+            obj = getattr(obj, attr)
+        if not callable(obj):
+            raise ToolError(f"extra_rules target {raw_spec!r} is not callable.")
+        loaded.append(obj)
+    return loaded
 
 
 def run_check_file_size(
@@ -163,6 +227,9 @@ def run_check_localization(
             ref_kwargs["call_heads"] = loc_cfg.call_heads
         if check_unused_keys or loc_cfg.check_unused_keys:
             ref_kwargs["check_unused_keys"] = True
+        if loc_cfg.extra_scan_dirs:
+            ref_kwargs["extra_scan_dirs"] = loc_cfg.extra_scan_dirs
+        ref_kwargs.setdefault("scan_scene_and_yaml", loc_cfg.scan_scene_and_yaml)
         ref_diags, ref_stats = localization_ref_check.check_localization_references(
             cfg.root, manifest_path, localization_ref_check.LocalizationRefCheckConfig(**ref_kwargs)
         )
@@ -244,13 +311,22 @@ def run_check_l10n_hygiene(
     kwargs: dict[str, Any] = {
         "source_dirs": source_dirs,
         "check_ascii_words": not (han_only or hyg.han_only),
+        "check_orphan_po_keys": hyg.check_orphan_po_keys,
+        "dynamic_key_patterns": hyg.dynamic_key_patterns,
+        "check_hardcoded_cjk": hyg.check_hardcoded_cjk,
+        "allowed_cjk_literals": hyg.allowed_cjk_literals,
+        "excluded_cjk_prefixes": hyg.excluded_cjk_prefixes,
+        "cjk_bridge_files": hyg.cjk_bridge_files,
+        "scan_scene_and_yaml_for_orphans": hyg.scan_scene_and_yaml_for_orphans,
     }
     if hyg.allow_key_prefixes:
         kwargs["allow_key_prefixes"] = hyg.allow_key_prefixes
+    extra_rule_fns = load_extra_rules(cfg.root, hyg.extra_rules)
     diags, stats = localization_hygiene.check_localization_hygiene(
         cfg.root,
         effective_manifest,
         localization_hygiene.LocalizationHygieneConfig(**kwargs),
+        extra_rules=extra_rule_fns or None,
     )
     if as_json:
         print(json.dumps({
@@ -269,7 +345,7 @@ def run_check_l10n_hygiene(
 
 
 def run_check_ui_theme(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
-    """Run Godot UI theme discipline checks honoring allowlists and disabled rule codes."""
+    """Run Godot UI theme discipline checks honoring allowlists, disabled rules, C# UIT* rules, and extra_rules."""
     th = cfg.gates.ui_theme
     scene_dirs = th.scene_dirs or cfg.paths.ui_scenes or (cfg.project.godot_project_dir,)
     theme_files = th.theme_files or ((cfg.paths.ui_theme_path,) if cfg.paths.ui_theme_path else ())
@@ -278,8 +354,17 @@ def run_check_ui_theme(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         theme_files=theme_files,
         max_inline_overrides_per_scene=th.max_inline_overrides,
         min_font_size_px=th.min_font_size,
+        source_dirs=th.source_dirs,
+        tokens_file=th.tokens_file,
+        theme_facade_files=th.theme_facade_files,
+        style_facade_files=th.style_facade_files,
+        forbid_inline_colors=th.forbid_inline_colors,
+        color_allowlist=th.color_allowlist,
+        check_cs_variations=th.check_cs_variations,
+        forbid_reduced_motion_false=th.forbid_reduced_motion_false,
     )
-    diags, stats = ui_theme_gate.check_ui_theme_gate(cfg.root, theme_cfg)
+    extra_rule_fns = load_extra_rules(cfg.root, th.extra_rules)
+    diags, stats = ui_theme_gate.check_ui_theme_gate(cfg.root, theme_cfg, extra_rules=extra_rule_fns or None)
     allowset = set(th.allowlist)
     disabled = set(th.disabled_rules)
     if allowset or disabled:
@@ -338,8 +423,16 @@ def run_check_ui_chrome(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
             nine_slice_assets=nine_slice_assets,
             required_assets=required_assets,
             alpha_bleed_threshold=alpha_bleed_threshold,
+            check_button_state_parity=ch.check_button_state_parity,
+            parity_theme_files=ch.parity_theme_files,
+            button_variations=ch.button_variations,
+            min_scroll_right_padding=ch.min_scroll_right_padding,
+            forbid_flat_button_overrides=ch.forbid_flat_button_overrides,
+            source_dirs=ch.source_dirs,
+            flat_button_allowlist=ch.flat_button_allowlist,
         )
-        diags, stats = ui_chrome_gate.check_ui_chrome_gate(cfg.root, gate_cfg)
+        extra_rule_fns = load_extra_rules(cfg.root, ch.extra_rules)
+        diags, stats = ui_chrome_gate.check_ui_chrome_gate(cfg.root, gate_cfg, extra_rules=extra_rule_fns or None)
     except (FileNotFoundError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
         if as_json:
             print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
@@ -364,27 +457,47 @@ def run_check_ui_chrome(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
 
 
 def run_check_ui_layout(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
-    """Run UIL001..UIL004 static Godot scene and C# layout safety guards."""
+    """Run UIL001..UIL004, optional UIM001..UIM003 modal/input guards, and configured extra_rules."""
     lay = cfg.gates.ui_layout
     scene_dirs = lay.scene_dirs or cfg.paths.ui_scenes or (cfg.project.godot_project_dir,)
     source_dirs = lay.source_dirs or (cfg.project.godot_project_dir,)
-    argv = [
-        "--root", str(cfg.root),
-        "--max-min-width", str(lay.max_min_width),
-        "--max-min-height", str(lay.max_min_height),
-        "--max-unwrapped-chars", str(lay.max_unwrapped_chars),
-    ]
-    for s in scene_dirs:
-        argv.extend(["--scene-dir", s])
-    for s in source_dirs:
-        argv.extend(["--source-dir", s])
+    layout_cfg = ui_layout_guards.UiLayoutGuardConfig(
+        scene_dirs=scene_dirs,
+        source_dirs=source_dirs,
+        max_custom_min_width=lay.max_min_width,
+        max_custom_min_height=lay.max_min_height,
+        max_unwrapped_label_chars=lay.max_unwrapped_chars,
+        check_modal_input_guards=lay.check_modal_input_guards,
+        modal_show_methods=lay.modal_show_methods,
+        modal_signature_files=lay.modal_signature_files,
+        modal_ticking_tokens=lay.modal_ticking_tokens,
+        escape_handler_excluded_prefixes=lay.escape_handler_excluded_prefixes,
+        escape_handler_allowlist=lay.escape_handler_allowlist,
+        escape_consumed_patterns=lay.escape_consumed_patterns,
+    )
+    extra_rule_fns = load_extra_rules(cfg.root, lay.extra_rules)
+    diags, stats = ui_layout_guards.check_ui_layout_guards(cfg.root, layout_cfg, extra_rules=extra_rule_fns or None)
     if as_json:
-        argv.append("--json")
-    return ui_layout_guards.cli_main(argv)
+        print(json.dumps({
+            "verdict": "pass" if not diags else "fail",
+            "stats": stats,
+            "diagnostics": [
+                {"path": d.path, "line": d.line, "code": d.code, "message": d.message}
+                for d in diags
+            ],
+        }, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            print(f"{d.path}:{d.line}:1: {d.code} {d.message}", file=sys.stderr)
+        print(
+            f"UiLayoutGuards: {stats['scenesScanned']} scenes, {stats['csFilesScanned']} C# files, "
+            f"{len(diags)} violation(s)."
+        )
+    return 0 if not diags else 1
 
 
 def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
-    """Run AUD001..AUD006 WAV/compressed audio quality and cue manifest checks."""
+    """Run AUD001..AUD006 WAV/compressed audio quality, manifest checks, and configured extra_rules."""
     aud = cfg.gates.audio
     audio_dirs = aud.audio_dirs or (cfg.paths.audio_dir,)
     kwargs: dict[str, Any] = {
@@ -395,7 +508,12 @@ def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
     }
     if aud.max_file_size_bytes is not None:
         kwargs["max_file_size_bytes"] = aud.max_file_size_bytes
-    diags, stats = audio_gate.check_audio_gate(cfg.root, audio_gate.AudioGateConfig(**kwargs))
+    extra_rule_fns = load_extra_rules(cfg.root, aud.extra_rules)
+    diags, stats = audio_gate.check_audio_gate(
+        cfg.root,
+        audio_gate.AudioGateConfig(**kwargs),
+        extra_rules=extra_rule_fns or None,
+    )
     if as_json:
         print(json.dumps({
             "verdict": "pass" if not diags else "fail",
@@ -407,6 +525,198 @@ def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
             print(f"{d.path}:1:1: {d.code} {d.message}", file=sys.stderr)
         print(f"AudioGate: {stats['audioFilesScanned']} file(s), {stats['wavFilesAnalyzed']} WAV analyzed, {len(diags)} violation(s).")
     return 0 if not diags else 1
+
+
+def run_check_font_glyphs(
+    cfg: GameToolsConfig | None,
+    *,
+    root: Path,
+    locale_dir: Path | None = None,
+    font_stacks: tuple[tuple[str, ...], ...] = (),
+    reject_emoji: bool | None = None,
+    as_json: bool = False,
+) -> int:
+    """Run pure-Python font cmap glyph coverage and emoji checks on .po localization catalogs."""
+    effective_root = cfg.root if cfg is not None else root.resolve()
+    fg = cfg.gates.font_glyphs if cfg is not None else None
+    effective_stacks = font_stacks or (fg.font_stacks if fg is not None else ())
+    if not effective_stacks:
+        raise ToolError(
+            "check-font-glyphs requires --font-stack (comma-separated font paths) or [gates.font_glyphs].font_stacks."
+        )
+    if locale_dir is not None:
+        resolved_loc = locale_dir if locale_dir.is_absolute() else (effective_root / locale_dir)
+    elif fg is not None and fg.locale_dir:
+        resolved_loc = effective_root / fg.locale_dir
+    elif cfg is not None:
+        resolved_loc = cfg.resolve_path(cfg.paths.locale_dir)
+    else:
+        resolved_loc = effective_root / "game/localization"
+    effective_reject_emoji = (
+        reject_emoji if reject_emoji is not None else (fg.reject_emoji if fg is not None else True)
+    )
+    diags = font_glyph_check.check_font_glyph_coverage(
+        effective_root,
+        resolved_loc,
+        effective_stacks,
+        reject_emoji=effective_reject_emoji,
+    )
+    if as_json:
+        print(json.dumps({
+            "verdict": "pass" if not diags else "fail",
+            "stats": {"fontStacks": len(effective_stacks), "violations": len(diags)},
+            "diagnostics": [
+                {"path": d.file, "line": d.line, "column": d.column, "code": d.code, "message": d.message}
+                for d in diags
+            ],
+        }, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            print(d.format_line(), file=sys.stderr)
+        print(f"FontGlyphCheck: {len(effective_stacks)} stack(s), {len(diags)} violation(s).")
+    return 0 if not diags else 1
+
+
+def run_check_export_hygiene(
+    cfg: GameToolsConfig | None,
+    *,
+    root: Path,
+    presets: str | None = None,
+    required_presets: tuple[str, ...] = (),
+    required_exclude_tokens: tuple[str, ...] = (),
+    forbid_console_wrapper: bool | None = None,
+    require_company_and_copyright: bool | None = None,
+    artifact_dirs: tuple[str, ...] = (),
+    pck_paths: tuple[str, ...] = (),
+    forbidden_pck_markers: tuple[str, ...] = (),
+    forbidden_pck_path_patterns: tuple[str, ...] = (),
+    as_json: bool = False,
+) -> int:
+    """Run EXP001..EXP003 export_presets.cfg, artifact leak, and GDPC .pck forensic checks."""
+    effective_root = cfg.root if cfg is not None else root.resolve()
+    eh = cfg.gates.export_hygiene if cfg is not None else None
+    gate_cfg = export_hygiene_gate.ExportHygieneConfig(
+        godot_project_dir=cfg.project.godot_project_dir if cfg is not None else "game",
+        presets_path=presets if presets is not None else (eh.presets_path if eh is not None else None),
+        required_presets=required_presets or (eh.required_presets if eh is not None else ()),
+        required_exclude_tokens=required_exclude_tokens or (eh.required_exclude_tokens if eh is not None else ()),
+        forbid_console_wrapper=(
+            forbid_console_wrapper
+            if forbid_console_wrapper is not None
+            else (eh.forbid_console_wrapper if eh is not None else False)
+        ),
+        require_company_and_copyright=(
+            require_company_and_copyright
+            if require_company_and_copyright is not None
+            else (eh.require_company_and_copyright if eh is not None else False)
+        ),
+        artifact_dirs=artifact_dirs or (eh.artifact_dirs if eh is not None else ()),
+        forbidden_suffixes=cfg.export.forbidden_suffixes if cfg is not None else (".pdb", ".xml"),
+        forbidden_filenames=(
+            cfg.export.forbidden_filenames
+            if cfg is not None
+            else ("steam_appid.txt", "art_manifest.json", "SOURCE.md")
+        ),
+        forbidden_rel_suffixes=cfg.export.forbidden_rel_suffixes if cfg is not None else ("assets/source.md",),
+        pck_paths=pck_paths or (eh.pck_paths if eh is not None else ()),
+        forbidden_pck_markers=forbidden_pck_markers or (eh.forbidden_pck_markers if eh is not None else ()),
+        forbidden_pck_path_patterns=(
+            forbidden_pck_path_patterns or (eh.forbidden_pck_path_patterns if eh is not None else ())
+        ),
+        scan_artifact_pcks=eh.scan_artifact_pcks if eh is not None else True,
+    )
+    diags, stats = export_hygiene_gate.check_export_hygiene(effective_root, gate_cfg)
+    if as_json:
+        print(json.dumps({
+            "verdict": "pass" if not diags else "fail",
+            "stats": stats,
+            "diagnostics": [
+                {"path": d.path, "line": d.line, "code": d.code, "message": d.message}
+                for d in diags
+            ],
+        }, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            print(f"{d.path}:{d.line}:1: {d.code} {d.message}", file=sys.stderr)
+        print(
+            f"ExportHygiene: {stats['presetsChecked']} preset(s), {stats['artifactDirsScanned']} artifact dir(s), "
+            f"{stats['pckArchivesScanned']} .pck archive(s), {len(diags)} violation(s)."
+        )
+    return 0 if not diags else 1
+
+
+def run_check_docs(
+    cfg: GameToolsConfig | None,
+    *,
+    root: Path,
+    max_total_bytes: int | None = None,
+    max_handwritten_bytes: int | None = None,
+    max_line_chars: int | None = None,
+    max_paragraph_chars: int | None = None,
+    fail_on_warnings: bool | None = None,
+    as_json: bool = False,
+) -> int:
+    """Run pure-stdlib DOC001..DOC006 documentation hygiene, link/anchor, budget, SSOT, and topology checks."""
+    effective_root = cfg.root if cfg is not None else root.resolve()
+    dc = cfg.gates.docs if cfg is not None else None
+    gate_cfg = docs_gate.DocsGateConfig(
+        agents_file=dc.agents_file if dc is not None else "AGENTS.md",
+        docs_dir=dc.docs_dir if dc is not None else "docs",
+        archive_dir=dc.archive_dir if dc is not None else "docs/archive",
+        skills_dir=dc.skills_dir if dc is not None else ".agents/skills",
+        entrypoint_docs=dc.entrypoint_docs if dc is not None else docs_gate.DEFAULT_ENTRYPOINT_DOCS,
+        repo_path_prefixes=dc.repo_path_prefixes if dc is not None else docs_gate.DEFAULT_REPO_PATH_PREFIXES,
+        max_total_bytes=max_total_bytes if max_total_bytes is not None else (dc.max_total_bytes if dc is not None else 12288),
+        max_handwritten_bytes=(
+            max_handwritten_bytes
+            if max_handwritten_bytes is not None
+            else (dc.max_handwritten_bytes if dc is not None else 8192)
+        ),
+        max_line_chars=max_line_chars if max_line_chars is not None else (dc.max_line_chars if dc is not None else 350),
+        max_paragraph_chars=(
+            max_paragraph_chars
+            if max_paragraph_chars is not None
+            else (dc.max_paragraph_chars if dc is not None else 1600)
+        ),
+        max_binary_file_bytes=dc.max_binary_file_bytes if dc is not None else (2 * 1024 * 1024),
+        archive_banner_marker=dc.archive_banner_marker if dc is not None else "",
+        ssot=dc.ssot if dc is not None else (),
+        banned_stale_terms=dc.banned_stale_terms if dc is not None else (),
+        expected_gate_ranges=dc.expected_gate_ranges if dc is not None else {},
+        check_ci_wheel_parity=dc.check_ci_wheel_parity if dc is not None else True,
+        check_editorconfig_parity=dc.check_editorconfig_parity if dc is not None else True,
+        check_orphan_docs=dc.check_orphan_docs if dc is not None else True,
+        orphan_allowlist=dc.orphan_allowlist if dc is not None else (),
+        check_ai_index_offline=dc.check_ai_index_offline if dc is not None else True,
+        fail_on_warnings=fail_on_warnings if fail_on_warnings is not None else (dc.fail_on_warnings if dc is not None else False),
+        disabled_rules=dc.disabled_rules if dc is not None else (),
+    )
+    diags, stats = docs_gate.check_docs_gate(effective_root, gate_cfg)
+    failed = stats["errors"] > 0 or (gate_cfg.fail_on_warnings and stats["warnings"] > 0)
+    if as_json:
+        print(json.dumps({
+            "verdict": "fail" if failed else "pass",
+            "stats": stats,
+            "diagnostics": [
+                {
+                    "path": d.path,
+                    "line": d.line,
+                    "code": d.code,
+                    "severity": d.severity,
+                    "message": d.message,
+                }
+                for d in diags
+            ],
+        }, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            stream = sys.stderr if d.severity == "error" else sys.stdout
+            print(f"{d.path}:{d.line}:1: {d.code} [{d.severity}] {d.message}", file=stream)
+        print(
+            f"DocsGate: {stats['markdownFilesScanned']} markdown file(s), "
+            f"{stats['errors']} error(s), {stats['warnings']} warning(s)."
+        )
+    return 1 if failed else 0
 
 
 def run_bake_ui_chrome(

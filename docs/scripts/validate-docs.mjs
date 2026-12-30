@@ -463,6 +463,7 @@ export function collectFreshnessCheckFiles(repoRoot, docsRoot, allMd) {
   addIfExists(resolve(repoRoot, 'README.md'), 'README.md')
   addIfExists(resolve(repoRoot, 'README.zh-CN.md'), 'README.zh-CN.md')
   addIfExists(resolve(repoRoot, 'CLAUDE.md'), 'CLAUDE.md')
+  addIfExists(resolve(repoRoot, 'AGENTS.md'), 'AGENTS.md')
 
   if (existsSync(repoRoot)) {
     for (const entry of readdirSync(repoRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+import os
 from typing import Any, TypeVar
 import re
 import shutil
@@ -19,6 +20,35 @@ TResult = TypeVar("TResult")
 
 RESOLUTION_RE = re.compile(r"^(?P<w>[1-9][0-9]{2,4})x(?P<h>[1-9][0-9]{2,4})$")
 DESKTOP_ENV_KEYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS")
+
+
+def effective_cpu_count(*, cgroup_root: Path = Path("/sys/fs/cgroup")) -> int:
+    """Return Linux cgroup v2/v1 CPU quota ceiling when present, else host logical CPU count."""
+    host = max(1, os.cpu_count() or 2)
+    quota_cpus: int | None = None
+    try:
+        raw = (cgroup_root / "cpu.max").read_text(encoding="utf-8").strip().split()
+        if len(raw) == 2 and raw[0] != "max":
+            quota, period = int(raw[0]), int(raw[1])
+            if quota > 0 and period > 0:
+                quota_cpus = max(1, (quota + period - 1) // period)
+    except (OSError, ValueError):
+        pass
+    if quota_cpus is None:
+        try:
+            quota = int((cgroup_root / "cpu" / "cpu.cfs_quota_us").read_text(encoding="utf-8").strip())
+            period = int((cgroup_root / "cpu" / "cpu.cfs_period_us").read_text(encoding="utf-8").strip())
+            if quota > 0 and period > 0:
+                quota_cpus = max(1, (quota + period - 1) // period)
+        except (OSError, ValueError):
+            pass
+    return min(host, quota_cpus) if quota_cpus is not None else host
+
+
+def msbuild_budget_args(max_cpu: int | None = None) -> list[str]:
+    """Bound MSBuild parallel nodes and disable node reuse to avoid container CPU over-subscription."""
+    budget = max_cpu if max_cpu is not None else min(4, effective_cpu_count())
+    return [f"-m:{max(1, budget)}", "-nodeReuse:false"]
 
 
 def require_net10_runtime(dotnet: str, env: dict[str, str], root: Path) -> None:

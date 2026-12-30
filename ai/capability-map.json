@@ -229,7 +229,7 @@
         "GFramework.Godot.Acceptance.GodotUiReadabilityProbe",
         "GFramework.Godot.Acceptance.GodotDebugConsoleOverlay"
       ],
-      "headlessEscapeHatch": "Run headless smoke via `gft smoke` under isolated Xvfb, or invoke `GodotDevScriptRunner` / `GodotUiReadabilityProbe` through project dev-probe/audit hooks (for example `scripts/dev.py` or `gframework_game_tools.dev_probe` / `gframework_game_tools.audit`).",
+      "headlessEscapeHatch": "Run headless smoke via `gft smoke`, UI readability audits via `gft audit`, scripted probes via `gft dev-probe`, or dual-process multiplayer smoke via `gft net-smoke` under isolated Xvfb.",
       "neverHandRoll": [
         "Ad-hoc CLI flag parsers that mutate live user:// saves during smoke tests"
       ],
@@ -241,7 +241,7 @@
       "intent": "Roslyn analyzers, presets (GodotGameStrict/GodotStrict/CoreAot), 8 CodeFixes, and zero-DLL source generators",
       "packageId": "GeWuYou.GFramework.Analyzers",
       "entryTypes": [],
-      "headlessEscapeHatch": "Runs automatically during `dotnet build` with zero runtime payload.",
+      "headlessEscapeHatch": "Runs automatically during `dotnet build` with zero runtime payload; pair with `gft check --parallel`, `gft check-docs`, `gft check-export-hygiene`, and `gft ai sync --check --offline`.",
       "neverHandRoll": [
         "Manual GetNode string lookups, raw Input action strings, or raw localization keys"
       ],

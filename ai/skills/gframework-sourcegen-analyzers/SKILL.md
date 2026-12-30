@@ -12,8 +12,9 @@ Query installed APIs (including zero-DLL source-generated symbols like `AudioBus
 ```bash
 gft api search "<query>"
 gft api show <TypeOrMember> --signatures   # Shorthand: gft api <TypeOrMember>
-gft ai sync            # Updates bounded AGENTS.md index + .agents/skills/gframework-*
-gft ai sync --check    # Enforces zero drift in CI / [[gates.extra]]
+gft ai sync                  # Updates bounded AGENTS.md index + .agents/skills/gframework-*
+gft ai sync --check          # Enforces zero drift in CI / [[gates.extra]]
+gft ai sync --check --offline # Lockfile-only freshness check for docs-only CI (no NuGet restore)
 ```
 
 ## Zero-Runtime-DLL Source Generators
@@ -67,6 +68,6 @@ Let IDE / `dotnet format analyzers` auto-fix common violations instead of suppre
 - `GF_Godot_001` (anchor preset), `GF_Godot_002` (hardcoded `Input` action -> `InputActions.*`), `GF_Godot_005` (hardcoded localization key -> `LocalizationKeys.*`)
 - `ConfigureAwait(false)` and missing `partial` modifier fixes.
 
-### Keeping `gft` Gates Aligned
+### Keeping `gft` Gates Aligned (`2.3.0`)
 
-Configure `game_tools.toml` so `gft check` runs `gft check-localization --check-unused-keys` and `[[gates.extra]]` runs `gft ai sync --check`. Never edit `.agents/skills/gframework-*` manually in downstream repos — update GFramework and re-run `gft ai sync`.
+Configure `game_tools.toml` with `[check] parallel = true` (cgroup-aware 3-phase DAG `gft check --parallel`, `--fast`, `--only`, `--skip`), `gft check-localization --check-unused-keys`, `gft check-docs` (`DOC001`–`DOC006`), `gft check-export-hygiene` (`EXP001`–`EXP003` + GDPC `.pck` forensics), `gft check-font-glyphs`, `gft test --category`, and declarative `extra_rules` hooks on built-in gates. Use `gft ai sync --check --offline` in docs-only CI. Never edit `.agents/skills/gframework-*` manually in downstream repos — update GFramework and re-run `gft ai sync`.

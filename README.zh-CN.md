@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.2.1`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.3.0`）。**
 
 把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身、8 项 Roslyn 自动修复及随 NuGet 分发的离线 AI 技能之上。
 
@@ -36,12 +36,12 @@
 
 ---
 
-## v5.2.1 核心升级
+## v5.3.0 核心升级
 
-- **离线 NuGet AI 能力地图与 `gft 2.2.1` 发现链路**：`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 被动随包分发 `ai/capability-map.json`（含零运行时 DLL 源生成符号索引）与 4 份 `agentskills.io` 消费端技能；`gframework-game-tools 2.2.1` 在 `2.2.0` 基础上完善数值 TFM 排序、音频与 UI 九宫格门禁、严格发行版裁剪键校验及导出预设/冒烟标记防护。
-- **Godot UI 与源码生成器人体工学增强**：`GodotAnchoredPopover` 与 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 新增 `PopoverPlacement`（`BelowOrAbove`、`AboveOrBelow`、`LeftOrRight`、`RightOrLeft`）支持上下与侧栏水平停靠；`[SceneTree]` 现已跟随 `instance=ExtResource(...)` 实例化子场景自动推导强类型 C# 根脚本或 Godot 内置节点类型，无需手写强转。
-- **8 项 Roslyn 自动修复、99 条统一 `GF_*` 诊断与 `GodotGameStrict`**：`GF_Godot_005`（硬编码本地化键检测与 `LocalizationKeys.*` 一键修复）、`GF_Godot_006`（运行时与 `*.Core` 原始 `System.IO.File` 写入拦截）以及 `GF_Godot_004` 热路径 `GD.Load` / `ResourceLoader.Load` 检查，与 `GodotGameStrict` / `GodotStrict` / `CoreAot` 预设无缝联动。
-- **无引擎依赖自动存档防抖与 `.NET 10` NativeAOT 基线**：`Gameplay.Common` 中的 `DirtyFlushDebouncePolicy` 与 `VersionedDocumentStore<T>`、`SaveCatalogStore`、`GuardedSaveWorkflow`、全异步 `IStorage`、`SettingsModel<UnifiedSettingsDataRepository>`、`Godot.Acceptance` 及 `Game.Modding` 协同工作。
+- **`gframework-game-tools 2.3.0`（`gft` CLI）、并行 DAG 检查与 `gft check-docs`**：完整暴露 `gft audit`、`gft dev-probe`、`gft check-font-glyphs`、`gft test --category`、`gft net-smoke`、`gft snapshot`、`gft editor --ai`、`gft check-export-hygiene`（内置纯 Python GDPC v2/v3/v4 `.pck` 取证解析器）与纯标准库 `gft check-docs`（`DOC001`–`DOC006`，配合 `gft ai sync --check --offline` 锁文件离线回退）；内置 cgroup 感知三阶段并行 DAG `gft check --parallel`（`--fast`、`--only`、`--skip`）、声明式 TOML `extra_rules` 钩子及升级后的 UI/本地化静态门禁。
+- **离线 NuGet AI 能力地图与新鲜度门禁**：`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 被动随包分发 `ai/capability-map.json`（含零运行时 DLL 源生成符号索引）与 4 份 `agentskills.io` 消费端技能；`docs/scripts/validate-docs.mjs` 同步校验 `AGENTS.md` 与 `CLAUDE.md` 新鲜度。
+- **Godot UI 与源码生成器人体工学增强**：`GodotAnchoredPopover` 与 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 支持 `PopoverPlacement`（`BelowOrAbove`、`AboveOrBelow`、`LeftOrRight`、`RightOrLeft`）上下与侧栏水平停靠；`[SceneTree]` 跟随 `instance=ExtResource(...)` 实例化子场景自动推导强类型 C# 根脚本或 Godot 节点类型，无需手写强转。
+- **8 项 Roslyn 自动修复、99 条统一 `GF_*` 诊断与 `.NET 10` NativeAOT 基线**：`GF_Godot_005`（硬编码本地化键与 `LocalizationKeys.*` 一键修复）、`GF_Godot_006`（运行时与 `*.Core` 原始 `System.IO.File` 写入拦截）、`GF_Godot_004` 热路径加载检查，以及 `DirtyFlushDebouncePolicy`、`VersionedDocumentStore<T>`、`SaveCatalogStore`、`GuardedSaveWorkflow`、全异步 `IStorage`、`SettingsModel<UnifiedSettingsDataRepository>`、`Godot.Acceptance` 与 `Game.Modding`。
 
 从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 
@@ -60,7 +60,7 @@
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
 | **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.2.1`（`gft` CLI） |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、99 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.3.0`（`gft` CLI） |
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 

@@ -4,7 +4,9 @@
 """Config-driven development, build, smoke, export, and runtime orchestration engine."""
 from __future__ import annotations
 
+from collections import deque
 from contextlib import nullcontext
+import functools
 import json
 import os
 from pathlib import Path
@@ -16,7 +18,20 @@ import threading
 import time
 from typing import Any
 
-from . import development, export as export_mod, gate_cli, process_tree, runtime, toolchain
+from . import (
+    ai_editor,
+    audit as audit_mod,
+    dev_probe as dev_probe_mod,
+    development,
+    export as export_mod,
+    gate_cli,
+    process_tree,
+    runtime,
+    snapshot as snapshot_mod,
+    snapshot_release as snapshot_release_mod,
+    test_runners,
+    toolchain,
+)
 from .config_models import ExtraGateConfig, GameToolsConfig
 from .process_tree import (
     _WindowsProcessJob,
@@ -31,6 +46,27 @@ from .process_tree import (
 from .toolchain import ToolError
 
 ERROR_LINE = re.compile(r"^(?:SCRIPT ERROR:|ERROR:|Unhandled exception|FATAL:)", re.MULTILINE)
+MAX_CAPTURED_OUTPUT_CHARS = 512 * 1024
+_STDOUT_LOCK = threading.Lock()
+_KNOWN_CHECK_STEPS = frozenset({
+    "check-file-size",
+    "check-localization",
+    "check-l10n-hygiene",
+    "check-ui-theme",
+    "check-ui-chrome",
+    "check-ui-layout",
+    "check-audio",
+    "check-font-glyphs",
+    "check-export-hygiene",
+    "check-docs",
+    "doctor",
+    "restore",
+    "build",
+    "tool-tests",
+    "test",
+    "import",
+    "smoke",
+})
 
 
 def _runtime_platforms(cfg: GameToolsConfig) -> dict[str, str]:
@@ -57,6 +93,15 @@ def _has_unexpected_native_error(
     return False
 
 
+def _append_bounded_tail(tail: deque[str], current_chars: int, line: str, limit: int) -> int:
+    tail.append(line)
+    current_chars += len(line)
+    while len(tail) > 1 and current_chars > limit:
+        dropped = tail.popleft()
+        current_chars -= len(dropped)
+    return current_chars
+
+
 def execute(
     cfg: GameToolsConfig,
     argv: list[str],
@@ -68,13 +113,18 @@ def execute(
     require_marker: bool = False,
     mode: str | None = None,
     ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
+    max_buffer_chars: int = MAX_CAPTURED_OUTPUT_CHARS,
 ) -> str:
-    """Run a child command with full process-tree cleanup, tee output to logs_dir, and enforce contracts."""
+    """Run a child command with process-tree cleanup, live log streaming, bounded RAM tail, and contract checks."""
     _ = mode
     logs = cfg.resolve_path(cfg.paths.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / f"{label}.log"
-    chunks: list[str] = []
+    tail_chunks: deque[str] = deque()
+    tail_chars = 0
+    saw_native_error = False
+    saw_marker = False
+    expected_marker = cfg.project.smoke_marker if require_marker else ""
     proc = subprocess.Popen(
         argv,
         cwd=cfg.root,
@@ -98,51 +148,61 @@ def execute(
     deadline = (time.monotonic() + timeout) if timeout > 0 else None
     timed_out = False
     needs_tree_stop = True
-    try:
-        def pump() -> None:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                chunks.append(line)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        while not _has_exited_without_reap(proc):
-            if deadline is not None and time.monotonic() >= deadline:
-                timed_out = True
-                break
-            time.sleep(0.05)
-        if not timed_out:
-            reader.join(timeout=1.0)
-            if not reader.is_alive() and not _has_surviving_owned_children(
-                proc, pseudo_receipt, windows_job=windows_job
-            ):
-                proc.wait(timeout=10)
-                if proc.poll() is not None:
-                    needs_tree_stop = False
-    finally:
+    with log_path.open("w", encoding="utf-8") as log_handle:
         try:
-            if needs_tree_stop or proc.poll() is None:
-                _stop_owned_process(proc, receipt=pseudo_receipt, windows_job=windows_job)
-            if reader is not None:
-                try:
-                    reader.join(timeout=5)
-                except KeyboardInterrupt:
-                    _force_kill_owned(proc, receipt=pseudo_receipt, windows_job=windows_job)
-                    raise
+            def pump() -> None:
+                nonlocal tail_chars, saw_native_error, saw_marker
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    log_handle.write(line)
+                    log_handle.flush()
+                    with _STDOUT_LOCK:
+                        print(line, end="", flush=True)
+                    tail_chars = _append_bounded_tail(tail_chunks, tail_chars, line, max_buffer_chars)
+                    stripped = line.rstrip("\r\n")
+                    if native and ERROR_LINE.search(stripped):
+                        if not any(pattern.fullmatch(stripped.strip()) for pattern in ignore_error_patterns):
+                            saw_native_error = True
+                    if expected_marker and stripped == expected_marker:
+                        saw_marker = True
+
+            reader = threading.Thread(target=pump, daemon=True)
+            reader.start()
+            while not _has_exited_without_reap(proc):
+                if deadline is not None and time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+                time.sleep(0.05)
+            if not timed_out:
+                reader.join(timeout=1.0)
+                if not reader.is_alive() and not _has_surviving_owned_children(
+                    proc, pseudo_receipt, windows_job=windows_job
+                ):
+                    proc.wait(timeout=10)
+                    if proc.poll() is not None:
+                        needs_tree_stop = False
         finally:
             try:
-                if proc.stdout is not None and (reader is None or not reader.is_alive()):
+                if needs_tree_stop or proc.poll() is None:
+                    _stop_owned_process(proc, receipt=pseudo_receipt, windows_job=windows_job)
+                if reader is not None:
                     try:
-                        proc.stdout.close()
-                    except (OSError, ValueError):
-                        pass
+                        reader.join(timeout=5)
+                    except KeyboardInterrupt:
+                        _force_kill_owned(proc, receipt=pseudo_receipt, windows_job=windows_job)
+                        raise
             finally:
-                if windows_job is not None:
-                    windows_job.close()
+                try:
+                    if proc.stdout is not None and (reader is None or not reader.is_alive()):
+                        try:
+                            proc.stdout.close()
+                        except (OSError, ValueError):
+                            pass
+                finally:
+                    if windows_job is not None:
+                        windows_job.close()
 
-    output = "".join(chunks)
-    log_path.write_text(output, encoding="utf-8")
-    print(output, end="", flush=True)
+    output = "".join(tail_chunks)
     if timed_out:
         raise ToolError(f"{label} timed out after {timeout}s. See {log_path}")
     if proc.returncode != 0:
@@ -150,10 +210,10 @@ def execute(
         if native:
             raise development.NativeProcessError(msg, proc.returncode, output)
         raise ToolError(msg)
-    if native and _has_unexpected_native_error(output, ignore_error_patterns):
+    if native and saw_native_error:
         raise ToolError(f"{label} logged native errors. See {log_path}")
-    if require_marker and cfg.project.smoke_marker:
-        development.check_marker(output, cfg.project.smoke_marker, label)
+    if require_marker and expected_marker and not saw_marker:
+        raise ToolError(f"{label} ended without {expected_marker}.")
     return output
 
 
@@ -167,12 +227,16 @@ def execute_owned(
     kind: str,
     native: bool = False,
     acquire_lock: bool = True,
+    extra_receipt_fields: dict[str, Any] | None = None,
+    max_buffer_chars: int = MAX_CAPTURED_OUTPUT_CHARS,
 ) -> str:
-    """Run an interactive native Godot process with task-owned runtime receipt supervision."""
+    """Run an interactive native Godot process with task-owned runtime receipt supervision and bounded streaming."""
     logs = cfg.resolve_path(cfg.paths.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / f"{label}.log"
-    chunks: list[str] = []
+    tail_chunks: deque[str] = deque()
+    tail_chars = 0
+    saw_native_error = False
     lock_ctx = runtime.session_lock(cfg.root) if acquire_lock else nullcontext()
     with lock_ctx:
         proc = subprocess.Popen(
@@ -193,66 +257,73 @@ def execute_owned(
         deadline = (time.monotonic() + timeout) if timeout > 0 else None
         timed_out = False
         needs_tree_stop = True
-        try:
-            receipt = runtime.started(cfg.root, proc, kind=kind, label=label, session_id=session_id)
-
-            def pump() -> None:
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    chunks.append(line)
-                    print(line, end="", flush=True)
-
-            reader = threading.Thread(target=pump, daemon=True)
-            reader.start()
-            while not _has_exited_without_reap(proc):
-                receipt = runtime.refresh(cfg.root, receipt)
-                if deadline is not None and time.monotonic() >= deadline:
-                    timed_out = True
-                    break
-                time.sleep(0.2)
-            if not timed_out:
-                receipt = runtime.refresh(cfg.root, receipt)
-                reader.join(timeout=1.0)
-                if not reader.is_alive() and not _has_surviving_owned_children(
-                    proc, receipt, windows_job=windows_job
-                ):
-                    proc.wait(timeout=10)
-                    if proc.poll() is not None:
-                        needs_tree_stop = False
-        finally:
+        with log_path.open("w", encoding="utf-8") as log_handle:
             try:
-                if needs_tree_stop or proc.poll() is None:
-                    _stop_owned_process(proc, receipt=receipt, windows_job=windows_job)
-                    _stop_receipt_children(cfg.root, receipt)
-                if reader is not None:
-                    try:
-                        reader.join(timeout=5)
-                    except KeyboardInterrupt:
-                        _force_kill_owned(proc, receipt=receipt, windows_job=windows_job)
-                        _stop_receipt_children(cfg.root, receipt)
-                        raise
+                meta = {"kind": kind, "label": label, "session_id": session_id, **(extra_receipt_fields or {})}
+                receipt = runtime.started(cfg.root, proc, **meta)
+
+                def pump() -> None:
+                    nonlocal tail_chars, saw_native_error
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        log_handle.write(line)
+                        log_handle.flush()
+                        with _STDOUT_LOCK:
+                            print(line, end="", flush=True)
+                        tail_chars = _append_bounded_tail(tail_chunks, tail_chars, line, max_buffer_chars)
+                        if native and ERROR_LINE.search(line):
+                            saw_native_error = True
+
+                reader = threading.Thread(target=pump, daemon=True)
+                reader.start()
+                while not _has_exited_without_reap(proc):
+                    receipt = runtime.refresh(cfg.root, receipt)
+                    if deadline is not None and time.monotonic() >= deadline:
+                        timed_out = True
+                        break
+                    time.sleep(0.2)
+                if not timed_out:
+                    receipt = runtime.refresh(cfg.root, receipt)
+                    reader.join(timeout=1.0)
+                    if not reader.is_alive() and not _has_surviving_owned_children(
+                        proc, receipt, windows_job=windows_job
+                    ):
+                        proc.wait(timeout=10)
+                        if proc.poll() is not None:
+                            needs_tree_stop = False
             finally:
                 try:
-                    if proc.stdout is not None and (reader is None or not reader.is_alive()):
+                    if needs_tree_stop or proc.poll() is None:
+                        _stop_owned_process(proc, receipt=receipt, windows_job=windows_job)
+                        _stop_receipt_children(cfg.root, receipt)
+                    if reader is not None:
                         try:
-                            proc.stdout.close()
-                        except (OSError, ValueError):
-                            pass
+                            reader.join(timeout=5)
+                        except KeyboardInterrupt:
+                            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job)
+                            _stop_receipt_children(cfg.root, receipt)
+                            raise
                 finally:
                     try:
-                        if windows_job is not None:
-                            windows_job.close()
+                        if proc.stdout is not None and (reader is None or not reader.is_alive()):
+                            try:
+                                proc.stdout.close()
+                            except (OSError, ValueError):
+                                pass
                     finally:
-                        if receipt is not None:
-                            runtime.finished(cfg.root, receipt)
+                        try:
+                            if windows_job is not None:
+                                windows_job.close()
+                        finally:
+                            if receipt is not None:
+                                runtime.finished(cfg.root, receipt)
 
-    output = "".join(chunks)
-    log_path.write_text(output, encoding="utf-8")
+    output = "".join(tail_chunks)
     if timed_out:
         raise ToolError(f"{label} timed out after {timeout}s. See {log_path}")
     if proc.returncode != 0:
         raise ToolError(f"{label} failed with exit {proc.returncode}. See {log_path}")
-    if native and ERROR_LINE.search(output):
+    if native and saw_native_error:
         raise ToolError(f"{label} logged native errors. See {log_path}")
     return output
 
@@ -409,13 +480,21 @@ def _native_preflight(
     timeout: int,
     *,
     rebuild: bool = False,
+    skip_restore: bool = False,
+    skip_analyzers: bool = False,
 ) -> Path:
     cfg.apply_toolchain_overrides()
     binary = toolchain.godot_binary()
     if runtime.status(cfg.root)["status"] == "running":
         raise ToolError("This checkout already has a running preview; stop it before another native command.")
-    run_restore(cfg, "Debug", None, False, timeout, game_only=True, dotnet_env=(dotnet, env))
-    cmd = development.dotnet_command(dotnet, "build", cfg.resolve_path(cfg.project.game_csproj), "Debug")
+    if not skip_restore:
+        run_restore(cfg, "Debug", None, False, timeout, game_only=True, dotnet_env=(dotnet, env))
+    cmd = [
+        *development.dotnet_command(dotnet, "build", cfg.resolve_path(cfg.project.game_csproj), "Debug"),
+        *development.msbuild_budget_args(cfg.check.max_cpu),
+    ]
+    if skip_analyzers:
+        cmd.extend(["-p:RunAnalyzers=false", "-p:RunAnalyzersDuringBuild=false"])
     if rebuild:
         cmd.append("--no-incremental")
     execute(cfg, cmd, env, "native-debug-build", timeout)
@@ -423,36 +502,164 @@ def _native_preflight(
 
 
 def run_build(cfg: GameToolsConfig, timeout: int, *, dotnet_env: tuple[str, dict[str, str]] | None = None) -> int:
-    """Build the configured .NET solution in Release configuration."""
+    """Build the configured .NET solution in Release configuration with cgroup-aware MSBuild budgeting."""
     dotnet, env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
-    execute(cfg, development.dotnet_command(dotnet, "build", cfg.resolve_path(cfg.project.solution)), env, "release-build", timeout)
+    cmd = [
+        *development.dotnet_command(dotnet, "build", cfg.resolve_path(cfg.project.solution)),
+        *development.msbuild_budget_args(cfg.check.max_cpu),
+    ]
+    execute(cfg, cmd, env, "release-build", timeout)
     return 0
 
 
-def run_test(cfg: GameToolsConfig, timeout: int, *, dotnet_env: tuple[str, dict[str, str]] | None = None) -> int:
-    """Execute Python tool tests (when enabled and present) and all C# test projects."""
+def _run_py_test_file(
+    root: Path,
+    py_dir: Path,
+    env: dict[str, str],
+    test_file: Path,
+    timeout: int,
+) -> tuple[str, int, str, float]:
+    start = time.monotonic()
+    completed = subprocess.run(
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-p", test_file.name, "-v"],
+        cwd=root,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
+    )
+    return test_file.name, completed.returncode, completed.stdout or "", time.monotonic() - start
+
+
+def run_python_tests_parallel(cfg: GameToolsConfig, env: dict[str, str], timeout: int) -> None:
+    """Run all configured Python ``test_*.py`` modules concurrently capped by effective cgroup CPUs."""
+    if not cfg.gates.python_tests:
+        return
+    py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
+    if not py_dir.is_dir():
+        return
+    test_files = sorted(py_dir.glob("test_*.py"))
+    if not test_files:
+        return
+    workers = min(4, development.effective_cpu_count(), len(test_files))
+    tasks = [
+        (path.name, functools.partial(_run_py_test_file, cfg.root, py_dir, env, path, timeout))
+        for path in test_files
+    ]
+    results = list(development.run_parallel_tasks(tasks, max_workers=workers).values())
+    logs_dir = cfg.resolve_path(cfg.paths.logs_dir)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log_path = logs_dir / "tool-tests.log"
+    failed: list[str] = []
+    with log_path.open("w", encoding="utf-8") as handle:
+        for name, rc, output, elapsed in results:
+            handle.write(f"=== {name} (exit={rc}, {elapsed:.2f}s) ===\n")
+            handle.write(output)
+            if output and not output.endswith("\n"):
+                handle.write("\n")
+            if rc != 0:
+                failed.append(name)
+    passed = len(results) - len(failed)
+    with _STDOUT_LOCK:
+        print(f"[tool-tests] {passed}/{len(results)} module(s) passed in parallel ({workers} workers). See {log_path}", flush=True)
+    if failed:
+        for name, rc, output, _ in results:
+            if rc != 0:
+                print(f"--- FAILED {name} (exit={rc}) ---\n{output}", file=sys.stderr, flush=True)
+        raise ToolError(f"tool-tests failed in {len(failed)} module(s): {', '.join(failed)}. See {log_path}")
+
+
+def run_test(
+    cfg: GameToolsConfig,
+    timeout: int,
+    *,
+    category: str | None = None,
+    project: Path | None = None,
+    out_dir: Path | None = None,
+    report_dir_env: str | None = None,
+    no_build: bool = True,
+    parallel: bool = False,
+    verify_trx: bool | None = None,
+    skip_python_tests: bool = False,
+    dotnet_env: tuple[str, dict[str, str]] | None = None,
+) -> int:
+    """Execute Python tool tests (when enabled) and C# test projects, verifying TRX executed > 0."""
     dotnet, env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
-    if cfg.gates.python_tests:
-        py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
-        if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
-            execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], env, "tool-tests", timeout)
-    test_projects = cfg.resolve_test_projects()
+    check_trx = cfg.check.verify_trx_executed if verify_trx is None else verify_trx
+
+    if category is not None:
+        if project is not None:
+            resolved_proj = (project if project.is_absolute() else cfg.root / project).resolve()
+            if not resolved_proj.is_file():
+                raise ToolError(f"Test project not found: {resolved_proj}")
+            targets: tuple[Path, ...] = (resolved_proj,)
+        else:
+            targets = cfg.resolve_test_projects()
+        if not targets:
+            raise ToolError(f"No C# test projects matched {cfg.project.tests_csproj!r}.")
+        exec_cb = _make_execute_callback(cfg)
+        for proj in targets:
+            test_runners.run_nunit_category_suite(
+                cfg.root,
+                proj,
+                category,
+                dotnet,
+                env,
+                out_dir=out_dir,
+                report_dir_env=report_dir_env,
+                timeout=timeout,
+                no_build=no_build,
+                execute_fn=exec_cb,
+                label=f"test-{proj.stem}-{category.lower()}",
+                require_executed_tests=check_trx,
+            )
+        return 0
+
+    if cfg.gates.python_tests and not skip_python_tests:
+        if parallel:
+            run_python_tests_parallel(cfg, env, timeout)
+        else:
+            py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
+            if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+                execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], env, "tool-tests", timeout)
+    if project is not None:
+        resolved_proj = (project if project.is_absolute() else cfg.root / project).resolve()
+        if not resolved_proj.is_file():
+            raise ToolError(f"Test project not found: {resolved_proj}")
+        test_projects: tuple[Path, ...] = (resolved_proj,)
+    else:
+        test_projects = cfg.resolve_test_projects()
     if not test_projects:
         raise ToolError(f"No C# test projects matched {cfg.project.tests_csproj!r}.")
     results_dir = cfg.resolve_path(cfg.paths.artifacts_dir) / "tests"
+    results_dir.mkdir(parents=True, exist_ok=True)
     for proj in test_projects:
+        trx_name = f"{proj.stem}.trx"
+        trx_path = results_dir / trx_name
+        trx_path.unlink(missing_ok=True)
+        base_cmd = (
+            development.dotnet_command(dotnet, "test", proj)
+            if no_build
+            else [dotnet, "test", str(proj), "-c", "Release"]
+        )
         execute(
             cfg,
             [
-                *development.dotnet_command(dotnet, "test", proj),
+                *base_cmd,
                 "--verbosity", "normal",
-                "--logger", f"trx;LogFileName={proj.stem}.trx",
+                "--logger", f"trx;LogFileName={trx_name}",
                 "--results-directory", str(results_dir),
             ],
             env,
             f"test-{proj.stem}",
             timeout,
         )
+        if check_trx:
+            test_runners.verify_trx_executed_tests(trx_path, f"test-{proj.stem}")
     return 0
 
 
@@ -585,22 +792,170 @@ def run_game(cfg: GameToolsConfig, *, headless: bool, resolution: str, timeout: 
     return 0
 
 
-def run_editor(cfg: GameToolsConfig, *, timeout: int) -> int:
-    """Open the configured project in the pinned Godot editor under a single checkout session lock."""
+def run_editor(
+    cfg: GameToolsConfig,
+    *,
+    timeout: int,
+    ai: bool = False,
+    http_port: int | None = None,
+    ws_port: int | None = None,
+    mcp_server_name: str | None = None,
+) -> int:
+    """Open the configured project in the pinned Godot editor (optionally with isolated AI bridge)."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
     with runtime.session_lock(cfg.root):
         binary = _native_preflight(cfg, dotnet, env, 300)
-        execute_owned(
-            cfg,
-            [str(binary), "--path", str(game_dir), "--editor"],
+        native_env = development.native_environment(env, cfg.root)
+        if not ai:
+            execute_owned(
+                cfg,
+                [str(binary), "--path", str(game_dir), "--editor"],
+                native_env,
+                "godot-editor",
+                timeout,
+                kind="editor",
+                acquire_lock=False,
+            )
+            return 0
+
+        ai_editor.ensure_install(cfg.root, timeout or 600, game_subdir=cfg.project.godot_project_dir)
+        pair = ai_editor.choose_ports(cfg.root, http_port, ws_port)
+        ai_editor.configure(
+            cfg.root,
+            pair,
+            mcp_server_name=mcp_server_name or f"{cfg.project.cache_namespace}-godot",
+        )
+        ai_editor.enable(cfg.root, game_subdir=cfg.project.godot_project_dir)
+        try:
+            execute_owned(
+                cfg,
+                [str(binary), "--path", str(game_dir), "--editor"],
+                ai_editor.environment(cfg.root, native_env),
+                "godot-editor-ai",
+                timeout,
+                kind="editor",
+                acquire_lock=False,
+                extra_receipt_fields={"mode": "ai", "ai_ports": pair},
+            )
+        finally:
+            ai_editor.cleanup(cfg.root, game_subdir=cfg.project.godot_project_dir)
+    return 0
+
+
+def run_audit(
+    cfg: GameToolsConfig,
+    *,
+    out_dir: Path | None = None,
+    resolution: str = "1280x720",
+    capture_flag: str = "--newbie-audit-capture",
+    expected_pngs: tuple[str, ...] = (),
+    title: str = "UI Readability Audit Report",
+    fail_on_errors: bool = True,
+    timeout: int = 180,
+) -> int:
+    """Capture UI readability audit screens inside isolated Linux Xvfb and verify audit_manifest.json."""
+    dotnet, env = _dotnet_env(cfg)
+    game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+    resolved_out = out_dir if out_dir is not None else (cfg.resolve_path(cfg.paths.artifacts_dir) / "audit")
+    with runtime.session_lock(cfg.root):
+        binary = _native_preflight(cfg, dotnet, env, timeout)
+        audit_mod.run_ui_audit(
+            binary,
             development.native_environment(env, cfg.root),
-            "godot-editor",
-            timeout,
-            kind="editor",
-            acquire_lock=False,
+            root=cfg.root,
+            game_dir=game_dir,
+            resolution=resolution,
+            out_dir=resolved_out,
+            timeout=timeout,
+            expected_pngs=expected_pngs,
+            capture_flag=capture_flag,
+            title=title,
+            fail_on_errors=fail_on_errors,
+            execute_fn=_make_execute_callback(cfg),
         )
     return 0
+
+
+def run_dev_probe(cfg: GameToolsConfig, args: Any) -> int:
+    """Execute a scripted isolated Xvfb dev probe and verify its structured JSON report."""
+    dotnet, env = _dotnet_env(cfg)
+    game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+    marker = getattr(args, "marker", None) or dev_probe_mod.DEFAULT_DEV_PROBE_MARKER
+    with runtime.session_lock(cfg.root):
+        return dev_probe_mod.run_dev_probe(
+            args,
+            root=cfg.root,
+            game_dir=game_dir,
+            dotnet=dotnet,
+            environment=development.native_environment(env, cfg.root),
+            native_preflight_fn=lambda e, d, t: _native_preflight(cfg, d, e, t),
+            native_args_fn=lambda b, h: development.native_args(b, game_dir, headless=h),
+            execute_fn=_make_execute_callback(cfg),
+            marker=marker,
+            temp_prefix=f"{cfg.project.cache_namespace}-probe-",
+        )
+
+
+def run_net_smoke(
+    cfg: GameToolsConfig,
+    *,
+    host_args: tuple[str, ...] = (),
+    client_args: tuple[str, ...] = (),
+    host_marker: str = "",
+    client_marker: str = "",
+    port: int = 0,
+    resolution: str = "1280x720",
+    timeout: int = 180,
+) -> int:
+    """Run paired headless host/client networking smoke processes with ephemeral UDP port allocation."""
+    dotnet, env = _dotnet_env(cfg)
+    game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+    logs_dir = cfg.resolve_path(cfg.paths.logs_dir)
+    chosen_port = port if port > 0 else test_runners.allocate_udp_port()
+    eff_host_args = tuple(arg.replace("{port}", str(chosen_port)) for arg in (host_args or ("--net-smoke-host", "--port", str(chosen_port))))
+    eff_client_args = tuple(arg.replace("{port}", str(chosen_port)) for arg in (client_args or ("--net-smoke-client", "--port", str(chosen_port))))
+    eff_host_marker = host_marker or cfg.project.smoke_marker or "NET_SMOKE_HOST_PASS"
+    eff_client_marker = client_marker or cfg.project.smoke_marker or "NET_SMOKE_CLIENT_PASS"
+    with runtime.session_lock(cfg.root):
+        binary = _native_preflight(cfg, dotnet, env, timeout)
+        base_cmd = development.native_args(binary, game_dir, headless=True, resolution=resolution)
+        test_runners.run_dual_process_smoke(
+            root=cfg.root,
+            environment=env,
+            timeout=timeout,
+            label="net-smoke",
+            host_cmd=[*base_cmd, "--", *eff_host_args],
+            client_cmd=[*base_cmd, "--", *eff_client_args],
+            host_log=logs_dir / "net-smoke-host.log",
+            client_log=logs_dir / "net-smoke-client.log",
+            host_marker=eff_host_marker,
+            client_marker=eff_client_marker,
+            error_line_re=ERROR_LINE,
+        )
+    return 0
+
+
+def run_snapshot(
+    cfg: GameToolsConfig,
+    argv: list[str],
+    *,
+    app_name: str | None = None,
+    exe_name: str | None = None,
+    preset_name: str | None = None,
+    platform_slug: str = "win-x64",
+) -> int:
+    """Invoke snapshot packaging, artifact upload/pruning, or Gitea release publication."""
+    resolved_app = app_name or cfg.project.name
+    resolved_exe = exe_name or f"{resolved_app}.exe"
+    resolved_preset = preset_name or cfg.export.presets.get(platform_slug, "Windows Desktop")
+    snap_cfg = snapshot_mod.SnapshotConfig(
+        app_name=resolved_app,
+        exe_name=resolved_exe,
+        preset_name=resolved_preset,
+        platform_slug=platform_slug,
+    )
+    return snapshot_release_mod.snapshot_cli_main(cfg.root, snap_cfg, argv)
 
 
 def run_runtime_command(
@@ -640,56 +995,303 @@ def _run_gate_step(name: str, fn) -> None:
         raise ToolError(f"Gate '{name}' failed with exit code {rc}.")
 
 
+def _record_timing(timings: dict[str, float], lock: threading.Lock, name: str, fn) -> Any:
+    start = time.monotonic()
+    try:
+        return fn()
+    finally:
+        with lock:
+            timings[name] = time.monotonic() - start
+
+
+def _resolve_release_test_dll(proj: Path) -> Path | None:
+    release_dir = proj.parent / "bin" / "Release"
+    if not release_dir.is_dir():
+        return None
+    for candidate in sorted(release_dir.rglob(f"{proj.stem}.dll")):
+        if candidate.parent.parent == release_dir:
+            return candidate
+    return None
+
+
+def _run_release_tests_vstest(
+    cfg: GameToolsConfig,
+    dotnet: str,
+    env: dict[str, str],
+    timeout: int,
+) -> None:
+    test_projects = cfg.resolve_test_projects()
+    if not test_projects:
+        raise ToolError(f"No C# test projects matched {cfg.project.tests_csproj!r}.")
+    dlls: list[Path] = []
+    for proj in test_projects:
+        dll = _resolve_release_test_dll(proj)
+        if dll is None:
+            # Fallback to per-project dotnet test when built Release DLLs are not under standard bin/Release/<tfm>/.
+            run_test(cfg, timeout, skip_python_tests=True, dotnet_env=(dotnet, env))
+            return
+        dlls.append(dll)
+
+    results_dir = cfg.resolve_path(cfg.paths.artifacts_dir) / "tests"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    trx_name = "vstest-results.trx"
+    trx_path = results_dir / trx_name
+    trx_path.unlink(missing_ok=True)
+    workers = min(4, max(2, development.effective_cpu_count() // 2))
+    cmd = [
+        dotnet,
+        "vstest",
+        *[str(dll) for dll in dlls],
+        f"--logger:trx;LogFileName={trx_name}",
+        f"--ResultsDirectory:{results_dir}",
+        "--logger:console;verbosity=minimal",
+        "--",
+        f"NUnit.NumberOfTestWorkers={workers}",
+    ]
+    execute(cfg, cmd, env, "rule-tests", timeout)
+    if cfg.check.verify_trx_executed:
+        test_runners.verify_trx_executed_tests(trx_path, "rule-tests")
+
+
+def _parse_step_selector(
+    cfg: GameToolsConfig,
+    only: tuple[str, ...],
+    skip: tuple[str, ...],
+    fast: bool,
+) -> tuple[set[str] | None, set[str]]:
+    known = set(_KNOWN_CHECK_STEPS) | {f"extra:{e.name}" for e in cfg.gates.extra}
+    only_set: set[str] | None = None
+    if only:
+        unknown_only = sorted(s for s in only if s not in known)
+        if unknown_only:
+            raise ToolError(f"Unknown --only check step(s): {', '.join(unknown_only)}. Valid steps: {', '.join(sorted(known))}.")
+        only_set = set(only)
+    skip_set = set(skip)
+    if skip_set:
+        unknown_skip = sorted(s for s in skip_set if s not in known)
+        if unknown_skip:
+            raise ToolError(f"Unknown --skip check step(s): {', '.join(unknown_skip)}. Valid steps: {', '.join(sorted(known))}.")
+    if fast:
+        for step in cfg.check.fast_skip_steps:
+            if only_set is None or step not in only_set:
+                skip_set.add(step)
+    return only_set, skip_set
+
+
+def _step_selected(name: str, only_set: set[str] | None, skip_set: set[str]) -> bool:
+    if name in skip_set:
+        return False
+    if only_set is not None and name not in only_set:
+        return False
+    return True
+
+
 def run_check(
     cfg: GameToolsConfig,
     *,
     release: bool = False,
-    parallel: bool = False,
+    parallel: bool | None = None,
     gates_only: bool = False,
+    fast: bool = False,
+    only: tuple[str, ...] = (),
+    skip: tuple[str, ...] = (),
     timeout: int = 300,
 ) -> int:
-    """Run all enabled built-in gates, configured ``[[gates.extra]]`` hooks, and build/test/smoke pipeline."""
+    """Run enabled gates, extra hooks, and build/test/import/smoke (sequential or cgroup-aware 3-phase DAG)."""
+    use_parallel = cfg.check.parallel if parallel is None else parallel
+    only_set, skip_set = _parse_step_selector(cfg, only, skip, fast)
+
     gate_steps: list[tuple[str, Any]] = []
-    if cfg.gates.file_size.enabled:
+    if cfg.gates.file_size.enabled and _step_selected("check-file-size", only_set, skip_set):
         gate_steps.append(("check-file-size", lambda: _run_gate_step("check-file-size", lambda: gate_cli.run_check_file_size(cfg, root=cfg.root))))
-    if cfg.gates.localization.enabled:
+    if cfg.gates.localization.enabled and _step_selected("check-localization", only_set, skip_set):
         gate_steps.append(("check-localization", lambda: _run_gate_step("check-localization", lambda: gate_cli.run_check_localization(cfg))))
-    if cfg.gates.l10n_hygiene.enabled:
+    if cfg.gates.l10n_hygiene.enabled and _step_selected("check-l10n-hygiene", only_set, skip_set):
         gate_steps.append(("check-l10n-hygiene", lambda: _run_gate_step("check-l10n-hygiene", lambda: gate_cli.run_check_l10n_hygiene(cfg))))
-    if cfg.gates.ui_theme.enabled:
+    if cfg.gates.ui_theme.enabled and _step_selected("check-ui-theme", only_set, skip_set):
         gate_steps.append(("check-ui-theme", lambda: _run_gate_step("check-ui-theme", lambda: gate_cli.run_check_ui_theme(cfg))))
-    if cfg.gates.ui_chrome.enabled:
+    if cfg.gates.ui_chrome.enabled and _step_selected("check-ui-chrome", only_set, skip_set):
         gate_steps.append(("check-ui-chrome", lambda: _run_gate_step("check-ui-chrome", lambda: gate_cli.run_check_ui_chrome(cfg))))
-    if cfg.gates.ui_layout.enabled:
+    if cfg.gates.ui_layout.enabled and _step_selected("check-ui-layout", only_set, skip_set):
         gate_steps.append(("check-ui-layout", lambda: _run_gate_step("check-ui-layout", lambda: gate_cli.run_check_ui_layout(cfg))))
-    if cfg.gates.audio.enabled:
+    if cfg.gates.audio.enabled and _step_selected("check-audio", only_set, skip_set):
         gate_steps.append(("check-audio", lambda: _run_gate_step("check-audio", lambda: gate_cli.run_check_audio(cfg))))
+    if cfg.gates.font_glyphs.enabled and _step_selected("check-font-glyphs", only_set, skip_set):
+        gate_steps.append(("check-font-glyphs", lambda: _run_gate_step("check-font-glyphs", lambda: gate_cli.run_check_font_glyphs(cfg, root=cfg.root))))
+    if cfg.gates.export_hygiene.enabled and _step_selected("check-export-hygiene", only_set, skip_set):
+        gate_steps.append(("check-export-hygiene", lambda: _run_gate_step("check-export-hygiene", lambda: gate_cli.run_check_export_hygiene(cfg, root=cfg.root))))
+    if cfg.gates.docs.enabled and _step_selected("check-docs", only_set, skip_set):
+        gate_steps.append(("check-docs", lambda: _run_gate_step("check-docs", lambda: gate_cli.run_check_docs(cfg, root=cfg.root))))
+
     post_restore_steps: list[tuple[str, Any]] = []
     for extra in cfg.gates.extra:
         if extra.release_only and not release:
             continue
-        step = (f"extra:{extra.name}", lambda g=extra: _run_extra_gate(cfg, g))
+        step_key = f"extra:{extra.name}"
+        if not _step_selected(step_key, only_set, skip_set):
+            continue
+        step = (step_key, lambda g=extra: _run_extra_gate(cfg, g))
         if extra.after_restore:
             post_restore_steps.append(step)
         else:
             gate_steps.append(step)
 
-    development.execute_check_steps(gate_steps, parallel=parallel)
     if gates_only:
+        development.execute_check_steps(gate_steps, parallel=use_parallel)
         return 0
 
-    dotnet_env = _dotnet_env(cfg)
-    run_doctor(cfg)
-    if release:
-        for rid in cfg.export.release_restore_runtimes:
-            run_restore(cfg, "ExportRelease", rid, False, timeout, dotnet_env=dotnet_env)
-    run_restore(cfg, "Release", None, False, timeout, dotnet_env=dotnet_env)
-    # These hooks need restored NuGet assets and must run before build;
-    # --gates-only intentionally returns above without running them.
-    if post_restore_steps:
-        development.execute_check_steps(post_restore_steps, parallel=parallel)
-    run_build(cfg, timeout, dotnet_env=dotnet_env)
-    run_test(cfg, timeout, dotnet_env=dotnet_env)
-    run_import(cfg, timeout, dotnet_env=dotnet_env)
-    run_smoke(cfg, capture=None, capture_dir=None, resolution="1280x720", desktop=False, timeout=timeout, dotnet_env=dotnet_env)
+    want_doctor = _step_selected("doctor", only_set, skip_set)
+    want_restore = _step_selected("restore", only_set, skip_set)
+    want_build = _step_selected("build", only_set, skip_set)
+    want_tool_tests = _step_selected("tool-tests", only_set, skip_set)
+    want_test = _step_selected("test", only_set, skip_set)
+    want_import = _step_selected("import", only_set, skip_set)
+    want_smoke = _step_selected("smoke", only_set, skip_set)
+    need_dotnet = any((want_doctor, want_restore, want_build, want_test, want_import, want_smoke))
+
+    if not use_parallel:
+        development.execute_check_steps(gate_steps, parallel=False)
+        if not need_dotnet:
+            if want_tool_tests and cfg.gates.python_tests:
+                py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
+                if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+                    execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], dict(os.environ), "tool-tests", timeout)
+            return 0
+        dotnet_env = _dotnet_env(cfg)
+        if want_doctor:
+            run_doctor(cfg)
+        if want_restore:
+            if release:
+                for rid in cfg.export.release_restore_runtimes:
+                    run_restore(cfg, "ExportRelease", rid, False, timeout, dotnet_env=dotnet_env)
+            run_restore(cfg, "Release", None, False, timeout, dotnet_env=dotnet_env)
+        if post_restore_steps:
+            development.execute_check_steps(post_restore_steps, parallel=False)
+        if want_build:
+            run_build(cfg, timeout, dotnet_env=dotnet_env)
+        if want_test:
+            run_test(cfg, timeout, dotnet_env=dotnet_env)
+        elif want_tool_tests and cfg.gates.python_tests:
+            py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
+            if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+                execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], dotnet_env[1], "tool-tests", timeout)
+        if want_import:
+            run_import(cfg, timeout, dotnet_env=dotnet_env)
+        if want_smoke:
+            run_smoke(cfg, capture=None, capture_dir=None, resolution="1280x720", desktop=False, timeout=timeout, dotnet_env=dotnet_env)
+        return 0
+
+    # Cgroup-aware 3-phase parallel DAG execution
+    total_start = time.monotonic()
+    timings: dict[str, float] = {}
+    tlock = threading.Lock()
+    dotnet_env = _dotnet_env(cfg) if need_dotnet else None
+    need_native = want_import or want_smoke
+
+    def _phase1_build_chain() -> None:
+        assert dotnet_env is not None
+        if want_restore:
+            if release:
+                for rid in cfg.export.release_restore_runtimes:
+                    _record_timing(
+                        timings, tlock, f"restore-export-{rid}",
+                        lambda r=rid: run_restore(cfg, "ExportRelease", r, False, timeout, dotnet_env=dotnet_env),
+                    )
+            _record_timing(
+                timings, tlock, "restore-release",
+                lambda: run_restore(cfg, "Release", None, False, timeout, dotnet_env=dotnet_env),
+            )
+        if post_restore_steps:
+            for name, fn in post_restore_steps:
+                _record_timing(timings, tlock, name, fn)
+        if want_build:
+            _record_timing(timings, tlock, "release-build", lambda: run_build(cfg, timeout, dotnet_env=dotnet_env))
+        if need_native and want_restore:
+            _record_timing(
+                timings, tlock, "restore-debug-game",
+                lambda: run_restore(cfg, "Debug", None, False, timeout, game_only=True, dotnet_env=dotnet_env),
+            )
+
+    # Phase 1: overlap pre-restore static gates & doctor with restore/Release build/Debug restore chain.
+    phase1_tasks: list[tuple[str, Any]] = [
+        (name, (lambda n=name, f=fn: _record_timing(timings, tlock, n, f)))
+        for name, fn in gate_steps
+    ]
+    if want_doctor:
+        phase1_tasks.append(("doctor", lambda: _record_timing(timings, tlock, "doctor", lambda: run_doctor(cfg))))
+    if want_restore or post_restore_steps or want_build:
+        phase1_tasks.append(("build-chain", _phase1_build_chain))
+    phase1_workers = min(max(2, development.effective_cpu_count()), max(1, len(phase1_tasks)), 8)
+    if phase1_tasks:
+        development.run_parallel_tasks(phase1_tasks, max_workers=phase1_workers)
+
+    # Phase 2: single Debug native preflight overlapped with parallel Python tool tests.
+    phase2_tasks: list[tuple[str, Any]] = []
+    if need_native:
+        assert dotnet_env is not None
+
+        def _single_debug_preflight() -> Path:
+            with runtime.session_lock(cfg.root):
+                return _native_preflight(
+                    cfg,
+                    dotnet_env[0],
+                    dotnet_env[1],
+                    timeout,
+                    skip_restore=want_restore,
+                    skip_analyzers=(want_build and cfg.check.skip_analyzers_on_debug_preflight),
+                )
+
+        phase2_tasks.append(("native-debug-build", lambda: _record_timing(timings, tlock, "native-debug-build", _single_debug_preflight)))
+    if (want_test or want_tool_tests) and cfg.gates.python_tests:
+        py_env = dotnet_env[1] if dotnet_env is not None else dict(os.environ)
+        phase2_tasks.append(("tool-tests", lambda: _record_timing(timings, tlock, "tool-tests", lambda: run_python_tests_parallel(cfg, py_env, timeout))))
+
+    phase2_results = development.run_parallel_tasks(phase2_tasks, max_workers=max(1, len(phase2_tasks))) if phase2_tasks else {}
+    binary: Path | None = phase2_results.get("native-debug-build")
+
+    # Phase 3: overlap Release vstest with godot-import -> godot-smoke (reusing single Debug preflight).
+    phase3_tasks: list[tuple[str, Any]] = []
+    if want_test:
+        assert dotnet_env is not None
+        phase3_tasks.append(
+            ("rule-tests", lambda: _record_timing(timings, tlock, "rule-tests", lambda: _run_release_tests_vstest(cfg, dotnet_env[0], dotnet_env[1], timeout)))
+        )
+    if need_native:
+        assert dotnet_env is not None and binary is not None
+        game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+        native_env = development.native_environment(dotnet_env[1], cfg.root)
+        exec_cb = _make_execute_callback(cfg)
+
+        def _native_suite() -> None:
+            with runtime.session_lock(cfg.root):
+                if want_import:
+                    _record_timing(
+                        timings, tlock, "godot-import",
+                        lambda: development.run_godot_import(
+                            binary,
+                            native_env,
+                            timeout,
+                            native_args_fn=lambda b, h: development.native_args(b, game_dir, headless=h),
+                            execute_fn=exec_cb,
+                            ignore_error_patterns=(export_mod.EXPORT_DUMMY_TEXTURE_LEAK,),
+                        ),
+                    )
+                if want_smoke:
+                    def _run_headless_smoke() -> None:
+                        cmd = [*development.native_args(binary, game_dir, headless=True), "--", "--smoke"]
+                        with tempfile.TemporaryDirectory(prefix=f"{cfg.project.cache_namespace}-smoke-") as scratch:
+                            isolated = dict(native_env, XDG_DATA_HOME=scratch, APPDATA=scratch)
+                            execute(cfg, cmd, isolated, "godot-smoke", timeout, native=True, require_marker=True)
+
+                    _record_timing(timings, tlock, "godot-smoke", _run_headless_smoke)
+
+        phase3_tasks.append(("native-suite", _native_suite))
+
+    if phase3_tasks:
+        development.run_parallel_tasks(phase3_tasks, max_workers=min(2, len(phase3_tasks)))
+
+    total_elapsed = time.monotonic() - total_start
+    ordered = ", ".join(f"{k}={v:.1f}s" for k, v in sorted(timings.items()))
+    with _STDOUT_LOCK:
+        print(f"[check --parallel] Completed in {total_elapsed:.1f}s ({ordered})", flush=True)
     return 0

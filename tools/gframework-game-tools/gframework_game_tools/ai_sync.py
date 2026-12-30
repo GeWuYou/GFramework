@@ -478,6 +478,90 @@ def _format_conflict_summary(conflicts: dict[str, dict[str, tuple[str, ...]]]) -
     return "; ".join(parts)
 
 
+_AI_INDEX_HEADER_VERSION_RE = re.compile(
+    r"^##\s+GFramework AI Index \((?:v(?P<ver>[0-9]+\.[0-9]+\.[0-9]+[^)]*)|(?P<state>unrestored))\)",
+    re.MULTILINE,
+)
+
+
+def _check_offline_lockfile_sync(
+    graph: PackageGraph,
+    *,
+    agents_file: Path,
+    skills_dir: Path,
+) -> dict[str, Any]:
+    """Validate AGENTS.md AI index & managed skills offline using only lockfile metadata."""
+    resolved_agents = agents_file if agents_file.is_absolute() else (graph.root / agents_file)
+    resolved_skills = skills_dir if skills_dir.is_absolute() else (graph.root / skills_dir)
+    _validate_agents_target(resolved_agents, graph.root)
+    skills_real = _validate_skills_root(resolved_skills, graph.root)
+
+    drifts: list[str] = []
+    block_bytes = 0
+    if not resolved_agents.is_file():
+        drifts.append(f"agents_file_missing: {resolved_agents}")
+    else:
+        text = resolved_agents.read_text(encoding="utf-8")
+        start_idx = text.find(AI_INDEX_START)
+        end_idx = text.find(AI_INDEX_END)
+        if start_idx == -1 and end_idx == -1:
+            drifts.append(f"agents_ai_index_missing: {resolved_agents}")
+        elif (start_idx == -1) != (end_idx == -1) or end_idx < start_idx:
+            drifts.append(f"agents_markers_unbalanced: {resolved_agents}")
+        else:
+            block = text[start_idx : end_idx + len(AI_INDEX_END)]
+            block_bytes = len(block.encode("utf-8"))
+            if block_bytes > AI_INDEX_MAX_BYTES:
+                drifts.append(
+                    f"agents_block_too_large: {block_bytes} B > {AI_INDEX_MAX_BYTES} B ({resolved_agents})"
+                )
+            ver_m = _AI_INDEX_HEADER_VERSION_RE.search(block)
+            if ver_m is None:
+                drifts.append(f"agents_header_missing: {resolved_agents}")
+            else:
+                header_ver = ver_m.group("ver")
+                if graph.primary_version and header_ver != graph.primary_version:
+                    drifts.append(
+                        f"agents_version_drift: header=v{header_ver or 'unrestored'} "
+                        f"lockfile=v{graph.primary_version} ({resolved_agents})"
+                    )
+
+    skills_unchanged: list[str] = []
+    if resolved_skills.is_dir():
+        for child in sorted(resolved_skills.iterdir(), key=lambda p: p.name):
+            if not child.name.startswith(SKILL_DIR_PREFIX):
+                continue
+            if child.is_symlink():
+                raise ValueError(f"Refusing symlink inside managed skills directory: {child}")
+            _assert_contained_real_path(child, skills_real)
+            if not child.is_dir() or not (child / "SKILL.md").is_file():
+                drifts.append(f"skill_invalid: {child}")
+            else:
+                skills_unchanged.append(child.name)
+
+    return {
+        "inSync": not drifts,
+        "checkOnly": True,
+        "offline": True,
+        "mode": "lockfile-offline",
+        "changed": bool(drifts),
+        "primaryVersion": graph.primary_version,
+        "versionConflicts": {},
+        "warnings": list(graph.warnings),
+        "blockBytes": block_bytes,
+        "maxBytes": AI_INDEX_MAX_BYTES,
+        "agentsFile": str(resolved_agents),
+        "agentsChanged": False,
+        "skillsDir": str(resolved_skills),
+        "skillsSource": None,
+        "skillsAdded": [],
+        "skillsUpdated": [],
+        "skillsRemoved": [],
+        "skillsUnchanged": skills_unchanged,
+        "drifts": drifts,
+    }
+
+
 def run_ai_sync(
     root: Path,
     *,
@@ -487,8 +571,9 @@ def run_ai_sync(
     as_json: bool = False,
     capability_map: Path | None = None,
     skills_source: Path | None = None,
+    offline: bool = False,
 ) -> int:
-    """CLI handler for ``gft ai sync``."""
+    """CLI handler for ``gft ai sync`` (supports ``--offline`` and lockfile-only check fallback)."""
     from .ai_discovery import discover_package_graph
 
     graph = discover_package_graph(root, capability_map=capability_map, skills_source=skills_source)
@@ -503,6 +588,7 @@ def run_ai_sync(
             print(json.dumps({
                 "inSync": False,
                 "checkOnly": check_only,
+                "offline": offline,
                 "error": conflict_msg,
                 "versionConflicts": {
                     pkg_id: {ver: list(projs) for ver, projs in ver_map.items()}
@@ -513,7 +599,32 @@ def run_ai_sync(
             print(f"ERROR: {conflict_msg}", file=sys.stderr)
         return 1
 
-    if graph.capability_map_path is None and graph.skills_source_dir is None:
+    metadata_missing = graph.capability_map_path is None and graph.skills_source_dir is None
+    has_lockfile_packages = bool(graph.packages)
+    use_offline_lockfile = check_only and metadata_missing and (offline or has_lockfile_packages)
+
+    if use_offline_lockfile:
+        result = _check_offline_lockfile_sync(graph, agents_file=agents_file, skills_dir=skills_dir)
+        if as_json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            for warning in graph.warnings:
+                print(f"WARNING: {warning}", file=sys.stderr)
+            if result["inSync"]:
+                print(
+                    f"AI sync check PASS (offline lockfile mode): {result['agentsFile']} "
+                    f"({result['blockBytes']}/{result['maxBytes']} B) matches v{graph.primary_version or 'unrestored'}."
+                )
+            else:
+                for drift in result["drifts"]:
+                    print(f"DRIFT: {drift}", file=sys.stderr)
+                print(
+                    f"AI sync check FAIL (offline lockfile mode): {len(result['drifts'])} drift item(s) detected.",
+                    file=sys.stderr,
+                )
+        return 0 if result["inSync"] else 1
+
+    if metadata_missing:
         missing_msg = (
             "No GFramework AI metadata found (neither ai/capability-map.json nor skills/ directory "
             "was discovered in restored NuGet packages or repository). Restore packages first or "
@@ -523,6 +634,7 @@ def run_ai_sync(
             print(json.dumps({
                 "inSync": False,
                 "checkOnly": check_only,
+                "offline": offline,
                 "error": missing_msg,
                 "primaryVersion": graph.primary_version,
                 "capabilityMap": None,
@@ -533,6 +645,8 @@ def run_ai_sync(
         return 1
 
     result = sync_ai_context(graph, agents_file=agents_file, skills_dir=skills_dir, check_only=check_only)
+    if offline:
+        result["offline"] = True
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:

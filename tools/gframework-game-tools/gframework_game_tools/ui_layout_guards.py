@@ -12,7 +12,12 @@ from pathlib import Path
 import re
 import sys
 
-from .localization_ref_check import DEFAULT_SKIP_DIR_SEGMENTS, strip_cs_comments
+from .localization_ref_check import (
+    DEFAULT_SKIP_DIR_SEGMENTS,
+    _strip_cs_string_literals,
+    split_call_args,
+    strip_cs_comments,
+)
 
 NODE_HEADER_RE = re.compile(
     r'^\[node\s+name="(?P<name>[^"]+)"(?:\s+type="(?P<type>[^"]+)")?(?:\s+parent="(?P<parent>[^"]+)")?'
@@ -27,6 +32,17 @@ ZERO_HEIGHT_SIZE_RE = re.compile(r"\.Size\s*=\s*new\s+Vector2\s*\([^,\n]+,\s*0(?
 EMPTY_TEXT_THRASH_RE = re.compile(r'\.Text\s*=\s*(?:""|string\.Empty)\s*;\s*(?:[^\n]*\.Text\s*=)')
 IGNORE_MARKER = "ui-layout:ignore"
 
+_SIG_ASSIGN_RE = re.compile(r"\bvar\s+sig\s*=")
+_INTERP_HOLE_RE = re.compile(r"\{([^{}]+)\}")
+_ESC_TRIGGER_RE = re.compile(r'\bKey\.Escape\b|"ui_cancel"')
+_DISPLAY_SWITCH_ARM_RE = re.compile(r'Key\.Escape\s*=>\s*"')
+_METHOD_HEADER_RE = re.compile(
+    r"\b(?:public|internal|private|protected|override|static|virtual|async|sealed)"
+    r"(?:\s+(?:public|internal|private|protected|override|static|virtual|async|sealed))*\s+"
+    r"[A-Za-z_][\w<>,.\[\]?]*\s+([A-Za-z_]\w*)\s*\("
+)
+_CONTROL_KEYWORDS = frozenset({"if", "for", "foreach", "while", "switch", "catch", "using", "lock"})
+
 
 @dataclass(frozen=True)
 class UiLayoutDiagnostic:
@@ -40,7 +56,7 @@ class UiLayoutDiagnostic:
 
 @dataclass(frozen=True)
 class UiLayoutGuardConfig:
-    """Configuration for UIL001..UIL004 Godot layout safety checks."""
+    """Configuration for UIL001..UIL004 layout and optional UIM001..UIM003 modal/input guards."""
 
     scene_dirs: tuple[str, ...] = ("game",)
     source_dirs: tuple[str, ...] = ("game",)
@@ -48,6 +64,13 @@ class UiLayoutGuardConfig:
     max_custom_min_height: float = 720.0
     max_unwrapped_label_chars: int = 48
     skip_dir_segments: tuple[str, ...] = DEFAULT_SKIP_DIR_SEGMENTS
+    check_modal_input_guards: bool = False
+    modal_show_methods: tuple[str, ...] = ("ShowModalAnimated",)
+    modal_signature_files: tuple[str, ...] = ()
+    modal_ticking_tokens: tuple[str, ...] = ("elapsed", "Elapsed", "Seconds", "Tick", "Rtt", "Ping")
+    escape_handler_excluded_prefixes: tuple[str, ...] = ()
+    escape_handler_allowlist: tuple[str, ...] = ()
+    escape_consumed_patterns: tuple[str, ...] = ("SetInputAsHandled", "AcceptEvent")
 
 
 UiLayoutRuleFn = Callable[[Path, UiLayoutGuardConfig], Iterable[UiLayoutDiagnostic]]
@@ -144,7 +167,7 @@ def _scan_tscn_file(
                 current_node = (line_no, name, ntype, full_path)
                 if ntype == "ScrollContainer":
                     if parent is not None and any(
-                        parent == sp or parent.startswith(sp + "/") or (sp == "." and parent == ".")
+                        sp == "." or parent == sp or parent.startswith(sp + "/")
                         for sp in scroll_paths
                     ):
                         diags.append(UiLayoutDiagnostic(
@@ -189,10 +212,175 @@ def _scan_tscn_file(
     flush_node()
 
 
+def _find_enclosing_method(cleaned: str, pos: int) -> tuple[str, int, int] | None:
+    candidates: list[tuple[str, int, int]] = []
+    n = len(cleaned)
+    for match in _METHOD_HEADER_RE.finditer(cleaned):
+        name = match.group(1)
+        if name in _CONTROL_KEYWORDS:
+            continue
+        open_paren = match.end() - 1
+        # Find matching close paren
+        depth = 0
+        in_str = False
+        i = open_paren
+        close_paren = -1
+        while i < n:
+            ch = cleaned[i]
+            if in_str:
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    close_paren = i
+                    break
+            i += 1
+        if close_paren == -1:
+            continue
+        after_paren = close_paren + 1
+        while after_paren < n and cleaned[after_paren].isspace():
+            after_paren += 1
+        if after_paren >= n:
+            continue
+        if cleaned.startswith("=>", after_paren):
+            semi = cleaned.find(";", after_paren + 2)
+            if semi != -1 and match.start() <= pos <= semi:
+                candidates.append((name, match.start(), semi))
+            continue
+        if cleaned[after_paren] != "{" or after_paren > pos:
+            continue
+        brace_depth = 0
+        j = after_paren
+        end_idx = n
+        while j < n:
+            ch = cleaned[j]
+            if ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth -= 1
+                if brace_depth == 0:
+                    end_idx = j
+                    break
+            j += 1
+        if after_paren <= pos <= end_idx:
+            candidates.append((name, match.start(), end_idx))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[1])
+
+
+def _scan_cs_modal_input_guards(
+    rel: str,
+    raw: str,
+    clean: str,
+    cfg: UiLayoutGuardConfig,
+    diags: list[UiLayoutDiagnostic],
+) -> None:
+    raw_lines = raw.splitlines()
+
+    def is_ignored(ln: int) -> bool:
+        return 1 <= ln <= len(raw_lines) and IGNORE_MARKER in raw_lines[ln - 1]
+
+    # UIM001: modal show methods require explicit non-empty category argument
+    for method_name in cfg.modal_show_methods:
+        call_re = re.compile(rf"\b{re.escape(method_name)}\s*\(")
+        decl_re = re.compile(rf"\b(?:public|internal|private|protected)\s+(?:static\s+)?void\s+{re.escape(method_name)}\s*\(")
+        for m in call_re.finditer(clean):
+            ln = clean.count("\n", 0, m.start()) + 1
+            if is_ignored(ln):
+                continue
+            line_start = clean.rfind("\n", 0, m.start()) + 1
+            line_end = clean.find("\n", m.end())
+            line_text = clean[line_start : len(clean) if line_end == -1 else line_end]
+            if decl_re.search(line_text):
+                continue
+            args = split_call_args(clean, m.end())
+            if args is None:
+                continue
+            cat_expr: str | None = None
+            for arg in args:
+                if re.match(r"^modalCategory\s*:", arg):
+                    cat_expr = arg.split(":", 1)[1].strip()
+                    break
+            if cat_expr is None and len(args) >= 2:
+                cat_expr = args[1].strip()
+            if cat_expr is None:
+                diags.append(UiLayoutDiagnostic(rel, ln, "UIM001", f"{method_name}() call is missing explicit modalCategory argument."))
+            elif cat_expr in ("null", "string.Empty") or re.fullmatch(r'"\s*"', cat_expr):
+                diags.append(UiLayoutDiagnostic(rel, ln, "UIM001", f"{method_name}() modalCategory must be non-empty (got {cat_expr})."))
+
+    # UIM002: modal rebuild signature stability (forbid ticking tokens in `var sig = ...;`)
+    sig_files = set(cfg.modal_signature_files)
+    if (not sig_files or rel in sig_files) and cfg.modal_ticking_tokens:
+        tick_re = re.compile("(" + "|".join(re.escape(t) for t in cfg.modal_ticking_tokens) + ")")
+        for m in _SIG_ASSIGN_RE.finditer(clean):
+            semi = clean.find(";", m.end())
+            if semi == -1:
+                continue
+            ln = clean.count("\n", 0, m.start()) + 1
+            if is_ignored(ln):
+                continue
+            expr = clean[m.end() : semi]
+            interp_tokens = [hole.group(1) for hole in _INTERP_HOLE_RE.finditer(expr)]
+            non_str = re.sub(r'\$?"(?:\\.|[^"\\])*"', "", expr)
+            hit = tick_re.search(" ".join([non_str, *interp_tokens]))
+            if hit:
+                diags.append(
+                    UiLayoutDiagnostic(
+                        rel,
+                        ln,
+                        "UIM002",
+                        f"Modal rebuild signature references ticking token '{hit.group(1)}'; update ticking labels in-place instead.",
+                    )
+                )
+
+    # UIM003: ESC / ui_cancel handlers must consume input
+    if not any(rel.startswith(prefix) for prefix in cfg.escape_handler_excluded_prefixes) and cfg.escape_consumed_patterns:
+        consumed_re = re.compile(
+            r"\b(?:" + "|".join(re.escape(p) for p in cfg.escape_consumed_patterns) + r")\s*\("
+        )
+        allow = set(cfg.escape_handler_allowlist)
+        brace_safe_clean = _strip_cs_string_literals(clean)
+        for m in _ESC_TRIGGER_RE.finditer(clean):
+            ln = clean.count("\n", 0, m.start()) + 1
+            if is_ignored(ln):
+                continue
+            line_start = clean.rfind("\n", 0, m.start()) + 1
+            line_end = clean.find("\n", m.end())
+            line_text = clean[line_start : len(clean) if line_end == -1 else line_end]
+            if _DISPLAY_SWITCH_ARM_RE.search(line_text):
+                continue
+            enclosing = _find_enclosing_method(brace_safe_clean, m.start())
+            if enclosing is None:
+                continue
+            method_name, start_idx, end_idx = enclosing
+            if rel in allow or f"{rel}:{method_name}" in allow:
+                continue
+            body = clean[start_idx : end_idx + 1]
+            if not consumed_re.search(body):
+                diags.append(
+                    UiLayoutDiagnostic(
+                        rel,
+                        ln,
+                        "UIM003",
+                        f"Escape/cancel handler '{method_name}' does not call any configured input-consumption API ({', '.join(cfg.escape_consumed_patterns)}).",
+                    )
+                )
+
+
 def _scan_cs_file(
     rel: str,
     raw: str,
     diags: list[UiLayoutDiagnostic],
+    cfg: UiLayoutGuardConfig | None = None,
 ) -> None:
     raw_lines = raw.splitlines()
     clean = strip_cs_comments(raw)
@@ -217,6 +405,9 @@ def _scan_cs_file(
             "UIL003",
             "Clearing and immediately reassigning Label.Text forces redundant layout/shaping thrash.",
         ))
+
+    if cfg is not None and cfg.check_modal_input_guards:
+        _scan_cs_modal_input_guards(rel, raw, clean, cfg, diags)
 
 
 def check_ui_layout_guards(
@@ -253,7 +444,7 @@ def check_ui_layout_guards(
                 continue
             cs_scanned += 1
             rel = cs_path.relative_to(root).as_posix()
-            _scan_cs_file(rel, cs_path.read_text(encoding="utf-8", errors="replace"), diags)
+            _scan_cs_file(rel, cs_path.read_text(encoding="utf-8", errors="replace"), diags, cfg)
 
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:

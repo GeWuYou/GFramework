@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.2.1`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.3.0`).**
 
 Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, 8 Roslyn CodeFixes, and offline NuGet-bundled AI skills.
 
@@ -36,12 +36,12 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 
 ---
 
-## What's New in v5.2.1
+## What's New in v5.3.0
 
-- **Offline NuGet AI SSOT & `gft 2.2.1` discovery**: `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively ship `ai/capability-map.json` (including zero-DLL source-generated symbol metadata) and 4 `agentskills.io` consumer skills; `gframework-game-tools 2.2.1` builds on `2.2.0` (`gft api <Symbol>` shorthand, cross-process-locked `dotnet-inspect --library` IL signatures, Godot XML noise filtering, stale `project.assets.json` recovery, and `ExportRelease` test-lockfile restoration) with numeric TFM sorting, audio/UI-chrome gate fixes, strict edition-strip schema validation, and safe export preset/marker guards.
-- **Godot UI & SourceGen ergonomics**: `GodotAnchoredPopover` and `GodotUiLayoutMeasure.ComputeClampedPopoverRect` add `PopoverPlacement` (`BelowOrAbove`, `AboveOrBelow`, `LeftOrRight`, `RightOrLeft`) for vertical and side-rail horizontal docking; `[SceneTree]` now follows `instance=ExtResource(...)` instanced sub-scenes to infer concrete C# root script or Godot node types automatically without manual casts.
-- **8 Roslyn CodeFixes, 99 normalized `GF_*` diagnostics & `GodotGameStrict`**: `GF_Godot_005` (hardcoded localization keys + `LocalizationKeys.*` CodeFix), `GF_Godot_006` (raw `System.IO.File` writes in runtime and `*.Core` code), and hot-path `GD.Load` / `ResourceLoader.Load` checks on `GF_Godot_004` inside `<GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>` / `GodotStrict` / `CoreAot`.
-- **Engine-free autosave debounce & `.NET 10` NativeAOT baseline**: `DirtyFlushDebouncePolicy` in `Gameplay.Common` pairs with `VersionedDocumentStore<T>`, `SaveCatalogStore`, `GuardedSaveWorkflow`, async-only `IStorage`, `SettingsModel<UnifiedSettingsDataRepository>`, `Godot.Acceptance`, and `Game.Modding`.
+- **`gframework-game-tools 2.3.0` (`gft` CLI), parallel DAG check & `gft check-docs`**: Exposes `gft audit`, `gft dev-probe`, `gft check-font-glyphs`, `gft test --category`, `gft net-smoke`, `gft snapshot`, `gft editor --ai`, `gft check-export-hygiene` (with pure-Python GDPC v2/v3/v4 `.pck` forensic parsing), and pure-stdlib `gft check-docs` (`DOC001`–`DOC006`, plus `gft ai sync --check --offline` lockfile fallback); adds cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative TOML `extra_rules` hooks, and promoted static UI/localization hygiene gates.
+- **Offline NuGet AI SSOT & freshness validation**: `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively ship `ai/capability-map.json` (including zero-DLL source-generated symbol metadata) and 4 `agentskills.io` consumer skills; `docs/scripts/validate-docs.mjs` validates `AGENTS.md` freshness alongside `CLAUDE.md`.
+- **Godot UI & SourceGen ergonomics**: `GodotAnchoredPopover` and `GodotUiLayoutMeasure.ComputeClampedPopoverRect` support `PopoverPlacement` (`BelowOrAbove`, `AboveOrBelow`, `LeftOrRight`, `RightOrLeft`) for vertical and side-rail horizontal docking; `[SceneTree]` follows `instance=ExtResource(...)` instanced sub-scenes to infer concrete C# root script or Godot node types automatically without manual casts.
+- **8 Roslyn CodeFixes, 99 normalized `GF_*` diagnostics & `.NET 10` NativeAOT baseline**: `GF_Godot_005` (hardcoded localization keys + `LocalizationKeys.*` CodeFix), `GF_Godot_006` (raw `System.IO.File` writes in runtime and `*.Core` code), `GF_Godot_004` hot-path load checks, `DirtyFlushDebouncePolicy`, `VersionedDocumentStore<T>`, `SaveCatalogStore`, `GuardedSaveWorkflow`, async-only `IStorage`, `SettingsModel<UnifiedSettingsDataRepository>`, `Godot.Acceptance`, and `Game.Modding`.
 
 Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
@@ -60,7 +60,7 @@ Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou
 | **Core & Testing (NativeAOT)** | `GeWuYou.GFramework.Core` (composition root, events, HFSM state machines, coroutines, localization, object pools, resource leases) · `GeWuYou.GFramework.Cqrs` (requests, notifications, streams, observability) · `GeWuYou.GFramework.Testing` (test harness & deterministic doubles) · `.Abstractions` contract packages |
 | **Game systems & standalone rules** | `GeWuYou.GFramework.Game` (versioned saves, `SaveCatalogStore`, `GuardedSaveWorkflow`, `SettingsModel<UnifiedSettingsDataRepository>`, content packs, scoped storage, scene & UI routing) · `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8, ECS & networking** | **`GeWuYou.GFramework.Godot.All`** (all-in-one Godot 4.8 / `net10.0` meta-package) · `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 8 CodeFixes, 99 `GF_*` rules, `GodotGameStrict` / `GodotStrict` / `CoreAot` presets & NuGet AI skills) · `gframework-game-tools 2.2.1` (`gft` CLI) |
+| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 8 CodeFixes, 99 `GF_*` rules, `GodotGameStrict` / `GodotStrict` / `CoreAot` presets & NuGet AI skills) · `gframework-game-tools 2.3.0` (`gft` CLI) |
 
 All runtime and `.Abstractions` packages target `net10.0` (Godot packages target Godot 4.8 `.NET` / `net10.0`); Roslyn source generators and analyzers target `netstandard2.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
 
