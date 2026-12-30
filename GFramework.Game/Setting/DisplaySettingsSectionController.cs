@@ -37,20 +37,12 @@ public sealed class DisplaySettingsSectionController
         Func<GraphicsSettings>? createDefaults = null)
         : this(
             readSource: () => (model ?? throw new ArgumentNullException(nameof(model))).GetData<GraphicsSettings>(),
-            commitAsync: async (snapshot, ct) =>
-            {
-                var target = model.GetData<GraphicsSettings>();
-                target.LoadFrom(snapshot);
-                if (applyRuntimeAsync is not null)
-                {
-                    await applyRuntimeAsync(target, ct).ConfigureAwait(true);
-                }
-
-                if (saveOnCommit)
-                {
-                    await model.RequestSaveAsync(ct).ConfigureAwait(true);
-                }
-            },
+            commitAsync: (snapshot, ct) => SettingsSectionCommitHelper.CommitToModelAsync(
+                model,
+                snapshot,
+                applyRuntimeAsync,
+                saveOnCommit,
+                ct),
             createDefaults: createDefaults)
     {
     }

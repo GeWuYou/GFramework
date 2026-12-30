@@ -336,6 +336,140 @@ public sealed class SettingsSectionControllersAndDebounceTests
         Assert.That(localeController.Current.Language, Is.EqualTo("en"));
     }
 
+    /// <summary>验证四个数据型设置分组控制器在 <c>CommitAsync</c> 失败时立即回滚活模型状态（防止被后续保存或 <c>RevertAsync</c> 残留污染），并支持干净重试或回滚。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task DataBackedSectionControllers_WhenCommitFails_ShouldRollbackLiveModelAndAllowRetryOrRevert()
+    {
+        var repository = new CountingSettingsRepository { FailSaves = true };
+        await using var model = new SettingsModel<CountingSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository);
+
+        await VerifyFailedCommitRollbackAndRetryAsync(
+            model,
+            repository,
+            new SectionRollbackCase<AudioSettingsSectionController, float>(
+                new AudioSettingsSectionController(model),
+                static c => c.SetMasterVolume(0.25f),
+                static c => c.IsDirty,
+                static c => c.CommitAsync(),
+                static c => c.RevertAsync(),
+                static m => m.GetData<AudioSettings>().MasterVolume,
+                1.0f,
+                0.25f)).ConfigureAwait(false);
+
+        await VerifyFailedCommitRollbackAndRetryAsync(
+            model,
+            repository,
+            new SectionRollbackCase<DisplaySettingsSectionController, int>(
+                new DisplaySettingsSectionController(model),
+                static c => c.SetResolution(1280, 720),
+                static c => c.IsDirty,
+                static c => c.CommitAsync(),
+                static c => c.RevertAsync(),
+                static m => m.GetData<GraphicsSettings>().ResolutionWidth,
+                1920,
+                1280)).ConfigureAwait(false);
+
+        await VerifyFailedCommitRollbackAndRetryAsync(
+            model,
+            repository,
+            new SectionRollbackCase<AccessibilitySettingsSectionController, float>(
+                new AccessibilitySettingsSectionController(model),
+                static c => c.SetUiScale(1.35f),
+                static c => c.IsDirty,
+                static c => c.CommitAsync(),
+                static c => c.RevertAsync(),
+                static m => m.GetData<AccessibilitySettings>().UiScale,
+                1.0f,
+                1.35f)).ConfigureAwait(false);
+
+        await VerifyFailedCommitRollbackAndRetryAsync(
+            model,
+            repository,
+            new SectionRollbackCase<LocalizationSettingsSectionController, string>(
+                new LocalizationSettingsSectionController(model),
+                static c => _ = c.TrySetLanguage("English"),
+                static c => c.IsDirty,
+                static c => c.CommitAsync(),
+                static c => c.RevertAsync(),
+                static m => m.GetData<LocalizationSettings>().Language,
+                "简体中文",
+                "English")).ConfigureAwait(false);
+    }
+
+    private static async Task VerifyFailedCommitRollbackAndRetryAsync<TController, TValue>(
+        SettingsModel<CountingSettingsRepository> model,
+        CountingSettingsRepository repository,
+        SectionRollbackCase<TController, TValue> testCase)
+    {
+        repository.FailSaves = true;
+        testCase.Mutate(testCase.Controller);
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => testCase.CommitAsync(testCase.Controller));
+        Assert.Multiple(() =>
+        {
+            Assert.That(testCase.ReadLiveValue(model), Is.EqualTo(testCase.ExpectedOriginal));
+            Assert.That(testCase.IsDirty(testCase.Controller), Is.True);
+        });
+
+        // 取消回滚后，活模型与草稿均恢复到原值且脏态清零。
+        await testCase.RevertAsync(testCase.Controller).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(testCase.ReadLiveValue(model), Is.EqualTo(testCase.ExpectedOriginal));
+            Assert.That(testCase.IsDirty(testCase.Controller), Is.False);
+        });
+
+        // 再次编辑并先失败一次再重试成功，验证草稿完整保留且重试后写入活模型。
+        testCase.Mutate(testCase.Controller);
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => testCase.CommitAsync(testCase.Controller));
+        Assert.That(testCase.ReadLiveValue(model), Is.EqualTo(testCase.ExpectedOriginal));
+
+        repository.FailSaves = false;
+        Assert.That(await testCase.CommitAsync(testCase.Controller).ConfigureAwait(false), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(testCase.ReadLiveValue(model), Is.EqualTo(testCase.ExpectedUpdated));
+            Assert.That(testCase.IsDirty(testCase.Controller), Is.False);
+        });
+    }
+
+    private sealed class SectionRollbackCase<TController, TValue>(
+        TController controller,
+        Action<TController> mutate,
+        Func<TController, bool> isDirty,
+        Func<TController, Task<bool>> commitAsync,
+        Func<TController, Task> revertAsync,
+        Func<SettingsModel<CountingSettingsRepository>, TValue> readLiveValue,
+        TValue expectedOriginal,
+        TValue expectedUpdated)
+    {
+        /// <summary>获取待验证的分组控制器实例。</summary>
+        public TController Controller { get; } = controller;
+
+        /// <summary>获取修改草稿的测试动作。</summary>
+        public Action<TController> Mutate { get; } = mutate;
+
+        /// <summary>获取读取控制器脏态的委托。</summary>
+        public Func<TController, bool> IsDirty { get; } = isDirty;
+
+        /// <summary>获取执行提交的委托。</summary>
+        public Func<TController, Task<bool>> CommitAsync { get; } = commitAsync;
+
+        /// <summary>获取执行回滚的委托。</summary>
+        public Func<TController, Task> RevertAsync { get; } = revertAsync;
+
+        /// <summary>获取读取活模型目标属性值的委托。</summary>
+        public Func<SettingsModel<CountingSettingsRepository>, TValue> ReadLiveValue { get; } = readLiveValue;
+
+        /// <summary>获取期望的原始提交值。</summary>
+        public TValue ExpectedOriginal { get; } = expectedOriginal;
+
+        /// <summary>获取期望的新提交值。</summary>
+        public TValue ExpectedUpdated { get; } = expectedUpdated;
+    }
+
     private static InputBindingDescriptor KeyBinding(string code, string displayName) =>
         new(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, code, displayName);
 
@@ -343,6 +477,12 @@ public sealed class SettingsSectionControllersAndDebounceTests
     {
         private int _writeCount;
         private float _lastMasterVolume;
+
+        /// <summary>获取或设置是否模拟下一次保存抛出异常。</summary>
+        public bool FailSaves
+        {
+            get; set;
+        }
 
         /// <summary>获取累计写盘次数。</summary>
         public int WriteCount => Volatile.Read(ref _writeCount);
@@ -371,6 +511,11 @@ public sealed class SettingsSectionControllersAndDebounceTests
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
         {
+            if (FailSaves)
+            {
+                throw new InvalidOperationException("Simulated repository save failure.");
+            }
+
             Interlocked.Increment(ref _writeCount);
             var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().FirstOrDefault();
             if (audio is not null)
