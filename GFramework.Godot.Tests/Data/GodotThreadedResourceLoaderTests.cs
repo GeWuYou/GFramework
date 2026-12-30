@@ -300,17 +300,73 @@ public sealed class GodotThreadedResourceLoaderTests
         });
     }
 
+    /// <summary>
+    ///     验证同一路径上即便同为 <see cref="ResourceLoader.CacheMode.Reuse" />，只要 <c>typeHint</c> 或
+    ///     <c>useSubThreads</c> 不同也不共享在途加载结果，而是等待前序完成后按各自选项发起独立加载。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoadAsync_DifferentTypeHintOrUseSubThreadsOnSamePath_ShouldNotShareInFlightLoad()
+    {
+        var firstRes = new FakeSceneResource("packed");
+        var secondRes = new FakeSceneResource("resource-hint");
+        var thirdRes = new FakeSceneResource("subthreads-true");
+        var pollIndex = 0;
+        var poll1Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePoll1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new SequenceThreadedBackend(firstRes, secondRes, thirdRes);
+        var loader = new GodotThreadedResourceLoader(
+            backend,
+            async (_, ct) =>
+            {
+                if (Interlocked.Increment(ref pollIndex) == 1)
+                {
+                    poll1Started.TrySetResult();
+                    await releasePoll1.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
+            });
+
+        var firstTask = loader.LoadAsync<FakeSceneResource>("res://scenes/opts.tscn", typeHint: "PackedScene", useSubThreads: false, cancellationToken: CancellationToken.None);
+        await poll1Started.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var diffHintTask = loader.LoadAsync<FakeSceneResource>("res://scenes/opts.tscn", typeHint: "Resource", useSubThreads: false, cancellationToken: CancellationToken.None);
+        var diffSubThreadsTask = loader.LoadAsync<FakeSceneResource>("res://scenes/opts.tscn", typeHint: "PackedScene", useSubThreads: true, cancellationToken: CancellationToken.None);
+
+        Assert.That(backend.RequestCount, Is.EqualTo(1));
+        releasePoll1.TrySetResult();
+
+        var loadedFirst = await firstTask.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var loadedDiffHint = await diffHintTask.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        var loadedDiffSubThreads = await diffSubThreadsTask.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.RequestCount, Is.EqualTo(3));
+            Assert.That(loadedFirst, Is.SameAs(firstRes));
+            Assert.That(loadedDiffHint, Is.Not.SameAs(firstRes));
+            Assert.That(loadedDiffSubThreads, Is.Not.SameAs(firstRes));
+            Assert.That(loadedDiffHint, Is.Not.SameAs(loadedDiffSubThreads));
+            Assert.That(backend.RequestedOptions, Does.Contain(("PackedScene", false, ResourceLoader.CacheMode.Reuse)));
+            Assert.That(backend.RequestedOptions, Does.Contain(("Resource", false, ResourceLoader.CacheMode.Reuse)));
+            Assert.That(backend.RequestedOptions, Does.Contain(("PackedScene", true, ResourceLoader.CacheMode.Reuse)));
+        });
+    }
+
     private sealed class SequenceThreadedBackend(params object[] results) : IGodotThreadedResourceLoaderBackend
     {
-        private readonly List<ResourceLoader.CacheMode> _requestedCacheModes = [];
+        private readonly List<(string TypeHint, bool UseSubThreads, ResourceLoader.CacheMode CacheMode)> _requestedOptions = [];
         private int _requestIndex = -1;
         private int _statusCallsForCurrentRequest;
 
         /// <summary>获取实际调用 <see cref="RequestLoad" /> 的累计次数。</summary>
-        public int RequestCount => _requestedCacheModes.Count;
+        public int RequestCount => _requestedOptions.Count;
 
         /// <summary>获取按顺序记录的每次 <see cref="RequestLoad" /> 缓存模式。</summary>
-        public IReadOnlyList<ResourceLoader.CacheMode> RequestedCacheModes => _requestedCacheModes;
+        public IReadOnlyList<ResourceLoader.CacheMode> RequestedCacheModes =>
+            [.. _requestedOptions.Select(static option => option.CacheMode)];
+
+        /// <summary>获取按顺序记录的每次 <see cref="RequestLoad" /> 完整加载选项。</summary>
+        public IReadOnlyList<(string TypeHint, bool UseSubThreads, ResourceLoader.CacheMode CacheMode)> RequestedOptions =>
+            _requestedOptions;
 
         /// <inheritdoc />
         public Error RequestLoad(
@@ -319,7 +375,7 @@ public sealed class GodotThreadedResourceLoaderTests
             bool useSubThreads = false,
             ResourceLoader.CacheMode cacheMode = ResourceLoader.CacheMode.Reuse)
         {
-            _requestedCacheModes.Add(cacheMode);
+            _requestedOptions.Add((typeHint, useSubThreads, cacheMode));
             _requestIndex++;
             _statusCallsForCurrentRequest = 0;
             return Error.Ok;
