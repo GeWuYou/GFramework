@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using GFramework.Game.Abstractions.Audio;
@@ -20,6 +21,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private const int MaxCachedBusNames = 64;
     private const float PanDeadzone = 0.001f;
     private const float DefaultVirtualPanSpanPixels = 960f;
+    private const float MaxUnscaledProcessDeltaSeconds = 0.25f;
 
     private readonly Dictionary<string, AudioStream> _sfxBank = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioStream[]> _sfxVariants = new(StringComparer.Ordinal);
@@ -41,6 +43,9 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private AudioDualVoiceCrossfader? _crossfader;
     private AudioAmbientFader? _ambientFader;
     private float _livenessWatchdogElapsed;
+    private long _lastProcessTimestamp;
+    private bool _isMuted;
+    private bool _warnedDisabledSpatialPan;
     private bool _initialized;
 
     /// <summary>
@@ -80,12 +85,25 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     protected IReadOnlyList<AudioStreamPlayer> BgmPlayers => _musicPlayers;
 
     /// <summary>
-    ///     获取当前主总线是否处于静音状态。
+    ///     获取当前主总线是否处于静音状态；节点初始化完成后实时对齐 <see cref="AudioServer.IsBusMute" />，
+    ///     避免外部设置应用器直接修改主总线静音状态后读取到过期缓存。
     /// </summary>
     public bool IsMuted
     {
-        get;
-        private set;
+        get
+        {
+            if (_initialized)
+            {
+                var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
+                if (masterIdx >= 0)
+                {
+                    _isMuted = AudioServer.IsBusMute(masterIdx);
+                }
+            }
+
+            return _isMuted;
+        }
+        private set => _isMuted = value;
     }
 
     /// <summary>
@@ -160,7 +178,11 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        var dt = (float)delta;
+        var nowTicks = Stopwatch.GetTimestamp();
+        var dt = ComputeUnscaledDeltaSeconds(_lastProcessTimestamp, nowTicks, Stopwatch.Frequency, delta);
+        _lastProcessTimestamp = nowTicks;
+        SyncMuteStateFromAudioServer();
+
         if (!IsPlaybackSuspended)
         {
             _crossfader?.Update(dt);
@@ -184,24 +206,33 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     public void ToggleMute() => SetMuted(!IsMuted);
 
     /// <summary>
-    ///     设置全局主总线静音状态并在变化时触发 <see cref="MuteChanged" />。
+    ///     设置全局主总线静音状态并在变化时触发 <see cref="MuteChanged" />；
+    ///     写入前先核对 <see cref="AudioServer.IsBusMute" /> 实时状态，确保外部修改主总线静音后仍可准确覆盖。
     /// </summary>
     /// <param name="muted">是否静音。</param>
     public void SetMuted(bool muted)
     {
-        if (IsMuted == muted)
+        var masterIdx = _initialized
+            ? AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName))
+            : -1;
+        var hasLiveBus = masterIdx >= 0;
+        var liveBusMuted = hasLiveBus && AudioServer.IsBusMute(masterIdx);
+        var (shouldWriteBus, shouldRaiseEvent) = EvaluateSetMutedTransition(_isMuted, hasLiveBus, liveBusMuted, muted);
+        if (!shouldWriteBus && !shouldRaiseEvent)
         {
             return;
         }
 
-        IsMuted = muted;
-        var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
-        if (masterIdx >= 0)
+        _isMuted = muted;
+        if (shouldWriteBus)
         {
             AudioServer.SetBusMute(masterIdx, muted);
         }
 
-        MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(muted));
+        if (shouldRaiseEvent)
+        {
+            MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(muted));
+        }
     }
 
     /// <summary>
@@ -231,6 +262,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
         else
         {
+            _lastProcessTimestamp = Stopwatch.GetTimestamp();
             ResumeSuspendedPlayers();
         }
     }
@@ -316,6 +348,126 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                !isSuspended &&
                float.IsFinite(volumeDb) &&
                volumeDb > silentDb + 0.5f;
+    }
+
+    /// <summary>
+    ///     根据高精度计时器前后刻度计算不受 <c>Engine.TimeScale</c> 影响的音频更新增量（秒，纯托管静态计算），
+    ///     确保时间暂停或慢动作期间 BGM 交叉淡变、环境音淡入淡出与声道淡出仍按真实时钟推进，同时限制卡顿尖峰。
+    /// </summary>
+    /// <param name="previousTicks">上一帧高精度计时器刻度（不大于 0 表示首帧或复位后首帧）。</param>
+    /// <param name="currentTicks">当前帧高精度计时器刻度。</param>
+    /// <param name="frequency">计时器频率（每秒刻度数）。</param>
+    /// <param name="fallbackDeltaSeconds">首帧尚无上一帧刻度时的兜底帧时间（秒）。</param>
+    /// <param name="maxDeltaSeconds">单帧最大夹取上限（秒，默认 <c>0.25f</c>）。</param>
+    /// <returns>落于 <c>[0, maxDeltaSeconds]</c> 内的非缩放增量秒数。</returns>
+    internal static float ComputeUnscaledDeltaSeconds(
+        long previousTicks,
+        long currentTicks,
+        long frequency,
+        double fallbackDeltaSeconds = 0d,
+        float maxDeltaSeconds = MaxUnscaledProcessDeltaSeconds)
+    {
+        var safeCap = float.IsFinite(maxDeltaSeconds) && maxDeltaSeconds > 0f
+            ? maxDeltaSeconds
+            : MaxUnscaledProcessDeltaSeconds;
+        if (previousTicks <= 0 || frequency <= 0)
+        {
+            if (double.IsFinite(fallbackDeltaSeconds) && fallbackDeltaSeconds > 0d)
+            {
+                return (float)Math.Min(fallbackDeltaSeconds, safeCap);
+            }
+
+            return 0f;
+        }
+
+        if (currentTicks <= previousTicks)
+        {
+            return 0f;
+        }
+
+        var elapsedSeconds = (double)(currentTicks - previousTicks) / frequency;
+        return double.IsFinite(elapsedSeconds) && elapsedSeconds > 0d
+            ? (float)Math.Min(elapsedSeconds, safeCap)
+            : 0f;
+    }
+
+    /// <summary>
+    ///     将缓存静音标志与 <see cref="AudioServer" /> 实时主总线静音状态对齐（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="cachedMuted">当前服务缓存的静音标志引用。</param>
+    /// <param name="hasLiveBus">主总线索引是否有效。</param>
+    /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
+    /// <returns>外部修改导致缓存状态发生变化时返回 <see langword="true" />。</returns>
+    internal static bool ReconcileExternalMuteState(
+        ref bool cachedMuted,
+        bool hasLiveBus,
+        bool liveBusMuted)
+    {
+        if (!hasLiveBus || cachedMuted == liveBusMuted)
+        {
+            return false;
+        }
+
+        cachedMuted = liveBusMuted;
+        return true;
+    }
+
+    /// <summary>
+    ///     评估调用 <see cref="SetMuted" /> 时是否需要写入主总线并触发 <see cref="MuteChanged" /> 事件（纯托管静态判定方法），
+    ///     防止外部直接操作 <see cref="AudioServer.SetBusMute" /> 后因缓存未变而错误跳过恢复或静音写入。
+    /// </summary>
+    /// <param name="cachedMuted">服务当前缓存的静音状态。</param>
+    /// <param name="hasLiveBus">主总线索引是否有效。</param>
+    /// <param name="liveBusMuted">主总线当前的实时静音状态。</param>
+    /// <param name="targetMuted">调用方期望设置的目标静音状态。</param>
+    /// <returns>是否应写入实时总线以及是否应触发静音变化事件。</returns>
+    internal static (bool ShouldWriteBus, bool ShouldRaiseEvent) EvaluateSetMutedTransition(
+        bool cachedMuted,
+        bool hasLiveBus,
+        bool liveBusMuted,
+        bool targetMuted)
+    {
+        var effectiveCurrent = hasLiveBus ? liveBusMuted : cachedMuted;
+        var shouldWriteBus = hasLiveBus && (liveBusMuted != targetMuted || cachedMuted != targetMuted);
+        var shouldRaiseEvent = effectiveCurrent != targetMuted || cachedMuted != targetMuted;
+        return (shouldWriteBus, shouldRaiseEvent);
+    }
+
+    /// <summary>
+    ///     判断是否应发出“请求了非零声像但未启用 2D 空间池”的一次性诊断警告（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="pan">夹取至 <c>[-1, +1]</c> 的声像偏移。</param>
+    /// <param name="enableSpatial2DPool">是否已启用 2D 空间/声像伴随池。</param>
+    /// <param name="alreadyWarned">一次性警告去重标记引用。</param>
+    /// <returns>首次命中未启用空间池的非零声像请求时返回 <see langword="true" /> 并将 <paramref name="alreadyWarned" /> 置为 <see langword="true" />。</returns>
+    internal static bool ShouldWarnDisabledSpatialPan(float pan, bool enableSpatial2DPool, ref bool alreadyWarned)
+    {
+        if (alreadyWarned || enableSpatial2DPool || !float.IsFinite(pan) || MathF.Abs(pan) <= PanDeadzone)
+        {
+            return false;
+        }
+
+        alreadyWarned = true;
+        return true;
+    }
+
+    private void SyncMuteStateFromAudioServer()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        var masterIdx = AudioServer.GetBusIndex(GetOrCreateBusStringName(_options.MasterBusName));
+        if (masterIdx < 0)
+        {
+            return;
+        }
+
+        if (ReconcileExternalMuteState(ref _isMuted, hasLiveBus: true, AudioServer.IsBusMute(masterIdx)))
+        {
+            MuteChanged?.Invoke(this, new AudioMuteChangedEventArgs(_isMuted));
+        }
     }
 
     /// <summary>
@@ -454,6 +606,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         _suspendedPlayers.Clear();
         _suspendedSpatialPlayers.Clear();
         _livenessWatchdogElapsed = 0f;
+        _lastProcessTimestamp = 0;
+        _warnedDisabledSpatialPan = false;
         _voiceFadeTracker.Clear();
         _telemetry.Reset();
         _crossfader?.Reset();

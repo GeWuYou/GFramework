@@ -19,6 +19,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
     private RichTextLabel? _richBodyLabel;
     private Theme? _overlayTheme;
     private Control? _activeAutoHoverTarget;
+    private AutoHoverDispatchState? _lastAutoHoverDispatch;
 
     /// <summary>初始化悬停提示覆盖层（默认层级 <c>100</c>，常驻处理模式）。</summary>
     public GodotTooltipOverlay()
@@ -153,6 +154,44 @@ public partial class GodotTooltipOverlay : CanvasLayer
     }
 
     /// <summary>
+    ///     比较上一帧与当前帧的自动悬停目标、文案、富文本模式及锚点矩形，判定是否需要重新派发提示更新（纯托管可测试辅助）。
+    ///     当目标与内容均未变化且锚点矩形漂移不大于 <c>0.5px</c> 时返回 <see langword="false" />，消除每帧重复主题遍历与布局测量。
+    /// </summary>
+    /// <param name="previous">上一帧记录的派发快照；首次派发或已清理时为 <see langword="null" />。</param>
+    /// <param name="target">当前命中的悬停目标对象。</param>
+    /// <param name="body">当前计算得到的正文。</param>
+    /// <param name="title">当前计算得到的标题。</param>
+    /// <param name="useRichText">当前是否使用 BBCode 富文本模式。</param>
+    /// <param name="anchorRect">当前锚点控件的全局矩形。</param>
+    /// <returns>存在实际变更且应当调用展示更新时返回 <see langword="true" />。</returns>
+    internal static bool ShouldDispatchAutoHoverUpdate(
+        AutoHoverDispatchState? previous,
+        object target,
+        string body,
+        string? title,
+        bool useRichText,
+        Rect2 anchorRect)
+    {
+        if (previous is not { } last)
+        {
+            return true;
+        }
+
+        if (!ReferenceEquals(last.Target, target) ||
+            last.UseRichText != useRichText ||
+            !string.Equals(last.Body, body, StringComparison.Ordinal) ||
+            !string.Equals(last.Title, title, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return MathF.Abs(last.AnchorRect.Position.X - anchorRect.Position.X) > 0.5f ||
+               MathF.Abs(last.AnchorRect.Position.Y - anchorRect.Position.Y) > 0.5f ||
+               MathF.Abs(last.AnchorRect.Size.X - anchorRect.Size.X) > 0.5f ||
+               MathF.Abs(last.AnchorRect.Size.Y - anchorRect.Size.Y) > 0.5f;
+    }
+
+    /// <summary>
     ///     为指定控件注册内置自动悬停提示（基于 <c>Viewport.GuiGetHoveredControl()</c> 祖先链匹配），
     ///     并在控件触发 <see cref="Node.TreeExiting" /> 或释放返回的 <see cref="IDisposable" /> 句柄时自动解绑，防止信号与引用泄漏。
     /// </summary>
@@ -222,6 +261,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
         if (ReferenceEquals(_activeAutoHoverTarget, control))
         {
             _activeAutoHoverTarget = null;
+            _lastAutoHoverDispatch = null;
             HideTooltip(control);
         }
 
@@ -398,6 +438,11 @@ public partial class GodotTooltipOverlay : CanvasLayer
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
     public void HideTooltip(object? targetKey = null)
     {
+        if (targetKey is null || ReferenceEquals(_lastAutoHoverDispatch?.Target, targetKey))
+        {
+            _lastAutoHoverDispatch = null;
+        }
+
         if (StateMachine.RequestHide(targetKey))
         {
             SyncVisualState();
@@ -420,10 +465,25 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
         if (matched is not null && _autoHoverEntries.TryGetValue(matched, out var entry))
         {
-            _activeAutoHoverTarget = matched;
-            var body = entry.BodyProvider();
+            var body = entry.BodyProvider() ?? string.Empty;
             var title = entry.TitleProvider?.Invoke();
-            ShowForControl(matched, body, title, entry.UseRichText || UseRichTextBody);
+            var useRich = entry.UseRichText || UseRichTextBody;
+            var anchorRect = matched.GetGlobalRect();
+            var targetChanged = !ReferenceEquals(_activeAutoHoverTarget, matched);
+
+            if (!ShouldDispatchAutoHoverUpdate(_lastAutoHoverDispatch, matched, body, title, useRich, anchorRect))
+            {
+                return;
+            }
+
+            _activeAutoHoverTarget = matched;
+            _lastAutoHoverDispatch = new AutoHoverDispatchState(matched, body, title, useRich, anchorRect);
+            if (targetChanged && _overlayTheme is null && InheritThemeFromAnchor)
+            {
+                ApplyThemeToPanel(ResolveEffectiveTheme(matched));
+            }
+
+            ShowAtRect(matched, body, anchorRect, title, useRich);
             return;
         }
 
@@ -431,6 +491,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
         {
             var previous = _activeAutoHoverTarget;
             _activeAutoHoverTarget = null;
+            _lastAutoHoverDispatch = null;
             HideTooltip(previous);
         }
     }
@@ -453,6 +514,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
         _autoHoverEntries.Clear();
         _activeAutoHoverTarget = null;
+        _lastAutoHoverDispatch = null;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control Theme propagation.")]
@@ -540,6 +602,19 @@ public partial class GodotTooltipOverlay : CanvasLayer
         _panel.Position = placed.Position;
         _panel.Size = placed.Size;
     }
+
+    /// <summary>记录自动悬停轮询最近一次派发的提示目标与内容快照，用于跨帧变更去重。</summary>
+    /// <param name="Target">悬停目标对象引用。</param>
+    /// <param name="Body">最近一次派发的正文内容。</param>
+    /// <param name="Title">最近一次派发的标题内容。</param>
+    /// <param name="UseRichText">最近一次派发是否启用富文本渲染。</param>
+    /// <param name="AnchorRect">最近一次派发时的锚点全局矩形。</param>
+    internal readonly record struct AutoHoverDispatchState(
+        object Target,
+        string Body,
+        string? Title,
+        bool UseRichText,
+        Rect2 AnchorRect);
 
     private sealed record AutoHoverEntry(
         Control Control,

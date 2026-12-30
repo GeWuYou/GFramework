@@ -669,9 +669,20 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent stream.")]
     public override void _Input(InputEvent @event)
     {
-        if (@event is InputEventMouseMotion)
+        if (@event is InputEventMouseMotion mm)
         {
             _hasMouseMovedInViewport = true;
+            // 已开始的拖拽移动在 _Input 阶段持续跟手，防止指针滑过阻断型 HUD 控件时被 GUI 吞掉移动事件导致卡顿；
+            // 拖拽发起（MouseButton Pressed）仍严格留在 _UnhandledInput 中，避免在 HUD 上起手误拖地图。
+            if (ShouldHandleActiveDragMotionInInput(
+                    _inputBlocked,
+                    IsExternallySuppressed(),
+                    _middleDragging,
+                    _rightPending,
+                    _rightDragging))
+            {
+                HandleMouseMotion(mm);
+            }
         }
         else if (@event is InputEventMouseButton { Pressed: false } mb)
         {
@@ -747,13 +758,65 @@ public partial class GodotTopDownCamera2D : Camera2D
         if (@event is InputEventMouseButton mb)
         {
             HandleMouseButton(mb);
-            return;
+        }
+    }
+
+    /// <summary>
+    ///     判断当前处于激活或待触发状态的鼠标拖拽移动是否应在 <see cref="_Input" /> 阶段直接消费（纯托管可测试辅助）。
+    ///     拖拽发起仍严格位于 <see cref="_UnhandledInput" />，仅已发起拖拽的持续移动经过 <see cref="_Input" /> 以避免跨 HUD 卡顿。
+    /// </summary>
+    /// <param name="isInputBlocked">相机输入是否已被显式阻塞。</param>
+    /// <param name="externalSuppressed">外部抑制谓词（如模态面板打开）是否处于激活状态。</param>
+    /// <param name="middleDragging">中键拖拽是否正在进行。</param>
+    /// <param name="rightPending">右键拖拽是否已按下等待越过阈值。</param>
+    /// <param name="rightDragging">右键拖拽是否已越过阈值正在进行。</param>
+    /// <returns>应当在 <see cref="_Input" /> 中推进拖拽移动时返回 <see langword="true" />。</returns>
+    internal static bool ShouldHandleActiveDragMotionInInput(
+        bool isInputBlocked,
+        bool externalSuppressed,
+        bool middleDragging,
+        bool rightPending,
+        bool rightDragging) =>
+        !isInputBlocked && !externalSuppressed && (middleDragging || rightPending || rightDragging);
+
+    /// <summary>
+    ///     推进单帧鼠标拖拽移动状态并计算屏幕位移增量（纯托管可测试辅助）：
+    ///     右键越过 <paramref name="rightDragThresholdPx" /> 阈值进入拖拽的当帧保留相对于上次鼠标位置的完整位移，
+    ///     避免提前覆盖上次坐标而吞掉跨阈值首帧位移造成拖曳卡滞。
+    /// </summary>
+    /// <param name="middleDragging">中键是否正在拖拽。</param>
+    /// <param name="rightPending">右键是否已按下。</param>
+    /// <param name="rightDragging">右键是否已进入拖拽态。</param>
+    /// <param name="rightDownScreen">右键按下时的屏幕坐标。</param>
+    /// <param name="lastMouseScreen">上一帧记录的屏幕坐标。</param>
+    /// <param name="currentMouseScreen">当前帧鼠标屏幕坐标。</param>
+    /// <param name="rightDragThresholdPx">右键判定为拖拽的最小像素距离阈值。</param>
+    /// <returns>更新后的右键拖拽标志、屏幕位移增量、下一帧参考坐标以及本帧是否发生了平移。</returns>
+    internal static (bool RightDragging, Vector2 ScreenDelta, Vector2 NextLastMouseScreen, bool DidPan) ResolveDragMotionStep(
+        bool middleDragging,
+        bool rightPending,
+        bool rightDragging,
+        Vector2 rightDownScreen,
+        Vector2 lastMouseScreen,
+        Vector2 currentMouseScreen,
+        float rightDragThresholdPx)
+    {
+        var nextRightDragging = rightDragging;
+        if (rightPending && !rightDragging)
+        {
+            var safeThreshold = float.IsFinite(rightDragThresholdPx) ? MathF.Max(0f, rightDragThresholdPx) : 0f;
+            if (currentMouseScreen.DistanceTo(rightDownScreen) > safeThreshold)
+            {
+                nextRightDragging = true;
+            }
         }
 
-        if (@event is InputEventMouseMotion mm)
+        if (middleDragging || nextRightDragging)
         {
-            HandleMouseMotion(mm);
+            return (nextRightDragging, currentMouseScreen - lastMouseScreen, currentMouseScreen, DidPan: true);
         }
+
+        return (nextRightDragging, Vector2.Zero, lastMouseScreen, DidPan: false);
     }
 
     private void OnWindowMouseEntered() => _mouseInWindow = true;
@@ -1058,18 +1121,21 @@ public partial class GodotTopDownCamera2D : Camera2D
     private void HandleMouseMotion(InputEventMouseMotion mm)
     {
         ReconcileStickyDragState();
-        if (_rightPending && !_rightDragging && mm.Position.DistanceTo(_rightDownScreen) > _options.RightDragThresholdPx)
-        {
-            _rightDragging = true;
-            _lastMouseScreen = mm.Position;
-        }
+        var (nextRightDragging, screenDelta, nextLastMouseScreen, didPan) = ResolveDragMotionStep(
+            _middleDragging,
+            _rightPending,
+            _rightDragging,
+            _rightDownScreen,
+            _lastMouseScreen,
+            mm.Position,
+            _options.RightDragThresholdPx);
+        _rightDragging = nextRightDragging;
+        _lastMouseScreen = nextLastMouseScreen;
 
-        if (_middleDragging || _rightDragging)
+        if (didPan)
         {
             CancelSmoothPan();
-            var delta = mm.Position - _lastMouseScreen;
-            _lastMouseScreen = mm.Position;
-            Position -= delta / MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
+            Position -= screenDelta / MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
             ClampToBounds();
             GetViewport()?.SetInputAsHandled();
         }

@@ -547,6 +547,139 @@ public sealed class GodotUiPrimitivesV53Tests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotUiLayoutMeasure" /> 模态预测量宽度、陈旧竖向最小尺寸清理与无棘轮有效尺寸解析：
+    ///     模态内容由高变矮后高度可自然收缩，不再被历史 <c>Size.Y</c> 或 <c>CustomMinimumSize.Y</c> 单调锁死。
+    /// </summary>
+    [Test]
+    public void ClampAndResetModalHelpers_Should_PreMeasureWidthAndEliminateVerticalRatchet()
+    {
+        var viewport = new Vector2(1280f, 720f);
+
+        var preferredPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
+            viewport,
+            preferredSize: new Vector2(640f, 0f),
+            currentSizeX: 120f,
+            currentCustomMinWidth: 100f,
+            margin: 24f);
+        var oversizedPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
+            viewport,
+            preferredSize: new Vector2(2000f, 0f),
+            currentSizeX: 0f,
+            currentCustomMinWidth: 0f,
+            margin: 24f);
+        var fallbackPreWidth = GodotUiLayoutMeasure.ResolveModalPreMeasureWidth(
+            viewport,
+            preferredSize: Vector2.Zero,
+            currentSizeX: 0f,
+            currentCustomMinWidth: 0f,
+            margin: 24f);
+
+        // 未指定期望高度时清理历史 CustomMinimumSize.Y 打破棘轮，同时保留合法 X 下限。
+        var clearedAutoHeightMin = GodotUiLayoutMeasure.ResetStaleModalCustomMinimumSize(
+            currentCustomMin: new Vector2(480f, 620f),
+            viewportSize: viewport,
+            preferredSize: new Vector2(560f, 0f),
+            margin: 24f);
+        // 显式指定期望高度时保留且夹取 CustomMinimumSize.Y。
+        var clampedFixedHeightMin = GodotUiLayoutMeasure.ResetStaleModalCustomMinimumSize(
+            currentCustomMin: new Vector2(1500f, 900f),
+            viewportSize: viewport,
+            preferredSize: new Vector2(640f, 400f),
+            margin: 24f);
+
+        // 模态先前被撑高到 620px，切换到短内容（测得最小高度 180px）时必须收缩至 180px 而非卡在 620px。
+        var shrunk = GodotUiLayoutMeasure.ResolveModalEffectivePreferredSize(
+            preferredSize: new Vector2(560f, 0f),
+            measuredMinSize: new Vector2(520f, 180f),
+            currentSize: new Vector2(560f, 620f));
+        // 空占位控件最小尺寸为 0 时安全回退至 currentSize，避免坍缩成 1x1。
+        var emptyFallback = GodotUiLayoutMeasure.ResolveModalEffectivePreferredSize(
+            preferredSize: Vector2.Zero,
+            measuredMinSize: Vector2.Zero,
+            currentSize: new Vector2(420f, 260f));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preferredPreWidth, Is.EqualTo(640f));
+            Assert.That(oversizedPreWidth, Is.EqualTo(1232f));
+            Assert.That(fallbackPreWidth, Is.EqualTo(1232f));
+            Assert.That(clearedAutoHeightMin, Is.EqualTo(new Vector2(480f, 0f)));
+            Assert.That(clampedFixedHeightMin, Is.EqualTo(new Vector2(1232f, 672f)));
+            Assert.That(shrunk, Is.EqualTo(new Vector2(560f, 180f)));
+            Assert.That(emptyFallback, Is.EqualTo(new Vector2(420f, 260f)));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAnchoredPopover" /> 延迟二次夹取的代次防重入守卫与可用换行宽度计算。
+    /// </summary>
+    [Test]
+    public void GodotAnchoredPopover_DeferredReclampGenerationAndWrapWidth_Should_RejectStaleAndRespectInsets()
+    {
+        var viewport = new Rect2(0f, 0f, 1280f, 720f);
+        var insets = new SafeAreaInsets(Left: 40, Top: 20, Right: 60, Bottom: 20);
+
+        var wrapWithInsets = GodotAnchoredPopover.ComputeWrapAvailableWidth(
+            viewport,
+            insets,
+            viewportMargin: 8f,
+            customMinWidth: 0f);
+        var wrapWithCustomMin = GodotAnchoredPopover.ComputeWrapAvailableWidth(
+            viewport,
+            viewportInsets: null,
+            viewportMargin: 12f,
+            customMinWidth: 320f);
+        var wrapClampedCustomMin = GodotAnchoredPopover.ComputeWrapAvailableWidth(
+            viewport,
+            insets,
+            viewportMargin: 8f,
+            customMinWidth: 2000f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotAnchoredPopover.ShouldApplyDeferredReclamp(3, 3, isVisible: true, isInsideTree: true), Is.True);
+            Assert.That(GodotAnchoredPopover.ShouldApplyDeferredReclamp(2, 3, isVisible: true, isInsideTree: true), Is.False);
+            Assert.That(GodotAnchoredPopover.ShouldApplyDeferredReclamp(3, 3, isVisible: false, isInsideTree: true), Is.False);
+            Assert.That(GodotAnchoredPopover.ShouldApplyDeferredReclamp(3, 3, isVisible: true, isInsideTree: false), Is.False);
+            Assert.That(GodotAnchoredPopover.ShouldApplyDeferredReclamp(0, 0, isVisible: true, isInsideTree: true), Is.False);
+
+            Assert.That(wrapWithInsets, Is.EqualTo(1180f));
+            Assert.That(wrapWithCustomMin, Is.EqualTo(320f));
+            Assert.That(wrapClampedCustomMin, Is.EqualTo(1180f));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate" /> 在同目标无内容/位置变化帧跳过重复派发，
+    ///     并在动态文案更新、富文本切换、目标切换或锚点矩形移动时准确触发更新。
+    /// </summary>
+    [Test]
+    public void GodotTooltipOverlay_AutoHoverDeduplication_Should_SkipUnchangedFramesAndDispatchOnChange()
+    {
+        var targetA = new object();
+        var targetB = new object();
+        var rect = new Rect2(100f, 200f, 80f, 32f);
+        var snapshot = new GodotTooltipOverlay.AutoHoverDispatchState(
+            targetA,
+            Body: "HP: 100",
+            Title: "Hero",
+            UseRichText: false,
+            AnchorRect: rect);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(previous: null, targetA, "HP: 100", "Hero", useRichText: false, rect), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 100", "Hero", useRichText: false, rect), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 100", "Hero", useRichText: false, new Rect2(100.25f, 200.2f, 80f, 32f)), Is.False);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 90", "Hero", useRichText: false, rect), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 100", "Hero (Buff)", useRichText: false, rect), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 100", "Hero", useRichText: true, rect), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetB, "HP: 100", "Hero", useRichText: false, rect), Is.True);
+            Assert.That(GodotTooltipOverlay.ShouldDispatchAutoHoverUpdate(snapshot, targetA, "HP: 100", "Hero", useRichText: false, new Rect2(100f, 212f, 80f, 32f)), Is.True);
+        });
+    }
+
     private sealed class FakeFocusScrollViewportAdapter(bool canAttachViewport)
         : GodotFocusHelper.IFocusScrollViewportAdapter
     {

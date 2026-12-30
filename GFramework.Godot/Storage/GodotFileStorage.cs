@@ -23,7 +23,8 @@ namespace GFramework.Godot.Storage;
 ///     <c>res://</c> 仅用于只读打包资源，且所有 <c>res://</c> 存在性检查、文本读取与目录列举均在首次异步等待前
 ///     直接在调用方的 Godot 线程同步完成，绝不在 <c>ConfigureAwait(false)</c> 之后跨线程调用 Godot 原生
 ///     <see cref="FileAccess" /> 或 <see cref="DirAccess" />。
-///     存档与设置应使用 <c>user://</c>；<c>user://</c> 同样在首次异步等待前于调用线程解析为物理路径，再交由托管文件系统执行异步 I/O。
+///     存档与设置应使用 <c>user://</c>；公开构造函数会在创建时缓存 <c>user://</c> 物理根目录并在后续调用中通过纯托管路径拼接解析，
+///     确保从后台线程池延续（<c>ConfigureAwait(false)</c> / <c>Task.Run</c>）发起的 <c>user://</c> 读写不再跨线程调用 <see cref="ProjectSettings.GlobalizePath" />。
 /// </remarks>
 public sealed class GodotFileStorage : IStorage, IDisposable
 {
@@ -31,12 +32,15 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     private readonly bool _ownsLockManager;
     private readonly ISerializer? _serializer;
     private readonly Func<string, string> _globalizePath;
+    private readonly bool _cacheUserRoot;
+    private readonly System.Threading.Lock _userRootLock = new();
     private readonly Func<string, bool> _resFileExists;
     private readonly Func<string, string?> _resReadText;
+    private string? _cachedUserRoot;
     private bool _disposed;
 
     /// <summary>
-    ///     初始化 Godot 文件存储。
+    ///     初始化 Godot 文件存储，并在 Godot 原生运行时可用时立即缓存 <c>user://</c> 物理根目录。
     /// </summary>
     /// <remarks>
     ///     当仅使用原始字节快照、存在性检查、删除或目录列举接口（例如配合源生成 JSON 或
@@ -48,7 +52,13 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     ///     以完全兼容按相同键加锁的外部调用方；省略时由内部私有锁管理器自动折叠重复路径分隔符并在 Windows 上归并大小写。
     /// </param>
     public GodotFileStorage(ISerializer? serializer = null, IAsyncKeyLockManager? lockManager = null)
-        : this(serializer, lockManager, ProjectSettings.GlobalizePath, DefaultResFileExists, DefaultResReadText)
+        : this(
+            serializer,
+            lockManager,
+            ProjectSettings.GlobalizePath,
+            resFileExists: null,
+            resReadText: null,
+            cacheUserRoot: true)
     {
     }
 
@@ -60,15 +70,21 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     /// <param name="globalizePath">在异步 I/O 开始前将 <c>user://</c> 路径解析为物理路径的委托。</param>
     /// <param name="resFileExists">可选的 <c>res://</c> 文件存在性探测委托；为空时使用 <see cref="FileAccess.Open" />。</param>
     /// <param name="resReadText">可选的 <c>res://</c> 文本读取委托；为空时使用 <see cref="FileAccess.Open" />。</param>
+    /// <param name="cacheUserRoot">
+    ///     为 <see langword="true" /> 时在构造阶段缓存 <c>user://</c> 物理根目录并通过托管路径拼接解析子路径，避免后台线程重复调用原生接口；
+    ///     为 <see langword="false" /> 时保持逐键调用 <paramref name="globalizePath" /> 以兼容按完整键自定义映射的测试。
+    /// </param>
     internal GodotFileStorage(
         ISerializer? serializer,
         IAsyncKeyLockManager? lockManager,
         Func<string, string> globalizePath,
         Func<string, bool>? resFileExists = null,
-        Func<string, string?>? resReadText = null)
+        Func<string, string?>? resReadText = null,
+        bool cacheUserRoot = false)
     {
         _serializer = serializer;
         _globalizePath = globalizePath ?? throw new ArgumentNullException(nameof(globalizePath));
+        _cacheUserRoot = cacheUserRoot;
         _resFileExists = resFileExists ?? DefaultResFileExists;
         _resReadText = resReadText ?? DefaultResReadText;
 
@@ -81,6 +97,11 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         {
             _lockManager = lockManager;
             _ownsLockManager = false;
+        }
+
+        if (_cacheUserRoot)
+        {
+            TryPreCacheUserRoot();
         }
     }
 
@@ -350,7 +371,124 @@ public sealed class GodotFileStorage : IStorage, IDisposable
 
     private string ResolveFilePath(string path)
     {
-        return path.IsUserPath() ? _globalizePath(path) : path;
+        if (!path.IsUserPath())
+        {
+            return path;
+        }
+
+        if (!_cacheUserRoot)
+        {
+            return _globalizePath(path);
+        }
+
+        var root = GetOrResolveUserRoot();
+        return CombineUserRootPath(root, path);
+    }
+
+    private void TryPreCacheUserRoot()
+    {
+        try
+        {
+            var resolved = _globalizePath("user://");
+            if (!string.IsNullOrWhiteSpace(resolved))
+            {
+                Volatile.Write(ref _cachedUserRoot, Path.GetFullPath(resolved));
+            }
+        }
+        catch (Exception ex) when (ex is NullReferenceException
+            or TypeInitializationException
+            or DllNotFoundException
+            or EntryPointNotFoundException)
+        {
+            // 在未加载 Godot 原生运行时的托管测试中延迟到首次访问 user:// 时再解析，避免仅使用普通物理路径时构造失败。
+        }
+    }
+
+    private string GetOrResolveUserRoot()
+    {
+        var cached = Volatile.Read(ref _cachedUserRoot);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        lock (_userRootLock)
+        {
+            cached = Volatile.Read(ref _cachedUserRoot);
+            if (cached is not null)
+            {
+                return cached;
+            }
+
+            var resolved = _globalizePath("user://");
+            if (string.IsNullOrWhiteSpace(resolved))
+            {
+                throw new InvalidOperationException("Failed to resolve Godot user:// root directory to a physical path.");
+            }
+
+            var normalizedRoot = Path.GetFullPath(resolved);
+            Volatile.Write(ref _cachedUserRoot, normalizedRoot);
+            return normalizedRoot;
+        }
+    }
+
+    /// <summary>
+    ///     使用已缓存的 <c>user://</c> 物理根目录以纯托管方式拼接目标子路径并校验目录边界（防止路径穿越）。
+    /// </summary>
+    /// <param name="userRoot">已解析的 <c>user://</c> 物理根目录。</param>
+    /// <param name="userPath">以 <c>user://</c> 开头的虚拟路径。</param>
+    /// <returns>落于 <paramref name="userRoot" /> 下的规范物理路径。</returns>
+    /// <exception cref="ArgumentException">路径非 <c>user://</c> 或包含非法穿越段时抛出。</exception>
+    internal static string CombineUserRootPath(string userRoot, string userPath)
+    {
+        if (string.IsNullOrWhiteSpace(userRoot))
+        {
+            throw new ArgumentException("User root directory cannot be empty.", nameof(userRoot));
+        }
+
+        if (string.IsNullOrEmpty(userPath) || !userPath.IsUserPath())
+        {
+            throw new ArgumentException("Expected a user:// virtual path.", nameof(userPath));
+        }
+
+        var normalizedRoot = Path.GetFullPath(userRoot);
+        var relative = userPath["user://".Length..].Replace('\\', '/');
+        if (relative.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Storage key cannot contain '..'", nameof(userPath));
+        }
+
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            return normalizedRoot;
+        }
+
+        var combined = normalizedRoot;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var segment = segments[i];
+            if (string.Equals(segment, ".", StringComparison.Ordinal) ||
+                string.Equals(segment, "..", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Storage key cannot contain relative traversal segments.", nameof(userPath));
+            }
+
+            combined = Path.Combine(combined, segment);
+        }
+
+        var fullCombined = Path.GetFullPath(combined);
+        var rootWithSep = Path.EndsInDirectorySeparator(normalizedRoot)
+            ? normalizedRoot
+            : normalizedRoot + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(fullCombined, normalizedRoot, comparison) &&
+            !fullCombined.StartsWith(rootWithSep, comparison))
+        {
+            throw new ArgumentException("Resolved user:// path escapes the user data root.", nameof(userPath));
+        }
+
+        return fullCombined;
     }
 
     private string ResolveLockKey(string logicalPath, string physicalPath)

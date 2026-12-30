@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using GFramework.Core.Abstractions.Pause;
 using Godot;
@@ -13,20 +15,32 @@ namespace GFramework.Godot.Pause;
 ///     Godot 引擎的暂停处理器，响应暂停栈状态变化并控制 <see cref="SceneTree.Paused" />，
 ///     同时支持通过 <see cref="BindGroup" /> 将任意 <see cref="PauseGroup" /> 映射到特定 <see cref="Node" /> 的 <see cref="Node.ProcessMode" />。
 /// </summary>
-/// <param name="tree">场景树。</param>
-/// <param name="logger">可选日志记录器；未提供时使用空日志记录器。</param>
-/// <exception cref="ArgumentNullException">
-///     <paramref name="tree" /> 为 <see langword="null" /> 时抛出。
-/// </exception>
-[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
-public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger) : IPauseHandler
+[ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
+public class GodotPauseHandler : IPauseHandler
 {
-    private readonly SceneTree _tree = tree ?? throw new ArgumentNullException(nameof(tree));
-    private readonly ILogger<GodotPauseHandler> _logger = logger ?? NullLogger<GodotPauseHandler>.Instance;
+    private static readonly SceneTreeRegistrationTracker<SceneTree, GodotPauseHandler> TreeTracker = new();
+
+    private readonly SceneTree _tree;
+    private readonly ILogger<GodotPauseHandler> _logger;
     private readonly PauseGroupBindingTable<Node> _groupBindings = new(
         isValid: static node => GodotObject.IsInstanceValid(node) && !node.IsQueuedForDeletion(),
         getMode: static node => node.ProcessMode,
         setMode: static (node, mode) => node.ProcessMode = mode);
+
+    /// <summary>
+    ///     创建 Godot 暂停处理器，并在对应 <see cref="SceneTree" /> 尚未登记主处理器时自动记录弱引用映射以便运行时复用去重。
+    /// </summary>
+    /// <param name="tree">场景树。</param>
+    /// <param name="logger">可选日志记录器；未提供时使用空日志记录器。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="tree" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger)
+    {
+        _tree = tree ?? throw new ArgumentNullException(nameof(tree));
+        _logger = logger ?? NullLogger<GodotPauseHandler>.Instance;
+        _ = TreeTracker.TryTrackPrimary(_tree, this);
+    }
 
     /// <summary>
     ///     创建 Godot 暂停处理器。
@@ -39,6 +53,21 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
         : this(tree, logger: null)
     {
     }
+
+    /// <summary>获取当前处理器绑定的目标场景树实例（供运行时装配去重使用）。</summary>
+    internal SceneTree TargetTree => _tree;
+
+    /// <summary>获取全局按 <see cref="SceneTree" /> 去重追踪表（供宿主生命周期装配使用）。</summary>
+    internal static SceneTreeRegistrationTracker<SceneTree, GodotPauseHandler> SharedTreeTracker => TreeTracker;
+
+    /// <summary>
+    ///     查询指定 <see cref="SceneTree" /> 是否已有存活的主 <see cref="GodotPauseHandler" /> 实例。
+    /// </summary>
+    /// <param name="tree">目标场景树。</param>
+    /// <param name="handler">若存在存活实例则输出该处理器。</param>
+    /// <returns>命中存活处理器返回 <see langword="true" />。</returns>
+    internal static bool TryGetTrackedForTree(SceneTree tree, [NotNullWhen(true)] out GodotPauseHandler? handler) =>
+        TreeTracker.TryGetPrimary(tree, out handler);
 
     /// <summary>
     /// 处理器优先级
@@ -90,8 +119,8 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
     /// <param name="isPaused">是否暂停</param>
     public void OnPauseStateChanged(PauseGroup group, bool isPaused)
     {
-        // Global 组控制 Godot 场景树全局暂停。
-        if (group == PauseGroup.Global)
+        // Global 组控制 Godot 场景树全局暂停；若已处于目标状态则跳过冗余原生写入与重复日志。
+        if (group == PauseGroup.Global && _tree.Paused != isPaused)
         {
             _tree.Paused = isPaused;
             if (_logger.IsEnabled(LogLevel.Debug))
@@ -101,6 +130,194 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
         }
 
         _groupBindings.Apply(group, isPaused);
+    }
+
+    /// <summary>
+    ///     纯托管的按场景树去重追踪器：使用弱引用同时追踪每棵场景树的主暂停处理器以及
+    ///     <c>(IPauseStackManager, SceneTree)</c> 注册所有权，确保手动注册与 <c>AddGodotGameRuntime</c> 自动装配不会重复注册或重复注销。
+    /// </summary>
+    /// <typeparam name="TTree">场景树标识类型。</typeparam>
+    /// <typeparam name="THandler">暂停处理器类型。</typeparam>
+    internal sealed class SceneTreeRegistrationTracker<TTree, THandler>
+        where TTree : class
+        where THandler : class
+    {
+        private readonly System.Threading.Lock _lock = new();
+        private readonly ConditionalWeakTable<TTree, PrimarySlot> _primaryByTree = [];
+        private readonly ConditionalWeakTable<object, List<ManagerTreeEntry>> _registrationsByManager = [];
+
+        /// <summary>
+        ///     为指定场景树记录首个存活的主暂停处理器；若该场景树已有存活主处理器则保持原映射不变。
+        /// </summary>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">待登记的暂停处理器。</param>
+        /// <returns>成功作为该场景树主处理器登记返回 <see langword="true" />；已存在其他存活主处理器返回 <see langword="false" />。</returns>
+        public bool TryTrackPrimary(TTree tree, THandler handler)
+        {
+            ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(handler);
+            lock (_lock)
+            {
+                var slot = _primaryByTree.GetOrCreateValue(tree);
+                if (slot.HandlerRef is not null &&
+                    slot.HandlerRef.TryGetTarget(out var existing) &&
+                    !ReferenceEquals(existing, handler))
+                {
+                    return false;
+                }
+
+                slot.HandlerRef = new WeakReference<THandler>(handler);
+                return true;
+            }
+        }
+
+        /// <summary>
+        ///     查询指定场景树当前是否已有存活的主暂停处理器。
+        /// </summary>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">命中的存活主处理器。</param>
+        /// <returns>找到存活实例返回 <see langword="true" />。</returns>
+        public bool TryGetPrimary(TTree tree, [NotNullWhen(true)] out THandler? handler)
+        {
+            ArgumentNullException.ThrowIfNull(tree);
+            lock (_lock)
+            {
+                if (_primaryByTree.TryGetValue(tree, out var slot) &&
+                    slot.HandlerRef is not null &&
+                    slot.HandlerRef.TryGetTarget(out var existing))
+                {
+                    handler = existing;
+                    return true;
+                }
+
+                handler = null;
+                return false;
+            }
+        }
+
+        /// <summary>
+        ///     仅当指定处理器仍是目标场景树的当前主处理器时解除追踪（用于运行时自建处理器销毁后允许后续重建）。
+        /// </summary>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">待解除追踪的处理器。</param>
+        /// <returns>成功解除匹配追踪返回 <see langword="true" />。</returns>
+        public bool UntrackPrimary(TTree tree, THandler handler)
+        {
+            ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(handler);
+            lock (_lock)
+            {
+                if (!_primaryByTree.TryGetValue(tree, out var slot) ||
+                    slot.HandlerRef is null ||
+                    !slot.HandlerRef.TryGetTarget(out var existing) ||
+                    !ReferenceEquals(existing, handler))
+                {
+                    return false;
+                }
+
+                slot.HandlerRef = null;
+                return true;
+            }
+        }
+
+        /// <summary>
+        ///     尝试为 <c>(manager, tree)</c> 占领唯一一次暂停处理器注册名额。
+        /// </summary>
+        /// <param name="manager">暂停栈管理器实例。</param>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">待注册处理器实例。</param>
+        /// <param name="existingHandler">若已存在占用者，则输出当前已注册的处理器实例。</param>
+        /// <returns>首次占领成功返回 <see langword="true" />；同一场景树在该管理器上已存在存活注册时返回 <see langword="false" />。</returns>
+        public bool TryAcquireRegistration(
+            object manager,
+            TTree tree,
+            THandler handler,
+            out THandler? existingHandler)
+        {
+            ArgumentNullException.ThrowIfNull(manager);
+            ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(handler);
+            lock (_lock)
+            {
+                var entries = _registrationsByManager.GetOrCreateValue(manager);
+                PruneDeadEntriesLocked(entries);
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].TreeRef.TryGetTarget(out var registeredTree) &&
+                        ReferenceEquals(registeredTree, tree) &&
+                        entries[i].HandlerRef.TryGetTarget(out var registeredHandler))
+                    {
+                        existingHandler = registeredHandler;
+                        return false;
+                    }
+                }
+
+                entries.Add(new ManagerTreeEntry(new WeakReference<TTree>(tree), new WeakReference<THandler>(handler)));
+                existingHandler = null;
+                return true;
+            }
+        }
+
+        /// <summary>
+        ///     仅释放同时匹配 <paramref name="manager" />、<paramref name="tree" /> 与 <paramref name="handler" /> 的注册所有权。
+        /// </summary>
+        /// <param name="manager">暂停栈管理器实例。</param>
+        /// <param name="tree">目标场景树。</param>
+        /// <param name="handler">原注册处理器实例。</param>
+        /// <returns>命中并成功释放返回 <see langword="true" />。</returns>
+        public bool ReleaseRegistration(object manager, TTree tree, THandler handler)
+        {
+            ArgumentNullException.ThrowIfNull(manager);
+            ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(handler);
+            lock (_lock)
+            {
+                if (!_registrationsByManager.TryGetValue(manager, out var entries))
+                {
+                    return false;
+                }
+
+                PruneDeadEntriesLocked(entries);
+                for (var i = entries.Count - 1; i >= 0; i--)
+                {
+                    if (entries[i].TreeRef.TryGetTarget(out var registeredTree) &&
+                        ReferenceEquals(registeredTree, tree) &&
+                        entries[i].HandlerRef.TryGetTarget(out var registeredHandler) &&
+                        ReferenceEquals(registeredHandler, handler))
+                    {
+                        entries.RemoveAt(i);
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private static void PruneDeadEntriesLocked(List<ManagerTreeEntry> entries)
+        {
+            for (var i = entries.Count - 1; i >= 0; i--)
+            {
+                if (!entries[i].TreeRef.TryGetTarget(out _) || !entries[i].HandlerRef.TryGetTarget(out _))
+                {
+                    entries.RemoveAt(i);
+                }
+            }
+        }
+
+        private sealed class PrimarySlot
+        {
+            public WeakReference<THandler>? HandlerRef
+            {
+                get;
+                set;
+            }
+        }
+
+        [StructLayout(LayoutKind.Auto)]
+        private readonly record struct ManagerTreeEntry(
+            WeakReference<TTree> TreeRef,
+            WeakReference<THandler> HandlerRef);
     }
 
     /// <summary>

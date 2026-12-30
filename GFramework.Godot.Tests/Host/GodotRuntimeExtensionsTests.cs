@@ -14,6 +14,7 @@ using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
 using GFramework.Game.UI;
 using GFramework.Godot.Host;
+using GFramework.Godot.Pause;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
 using GFramework.Godot.UI;
@@ -617,6 +618,97 @@ public sealed class GodotRuntimeExtensionsTests
             Assert.That(startupDispatchCount, Is.EqualTo(1));
             Assert.That(startupCallbackThreads, Is.EqualTo((int[])[dispatcher.ThreadId]));
             Assert.That(arch.PreComponentCompletedOnThreadId, Is.Not.EqualTo(dispatcher.ThreadId));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotPauseHandler.SceneTreeRegistrationTracker{TTree, THandler}" /> 按场景树独立追踪主暂停处理器，
+    ///     不覆写既有主实例，并在显式解除追踪后允许重新登记。
+    /// </summary>
+    [Test]
+    public void GodotPauseHandler_TreeRegistrationTracker_Should_TrackPrimaryPerSceneTree()
+    {
+        var tracker = new GodotPauseHandler.SceneTreeRegistrationTracker<object, IPauseHandler>();
+        var treeA = new object();
+        var treeB = new object();
+        var primaryHandler = Mock.Of<IPauseHandler>();
+        var duplicateHandler = Mock.Of<IPauseHandler>();
+        var treeBHandler = Mock.Of<IPauseHandler>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tracker.TryTrackPrimary(treeA, primaryHandler), Is.True);
+            Assert.That(tracker.TryTrackPrimary(treeA, duplicateHandler), Is.False);
+            Assert.That(tracker.TryGetPrimary(treeA, out var resolvedA), Is.True);
+            Assert.That(resolvedA, Is.SameAs(primaryHandler));
+            Assert.That(tracker.TryTrackPrimary(treeB, treeBHandler), Is.True);
+            Assert.That(tracker.UntrackPrimary(treeA, duplicateHandler), Is.False);
+            Assert.That(tracker.UntrackPrimary(treeA, primaryHandler), Is.True);
+            Assert.That(tracker.TryTrackPrimary(treeA, duplicateHandler), Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle" /> 按 <c>(IPauseStackManager, SceneTree)</c> 去重：
+    ///     同一场景树不会重复注册或重复注销，非持有者销毁不影响原注册，原持有者销毁后允许新运行时接管。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotPauseHandler_PerSceneTreeDeduplication_Should_PreventDoubleRegisterAndDoubleUnregister()
+    {
+        using var dispatcher = new DedicatedThreadGameDispatcher();
+        var tracker = new GodotPauseHandler.SceneTreeRegistrationTracker<object, IPauseHandler>();
+        var treeA = new object();
+        var treeB = new object();
+        var manualHandler = Mock.Of<IPauseHandler>();
+        var duplicateHandler = Mock.Of<IPauseHandler>();
+        var treeBHandler = Mock.Of<IPauseHandler>();
+        tracker.TryTrackPrimary(treeA, manualHandler);
+        tracker.TryTrackPrimary(treeB, treeBHandler);
+
+        var pauseManager = new Mock<IPauseStackManager>();
+        var registerCount = 0;
+        var unregisterCount = 0;
+        pauseManager.Setup(m => m.RegisterHandler(It.IsAny<IPauseHandler>())).Callback(() => registerCount++);
+        pauseManager.Setup(m => m.UnregisterHandler(It.IsAny<IPauseHandler>())).Callback(() => unregisterCount++);
+
+        GodotRuntimeExtensions.GodotRuntimeBridgeLifecycle CreateLifecycle(object tree, IPauseHandler fallback) =>
+            new(
+                dispatcher,
+                pauseManager.Object,
+                resolvePauseHandler: () => tracker.TryGetPrimary(tree, out var existing) ? existing : fallback,
+                attachInputBridge: static () => null,
+                tryAcquirePauseRegistration: (mgr, handler) => tracker.TryAcquireRegistration(mgr, tree, handler, out _),
+                releasePauseRegistration: (mgr, handler) => tracker.ReleaseRegistration(mgr, tree, handler));
+
+        var first = CreateLifecycle(treeA, duplicateHandler);
+        var second = CreateLifecycle(treeA, duplicateHandler);
+        var otherTree = CreateLifecycle(treeB, treeBHandler);
+
+        await first.InitializeAsync().ConfigureAwait(false);
+        await second.InitializeAsync().ConfigureAwait(false);
+        await otherTree.InitializeAsync().ConfigureAwait(false);
+        await second.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterNonOwnerDestroy = unregisterCount;
+
+        await first.DestroyAsync().ConfigureAwait(false);
+        await first.DestroyAsync().ConfigureAwait(false);
+        var unregisterAfterOwnerDestroy = unregisterCount;
+
+        var third = CreateLifecycle(treeA, duplicateHandler);
+        await third.InitializeAsync().ConfigureAwait(false);
+        await third.DestroyAsync().ConfigureAwait(false);
+        await otherTree.DestroyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(registerCount, Is.EqualTo(3));
+            Assert.That(unregisterAfterNonOwnerDestroy, Is.Zero);
+            Assert.That(unregisterAfterOwnerDestroy, Is.EqualTo(1));
+            Assert.That(unregisterCount, Is.EqualTo(3));
+            pauseManager.Verify(m => m.RegisterHandler(manualHandler), Times.Exactly(2));
+            pauseManager.Verify(m => m.RegisterHandler(duplicateHandler), Times.Never);
+            pauseManager.Verify(m => m.RegisterHandler(treeBHandler), Times.Once);
         });
     }
 

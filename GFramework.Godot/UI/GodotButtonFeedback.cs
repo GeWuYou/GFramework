@@ -150,7 +150,7 @@ public sealed class GodotButtonFeedback : IDisposable
 
     private void StartScaleTween(float factor)
     {
-        var tween = _button.CreateTween().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+        var tween = GodotUiMotion.CreateUiTween(_button).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
         var generation = ++_tweenGeneration;
         var selfRef = new WeakReference<GodotButtonFeedback>(this);
         var finishedCallable = Callable.From(() => OnScaleTweenFinished(selfRef, generation, factor));

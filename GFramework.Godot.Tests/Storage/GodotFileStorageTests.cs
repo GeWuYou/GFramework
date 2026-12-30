@@ -569,6 +569,104 @@ public sealed class GodotFileStorageTests
         await Assert.ThrowsAsync<ArgumentException>(() => storage.TryCreateSnapshotAsync("res://exclusive.json", first)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     验证启用 <c>user://</c> 根目录缓存时，仅在构造阶段于创建线程调用一次路径解析器，
+    ///     后续从后台线程池（<see cref="Task.Run(Func{Task})" />）发起的所有 <c>user://</c> 读写与目录操作均走纯托管路径拼接而不再次触发原生调用。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task CachedUserRoot_Should_ResolveOnceOnCreatorThreadAndSupportBackgroundThreadPoolOperations()
+    {
+        var creatorThreadId = Environment.CurrentManagedThreadId;
+        var resolveCalls = 0;
+        string? lastResolvedKey = null;
+
+        using var storage = new GodotFileStorage(
+            GodotTestsJsonContext.CreateSerializer(),
+            lockManager: null,
+            key =>
+            {
+                Assert.That(
+                    Environment.CurrentManagedThreadId,
+                    Is.EqualTo(creatorThreadId),
+                    "Cached user:// resolution must not call GlobalizePath from a background ThreadPool thread.");
+                Interlocked.Increment(ref resolveCalls);
+                lastResolvedKey = key;
+                return _root;
+            },
+            cacheUserRoot: true);
+
+        await Task.Run(async () =>
+        {
+            await storage.CreateDirectoryAsync("user://saves/slot_bg").ConfigureAwait(false);
+            await storage.WriteAsync("user://saves/slot_bg/profile.json", 777).ConfigureAwait(false);
+            var exists = await storage.ExistsAsync("user://saves/slot_bg/profile.json").ConfigureAwait(false);
+            var value = await storage.ReadAsync<int>("user://saves/slot_bg/profile.json").ConfigureAwait(false);
+            var snapshot = await storage.ReadSnapshotAsync("user://saves/slot_bg/profile.json").ConfigureAwait(false);
+            await storage.WriteSnapshotAsync("user://saves/slot_bg/backup.json", snapshot).ConfigureAwait(false);
+            var files = await storage.ListFilesAsync("user://saves/slot_bg").ConfigureAwait(false);
+            var dirs = await storage.ListDirectoriesAsync("user://saves").ConfigureAwait(false);
+            await storage.DeleteAsync("user://saves/slot_bg/backup.json").ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exists, Is.True);
+                Assert.That(value, Is.EqualTo(777));
+                Assert.That(files, Does.Contain("profile.json"));
+                Assert.That(files, Does.Contain("backup.json"));
+                Assert.That(dirs, Is.EqualTo((string[])["slot_bg"]));
+            });
+        }).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolveCalls, Is.EqualTo(1));
+            Assert.That(lastResolvedKey, Is.EqualTo("user://"));
+            Assert.That(
+                GodotFileStorage.CombineUserRootPath(_root, "user://saves/nested/data.json"),
+                Is.EqualTo(Path.GetFullPath(Path.Combine(_root, "saves", "nested", "data.json"))));
+            Assert.That(
+                GodotFileStorage.CombineUserRootPath(_root, "user://"),
+                Is.EqualTo(Path.GetFullPath(_root)));
+            Assert.Throws<ArgumentException>(() => GodotFileStorage.CombineUserRootPath(_root, "user://../escape.json"));
+            Assert.Throws<ArgumentException>(() => GodotFileStorage.CombineUserRootPath(_root, "user://./escape.json"));
+        });
+    }
+
+    /// <summary>
+    ///     验证构造阶段因原生运行时未就绪而跳过预缓存后，首次访问 <c>user://</c> 时延迟缓存一次并可供后续后台线程复用。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task CachedUserRoot_WhenEagerPreCacheFailsWithNativeAbsent_Should_LazilyCacheOnce()
+    {
+        var calls = 0;
+        using var storage = new GodotFileStorage(
+            GodotTestsJsonContext.CreateSerializer(),
+            lockManager: null,
+            key =>
+            {
+                var attempt = Interlocked.Increment(ref calls);
+                if (attempt == 1)
+                {
+                    throw new DllNotFoundException("Simulated Godot native interop unavailable during construction.");
+                }
+
+                Assert.That(key, Is.EqualTo("user://"));
+                return _root;
+            },
+            cacheUserRoot: true);
+
+        await storage.WriteAsync("user://lazy/first.json", 11).ConfigureAwait(false);
+        var readBack = await Task.Run(() => storage.ReadAsync<int>("user://lazy/first.json")).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(calls, Is.EqualTo(2));
+            Assert.That(readBack, Is.EqualTo(11));
+        });
+    }
+
     /// <summary>Simulates failures from a custom serializer and its dependencies.</summary>
     private sealed class FailingSerializer : ISerializer
     {

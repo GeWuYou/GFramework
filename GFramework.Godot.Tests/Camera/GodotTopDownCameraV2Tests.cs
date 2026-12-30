@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Godot.Camera;
+using Godot;
 using NUnit.Framework;
 
 namespace GFramework.Godot.Tests.Camera;
@@ -204,6 +205,129 @@ public sealed class GodotTopDownCameraV2Tests
         {
             Assert.That(blockedDuringTween, Is.EqualTo((1.25f, 2.0f, false)));
             Assert.That(externallySuppressedDuringTween, Is.EqualTo((1.4f, 2.0f, false)));
+        });
+    }
+
+    /// <summary>
+    ///     验证已发起拖拽的鼠标移动在 <c>_Input</c> 阶段持续路由（跨越 HUD 控件不卡顿），
+    ///     空闲态或被输入阻塞/外部抑制时则不拦截。
+    /// </summary>
+    [Test]
+    public void ShouldHandleActiveDragMotionInInput_Should_RouteOnlyActiveUnblockedDrags()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: false,
+                    externalSuppressed: false,
+                    middleDragging: false,
+                    rightPending: false,
+                    rightDragging: false),
+                Is.False);
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: false,
+                    externalSuppressed: false,
+                    middleDragging: true,
+                    rightPending: false,
+                    rightDragging: false),
+                Is.True);
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: false,
+                    externalSuppressed: false,
+                    middleDragging: false,
+                    rightPending: true,
+                    rightDragging: false),
+                Is.True);
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: false,
+                    externalSuppressed: false,
+                    middleDragging: false,
+                    rightPending: false,
+                    rightDragging: true),
+                Is.True);
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: true,
+                    externalSuppressed: false,
+                    middleDragging: true,
+                    rightPending: false,
+                    rightDragging: false),
+                Is.False);
+            Assert.That(
+                GodotTopDownCamera2D.ShouldHandleActiveDragMotionInInput(
+                    isInputBlocked: false,
+                    externalSuppressed: true,
+                    middleDragging: true,
+                    rightPending: false,
+                    rightDragging: false),
+                Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证右键越过拖拽阈值的首帧保留完整屏幕位移增量而不丢帧，后续帧按增量平滑推进且中键拖拽立即生效。
+    /// </summary>
+    [Test]
+    public void ResolveDragMotionStep_Should_PreserveThresholdCrossingDeltaAndAdvanceIncrementalPan()
+    {
+        var downPos = new Vector2(200f, 150f);
+
+        var (belowRightDragging, belowDelta, belowLast, belowDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: false,
+            rightPending: true,
+            rightDragging: false,
+            rightDownScreen: downPos,
+            lastMouseScreen: downPos,
+            currentMouseScreen: new Vector2(203f, 150f),
+            rightDragThresholdPx: 6f);
+
+        var (crossedRightDragging, crossedDelta, crossedLast, crossedDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: false,
+            rightPending: true,
+            rightDragging: false,
+            rightDownScreen: downPos,
+            lastMouseScreen: belowLast,
+            currentMouseScreen: new Vector2(210f, 146f),
+            rightDragThresholdPx: 6f);
+
+        var (_, nextDelta, _, nextDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: false,
+            rightPending: true,
+            rightDragging: crossedRightDragging,
+            rightDownScreen: downPos,
+            lastMouseScreen: crossedLast,
+            currentMouseScreen: new Vector2(225f, 140f),
+            rightDragThresholdPx: 6f);
+
+        var (_, middleDelta, _, middleDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: true,
+            rightPending: false,
+            rightDragging: false,
+            rightDownScreen: Vector2.Zero,
+            lastMouseScreen: new Vector2(100f, 100f),
+            currentMouseScreen: new Vector2(118f, 92f),
+            rightDragThresholdPx: 6f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(belowRightDragging, Is.False);
+            Assert.That(belowDidPan, Is.False);
+            Assert.That(belowDelta, Is.EqualTo(Vector2.Zero));
+            Assert.That(belowLast, Is.EqualTo(downPos));
+
+            Assert.That(crossedRightDragging, Is.True);
+            Assert.That(crossedDidPan, Is.True);
+            Assert.That(crossedDelta, Is.EqualTo(new Vector2(10f, -4f)));
+            Assert.That(crossedLast, Is.EqualTo(new Vector2(210f, 146f)));
+
+            Assert.That(nextDidPan, Is.True);
+            Assert.That(nextDelta, Is.EqualTo(new Vector2(15f, -6f)));
+            Assert.That(middleDidPan, Is.True);
+            Assert.That(middleDelta, Is.EqualTo(new Vector2(18f, -8f)));
         });
     }
 }

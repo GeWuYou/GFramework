@@ -14,6 +14,7 @@ namespace GFramework.Godot.UI;
 public partial class GodotAnchoredPopover : PanelContainer
 {
     private static readonly StringName UiCancelAction = new("ui_cancel");
+    private long _showGeneration;
 
     /// <summary>获取或设置浮层与视口边缘之间的统一安全留白（像素，默认 <c>8f</c>；当设置 <see cref="ViewportInsets" /> 时由逐边边距优先接管）。</summary>
     public float ViewportMargin { get; set; } = 8f;
@@ -76,6 +77,62 @@ public partial class GodotAnchoredPopover : PanelContainer
     public static bool ShouldDismissOnCancelInput(bool dismissOnCancel, bool isCancelInput) =>
         dismissOnCancel && isCancelInput;
 
+    /// <summary>
+    ///     判断一次延迟二次夹取回调是否仍匹配最新显示代次且控件仍可见在树（纯托管可测试决策函数），
+    ///     防止快速连续切换锚点或提前关闭后旧代次延迟回调覆写最新浮层几何。
+    /// </summary>
+    /// <param name="scheduledGeneration">排队延迟回调时采集的显示代次编号。</param>
+    /// <param name="currentGeneration">浮层当前最新代次编号。</param>
+    /// <param name="isVisible">浮层当前是否可见。</param>
+    /// <param name="isInsideTree">浮层当前是否仍在场景树中。</param>
+    /// <returns>应当执行延迟二次测量与夹取时返回 <see langword="true" />。</returns>
+    internal static bool ShouldApplyDeferredReclamp(
+        long scheduledGeneration,
+        long currentGeneration,
+        bool isVisible,
+        bool isInsideTree) =>
+        scheduledGeneration > 0 &&
+        scheduledGeneration == currentGeneration &&
+        isVisible &&
+        isInsideTree;
+
+    /// <summary>
+    ///     计算浮层在视口安全区内可供内部自动换行标签使用的目标宽度（纯托管数学函数）。
+    /// </summary>
+    /// <param name="viewportRect">逻辑视口矩形。</param>
+    /// <param name="viewportInsets">可选逐边安全区留白。</param>
+    /// <param name="viewportMargin">统一安全留白（仅在 <paramref name="viewportInsets" /> 为空时使用）。</param>
+    /// <param name="customMinWidth">浮层自定义最小宽度。</param>
+    /// <returns>不小于 <c>1f</c> 的目标换行宽度（像素）。</returns>
+    internal static float ComputeWrapAvailableWidth(
+        Rect2 viewportRect,
+        SafeAreaInsets? viewportInsets,
+        float viewportMargin,
+        float customMinWidth)
+    {
+        float insetLeft;
+        float insetRight;
+        if (viewportInsets is { } insets)
+        {
+            insetLeft = Math.Max(0, insets.Left);
+            insetRight = Math.Max(0, insets.Right);
+        }
+        else
+        {
+            var safeMargin = float.IsFinite(viewportMargin) ? MathF.Max(0f, viewportMargin) : 0f;
+            insetLeft = safeMargin;
+            insetRight = safeMargin;
+        }
+
+        var maxWidth = MathF.Max(1f, viewportRect.Size.X - insetLeft - insetRight);
+        if (float.IsFinite(customMinWidth) && customMinWidth > 0.5f)
+        {
+            return Math.Clamp(customMinWidth, 1f, maxWidth);
+        }
+
+        return maxWidth;
+    }
+
     /// <inheritdoc />
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Control runtime.")]
     public override void _Ready()
@@ -99,7 +156,7 @@ public partial class GodotAnchoredPopover : PanelContainer
         ShowAtAnchorRect(anchor.GetGlobalRect());
     }
 
-    /// <summary>相对于指定全局矩形显示并自动定位浮层。</summary>
+    /// <summary>相对于指定全局矩形显示并自动定位浮层，并在首帧容器排序收敛后执行受代次保护的延迟二次夹取。</summary>
     /// <param name="anchorRect">锚点全局矩形。</param>
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and Viewport runtime.")]
     public void ShowAtAnchorRect(Rect2 anchorRect)
@@ -109,16 +166,63 @@ public partial class GodotAnchoredPopover : PanelContainer
             return;
         }
 
+        var generation = ++_showGeneration;
         Visible = true;
-        var minSize = GetCombinedMinimumSize();
-        var contentSize = new Vector2(
-            MathF.Max(minSize.X, CustomMinimumSize.X),
-            MathF.Max(minSize.Y, CustomMinimumSize.Y));
+        ApplyAnchoredLayout(anchorRect);
+        Callable.From(() => ReclampAfterLayoutPass(generation, anchorRect)).CallDeferred();
+    }
+
+    /// <summary>隐藏浮层并触发 <see cref="Dismissed" /> 事件。</summary>
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    public void Dismiss()
+    {
+        _showGeneration++;
+        if (!Visible)
+        {
+            return;
+        }
+
+        Visible = false;
+        Dismissed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree runtime.")]
+    public override void _ExitTree()
+    {
+        _showGeneration++;
+        base._ExitTree();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and Viewport runtime.")]
+    private void ReclampAfterLayoutPass(long scheduledGeneration, Rect2 anchorRect)
+    {
+        if (!GodotObject.IsInstanceValid(this) ||
+            !ShouldApplyDeferredReclamp(scheduledGeneration, _showGeneration, Visible, IsInsideTree()))
+        {
+            return;
+        }
+
+        ApplyAnchoredLayout(anchorRect);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and Viewport runtime.")]
+    private void ApplyAnchoredLayout(Rect2 anchorRect)
+    {
         var viewportRect = GodotUiLayoutMeasure.ResolveLogicalViewportRect(this);
         if (viewportRect.Size.X <= 0.5f || viewportRect.Size.Y <= 0.5f)
         {
             viewportRect = GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, new Vector2(1280f, 720f));
         }
+
+        var wrapWidth = ComputeWrapAvailableWidth(viewportRect, ViewportInsets, ViewportMargin, CustomMinimumSize.X);
+        GodotUiLayoutMeasure.SyncWrappedLabelWidths(this, wrapWidth);
+        ResetSize();
+
+        var minSize = GetCombinedMinimumSize();
+        var contentSize = new Vector2(
+            MathF.Max(minSize.X, CustomMinimumSize.X),
+            MathF.Max(minSize.Y, CustomMinimumSize.Y));
 
         var placed = ViewportInsets is { } insets
             ? GodotUiLayoutMeasure.ComputeClampedPopoverRect(
@@ -137,19 +241,6 @@ public partial class GodotAnchoredPopover : PanelContainer
                 AnchorGap);
         Position = placed.Position;
         Size = placed.Size;
-    }
-
-    /// <summary>隐藏浮层并触发 <see cref="Dismissed" /> 事件。</summary>
-    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
-    public void Dismiss()
-    {
-        if (!Visible)
-        {
-            return;
-        }
-
-        Visible = false;
-        Dismissed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <inheritdoc />

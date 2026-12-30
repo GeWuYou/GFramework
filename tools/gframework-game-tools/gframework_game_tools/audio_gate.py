@@ -279,51 +279,72 @@ def _resolve_manifest_asset_path(root: Path, cfg: AudioGateConfig, raw_path: str
     return rel_asset, root / rel_asset
 
 
-def _check_manifest(
+def _extract_entry_id(entry: dict[str, object], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = entry.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _extract_entry_paths(entry: dict[str, object]) -> list[str]:
+    raw_paths: list[str] = []
+    for key in ("paths", "variants"):
+        values = entry.get(key)
+        if isinstance(values, list):
+            for value in values:
+                if isinstance(value, str) and value.strip():
+                    raw_paths.append(value.strip())
+    single_path = entry.get("path")
+    if isinstance(single_path, str) and single_path.strip():
+        raw_paths.append(single_path.strip())
+    return raw_paths
+
+
+def _validate_manifest_section(
     root: Path,
     cfg: AudioGateConfig,
-    discovered_files: set[str],
+    section_name: str,
+    entries: list[object],
+    id_keys: tuple[str, ...],
+    entry_label: str,
+    referenced_paths: set[str],
     diags: list[AudioDiagnostic],
 ) -> int:
-    if not cfg.manifest_path:
-        return 0
-    manifest_file = root / cfg.manifest_path
-    if not manifest_file.is_file():
-        diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Configured audio manifest not found: '{cfg.manifest_path}'."))
-        return 0
-
-    try:
-        raw = json.loads(manifest_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Invalid audio manifest JSON: {exc}"))
-        return 0
-
-    cues = raw.get("cues") if isinstance(raw, dict) else raw
-    if not isinstance(cues, list):
-        diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", "Audio manifest must contain a 'cues' list."))
-        return 0
-
     seen_ids: set[str] = set()
-    referenced_paths: set[str] = set()
-    for idx, cue in enumerate(cues):
-        if not isinstance(cue, dict):
-            diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Cue entry #{idx} must be an object."))
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            diags.append(AudioDiagnostic(
+                cfg.manifest_path or "",
+                "AUD006",
+                f"{entry_label} entry #{idx} in '{section_name}' must be an object.",
+            ))
             continue
-        cue_id = str(cue.get("id", "")).strip()
-        if not cue_id:
-            diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Cue entry #{idx} is missing a non-empty 'id'."))
-        elif cue_id in seen_ids:
-            diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Duplicate audio cue id '{cue_id}'."))
-        else:
-            seen_ids.add(cue_id)
 
-        raw_paths: list[str] = []
-        if isinstance(cue.get("path"), str):
-            raw_paths.append(cue["path"])
-        if isinstance(cue.get("variants"), list):
-            raw_paths.extend(str(v) for v in cue["variants"] if isinstance(v, str))
+        entry_id = _extract_entry_id(entry, id_keys)
+        if not entry_id:
+            expected = "' or '".join(id_keys)
+            diags.append(AudioDiagnostic(
+                cfg.manifest_path or "",
+                "AUD006",
+                f"{entry_label} entry #{idx} in '{section_name}' is missing a non-empty '{expected}'.",
+            ))
+        elif entry_id in seen_ids:
+            diags.append(AudioDiagnostic(
+                cfg.manifest_path or "",
+                "AUD006",
+                f"Duplicate audio {entry_label.lower()} id '{entry_id}' in '{section_name}'.",
+            ))
+        else:
+            seen_ids.add(entry_id)
+
+        raw_paths = _extract_entry_paths(entry)
         if not raw_paths:
-            diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Cue '{cue_id or idx}' declares no 'path' or 'variants'."))
+            diags.append(AudioDiagnostic(
+                cfg.manifest_path or "",
+                "AUD006",
+                f"{entry_label} '{entry_id or idx}' in '{section_name}' declares no 'path', 'paths', or 'variants'.",
+            ))
             continue
 
         for raw_p in raw_paths:
@@ -331,16 +352,109 @@ def _check_manifest(
             referenced_paths.add(rel_asset)
             if not resolved_asset.is_file():
                 diags.append(AudioDiagnostic(
-                    cfg.manifest_path,
+                    cfg.manifest_path or "",
                     "AUD006",
-                    f"Cue '{cue_id or idx}' references missing audio file '{rel_asset}'.",
+                    f"{entry_label} '{entry_id or idx}' references missing audio file '{rel_asset}'.",
                 ))
+
+    return len(entries)
+
+
+def _check_manifest(
+    root: Path,
+    cfg: AudioGateConfig,
+    discovered_files: set[str],
+    diags: list[AudioDiagnostic],
+) -> tuple[int, int]:
+    if not cfg.manifest_path:
+        return 0, 0
+    manifest_file = root / cfg.manifest_path
+    if not manifest_file.is_file():
+        diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Configured audio manifest not found: '{cfg.manifest_path}'."))
+        return 0, 0
+
+    try:
+        raw = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", f"Invalid audio manifest JSON: {exc}"))
+        return 0, 0
+
+    cues_entries: list[object] = []
+    bgm_entries: list[object] = []
+    ambient_entries: list[object] = []
+
+    if isinstance(raw, list):
+        cues_entries = raw
+    elif isinstance(raw, dict):
+        has_any_section = any(section in raw for section in ("cues", "bgm", "ambient"))
+        if not has_any_section:
+            diags.append(AudioDiagnostic(
+                cfg.manifest_path,
+                "AUD006",
+                "Audio manifest must contain a 'cues', 'bgm', or 'ambient' list.",
+            ))
+            return 0, 0
+
+        if "cues" in raw:
+            if isinstance(raw["cues"], list):
+                cues_entries = raw["cues"]
+            else:
+                diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", "Audio manifest 'cues' must be a list."))
+        if "bgm" in raw:
+            if isinstance(raw["bgm"], list):
+                bgm_entries = raw["bgm"]
+            else:
+                diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", "Audio manifest 'bgm' must be a list."))
+        if "ambient" in raw:
+            if isinstance(raw["ambient"], list):
+                ambient_entries = raw["ambient"]
+            else:
+                diags.append(AudioDiagnostic(cfg.manifest_path, "AUD006", "Audio manifest 'ambient' must be a list."))
+    else:
+        diags.append(AudioDiagnostic(
+            cfg.manifest_path,
+            "AUD006",
+            "Audio manifest must contain a 'cues', 'bgm', or 'ambient' list.",
+        ))
+        return 0, 0
+
+    referenced_paths: set[str] = set()
+    cues_checked = _validate_manifest_section(
+        root,
+        cfg,
+        "cues",
+        cues_entries,
+        ("cueId", "id"),
+        "Cue",
+        referenced_paths,
+        diags,
+    )
+    bgm_checked = _validate_manifest_section(
+        root,
+        cfg,
+        "bgm",
+        bgm_entries,
+        ("trackId", "id", "cueId"),
+        "Track",
+        referenced_paths,
+        diags,
+    )
+    ambient_checked = _validate_manifest_section(
+        root,
+        cfg,
+        "ambient",
+        ambient_entries,
+        ("trackId", "id", "cueId"),
+        "Track",
+        referenced_paths,
+        diags,
+    )
 
     if cfg.flag_orphan_files:
         for orphan in sorted(discovered_files - referenced_paths):
             diags.append(AudioDiagnostic(orphan, "AUD006", f"Audio asset '{orphan}' is not referenced by manifest '{cfg.manifest_path}'."))
 
-    return len(cues)
+    return cues_checked, bgm_checked + ambient_checked
 
 
 def check_audio_gate(
@@ -384,7 +498,7 @@ def check_audio_gate(
             else:
                 _inspect_compressed_header(rel, path, diags)
 
-    cues_checked = _check_manifest(root, cfg, discovered, diags)
+    cues_checked, tracks_checked = _check_manifest(root, cfg, discovered, diags)
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:
         diags.extend(rule_fn(root, cfg))
@@ -394,6 +508,7 @@ def check_audio_gate(
         "audioFilesScanned": len(discovered),
         "wavFilesAnalyzed": wav_checked,
         "manifestCuesChecked": cues_checked,
+        "manifestTracksChecked": tracks_checked,
         "customRulesExecuted": len(custom_rules),
     }
     return diags, stats

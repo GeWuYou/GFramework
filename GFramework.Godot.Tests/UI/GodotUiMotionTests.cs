@@ -227,6 +227,31 @@ public sealed class GodotUiMotionTests
         Assert.That(state.RestingModulate, Is.Null);
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotUiMotion" /> 与 <see cref="GodotButtonFeedback" /> 共用的 UI 补间策略：
+    ///     统一启用 <see cref="Tween.TweenPauseMode.Process" /> 并忽略 <c>Engine.TimeScale</c>，确保暂停态与慢动作下 UI 动效不冻结。
+    /// </summary>
+    [Test]
+    public void UiTweenPolicy_Should_ProcessWhilePausedAndIgnoreTimeScale()
+    {
+        Tween.TweenPauseMode? observedPauseMode = null;
+        bool? observedIgnoreTimeScale = null;
+
+        GodotUiMotion.ApplyUiTweenPolicy(
+            mode => observedPauseMode = mode,
+            ignore => observedIgnoreTimeScale = ignore);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotUiMotion.UiTweenPauseMode, Is.EqualTo(Tween.TweenPauseMode.Process));
+            Assert.That(GodotUiMotion.UiTweenIgnoreTimeScale, Is.True);
+            Assert.That(observedPauseMode, Is.EqualTo(Tween.TweenPauseMode.Process));
+            Assert.That(observedIgnoreTimeScale, Is.True);
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.ApplyUiTweenPolicy(null!, static _ => { }));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.ApplyUiTweenPolicy(static _ => { }, null!));
+        });
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
         AttachWeakTargetWithProductionCallback(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using GFramework.Game.Abstractions.Audio;
 
 namespace GFramework.Godot.Audio;
@@ -51,6 +52,13 @@ public partial class GodotAudioService
             }
             else
             {
+                if (ShouldWarnDisabledSpatialPan(pan, _options.EnableSpatial2DPool, ref _warnedDisabledSpatialPan))
+                {
+                    GD.PushWarning(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"[GodotAudioService] Cue '{request.CueId}' requested non-zero Pan={pan:0.##}, but GodotAudioServiceOptions.EnableSpatial2DPool is false; playing centered. Enable EnableSpatial2DPool to render stereo panning."));
+                }
+
                 DispatchSfxVoice(channel, stream, request, effectiveGainDb, pitchScale, pan);
             }
         }
@@ -226,7 +234,10 @@ public partial class GodotAudioService
     ///     平滑交叉淡入淡出切换到目标背景音乐；传入 <see langword="null" /> 或未注册音轨将淡出至静音。
     /// </summary>
     /// <param name="trackId">目标音轨标识键。</param>
-    /// <param name="targetGainDb">目标音轨稳态分贝增益（dB）。</param>
+    /// <param name="targetGainDb">
+    ///     调用方附加分贝增益偏移（dB，与清单 <see cref="AudioTrackDefinition.GainDb" /> 加法合成：<c>effectiveGainDb = targetGainDb + definition.GainDb</c>；
+    ///     传入 <c>0f</c> 即按清单定义基准音量播放）。
+    /// </param>
     /// <param name="fadeSeconds">可选自定义过渡时长（秒）。</param>
     public void SetBgm(string? trackId, float targetGainDb = 0f, float? fadeSeconds = null) =>
         SetBgm(trackId, targetGainDb, fadeSeconds, BgmTransitionMode.Crossfade, gapSeconds: 0f, fadeOutSeconds: null);
@@ -235,7 +246,10 @@ public partial class GodotAudioService
     ///     按指定过渡模式切换背景音乐（支持等功率交叉淡入或淡出-静默留白-淡入三拍式过渡）。
     /// </summary>
     /// <param name="trackId">目标音轨标识键；为空或未注册时淡出至静音。</param>
-    /// <param name="targetGainDb">目标音轨稳态分贝增益（dB）。</param>
+    /// <param name="targetGainDb">
+    ///     调用方附加分贝增益偏移（dB，与清单 <see cref="AudioTrackDefinition.GainDb" /> 加法合成：<c>effectiveGainDb = targetGainDb + definition.GainDb</c>；
+    ///     传入 <c>0f</c> 即按清单定义基准音量播放）。
+    /// </param>
     /// <param name="fadeSeconds">淡入或交叉淡变时长（秒）。</param>
     /// <param name="mode">背景音乐切换模式。</param>
     /// <param name="gapSeconds">三拍式过渡的静默留白时长（秒）。</param>
@@ -262,7 +276,10 @@ public partial class GodotAudioService
     ///     平滑切换背景环境音铺底；传入 <see langword="null" /> 或未注册音轨将淡出至静音。
     /// </summary>
     /// <param name="trackId">目标环境音轨标识键。</param>
-    /// <param name="targetGainDb">目标稳态分贝增益（dB）。</param>
+    /// <param name="targetGainDb">
+    ///     调用方附加分贝增益偏移（dB，与清单 <see cref="AudioTrackDefinition.GainDb" /> 加法合成：<c>effectiveGainDb = targetGainDb + definition.GainDb</c>；
+    ///     传入 <c>0f</c> 即按清单定义基准音量播放）。
+    /// </param>
     public void SetAmbient(string? trackId, float targetGainDb = 0f)
     {
         var effectiveTrack = !string.IsNullOrWhiteSpace(trackId) && _ambientBank.ContainsKey(trackId)

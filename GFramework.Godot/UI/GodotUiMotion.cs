@@ -17,8 +17,46 @@ namespace GFramework.Godot.UI;
 /// </remarks>
 public static class GodotUiMotion
 {
+    /// <summary>UI 动效补间默认暂停模式（在 <see cref="SceneTree.Paused" /> 期间继续推进，防止暂停菜单动画冻结）。</summary>
+    internal const Tween.TweenPauseMode UiTweenPauseMode = Tween.TweenPauseMode.Process;
+
+    /// <summary>UI 动效补间默认忽略 <c>Engine.TimeScale</c>（在慢动作或时间静止期间保持恒定界面反馈时长）。</summary>
+    internal const bool UiTweenIgnoreTimeScale = true;
+
     private static readonly ConditionalWeakTable<Control, GodotUiMotionTrackState> ActiveMotionStates = [];
     private static int _globalReducedMotion;
+
+    /// <summary>
+    ///     对抽象补间配置委托应用统一的 UI 补间策略（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="setPauseMode">设置暂停模式的回调。</param>
+    /// <param name="setIgnoreTimeScale">设置忽略时间缩放标志的回调。</param>
+    internal static void ApplyUiTweenPolicy(
+        Action<Tween.TweenPauseMode> setPauseMode,
+        Action<bool> setIgnoreTimeScale)
+    {
+        ArgumentNullException.ThrowIfNull(setPauseMode);
+        ArgumentNullException.ThrowIfNull(setIgnoreTimeScale);
+        setPauseMode(UiTweenPauseMode);
+        setIgnoreTimeScale(UiTweenIgnoreTimeScale);
+    }
+
+    /// <summary>
+    ///     为 UI 控件创建配置了 <see cref="UiTweenPauseMode" /> 与 <see cref="UiTweenIgnoreTimeScale" /> 的 <see cref="Tween" />，
+    ///     确保暂停态与 <c>Engine.TimeScale == 0</c> 下所有 UI 动效和按钮反馈均不冻结。
+    /// </summary>
+    /// <param name="owner">宿主节点。</param>
+    /// <returns>已配置暂停与非缩放时间策略的补间实例。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Node.CreateTween and Tween configuration APIs.")]
+    internal static Tween CreateUiTween(Node owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var tween = owner.CreateTween();
+        ApplyUiTweenPolicy(
+            mode => tween.SetPauseMode(mode),
+            ignore => tween.SetIgnoreTimeScale(ignore));
+        return tween;
+    }
 
     /// <summary>
     ///     获取或设置全局无障碍减少动态偏好；启用后所有 <see cref="GodotUiMotion" /> 动效入口自动跳过补间并直接落位至终态，
@@ -335,7 +373,7 @@ public static class GodotUiMotion
             return null;
         }
 
-        var tween = owner.CreateTween();
+        var tween = CreateUiTween(owner);
         activeTween = tween;
         if (expand)
         {
@@ -510,7 +548,7 @@ public static class GodotUiMotion
         }
 
         target.PivotOffset = target.Size * 0.5f;
-        var bounce = target.CreateTween();
+        var bounce = CreateUiTween(target);
         bounce.TweenProperty(target, "scale", new Vector2(0.985f, 0.96f), 0.06f)
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.Out);
@@ -569,7 +607,7 @@ public static class GodotUiMotion
         control.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
         control.Position = targetPosition + new Vector2(0f, safeOffsetY);
 
-        var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        var tween = CreateUiTween(control).SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
         tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
         tween.TweenProperty(control, "position", targetPosition, effectiveDuration);
         TrackTween(state, tween);
@@ -600,7 +638,7 @@ public static class GodotUiMotion
         }
 
         control.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
-        var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        var tween = CreateUiTween(control).SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
         tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
 
         if (control.Size.X > 1f && control.Size.Y > 1f)
@@ -656,7 +694,7 @@ public static class GodotUiMotion
         panel.Scale = new Vector2(normalizedScale, normalizedScale);
         panel.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
 
-        var tween = panel.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        var tween = CreateUiTween(panel).SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
         tween.TweenProperty(panel, "scale", targetScale, effectiveDuration);
         tween.TweenProperty(panel, "modulate", targetColor, effectiveDuration * 0.85d);
         TrackTween(state, tween);
@@ -754,7 +792,7 @@ public static class GodotUiMotion
         card.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, clampedAlpha);
         card.Scale = new Vector2(normalizedScale, normalizedScale);
 
-        var tween = card.CreateTween()
+        var tween = CreateUiTween(card)
             .SetParallel(parallel: true)
             .SetTrans(transition)
             .SetEase(ease);
@@ -810,7 +848,7 @@ public static class GodotUiMotion
         }
 
         control.Modulate = flashColor;
-        var tween = control.CreateTween()
+        var tween = CreateUiTween(control)
             .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
         tween.TweenProperty(control, "modulate", baseColor, effectiveDuration);

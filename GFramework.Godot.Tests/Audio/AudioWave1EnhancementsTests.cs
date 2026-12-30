@@ -545,4 +545,72 @@ public sealed class AudioWave1EnhancementsTests
             Assert.That(request.Pan, Is.EqualTo(0.5f).Within(0.0001f));
         });
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioService" /> 的非缩放真实时钟步进（<c>Engine.TimeScale == 0</c> 下不冻结）、
+    ///     主总线外部静音状态对齐与未启用 2D 空间池时的一次性声像警告去重逻辑。
+    /// </summary>
+    [Test]
+    public void GodotAudioService_UnscaledDeltaMuteReconciliationAndSpatialPanWarning_Should_EnforceContracts()
+    {
+        const long freq = 1_000_000L;
+        var normalDt = GodotAudioService.ComputeUnscaledDeltaSeconds(1_000_000L, 1_016_000L, freq, fallbackDeltaSeconds: 0d);
+        var clampedHitchDt = GodotAudioService.ComputeUnscaledDeltaSeconds(1_000_000L, 3_500_000L, freq, fallbackDeltaSeconds: 0d);
+        var firstFrameFallback = GodotAudioService.ComputeUnscaledDeltaSeconds(0L, 1_000_000L, freq, fallbackDeltaSeconds: 0.016d);
+        var firstFrameZeroScale = GodotAudioService.ComputeUnscaledDeltaSeconds(0L, 1_000_000L, freq, fallbackDeltaSeconds: 0d);
+        var nonMonotonicDt = GodotAudioService.ComputeUnscaledDeltaSeconds(2_000_000L, 1_000_000L, freq, fallbackDeltaSeconds: 0.016d);
+
+        var cachedMuted = false;
+        var externalMuteChanged = GodotAudioService.ReconcileExternalMuteState(ref cachedMuted, hasLiveBus: true, liveBusMuted: true);
+        var externalMuteSecondCheck = GodotAudioService.ReconcileExternalMuteState(ref cachedMuted, hasLiveBus: true, liveBusMuted: true);
+        var noBusCheck = GodotAudioService.ReconcileExternalMuteState(ref cachedMuted, hasLiveBus: false, liveBusMuted: false);
+
+        // 模拟外部设置将总线设为静音（live=true）而缓存仍为 false，此时 SetMuted(false) 必须写回总线并触发事件。
+        var unmuteAfterExternalMute = GodotAudioService.EvaluateSetMutedTransition(
+            cachedMuted: false,
+            hasLiveBus: true,
+            liveBusMuted: true,
+            targetMuted: false);
+        var confirmExternalMute = GodotAudioService.EvaluateSetMutedTransition(
+            cachedMuted: false,
+            hasLiveBus: true,
+            liveBusMuted: true,
+            targetMuted: true);
+        var alreadySynced = GodotAudioService.EvaluateSetMutedTransition(
+            cachedMuted: true,
+            hasLiveBus: true,
+            liveBusMuted: true,
+            targetMuted: true);
+
+        var warned = false;
+        var warnCentered = GodotAudioService.ShouldWarnDisabledSpatialPan(0f, enableSpatial2DPool: false, ref warned);
+        var warnEnabledPool = GodotAudioService.ShouldWarnDisabledSpatialPan(0.6f, enableSpatial2DPool: true, ref warned);
+        var warnFirstDisabled = GodotAudioService.ShouldWarnDisabledSpatialPan(-0.5f, enableSpatial2DPool: false, ref warned);
+        var warnSecondDisabled = GodotAudioService.ShouldWarnDisabledSpatialPan(0.8f, enableSpatial2DPool: false, ref warned);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(normalDt, Is.EqualTo(0.016f).Within(0.0001f));
+            Assert.That(clampedHitchDt, Is.EqualTo(0.25f).Within(0.0001f));
+            Assert.That(firstFrameFallback, Is.EqualTo(0.016f).Within(0.0001f));
+            Assert.That(firstFrameZeroScale, Is.Zero);
+            Assert.That(nonMonotonicDt, Is.Zero);
+
+            Assert.That(externalMuteChanged, Is.True);
+            Assert.That(cachedMuted, Is.True);
+            Assert.That(externalMuteSecondCheck, Is.False);
+            Assert.That(noBusCheck, Is.False);
+
+            Assert.That(unmuteAfterExternalMute, Is.EqualTo((true, true)));
+            Assert.That(confirmExternalMute, Is.EqualTo((true, true)));
+            Assert.That(alreadySynced, Is.EqualTo((false, false)));
+
+            Assert.That(warnCentered, Is.False);
+            Assert.That(warnEnabledPool, Is.False);
+            Assert.That(warnFirstDisabled, Is.True);
+            Assert.That(warned, Is.True);
+            Assert.That(warnSecondDisabled, Is.False);
+            Assert.That(new GodotAudioServiceOptions().EnableSpatial2DPool, Is.False);
+        });
+    }
 }
