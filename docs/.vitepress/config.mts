@@ -64,6 +64,7 @@ function publishedMarkdownUrl(relativePath: string) {
 export default defineConfig({
   title: 'GFramework',
   base,
+  srcExclude: ['AGENTS.md', '**/AGENTS.md'],
   sitemap: { hostname: site + base },
   markdown: {
     config(md) {

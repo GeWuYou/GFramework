@@ -725,3 +725,62 @@ test('11. Freshness gate: AGENTS.md is validated alongside CLAUDE.md for retired
     )
   })
 })
+
+test('12. Governance extensions: nested AGENTS.md, engineering/**/*.md freshness opt-out, module README ceiling & ReadMe.md casing', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(
+      join(repoRoot, 'GFramework.Core/GFramework.Core.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><PackageId>GeWuYou.GFramework.Core</PackageId></PropertyGroup></Project>'
+    )
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n' }))
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    // docs/AGENTS.md must NOT trigger bilingual parity or frontmatter failures
+    writeText(join(docsRoot, 'AGENTS.md'), '# AGENTS.md — docs/\n\nTargets `net10.0`.\n')
+    writeText(join(repoRoot, 'Samples/AGENTS.md'), '# AGENTS.md — Samples/\n\nTargets `net10.0`.\n')
+    writeText(join(repoRoot, 'GFramework.Core/README.md'), '# GFramework.Core\n\nConcise card.\n')
+    // Historical opt-out line in engineering/ passes
+    writeText(
+      join(repoRoot, 'engineering/roadmap/retained-followups.md'),
+      '# Followups\n\nRemoved `gframework-config-tool`. <!-- freshness:ignore -->\n'
+    )
+
+    const navRoutes = ['api-reference/index']
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Inject nested AGENTS.md retired TFM, active engineering/ retired API, oversized module README, and ReadMe.md casing
+    writeText(join(docsRoot, 'AGENTS.md'), '# AGENTS.md — docs/\n\nLegacy `net8.0` reference.\n')
+    writeText(join(repoRoot, 'engineering/guide.md'), '# Guide\n\nUse `AbstractArchitecture`.\n')
+    writeText(
+      join(repoRoot, 'GFramework.Core/README.md'),
+      Array.from({ length: 85 }, (_, i) => `Line ${i + 1}`).join('\n') + '\n'
+    )
+    writeText(join(repoRoot, 'GFramework.Game/Storage/ReadMe.md'), '# Bad Casing\n')
+
+    const failed = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/AGENTS.md') && e.includes('net8.0')),
+      `Expected nested docs/AGENTS.md freshness violation, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('engineering/guide.md') && e.includes('AbstractArchitecture')),
+      `Expected engineering/guide.md freshness violation, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('GFramework.Core/README.md') && e.includes('85 lines > 80')),
+      `Expected module README ceiling violation, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('GFramework.Game/Storage/ReadMe.md') && e.includes('Non-canonical README')),
+      `Expected ReadMe.md casing violation, got: ${failed.errors.join('; ')}`
+    )
+  })
+})

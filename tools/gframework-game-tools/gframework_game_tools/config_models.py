@@ -222,6 +222,10 @@ class DocsGateSectionConfig:
     repo_path_prefixes: tuple[str, ...] = DEFAULT_REPO_PATH_PREFIXES
     max_total_bytes: int = 12288
     max_handwritten_bytes: int = 8192
+    max_lines: int = 0
+    max_nested_agents_bytes: int = 0
+    max_nested_agents_lines: int = 0
+    companion_files: Mapping[str, int] = field(default_factory=dict)
     max_line_chars: int = 350
     max_paragraph_chars: int = 1600
     max_binary_file_bytes: int = 2 * 1024 * 1024

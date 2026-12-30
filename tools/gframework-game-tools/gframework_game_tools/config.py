@@ -498,12 +498,13 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
         {
             "enabled", "agents_file", "docs_dir", "archive_dir", "skills_dir",
             "entrypoint_docs", "repo_path_prefixes", "max_total_bytes",
-            "max_handwritten_bytes", "max_line_chars", "max_paragraph_chars",
-            "max_binary_file_bytes", "archive_banner_marker", "ssot",
-            "banned_stale_terms", "expected_gate_ranges", "check_ci_wheel_parity",
-            "check_editorconfig_parity", "check_orphan_docs", "orphan_allowlist",
-            "check_ai_index_offline", "fail_on_warnings", "disabled_rules",
-            "skip_dir_segments",
+            "max_handwritten_bytes", "max_lines", "max_nested_agents_bytes",
+            "max_nested_agents_lines", "companion_files", "max_line_chars",
+            "max_paragraph_chars", "max_binary_file_bytes", "archive_banner_marker",
+            "ssot", "banned_stale_terms", "expected_gate_ranges",
+            "check_ci_wheel_parity", "check_editorconfig_parity",
+            "check_orphan_docs", "orphan_allowlist", "check_ai_index_offline",
+            "fail_on_warnings", "disabled_rules", "skip_dir_segments",
         },
         "gates.docs",
     )
@@ -512,6 +513,12 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
         for k, v in _expect_table(doc_tbl["expected_gate_ranges"], "gates.docs.expected_gate_ranges").items():
             expected_gate_ranges[_expect_str(k, "gates.docs.expected_gate_ranges key")] = _expect_str(
                 v, f"gates.docs.expected_gate_ranges.{k}"
+            )
+    companion_files: dict[str, int] = {}
+    if "companion_files" in doc_tbl:
+        for k, v in _expect_table(doc_tbl["companion_files"], "gates.docs.companion_files").items():
+            companion_files[_expect_str(k, "gates.docs.companion_files key")] = _expect_int(
+                v, f"gates.docs.companion_files.{k}", min_value=1
             )
 
     return GatesConfig(
@@ -634,6 +641,10 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             repo_path_prefixes=_expect_str_tuple(doc_tbl["repo_path_prefixes"], "gates.docs.repo_path_prefixes") if "repo_path_prefixes" in doc_tbl else DEFAULT_REPO_PATH_PREFIXES,
             max_total_bytes=_expect_int(doc_tbl.get("max_total_bytes", 12288), "gates.docs.max_total_bytes", min_value=1),
             max_handwritten_bytes=_expect_int(doc_tbl.get("max_handwritten_bytes", 8192), "gates.docs.max_handwritten_bytes", min_value=1),
+            max_lines=_expect_int(doc_tbl.get("max_lines", 0), "gates.docs.max_lines", min_value=0),
+            max_nested_agents_bytes=_expect_int(doc_tbl.get("max_nested_agents_bytes", 0), "gates.docs.max_nested_agents_bytes", min_value=0),
+            max_nested_agents_lines=_expect_int(doc_tbl.get("max_nested_agents_lines", 0), "gates.docs.max_nested_agents_lines", min_value=0),
+            companion_files=companion_files,
             max_line_chars=_expect_int(doc_tbl.get("max_line_chars", 350), "gates.docs.max_line_chars", min_value=1),
             max_paragraph_chars=_expect_int(doc_tbl.get("max_paragraph_chars", 1600), "gates.docs.max_paragraph_chars", min_value=0),
             max_binary_file_bytes=_expect_int(doc_tbl.get("max_binary_file_bytes", 2 * 1024 * 1024), "gates.docs.max_binary_file_bytes", min_value=0),

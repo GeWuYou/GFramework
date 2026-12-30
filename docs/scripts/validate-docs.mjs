@@ -12,6 +12,23 @@ const DEFAULT_REPO_ROOT = resolve(DEFAULT_DOCS_ROOT, '..')
 
 const VALID_DOC_TYPES = new Set(['landing', 'tutorial', 'manual', 'migration', 'reference'])
 const MAX_PROSE_PARAGRAPH_CHARS = 1600
+const MAX_MODULE_README_LINES = 80
+const MAX_MODULE_README_BYTES = 7168
+const REPO_WALK_SKIP_DIRS = new Set([
+  '.git',
+  '.worktrees',
+  '.local',
+  '.idea',
+  'node_modules',
+  '.vitepress',
+  'bin',
+  'obj',
+  'ai-libs',
+  'third-party-licenses',
+  'artifacts',
+  'TestResults',
+  'BenchmarkDotNet.Artifacts'
+])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'])
 const EXCLUDED_PUBLIC_IMAGE_PREFIXES = /^(?:favicon|logo|og-|social-)/i
 const HISTORICAL_TFMS = ['net6.0', 'net7.0', 'net8.0', 'net9.0', 'netstandard2.1']
@@ -84,7 +101,7 @@ function walkMarkdown(dir, prefix = '') {
     const abs = resolve(dir, entry.name)
     if (entry.isDirectory()) {
       results.push(...walkMarkdown(abs, rel))
-    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+    } else if (entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'AGENTS.md') {
       results.push(rel)
     }
   }
@@ -450,6 +467,14 @@ export function discoverCurrentMajorVersion(docsRoot) {
   return highest
 }
 
+function stripFreshnessIgnoredLines(content) {
+  return content
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter(line => !line.includes('freshness:ignore') && !line.includes('docs-gate:ignore'))
+    .join('\n')
+}
+
 export function collectFreshnessCheckFiles(repoRoot, docsRoot, allMd) {
   const targets = []
   const seen = new Set()
@@ -470,6 +495,23 @@ export function collectFreshnessCheckFiles(repoRoot, docsRoot, allMd) {
       if (!entry.isDirectory() || !entry.name.startsWith('GFramework.')) continue
       addIfExists(resolve(repoRoot, entry.name, 'README.md'), `${entry.name}/README.md`)
     }
+
+    // Discover nested **/AGENTS.md files across the repository
+    for (const file of walkFiles(repoRoot, '', REPO_WALK_SKIP_DIRS)) {
+      if (basename(file.rel) === 'AGENTS.md') {
+        addIfExists(file.abs, file.rel)
+      }
+    }
+
+    // Discover engineering/**/*.md contributor documents
+    const engineeringDir = resolve(repoRoot, 'engineering')
+    if (existsSync(engineeringDir)) {
+      for (const file of walkFiles(engineeringDir, 'engineering', REPO_WALK_SKIP_DIRS)) {
+        if (file.rel.endsWith('.md')) {
+          addIfExists(file.abs, file.rel)
+        }
+      }
+    }
   }
 
   addIfExists(resolve(docsRoot, '.vitepress/theme/DocsHome.vue'), 'docs/.vitepress/theme/DocsHome.vue')
@@ -481,6 +523,43 @@ export function collectFreshnessCheckFiles(repoRoot, docsRoot, allMd) {
   }
 
   return targets
+}
+
+export function validateModuleReadmesAndCasing(repoRoot) {
+  const errors = []
+  if (!existsSync(repoRoot)) return errors
+
+  // 1. Enforce 30-second package card ceiling on GFramework.*/README.md
+  for (const entry of readdirSync(repoRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory() || !entry.name.startsWith('GFramework.')) continue
+    const readmeAbs = resolve(repoRoot, entry.name, 'README.md')
+    if (!existsSync(readmeAbs)) continue
+    const text = readFileSync(readmeAbs, 'utf8')
+    const lineCount = text.replace(/\r\n/g, '\n').split('\n').filter((_, idx, arr) => !(idx === arr.length - 1 && arr[idx] === '')).length
+    const byteCount = Buffer.byteLength(text, 'utf8')
+    if (lineCount > MAX_MODULE_README_LINES) {
+      errors.push(
+        `Module README card ceiling violation in ${entry.name}/README.md: ${lineCount} lines > ${MAX_MODULE_README_LINES} lines`
+      )
+    }
+    if (byteCount > MAX_MODULE_README_BYTES) {
+      errors.push(
+        `Module README card ceiling violation in ${entry.name}/README.md: ${byteCount} bytes > ${MAX_MODULE_README_BYTES} bytes`
+      )
+    }
+  }
+
+  // 2. Reject non-canonical ReadMe.md / readme.md casing variants
+  for (const file of walkFiles(repoRoot, '', REPO_WALK_SKIP_DIRS)) {
+    const name = basename(file.rel)
+    if (name.toLowerCase() === 'readme.md' && name !== 'README.md') {
+      errors.push(
+        `Non-canonical README filename "${file.rel}": use canonical "README.md" or remove if redundant`
+      )
+    }
+  }
+
+  return errors
 }
 
 function findRetiredSourceGenAbstractionsLine(content) {
@@ -529,7 +608,7 @@ export function validateDocsFreshness({ repoRoot, docsRoot, allMd }) {
   const targets = collectFreshnessCheckFiles(repoRoot, docsRoot, allMd)
   const fileCache = new Map()
   const readCached = abs => {
-    if (!fileCache.has(abs)) fileCache.set(abs, readFileSync(abs, 'utf8'))
+    if (!fileCache.has(abs)) fileCache.set(abs, stripFreshnessIgnoredLines(readFileSync(abs, 'utf8')))
     return fileCache.get(abs)
   }
 
@@ -921,6 +1000,11 @@ export function validateDocs({
     allMd
   })) {
     fail(freshnessError)
+  }
+
+  // 2c. Module README card ceiling & canonical README.md casing check
+  for (const readmeError of validateModuleReadmesAndCasing(resolvedRepoRoot)) {
+    fail(readmeError)
   }
 
   // 3. Built dist/ AI artifacts checks

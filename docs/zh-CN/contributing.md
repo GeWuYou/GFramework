@@ -59,16 +59,16 @@ python3 scripts/license-header.py --fix
 
 ## 提交信息规范 {#commits}
 
-请采用 [Conventional Commits](https://www.conventionalcommits.org/) 格式并写明作用域：
+请采用 [Conventional Commits](https://www.conventionalcommits.org/) 格式（`<type>(<scope>): <summary>`）：`summary` 使用简洁简体中文（保留 `API`、`CQRS`、`Schema`、`NuGet` 等既定英文技术术语），`body` 使用无序列表并以动词开头（`新增`、`修复`、`优化`、`更新`、`补充`、`重构`）：
 
 | 类型 | 适用场景 | 示例 |
 | --- | --- | --- |
-| `feat` | 新增公开能力或模块特性 | `feat(networking): add reconnect grace window metrics` |
-| `fix` | 修复运行时、生成器、分析器或工具缺陷 | `fix(godot): prevent duplicate signal bind on re-entry` |
-| `docs` | 纯文档更新（VitePress 文档、示例说明、注释） | `docs(source-generators): document schema config diagnostics` |
-| `refactor` | 不改变外部行为的内部结构整理 | `refactor(cqrs): simplify invoker descriptor emission` |
-| `test` | 补充测试或修复测试稳定性 | `test(game): cover save migration rollback failure` |
-| `chore` | 构建脚本、依赖版本调整、CI 维护 | `chore(deps): align central package versions` |
+| `feat` | 新增公开能力或模块特性 | `feat(networking): 新增重连宽限窗口指标` |
+| `fix` | 修复运行时、生成器、分析器或工具缺陷 | `fix(godot): 修复重复进入时信号重复绑定问题` |
+| `docs` | 纯文档更新（VitePress 文档、示例说明、注释） | `docs(source-generators): 补充 Schema 配置诊断说明` |
+| `refactor` | 不改变外部行为的内部结构整理 | `refactor(cqrs): 简化调用描述符生成逻辑` |
+| `test` | 补充测试或修复测试稳定性 | `test(game): 补充存档迁移回滚失败回归测试` |
+| `chore` | 构建脚本、依赖版本调整、CI 维护 | `chore(deps): 对齐中央包管理依赖版本` |
 
 ## Pull Request 说明要求 {#pull-requests}
 
