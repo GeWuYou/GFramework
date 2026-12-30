@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .export import EXPORT_PROFILES
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
+from .ui_chrome_gate import NineSliceAssetSpec
 from . import toolchain
 
 
@@ -107,8 +108,10 @@ class UiChromeConfig:
     enabled: bool = False
     resource_dirs: tuple[str, ...] = ()
     config_path: str | None = None
+    nine_slice_assets: tuple[NineSliceAssetSpec, ...] = ()
     required_assets: tuple[str, ...] = ()
     alpha_bleed_threshold: int = 0
+    alpha_bleed_threshold_explicit: bool = False
     spec_path: str | None = None
     out_dir: str | None = None
     manifest_path: str | None = None

@@ -29,6 +29,7 @@ from .config_models import (
     UiThemeConfig,
 )
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
+from .ui_chrome_gate import NineSliceAssetSpec
 
 __all__ = [
     "AudioConfig",
@@ -297,6 +298,41 @@ def _parse_extra_gates(raw: Mapping[str, Any]) -> tuple[ExtraGateConfig, ...]:
     return tuple(out)
 
 
+def _parse_nine_slice_assets(raw: Any) -> tuple[NineSliceAssetSpec, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("'gates.ui_chrome.nine_slice_assets' must be an array of tables ([[gates.ui_chrome.nine_slice_assets]]).")
+    allowed = {
+        "rel_path",
+        "margin_left",
+        "margin_top",
+        "margin_right",
+        "margin_bottom",
+        "require_transparent_outer_border",
+    }
+    specs: list[NineSliceAssetSpec] = []
+    for idx, item in enumerate(raw):
+        label = f"gates.ui_chrome.nine_slice_assets[{idx}]"
+        tbl = _expect_table(item, label)
+        _reject_unknown_keys(tbl, allowed, label)
+        if "rel_path" not in tbl:
+            raise ConfigError(f"{label} requires 'rel_path'.")
+        for margin_key in ("margin_left", "margin_top", "margin_right", "margin_bottom"):
+            if margin_key not in tbl:
+                raise ConfigError(f"{label} requires '{margin_key}'.")
+        specs.append(NineSliceAssetSpec(
+            rel_path=_expect_str(tbl["rel_path"], f"{label}.rel_path"),
+            margin_left=_expect_int(tbl["margin_left"], f"{label}.margin_left", min_value=0),
+            margin_top=_expect_int(tbl["margin_top"], f"{label}.margin_top", min_value=0),
+            margin_right=_expect_int(tbl["margin_right"], f"{label}.margin_right", min_value=0),
+            margin_bottom=_expect_int(tbl["margin_bottom"], f"{label}.margin_bottom", min_value=0),
+            require_transparent_outer_border=_expect_bool(
+                tbl.get("require_transparent_outer_border", False),
+                f"{label}.require_transparent_outer_border",
+            ),
+        ))
+    return tuple(specs)
+
+
 def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
     allowed = {
         "file_size", "localization", "l10n_hygiene", "ui_theme", "ui_chrome",
@@ -314,7 +350,21 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
     _reject_unknown_keys(th_tbl, {"enabled", "scene_dirs", "theme_files", "max_inline_overrides", "min_font_size", "allowlist", "disabled_rules"}, "gates.ui_theme")
 
     ch_en, ch_tbl = _unpack_gate_section(raw, "ui_chrome", default_enabled=False)
-    _reject_unknown_keys(ch_tbl, {"enabled", "resource_dirs", "config_path", "required_assets", "alpha_bleed_threshold", "spec_path", "out_dir", "manifest_path"}, "gates.ui_chrome")
+    _reject_unknown_keys(
+        ch_tbl,
+        {
+            "enabled",
+            "resource_dirs",
+            "config_path",
+            "nine_slice_assets",
+            "required_assets",
+            "alpha_bleed_threshold",
+            "spec_path",
+            "out_dir",
+            "manifest_path",
+        },
+        "gates.ui_chrome",
+    )
 
     lay_en, lay_tbl = _unpack_gate_section(raw, "ui_layout", default_enabled=False)
     _reject_unknown_keys(lay_tbl, {"enabled", "scene_dirs", "source_dirs", "max_min_width", "max_min_height", "max_unwrapped_chars"}, "gates.ui_layout")
@@ -352,8 +402,10 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             enabled=ch_en,
             resource_dirs=_expect_str_tuple(ch_tbl["resource_dirs"], "gates.ui_chrome.resource_dirs", allow_single_str=True) if "resource_dirs" in ch_tbl else (),
             config_path=_expect_optional_str(ch_tbl.get("config_path"), "gates.ui_chrome.config_path"),
+            nine_slice_assets=_parse_nine_slice_assets(ch_tbl["nine_slice_assets"]) if "nine_slice_assets" in ch_tbl else (),
             required_assets=_expect_str_tuple(ch_tbl["required_assets"], "gates.ui_chrome.required_assets") if "required_assets" in ch_tbl else (),
             alpha_bleed_threshold=_expect_int(ch_tbl.get("alpha_bleed_threshold", 0), "gates.ui_chrome.alpha_bleed_threshold", min_value=0),
+            alpha_bleed_threshold_explicit=("alpha_bleed_threshold" in ch_tbl),
             spec_path=_expect_optional_str(ch_tbl.get("spec_path"), "gates.ui_chrome.spec_path"),
             out_dir=_expect_optional_str(ch_tbl.get("out_dir"), "gates.ui_chrome.out_dir"),
             manifest_path=_expect_optional_str(ch_tbl.get("manifest_path"), "gates.ui_chrome.manifest_path"),

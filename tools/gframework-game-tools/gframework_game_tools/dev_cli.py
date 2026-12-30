@@ -554,13 +554,19 @@ def run_export(cfg: GameToolsConfig, args: Any) -> int:
 
 def run_export_smoke(cfg: GameToolsConfig, artifact: Path, timeout: int) -> int:
     """Validate exported layout and run headless opening smoke against the exported artifact."""
+    marker = (cfg.project.export_smoke_marker or cfg.project.smoke_marker).strip()
+    if not marker:
+        raise ToolError(
+            "Export opening smoke requires a non-empty marker "
+            "(configure [project].export_smoke_marker or [project].smoke_marker)."
+        )
     with runtime.session_lock(cfg.root):
         export_mod.verify_export_layout(artifact)
         export_mod.run_export_smoke_impl(
             cfg.root, artifact, timeout,
             execute_fn=_make_execute_callback(cfg),
             error_line_re=ERROR_LINE,
-            marker=cfg.project.export_smoke_marker or cfg.project.smoke_marker,
+            marker=marker,
         )
     return 0
 

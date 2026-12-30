@@ -72,10 +72,14 @@ def render_ai_index_block(
         "| --- | --- | --- |",
     ]
 
-    optional_entries = [c for c in capabilities if c.optional or c.when_not_to_use]
+    installed_keys = set(graph.packages)
+    optional_entries = [
+        c for c in capabilities
+        if (c.optional or c.when_not_to_use) and c.package_id.lower() not in installed_keys
+    ]
     table_entries = sorted(
-        [c for c in capabilities if not c.optional],
-        key=lambda c: (0 if c.package_id.lower() in graph.packages else 1, c.domain.lower(), c.id.lower()),
+        [c for c in capabilities if (not c.optional) or (c.package_id.lower() in installed_keys)],
+        key=lambda c: (0 if c.package_id.lower() in installed_keys else 1, c.domain.lower(), c.id.lower()),
     )
 
     opt_lines: list[str] = []

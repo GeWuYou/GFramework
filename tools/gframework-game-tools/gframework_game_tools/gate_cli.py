@@ -301,20 +301,52 @@ def run_check_ui_theme(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
 
 
 def run_check_ui_chrome(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
-    """Run UIB001..UIB005 UI chrome and 9-slice safety checks."""
+    """Run UIB001..UIB005 UI chrome and 9-slice safety checks, merging TOML and JSON config fields."""
     ch = cfg.gates.ui_chrome
-    if ch.config_path:
-        argv = ["--root", str(cfg.root), "--config", str(cfg.resolve_path(ch.config_path))]
+    try:
+        file_cfg: dict[str, Any] = {}
+        if ch.config_path:
+            file_cfg = ui_chrome_gate.load_chrome_gate_config(cfg.resolve_path(ch.config_path), root=cfg.root)
+
+        resource_dirs = (
+            ch.resource_dirs
+            or file_cfg.get("resource_dirs")
+            or ((cfg.paths.ui_chrome_dir,) if cfg.paths.ui_chrome_dir else (cfg.project.godot_project_dir,))
+        )
+        file_nine_slice: tuple[ui_chrome_gate.NineSliceAssetSpec, ...] = file_cfg.get("nine_slice_assets", ())
+        merged_nine_slice_by_path: dict[str, ui_chrome_gate.NineSliceAssetSpec] = {
+            spec.rel_path: spec for spec in file_nine_slice
+        }
+        for spec in ch.nine_slice_assets:
+            merged_nine_slice_by_path[spec.rel_path] = spec
+        nine_slice_assets = tuple(merged_nine_slice_by_path.values())
+
+        file_required: tuple[str, ...] = file_cfg.get("required_assets", ())
+        required_assets = tuple(dict.fromkeys((*file_required, *ch.required_assets)))
+
+        if ch.alpha_bleed_threshold_explicit:
+            alpha_bleed_threshold = ch.alpha_bleed_threshold
+        elif "alpha_bleed_threshold" in file_cfg:
+            alpha_bleed_threshold = int(file_cfg["alpha_bleed_threshold"])
+        elif ch.config_path:
+            alpha_bleed_threshold = ui_chrome_gate.UiChromeGateConfig.alpha_bleed_threshold
+        else:
+            alpha_bleed_threshold = ch.alpha_bleed_threshold
+
+        gate_cfg = ui_chrome_gate.UiChromeGateConfig(
+            resource_dirs=tuple(resource_dirs),
+            nine_slice_assets=nine_slice_assets,
+            required_assets=required_assets,
+            alpha_bleed_threshold=alpha_bleed_threshold,
+        )
+        diags, stats = ui_chrome_gate.check_ui_chrome_gate(cfg.root, gate_cfg)
+    except (FileNotFoundError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
         if as_json:
-            argv.append("--json")
-        return ui_chrome_gate.cli_main(argv)
-    resource_dirs = ch.resource_dirs or ((cfg.paths.ui_chrome_dir,) if cfg.paths.ui_chrome_dir else (cfg.project.godot_project_dir,))
-    gate_cfg = ui_chrome_gate.UiChromeGateConfig(
-        resource_dirs=resource_dirs,
-        required_assets=ch.required_assets,
-        alpha_bleed_threshold=ch.alpha_bleed_threshold,
-    )
-    diags, stats = ui_chrome_gate.check_ui_chrome_gate(cfg.root, gate_cfg)
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"UiChromeGate error: {exc}", file=sys.stderr)
+        return 1
+
     if as_json:
         print(json.dumps({
             "verdict": "pass" if not diags else "fail",
@@ -357,6 +389,7 @@ def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
     audio_dirs = aud.audio_dirs or (cfg.paths.audio_dir,)
     kwargs: dict[str, Any] = {
         "audio_dirs": audio_dirs,
+        "godot_project_dir": cfg.project.godot_project_dir,
         "manifest_path": aud.manifest_path,
         "flag_orphan_files": aud.flag_orphans,
     }
@@ -392,6 +425,8 @@ def run_bake_ui_chrome(
     if resolved_spec is None or resolved_out is None:
         raise ToolError("bake-ui-chrome requires --spec and --out-dir (or [gates.ui_chrome] spec_path/out_dir).")
     argv = ["--spec", str(resolved_spec), "--out-dir", str(resolved_out)]
+    if cfg is not None:
+        argv.extend(["--root", str(cfg.root)])
     if resolved_manifest is not None:
         argv.extend(["--manifest", str(resolved_manifest)])
     if as_json:

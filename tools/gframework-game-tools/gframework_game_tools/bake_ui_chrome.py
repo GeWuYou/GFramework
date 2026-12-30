@@ -194,9 +194,11 @@ def bake_chrome_batch(
     output_dir: Path,
     *,
     manifest_path: Path | None = None,
+    root: Path | None = None,
 ) -> list[dict[str, object]]:
     """Bake a sequence of 9-slice chrome PNGs into ``output_dir`` and optionally emit a JSON margin manifest."""
     resolved_out = output_dir.resolve()
+    resolved_root = root.resolve() if root is not None else None
     resolved_out.mkdir(parents=True, exist_ok=True)
     planned = [(spec, *_resolve_output_path(resolved_out, spec.name)) for spec in specs]
     records: list[dict[str, object]] = []
@@ -205,8 +207,15 @@ def bake_chrome_batch(
         dest.parent.mkdir(parents=True, exist_ok=True)
         write_png(dest, image, include_alpha=True)
         ml, mt, mr, mb = spec.recommended_margins()
+        rel_path = filename
+        if resolved_root is not None:
+            try:
+                rel_path = dest.relative_to(resolved_root).as_posix()
+            except ValueError:
+                rel_path = filename
         records.append({
             "name": spec.name,
+            "rel_path": rel_path,
             "file": filename,
             "width": image.width,
             "height": image.height,
@@ -221,7 +230,7 @@ def bake_chrome_batch(
     if manifest_path is not None:
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest_path.write_text(
-            json.dumps({"schemaVersion": 1, "assets": records}, indent=2, ensure_ascii=False) + "\n",
+            json.dumps({"schemaVersion": 1, "nine_slice_assets": records}, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -245,6 +254,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spec", type=Path, required=True, help="JSON spec file listing 9-slice chrome assets.")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for baked PNGs.")
     parser.add_argument("--manifest", type=Path, default=None, help="Optional output JSON margin manifest path.")
+    parser.add_argument("--root", type=Path, default=None, help="Optional repository root used to compute repo-relative rel_path in manifest.")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
     args = parser.parse_args(argv)
 
@@ -273,7 +283,7 @@ def cli_main(argv: list[str] | None = None) -> int:
                 shadow_color=_parse_color(entry.get("shadow_color"), defaults.shadow_color),
                 shadow_offset_y=float(entry.get("shadow_offset_y", defaults.shadow_offset_y)),
             ))
-        records = bake_chrome_batch(specs, args.out_dir, manifest_path=args.manifest)
+        records = bake_chrome_batch(specs, args.out_dir, manifest_path=args.manifest, root=args.root)
     except (FileNotFoundError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
         if args.json:
             print(json.dumps({"verdict": "fail", "error": str(exc), "assets": []}, indent=2, ensure_ascii=False))

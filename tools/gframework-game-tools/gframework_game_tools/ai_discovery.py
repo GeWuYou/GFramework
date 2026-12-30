@@ -657,14 +657,33 @@ def load_generated_symbols(path: Path | None) -> list[GeneratedSymbolEntry]:
     return entries
 
 
+_TFM_RE = re.compile(r"^(net|netcoreapp|netstandard)(\d+)(?:\.(\d+))?(?:-(.+))?$", re.IGNORECASE)
+_TFM_FAMILY_PRIORITY: dict[str, int] = {
+    "net": 3,
+    "netcoreapp": 2,
+    "netstandard": 1,
+}
+
+
+def _tfm_sort_key(tfm_name: str) -> tuple[int, tuple[int, int], int, str]:
+    """Sort NuGet lib TFM directories numerically (e.g. net11.0 > net10.0 > net9.0 > netstandard2.1)."""
+    normalized = tfm_name.strip().lower()
+    match = _TFM_RE.match(normalized)
+    if not match:
+        return (0, (0, 0), 0, normalized)
+    family = match.group(1).lower()
+    major = int(match.group(2))
+    minor = int(match.group(3) or 0)
+    # Prefer platform-neutral TFMs (e.g. net10.0) over OS-specific variants (e.g. net10.0-windows).
+    platform_neutral = 1 if match.group(4) is None else 0
+    return (_TFM_FAMILY_PRIORITY.get(family, 0), (major, minor), platform_neutral, normalized)
+
+
 def _select_package_lib_dir(package_dir: Path) -> Path | None:
     lib_dir = package_dir / "lib"
     if not lib_dir.is_dir():
         return None
-    net10 = lib_dir / "net10.0"
-    if net10.is_dir():
-        return net10
-    tfms = sorted((p for p in lib_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)
+    tfms = sorted((p for p in lib_dir.iterdir() if p.is_dir()), key=lambda p: _tfm_sort_key(p.name), reverse=True)
     return tfms[0] if tfms else None
 
 
