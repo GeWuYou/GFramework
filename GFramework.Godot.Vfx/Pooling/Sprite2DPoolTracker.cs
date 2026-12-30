@@ -68,6 +68,7 @@ internal sealed class Sprite2DPoolTracker<T> : IDisposable
             return;
         }
 
+        PruneInvalidActive();
         var target = Math.Min(count, _maxCapacity);
         while (TotalCount < target)
         {
@@ -96,6 +97,11 @@ internal sealed class Sprite2DPoolTracker<T> : IDisposable
                 _active.Add(candidate);
                 return candidate;
             }
+        }
+
+        if (_active.Count >= _maxCapacity)
+        {
+            PruneInvalidActive();
         }
 
         if (_active.Count >= _maxCapacity)
@@ -181,5 +187,33 @@ internal sealed class Sprite2DPoolTracker<T> : IDisposable
 
         _disposed = true;
         Clear();
+    }
+
+    private void PruneInvalidActive()
+    {
+        if (_active.Count == 0)
+        {
+            return;
+        }
+
+        List<T>? invalid = null;
+        foreach (var item in _active)
+        {
+            if (!_isValid(item))
+            {
+                invalid ??= [];
+                invalid.Add(item);
+            }
+        }
+
+        if (invalid is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < invalid.Count; i++)
+        {
+            _active.Remove(invalid[i]);
+        }
     }
 }

@@ -303,4 +303,67 @@ public sealed class GodotDebugConsoleAndProbeV2Tests
             Assert.That(results.Select(static r => r.Result), Is.EqualTo(matrix.Select(static m => m.Label)));
         });
     }
+
+    /// <summary>验证 <see cref="UiAuditMatrix.RunMatrixAsync{TResult}" /> 保留调用方同步上下文，避免在 Godot 主线程执行后续组合时跌落到线程池。</summary>
+    [Test]
+    public async Task UiAuditMatrix_RunMatrixAsync_Should_PreserveCallerSynchronizationContext()
+    {
+        var matrix = UiAuditMatrix.BuildMatrix(
+            [new Vector2I(1280, 720), new Vector2I(1920, 1080)],
+            [GodotTextScalePreset.Standard]);
+
+        var previousContext = SynchronizationContext.Current;
+        var customContext = new InlineTrackingSynchronizationContext();
+        var observedContexts = new List<SynchronizationContext?>();
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            var results = await UiAuditMatrix.RunMatrixAsync(
+                matrix,
+                async (entry, _) =>
+                {
+                    observedContexts.Add(SynchronizationContext.Current);
+                    await Task.Yield();
+                    return entry.Label;
+                }).ConfigureAwait(true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results, Has.Count.EqualTo(2));
+                Assert.That(observedContexts, Has.All.SameAs(customContext));
+                Assert.That(customContext.PostCount, Is.GreaterThanOrEqualTo(2));
+            });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    /// <summary>记录 Post 调度次数并就地保持同步上下文的轻量测试上下文。</summary>
+    private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
+    {
+        /// <summary>获取收到的 <see cref="Post" /> 回调次数。</summary>
+        public int PostCount
+        {
+            get;
+            private set;
+        }
+
+        /// <inheritdoc />
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            PostCount++;
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
+    }
 }

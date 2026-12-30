@@ -62,6 +62,7 @@ public partial class GodotAudioService
             MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue,
             BusOverride = cueOptions?.BusOverride,
             Pan = spatial.Pan,
+            PitchScaleBias = cueOptions?.PitchScaleBias ?? 0f,
         };
         return PlayCue(cueId, merged);
     }
@@ -241,17 +242,22 @@ public partial class GodotAudioService
         return true;
     }
 
-    private AudioCuePlayRequest BuildSpatial2DPlayRequest(
+    internal static AudioCuePlayRequest BuildSpatial2DPlayRequestCore(
+        AudioCueCatalog catalog,
         string cueId,
         AudioSpatialResult spatial,
         float gainDbOffset,
         AudioCueOptions? cueOptions,
         out string logicalVoiceGroup)
     {
-        var hasDef = _catalog.TryGetDefinition(cueId, out var def);
+        var hasDef = catalog.TryGetDefinition(cueId, out var def);
         logicalVoiceGroup = !string.IsNullOrWhiteSpace(cueOptions?.VoiceGroup)
             ? cueOptions!.VoiceGroup!
             : (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Combat);
+        var defPitchBias = hasDef && float.IsFinite(def!.PitchScaleBias) ? def.PitchScaleBias : 0f;
+        var optionPitchBias = cueOptions is not null && float.IsFinite(cueOptions.PitchScaleBias)
+            ? cueOptions.PitchScaleBias
+            : 0f;
         return new AudioCuePlayRequest(
             cueId,
             logicalVoiceGroup,
@@ -264,9 +270,17 @@ public partial class GodotAudioService
             VolumeJitterDb = cueOptions?.VolumeJitterDb ?? (hasDef ? def!.VolumeJitterDb : 0f),
             MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue ?? (hasDef ? def!.MaxConcurrentSameCue : 0),
             Pan = spatial.Pan,
-            PitchScaleBias = hasDef ? def!.PitchScaleBias : 0f,
+            PitchScaleBias = defPitchBias + optionPitchBias,
         };
     }
+
+    private AudioCuePlayRequest BuildSpatial2DPlayRequest(
+        string cueId,
+        AudioSpatialResult spatial,
+        float gainDbOffset,
+        AudioCueOptions? cueOptions,
+        out string logicalVoiceGroup) =>
+        BuildSpatial2DPlayRequestCore(_catalog, cueId, spatial, gainDbOffset, cueOptions, out logicalVoiceGroup);
 
     private Vector2 ResolveCurrentListenerPosition2D()
     {

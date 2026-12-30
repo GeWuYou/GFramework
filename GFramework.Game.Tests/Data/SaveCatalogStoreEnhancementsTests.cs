@@ -313,6 +313,58 @@ public sealed class SaveCatalogStoreEnhancementsTests
         Assert.That(storage.TryGetSnapshot("saves/slot_1.json", out _), Is.True);
     }
 
+    /// <summary>验证共享底层存储的双 <see cref="SaveCatalogStore{TEntry, TPayload}" /> 实例在清理孤立载荷前会刷新目录，不误删另一实例新保存的载荷。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SweepOrphanPayloadsAsync_WithTwoStoresSharingStorage_Should_RefreshCatalogAndProtectNewSlot()
+    {
+        var storage = new InMemoryStorage();
+        using var storeA = CreateJsonEnvelopeStore(storage, "saves/catalog.json");
+        using var storeB = CreateJsonEnvelopeStore(storage, "saves/catalog.json");
+
+        _ = await storeA.SaveSlotAsync(
+            new CatalogSlotEntry("s1", "saves/slot_1.json", "Slot 1"),
+            new SlotPayload(3, "Hero1", 10)).ConfigureAwait(false);
+
+        // storeA 已缓存仅含 s1 的目录；此时 storeB 写入新槽位 s2 并额外存在一个真正的孤立文件。
+        _ = await storeB.SaveSlotAsync(
+            new CatalogSlotEntry("s2", "saves/slot_2.json", "Slot 2"),
+            new SlotPayload(3, "Hero2", 20)).ConfigureAwait(false);
+        await storage.WriteSnapshotAsync("saves/orphan.json", new StorageSnapshot("orphan"u8.ToArray()))
+            .ConfigureAwait(false);
+
+        var sweep = await storeA.SweepOrphanPayloadsAsync("saves").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sweep.SweptKeys, Is.EqualTo((string[])["saves/orphan.json"]));
+            Assert.That(storage.TryGetSnapshot("saves/slot_1.json", out _), Is.True);
+            Assert.That(storage.TryGetSnapshot("saves/slot_2.json", out _), Is.True);
+            Assert.That(storage.TryGetSnapshot("saves/orphan.json", out _), Is.False);
+            Assert.That(storeA.Entries.Select(static e => e.SlotId), Is.EquivalentTo((string[])["s1", "s2"]));
+        });
+    }
+
+    /// <summary>验证仅元数据更新在载荷键仅变更大小写时严格按序拒绝，防止在区分大小写的文件系统上造成槽位失配。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task UpdateEntryMetadataAsync_WithPayloadKeyCaseChange_Should_ThrowInvalidOperationException()
+    {
+        var storage = new InMemoryStorage();
+        using var store = CreateJsonEnvelopeStore(storage, "saves/catalog.json");
+        _ = await store.SaveSlotAsync(
+            new CatalogSlotEntry("slot1", "saves/slot_1.json", "Original"),
+            new SlotPayload(3, "Hero", 5)).ConfigureAwait(false);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.UpdateEntryMetadataAsync(
+                "slot1",
+                static entry => entry with
+                {
+                    PayloadKey = "saves/Slot_1.json",
+                })).ConfigureAwait(false);
+    }
+
     private static SaveCatalogStore<CatalogSlotEntry, SlotPayload> CreateJsonEnvelopeStore(
         IStorage storage,
         string catalogKey)

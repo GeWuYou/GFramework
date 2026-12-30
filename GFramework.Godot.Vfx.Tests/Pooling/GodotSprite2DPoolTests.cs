@@ -89,6 +89,30 @@ public sealed class GodotSprite2DPoolTests
         });
     }
 
+    /// <summary>验证活跃池达到容量上限后，若已有活跃元素被外部释放失效，<see cref="Sprite2DPoolTracker{T}.Acquire" /> 会先清理无效活跃项并成功分配新实例。</summary>
+    [Test]
+    public void Acquire_Should_PruneInvalidActiveSpritesBeforeEnforcingMaxCapacity()
+    {
+        var created = new List<FakeSprite>();
+        using var pool = CreateTracker(maxCapacity: 2, created);
+
+        var first = pool.Acquire()!;
+        var second = pool.Acquire()!;
+        Assert.That(pool.Acquire(), Is.Null);
+
+        // 模拟外部场景树释放了首个活跃节点。
+        first.IsValid = false;
+        var replacement = pool.Acquire();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(replacement, Is.Not.Null);
+            Assert.That(replacement!.Id, Is.EqualTo(3));
+            Assert.That(pool.ActiveCount, Is.EqualTo(2));
+            Assert.That(second.IsValid, Is.True);
+        });
+    }
+
     private static Sprite2DPoolTracker<FakeSprite> CreateTracker(int maxCapacity, List<FakeSprite> created)
     {
         var nextId = 0;

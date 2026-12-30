@@ -2015,7 +2015,7 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SharedPauseScope(IPauseStackManager manager, string reason, PauseGroup group)` | 创建共享暂停作用域并立即调用 `IPauseStackManager.PushShared(string, PauseGroup)` 递增引用计数。 |
-| 方法 | `void Dispose()` | 幂等释放作用域并递减对应共享暂停原因的引用计数；管理器已销毁时静默忽略以避免在退出 `using` 块时抛异常。 |
+| 方法 | `void Dispose()` | 幂等释放作用域并仅在底层共享暂停条目仍属于本次获取时的令牌代次时递减引用计数； 若期间调用过 `IPauseStackManager.ClearGroup(PauseGroup)` 或管理器已销毁，则静默忽略而不误释放后续新建的同名暂停。 |
 
 ## `GFramework.Core.Pool` {#ns-gframework-core-pool}
 

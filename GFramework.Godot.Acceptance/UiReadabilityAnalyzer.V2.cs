@@ -5,6 +5,9 @@ using System.Globalization;
 
 namespace GFramework.Godot.Acceptance;
 
+/// <summary>
+///     <see cref="UiReadabilityAnalyzer" /> 的 v2 纯托管几何判定、CanvasLayer 分组重叠与浮层留白比例分析扩展。
+/// </summary>
 public static partial class UiReadabilityAnalyzer
 {
     private const int PopoverSampleGridAxis = 24;

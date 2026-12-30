@@ -177,7 +177,7 @@ public partial class SettingsHeaderView : Control
 
 原生 `ConfirmationDialog` 会弹出独立系统子窗口，容易打断全屏样式和手柄焦点。`GodotConfirmDialog` 是纯 `Control` 树实现，同时实现了 `IUiActionTarget` 与 `IGodotUiInitialFocus`：
 
-- **自动危险保护**：当 `ConfirmDialogArgs.IsDestructive == true` 时，`GetInitialFocusControl()` 默认聚焦到**取消按钮**，且不会响应 `UiInputAction.Confirm` 快捷键误触。
+- **危险保护与单按钮通知模式**：当 `ConfirmDialogArgs.IsDestructive == true` 时，`GetInitialFocusControl()` 默认聚焦到**取消按钮**，且 `UiInputAction.Confirm` 严格尊重当前聚焦按钮而非盲目确认。单按钮通知/提示弹窗可直接调用 `GodotConfirmDialog.ShowNoticeAsync(...)`（或 `ConfirmDialogArgs.Notice(...)`），并通过 `GodotConfirmDialog.DefaultOptions` 复用全局样式与音效预设。
 - **同时支持二态与三态**：通过 `routes.RegisterGodotConfirmDialog(route, options)` 快速注册 `UiDialogRoute<ConfirmDialogArgs, bool>`；或用 `RegisterGodotDialog<ConfirmDialogArgs, ConfirmDialogChoice>` 配合 `ConfirmDialogArgs.SecondaryText` 实现“保存 / 不保存 / 取消”三态对话框（返回 `ConfirmDialogChoice.Confirmed`、`Secondary` 或 `Cancelled`）。
 
 ```csharp
@@ -208,7 +208,7 @@ public static class ConfirmRoutes
 
 ### 非阻塞轻提示栈（`GodotToastStack`） {#toast-stack}
 
-`GodotToastStack` 是一个默认 `Layer = 90`、`ProcessMode = ProcessModeEnum.Always` 的 `CanvasLayer`，底层由纯托管 `ToastQueueController` 驱动，支持容量上限、按 `deduplicationKey` 自动合并计数（如 `已保存 (x3)`）以及自动消失：
+`GodotToastStack` 是一个默认 `Layer = 90`、`ProcessMode = ProcessModeEnum.Always` 的 `CanvasLayer`，底层由纯托管 `ToastQueueController` 驱动，支持六种停靠对齐预设（`ToastAlignment`：`TopRight` / `TopCenter` / `BottomRight` / `BottomCenter` / `TopLeft` / `BottomLeft`）、溢出等待队列（`MaxQueuedItems`）、走廊像素高度预算（`MaxCorridorHeightPx`）、退出动画占位槽（`ExitHoldDurationSeconds`）、按 `deduplicationKey` 自动合并计数（如 `已保存 (x3)`）以及自动消失：
 
 ```csharp
 using GFramework.Godot.UI;
@@ -217,6 +217,10 @@ public static class ToastUsage
 {
     public static void NotifySaved(GodotToastStack toasts)
     {
+        toasts.Alignment = ToastAlignment.TopRight;
+        toasts.MaxQueuedItems = 8;
+        toasts.MaxCorridorHeightPx = 280f;
+        toasts.ExitHoldDurationSeconds = 0.25;
         toasts.Show(
             text: "进度已保存",
             severity: ToastSeverity.Success,
@@ -228,7 +232,50 @@ public static class ToastUsage
 
 ### 自动防越界锚定浮层（`GodotAnchoredPopover`） {#anchored-popover}
 
-用于技能详情卡、右键菜单、侧栏浮窗或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`。可通过 `Placement` 指定 `PopoverPlacement.BelowOrAbove`（默认）、`AboveOrBelow`、`LeftOrRight`（适合右侧栏向左弹出）或 `RightOrLeft`。调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会通过 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 沿指定轴自动翻转并钳制在视口边界内，默认支持点击外部或按 `Escape` 自动 `Dismiss()`（可由 `DismissOnOutsideClick` 控制）。
+用于技能详情卡、右键菜单、侧栏浮窗或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`。可通过 `Placement` 指定 `PopoverPlacement.BelowOrAbove`（默认）、`AboveOrBelow`、`LeftOrRight`（适合右侧栏向左弹出）或 `RightOrLeft`，并可选配置四边独立安全区 `ViewportInsets`（`SafeAreaInsets`）。调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会正确区分 `SubViewport` 与 `Window.ContentScaleFactor` 解析逻辑视口，沿指定轴自动翻转并钳制在安全区内。默认情况下外部滚轮滚动不会误关浮层（`DismissOnOutsideScroll = false`），且 `ui_cancel` / `Escape` / 手柄 B 关闭（`DismissOnCancel = true`）独立于 `DismissOnOutsideClick`。
+
+## 自动悬停提示、常驻玩法覆盖层与样式盒规格 {#tooltips-overlays-styleboxes}
+
+- **内置自动悬停提示（`GodotTooltipOverlay`）**：挂载 `GodotTooltipOverlay`（默认 `Layer = 100`）并通过 `AttachAutoHover(control, bodyProvider, titleProvider, useRichText)` 注册目标控件即可自动沿 `Viewport.GuiGetHoveredControl()` 祖先链触发提示，支持从锚点自动继承 `Theme`（或指定 `OverlayTheme`）、BBCode 富文本正文（`UseRichTextBody`）、可配置最小宽度（默认 `MinWidth = 0f` 不再强加 240px 下限），并在控件 `TreeExiting` 或释放句柄时自动解绑。
+- **常驻玩法覆盖层（`PersistentOverlay` 与 `GodotUiRoot`）**：为常驻 HUD 窗口路由声明 `UiRouteOptions { Kind = UiRouteKind.Window, PersistentOverlay = true }`（`UiRouteKind.Page` 路由禁用此项并会在注册或打开时抛出 `ArgumentException`），即可在玩法页面切换与默认 `IUiService.ClearAsync()` 期间保持存活，直到显式调用 `ClearAsync(includePersistentOverlays: true)` 或 `CloseAsync`。对于不走路由的轻量玩法 HUD，也可直接挂载到 `GodotUiRoot.AttachPersistentOverlay(control)` 并通过 `ClearPersistentOverlays()` 统一清理。
+- **扩展样式盒规格与量化缓存（`GodotStyleBoxSpec` / `GodotStyleBoxCache`）**：`GodotStyleBoxSpec` 补齐 `CornerDetail`、`DrawCenter` 与 `ExpandMargin*`，新增九宫格 `GodotStyleBoxTextureSpec`（切片边距、`RegionRect`、轴向拉伸）与 `GodotStyleBoxEmptySpec`，均可通过 `GodotStyleBoxCache.GetOrCreate(...)` 走有界 FIFO 量化缓存复用。
+- **方向焦点图连线（`GodotFocusHelper`）**：使用 `EnableVerticalFocusChain`、`EnableHorizontalFocusChain`、`WireHorizontalTabsAndFooter` 与 `WireVerticalActionsAndFooter` 为已入树或离线子树确定性连线邻居路径，并搭配事件驱动的 `AttachFocusScrollTracking(scrollContainer)`（监听 `Viewport.GuiFocusChanged`，零逐帧全树 DFS）。
+
+## CJK 字体图集预热与排版协调 {#cjk-typography}
+
+将 `GodotLocaleFontStack` 与 `GodotTextScaleCoordinator` 双向绑定（`coordinator.BindFontStack(fontStack)`）即可统一多语言回退链与无障碍字号缩放：支持任意正整数基准像素字号（`ResolveSize(int)` / `Apply(control, baseFontSize)`）、`LabelSettings` 克隆一次隔离、`ConfirmDialogTitle` 与 `Window.title_font` 同步，以及可卸载的 `TreeExiting` 信号追踪。
+
+对于包含大量中文/日文/韩文字形的界面与世界空间文字，可使用 `GodotCjkFontAtlasManager` 消除首次光栅化卡顿并隔离 UI 与世界空间超采样：
+
+```csharp
+using GFramework.Godot.Typography;
+using Godot;
+
+public static class TypographyAtlasSetup
+{
+    public static GodotCjkFontAtlasManager SetupCjkPrewarm(FontFile sharedFont, string poContent)
+    {
+        var (uiFont, worldFont) = GodotCjkFontAtlasManager.CreateIsolatedUiAndWorldFonts(
+            sharedFont,
+            uiOversampling: 1.5f,
+            worldOversampling: 2.0f);
+
+        // 在不污染底层 FontFile 的前提下创建字重与等宽数字变体
+        var hudCounterFont = GodotCjkFontAtlasManager.CreateOpenTypeVariation(
+            uiFont,
+            weight: 600f,
+            enableTabularNumerals: true);
+
+        var atlasManager = new GodotCjkFontAtlasManager(defaultGlyphsPerSlice: 16);
+        atlasManager.EnqueuePoContent(poContent, fontSize: 16, font: uiFont);
+        atlasManager.EnqueueGlyphs("0123456789%+-", fontSize: 18, font: hudCounterFont);
+        _ = worldFont;
+        return atlasManager;
+    }
+}
+```
+
+在 `_Process` 中调用 `atlasManager.StepPrewarmOnIdle(lastFrameDeltaSeconds)` 即可仅在帧预算充裕时分片预热字形；切语言或取消待预热批次时调用 `ClearPending()` 会撤销未预热字形的去重记录，同时保留已完成预热的历史。
 
 ## 尊重无障碍的轻量动效与交互反馈 {#motion-and-feedback}
 

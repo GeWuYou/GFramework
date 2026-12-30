@@ -5,6 +5,9 @@ using System.Globalization;
 
 namespace GFramework.Godot.Acceptance;
 
+/// <summary>
+///     <see cref="GodotUiReadabilityProbe" /> 的 v2 完整路径上报、亚像素安全边框、按钮九宫格适配、折叠换行标签与浮层几何校验扩展。
+/// </summary>
 public static partial class GodotUiReadabilityProbe
 {
     private static readonly string[] ButtonChromeStyleStates = ["normal", "hover", "pressed", "disabled"];

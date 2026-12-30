@@ -141,7 +141,8 @@ public sealed class CoalescingDocumentWriter<T> : IAsyncDisposable, IDisposable
             _pendingDocument = document;
             _pendingSequence = _enqueuedSequence;
             _hasPending = true;
-            _workerTask ??= Task.Run(RunWorkerAsync, _workerCts.Token);
+            // 显式传入 CancellationToken.None（禁止传入 _workerCts.Token），避免同步 Dispose 在工作者尚未启动前直接取消任务而跳过 finally 结算等待者。
+            _workerTask ??= Task.Run(RunWorkerAsync, CancellationToken.None);
             _signalChannel.Writer.TryWrite(0);
         }
     }
@@ -214,6 +215,21 @@ public sealed class CoalescingDocumentWriter<T> : IAsyncDisposable, IDisposable
         else if (!alreadyDisposed)
         {
             ReleaseCancellationSourceOnce();
+        }
+
+        Exception? unobservedError = null;
+        lock (_sync)
+        {
+            if (_onWriteError is null && _unobservedError is not null)
+            {
+                unobservedError = _unobservedError;
+                _unobservedError = null;
+            }
+        }
+
+        if (unobservedError is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(unobservedError).Throw();
         }
     }
 

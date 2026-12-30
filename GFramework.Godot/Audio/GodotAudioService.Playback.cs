@@ -251,7 +251,11 @@ public partial class GodotAudioService
         var effectiveTrack = !string.IsNullOrWhiteSpace(trackId) && _bgmBank.ContainsKey(trackId)
             ? trackId
             : null;
-        _crossfader?.RequestTrack(effectiveTrack, targetGainDb, fadeSeconds, mode, gapSeconds, fadeOutSeconds);
+        var definition = effectiveTrack is not null && _catalog.TryGetBgmDefinition(effectiveTrack, out var bgmDef)
+            ? bgmDef
+            : null;
+        var effectiveGainDb = ResolveEffectiveTrackGainDb(targetGainDb, definition);
+        _crossfader?.RequestTrack(effectiveTrack, effectiveGainDb, fadeSeconds, mode, gapSeconds, fadeOutSeconds);
     }
 
     /// <summary>
@@ -264,8 +268,34 @@ public partial class GodotAudioService
         var effectiveTrack = !string.IsNullOrWhiteSpace(trackId) && _ambientBank.ContainsKey(trackId)
             ? trackId
             : null;
-        _ambientFader?.SetTrack(effectiveTrack, targetGainDb);
+        var definition = effectiveTrack is not null && _catalog.TryGetAmbientDefinition(effectiveTrack, out var ambientDef)
+            ? ambientDef
+            : null;
+        var effectiveGainDb = ResolveEffectiveTrackGainDb(targetGainDb, definition);
+        _ambientFader?.SetTrack(effectiveTrack, effectiveGainDb);
     }
+
+    /// <summary>
+    ///     合并调用方目标增益与清单音轨定义中的 <see cref="AudioTrackDefinition.GainDb" />（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="callerGainDb">调用方传入的附加目标增益（dB）。</param>
+    /// <param name="definition">可选清单音轨定义。</param>
+    /// <returns>合成后的目标分贝增益（dB）。</returns>
+    internal static float ResolveEffectiveTrackGainDb(float callerGainDb, AudioTrackDefinition? definition)
+    {
+        var safeCaller = float.IsFinite(callerGainDb) ? callerGainDb : 0f;
+        var safeDefinition = definition is not null && float.IsFinite(definition.GainDb) ? definition.GainDb : 0f;
+        return safeCaller + safeDefinition;
+    }
+
+    /// <summary>
+    ///     解析音轨生效的目标音频总线名称：优先使用清单音轨定义中的 <see cref="AudioTrackDefinition.BusOverride" />，否则回退至默认总线（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="defaultBusName">服务配置默认总线名称。</param>
+    /// <param name="definition">可选清单音轨定义。</param>
+    /// <returns>最终目标音频总线名称。</returns>
+    internal static string ResolveTrackBusName(string defaultBusName, AudioTrackDefinition? definition) =>
+        !string.IsNullOrWhiteSpace(definition?.BusOverride) ? definition.BusOverride : defaultBusName;
 
     /// <summary>
     ///     停止当前环境音铺底播放；支持平滑淡出或立即停止并彻底清理流引用与挂起追踪状态。
@@ -422,6 +452,8 @@ public partial class GodotAudioService
             return;
         }
 
+        _ = _catalog.TryGetBgmDefinition(trackId, out var bgmDef);
+        player.Bus = ResolveBusName(ResolveTrackBusName(_options.MusicBusName, bgmDef));
         player.Stream = stream;
         player.VolumeDb = initialVolumeDb;
         if (!IsPlaybackSuppressed)
@@ -465,6 +497,8 @@ public partial class GodotAudioService
             return;
         }
 
+        _ = _catalog.TryGetAmbientDefinition(trackId, out var ambientDef);
+        _ambientPlayer.Bus = ResolveBusName(ResolveTrackBusName(_options.AmbientBusName, ambientDef));
         _ambientPlayer.Stream = stream;
         _ambientPlayer.VolumeDb = initialVolumeDb;
         if (!IsPlaybackSuppressed)

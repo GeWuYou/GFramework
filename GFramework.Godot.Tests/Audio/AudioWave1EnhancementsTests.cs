@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Game.Abstractions.Audio;
 using GFramework.Godot.Audio;
 
 namespace GFramework.Godot.Tests.Audio;
@@ -487,5 +488,61 @@ public sealed class AudioWave1EnhancementsTests
             StopCount++;
             ActiveTrack = null;
         }
+    }
+
+    /// <summary>验证清单中声明的 BGM/环境音 <see cref="AudioTrackDefinition.GainDb" /> 与 <see cref="AudioTrackDefinition.BusOverride" /> 生效，以及 2D 空间播放请求透传 <see cref="AudioCueOptions.PitchScaleBias" />。</summary>
+    [Test]
+    public void AudioTrackMetadataAndSpatialPitchBias_Should_ApplyDefinitionGainBusAndOptionPitchBias()
+    {
+        var bgmDef = new AudioTrackDefinition
+        {
+            TrackId = "boss",
+            Paths = ["res://boss.ogg"],
+            Loop = true,
+            GainDb = -4.5f,
+            BusOverride = "BossMusic",
+        };
+        var ambientDef = new AudioTrackDefinition
+        {
+            TrackId = "rain",
+            Paths = ["res://rain.ogg"],
+            Loop = true,
+            GainDb = -6.0f,
+            BusOverride = null,
+        };
+
+        var catalog = new AudioCueCatalog();
+        catalog.Register(new AudioCueDefinition
+        {
+            CueId = "hit",
+            VariantPaths = ["res://hit.wav"],
+            VoiceGroup = AudioVoiceGroups.Combat,
+            Priority = 2,
+            GainDb = -1.0f,
+            PitchJitter = 0.05f,
+            MaxConcurrentSameCue = 4,
+            Category = "sfx",
+            PitchScaleBias = 0.12f,
+        });
+
+        var spatial = new AudioSpatialResult(GainDbOffset: -2.0f, Pan: 0.5f, IsCulled: false);
+        var request = GodotAudioService.BuildSpatial2DPlayRequestCore(
+            catalog,
+            "hit",
+            spatial,
+            gainDbOffset: 0.5f,
+            new AudioCueOptions { PitchScaleBias = 0.18f, VoiceGroup = AudioVoiceGroups.Interface },
+            out var logicalGroup);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotAudioService.ResolveEffectiveTrackGainDb(1.5f, bgmDef), Is.EqualTo(-3.0f).Within(0.0001f));
+            Assert.That(GodotAudioService.ResolveEffectiveTrackGainDb(0f, ambientDef), Is.EqualTo(-6.0f).Within(0.0001f));
+            Assert.That(GodotAudioService.ResolveTrackBusName("Music", bgmDef), Is.EqualTo("BossMusic"));
+            Assert.That(GodotAudioService.ResolveTrackBusName("Ambient", ambientDef), Is.EqualTo("Ambient"));
+            Assert.That(logicalGroup, Is.EqualTo(AudioVoiceGroups.Interface));
+            Assert.That(request.PitchScaleBias, Is.EqualTo(0.30f).Within(0.0001f));
+            Assert.That(request.Pan, Is.EqualTo(0.5f).Within(0.0001f));
+        });
     }
 }

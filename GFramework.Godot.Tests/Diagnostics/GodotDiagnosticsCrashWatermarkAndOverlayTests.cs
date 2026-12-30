@@ -197,4 +197,38 @@ public sealed class GodotDiagnosticsCrashWatermarkAndOverlayTests
             }
         }
     }
+
+    /// <summary>验证并发挂接与释放全局崩溃处理器句柄在多线程竞态下无异常且不遗留订阅。</summary>
+    [Test]
+    public async Task AttachGlobalCrashHandlers_ConcurrentAttachAndDispose_Should_BeThreadSafe()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"gf-diag-race-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var coordinator = new GodotDiagnosticsCoordinator(
+                tempDir,
+                "1.0.0",
+                skipEngineLogCollection: true,
+                sessionId: "20260401_120000_0009");
+            var tasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+            {
+                for (var i = 0; i < 20; i++)
+                {
+                    using var handle = coordinator.AttachGlobalCrashHandlers();
+                    handle.Dispose();
+                }
+            }));
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            Assert.That(() => coordinator.Dispose(), Throws.Nothing);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

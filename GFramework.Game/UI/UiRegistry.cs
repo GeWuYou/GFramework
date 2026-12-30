@@ -34,6 +34,8 @@ public sealed class UiRegistry
                 nameof(route));
         }
 
+        ValidatePersistentOverlayRoute(route.Key, route.Options, nameof(route));
+
         Add(new UiRegistration(route.Key, route, route.Options,
             (args, handle, service, _, token) =>
                 factory((TArgs)args!, new UiViewContext(handle, ct => service.CloseAsync(handle, ct)), token)));
@@ -89,6 +91,8 @@ public sealed class UiRegistry
                 $"Retained UI route '{route.Key}' cannot enable AllowMultiple.",
                 nameof(route));
         }
+
+        ValidatePersistentOverlayRoute(route.Key, route.Options, nameof(route));
 
         var retainedOptions = route.Options with
         {
@@ -194,5 +198,15 @@ public sealed class UiRegistry
     {
         if (!_routes.TryAdd(registration.Key, registration))
             throw new InvalidOperationException($"UI route '{registration.Key}' is already registered.");
+    }
+
+    private static void ValidatePersistentOverlayRoute(string routeKey, UiRouteOptions options, string paramName)
+    {
+        if (options.PersistentOverlay && options.Kind == UiRouteKind.Page)
+        {
+            throw new ArgumentException(
+                $"UI route '{routeKey}' cannot enable PersistentOverlay with Kind=Page; use UiRouteKind.Window instead.",
+                paramName);
+        }
     }
 }

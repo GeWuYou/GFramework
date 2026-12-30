@@ -36,6 +36,9 @@ public sealed class GodotStyleBoxCache
     {
     }
 
+    /// <summary>使用自定义扁平样式盒工厂初始化有界量化样式盒缓存（供单元测试注入替身工厂）。</summary>
+    /// <param name="capacity">每类样式盒的最大缓存条目上限。</param>
+    /// <param name="factory">未命中时创建 <see cref="StyleBoxFlat" /> 的工厂委托。</param>
     internal GodotStyleBoxCache(int capacity, Func<GodotStyleBoxSpec, StyleBoxFlat> factory)
         : this(
             capacity,
@@ -45,6 +48,11 @@ public sealed class GodotStyleBoxCache
     {
     }
 
+    /// <summary>使用自定义扁平、九宫格纹理与空白样式盒工厂初始化有界量化样式盒缓存（供单元测试注入替身工厂）。</summary>
+    /// <param name="capacity">每类样式盒的最大缓存条目上限。</param>
+    /// <param name="flatFactory">未命中时创建 <see cref="StyleBoxFlat" /> 的工厂委托。</param>
+    /// <param name="textureFactory">未命中时创建 <see cref="StyleBoxTexture" /> 的工厂委托。</param>
+    /// <param name="emptyFactory">未命中时创建 <see cref="StyleBoxEmpty" /> 的工厂委托。</param>
     internal GodotStyleBoxCache(
         int capacity,
         Func<GodotStyleBoxSpec, StyleBoxFlat> flatFactory,

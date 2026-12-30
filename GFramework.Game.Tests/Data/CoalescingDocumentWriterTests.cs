@@ -212,6 +212,54 @@ public sealed class CoalescingDocumentWriterTests
         disposable.Dispose();
     }
 
+    /// <summary>验证入队后立即同步释放（即使工作者尚未调度启动）也绝不会使刷盘等待者永久挂起。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SyncDispose_ImmediatelyAfterEnqueue_Should_AlwaysSettleFlushWaiters()
+    {
+        for (var i = 0; i < 16; i++)
+        {
+            var writer = new CoalescingDocumentWriter<int>(async (_, ct) =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            });
+            writer.Enqueue(i);
+            var flushTask = writer.FlushPendingWritesAsync();
+            DisposeTwiceSynchronously(writer);
+
+            try
+            {
+                await flushTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // 同步释放提前取消后台写入时，等待者必须被快速结算而非挂起。
+            }
+        }
+    }
+
+    /// <summary>验证未配置错误回调且未显式刷盘时，<see cref="CoalescingDocumentWriter{T}.DisposeAsync" /> 会传播未观测的最终写入异常；配置错误回调时不重复抛出。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task DisposeAsync_Should_PropagateUnobservedFinalWriteErrorWhenNoCallbackConfigured()
+    {
+        var unobservedWriter = new CoalescingDocumentWriter<string>(
+            (_, _) => Task.FromException(new IOException("Unobserved final disk error")));
+        unobservedWriter.Enqueue("final-doc");
+
+        var error = await Assert.ThrowsAsync<IOException>(async () =>
+            await unobservedWriter.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.That(error?.Message, Does.Contain("Unobserved final disk error"));
+
+        Exception? handledError = null;
+        var handledWriter = new CoalescingDocumentWriter<string>(
+            (_, _) => Task.FromException(new IOException("Observed by callback")),
+            onWriteError: ex => handledError = ex);
+        handledWriter.Enqueue("callback-doc");
+        await handledWriter.DisposeAsync().ConfigureAwait(false);
+        Assert.That(handledError, Is.InstanceOf<IOException>());
+    }
+
     /// <summary>验证静态工厂方法与 <see cref="VersionedDocumentStore{T}" /> 及 <see cref="GuardedDocumentSlot{T}" /> 协同落盘最终快照。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]

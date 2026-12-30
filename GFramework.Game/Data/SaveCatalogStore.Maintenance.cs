@@ -161,18 +161,23 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload>
         CancellationToken cancellationToken = default)
     {
         using var gateLease = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureCatalogLoadedLockedAsync(cancellationToken).ConfigureAwait(false);
 
-        if (_catalogSlot.Status is not (DocumentLoadStatus.Valid or DocumentLoadStatus.Missing))
-        {
-            throw new InvalidOperationException(
-                    $"Cannot sweep orphan payloads while catalog status is '{_catalogSlot.Status}'.");
-        }
+        // 每次清理前均从底层存储重新加载最新目录快照（经由共享存储锁），避免跨实例缓存陈旧导致误删新存档。
+        var initialStatus = await LoadCatalogLockedAsync(cancellationToken).ConfigureAwait(false);
+        EnsureCatalogSafeForSweep(initialStatus);
 
-        var protectedKeys = BuildProtectedStorageKeysLocked();
         var directory = payloadDirectory ?? string.Empty;
         var files = await _storage.ListFilesAsync(directory, cancellationToken).ConfigureAwait(false);
+        if (files.Count == 0)
+        {
+            return new SaveCatalogSweepResult(0, [], []);
+        }
 
+        // 在列举候选文件后再次刷新目录，防止列举期间并发写入的新槽位载荷尚未计入保护集合。
+        var refreshedStatus = await LoadCatalogLockedAsync(cancellationToken).ConfigureAwait(false);
+        EnsureCatalogSafeForSweep(refreshedStatus);
+
+        var protectedKeys = BuildProtectedStorageKeysLocked();
         var sweptKeys = new List<string>();
         var failedKeys = new List<string>();
         for (var i = 0; i < files.Count; i++)
@@ -198,6 +203,15 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload>
         return new SaveCatalogSweepResult(files.Count, sweptKeys, failedKeys);
     }
 
+    private static void EnsureCatalogSafeForSweep(DocumentLoadStatus status)
+    {
+        if (status is not (DocumentLoadStatus.Valid or DocumentLoadStatus.Missing))
+        {
+            throw new InvalidOperationException(
+                $"Cannot sweep orphan payloads while catalog status is '{status}'.");
+        }
+    }
+
     private void ValidateMetadataOnlyUpdate(TEntry existing, TEntry updated)
     {
         var existingSlotId = _getSlotId(existing);
@@ -210,7 +224,7 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload>
 
         var existingPayloadKey = NormalizeStorageKey(_getPayloadKey(existing));
         var updatedPayloadKey = NormalizeStorageKey(_getPayloadKey(updated));
-        if (!string.Equals(existingPayloadKey, updatedPayloadKey, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(existingPayloadKey, updatedPayloadKey, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"Header-only metadata update cannot change payload key from '{_getPayloadKey(existing)}' to '{_getPayloadKey(updated)}'.");

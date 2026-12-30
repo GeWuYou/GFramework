@@ -5,6 +5,9 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace GFramework.Godot.Typography;
 
+/// <summary>
+///     <see cref="GodotTextScaleCoordinator{TRole, TPreset}" /> 的 Godot 运行期控件/窗口应用、主题刷新与场景树信号追踪实现。
+/// </summary>
 public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
 {
     /// <summary>

@@ -13,6 +13,7 @@ public sealed class SharedPauseScope : IDisposable
     private readonly IPauseStackManager _manager;
     private readonly string _reason;
     private readonly PauseGroup _group;
+    private readonly PauseToken? _acquiredToken;
     private int _disposed;
 
     /// <summary>
@@ -31,11 +32,19 @@ public sealed class SharedPauseScope : IDisposable
         _manager = manager;
         _reason = reason;
         _group = group;
-        _manager.PushShared(_reason, _group);
+        if (_manager is PauseStackManager stackManager)
+        {
+            _acquiredToken = stackManager.PushSharedWithToken(_reason, _group);
+        }
+        else
+        {
+            _manager.PushShared(_reason, _group);
+        }
     }
 
     /// <summary>
-    ///     幂等释放作用域并递减对应共享暂停原因的引用计数；管理器已销毁时静默忽略以避免在退出 <see langword="using" /> 块时抛异常。
+    ///     幂等释放作用域并仅在底层共享暂停条目仍属于本次获取时的令牌代次时递减引用计数；
+    ///     若期间调用过 <see cref="IPauseStackManager.ClearGroup" /> 或管理器已销毁，则静默忽略而不误释放后续新建的同名暂停。
     /// </summary>
     public void Dispose()
     {
@@ -46,7 +55,15 @@ public sealed class SharedPauseScope : IDisposable
 
         if (_manager is PauseStackManager stackManager)
         {
-            stackManager.TryPopSharedIfNotDisposed(_reason, _group);
+            if (_acquiredToken is { } token)
+            {
+                stackManager.TryPopSharedForTokenIfNotDisposed(_reason, _group, token);
+            }
+            else
+            {
+                stackManager.TryPopSharedIfNotDisposed(_reason, _group);
+            }
+
             return;
         }
 

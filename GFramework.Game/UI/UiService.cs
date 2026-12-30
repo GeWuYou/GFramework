@@ -243,6 +243,8 @@ public sealed partial class UiService : IUiService
             throw new ArgumentException($"UI route '{route.Key}' requires {route.Options.Kind} operations.", nameof(route));
 
         var effective = BuildEffectiveOptions(registration.Options, expected, openOptions);
+        if (effective.PersistentOverlay && effective.Kind == UiRouteKind.Page)
+            throw new ArgumentException($"UI route '{route.Key}' cannot enable PersistentOverlay when opened as a Page; open it as a Window instead.", nameof(route));
         if (effective.PauseWhileVisible && _pause is null)
             throw new InvalidOperationException($"UI route '{route.Key}' requires a pause manager when PauseWhileVisible is enabled.");
         return (registration, effective);

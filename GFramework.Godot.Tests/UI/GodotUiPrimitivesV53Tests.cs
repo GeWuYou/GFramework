@@ -422,6 +422,48 @@ public sealed class GodotUiPrimitivesV53Tests
         });
     }
 
+    /// <summary>验证离线子树中跨独立容器（如 Tabs 与 Footer）的公共祖先相对路径计算与无公共祖先回退。</summary>
+    [Test]
+    public void GodotFocusHelper_ComputeRelativeNodePath_Should_ResolveCrossContainerDetachedPaths()
+    {
+        var pageRoot = new FakeNode("PageRoot", parent: null);
+        var tabsBox = new FakeNode("Tabs", parent: pageRoot);
+        var tab1 = new FakeNode("Tab1", parent: tabsBox);
+        var tab2 = new FakeNode("Tab2", parent: tabsBox);
+        var footerBox = new FakeNode("Footer", parent: pageRoot);
+        var okButton = new FakeNode("OkButton", parent: footerBox);
+        var detachedOtherRoot = new FakeNode("OtherRoot", parent: null);
+
+        var crossContainer = GodotFocusHelper.ComputeRelativeNodePath(
+            tab1,
+            okButton,
+            static n => n.Parent,
+            static n => n.Name);
+        var sibling = GodotFocusHelper.ComputeRelativeNodePath(
+            tab1,
+            tab2,
+            static n => n.Parent,
+            static n => n.Name);
+        var self = GodotFocusHelper.ComputeRelativeNodePath(
+            tab1,
+            tab1,
+            static n => n.Parent,
+            static n => n.Name);
+        var unrelated = GodotFocusHelper.ComputeRelativeNodePath(
+            tab1,
+            detachedOtherRoot,
+            static n => n.Parent,
+            static n => n.Name);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(crossContainer, Is.EqualTo("../../Footer/OkButton"));
+            Assert.That(sibling, Is.EqualTo("../Tab2"));
+            Assert.That(self, Is.EqualTo("."));
+            Assert.That(unrelated, Is.Null);
+        });
+    }
+
     private sealed class FakeNode(string name, FakeNode? parent)
     {
         /// <summary>获取节点名称。</summary>

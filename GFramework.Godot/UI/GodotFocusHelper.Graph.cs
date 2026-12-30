@@ -340,6 +340,77 @@ public static partial class GodotFocusHelper
         return result;
     }
 
+    /// <summary>
+    ///     基于公共祖先计算两个节点之间的相对 <see cref="NodePath" /> 字符串（纯托管可测试辅助），
+    ///     支持节点尚未加入 <see cref="SceneTree" /> 时的离线子树焦点图连线；若两节点不存在公共祖先则返回 <see langword="null" />。
+    /// </summary>
+    /// <typeparam name="TNode">节点抽象类型。</typeparam>
+    /// <param name="source">源节点。</param>
+    /// <param name="target">目标节点。</param>
+    /// <param name="getParent">获取父节点的委托。</param>
+    /// <param name="getName">获取节点名称的委托。</param>
+    /// <returns>相对路径字符串（例如 <c>"../../Footer/OkButton"</c>）；无公共祖先时返回 <see langword="null" />。</returns>
+    internal static string? ComputeRelativeNodePath<TNode>(
+        TNode source,
+        TNode target,
+        Func<TNode, TNode?> getParent,
+        Func<TNode, string> getName)
+        where TNode : class
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(getParent);
+        ArgumentNullException.ThrowIfNull(getName);
+
+        if (ReferenceEquals(source, target))
+        {
+            return ".";
+        }
+
+        var sourceAncestors = new Dictionary<TNode, int>(ReferenceEqualityComparer.Instance);
+        var depth = 0;
+        for (var cursor = source; cursor is not null; cursor = getParent(cursor))
+        {
+            if (!sourceAncestors.TryAdd(cursor, depth))
+            {
+                break;
+            }
+
+            depth++;
+        }
+
+        var downwardNames = new List<string>();
+        var commonUpSteps = -1;
+        for (var cursor = target; cursor is not null; cursor = getParent(cursor))
+        {
+            if (sourceAncestors.TryGetValue(cursor, out var upSteps))
+            {
+                commonUpSteps = upSteps;
+                break;
+            }
+
+            downwardNames.Add(getName(cursor));
+        }
+
+        if (commonUpSteps < 0)
+        {
+            return null;
+        }
+
+        var segments = new List<string>(commonUpSteps + downwardNames.Count);
+        for (var i = 0; i < commonUpSteps; i++)
+        {
+            segments.Add("..");
+        }
+
+        for (var i = downwardNames.Count - 1; i >= 0; i--)
+        {
+            segments.Add(downwardNames[i]);
+        }
+
+        return segments.Count == 0 ? "." : string.Join('/', segments);
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Applies live Godot Control FocusNeighbor NodePaths.")]
     private static void ApplyFocusEdges(IReadOnlyList<FocusNeighborEdge<Control>> edges)
     {
@@ -351,25 +422,110 @@ public static partial class GodotFocusHelper
                 continue;
             }
 
-            var path = edge.Source.IsInsideTree() && edge.Target.IsInsideTree()
-                ? edge.Source.GetPathTo(edge.Target)
-                : new NodePath(edge.Target.Name);
-            switch (edge.Side)
+            if (TryResolveFocusPath(edge.Source, edge.Target, out var path))
             {
-                case Side.Left:
-                    edge.Source.FocusNeighborLeft = path;
-                    break;
-                case Side.Right:
-                    edge.Source.FocusNeighborRight = path;
-                    break;
-                case Side.Top:
-                    edge.Source.FocusNeighborTop = path;
-                    break;
-                case Side.Bottom:
-                    edge.Source.FocusNeighborBottom = path;
-                    break;
+                SetFocusNeighborPath(edge.Source, edge.Side, path);
+            }
+            else
+            {
+                ScheduleDeferredFocusEdge(edge);
             }
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Resolves live Godot NodePath for attached or detached subtrees.")]
+    private static bool TryResolveFocusPath(Control source, Control target, out NodePath path)
+    {
+        if (source.IsInsideTree() && target.IsInsideTree())
+        {
+            path = source.GetPathTo(target);
+            return true;
+        }
+
+        var relative = ComputeRelativeNodePath<Node>(
+            source,
+            target,
+            static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
+            static node => node.Name.ToString());
+        if (relative is not null)
+        {
+            path = new NodePath(relative);
+            return true;
+        }
+
+        path = new NodePath();
+        return false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusNeighbor NodePaths.")]
+    private static void SetFocusNeighborPath(Control source, Side side, NodePath path)
+    {
+        switch (side)
+        {
+            case Side.Left:
+                source.FocusNeighborLeft = path;
+                break;
+            case Side.Right:
+                source.FocusNeighborRight = path;
+                break;
+            case Side.Top:
+                source.FocusNeighborTop = path;
+                break;
+            case Side.Bottom:
+                source.FocusNeighborBottom = path;
+                break;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Defers live Godot FocusNeighbor wiring until detached controls enter the SceneTree.")]
+    private static void ScheduleDeferredFocusEdge(FocusNeighborEdge<Control> edge)
+    {
+        var completed = false;
+        void TryApply()
+        {
+            if (completed)
+            {
+                return;
+            }
+
+            if (!GodotObject.IsInstanceValid(edge.Source) || !GodotObject.IsInstanceValid(edge.Target))
+            {
+                Cleanup();
+                return;
+            }
+
+            if (TryResolveFocusPath(edge.Source, edge.Target, out var resolved))
+            {
+                SetFocusNeighborPath(edge.Source, edge.Side, resolved);
+                Cleanup();
+            }
+        }
+
+        void Cleanup()
+        {
+            if (completed)
+            {
+                return;
+            }
+
+            completed = true;
+            if (GodotObject.IsInstanceValid(edge.Source))
+            {
+                edge.Source.TreeEntered -= TryApply;
+                edge.Source.TreeExiting -= Cleanup;
+            }
+
+            if (GodotObject.IsInstanceValid(edge.Target))
+            {
+                edge.Target.TreeEntered -= TryApply;
+                edge.Target.TreeExiting -= Cleanup;
+            }
+        }
+
+        edge.Source.TreeEntered += TryApply;
+        edge.Source.TreeExiting += Cleanup;
+        edge.Target.TreeEntered += TryApply;
+        edge.Target.TreeExiting += Cleanup;
     }
 
     private sealed class NoOpDisposable : IDisposable

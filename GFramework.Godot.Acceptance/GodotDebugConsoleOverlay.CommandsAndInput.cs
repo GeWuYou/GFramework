@@ -6,6 +6,9 @@ using GFramework.Gameplay.Common.Commands;
 
 namespace GFramework.Godot.Acceptance;
 
+/// <summary>
+///     <see cref="GodotDebugConsoleOverlay" /> 的手柄切换、前缀补全与内置 <c>/help</c>、<c>/clear</c> 命令辅助实现。
+/// </summary>
 public partial class GodotDebugConsoleOverlay
 {
     /// <summary>

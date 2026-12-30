@@ -169,7 +169,7 @@ generated: true
 
 `public class GodotDebugConsoleOverlay`
 
-通用下拉式斜杠命令调试控制台覆盖层（`CanvasLayer`）： 原生接入 `SlashCommandRegistry` 或异步命令执行器，支持历史记录上下翻阅、Tab 前缀补全、 日志复制/导出/清空与开关焦点恢复，且不绑定任何特定游戏美术风格。
+`GodotDebugConsoleOverlay` 的手柄切换、前缀补全与内置 `/help`、`/clear` 命令辅助实现。
 
 > 控制台打开时会通过全屏 `MouseFilterEnum.Stop` 透明遮罩拦截全部 GUI 与 `Node._UnhandledInput(InputEvent)` 鼠标事件，并在 `Node._Input(InputEvent)` 阶段直接消费面板区域外的鼠标按下与移动事件； 面板区域内的鼠标事件会保留进入 Godot GUI 阶段以维持按钮、输入框与日志选择交互。若游戏世界脚本在 `Node._Input(InputEvent)` 直接监听鼠标点击，应同时订阅 `GodotDebugConsoleOverlay.OpenStateChanged` 或检查 `GodotDebugConsoleOverlay.IsOpen` 暂停世界输入。
 

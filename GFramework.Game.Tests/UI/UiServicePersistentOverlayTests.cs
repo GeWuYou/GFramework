@@ -103,6 +103,38 @@ public sealed class UiServicePersistentOverlayTests
         });
     }
 
+    /// <summary>验证 <see cref="UiRouteOptions.PersistentOverlay" /> 仅允许配置在非页面（Window）路由上，页面路由配置或以 Page 打开时抛出 <see cref="ArgumentException" />。</summary>
+    [Test]
+    public async Task PersistentOverlay_OnPageRoute_Should_BeRejectedAtRegistrationAndFlexiblePageOpen()
+    {
+        var invalidPageRoute = new UiRoute("page.invalid_persistent", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Page,
+            PersistentOverlay = true,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() =>
+                _ = new UiRegistry().Register(invalidPageRoute, (_, _) => Task.FromResult<IUiView>(new StubView())));
+            Assert.Throws<ArgumentException>(() =>
+                _ = new UiRegistry().RegisterRetained(invalidPageRoute, (_, _) => Task.FromResult<IUiView>(new StubView())));
+        });
+
+        var flexibleWindow = new UiRoute("window.flexible_persistent", new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            AllowFlexiblePresentation = true,
+            PersistentOverlay = true,
+        });
+        var registry = new UiRegistry().Register(flexibleWindow, (_, _) => Task.FromResult<IUiView>(new StubView()));
+        await using var service = new UiService(registry, new StubUiHost(), new InlineDispatcher());
+
+        _ = Assert.ThrowsAsync<ArgumentException>(() => service.PushAsync(flexibleWindow));
+        var openedAsWindow = await service.ShowAsync(flexibleWindow).ConfigureAwait(false);
+        Assert.That(openedAsWindow.Status, Is.EqualTo(UiOperationStatus.Applied));
+    }
+
     private sealed class StubView : IUiView
     {
         /// <inheritdoc />

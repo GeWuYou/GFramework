@@ -178,7 +178,8 @@ public static class UiAuditMatrix
         {
             cancellationToken.ThrowIfCancellationRequested();
             var entry = entries[i];
-            var result = await runner(entry, cancellationToken).ConfigureAwait(false);
+            // 保留调用方同步上下文（例如 Godot 主线程），确保后续矩阵组合回调仍在 UI 线程执行。
+            var result = await runner(entry, cancellationToken).ConfigureAwait(true);
             results.Add(new UiAuditMatrixRunResult<TResult>(entry, result));
         }
 

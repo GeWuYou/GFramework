@@ -248,6 +248,41 @@ if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var 
 - **Offloading large save serialization**: set `OffloadSerialization = true` on `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, or `SaveCatalogStore<TEntry, TPayload>` to run your serialization delegate on the thread pool so large saves don't stall the render frame (your caller must not mutate the object until saving finishes).
 - **Read-only latch on corrupt settings**: configuring `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` on `UnifiedSettingsDataRepository` locks the repository read-only (`IsReadOnlyLatched == true`) on corrupt loads so auto-saves cannot clobber the broken file until the player confirms recovery via `await ClearReadOnlyLatchAsync(...)` (see [Player Settings](./setting.md)).
 
+## Coalesced background writes, sidecar preservation & catalog maintenance {#coalescing-and-maintenance}
+
+When gameplay state updates rapidly (inventory edits, continuous progression stats, or frequent checkpoint triggers), use `CoalescingDocumentWriter<T>` to funnel bursts through a single latest-wins background channel without dropping the final state:
+
+```csharp
+using GFramework.Game.Data;
+
+using var slot = new GuardedDocumentSlot<ProfileDoc>(
+    storage,
+    "profile.json",
+    SerializeProfileUtf8,
+    ParseProfileUtf8)
+{
+    PreserveBackupSnapshot = true,
+    PreserveCorruptSnapshot = true,
+};
+
+await using var writer = CoalescingDocumentWriter.ForSlot(
+    slot,
+    onWriteError: ex => logger.LogWarning(ex, "Background profile save failed."));
+
+// Always enqueue immutable or cloned snapshots; intermediate pending snapshots coalesce into the latest one
+writer.Enqueue(state.CaptureImmutableProfileSnapshot());
+
+// Wait for all enqueued writes up to this point before scene transitions or quitting
+await writer.FlushPendingWritesAsync().ConfigureAwait(false);
+```
+
+- **Snapshot ownership & shutdown**: Pass immutable or deep-copied snapshots to `Enqueue` so gameplay mutations never race with background serialization. Call `await writer.DisposeAsync()` during graceful shutdown to drain the latest pending write (if no `onWriteError` callback was configured, any unobserved final write exception is rethrown from `DisposeAsync`); synchronous `Dispose()` cancels in-flight work without blocking UI threads.
+- **Opt-in `.bak` and `.corrupt` sidecars**: Enabling `PreserveBackupSnapshot` and `PreserveCorruptSnapshot` on `VersionedDocumentStore<T>` or `GuardedDocumentSlot<T>` preserves the last known good bytes in `<key>.bak` (readable via `LoadBackupAsync`) and moves rejected corrupt bytes into `<key>.corrupt` on best-effort basis without failing fallback recovery.
+- **Catalog maintenance (`SaveCatalogStore<TEntry, TPayload>`)**:
+  - Use `SaveCatalogStoreCodec.CreateJsonEnvelopeUtf8(...)` to persist an optional `SaveCatalogHeader` (`FormatVersion`, `ActiveSlotId`, `UpdatedAtUtc`, `Metadata`) while remaining backward-compatible with legacy bare-array catalog JSON.
+  - Update slot metadata or the catalog header without rewriting payload files via `UpdateEntryMetadataAsync` (which enforces exact ordinal payload-key preservation) and `UpdateCatalogHeaderAsync`.
+  - Configure `MaxEntries`, `IsPinnedPredicate`, and `EvictionOrderComparer` for automatic or explicit (`ApplyRetentionAsync`) retention pruning, wire `PayloadMigrationGraph` + `PayloadTargetVersion` for transparent slot payload migration, and reclaim unreferenced files safely with `SweepOrphanPayloadsAsync` (which refreshes the catalog from storage under lock before deleting and refuses to sweep when the catalog is corrupt).
+
 ## Common pitfalls {#common-pitfalls}
 
 ::: warning Pitfall 1: Overwriting corrupt saves with fresh defaults automatically
@@ -266,8 +301,9 @@ When `LoadAsync` fails, immediately creating `new SaveData()` and saving over th
 | `JsonSaveDocumentCodec` | `GFramework.Game.Data` | Strict UTF-8 JSON envelope & DTO codec enforcing zero-reflection `IJsonTypeInfoResolver` / `JsonTypeInfo<T>` |
 | `SaveMigrationGraph` | `GFramework.Game.Data` | Monotonic shortest-path schema upgrade/downgrade planner and converter |
 | `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file UTF-8/text document store with SHA-256 fingerprint guards, optional `SaveMigrationGraph`, and `OffloadSerialization` |
-| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | Stateful single-slot wrapper that tracks and refreshes the latest `Observed` fingerprint |
-| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Transactional UTF-8/text catalog index paired with per-slot payload files |
+| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | Stateful single-slot wrapper that tracks and refreshes the latest `Observed` fingerprint and optional `.bak`/`.corrupt` sidecars |
+| `CoalescingDocumentWriter<T>` | `GFramework.Game.Data` | Single-channel latest-wins background write queue with `FlushPendingWritesAsync` and graceful `DisposeAsync` drain |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Concurrency-gated catalog store with `SaveCatalogHeader`, header-only updates, pinned retention eviction, payload migrations, and orphan sweeps |
 | `GuardedSaveWorkflow` | `GFramework.Game.Data` | Multi-slot heterogeneous guarded workflow with unified loading, recovery inspection, and two-phase settlement |
 | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | Coalesced mid-run checkpoint auto-saves, generation-safe settlement, and auxiliary named slots |
 

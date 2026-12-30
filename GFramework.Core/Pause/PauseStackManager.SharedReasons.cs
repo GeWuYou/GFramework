@@ -66,7 +66,22 @@ public partial class PauseStackManager
     /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
     /// <returns>递增后的最新引用计数。</returns>
     /// <exception cref="ArgumentException"><paramref name="reason" /> 为空或空白时抛出。</exception>
-    public int PushShared(string reason, PauseGroup group = PauseGroup.Global)
+    public int PushShared(string reason, PauseGroup group = PauseGroup.Global) =>
+        PushSharedCore(reason, group, out _);
+
+    /// <summary>
+    ///     推入指定暂停组的共享暂停原因并返回当前共享条目对应的底层 <see cref="PauseToken" />，供 <see cref="SharedPauseScope" /> 校验令牌代次。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识。</param>
+    /// <param name="group">暂停组。</param>
+    /// <returns>本次共享条目所属的底层 <see cref="PauseToken" />。</returns>
+    internal PauseToken PushSharedWithToken(string reason, PauseGroup group)
+    {
+        _ = PushSharedCore(reason, group, out var token);
+        return token;
+    }
+
+    private int PushSharedCore(string reason, PauseGroup group, out PauseToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
@@ -84,11 +99,12 @@ public partial class PauseStackManager
                 {
                     RefCount = refCount,
                 };
+                token = existing.Token;
                 LogSharedIncrement(reason, group, refCount);
                 return refCount;
             }
 
-            shouldNotify = PushNewSharedEntryLocked(sharedKey, reason, group);
+            shouldNotify = PushNewSharedEntryLocked(sharedKey, reason, group, out token);
             refCount = 1;
         }
 
@@ -100,7 +116,7 @@ public partial class PauseStackManager
         return refCount;
     }
 
-    private bool PushNewSharedEntryLocked(SharedReasonKey sharedKey, string reason, PauseGroup group)
+    private bool PushNewSharedEntryLocked(SharedReasonKey sharedKey, string reason, PauseGroup group, out PauseToken token)
     {
         var wasPaused = IsPausedInternal(group);
         var entry = new PauseEntry
@@ -120,7 +136,8 @@ public partial class PauseStackManager
         stack.Add(entry);
         _tokenMap[entry.TokenId] = entry;
         IncrementReasonIndexLocked(group, reason);
-        _sharedReasons[sharedKey] = new SharedReasonState(new PauseToken(entry.TokenId), RefCount: 1);
+        token = new PauseToken(entry.TokenId);
+        _sharedReasons[sharedKey] = new SharedReasonState(token, RefCount: 1);
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {
@@ -218,7 +235,7 @@ public partial class PauseStackManager
             return false;
         }
 
-        var result = TryPopSharedEntry(reason, group, throwIfDisposed: false);
+        var result = TryPopSharedEntry(reason, group, throwIfDisposed: false, expectedToken: null);
         if (result.ShouldNotify)
         {
             NotifyHandlers(result.NotifyGroup);
@@ -227,7 +244,31 @@ public partial class PauseStackManager
         return result.Found;
     }
 
-    private PopResult TryPopSharedEntry(string reason, PauseGroup group, bool throwIfDisposed)
+    /// <summary>
+    ///     仅当指定共享原因的当前活跃条目与 <paramref name="expectedToken" /> 匹配且管理器尚未销毁时递减引用计数，
+    ///     防止在 <see cref="ClearGroup" /> 之后释放陈旧 <see cref="SharedPauseScope" /> 误伤新建立的同名暂停。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识。</param>
+    /// <param name="group">暂停组。</param>
+    /// <param name="expectedToken">作用域获取时绑定的共享条目令牌。</param>
+    /// <returns>成功递减匹配条目的引用计数返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    internal bool TryPopSharedForTokenIfNotDisposed(string reason, PauseGroup group, PauseToken expectedToken)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || _disposed)
+        {
+            return false;
+        }
+
+        var result = TryPopSharedEntry(reason, group, throwIfDisposed: false, expectedToken);
+        if (result.ShouldNotify)
+        {
+            NotifyHandlers(result.NotifyGroup);
+        }
+
+        return result.Found;
+    }
+
+    private PopResult TryPopSharedEntry(string reason, PauseGroup group, bool throwIfDisposed, PauseToken? expectedToken = null)
     {
         lock (_lock)
         {
@@ -242,6 +283,11 @@ public partial class PauseStackManager
 
             var sharedKey = new SharedReasonKey(group, reason);
             if (!_sharedReasons.TryGetValue(sharedKey, out var state))
+            {
+                return PopResult.NotFound;
+            }
+
+            if (expectedToken is { } token && state.Token != token)
             {
                 return PopResult.NotFound;
             }

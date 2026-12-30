@@ -4080,7 +4080,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `ValueTuple<FontFile, FontFile> CreateIsolatedUiAndWorldFonts(FontFile source, float uiOversampling, float worldOversampling, bool worldGenerateMipmaps)` | 从共享源 `FontFile` 一次性派生彼此隔离的 UI 与世界空间字体副本（UI 默认关闭 Mipmap，世界空间默认开启 Mipmap 并量化超采样）。 返回：包含独立 `UiFont` 与 `WorldFont` 副本的元组。 |
 | 方法 | `void ApplyTabularNumerals(FontVariation variation, bool enabled)` | 在指定 `FontVariation` 上启用或关闭 OpenType `tnum`（等宽数字）特性。 |
 | 方法 | `void ApplyWeight(FontVariation variation, float weight)` | 在指定 `FontVariation` 上设置 OpenType `wght` 可变字重轴并回写字典以触发 Godot 重建字形缓存。 |
-| 方法 | `void ClearPending()` | 清空当前尚未执行的待预热队列，但保留已完成字形的去重历史。 |
+| 方法 | `void ClearPending()` | 清空当前尚未执行的待预热队列，并将其从去重集合中撤销以便后续重新入队；已完成预热的字形历史保持保留。 |
 | 方法 | `void Reset()` | 清空所有待预热队列、去重历史与已预热计数。 |
 | 字段 | `const float DefaultFontWeight` | OpenType `wght` 轴常规默认字重（Regular = 400）。 |
 | 字段 | `const float MaxFontWeight` | OpenType `wght` 轴最大合法值。 |

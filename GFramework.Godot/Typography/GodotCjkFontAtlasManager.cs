@@ -653,8 +653,15 @@ public sealed class GodotCjkFontAtlasManager(int defaultGlyphsPerSlice = 32, Act
         return StepPrewarm(maxGlyphs);
     }
 
-    /// <summary>清空当前尚未执行的待预热队列，但保留已完成字形的去重历史。</summary>
-    public void ClearPending() => _pending.Clear();
+    /// <summary>清空当前尚未执行的待预热队列，并将其从去重集合中撤销以便后续重新入队；已完成预热的字形历史保持保留。</summary>
+    public void ClearPending()
+    {
+        while (_pending.Count > 0)
+        {
+            var item = _pending.Dequeue();
+            _scheduledOrPrewarmed.Remove(new GlyphCacheKey(item.FontIdentity, item.FontSize, item.Glyph.Value));
+        }
+    }
 
     /// <summary>清空所有待预热队列、去重历史与已预热计数。</summary>
     public void Reset()

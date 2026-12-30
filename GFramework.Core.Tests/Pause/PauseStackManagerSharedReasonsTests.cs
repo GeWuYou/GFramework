@@ -197,6 +197,36 @@ public sealed class PauseStackManagerSharedReasonsTests
         Assert.DoesNotThrow(() => dangling.Dispose());
     }
 
+    /// <summary>验证在 <see cref="IPauseStackManager.ClearGroup" /> 后释放旧共享作用域不会误伤新建立的同名共享暂停。</summary>
+    [Test]
+    public void AcquireSharedScope_DisposingStaleScopeAfterClearGroup_Should_NotReleaseNewGenerationPause()
+    {
+        var scopeA = _manager.AcquireSharedScope("loading", PauseGroup.Gameplay);
+        Assert.That(_manager.GetSharedReasonCount("loading", PauseGroup.Gameplay), Is.EqualTo(1));
+
+        _manager.ClearGroup(PauseGroup.Gameplay);
+        Assert.That(_manager.IsPaused(PauseGroup.Gameplay), Is.False);
+
+        var scopeB = _manager.AcquireSharedScope("loading", PauseGroup.Gameplay);
+        Assert.That(_manager.GetSharedReasonCount("loading", PauseGroup.Gameplay), Is.EqualTo(1));
+
+        // 释放旧代次 scopeA 必须被忽略，不得关闭新代次 scopeB。
+        scopeA.Dispose();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Gameplay), Is.True);
+            Assert.That(_manager.HasReason("loading", PauseGroup.Gameplay), Is.True);
+            Assert.That(_manager.GetSharedReasonCount("loading", PauseGroup.Gameplay), Is.EqualTo(1));
+        });
+
+        scopeB.Dispose();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Gameplay), Is.False);
+            Assert.That(_manager.HasReason("loading", PauseGroup.Gameplay), Is.False);
+        });
+    }
+
     /// <summary>验证多线程并发推入与释放共享原因最终精确收敛至未暂停且无计数泄漏。</summary>
     /// <returns>异步测试任务。</returns>
     [Test]

@@ -143,4 +143,28 @@ public sealed class GodotCjkFontAtlasManagerTests
             Assert.That(manager.EnqueuePoFile(string.Empty, fontSize: 16), Is.EqualTo(0));
         });
     }
+
+    /// <summary>验证 <see cref="GodotCjkFontAtlasManager.ClearPending" /> 仅撤销尚未预热的待处理字形去重记录，保留已完成预热的字形历史。</summary>
+    [Test]
+    public void ClearPending_Should_AllowReEnqueueingCancelledGlyphsWhileKeepingPrewarmedHistory()
+    {
+        var warmed = new List<string>();
+        var manager = new GodotCjkFontAtlasManager(defaultGlyphsPerSlice: 2, (glyphs, _) => warmed.Add(glyphs));
+
+        Assert.That(manager.EnqueueGlyphs("甲乙丙丁", fontSize: 18), Is.EqualTo(4));
+        Assert.That(manager.StepPrewarm(maxGlyphs: 2), Is.EqualTo(2));
+
+        // 撤销尚未预热的 "丙丁"，已预热的 "甲乙" 应继续去重，而 "丙丁" 应允许重新入队。
+        manager.ClearPending();
+        var reEnqueued = manager.EnqueueGlyphs("甲乙丙丁", fontSize: 18);
+        var drained = manager.StepPrewarm(maxGlyphs: 4);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reEnqueued, Is.EqualTo(2));
+            Assert.That(drained, Is.EqualTo(2));
+            Assert.That(warmed, Is.EqualTo(["甲乙", "丙丁"]));
+            Assert.That(manager.PrewarmedGlyphCount, Is.EqualTo(4));
+        });
+    }
 }

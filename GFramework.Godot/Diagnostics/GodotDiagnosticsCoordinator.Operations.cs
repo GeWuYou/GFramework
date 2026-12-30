@@ -9,6 +9,9 @@ using GFramework.Core.Diagnostics;
 
 namespace GFramework.Godot.Diagnostics;
 
+/// <summary>
+///     为 <see cref="GodotDiagnosticsCoordinator" /> 提供全局崩溃处理器挂接、导出目录打开与自定义水印计数器能力。
+/// </summary>
 public sealed partial class GodotDiagnosticsCoordinator
 {
     private readonly Lock _crashHandlerSync = new();
@@ -445,34 +448,51 @@ public sealed partial class GodotDiagnosticsCoordinator
         Action<Exception, string>? onUnhandledException,
         bool markUnobservedTaskObserved) : IDisposable
     {
-        private int _attached;
-        private int _disposed;
+        private readonly System.Threading.Lock _sync = new();
+        private bool _attached;
+        private bool _disposed;
 
+        /// <summary>挂接进程级未处理异常与未观测任务异常事件（与 <see cref="Dispose" /> 串行互斥以防止竞态泄漏）。</summary>
         public void Attach()
         {
-            if (Volatile.Read(ref _disposed) != 0 || Interlocked.Exchange(ref _attached, 1) != 0)
+            lock (_sync)
             {
-                return;
-            }
+                if (_disposed || _attached)
+                {
+                    return;
+                }
 
-            AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
-            TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+                AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+                TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+                _attached = true;
+            }
         }
 
+        /// <summary>安全摘除已挂接的进程级异常事件并从协调器注销该订阅。</summary>
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            bool shouldRemoveFromOwner;
+            lock (_sync)
             {
-                return;
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                shouldRemoveFromOwner = true;
+                if (_attached)
+                {
+                    _attached = false;
+                    AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+                    TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+                }
             }
 
-            if (Interlocked.Exchange(ref _attached, 0) != 0)
+            if (shouldRemoveFromOwner)
             {
-                AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
-                TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+                owner.RemoveCrashHandlerSubscription(this);
             }
-
-            owner.RemoveCrashHandlerSubscription(this);
         }
 
         private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
