@@ -19,6 +19,7 @@ namespace GFramework.Core.Architectures;
 /// </remarks>
 public abstract class Architecture : IArchitecture
 {
+    private static readonly AsyncLocal<bool> AmbientPreserveSynchronizationContext = new();
     private readonly System.Threading.Lock _operationLock = new();
     private readonly List<object> _started = [];
     private readonly AsyncLocal<bool> _insideCallback = new();
@@ -34,6 +35,7 @@ public abstract class Architecture : IArchitecture
     private CancellationTokenSource? _startupCancellation;
     private int _phase;
     private volatile bool _stopping;
+    private bool? _preserveSynchronizationContext;
 
     /// <summary>Creates an instance owner without constructing or activating application services.</summary>
     /// <param name="configuration">Optional logging configuration; an injected factory remains caller-owned.</param>
@@ -52,6 +54,32 @@ public abstract class Architecture : IArchitecture
 
     /// <summary>Whether startup completed and new work is still accepted.</summary>
     public bool IsReady => CurrentPhase == ArchitecturePhase.Ready && !_stopping;
+
+    /// <summary>
+    ///     获取或设置异步生命周期阶段是否保留调用方 <see cref="SynchronizationContext" />（默认 <see langword="false" />）。
+    /// </summary>
+    /// <remarks>
+    ///     默认保持 <see langword="false" /> 以避免同步阻塞测试或无同步上下文宿主死锁；
+    ///     在单线程引擎宿主（如 Godot 主线程）中启用为 <see langword="true" /> 后，
+    ///     <see cref="InitializeAsync" /> 与 <see cref="DestroyAsync" /> 中的异步组件初始化、宿主回调与逆序清理均保留主线程亲和性。
+    /// </remarks>
+    public bool PreserveSynchronizationContext
+    {
+        get => _preserveSynchronizationContext ?? AmbientPreserveSynchronizationContext.Value;
+        set => _preserveSynchronizationContext = value;
+    }
+
+    /// <summary>
+    ///     在当前异步执行流中临时设置默认 <see cref="PreserveSynchronizationContext" /> 策略，供单线程引擎宿主在启动架构期间自动启用主线程亲和性。
+    /// </summary>
+    /// <param name="preserve">作用域内是否默认保留同步上下文。</param>
+    /// <returns>释放时恢复先前作用域状态的句柄。</returns>
+    public static IDisposable BeginPreserveSynchronizationContextScope(bool preserve = true)
+    {
+        var previous = AmbientPreserveSynchronizationContext.Value;
+        AmbientPreserveSynchronizationContext.Value = preserve;
+        return new SynchronizationContextScope(previous);
+    }
 
     /// <summary>Observes state changes; subscriber failures are diagnosed and never change lifecycle results.</summary>
     public event EventHandler<ArchitecturePhaseChangedEventArgs>? PhaseChanged;
@@ -118,6 +146,7 @@ public abstract class Architecture : IArchitecture
         {
             if (_startupTask is not null || _shutdownTask is not null)
                 throw new InvalidOperationException("Architecture is single-use; create a new instance.");
+            _preserveSynchronizationContext ??= AmbientPreserveSynchronizationContext.Value;
             completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _startupTask = completion.Task;
             _startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -131,10 +160,11 @@ public abstract class Architecture : IArchitecture
     private async Task CompleteInitializationAsync(TaskCompletionSource completion, bool asyncMode,
         CancellationToken token, CancellationToken callerToken)
     {
+        var preserveContext = PreserveSynchronizationContext;
         _insideCallback.Value = true;
         try
         {
-            await ConfigureAndStartAsync(asyncMode, token).ConfigureAwait(false);
+            await ConfigureAndStartAsync(asyncMode, token).ConfigureAwait(preserveContext);
             _ready.TrySetResult();
             completion.TrySetResult();
         }
@@ -144,7 +174,7 @@ public abstract class Architecture : IArchitecture
             Exception failure = error;
             try
             {
-                await EnsureCleanupAsync().ConfigureAwait(false);
+                await EnsureCleanupAsync().ConfigureAwait(preserveContext);
             }
             catch (Exception cleanupError) { failure = new AggregateException("Startup and cleanup failed.", error, cleanupError); }
             PublishTerminalPhase(ArchitecturePhase.Faulted);
@@ -180,6 +210,7 @@ public abstract class Architecture : IArchitecture
     /// <summary>Builds standard DI once; the provider owns type/factory services and never owns passed instances.</summary>
     private async Task ConfigureAndStartAsync(bool asyncMode, CancellationToken token)
     {
+        var preserveContext = PreserveSynchronizationContext;
         token.ThrowIfCancellationRequested();
         if (!asyncMode && this is IAsyncArchitectureHost)
             throw new InvalidOperationException("An asynchronous host requires InitializeAsync().");
@@ -216,13 +247,13 @@ public abstract class Architecture : IArchitecture
             // Record before calling user code: partial initialization is still owed business cleanup.
             _started.Add(component);
             if (component is IAsyncInitializable asynchronous)
-                await asynchronous.InitializeAsync(token).ConfigureAwait(false);
+                await asynchronous.InitializeAsync(token).ConfigureAwait(preserveContext);
             else if (component is IInitializable synchronous)
                 synchronous.Initialize();
             token.ThrowIfCancellationRequested();
         }
         if (this is IAsyncArchitectureHost asynchronousHost)
-            await asynchronousHost.StartHostAsync(token).ConfigureAwait(false);
+            await asynchronousHost.StartHostAsync(token).ConfigureAwait(preserveContext);
         else
         {
 #pragma warning disable MA0042 // Synchronous host setup is the explicit contract when no async capability is present.
@@ -300,6 +331,7 @@ public abstract class Architecture : IArchitecture
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816", Justification = "Business shutdown and DisposeAsync share one cached terminal task; suppress finalization only after that shared cleanup succeeds.")]
     private async Task CompleteDestructionAsync(TaskCompletionSource completion, Task? startup, CancellationTokenSource? cancellation)
     {
+        var preserveContext = PreserveSynchronizationContext;
         var errors = new List<Exception>();
         try
         {
@@ -314,13 +346,13 @@ public abstract class Architecture : IArchitecture
             {
                 try
                 {
-                    await startup.ConfigureAwait(false);
+                    await startup.ConfigureAwait(preserveContext);
                 }
                 catch (Exception) { /* Startup already delivered its own failure after cleanup. */ }
             }
             try
             {
-                await EnsureCleanupAsync().ConfigureAwait(false);
+                await EnsureCleanupAsync().ConfigureAwait(preserveContext);
             }
             catch (Exception error) { errors.Add(error); }
             if (startup is null)
@@ -364,6 +396,7 @@ public abstract class Architecture : IArchitecture
     /// <summary>Attempts every cleanup phase and aggregates failures after the provider and logger are handled.</summary>
     private async Task CompleteCleanupAsync(TaskCompletionSource completion)
     {
+        var preserveContext = PreserveSynchronizationContext;
         _insideCallback.Value = true;
         _cleanupAccess.Value++;
         var errors = new List<Exception>();
@@ -374,12 +407,12 @@ public abstract class Architecture : IArchitecture
                 SetPhase(ArchitecturePhase.Stopping);
             }
             catch (Exception error) { errors.Add(error); }
-            await AttemptAsync(OnStoppingAsync, errors).ConfigureAwait(false);
+            await AttemptAsync(OnStoppingAsync, errors, preserveContext).ConfigureAwait(preserveContext);
             for (var index = _started.Count - 1; index >= 0; index--)
             {
                 var component = _started[index];
                 if (component is IAsyncDestroyable asynchronous)
-                    await AttemptAsync(asynchronous.DestroyAsync, errors).ConfigureAwait(false);
+                    await AttemptAsync(asynchronous.DestroyAsync, errors, preserveContext).ConfigureAwait(preserveContext);
                 else if (component is IDestroyable synchronous)
                 {
                     try
@@ -390,9 +423,9 @@ public abstract class Architecture : IArchitecture
                 }
             }
             _started.Clear();
-            await AttemptAsync(OnStoppedAsync, errors).ConfigureAwait(false);
+            await AttemptAsync(OnStoppedAsync, errors, preserveContext).ConfigureAwait(preserveContext);
             if (_provider is not null)
-                await AttemptAsync(_provider.DisposeAsync, errors).ConfigureAwait(false);
+                await AttemptAsync(_provider.DisposeAsync, errors, preserveContext).ConfigureAwait(preserveContext);
 
         }
         finally
@@ -407,11 +440,11 @@ public abstract class Architecture : IArchitecture
     }
 
     /// <summary>Preserves later cleanup even when one participant fails.</summary>
-    private static async ValueTask AttemptAsync(Func<ValueTask> action, List<Exception> errors)
+    private static async ValueTask AttemptAsync(Func<ValueTask> action, List<Exception> errors, bool preserveContext)
     {
         try
         {
-            await action().ConfigureAwait(false);
+            await action().ConfigureAwait(preserveContext);
         }
         catch (Exception error) { errors.Add(error); }
     }
@@ -434,5 +467,19 @@ public abstract class Architecture : IArchitecture
     {
         if (CurrentPhase != phase)
             SetPhase(phase);
+    }
+
+    private sealed class SynchronizationContextScope(bool previous) : IDisposable
+    {
+        private int _disposed;
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                AmbientPreserveSynchronizationContext.Value = previous;
+            }
+        }
     }
 }

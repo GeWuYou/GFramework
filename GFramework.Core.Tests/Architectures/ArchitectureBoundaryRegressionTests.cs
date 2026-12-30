@@ -147,6 +147,140 @@ public sealed class ArchitectureBoundaryRegressionTests
         await host.DestroyAsync();
     }
 
+    /// <summary>
+    ///     验证 <see cref="Architecture.PreserveSynchronizationContext" /> 默认关闭以避免同步阻塞死锁，
+    ///     启用后（或位于 <see cref="Architecture.BeginPreserveSynchronizationContextScope" /> 内）异步初始化、宿主启动与逆序清理均保留原同步上下文亲和性。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task PreserveSynchronizationContext_WhenEnabled_ShouldKeepAffinityAcrossAsyncInitAndDestroy()
+    {
+        var defaultArch = new TestArchitecture(_ => { });
+        Assert.That(defaultArch.PreserveSynchronizationContext, Is.False);
+
+        var observedContexts = new List<(string Stage, SynchronizationContext? Context)>();
+        var customContext = new InlineRecordingSynchronizationContext();
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            ContextAffinityArchitecture scopedArch;
+            using (Architecture.BeginPreserveSynchronizationContextScope(preserve: true))
+            {
+                scopedArch = new ContextAffinityArchitecture(observedContexts);
+                Assert.That(scopedArch.PreserveSynchronizationContext, Is.True);
+                await scopedArch.InitializeAsync();
+            }
+
+            // 退出作用域后，新架构恢复默认 false，而已启动架构在 DestroyAsync 时仍保持已锁定的 true。
+            Assert.Multiple(() =>
+            {
+                Assert.That(new TestArchitecture(_ => { }).PreserveSynchronizationContext, Is.False);
+                Assert.That(scopedArch.PreserveSynchronizationContext, Is.True);
+            });
+
+            await scopedArch.DestroyAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(observedContexts.Select(static x => x.Stage), Is.EqualTo((string[])
+                [
+                    "sync-init-after-async",
+                    "start-host",
+                    "on-stopping",
+                    "sync-destroy-after-async",
+                    "on-stopped",
+                ]));
+                Assert.That(observedContexts.TrueForAll(x => ReferenceEquals(x.Context, customContext)), Is.True);
+            });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    private sealed class InlineRecordingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var prev = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(prev);
+            }
+        }
+    }
+
+    private sealed class FirstYieldingAsyncComponent : IAsyncInitializable, IAsyncDestroyable
+    {
+        public async Task InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async ValueTask DestroyAsync()
+        {
+            await Task.Run(static () => { }).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class SecondYieldingAsyncComponent : IAsyncInitializable, IAsyncDestroyable
+    {
+        public async Task InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async ValueTask DestroyAsync()
+        {
+            await Task.Run(static () => { }).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class RecordingSyncComponent(List<(string Stage, SynchronizationContext? Context)> observed)
+        : IInitializable, IDestroyable
+    {
+        public void Initialize() => observed.Add(("sync-init-after-async", SynchronizationContext.Current));
+
+        public void Destroy() => observed.Add(("sync-destroy-after-async", SynchronizationContext.Current));
+    }
+
+    private sealed class ContextAffinityArchitecture(List<(string Stage, SynchronizationContext? Context)> observed)
+        : Architecture, IAsyncArchitectureHost
+    {
+        protected override void ConfigureServices(IServiceCollection services)
+        {
+            services.AddLogging(builder => builder.ClearProviders());
+            services.AddComponent(new FirstYieldingAsyncComponent(), order: 1);
+            services.AddComponent(new RecordingSyncComponent(observed), order: 2);
+            services.AddComponent(new SecondYieldingAsyncComponent(), order: 3);
+        }
+
+        ValueTask IAsyncArchitectureHost.StartHostAsync(CancellationToken cancellationToken)
+        {
+            observed.Add(("start-host", SynchronizationContext.Current));
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask OnStoppingAsync()
+        {
+            observed.Add(("on-stopping", SynchronizationContext.Current));
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask OnStoppedAsync()
+        {
+            observed.Add(("on-stopped", SynchronizationContext.Current));
+            return ValueTask.CompletedTask;
+        }
+    }
+
     /// <summary>Uses the production lifecycle with thread-neutral test host callbacks.</summary>
     private sealed class TestArchitecture(Action<IServiceCollection> configure, Func<Task>? stop = null) : Architecture
     {

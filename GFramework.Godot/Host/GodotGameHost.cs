@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Core.Architectures;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Runtime;
@@ -78,6 +79,13 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
     /// </summary>
     protected virtual bool SyncDefaultThemeFallback => true;
 
+    /// <summary>
+    ///     指示在 <see cref="OnHostStartupAsync" /> 期间启动的 <see cref="Architecture" /> 是否默认启用
+    ///     <see cref="Architecture.PreserveSynchronizationContext" />（默认 <see langword="true" />），
+    ///     使异步初始化与销毁延续始终保持在 Godot 主线程。
+    /// </summary>
+    protected virtual bool PreserveArchitectureSynchronizationContext => true;
+
     /// <inheritdoc />
     public override void _Ready()
     {
@@ -118,7 +126,26 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
         }
 
         Dispatcher = CreateDispatcher();
-        _ = Lifecycle.StartAsync(() => OnHostStartupAsync(Dispatcher));
+        _ = Lifecycle.StartAsync(() => RunWithArchitectureContextAsync(
+            PreserveArchitectureSynchronizationContext,
+            () => OnHostStartupAsync(Dispatcher)));
+    }
+
+    /// <summary>
+    ///     在可选的架构同步上下文亲和作用域内执行宿主启动回调（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="preserveSynchronizationContext">是否默认启用 <see cref="Architecture.PreserveSynchronizationContext" />。</param>
+    /// <param name="startupAction">宿主启动委托。</param>
+    /// <returns>表示启动完成的任务。</returns>
+    internal static async Task RunWithArchitectureContextAsync(
+        bool preserveSynchronizationContext,
+        Func<Task> startupAction)
+    {
+        ArgumentNullException.ThrowIfNull(startupAction);
+        using var scope = preserveSynchronizationContext
+            ? Architecture.BeginPreserveSynchronizationContextScope(preserve: true)
+            : null;
+        await startupAction().ConfigureAwait(true);
     }
 
     /// <inheritdoc />

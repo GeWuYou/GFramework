@@ -186,6 +186,64 @@ public sealed class SettingsModelTests
         Assert.That(loadCalls, Is.EqualTo(2));
     }
 
+    /// <summary>
+    ///     验证 <see cref="SettingsModel{TRepository}.InitializeAsync" /> 将 <c>LoadFrom</c> 与 <see cref="SettingsInitializedEvent" />
+    ///     经由调度器封送回宿主主线程，且并发调用方 A 取消自身令牌时不会中止调用方 B 共享的初始化任务。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task InitializeAsync_ShouldMarshalApplyAndEventThroughDispatcher_AndIsolateCallerCancellation()
+    {
+        var loadGate = new TaskCompletionSource<IDictionary<string, IData>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repository = new Mock<ISettingsDataRepository>();
+        repository
+            .Setup(r => r.LoadAllAsync(It.IsAny<CancellationToken>()))
+            .Returns(loadGate.Task);
+
+        var dispatcher = new RecordingDispatcher();
+        var loadedInsideDispatcher = false;
+        var eventPublishedInsideDispatcher = false;
+        var model = new SettingsModel<ISettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository.Object,
+            publishEvent: evt =>
+            {
+                if (evt is SettingsInitializedEvent)
+                {
+                    eventPublishedInsideDispatcher = dispatcher.IsExecutingCallback;
+                }
+            },
+            dispatcher: dispatcher);
+
+        var data = model.GetData<TestSettingsData>();
+        data.OnLoaded = () => loadedInsideDispatcher = dispatcher.IsExecutingCallback;
+
+        using var callerACts = new CancellationTokenSource();
+        var callerA = model.InitializeAsync(callerACts.Token);
+        var callerB = model.InitializeAsync(CancellationToken.None);
+
+        await callerACts.CancelAsync().ConfigureAwait(false);
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => callerA).ConfigureAwait(false);
+
+        loadGate.SetResult(new Dictionary<string, IData>(StringComparer.Ordinal)
+        {
+            ["TestSettingsData"] = new TestSettingsData { Value = "from-disk", Version = 1 },
+        });
+
+        await callerB.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsInitialized, Is.True);
+            Assert.That(data.Value, Is.EqualTo("from-disk"));
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            Assert.That(loadedInsideDispatcher, Is.True);
+            Assert.That(eventPublishedInsideDispatcher, Is.True);
+        });
+
+        await model.DisposeAsync().ConfigureAwait(false);
+    }
+
     /// <summary>验证保存失败后通过 DiscardPending 可释放独占资源，且在途保存失败时不会清除放弃后的新修改。</summary>
     [Test]
     public async Task DiscardPending_Should_AllowDisposeAfterFailure_AndPreservePostDiscardChanges()
@@ -848,6 +906,12 @@ public sealed class SettingsModelTests
             get; set;
         }
 
+        /// <summary>当本实例通过 <see cref="LoadFrom" /> 接收加载数据时触发的观测回调。</summary>
+        public Action? OnLoaded
+        {
+            get; set;
+        }
+
         /// <inheritdoc />
         public object Clone()
         {
@@ -875,6 +939,7 @@ public sealed class SettingsModelTests
                 return;
             }
 
+            OnLoaded?.Invoke();
             data.OnSnapshotCopied?.Invoke();
             Value = data.Value;
             Version = data.Version;
