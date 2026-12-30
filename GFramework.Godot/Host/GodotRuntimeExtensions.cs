@@ -250,22 +250,37 @@ public static class GodotRuntimeExtensions
     /// <summary>
     ///     管理 Godot 原生 <see cref="GodotPauseHandler" /> 与可选 <see cref="GodotUiInputBridge" /> 的自动装配与清理；
     ///     初始化与销毁均经由 <see cref="IGameDispatcher" /> 派发回宿主线程，避免前置或停机异步延续落到工作线程后
-    ///     触发引擎场景树原生线程断言。在无引擎单元测试（传入模拟宿主接口）下安全退化为空操作。
+    ///     触发引擎场景树原生线程断言。按 <c>(IPauseStackManager, SceneTree)</c> 引用计数去重暂停处理器注册：
+    ///     借用的非 DI 手动处理器在停机时保持原样不被注销，共享注册仅在最后一个运行时停止时才执行注销。
+    ///     在无引擎单元测试（传入模拟宿主接口）下安全退化为空操作。
     /// </summary>
     /// <param name="dispatcher">绑定到 Godot 宿主线程的框架调度器。</param>
     /// <param name="pauseManager">可选暂停栈管理器；为空时不注册暂停处理器。</param>
     /// <param name="resolvePauseHandler">在宿主线程上解析或创建暂停处理器的工厂委托。</param>
     /// <param name="attachInputBridge">在宿主线程上挂载可选输入桥接并返回其解绑回调的工厂委托。</param>
+    /// <param name="acquirePauseRegistration">
+    ///     可选的共享注册租约获取回调：返回 <c>(EffectiveHandler, ShouldRegister, ShouldReleaseOnDestroy)</c>，
+    ///     保留共享注册实际绑定的处理器句柄以便停机时匹配释放与注销。
+    /// </param>
+    /// <param name="releasePauseRegistration">
+    ///     可选的共享注册租约释放回调；仅当最后一个持有者释放时返回 <see langword="true" />，指示调用方执行注销。
+    /// </param>
     internal sealed class GodotRuntimeBridgeLifecycle(
         IGameDispatcher dispatcher,
         IPauseStackManager? pauseManager,
         Func<IPauseHandler?> resolvePauseHandler,
-        Func<Action?> attachInputBridge) : IAsyncInitializable, IAsyncDestroyable
+        Func<Action?> attachInputBridge,
+        Func<IPauseStackManager, IPauseHandler, (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy)>? acquirePauseRegistration = null,
+        Func<IPauseStackManager, IPauseHandler, bool>? releasePauseRegistration = null) : IAsyncInitializable, IAsyncDestroyable
     {
         private readonly IGameDispatcher _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         private readonly IPauseStackManager? _pauseManager = pauseManager;
         private readonly Func<IPauseHandler?> _resolvePauseHandler = resolvePauseHandler ?? throw new ArgumentNullException(nameof(resolvePauseHandler));
         private readonly Func<Action?> _attachInputBridge = attachInputBridge ?? throw new ArgumentNullException(nameof(attachInputBridge));
+        private readonly Func<IPauseStackManager, IPauseHandler, (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy)> _acquirePauseRegistration =
+            acquirePauseRegistration ?? DefaultAcquirePauseRegistration;
+        private readonly Func<IPauseStackManager, IPauseHandler, bool> _releasePauseRegistration =
+            releasePauseRegistration ?? DefaultReleasePauseRegistration;
         private IPauseHandler? _registeredPauseHandler;
         private Action? _detachOwnedBridge;
         private int _destroyed;
@@ -298,11 +313,21 @@ public static class GodotRuntimeExtensions
             var pauseManager = provider.GetService<IPauseStackManager>();
             var existingPauseHandler = provider.GetService<GodotPauseHandler>();
             var pauseLogger = provider.GetService<ILogger<GodotPauseHandler>>();
+            var ownership = PauseHandlerOwnership.None;
             return new GodotRuntimeBridgeLifecycle(
                 dispatcher,
                 pauseManager,
-                resolvePauseHandler: () => ResolvePauseHandlerIfLive(uiRoot, sceneRoot, existingPauseHandler, pauseLogger),
-                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, sceneRoot, uiService, runtimeOptions, bridgeAccessor));
+                resolvePauseHandler: () => ResolvePauseHandlerIfLive(
+                    uiRoot,
+                    sceneRoot,
+                    existingPauseHandler,
+                    pauseLogger,
+                    out ownership),
+                attachInputBridge: () => WireInputBridgeIfLive(uiRoot, sceneRoot, uiService, runtimeOptions, bridgeAccessor),
+                acquirePauseRegistration: (manager, handler) =>
+                    AcquireRuntimePauseRegistration(manager, handler, ownership),
+                releasePauseRegistration: (manager, handler) =>
+                    ReleaseRuntimePauseRegistration(manager, handler, ownership));
         }
 
         /// <inheritdoc />
@@ -318,10 +343,31 @@ public static class GodotRuntimeExtensions
                 }
 
                 // 先记录已注册的暂停处理器再挂载输入桥接，确保挂载抛错时后续 DestroyAsync 仍能回滚注销。
-                if (_pauseManager is not null && _resolvePauseHandler() is { } handler)
+                if (_pauseManager is not null && _resolvePauseHandler() is { } candidateHandler)
                 {
-                    _pauseManager.RegisterHandler(handler);
-                    Volatile.Write(ref _registeredPauseHandler, handler);
+                    var (effectiveHandler, shouldRegister, shouldReleaseOnDestroy) =
+                        _acquirePauseRegistration(_pauseManager, candidateHandler);
+                    if (shouldRegister)
+                    {
+                        try
+                        {
+                            _pauseManager.RegisterHandler(effectiveHandler);
+                        }
+                        catch
+                        {
+                            if (shouldReleaseOnDestroy)
+                            {
+                                _ = _releasePauseRegistration(_pauseManager, effectiveHandler);
+                            }
+
+                            throw;
+                        }
+                    }
+
+                    if (shouldReleaseOnDestroy)
+                    {
+                        Volatile.Write(ref _registeredPauseHandler, effectiveHandler);
+                    }
                 }
 
                 Volatile.Write(ref _detachOwnedBridge, _attachInputBridge());
@@ -345,7 +391,8 @@ public static class GodotRuntimeExtensions
             {
                 try
                 {
-                    if (handler is not null && _pauseManager is not null)
+                    if (handler is not null && _pauseManager is not null &&
+                        _releasePauseRegistration(_pauseManager, handler))
                     {
                         try
                         {
@@ -366,25 +413,112 @@ public static class GodotRuntimeExtensions
             }).ConfigureAwait(false);
         }
 
+        private static (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy) AcquireRuntimePauseRegistration(
+            IPauseStackManager pauseManager,
+            IPauseHandler handler,
+            PauseHandlerOwnership ownership)
+        {
+            // 借用业务代码在 DI 外手动构造的处理器时仅幂等确保其已注册，停机阶段绝不主动注销调用方持有的处理器。
+            if (ownership == PauseHandlerOwnership.BorrowedManual)
+            {
+                return (EffectiveHandler: handler, ShouldRegister: true, ShouldReleaseOnDestroy: false);
+            }
+
+            return DefaultAcquirePauseRegistration(pauseManager, handler);
+        }
+
+        private static bool ReleaseRuntimePauseRegistration(
+            IPauseStackManager pauseManager,
+            IPauseHandler handler,
+            PauseHandlerOwnership ownership)
+        {
+            if (ownership == PauseHandlerOwnership.BorrowedManual)
+            {
+                return false;
+            }
+
+            var isLastUser = DefaultReleasePauseRegistration(pauseManager, handler);
+            if (isLastUser && handler is GodotPauseHandler godotHandler)
+            {
+                _ = GodotPauseHandler.SharedTreeTracker.UntrackPrimaryIfRuntimeManaged(
+                    godotHandler.TargetTree,
+                    godotHandler);
+            }
+
+            return isLastUser;
+        }
+
+        private static (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy) DefaultAcquirePauseRegistration(
+            IPauseStackManager pauseManager,
+            IPauseHandler handler)
+        {
+            if (handler is GodotPauseHandler godotHandler)
+            {
+                var isFirst = GodotPauseHandler.SharedTreeTracker.TryAcquireRegistration(
+                    pauseManager,
+                    godotHandler.TargetTree,
+                    godotHandler,
+                    out var existingHandler);
+                return (EffectiveHandler: existingHandler ?? godotHandler, ShouldRegister: isFirst, ShouldReleaseOnDestroy: true);
+            }
+
+            return (EffectiveHandler: handler, ShouldRegister: true, ShouldReleaseOnDestroy: true);
+        }
+
+        private static bool DefaultReleasePauseRegistration(IPauseStackManager pauseManager, IPauseHandler handler)
+        {
+            if (handler is GodotPauseHandler godotHandler)
+            {
+                return GodotPauseHandler.SharedTreeTracker.ReleaseRegistration(
+                    pauseManager,
+                    godotHandler.TargetTree,
+                    godotHandler);
+            }
+
+            return true;
+        }
+
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Node hierarchy.")]
         private static GodotPauseHandler? ResolvePauseHandlerIfLive(
             IUiHost uiRoot,
             ISceneRoot sceneRoot,
             GodotPauseHandler? existingPauseHandler,
-            ILogger<GodotPauseHandler>? pauseLogger)
+            ILogger<GodotPauseHandler>? pauseLogger,
+            out PauseHandlerOwnership ownership)
         {
             if (existingPauseHandler is not null)
             {
+                ownership = PauseHandlerOwnership.ManagedFromDi;
                 return existingPauseHandler;
             }
 
             var tree = ResolveSceneTree(uiRoot) ?? ResolveSceneTree(sceneRoot);
             if (tree is null)
             {
+                ownership = PauseHandlerOwnership.None;
                 return null;
             }
 
-            return new GodotPauseHandler(tree, pauseLogger);
+            // 若业务代码已为同一 SceneTree 在 DI 外手动实例化 GodotPauseHandler，则借用同一实例且停机时不移除；
+            // 若命中此前由其他运行时创建的托管主处理器，则共同参与引用计数租约，直到最后一个运行时停止后再注销。
+            if (GodotPauseHandler.TryGetTrackedForTree(tree, out var existingForTree, out var isRuntimeManaged))
+            {
+                ownership = isRuntimeManaged
+                    ? PauseHandlerOwnership.CreatedByRuntime
+                    : PauseHandlerOwnership.BorrowedManual;
+                return existingForTree;
+            }
+
+            ownership = PauseHandlerOwnership.CreatedByRuntime;
+            return GodotPauseHandler.CreateRuntimeManaged(tree, pauseLogger);
+        }
+
+        private enum PauseHandlerOwnership
+        {
+            None = 0,
+            CreatedByRuntime = 1,
+            ManagedFromDi = 2,
+            BorrowedManual = 3,
         }
 
         [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]

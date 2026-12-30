@@ -49,5 +49,5 @@ Install the unified meta-package in consumer Godot 4.8 (`net10.0`) game projects
    - Never allocate LINQ enumerables, `new StringBuilder()`, or call `GD.Load` / `ResourceLoader.Load` inside `_Process` or `_PhysicsProcess` (`GF_Godot_004`). Preload or cache resources during initialization.
    - Dispose every `IEventBus` subscription, `BindableProperty` registration, pause scope, and `IResourceHandle<T>` deterministically (`GF_Life_001`, `GF_Life_002`).
 
-5. **Headless Acceptance & QA (`GeWuYou.GFramework.Godot.Acceptance` + `gft 2.3.1`)**
+5. **Headless Acceptance & QA (`GeWuYou.GFramework.Godot.Acceptance` + `gft 2.3.2`)**
    - Use `GodotAcceptance`, `GodotDiagnosticsRootScope`, `GodotDevScriptRunner`, `GodotUiReadabilityProbe`, `UiAuditMatrix`, and `GodotDebugConsoleOverlay` via `gft smoke`, `gft audit`, `gft dev-probe`, `gft net-smoke`, and `gft editor --ai` under isolated Xvfb instead of mutating live `user://` data.

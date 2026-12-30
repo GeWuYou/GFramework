@@ -493,6 +493,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ApplyInitialSuspensionState` | Cached name for the 'ApplyInitialSuspensionState' method. |
 | Field | `static readonly StringName CancelVoiceFadeForChannel` | Cached name for the 'CancelVoiceFadeForChannel' method. |
 | Field | `static readonly StringName ComputePanOffsetX` | Cached name for the 'ComputePanOffsetX' method. |
+| Field | `static readonly StringName ComputeUnscaledDeltaSeconds` | Cached name for the 'ComputeUnscaledDeltaSeconds' method. |
 | Field | `static readonly StringName CountActiveSfxVoices` | Cached name for the 'CountActiveSfxVoices' method. |
 | Field | `static readonly StringName DispatchSpatial2DVoice` | Cached name for the 'DispatchSpatial2DVoice' method. |
 | Field | `static readonly StringName EnableLoopIfSupported` | Cached name for the 'EnableLoopIfSupported' method. |
@@ -505,6 +506,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName HasBgm` | Cached name for the 'HasBgm' method. |
 | Field | `static readonly StringName HasSfx` | Cached name for the 'HasSfx' method. |
 | Field | `static readonly StringName InitializeAmbientChannel` | Cached name for the 'InitializeAmbientChannel' method. |
+| Field | `static readonly StringName InitializeMasterMuteState` | Cached name for the 'InitializeMasterMuteState' method. |
 | Field | `static readonly StringName InitializePools` | Cached name for the 'InitializePools' method. |
 | Field | `static readonly StringName InitializeSpatial2DPool` | Cached name for the 'InitializeSpatial2DPool' method. |
 | Field | `static readonly StringName IsFadeChannelPlaying` | Cached name for the 'IsFadeChannelPlaying' method. |
@@ -514,6 +516,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName OnAudioProcess` | Cached name for the 'OnAudioProcess' method. |
 | Field | `static readonly StringName OnAudioReady` | Cached name for the 'OnAudioReady' method. |
 | Field | `static readonly StringName PlaySfx` | Cached name for the 'PlaySfx' method. |
+| Field | `static readonly StringName ReadEffectiveMuteState` | Cached name for the 'ReadEffectiveMuteState' method. |
 | Field | `static readonly StringName RegisterAmbient` | Cached name for the 'RegisterAmbient' method. |
 | Field | `static readonly StringName RegisterBgm` | Cached name for the 'RegisterBgm' method. |
 | Field | `static readonly StringName RegisterSfx` | Cached name for the 'RegisterSfx' method. |
@@ -536,6 +539,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName StopFadeChannel` | Cached name for the 'StopFadeChannel' method. |
 | Field | `static readonly StringName SuspendActivePlayers` | Cached name for the 'SuspendActivePlayers' method. |
 | Field | `static readonly StringName SuspendActiveSpatialPlayers` | Cached name for the 'SuspendActiveSpatialPlayers' method. |
+| Field | `static readonly StringName SyncMuteStateFromAudioServer` | Cached name for the 'SyncMuteStateFromAudioServer' method. |
 | Field | `static readonly StringName ToggleMute` | Cached name for the 'ToggleMute' method. |
 | Field | `static readonly StringName TryLoadAmbient` | Cached name for the 'TryLoadAmbient' method. |
 | Field | `static readonly StringName TryLoadBgm` | Cached name for the 'TryLoadBgm' method. |
@@ -552,12 +556,17 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _ambientPlayer` | Cached name for the '_ambientPlayer' field. |
+| Field | `static readonly StringName _hasExplicitMuteRequest` | Cached name for the '_hasExplicitMuteRequest' field. |
 | Field | `static readonly StringName _initialized` | Cached name for the '_initialized' field. |
+| Field | `static readonly StringName _isMuted` | Cached name for the '_isMuted' field. |
+| Field | `static readonly StringName _lastNotifiedMuted` | Cached name for the '_lastNotifiedMuted' field. |
+| Field | `static readonly StringName _lastProcessTimestamp` | Cached name for the '_lastProcessTimestamp' field. |
 | Field | `static readonly StringName _livenessWatchdogElapsed` | Cached name for the '_livenessWatchdogElapsed' field. |
 | Field | `static readonly StringName _musicPlayers` | Cached name for the '_musicPlayers' field. |
 | Field | `static readonly StringName _sfxPool` | Cached name for the '_sfxPool' field. |
 | Field | `static readonly StringName _spatial2DChannelGroups` | Cached name for the '_spatial2DChannelGroups' field. |
 | Field | `static readonly StringName _spatial2DPool` | Cached name for the '_spatial2DPool' field. |
+| Field | `static readonly StringName _warnedDisabledSpatialPan` | Cached name for the '_warnedDisabledSpatialPan' field. |
 | Field | `static readonly StringName AdmittedCueCount` | Cached name for the 'AdmittedCueCount' property. |
 | Field | `static readonly StringName AmbientPlayer` | Cached name for the 'AmbientPlayer' property. |
 | Field | `static readonly StringName IsMuted` | Cached name for the 'IsMuted' property. |
@@ -937,6 +946,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName SetCameraImmediate` | Cached name for the 'SetCameraImmediate' method. |
 | Field | `static readonly StringName SetInputBlocked` | Cached name for the 'SetInputBlocked' method. |
 | Field | `static readonly StringName SetSpeedScales` | Cached name for the 'SetSpeedScales' method. |
+| Field | `static readonly StringName ShouldHandleActiveDragMotionInInput` | Cached name for the 'ShouldHandleActiveDragMotionInInput' method. |
 | Field | `static readonly StringName ShouldIgnoreWheelInput` | Cached name for the 'ShouldIgnoreWheelInput' method. |
 | Field | `static readonly StringName ShouldSuppressEdgePan` | Cached name for the 'ShouldSuppressEdgePan' method. |
 | Field | `static readonly StringName ShouldSuppressKeyboardPan` | Cached name for the 'ShouldSuppressKeyboardPan' method. |
@@ -4216,6 +4226,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool IsScrollWheelButton(MouseButton button)` | — |
 | Method | `bool ShouldDismissOnCancelInput(bool dismissOnCancel, bool isCancelInput)` | — |
 | Method | `bool ShouldDismissOnOutsideMouseButton(MouseButton button, bool dismissOnOutsideClick, bool dismissOnOutsideScroll)` | — |
+| Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void Dismiss()` | — |
@@ -4245,10 +4256,14 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ApplyAnchoredLayout` | Cached name for the 'ApplyAnchoredLayout' method. |
 | Field | `static readonly StringName Dismiss` | Cached name for the 'Dismiss' method. |
 | Field | `static readonly StringName IsScrollWheelButton` | Cached name for the 'IsScrollWheelButton' method. |
+| Field | `static readonly StringName ReclampAfterLayoutPass` | Cached name for the 'ReclampAfterLayoutPass' method. |
+| Field | `static readonly StringName ShouldApplyDeferredReclamp` | Cached name for the 'ShouldApplyDeferredReclamp' method. |
 | Field | `static readonly StringName ShouldDismissOnCancelInput` | Cached name for the 'ShouldDismissOnCancelInput' method. |
 | Field | `static readonly StringName ShouldDismissOnOutsideMouseButton` | Cached name for the 'ShouldDismissOnOutsideMouseButton' method. |
 | Field | `static readonly StringName ShowAnchoredTo` | Cached name for the 'ShowAnchoredTo' method. |
@@ -4263,6 +4278,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _showGeneration` | Cached name for the '_showGeneration' field. |
 | Field | `static readonly StringName AnchorGap` | Cached name for the 'AnchorGap' property. |
 | Field | `static readonly StringName DismissOnCancel` | Cached name for the 'DismissOnCancel' property. |
 | Field | `static readonly StringName DismissOnOutsideClick` | Cached name for the 'DismissOnOutsideClick' property. |

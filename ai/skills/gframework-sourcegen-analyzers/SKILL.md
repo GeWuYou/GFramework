@@ -76,6 +76,6 @@ Let IDE / `dotnet format analyzers` auto-fix common violations instead of suppre
 - `GF_Godot_001` (anchor preset), `GF_Godot_002` (hardcoded `Input` action -> `InputActions.*`), `GF_Godot_005` (hardcoded localization key -> `LocalizationKeys.*`)
 - `ConfigureAwait(false)` and missing `partial` modifier fixes.
 
-### Keeping `gft` Gates Aligned (`2.3.1`)
+### Keeping `gft` Gates Aligned (`2.3.2`)
 
 Configure `game_tools.toml` with `[check] parallel = true` (cgroup-aware 3-phase DAG `gft check --parallel`, `--fast`, `--only`, `--skip`), `gft check-localization --check-unused-keys`, `gft check-docs` (`DOC001`–`DOC006`), `gft check-export-hygiene` (`EXP001`–`EXP003` + GDPC `.pck` forensics), `gft check-font-glyphs`, `gft test --category`, and declarative `extra_rules` hooks on built-in gates. Use `gft ai sync --check --offline` in docs-only CI. Never edit `.agents/skills/gframework-*` manually in downstream repos — update GFramework and re-run `gft ai sync`.

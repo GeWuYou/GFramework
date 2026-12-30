@@ -395,14 +395,107 @@ public static class GodotUiLayoutMeasure
             return default;
         }
 
-        var fallbackSize = modal.GetCombinedMinimumSize();
-        var effectivePreferred = new Vector2(
-            preferredSize.X > 0.5f ? preferredSize.X : MathF.Max(modal.Size.X, fallbackSize.X),
-            preferredSize.Y > 0.5f ? preferredSize.Y : MathF.Max(modal.Size.Y, fallbackSize.Y));
-
-        var clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
         modal.Scale = Vector2.One;
         modal.PivotOffset = Vector2.Zero;
+        // 在 ResetSize 清空尺寸前保留原始尺寸，供无子控件且无最小尺寸的普通 Control 兜底，防止坍缩为 1x1。
+        var originalSize = modal.Size;
+
+        var preMeasureWidth = ResolveModalPreMeasureWidth(
+            viewportSize,
+            preferredSize,
+            originalSize.X,
+            modal.CustomMinimumSize.X,
+            margin);
+
+        // 在测量最小尺寸前清理可能由上次夹取或前一次内容遗留的竖向最小尺寸与陈旧尺寸，防止高度只增不减棘轮。
+        var resetCustomMin = ResetStaleModalCustomMinimumSize(modal.CustomMinimumSize, viewportSize, preferredSize, margin);
+        if (resetCustomMin != modal.CustomMinimumSize)
+        {
+            modal.CustomMinimumSize = resetCustomMin;
+        }
+
+        if (preferredSize.Y <= 0.5f)
+        {
+            modal.ResetSize();
+        }
+
+        // 先按可用宽度同步预热子树内的自动换行标签，再读取 GetCombinedMinimumSize 避免未换行竖条高度爆炸。
+        var clamped = MeasureAndClampModalRect(
+            modal,
+            viewportSize,
+            preferredSize,
+            originalSize,
+            preMeasureWidth,
+            margin,
+            center);
+        ApplyClampedModalRect(modal, clamped);
+        modal.UpdateMinimumSize();
+        PropagateQueueSortToAncestors(modal);
+        return clamped;
+    }
+
+    private static Rect2 MeasureAndClampModalRect(
+        Control modal,
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        Vector2 originalSize,
+        float preMeasureWidth,
+        float margin,
+        bool center)
+    {
+        SyncWrappedLabelWidthsCore(modal, preMeasureWidth, allowHiddenRoot: true);
+        var measuredMinSize = modal.GetCombinedMinimumSize();
+        var effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, originalSize);
+        var clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
+
+        // 若最终夹取宽度与预热宽度存在明显差异，以最终宽度再收敛一次换行高度。
+        if (MathF.Abs(clamped.Size.X - preMeasureWidth) > 0.5f)
+        {
+            SyncWrappedLabelWidthsCore(modal, clamped.Size.X, allowHiddenRoot: true);
+            measuredMinSize = modal.GetCombinedMinimumSize();
+            effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measuredMinSize, originalSize);
+            clamped = ComputeClampedModalRect(viewportSize, effectivePreferred, modal.Position, margin, center);
+        }
+
+        return clamped;
+    }
+
+    /// <summary>
+    ///     按真实调用顺序模拟模态清理、重置尺寸、测量与兜底解析的纯托管流程（供单元测试直接覆盖调用顺序回归）。
+    /// </summary>
+    /// <param name="viewportSize">逻辑视口尺寸。</param>
+    /// <param name="preferredSize">调用方期望尺寸。</param>
+    /// <param name="initialSize">调用 <c>ResetSize()</c> 前的控件尺寸。</param>
+    /// <param name="initialCustomMin">初始自定义最小尺寸。</param>
+    /// <param name="measureAfterReset">重置后按目标换行宽度返回组合最小尺寸的测量回调。</param>
+    /// <param name="margin">视口安全留白（像素）。</param>
+    /// <returns>解析并夹取后的模态目标尺寸。</returns>
+    internal static Vector2 SimulateClampModalSizeFlow(
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        Vector2 initialSize,
+        Vector2 initialCustomMin,
+        Func<float, Vector2, Vector2> measureAfterReset,
+        float margin = 24f)
+    {
+        ArgumentNullException.ThrowIfNull(measureAfterReset);
+        var preMeasureWidth = ResolveModalPreMeasureWidth(viewportSize, preferredSize, initialSize.X, initialCustomMin.X, margin);
+        var clearedMin = ResetStaleModalCustomMinimumSize(initialCustomMin, viewportSize, preferredSize, margin);
+        var measured = measureAfterReset(preMeasureWidth, clearedMin);
+        var effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measured, initialSize);
+        var clamped = ComputeCenteredModalRect(viewportSize, effectivePreferred, margin);
+        if (MathF.Abs(clamped.Size.X - preMeasureWidth) > 0.5f)
+        {
+            measured = measureAfterReset(clamped.Size.X, clearedMin);
+            effectivePreferred = ResolveModalEffectivePreferredSize(preferredSize, measured, initialSize);
+            clamped = ComputeCenteredModalRect(viewportSize, effectivePreferred, margin);
+        }
+
+        return clamped.Size;
+    }
+
+    private static void ApplyClampedModalRect(Control modal, Rect2 clamped)
+    {
         if (modal.CustomMinimumSize.X > clamped.Size.X || modal.CustomMinimumSize.Y > clamped.Size.Y)
         {
             modal.CustomMinimumSize = new Vector2(
@@ -419,11 +512,94 @@ public static class GodotUiLayoutMeasure
         {
             modal.CustomMinimumSize = clamped.Size;
         }
+    }
 
-        SyncWrappedLabelWidths(modal, clamped.Size.X);
-        modal.UpdateMinimumSize();
-        PropagateQueueSortToAncestors(modal);
-        return clamped;
+    /// <summary>
+    ///     在调用 <see cref="Control.GetCombinedMinimumSize" /> 前计算用于预热模态内部自动换行标签的目标宽度（纯托管数学函数）。
+    /// </summary>
+    /// <param name="viewportSize">逻辑视口尺寸。</param>
+    /// <param name="preferredSize">调用方期望模态尺寸。</param>
+    /// <param name="currentSizeX">控件当前宽度。</param>
+    /// <param name="currentCustomMinWidth">控件当前自定义最小宽度。</param>
+    /// <param name="margin">四边最小留白（像素）。</param>
+    /// <returns>受视口安全区约束的预测量目标宽度（像素）。</returns>
+    internal static float ResolveModalPreMeasureWidth(
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        float currentSizeX,
+        float currentCustomMinWidth,
+        float margin)
+    {
+        var safeMargin = float.IsFinite(margin) ? MathF.Max(0f, margin) : 0f;
+        var maxViewportWidth = MathF.Max(1f, viewportSize.X - (safeMargin * 2f));
+        if (float.IsFinite(preferredSize.X) && preferredSize.X > 0.5f)
+        {
+            return Math.Clamp(preferredSize.X, 1f, maxViewportWidth);
+        }
+
+        var safeCurrentX = float.IsFinite(currentSizeX) && currentSizeX > 0.5f ? currentSizeX : 0f;
+        var safeMinX = float.IsFinite(currentCustomMinWidth) && currentCustomMinWidth > 0.5f ? currentCustomMinWidth : 0f;
+        var candidate = MathF.Max(safeCurrentX, safeMinX);
+        return candidate > 0.5f ? Math.Clamp(candidate, 1f, maxViewportWidth) : maxViewportWidth;
+    }
+
+    /// <summary>
+    ///     计算在预测量前需要清理的陈旧自定义最小尺寸：当 <paramref name="preferredSize" /> 未固定高度时归零竖向最小尺寸以打破高度棘轮，
+    ///     并将两轴钳制在视口安全上限内（纯托管数学函数）。
+    /// </summary>
+    /// <param name="currentCustomMin">当前 <c>CustomMinimumSize</c>。</param>
+    /// <param name="viewportSize">逻辑视口尺寸。</param>
+    /// <param name="preferredSize">调用方期望尺寸。</param>
+    /// <param name="margin">四边最小留白（像素）。</param>
+    /// <returns>清理陈旧棘轮后的自定义最小尺寸。</returns>
+    internal static Vector2 ResetStaleModalCustomMinimumSize(
+        Vector2 currentCustomMin,
+        Vector2 viewportSize,
+        Vector2 preferredSize,
+        float margin)
+    {
+        var safeMargin = float.IsFinite(margin) ? MathF.Max(0f, margin) : 0f;
+        var maxW = MathF.Max(1f, viewportSize.X - (safeMargin * 2f));
+        var maxH = MathF.Max(1f, viewportSize.Y - (safeMargin * 2f));
+        var nextX = float.IsFinite(currentCustomMin.X) && currentCustomMin.X > 0f
+            ? MathF.Min(currentCustomMin.X, maxW)
+            : 0f;
+        var keepY = float.IsFinite(preferredSize.Y) && preferredSize.Y > 0.5f;
+        var nextY = keepY && float.IsFinite(currentCustomMin.Y) && currentCustomMin.Y > 0f
+            ? MathF.Min(currentCustomMin.Y, maxH)
+            : 0f;
+        return new Vector2(nextX, nextY);
+    }
+
+    /// <summary>
+    ///     基于期望尺寸与换行预热后测得的最小尺寸解析最终模态尺寸（纯托管数学函数）。
+    ///     当未显式指定某轴期望值且容器报告了有效最小尺寸时，直接采纳测得最小尺寸而非与陈旧 <paramref name="currentSize" /> 取最大值，
+    ///     避免模态内容变短后高度卡死无法收缩的棘轮效应。
+    /// </summary>
+    /// <param name="preferredSize">调用方期望尺寸。</param>
+    /// <param name="measuredMinSize">预热换行后测得的 <c>GetCombinedMinimumSize()</c>。</param>
+    /// <param name="currentSize">控件当前尺寸（仅在无有效最小尺寸时作为兜底）。</param>
+    /// <returns>无棘轮的有效期望尺寸。</returns>
+    internal static Vector2 ResolveModalEffectivePreferredSize(
+        Vector2 preferredSize,
+        Vector2 measuredMinSize,
+        Vector2 currentSize)
+    {
+        var x = float.IsFinite(preferredSize.X) && preferredSize.X > 0.5f
+            ? preferredSize.X
+            : float.IsFinite(measuredMinSize.X) && measuredMinSize.X > 0.5f
+                ? measuredMinSize.X
+                : float.IsFinite(currentSize.X) && currentSize.X > 0.5f
+                    ? currentSize.X
+                    : 1f;
+        var y = float.IsFinite(preferredSize.Y) && preferredSize.Y > 0.5f
+            ? preferredSize.Y
+            : float.IsFinite(measuredMinSize.Y) && measuredMinSize.Y > 0.5f
+                ? measuredMinSize.Y
+                : float.IsFinite(currentSize.Y) && currentSize.Y > 0.5f
+                    ? currentSize.Y
+                    : 1f;
+        return new Vector2(x, y);
     }
 
     /// <summary>
@@ -481,7 +657,7 @@ public static class GodotUiLayoutMeasure
             return minHeight;
         }
 
-        SyncWrappedLabelWidths(panel, panelWidth);
+        SyncWrappedLabelWidthsCore(panel, panelWidth, allowHiddenRoot: true);
         return MathF.Max(minHeight, MathF.Ceiling(panel.GetCombinedMinimumSize().Y));
     }
 
@@ -490,10 +666,13 @@ public static class GodotUiLayoutMeasure
     /// </summary>
     /// <param name="root">子树根控件。</param>
     /// <param name="availableWidth">当前节点可用宽度（像素）。</param>
-    public static void SyncWrappedLabelWidths(Control root, float availableWidth)
+    public static void SyncWrappedLabelWidths(Control root, float availableWidth) =>
+        SyncWrappedLabelWidthsCore(root, availableWidth, allowHiddenRoot: false);
+
+    private static void SyncWrappedLabelWidthsCore(Control root, float availableWidth, bool allowHiddenRoot)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (!root.IsInsideTree() || !root.Visible || availableWidth <= 0.5f)
+        if (!root.IsInsideTree() || (!allowHiddenRoot && !root.Visible) || availableWidth <= 0.5f)
         {
             return;
         }

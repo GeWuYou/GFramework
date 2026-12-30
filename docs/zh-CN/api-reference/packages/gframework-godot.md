@@ -465,7 +465,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `AudioCueCatalog Catalog { get; }` | 获取当前音频服务关联的音效清单目录（用于查询定义或注册多变体策略）。 |
 | 属性 | `AudioPlaybackTelemetry Telemetry { get; }` | 获取音效播放遥测计数器（准入/拒绝次数、按组统计与峰值并发声道数）。 |
 | 属性 | `AudioStreamPlayer? AmbientPlayer { get; }` | 获取底层环境音铺底播放器实例（供派生子类进行频谱探测、自定义总线或混音钩子扩展）。 |
-| 属性 | `bool IsMuted { get; }` | 获取当前主总线是否处于静音状态。 |
+| 属性 | `bool IsMuted { get; }` | 获取当前主总线是否处于静音状态；节点初始化完成后实时对齐 `AudioServer.IsBusMute(int)`， 避免外部设置应用器直接修改主总线静音状态后读取到过期缓存。 |
 | 属性 | `bool IsPlaybackSuppressed { get; set; }` | 获取或设置是否抑制硬件播放输出（无头/冒烟模式下仍运行限流、准入事件与混音状态机）。 |
 | 属性 | `bool IsPlaybackSuspended { get; }` | 获取当前是否处于窗口失焦/挂起暂停状态（通过 `GodotAudioService.SetPlaybackSuspended(bool)` 切换全部活跃播放器的 `StreamPaused`）。 |
 | 属性 | `int AdmittedCueCount { get; }` | 获取累计通过限流与声道分配的音效播放次数。 |
@@ -510,7 +510,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `void SetAmbient(string? trackId, float targetGainDb)` | 平滑切换背景环境音铺底；传入 `null` 或未注册音轨将淡出至静音。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | 平滑交叉淡入淡出切换到目标背景音乐；传入 `null` 或未注册音轨将淡出至静音。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定过渡模式切换背景音乐（支持等功率交叉淡入或淡出-静默留白-淡入三拍式过渡）。 |
-| 方法 | `void SetMuted(bool muted)` | 设置全局主总线静音状态并在变化时触发 `GodotAudioService.MuteChanged`。 |
+| 方法 | `void SetMuted(bool muted)` | 设置全局主总线静音状态并在变化时触发 `GodotAudioService.MuteChanged`； 写入前先核对 `AudioServer.IsBusMute(int)` 实时状态，确保外部修改主总线静音后仍可准确覆盖。 |
 | 方法 | `void SetPlaybackSuspended(bool suspended)` | 切换全部池化音频播放器的 `AudioStreamPlayer.StreamPaused` 挂起状态（适用于应用失焦/后台挂起与恢复）， 保留音轨播放位置与淡入淡出状态机而不强制停止音频流。 |
 | 方法 | `void Shutdown()` | 停止全部播放器并释放音频流引用，供宿主在优雅关闭前调用。 |
 | 方法 | `void StopAmbient(bool immediate)` | 停止当前环境音铺底播放；支持平滑淡出或立即停止并彻底清理流引用与挂起追踪状态。 |
@@ -543,6 +543,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ApplyInitialSuspensionState` | — |
 | 字段 | `static readonly StringName CancelVoiceFadeForChannel` | — |
 | 字段 | `static readonly StringName ComputePanOffsetX` | — |
+| 字段 | `static readonly StringName ComputeUnscaledDeltaSeconds` | — |
 | 字段 | `static readonly StringName CountActiveSfxVoices` | — |
 | 字段 | `static readonly StringName DispatchSpatial2DVoice` | — |
 | 字段 | `static readonly StringName EnableLoopIfSupported` | — |
@@ -555,6 +556,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName HasBgm` | — |
 | 字段 | `static readonly StringName HasSfx` | — |
 | 字段 | `static readonly StringName InitializeAmbientChannel` | — |
+| 字段 | `static readonly StringName InitializeMasterMuteState` | — |
 | 字段 | `static readonly StringName InitializePools` | — |
 | 字段 | `static readonly StringName InitializeSpatial2DPool` | — |
 | 字段 | `static readonly StringName IsFadeChannelPlaying` | — |
@@ -564,6 +566,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName OnAudioProcess` | — |
 | 字段 | `static readonly StringName OnAudioReady` | — |
 | 字段 | `static readonly StringName PlaySfx` | — |
+| 字段 | `static readonly StringName ReadEffectiveMuteState` | — |
 | 字段 | `static readonly StringName RegisterAmbient` | — |
 | 字段 | `static readonly StringName RegisterBgm` | — |
 | 字段 | `static readonly StringName RegisterSfx` | — |
@@ -586,6 +589,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName StopFadeChannel` | — |
 | 字段 | `static readonly StringName SuspendActivePlayers` | — |
 | 字段 | `static readonly StringName SuspendActiveSpatialPlayers` | — |
+| 字段 | `static readonly StringName SyncMuteStateFromAudioServer` | — |
 | 字段 | `static readonly StringName ToggleMute` | — |
 | 字段 | `static readonly StringName TryLoadAmbient` | — |
 | 字段 | `static readonly StringName TryLoadBgm` | — |
@@ -600,12 +604,17 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _ambientPlayer` | — |
+| 字段 | `static readonly StringName _hasExplicitMuteRequest` | — |
 | 字段 | `static readonly StringName _initialized` | — |
+| 字段 | `static readonly StringName _isMuted` | — |
+| 字段 | `static readonly StringName _lastNotifiedMuted` | — |
+| 字段 | `static readonly StringName _lastProcessTimestamp` | — |
 | 字段 | `static readonly StringName _livenessWatchdogElapsed` | — |
 | 字段 | `static readonly StringName _musicPlayers` | — |
 | 字段 | `static readonly StringName _sfxPool` | — |
 | 字段 | `static readonly StringName _spatial2DChannelGroups` | — |
 | 字段 | `static readonly StringName _spatial2DPool` | — |
+| 字段 | `static readonly StringName _warnedDisabledSpatialPan` | — |
 | 字段 | `static readonly StringName AdmittedCueCount` | — |
 | 字段 | `static readonly StringName AmbientPlayer` | — |
 | 字段 | `static readonly StringName IsMuted` | — |
@@ -1011,6 +1020,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName SetCameraImmediate` | — |
 | 字段 | `static readonly StringName SetInputBlocked` | — |
 | 字段 | `static readonly StringName SetSpeedScales` | — |
+| 字段 | `static readonly StringName ShouldHandleActiveDragMotionInInput` | — |
 | 字段 | `static readonly StringName ShouldIgnoreWheelInput` | — |
 | 字段 | `static readonly StringName ShouldSuppressEdgePan` | — |
 | 字段 | `static readonly StringName ShouldSuppressKeyboardPan` | — |
@@ -2572,7 +2582,7 @@ Godot 引擎的暂停处理器，响应暂停栈状态变化并控制 `SceneTree
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotPauseHandler(SceneTree tree)` | 创建 Godot 暂停处理器。 |
-| 构造函数 | `GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger)` | Godot 引擎的暂停处理器，响应暂停栈状态变化并控制 `SceneTree.Paused`， 同时支持通过 `GodotPauseHandler.BindGroup(PauseGroup, Node, ProcessModeEnum, ProcessModeEnum?, bool)` 将任意 `PauseGroup` 映射到特定 `Node` 的 `Node.ProcessMode`。 |
+| 构造函数 | `GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger)` | 创建 Godot 暂停处理器，并在对应 `SceneTree` 尚未登记主处理器时自动记录弱引用映射以便运行时复用去重。 |
 | 属性 | `int Priority { get; }` | 处理器优先级 |
 | 方法 | `bool UnbindGroup(PauseGroup group, Node node)` | 解除指定节点在目标暂停组上的绑定。 返回：成功找到并解除返回 `true`。 |
 | 方法 | `IDisposable BindGroup(PauseGroup group, Node node, Node.ProcessModeEnum pausedMode, Node.ProcessModeEnum? resumedMode, bool currentlyPaused)` | 将指定节点绑定到目标暂停组；当该组进入暂停态时将节点切换至 `pausedMode`，恢复时还原至 `resumedMode`。 返回：用于解除该组绑定的句柄。 |
@@ -3448,11 +3458,11 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 Godot 特化的全异步文件存储实现，支持 `res://`、`user://` 与普通物理文件路径， 支持按 key 细粒度锁保证线程安全，持久化写入先写临时文件再原子替换目标文件。
 
-> `res://` 仅用于只读打包资源，且所有 `res://` 存在性检查、文本读取与目录列举均在首次异步等待前 直接在调用方的 Godot 线程同步完成，绝不在 `ConfigureAwait(false)` 之后跨线程调用 Godot 原生 `FileAccess` 或 `DirAccess`。 存档与设置应使用 `user://`；`user://` 同样在首次异步等待前于调用线程解析为物理路径，再交由托管文件系统执行异步 I/O。
+> `res://` 仅用于只读打包资源，且所有 `res://` 存在性检查、文本读取与目录列举均在首次异步等待前 直接在调用方的 Godot 线程同步完成，绝不在 `ConfigureAwait(false)` 之后跨线程调用 Godot 原生 `FileAccess` 或 `DirAccess`。 存档与设置应使用 `user://`；公开构造函数会在创建时缓存 `user://` 物理根目录并在后续调用中通过纯托管路径拼接解析， 确保从后台线程池延续（`ConfigureAwait(false)` / `Task.Run`）发起的 `user://` 读写不再跨线程调用 `ProjectSettings.GlobalizePath(string)`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 初始化 Godot 文件存储。 |
+| 构造函数 | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 初始化 Godot 文件存储，并在 Godot 原生运行时可用时立即缓存 `user://` 物理根目录。 |
 | 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -4462,13 +4472,14 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `bool IsScrollWheelButton(MouseButton button)` | 判断鼠标按键是否为滚轮滚动事件（纯托管辅助）。 返回：属于上下左右滚轮时返回 `true`。 |
 | 方法 | `bool ShouldDismissOnCancelInput(bool dismissOnCancel, bool isCancelInput)` | 评估键盘/手柄取消输入是否应关闭浮层（纯托管可测试决策函数），与 `GodotAnchoredPopover.DismissOnOutsideClick` 解耦。 返回：应关闭浮层时返回 `true`。 |
 | 方法 | `bool ShouldDismissOnOutsideMouseButton(MouseButton button, bool dismissOnOutsideClick, bool dismissOnOutsideScroll)` | 判断浮层外部的鼠标按键事件是否应触发关闭（纯托管可测试决策函数）。 滚轮事件受 `dismissOnOutsideScroll` 控制，其余按键受 `dismissOnOutsideClick` 控制。 返回：应关闭浮层时返回 `true`。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Dismiss()` | 隐藏浮层并触发 `GodotAnchoredPopover.Dismissed` 事件。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void ShowAnchoredTo(Control anchor)` | 相对于指定锚点控件显示并自动定位浮层；锚点已释放或未入树时安全忽略。 |
-| 方法 | `void ShowAtAnchorRect(Rect2 anchorRect)` | 相对于指定全局矩形显示并自动定位浮层。 |
+| 方法 | `void ShowAtAnchorRect(Rect2 anchorRect)` | 相对于指定全局矩形显示并自动定位浮层，并在首帧容器排序收敛后执行受代次保护的延迟二次夹取。 |
 | 事件 | `event EventHandler? Dismissed` | 当浮层被关闭隐藏时触发。 |
 
 ### `GodotAnchoredPopover.GodotInternal` {#type-gframework-godot-ui-godotanchoredpopover-godotinternal}
@@ -4489,10 +4500,14 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ApplyAnchoredLayout` | — |
 | 字段 | `static readonly StringName Dismiss` | — |
 | 字段 | `static readonly StringName IsScrollWheelButton` | — |
+| 字段 | `static readonly StringName ReclampAfterLayoutPass` | — |
+| 字段 | `static readonly StringName ShouldApplyDeferredReclamp` | — |
 | 字段 | `static readonly StringName ShouldDismissOnCancelInput` | — |
 | 字段 | `static readonly StringName ShouldDismissOnOutsideMouseButton` | — |
 | 字段 | `static readonly StringName ShowAnchoredTo` | — |
@@ -4505,6 +4520,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _showGeneration` | — |
 | 字段 | `static readonly StringName AnchorGap` | — |
 | 字段 | `static readonly StringName DismissOnCancel` | — |
 | 字段 | `static readonly StringName DismissOnOutsideClick` | — |

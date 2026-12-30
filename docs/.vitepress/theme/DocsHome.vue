@@ -15,7 +15,7 @@ const copy = computed(() =>
   zh.value
     ? {
         version: 'v5.3.0',
-        versionNote: '.NET 10 单基线 · 离线 NuGet AI 技能 · 8 项 Roslyn 自动修复 · gft 2.3.1 →',
+        versionNote: '.NET 10 单基线 · 离线 NuGet AI 技能 · 8 项 Roslyn 自动修复 · gft 2.3.2 →',
         heading: '为你的 C# 与 Godot 4 游戏，搭一套顺手的模块骨架',
         description:
           '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零反射的 .NET 10 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
@@ -99,7 +99,7 @@ const copy = computed(() =>
             nodes: [
               ['Source Generators', '零运行时 DLL · 配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
               ['Analyzers & CodeFixes', '8 项自动修复 · 99 条 GF_* 规则 · GodotGameStrict 预设', '/analyzers/'],
-              ['Developer Tools', 'gframework-game-tools 2.3.1 (gft) · 离线 NuGet AI 技能', '/tools/']
+              ['Developer Tools', 'gframework-game-tools 2.3.2 (gft) · 离线 NuGet AI 技能', '/tools/']
             ]
           }
         ],
@@ -150,7 +150,7 @@ const copy = computed(() =>
       }
     : {
         version: 'v5.3.0',
-        versionNote: '.NET 10 baseline · Offline NuGet AI skills · 8 Roslyn CodeFixes · gft 2.3.1 →',
+        versionNote: '.NET 10 baseline · Offline NuGet AI skills · 8 Roslyn CodeFixes · gft 2.3.2 →',
         heading: 'Modular C# architecture for Godot 4 and .NET games',
         description:
           'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a zero-reflection .NET 10 NativeAOT core and compose only the layers your game needs.',
@@ -234,7 +234,7 @@ const copy = computed(() =>
             nodes: [
               ['Source Generators', 'Zero Runtime DLLs · Config · CQRS · Godot Bindings', '/source-generators/'],
               ['Analyzers & CodeFixes', '8 CodeFixes · 99 GF_* Rules · GodotGameStrict Preset', '/analyzers/'],
-              ['Developer Tools', 'gframework-game-tools 2.3.1 (gft) · Offline NuGet AI Skills', '/tools/']
+              ['Developer Tools', 'gframework-game-tools 2.3.2 (gft) · Offline NuGet AI Skills', '/tools/']
             ]
           }
         ],

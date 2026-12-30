@@ -187,9 +187,24 @@ public sealed class AudioWave1EnhancementsTests
         });
 
         var bgmOnly = AudioCueCatalog.LoadFromJson("""{"schemaVersion":1,"bgm":[{"trackId":"Boss","path":"res://boss.mp3"}]}""");
+        // 验证 cues 同步支持 id 兜底以及 variants -> paths -> path 首个非空源优先级，避免门禁通过但运行期无流静音。
+        var cueFallback = AudioCueCatalog.LoadFromJson(
+            """
+            {
+              "schemaVersion": 1,
+              "cues": [
+                {"cueId": "CuePaths", "paths": ["res://audio/sfx/a.wav"], "path": "res://audio/sfx/ignored.wav"},
+                {"id": "LegacyCue", "path": "res://audio/sfx/legacy.wav"}
+              ]
+            }
+            """);
         Assert.Multiple(() =>
         {
             Assert.That(bgmOnly.BgmCount, Is.EqualTo(1));
+            Assert.That(cueFallback.TryGetDefinition("CuePaths", out var cuePathsDef), Is.True);
+            Assert.That(cuePathsDef!.VariantPaths, Is.EqualTo((string[])["res://audio/sfx/a.wav"]));
+            Assert.That(cueFallback.TryGetDefinition("LegacyCue", out var legacyCueDef), Is.True);
+            Assert.That(legacyCueDef!.VariantPaths, Is.EqualTo((string[])["res://audio/sfx/legacy.wav"]));
             Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":1,"bgm":{}}"""));
             Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":1,"ambient":[{}]}"""));
         });
@@ -543,6 +558,90 @@ public sealed class AudioWave1EnhancementsTests
             Assert.That(logicalGroup, Is.EqualTo(AudioVoiceGroups.Interface));
             Assert.That(request.PitchScaleBias, Is.EqualTo(0.30f).Within(0.0001f));
             Assert.That(request.Pan, Is.EqualTo(0.5f).Within(0.0001f));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioService" /> 的非缩放真实时钟步进（<c>Engine.TimeScale == 0</c> 下不冻结）
+    ///     与未启用 2D 空间池时的一次性声像警告去重逻辑。
+    /// </summary>
+    [Test]
+    public void GodotAudioService_UnscaledDeltaAndDisabledSpatialPanWarning_Should_EnforceContracts()
+    {
+        const long freq = 1_000_000L;
+        var normalDt = GodotAudioService.ComputeUnscaledDeltaSeconds(1_000_000L, 1_016_000L, freq, fallbackDeltaSeconds: 0d);
+        var clampedHitchDt = GodotAudioService.ComputeUnscaledDeltaSeconds(1_000_000L, 3_500_000L, freq, fallbackDeltaSeconds: 0d);
+        var firstFrameFallback = GodotAudioService.ComputeUnscaledDeltaSeconds(0L, 1_000_000L, freq, fallbackDeltaSeconds: 0.016d);
+        var firstFrameZeroScale = GodotAudioService.ComputeUnscaledDeltaSeconds(0L, 1_000_000L, freq, fallbackDeltaSeconds: 0d);
+        var nonMonotonicDt = GodotAudioService.ComputeUnscaledDeltaSeconds(2_000_000L, 1_000_000L, freq, fallbackDeltaSeconds: 0.016d);
+
+        var warned = false;
+        var warnCentered = GodotAudioService.ShouldWarnDisabledSpatialPan(0f, enableSpatial2DPool: false, ref warned);
+        var warnEnabledPool = GodotAudioService.ShouldWarnDisabledSpatialPan(0.6f, enableSpatial2DPool: true, ref warned);
+        var warnFirstDisabled = GodotAudioService.ShouldWarnDisabledSpatialPan(-0.5f, enableSpatial2DPool: false, ref warned);
+        var warnSecondDisabled = GodotAudioService.ShouldWarnDisabledSpatialPan(0.8f, enableSpatial2DPool: false, ref warned);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(normalDt, Is.EqualTo(0.016f).Within(0.0001f));
+            Assert.That(clampedHitchDt, Is.EqualTo(0.25f).Within(0.0001f));
+            Assert.That(firstFrameFallback, Is.EqualTo(0.016f).Within(0.0001f));
+            Assert.That(firstFrameZeroScale, Is.Zero);
+            Assert.That(nonMonotonicDt, Is.Zero);
+
+            Assert.That(warnCentered, Is.False);
+            Assert.That(warnEnabledPool, Is.False);
+            Assert.That(warnFirstDisabled, Is.True);
+            Assert.That(warned, Is.True);
+            Assert.That(warnSecondDisabled, Is.False);
+            Assert.That(new GodotAudioServiceOptions().EnableSpatial2DPool, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioService" /> 的入树前显式静音保留写回、只读 <c>IsMuted</c> 不吞事件
+    ///     以及外部改写主总线后的静音状态对齐逻辑。
+    /// </summary>
+    [Test]
+    public void GodotAudioService_MuteStartupAndExternalReconciliation_Should_PreserveRequestsAndEvents()
+    {
+        var lastNotifiedMuted = false;
+        var cachedMuted = false;
+        var liveReadBeforeSync = GodotAudioService.ReadEffectiveMuteState(cachedMuted, hasLiveBus: true, liveBusMuted: true);
+        var externalMuteChanged = GodotAudioService.ReconcileExternalMuteState(
+            ref lastNotifiedMuted, ref cachedMuted, hasLiveBus: true, liveBusMuted: true);
+        var externalMuteSecondCheck = GodotAudioService.ReconcileExternalMuteState(
+            ref lastNotifiedMuted, ref cachedMuted, hasLiveBus: true, liveBusMuted: true);
+        var noBusCheck = GodotAudioService.ReconcileExternalMuteState(
+            ref lastNotifiedMuted, ref cachedMuted, hasLiveBus: false, liveBusMuted: false);
+
+        var startupExplicitMute = GodotAudioService.ResolveInitialMuteState(
+            hasExplicitMuteRequest: true, requestedMuted: true, liveBusMuted: false, out var shouldWriteStartupMute);
+        var startupInheritBus = GodotAudioService.ResolveInitialMuteState(
+            hasExplicitMuteRequest: false, requestedMuted: false, liveBusMuted: true, out var shouldWriteInherited);
+
+        var unmuteAfterExternalMute = GodotAudioService.EvaluateSetMutedTransition(
+            lastNotifiedMuted: false, hasLiveBus: true, liveBusMuted: true, targetMuted: false);
+        var confirmExternalMute = GodotAudioService.EvaluateSetMutedTransition(
+            lastNotifiedMuted: false, hasLiveBus: true, liveBusMuted: true, targetMuted: true);
+        var alreadySynced = GodotAudioService.EvaluateSetMutedTransition(
+            lastNotifiedMuted: true, hasLiveBus: true, liveBusMuted: true, targetMuted: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(liveReadBeforeSync, Is.True);
+            Assert.That(externalMuteChanged, Is.True);
+            Assert.That(lastNotifiedMuted, Is.True);
+            Assert.That(cachedMuted, Is.True);
+            Assert.That(externalMuteSecondCheck, Is.False);
+            Assert.That(noBusCheck, Is.False);
+            Assert.That(startupExplicitMute, Is.True);
+            Assert.That(shouldWriteStartupMute, Is.True);
+            Assert.That(startupInheritBus, Is.True);
+            Assert.That(shouldWriteInherited, Is.False);
+            Assert.That(unmuteAfterExternalMute, Is.EqualTo((true, true)));
+            Assert.That(confirmExternalMute, Is.EqualTo((true, true)));
+            Assert.That(alreadySynced, Is.EqualTo((false, false)));
         });
     }
 }
