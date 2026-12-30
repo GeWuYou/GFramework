@@ -32,7 +32,13 @@ from .config_models import (
     UiLayoutConfig,
     UiThemeConfig,
 )
-from .docs_gate import DEFAULT_ENTRYPOINT_DOCS, DEFAULT_REPO_PATH_PREFIXES, DocsSsotRule
+from .docs_gate import (
+    DEFAULT_ENTRYPOINT_DOCS,
+    DEFAULT_REPO_PATH_PREFIXES,
+    DEFAULT_SKIP_DIR_SEGMENTS,
+    DocsSsotRule,
+    _normalize_skip_dir_segments,
+)
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
 from .ui_chrome_gate import NineSliceAssetSpec
 
@@ -497,6 +503,7 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "banned_stale_terms", "expected_gate_ranges", "check_ci_wheel_parity",
             "check_editorconfig_parity", "check_orphan_docs", "orphan_allowlist",
             "check_ai_index_offline", "fail_on_warnings", "disabled_rules",
+            "skip_dir_segments",
         },
         "gates.docs",
     )
@@ -641,6 +648,13 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             check_ai_index_offline=_expect_bool(doc_tbl.get("check_ai_index_offline", True), "gates.docs.check_ai_index_offline"),
             fail_on_warnings=_expect_bool(doc_tbl.get("fail_on_warnings", False), "gates.docs.fail_on_warnings"),
             disabled_rules=_expect_str_tuple(doc_tbl["disabled_rules"], "gates.docs.disabled_rules") if "disabled_rules" in doc_tbl else (),
+            skip_dir_segments=(
+                _normalize_skip_dir_segments(
+                    _expect_str_tuple(doc_tbl["skip_dir_segments"], "gates.docs.skip_dir_segments", allow_single_str=True)
+                )
+                if "skip_dir_segments" in doc_tbl
+                else DEFAULT_SKIP_DIR_SEGMENTS
+            ),
         ),
     )
 

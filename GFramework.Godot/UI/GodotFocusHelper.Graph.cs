@@ -539,69 +539,101 @@ public static partial class GodotFocusHelper
         }
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Manages live Godot Viewport GuiFocusChanged signal lifecycle.")]
-    private sealed class FocusScrollViewportTrackingHandle : IDisposable
+    /// <summary>
+    ///     为 <see cref="FocusScrollViewportTrackingSession" /> 提供宿主信号挂载、视口附加与有效性查询抽象（纯托管可测试边界）。
+    /// </summary>
+    internal interface IFocusScrollViewportAdapter
     {
-        private readonly ScrollContainer _scrollContainer;
-        private Viewport? _viewport;
+        /// <summary>获取目标滚动容器实例当前是否仍有效。</summary>
+        bool IsContainerValid
+        {
+            get;
+        }
+
+        /// <summary>订阅容器的 <c>TreeEntered</c> 信号。</summary>
+        /// <param name="handler">入树回调。</param>
+        void SubscribeTreeEntered(Action handler);
+
+        /// <summary>取消订阅容器的 <c>TreeEntered</c> 信号。</summary>
+        /// <param name="handler">入树回调。</param>
+        void UnsubscribeTreeEntered(Action handler);
+
+        /// <summary>订阅容器的 <c>TreeExiting</c> 信号。</summary>
+        /// <param name="handler">离树回调。</param>
+        void SubscribeTreeExiting(Action handler);
+
+        /// <summary>取消订阅容器的 <c>TreeExiting</c> 信号。</summary>
+        /// <param name="handler">离树回调。</param>
+        void UnsubscribeTreeExiting(Action handler);
+
+        /// <summary>尝试将焦点变更监听挂载到容器当前所属视口。</summary>
+        /// <returns>挂载成功时返回 <see langword="true" />；容器尚未获得有效视口时返回 <see langword="false" />。</returns>
+        bool TryAttachViewport();
+
+        /// <summary>从当前已挂载视口解绑焦点变更监听（未挂载或视口已失效时安全空操作）。</summary>
+        void DetachViewport();
+    }
+
+    /// <summary>
+    ///     管理基于 <c>Viewport.GuiFocusChanged</c> 的滚动跟踪信号订阅与幂等释放状态机（纯托管可测试核心），
+    ///     仅对已实际订阅且仍有效的对象执行一次解绑，避免卸载时向 Godot 引擎解绑未连接的 <c>tree_entered</c> 信号。
+    /// </summary>
+    internal sealed class FocusScrollViewportTrackingSession : IDisposable
+    {
+        private readonly IFocusScrollViewportAdapter _adapter;
+        private bool _treeEnteredSubscribed;
+        private bool _treeExitingSubscribed;
+        private bool _viewportAttached;
         private bool _disposed;
 
-        /// <summary>初始化基于 <c>Viewport.GuiFocusChanged</c> 的事件驱动滚动跟踪句柄。</summary>
-        /// <param name="scrollContainer">目标滚动容器。</param>
-        /// <param name="viewport">容器当前所属视口（未入树时为 <see langword="null" />，入树后延迟挂载）。</param>
-        public FocusScrollViewportTrackingHandle(ScrollContainer scrollContainer, Viewport? viewport)
+        /// <summary>初始化滚动跟踪信号生命周期状态机。</summary>
+        /// <param name="adapter">底层容器与视口信号适配器。</param>
+        /// <param name="attachViewportImmediately">是否在构造时立即尝试挂载视口。</param>
+        public FocusScrollViewportTrackingSession(
+            IFocusScrollViewportAdapter adapter,
+            bool attachViewportImmediately)
         {
-            _scrollContainer = scrollContainer;
-            _scrollContainer.TreeExiting += OnTreeExiting;
-            if (viewport is not null && GodotObject.IsInstanceValid(viewport))
+            ArgumentNullException.ThrowIfNull(adapter);
+            _adapter = adapter;
+            _adapter.SubscribeTreeExiting(HandleTreeExiting);
+            _treeExitingSubscribed = true;
+
+            if (attachViewportImmediately && _adapter.TryAttachViewport())
             {
-                AttachViewport(viewport);
+                _viewportAttached = true;
             }
             else
             {
-                _scrollContainer.TreeEntered += OnTreeEntered;
+                _adapter.SubscribeTreeEntered(HandleTreeEntered);
+                _treeEnteredSubscribed = true;
             }
         }
 
-        private void AttachViewport(Viewport viewport)
-        {
-            _viewport = viewport;
-            _viewport.GuiFocusChanged += OnGuiFocusChanged;
-        }
+        /// <summary>获取当前跟踪会话是否已释放。</summary>
+        public bool IsDisposed => _disposed;
 
-        private void OnTreeEntered()
+        /// <summary>响应容器入树事件：解绑一次性的 <c>TreeEntered</c> 订阅并尝试挂载视口。</summary>
+        public void HandleTreeEntered()
         {
-            if (_disposed || !GodotObject.IsInstanceValid(_scrollContainer))
+            if (_disposed || !_adapter.IsContainerValid)
             {
                 return;
             }
 
-            _scrollContainer.TreeEntered -= OnTreeEntered;
-            var viewport = _scrollContainer.GetViewport();
-            if (viewport is not null && GodotObject.IsInstanceValid(viewport))
+            if (_treeEnteredSubscribed)
             {
-                AttachViewport(viewport);
+                _treeEnteredSubscribed = false;
+                _adapter.UnsubscribeTreeEntered(HandleTreeEntered);
+            }
+
+            if (!_viewportAttached && _adapter.TryAttachViewport())
+            {
+                _viewportAttached = true;
             }
         }
 
-        private void OnGuiFocusChanged(Control? focusedControl)
-        {
-            if (_disposed ||
-                focusedControl is null ||
-                !GodotObject.IsInstanceValid(focusedControl) ||
-                !GodotObject.IsInstanceValid(_scrollContainer) ||
-                !_scrollContainer.IsInsideTree())
-            {
-                return;
-            }
-
-            if (_scrollContainer.IsAncestorOf(focusedControl))
-            {
-                _scrollContainer.EnsureControlVisible(focusedControl);
-            }
-        }
-
-        private void OnTreeExiting() => Dispose();
+        /// <summary>响应容器离树事件并释放全部活动订阅。</summary>
+        public void HandleTreeExiting() => Dispose();
 
         /// <inheritdoc />
         public void Dispose()
@@ -612,18 +644,128 @@ public static partial class GodotFocusHelper
             }
 
             _disposed = true;
-            if (GodotObject.IsInstanceValid(_scrollContainer))
+            var containerValid = _adapter.IsContainerValid;
+
+            if (_treeEnteredSubscribed)
             {
-                _scrollContainer.TreeEntered -= OnTreeEntered;
-                _scrollContainer.TreeExiting -= OnTreeExiting;
+                _treeEnteredSubscribed = false;
+                if (containerValid)
+                {
+                    _adapter.UnsubscribeTreeEntered(HandleTreeEntered);
+                }
             }
 
-            if (_viewport is not null && GodotObject.IsInstanceValid(_viewport))
+            if (_treeExitingSubscribed)
             {
-                _viewport.GuiFocusChanged -= OnGuiFocusChanged;
+                _treeExitingSubscribed = false;
+                if (containerValid)
+                {
+                    _adapter.UnsubscribeTreeExiting(HandleTreeExiting);
+                }
             }
 
-            _viewport = null;
+            if (_viewportAttached)
+            {
+                _viewportAttached = false;
+                _adapter.DetachViewport();
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Manages live Godot Viewport GuiFocusChanged signal lifecycle.")]
+    private sealed class FocusScrollViewportTrackingHandle : IDisposable
+    {
+        private readonly FocusScrollViewportTrackingSession _session;
+
+        /// <summary>初始化基于 <c>Viewport.GuiFocusChanged</c> 的事件驱动滚动跟踪句柄。</summary>
+        /// <param name="scrollContainer">目标滚动容器。</param>
+        /// <param name="viewport">容器当前所属视口（未入树时为 <see langword="null" />，入树后延迟挂载）。</param>
+        public FocusScrollViewportTrackingHandle(ScrollContainer scrollContainer, Viewport? viewport)
+        {
+            var adapter = new GodotViewportAdapter(scrollContainer, viewport);
+            _session = new FocusScrollViewportTrackingSession(
+                adapter,
+                attachViewportImmediately: viewport is not null && GodotObject.IsInstanceValid(viewport));
+            adapter.BindSession(_session);
+        }
+
+        /// <inheritdoc />
+        public void Dispose() => _session.Dispose();
+
+        private sealed class GodotViewportAdapter(ScrollContainer scrollContainer, Viewport? initialViewport)
+            : IFocusScrollViewportAdapter
+        {
+            private readonly ScrollContainer _scrollContainer = scrollContainer;
+            private Viewport? _initialViewport = initialViewport;
+            private Viewport? _viewport;
+            private FocusScrollViewportTrackingSession? _session;
+
+            /// <summary>获取关联的 <see cref="ScrollContainer" /> 原生实例当前是否仍有效。</summary>
+            public bool IsContainerValid => GodotObject.IsInstanceValid(_scrollContainer);
+
+            /// <summary>在构造完成后绑定所属会话，以便 <c>GuiFocusChanged</c> 回调在释放后立即短路退出。</summary>
+            /// <param name="session">管理本适配器生命周期的滚动跟踪会话。</param>
+            public void BindSession(FocusScrollViewportTrackingSession session) => _session = session;
+
+            /// <inheritdoc />
+            public void SubscribeTreeEntered(Action handler) => _scrollContainer.TreeEntered += handler;
+
+            /// <inheritdoc />
+            public void UnsubscribeTreeEntered(Action handler) => _scrollContainer.TreeEntered -= handler;
+
+            /// <inheritdoc />
+            public void SubscribeTreeExiting(Action handler) => _scrollContainer.TreeExiting += handler;
+
+            /// <inheritdoc />
+            public void UnsubscribeTreeExiting(Action handler) => _scrollContainer.TreeExiting -= handler;
+
+            /// <inheritdoc />
+            public bool TryAttachViewport()
+            {
+                var candidate = _initialViewport;
+                _initialViewport = null;
+                if (candidate is null || !GodotObject.IsInstanceValid(candidate))
+                {
+                    candidate = _scrollContainer.IsInsideTree() ? _scrollContainer.GetViewport() : null;
+                }
+
+                if (candidate is null || !GodotObject.IsInstanceValid(candidate))
+                {
+                    return false;
+                }
+
+                _viewport = candidate;
+                _viewport.GuiFocusChanged += OnGuiFocusChanged;
+                return true;
+            }
+
+            /// <inheritdoc />
+            public void DetachViewport()
+            {
+                var viewport = _viewport;
+                _viewport = null;
+                if (viewport is not null && GodotObject.IsInstanceValid(viewport))
+                {
+                    viewport.GuiFocusChanged -= OnGuiFocusChanged;
+                }
+            }
+
+            private void OnGuiFocusChanged(Control? focusedControl)
+            {
+                if (_session is { IsDisposed: true } ||
+                    focusedControl is null ||
+                    !GodotObject.IsInstanceValid(focusedControl) ||
+                    !GodotObject.IsInstanceValid(_scrollContainer) ||
+                    !_scrollContainer.IsInsideTree())
+                {
+                    return;
+                }
+
+                if (_scrollContainer.IsAncestorOf(focusedControl))
+                {
+                    _scrollContainer.EnsureControlVisible(focusedControl);
+                }
+            }
         }
     }
 

@@ -28,7 +28,8 @@ public static class GodotControllerFamilyDetector
             return GodotControllerFamily.SteamDeck;
         }
 
-        if (ContainsAny(name, "playstation", "dualshock", "dualsense", "ps3", "ps4", "ps5", "sony", "wireless controller"))
+        // 显式品牌词缀优先于通用蓝牙名称（例如 "Xbox Wireless Controller"、"Nintendo Switch Wireless Controller"）。
+        if (ContainsAny(name, "playstation", "dualshock", "dualsense", "ps3", "ps4", "ps5", "sony"))
         {
             return GodotControllerFamily.PlayStation;
         }
@@ -43,36 +44,51 @@ public static class GodotControllerFamilyDetector
             return GodotControllerFamily.Xbox;
         }
 
-        return DetectFromGuid(guid);
+        var guidFamily = DetectFromGuid(guid);
+        if (guidFamily != GodotControllerFamily.GenericGamepad)
+        {
+            return guidFamily;
+        }
+
+        // 无品牌前缀且无已知厂商 VID 时，裸 "Wireless Controller" 常见于蓝牙模式下的 Sony DualShock / DualSense。
+        if (name.Length > 0 && ContainsAny(name, "wireless controller"))
+        {
+            return GodotControllerFamily.PlayStation;
+        }
+
+        return GodotControllerFamily.GenericGamepad;
     }
 
     private static GodotControllerFamily DetectFromGuid(string guid)
     {
-        if (guid.Length == 0)
+        // Standard SDL GUID layout encodes bus+CRC in hex chars 0..7 and little-endian USB VID in chars 8..11.
+        if (guid.Length < 12)
         {
             return GodotControllerFamily.GenericGamepad;
         }
 
+        var vid = guid.AsSpan(8, 4);
+
         // Valve USB VID 0x28DE (little-endian "de28" in SDL GUID)
-        if (guid.Contains("de28", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("de28".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             return GodotControllerFamily.SteamDeck;
         }
 
         // Sony USB VID 0x054C ("4c05")
-        if (guid.Contains("4c05", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("4c05".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             return GodotControllerFamily.PlayStation;
         }
 
         // Nintendo USB VID 0x057E ("7e05")
-        if (guid.Contains("7e05", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("7e05".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             return GodotControllerFamily.Nintendo;
         }
 
         // Microsoft USB VID 0x045E ("5e04")
-        if (guid.Contains("5e04", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("5e04".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             return GodotControllerFamily.Xbox;
         }

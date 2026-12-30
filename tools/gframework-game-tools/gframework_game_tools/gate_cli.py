@@ -698,6 +698,7 @@ def run_check_docs(
         check_ai_index_offline=dc.check_ai_index_offline if dc is not None else True,
         fail_on_warnings=fail_on_warnings if fail_on_warnings is not None else (dc.fail_on_warnings if dc is not None else False),
         disabled_rules=dc.disabled_rules if dc is not None else (),
+        skip_dir_segments=dc.skip_dir_segments if dc is not None else docs_gate.DEFAULT_SKIP_DIR_SEGMENTS,
     )
     diags, stats = docs_gate.check_docs_gate(effective_root, gate_cfg)
     failed = stats["errors"] > 0 or (gate_cfg.fail_on_warnings and stats["warnings"] > 0)

@@ -11,6 +11,7 @@ from pathlib import Path
 from .docs_gate import (
     DEFAULT_ENTRYPOINT_DOCS,
     DEFAULT_REPO_PATH_PREFIXES,
+    DEFAULT_SKIP_DIR_SEGMENTS,
     DocsSsotRule,
 )
 from .export import EXPORT_PROFILES
@@ -235,6 +236,7 @@ class DocsGateSectionConfig:
     check_ai_index_offline: bool = True
     fail_on_warnings: bool = False
     disabled_rules: tuple[str, ...] = ()
+    skip_dir_segments: tuple[str, ...] = DEFAULT_SKIP_DIR_SEGMENTS
 
 
 @dataclass(frozen=True)

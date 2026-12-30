@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gframework-game-tools"
-version = "2.3.0"
+version = "2.3.1"
 description = "Framework-neutral Godot/.NET game build, quality gate, localization, UI/audio verification, export, and release CLI toolkit."
 readme = "README.md"
 license = { text = "Apache-2.0" }

@@ -434,8 +434,8 @@ class AiDiscoveryAndSyncV221Tests(unittest.TestCase):
         self.assertNotIn("GeWuYou.GFramework.Godot.Vfx", when_not_section)
         self.assertIn("GeWuYou.GFramework.Ecs.Arch", when_not_section)
 
-    def test_package_version_is_2_3_0(self) -> None:
-        self.assertEqual(__version__, "2.3.0")
+    def test_package_version_is_2_3_1(self) -> None:
+        self.assertEqual(__version__, "2.3.1")
 
 
 if __name__ == "__main__":
