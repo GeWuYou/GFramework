@@ -2933,6 +2933,50 @@ public class SchemaConfigGeneratorTests
     }
 
     /// <summary>
+    ///     验证子目录同名 schema 消歧时会保留显式声明的 <c>x-gframework-config-path</c>（即使其值与原始表名相同），
+    ///     而未显式声明该元数据的冲突 schema 仍按子目录消歧配置路径。
+    /// </summary>
+    [Test]
+    public void Run_Should_Preserve_Explicit_Config_Relative_Path_During_Subdirectory_Disambiguation()
+    {
+        const string explicitPathSchema = """
+                                          {
+                                            "type": "object",
+                                            "x-gframework-config-path": "monster",
+                                            "required": ["id"],
+                                            "properties": {
+                                              "id": { "type": "integer" }
+                                            }
+                                          }
+                                          """;
+
+        const string defaultPathSchema = """
+                                         {
+                                           "type": "object",
+                                           "required": ["id"],
+                                           "properties": {
+                                             "id": { "type": "integer" }
+                                           }
+                                         }
+                                         """;
+
+        var generatedSources = RunAndCollectGeneratedSources(
+            ConfigRuntimeSource,
+            ("schemas/a/monster.schema.json", explicitPathSchema),
+            ("schemas/b/monster.schema.json", defaultPathSchema));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                generatedSources["a.AMonsterConfigBindings.g.cs"],
+                Does.Contain("public const string ConfigRelativePath = \"monster\";"));
+            Assert.That(
+                generatedSources["b.BMonsterConfigBindings.g.cs"],
+                Does.Contain("public const string ConfigRelativePath = \"b/monster\";"));
+        });
+    }
+
+    /// <summary>
     ///     验证 integer 默认值使用 <c>TryGetInt32</c> 解析，避免超出 <see cref="int" /> 范围的默认值生成非法 C# 初始化表达式。
     /// </summary>
     [Test]

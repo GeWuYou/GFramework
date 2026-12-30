@@ -63,6 +63,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="KeyPropertyName">生成配置类型中的主键属性名。</param>
     /// <param name="TableRegistrationName">运行时注册名。</param>
     /// <param name="ConfigRelativePath">配置目录相对路径。</param>
+    /// <param name="HasExplicitConfigRelativePath">是否通过 <c>x-gframework-config-path</c> 显式指定了配置目录相对路径。</param>
     /// <param name="SchemaRelativePath">Schema 文件相对路径。</param>
     /// <param name="Title">根标题元数据。</param>
     /// <param name="Description">根描述元数据。</param>
@@ -78,6 +79,7 @@ public sealed partial class SchemaConfigGenerator
         string KeyPropertyName,
         string TableRegistrationName,
         string ConfigRelativePath,
+        bool HasExplicitConfigRelativePath,
         string SchemaRelativePath,
         string? Title,
         string? Description,

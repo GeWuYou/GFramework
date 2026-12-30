@@ -220,6 +220,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             idProperty!,
             schemaBaseName,
             configRelativePath.Path!,
+            configRelativePath.IsExplicit,
             schemaDirectory));
     }
 
@@ -301,6 +302,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="idProperty">Validated required key property.</param>
     /// <param name="schemaBaseName">Normalized schema base name.</param>
     /// <param name="configRelativePath">Resolved config-relative directory path.</param>
+    /// <param name="hasExplicitConfigRelativePath">Whether <c>x-gframework-config-path</c> was explicitly declared.</param>
     /// <param name="schemaDirectory">Normalized MSBuild schema root directory.</param>
     /// <returns>Completed schema file model used by source emission.</returns>
     private static SchemaFileSpec CreateSchemaFileSpec(
@@ -311,6 +313,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         SchemaPropertySpec idProperty,
         string schemaBaseName,
         string configRelativePath,
+        bool hasExplicitConfigRelativePath,
         string schemaDirectory)
     {
         return new SchemaFileSpec(
@@ -324,6 +327,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             idProperty.PropertyName,
             schemaBaseName,
             configRelativePath,
+            hasExplicitConfigRelativePath,
             GetSchemaRelativePath(filePath, schemaDirectory),
             TryGetMetadataString(root, "title"),
             TryGetMetadataString(root, "description"),

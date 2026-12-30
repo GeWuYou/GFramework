@@ -326,7 +326,7 @@ public sealed partial class SchemaConfigGenerator
         var disambiguatedClassName = $"{uniqueEntity}Config";
         var disambiguatedTableName = $"{uniqueEntity}Table";
         var disambiguatedConfigPath =
-            string.Equals(schema.ConfigRelativePath, schema.TableRegistrationName, StringComparison.Ordinal) &&
+            !schema.HasExplicitConfigRelativePath &&
             !string.IsNullOrEmpty(relativeSubdir)
                 ? uniqueTableName
                 : schema.ConfigRelativePath;
@@ -543,21 +543,22 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="filePath">Schema 文件路径。</param>
     /// <param name="element">Schema 顶层节点。</param>
     /// <param name="defaultRelativePath">默认配置目录。</param>
-    /// <returns>最终使用的配置目录或诊断。</returns>
-    private static (string? Path, DiagnosticInfo? Diagnostic) ResolveConfigRelativePath(
+    /// <returns>最终使用的配置目录、是否由 <c>x-gframework-config-path</c> 显式指定以及可能的诊断。</returns>
+    private static (string? Path, bool IsExplicit, DiagnosticInfo? Diagnostic) ResolveConfigRelativePath(
         string filePath,
         SimpleJsonElement element,
         string defaultRelativePath)
     {
         if (!element.TryGetProperty(ConfigPathMetadataKey, out var configPathElement))
         {
-            return (defaultRelativePath, null);
+            return (defaultRelativePath, false, null);
         }
 
         if (configPathElement.ValueKind != SimpleJsonValueKind.String)
         {
             return (
                 null,
+                false,
                 DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
                     CreateFileLocationInfo(filePath),
@@ -571,6 +572,7 @@ public sealed partial class SchemaConfigGenerator
         {
             return (
                 null,
+                false,
                 DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
                     CreateFileLocationInfo(filePath),
@@ -584,6 +586,7 @@ public sealed partial class SchemaConfigGenerator
         {
             return (
                 null,
+                false,
                 DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
                     CreateFileLocationInfo(filePath),
@@ -592,7 +595,7 @@ public sealed partial class SchemaConfigGenerator
                     "Path must be relative and cannot contain '..' segments."));
         }
 
-        return (normalizedPath, null);
+        return (normalizedPath, true, null);
     }
 
     /// <summary>
