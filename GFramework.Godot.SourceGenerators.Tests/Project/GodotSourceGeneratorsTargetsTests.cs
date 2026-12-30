@@ -130,6 +130,7 @@ public sealed class GodotSourceGeneratorsTargetsTests
         Assert.That(candidateItem, Is.Not.Null);
         Assert.That(candidateItem!.Attribute("Exclude")?.Value, Does.Contain("@(AdditionalFiles)"));
         Assert.That(candidateItem.Attribute("Exclude")?.Value, Does.Contain(".godot/**"));
+        Assert.That(candidateItem.Attribute("Exclude")?.Value, Does.Contain("addons/**"));
         Assert.That(target.Descendants(ns + "AdditionalFiles").SingleOrDefault(), Is.Not.Null);
     }
 

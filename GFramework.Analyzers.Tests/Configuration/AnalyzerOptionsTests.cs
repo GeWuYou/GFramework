@@ -3,7 +3,9 @@
 
 using System.Linq;
 using GFramework.Analyzers.Architecture;
+using GFramework.Analyzers.Determinism;
 using GFramework.Analyzers.Diagnostics;
+using GFramework.Analyzers.Godot;
 using GFramework.Analyzers.Lifecycle;
 using GFramework.Analyzers.Reflection;
 using GFramework.Analyzers.Size;
@@ -182,5 +184,44 @@ public sealed class AnalyzerOptionsTests
 
         Assert.That(diagnostics.Length, Is.EqualTo(4));
         Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.InvalidConfigurationOption, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
+    ///     Verifies invalid <c>gframework_determinism_include_namespaces</c>,
+    ///     <c>gframework_determinism_exclude_namespaces</c>, and <c>gframework_hotpath_check_input_methods</c>
+    ///     values report <c>GF_Config_001</c>.
+    /// </summary>
+    [Test]
+    public async Task InvalidDeterminismAndHotPathOptions_ReportGFConfig001()
+    {
+        const string detConfig = """
+            root = true
+            [src/**.cs]
+            gframework_determinism_include_namespaces = *.Core..Bad
+            gframework_determinism_exclude_namespaces = Invalid$Ns
+            """;
+
+        const string hotPathConfig = """
+            root = true
+            [src/**.cs]
+            gframework_hotpath_check_input_methods = maybe
+            """;
+
+        var detDiagnostics = await AnalyzerTestRunner.AnalyzeAsync<DeterminismAnalyzer>(
+            [("src/Plain.cs", "namespace Demo; public sealed class Plain { }\n")],
+            detConfig).ConfigureAwait(false);
+
+        var hotPathDiagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotProcessAllocationAnalyzer>(
+            [("src/Plain.cs", "namespace Demo; public sealed class Plain { }\n")],
+            hotPathConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(detDiagnostics, Has.Length.EqualTo(2));
+            Assert.That(detDiagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.InvalidConfigurationOption));
+            Assert.That(hotPathDiagnostics, Has.Length.EqualTo(1));
+            Assert.That(hotPathDiagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.InvalidConfigurationOption));
+            Assert.That(hotPathDiagnostics[0].GetMessage(), Does.Contain("gframework_hotpath_check_input_methods"));
+        });
     }
 }

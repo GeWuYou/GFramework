@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -15,6 +16,8 @@ namespace GFramework.Analyzers.Determinism;
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Det_001</c>, disabled by default) flagging non-deterministic wall-clock, random,
 ///     cryptographic RNG, stopwatch, GUID, and Godot random/time APIs in simulation or lockstep layers.
+///     Supports scoping via <c>gframework_determinism_include_namespaces</c>,
+///     <c>gframework_determinism_exclude_namespaces</c>, and <c>gframework_determinism_exclude_paths</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
@@ -23,7 +26,7 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
     {
         get;
-    } = [AnalyzerDiagnostics.NonDeterministicApiUsage];
+    } = [AnalyzerDiagnostics.NonDeterministicApiUsage, AnalyzerDiagnostics.InvalidConfigurationOption];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -40,32 +43,116 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        var policyCache = new ConcurrentDictionary<string, DeterminismFilterPolicy>(StringComparer.Ordinal);
+        var treePolicyCache = new ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy>();
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+
+        startContext.RegisterSyntaxTreeAction(
+            ctx => ValidateSyntaxTreeOptions(ctx, treePolicyCache, policyCache, generatedTreeCache));
+
         var symbols = KnownDeterminismSymbols.Create(startContext.Compilation);
         if (!symbols.HasAny)
         {
             return;
         }
 
-        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
-
         startContext.RegisterOperationAction(
-            ctx => AnalyzeObjectCreation(ctx, symbols, generatedTreeCache),
+            ctx => AnalyzeObjectCreation(ctx, symbols, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.ObjectCreation);
         startContext.RegisterOperationAction(
-            ctx => AnalyzePropertyReference(ctx, symbols, generatedTreeCache),
+            ctx => AnalyzePropertyReference(ctx, symbols, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.PropertyReference);
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, symbols, generatedTreeCache),
+            ctx => AnalyzeInvocation(ctx, symbols, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.Invocation);
         startContext.RegisterOperationAction(
-            ctx => AnalyzeMethodReference(ctx, symbols, generatedTreeCache),
+            ctx => AnalyzeMethodReference(ctx, symbols, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.MethodReference);
+    }
+
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+    {
+        var tree = context.Tree;
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                tree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
+        {
+            return;
+        }
+
+        var policy = GetFilterPolicy(
+            tree,
+            context.Options.AnalyzerConfigOptionsProvider,
+            treePolicyCache,
+            policyCache);
+        if (policy.InvalidEntries.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (var (optionKey, invalidValue) in policy.InvalidEntries)
+        {
+            AnalyzerOptionsReader.ReportInvalidOption(
+                context.ReportDiagnostic,
+                tree,
+                optionKey,
+                invalidValue,
+                "a valid dot-separated namespace pattern such as '*.Core' or '*.Core.*'");
+        }
+    }
+
+    private static DeterminismFilterPolicy GetFilterPolicy(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
+    {
+        if (treePolicyCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        options.TryGetValue(AnalyzerOptionKeys.DeterminismIncludeNamespaces, out var rawInclude);
+        options.TryGetValue(AnalyzerOptionKeys.DeterminismExcludeNamespaces, out var rawExclude);
+        options.TryGetValue(AnalyzerOptionKeys.DeterminismExcludePaths, out var rawExcludePaths);
+
+        DeterminismFilterPolicy resolved;
+        if (string.IsNullOrWhiteSpace(rawInclude)
+            && string.IsNullOrWhiteSpace(rawExclude)
+            && string.IsNullOrWhiteSpace(rawExcludePaths))
+        {
+            resolved = DeterminismFilterPolicy.Default;
+        }
+        else
+        {
+            var cacheKey = string.Concat(
+                rawInclude ?? string.Empty,
+                "\n",
+                rawExclude ?? string.Empty,
+                "\n",
+                rawExcludePaths ?? string.Empty);
+            resolved = policyCache.GetOrAdd(
+                cacheKey,
+                _ => DeterminismFilterPolicy.Parse(rawInclude, rawExclude, rawExcludePaths));
+        }
+
+        treePolicyCache.TryAdd(tree, resolved);
+        return resolved;
     }
 
     private static void AnalyzeObjectCreation(
         OperationAnalysisContext context,
         KnownDeterminismSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
     {
         if (context.Operation is not IObjectCreationOperation creation || creation.IsImplicit)
         {
@@ -74,7 +161,7 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
         if (TryGetForbiddenCreatedTypeName(creation.Type, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, creation.Syntax, apiName, generatedTreeCache);
+            ReportIfNotExempt(context, creation.Syntax, apiName, generatedTreeCache, treePolicyCache, policyCache);
         }
     }
 
@@ -122,7 +209,9 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
     private static void AnalyzePropertyReference(
         OperationAnalysisContext context,
         KnownDeterminismSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
     {
         if (context.Operation is not IPropertyReferenceOperation propRef
             || propRef.IsImplicit
@@ -135,14 +224,22 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
         var containing = prop.ContainingType;
         if (IsForbiddenProperty(containing, prop.Name, symbols))
         {
-            ReportIfNotGenerated(context, propRef.Syntax, containing.Name + "." + prop.Name, generatedTreeCache);
+            ReportIfNotExempt(
+                context,
+                propRef.Syntax,
+                containing.Name + "." + prop.Name,
+                generatedTreeCache,
+                treePolicyCache,
+                policyCache);
         }
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         KnownDeterminismSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
     {
         if (context.Operation is not IInvocationOperation invocation
             || invocation.IsImplicit
@@ -153,14 +250,16 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
         if (TryGetForbiddenMethodName(invocation.TargetMethod, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, invocation.Syntax, apiName, generatedTreeCache);
+            ReportIfNotExempt(context, invocation.Syntax, apiName, generatedTreeCache, treePolicyCache, policyCache);
         }
     }
 
     private static void AnalyzeMethodReference(
         OperationAnalysisContext context,
         KnownDeterminismSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
     {
         if (context.Operation is not IMethodReferenceOperation methodRef
             || methodRef.IsImplicit
@@ -171,7 +270,7 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
         if (TryGetForbiddenMethodName(methodRef.Method, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, methodRef.Syntax, apiName, generatedTreeCache);
+            ReportIfNotExempt(context, methodRef.Syntax, apiName, generatedTreeCache, treePolicyCache, policyCache);
         }
     }
 
@@ -322,18 +421,27 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
                 || string.Equals(name, "TickCount64", StringComparison.Ordinal));
     }
 
-    private static void ReportIfNotGenerated(
+    private static void ReportIfNotExempt(
         OperationAnalysisContext context,
         SyntaxNode syntax,
         string apiName,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, DeterminismFilterPolicy> treePolicyCache,
+        ConcurrentDictionary<string, DeterminismFilterPolicy> policyCache)
     {
         var tree = syntax.SyntaxTree;
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
         if (GeneratedCodeHelper.IsGeneratedCode(
                 tree,
-                context.Options.AnalyzerConfigOptionsProvider,
+                optionsProvider,
                 generatedTreeCache,
                 context.CancellationToken))
+        {
+            return;
+        }
+
+        var policy = GetFilterPolicy(tree, optionsProvider, treePolicyCache, policyCache);
+        if (!policy.ShouldAnalyze(tree.FilePath, context.ContainingSymbol))
         {
             return;
         }
@@ -342,6 +450,172 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             AnalyzerDiagnostics.NonDeterministicApiUsage,
             syntax.GetLocation(),
             apiName));
+    }
+
+    /// <summary>
+    ///     Compiled namespace and path filter policy parsed from <c>.editorconfig</c> for <c>GF_Det_001</c>.
+    /// </summary>
+    private sealed class DeterminismFilterPolicy
+    {
+        private static readonly char[] Separators = [',', ';'];
+
+        /// <summary>Gets the default unrestricted policy that checks all namespaces and paths.</summary>
+        public static DeterminismFilterPolicy Default
+        {
+            get;
+        } = new([], [], PathPatternMatcher.Empty, []);
+
+        private DeterminismFilterPolicy(
+            ImmutableArray<NamespacePattern> includeNamespaces,
+            ImmutableArray<NamespacePattern> excludeNamespaces,
+            PathPatternMatcher excludePaths,
+            ImmutableArray<(string OptionKey, string InvalidValue)> invalidEntries)
+        {
+            IncludeNamespaces = includeNamespaces;
+            ExcludeNamespaces = excludeNamespaces;
+            ExcludePaths = excludePaths;
+            InvalidEntries = invalidEntries;
+        }
+
+        /// <summary>Gets the compiled included namespace patterns.</summary>
+        public ImmutableArray<NamespacePattern> IncludeNamespaces
+        {
+            get;
+        }
+
+        /// <summary>Gets the compiled excluded namespace patterns.</summary>
+        public ImmutableArray<NamespacePattern> ExcludeNamespaces
+        {
+            get;
+        }
+
+        /// <summary>Gets the compiled excluded file path matcher.</summary>
+        public PathPatternMatcher ExcludePaths
+        {
+            get;
+        }
+
+        /// <summary>Gets invalid namespace pattern entries collected while parsing.</summary>
+        public ImmutableArray<(string OptionKey, string InvalidValue)> InvalidEntries
+        {
+            get;
+        }
+
+        /// <summary>
+        ///     Parses raw <c>.editorconfig</c> determinism filter options into an immutable policy.
+        /// </summary>
+        /// <param name="rawIncludeNamespaces">Raw <c>gframework_determinism_include_namespaces</c> value.</param>
+        /// <param name="rawExcludeNamespaces">Raw <c>gframework_determinism_exclude_namespaces</c> value.</param>
+        /// <param name="rawExcludePaths">Raw <c>gframework_determinism_exclude_paths</c> value.</param>
+        /// <returns>The compiled <see cref="DeterminismFilterPolicy" />.</returns>
+        public static DeterminismFilterPolicy Parse(
+            string? rawIncludeNamespaces,
+            string? rawExcludeNamespaces,
+            string? rawExcludePaths)
+        {
+            var invalid = ImmutableArray.CreateBuilder<(string OptionKey, string InvalidValue)>();
+            var includes = ParseNamespacePatterns(
+                rawIncludeNamespaces,
+                AnalyzerOptionKeys.DeterminismIncludeNamespaces,
+                invalid);
+            var excludes = ParseNamespacePatterns(
+                rawExcludeNamespaces,
+                AnalyzerOptionKeys.DeterminismExcludeNamespaces,
+                invalid);
+            var excludePaths = PathPatternMatcher.Parse(rawExcludePaths);
+
+            if (includes.IsDefaultOrEmpty
+                && excludes.IsDefaultOrEmpty
+                && excludePaths.IsEmpty
+                && invalid.Count == 0)
+            {
+                return Default;
+            }
+
+            return new DeterminismFilterPolicy(includes, excludes, excludePaths, invalid.ToImmutable());
+        }
+
+        /// <summary>
+        ///     Determines whether an operation in <paramref name="filePath" /> and <paramref name="containingSymbol" />
+        ///     is in scope for <c>GF_Det_001</c>.
+        /// </summary>
+        /// <param name="filePath">The syntax tree file path.</param>
+        /// <param name="containingSymbol">The enclosing symbol containing the operation.</param>
+        /// <returns><see langword="true" /> when the operation should be checked.</returns>
+        public bool ShouldAnalyze(string? filePath, ISymbol? containingSymbol)
+        {
+            if (ExcludePaths.IsMatch(filePath))
+            {
+                return false;
+            }
+
+            var hasExcludes = !ExcludeNamespaces.IsDefaultOrEmpty;
+            var hasIncludes = !IncludeNamespaces.IsDefaultOrEmpty;
+            if (!hasExcludes && !hasIncludes)
+            {
+                return true;
+            }
+
+            var containingNamespace = SymbolAnalysisHelper.GetFullNamespace(containingSymbol?.ContainingNamespace);
+            if (hasExcludes && MatchesAny(ExcludeNamespaces, containingNamespace))
+            {
+                return false;
+            }
+
+            if (hasIncludes)
+            {
+                return MatchesAny(IncludeNamespaces, containingNamespace);
+            }
+
+            return true;
+        }
+
+        private static bool MatchesAny(ImmutableArray<NamespacePattern> patterns, string namespaceName)
+        {
+            foreach (var pattern in patterns)
+            {
+                if (pattern.IsMatch(namespaceName))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ImmutableArray<NamespacePattern> ParseNamespacePatterns(
+            string? rawList,
+            string optionKey,
+            ImmutableArray<(string OptionKey, string InvalidValue)>.Builder invalid)
+        {
+            if (string.IsNullOrWhiteSpace(rawList))
+            {
+                return [];
+            }
+
+            var tokens = rawList!.Split(Separators);
+            var patterns = ImmutableArray.CreateBuilder<NamespacePattern>(tokens.Length);
+
+            foreach (var token in tokens)
+            {
+                var trimmed = token.Trim();
+                if (trimmed.Length == 0)
+                {
+                    continue;
+                }
+
+                if (NamespacePattern.TryParse(trimmed, out var pattern) && pattern is not null)
+                {
+                    patterns.Add(pattern);
+                }
+                else
+                {
+                    invalid.Add((optionKey, trimmed));
+                }
+            }
+
+            return patterns.ToImmutable();
+        }
     }
 
     private sealed class KnownDeterminismSymbols

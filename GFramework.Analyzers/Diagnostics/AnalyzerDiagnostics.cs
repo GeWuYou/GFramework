@@ -144,7 +144,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.ConfigurationCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Fix invalid gframework_size.*, gframework_arch.*, gframework_godot.*, or gframework_reflection.* .editorconfig option values so rules do not silently fail to apply.",
+        description: "Fix invalid gframework_size.*, gframework_arch.*, gframework_godot.*, gframework_reflection.*, or gframework_* .editorconfig option values so rules do not silently fail to apply.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InvalidConfigurationOption));
 
     /// <summary>
@@ -198,7 +198,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: inline AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates.",
+        description: "Opt-in rule: inline AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates. Exempt centralized facade types or paths via gframework_theme_facade_types and gframework_theme_facade_paths.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InlineThemeOverride));
 
     /// <summary>
@@ -211,7 +211,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, LINQ enumerators, or calling GD.Load/ResourceLoader.Load inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses and frame hitches.",
+        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, LINQ enumerators, or calling GD.Load/ResourceLoader.Load inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses and frame hitches. Set gframework_hotpath_check_input_methods = false to exclude _Input/_UnhandledInput.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
 
     /// <summary>
@@ -228,16 +228,17 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.HardcodedLocalizationKey));
 
     /// <summary>
-    ///     Opt-in diagnostic reported when game code calls <c>System.IO.File</c> write or mutation APIs directly.
+    ///     Opt-in diagnostic reported when game code performs direct <c>System.IO.File</c>, <c>System.IO.FileStream</c>,
+    ///     or <c>Godot.FileAccess</c> write or mutation calls.
     /// </summary>
     public static readonly DiagnosticDescriptor RawFileWriteInGameCode = new(
         id: AnalyzerDiagnosticIds.RawFileWriteInGameCode,
-        title: "Avoid raw System.IO.File writes in game code",
-        messageFormat: "Avoid direct 'System.IO.File.{0}' in game code; use IStorage, GodotFileStorage, or VersionedDocumentStore<T> instead (run 'gft api show IStorage')",
+        title: "Avoid raw file writes in game code",
+        messageFormat: "Avoid direct '{0}' in game code; use IStorage, GodotFileStorage, or VersionedDocumentStore<T> instead (run 'gft api show IStorage')",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: direct System.IO.File write and mutation calls bypass atomic saves, schema migration, backup/recovery, and Godot user:// path handling provided by IStorage, GodotFileStorage, and VersionedDocumentStore<T>.",
+        description: "Opt-in rule: direct System.IO.File, System.IO.FileStream, and Godot.FileAccess write/mutation calls bypass atomic saves, schema migration, backup/recovery, and Godot user:// path handling provided by IStorage, GodotFileStorage, and VersionedDocumentStore<T>. Exempt storage or tooling paths via gframework_raw_file_write_allowed_paths.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
 
     /// <summary>
@@ -250,6 +251,6 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.DeterminismCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: wall-clock timestamps, TimeProvider.System, Stopwatch, System.Random, RandomNumberGenerator, Guid.NewGuid/CreateVersion7, and Godot GD.Rand*/RandomNumberGenerator/Time break replayability, lockstep simulation, and deterministic tests.",
+        description: "Opt-in rule: wall-clock timestamps, TimeProvider.System, Stopwatch, System.Random, RandomNumberGenerator, Guid.NewGuid/CreateVersion7, and Godot GD.Rand*/RandomNumberGenerator/Time break replayability, lockstep simulation, and deterministic tests. Scope enforcement via gframework_determinism_include_namespaces, gframework_determinism_exclude_namespaces, and gframework_determinism_exclude_paths.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
 }

@@ -530,4 +530,285 @@ public sealed class SceneTreeAndGetNodeValidationTests
             Assert.That(map["GFramework_Godot_Generated_AudioBuses.g.cs"], Does.Contain("public const string SFX = \"SFX\";"));
         });
     }
+
+    private const string InheritedBaseScene = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="Script" path="res://ui/BasePanel.cs" id="1"]
+
+        [node name="BasePanel" type="PanelContainer"]
+        script = ExtResource("1")
+
+        [node name="TitleLabel" type="Label" parent="."]
+        unique_name_in_owner = true
+
+        [node name="HiddenLabel" type="Label" parent="."]
+        unique_name_in_owner = true
+
+        [node name="Footer" type="Control" parent="."]
+
+        [node name="ConfirmButton" type="Button" parent="Footer"]
+        unique_name_in_owner = true
+        """;
+
+    private const string InheritedDerivedScene = """
+        [gd_scene load_steps=4 format=3]
+        [ext_resource type="PackedScene" path="res://ui/base_panel.tscn" id="1"]
+        [ext_resource type="Script" path="res://ui/DerivedPanel.cs" id="2"]
+        [ext_resource type="Script" path="res://ui/CustomConfirmButton.cs" id="3"]
+
+        [node name="DerivedPanel" instance=ExtResource("1")]
+        script = ExtResource("2")
+
+        [node name="TitleLabel" parent="." index="0"]
+        text = "Derived Title"
+
+        [node name="HiddenLabel" parent="." index="1"]
+        unique_name_in_owner = false
+
+        [node name="ConfirmButton" parent="Footer" index="0"]
+        script = ExtResource("3")
+
+        [node name="ExtraBadge" type="Label" parent="."]
+        unique_name_in_owner = true
+        """;
+
+    private const string InheritedCustomButtonSource = """
+        #nullable enable
+        namespace SampleUi
+        {
+            using Godot;
+            public partial class CustomConfirmButton : Button { }
+        }
+        """;
+
+    private const string InheritedDerivedPanelSource = """
+        #nullable enable
+        namespace SampleUi
+        {
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+
+            [SceneTree]
+            public sealed partial class DerivedPanel : PanelContainer
+            {
+                public Label GetTitle() => Nodes.TitleLabel;
+                public CustomConfirmButton GetConfirm() => Nodes.ConfirmButton;
+                public Label GetExtraBadge() => Nodes.ExtraBadge;
+            }
+        }
+        """;
+
+    private const string InheritedGetNodeDerivedSource = """
+        #nullable enable
+        namespace SampleUi
+        {
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+
+            public partial class DerivedPanel : PanelContainer
+            {
+                [GetNode("%TitleLabel")]
+                private Label _titleLabel = null!;
+
+                [GetNode("%ExtraBadge")]
+                private Label _extraBadge = null!;
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     验证继承场景（根节点含 <c>instance=ExtResource(...)</c>）会合并基场景节点与类型而不触发重复碰撞，
+    ///     正确处理属性覆写、脚本覆写、显式关闭 <c>unique_name_in_owner</c> 以及派生新增节点，且兼容 <c>[GetNode]</c> 校验。
+    /// </summary>
+    [Test]
+    public void SceneTreeAndGetNode_InheritedTscn_ShouldMergeBaseNodesWithoutCollision()
+    {
+        var sceneTreeResult = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [("ui/CustomConfirmButton.cs", InheritedCustomButtonSource), ("ui/DerivedPanel.cs", InheritedDerivedPanelSource)],
+            [("ui/base_panel.tscn", InheritedBaseScene), ("ui/derived_panel.tscn", InheritedDerivedScene)],
+            out var outputCompilation);
+
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(sceneTreeResult)
+            .Single(static kvp => !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal))
+            .Value;
+
+        var getNodeResult = AdditionalTextGeneratorTestDriver.Run<GetNodeGenerator>(
+            Stubs + "\n" + InheritedGetNodeDerivedSource,
+            ("ui/base_panel.tscn", InheritedBaseScene),
+            ("ui/derived_panel.tscn", InheritedDerivedScene));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sceneTreeResult.Diagnostics, Is.Empty);
+            Assert.That(compileIssues, Is.Empty);
+            Assert.That(generated, Does.Contain("public global::Godot.Label TitleLabel"));
+            Assert.That(generated, Does.Contain("public global::SampleUi.CustomConfirmButton ConfirmButton"));
+            Assert.That(generated, Does.Contain("public global::Godot.Label ExtraBadge"));
+            Assert.That(generated, Does.Not.Contain("HiddenLabel"));
+            Assert.That(generated, Does.Not.Contain("TitleLabel_2"));
+            Assert.That(getNodeResult.Diagnostics, Is.Empty);
+        });
+    }
+
+    private const string MultilinePropertyScene = """
+        [gd_scene load_steps=3 format=3]
+        [ext_resource type="Script" path="res://ui/MultilinePanel.cs" id="1"]
+        [ext_resource type="Script" path="res://ui/CustomActionButton.cs" id="2"]
+
+        [node name="MultilinePanel" type="Control" groups=["ui", "hud"]]
+        metadata/config = [
+        ["row_a", "row_b"],
+        [1, 2, 3]
+        ]
+        script = ExtResource("1")
+
+        [node name="ActionButton" type="Button" parent="." groups=["interactable", "focus"]]
+        metadata/tags = [
+        ["primary", "cta"],
+        ["accent"]
+        ]
+        metadata/nested = {
+        "items": [
+        ["nested_bracket_line"]
+        ]
+        }
+        unique_name_in_owner = true
+        script = ExtResource("2")
+        """;
+
+    /// <summary>
+    ///     验证 <c>.tscn</c> 中包含多行 <c>[...]</c> / <c>{...}</c> 属性块（含以 <c>[...]</c> 独立成行的嵌套数组）时，
+    ///     解析器不会提前结束当前节点，且完整保留后续的 <c>unique_name_in_owner</c> 与 <c>script</c> 声明。
+    /// </summary>
+    [Test]
+    public void SceneTree_MultilineBracketPropertyBlocks_ShouldPreserveUniqueNameAndScript()
+    {
+        const string buttonSource = """
+            #nullable enable
+            namespace SampleUi
+            {
+                using Godot;
+                public partial class CustomActionButton : Button { }
+            }
+            """;
+
+        const string panelSource = """
+            #nullable enable
+            namespace SampleUi
+            {
+                using GFramework.Godot.SourceGenerators.Abstractions;
+                using Godot;
+
+                [SceneTree]
+                public sealed partial class MultilinePanel : Control
+                {
+                    public CustomActionButton GetAction() => Nodes.ActionButton;
+                }
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [("ui/CustomActionButton.cs", buttonSource), ("ui/MultilinePanel.cs", panelSource)],
+            [("ui/multiline_panel.tscn", MultilinePropertyScene)],
+            out var outputCompilation);
+
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Single(static kvp => !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal))
+            .Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(compileIssues, Is.Empty);
+            Assert.That(generated, Does.Contain("public global::SampleUi.CustomActionButton ActionButton"));
+            Assert.That(generated, Does.Contain("\"%ActionButton\""));
+        });
+    }
+
+    private const string GpuParticlesGetNodeStubs = """
+        using System;
+
+        namespace Godot
+        {
+            [AttributeUsage(AttributeTargets.Class)]
+            public sealed class GodotClassNameAttribute(string name) : Attribute
+            {
+                public string Name { get; } = name;
+            }
+
+            public class GodotObject { }
+
+            public class Node : GodotObject
+            {
+                public virtual void _Ready() { }
+                public T GetNode<T>(string path) where T : Node => throw new InvalidOperationException(path);
+                public T? GetNodeOrNull<T>(string path) where T : Node => default;
+            }
+
+            public class Control : Node { }
+            public class Label : Control { }
+
+            [GodotClassName("GPUParticles2D")]
+            public class GpuParticles2D : Node { }
+        }
+        """;
+
+    private const string GpuParticlesGetNodeScene = """
+        [gd_scene load_steps=3 format=3]
+        [ext_resource type="Script" path="res://fx/ParticlesHost.cs" id="1"]
+        [ext_resource type="Script" path="res://fx/MyParticles.cs" id="2"]
+
+        [node name="ParticlesHost" type="Control"]
+        script = ExtResource("1")
+
+        [node name="HitFx" type="GPUParticles2D" parent="."]
+        unique_name_in_owner = true
+        script = ExtResource("2")
+        """;
+
+    private const string GpuParticlesGetNodeSource = """
+        #nullable enable
+        namespace SampleFx
+        {
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+
+            public partial class MyParticles : GpuParticles2D { }
+
+            public partial class ParticlesHost : Control
+            {
+                [GetNode("%HitFx")]
+                private MyParticles _hitFx = null!;
+
+                [GetNode("%HitFx")]
+                private Label _wrongType = null!;
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     验证 <c>[GetNode]</c> 校验对存在 <c>[GodotClassName]</c> 大小写差异的节点（例如 <c>GPUParticles2D</c> →
+    ///     <c>GpuParticles2D</c>）及其自定义脚本派生类（<c>MyParticles : GpuParticles2D</c>）不产生
+    ///     <c>GF_GodotGetNode_008</c> 误报，同时仍拦截不兼容类型绑定。
+    /// </summary>
+    [Test]
+    public void GetNode_EngineClassNameWithDerivedCustomScript_ShouldNotFalseReportMismatch()
+    {
+        var result = AdditionalTextGeneratorTestDriver.Run<GetNodeGenerator>(
+            GpuParticlesGetNodeStubs + "\n" + GpuParticlesGetNodeSource,
+            ("fx/particles_host.tscn", GpuParticlesGetNodeScene));
+
+        var mismatchDiags = result.Diagnostics
+            .Where(static d => string.Equals(d.Id, "GF_GodotGetNode_008", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mismatchDiags, Has.Length.EqualTo(1));
+            Assert.That(mismatchDiags[0].GetMessage(), Does.Contain("_wrongType"));
+            Assert.That(mismatchDiags[0].GetMessage(), Does.Not.Contain("_hitFx"));
+        });
+    }
 }
