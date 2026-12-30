@@ -180,6 +180,32 @@ public sealed class FloatingNumberAggregator
         return AddEntry(targetId, safeCategory, amount, FormatAmount(amount, formatter), worldPosition, color, safeScale, safeLifetime);
     }
 
+    /// <summary>推送一条携带单条目弹性过冲与描边样式覆写的数值飘字。</summary>
+    /// <param name="targetId">目标实体 ID（非 0 时参与合并）。</param>
+    /// <param name="category">飘字分类标识。</param>
+    /// <param name="amount">数值增量。</param>
+    /// <param name="worldPosition">世界坐标。</param>
+    /// <param name="color">文字颜色。</param>
+    /// <param name="styleOverride">单条目弹性过冲与描边覆写参数。</param>
+    /// <param name="scale">文字缩放倍率（默认 <c>1.0f</c>）。</param>
+    /// <param name="lifetimeSeconds">存活时长（秒，默认 <c>0.85</c> 秒）。</param>
+    /// <param name="formatter">可选数值格式化委托。</param>
+    /// <returns>新增或合并后并应用样式覆写的飘字条目。</returns>
+    public FloatingTextEntry PushNumber(
+        long targetId,
+        string category,
+        double amount,
+        Vector2 worldPosition,
+        Color color,
+        FloatingTextStyleOverride styleOverride,
+        float scale = 1.0f,
+        double lifetimeSeconds = 0.85,
+        Func<double, string>? formatter = null)
+    {
+        var entry = PushNumber(targetId, category, amount, worldPosition, color, scale, lifetimeSeconds, formatter);
+        return ReplaceEntryWithStyleOverride(entry, styleOverride);
+    }
+
     /// <summary>推送一条纯文本状态飘字（不参与数值合并，如“闪避”、“免疫”）。</summary>
     /// <param name="text">展示文本。</param>
     /// <param name="worldPosition">世界坐标。</param>
@@ -197,6 +223,41 @@ public sealed class FloatingNumberAggregator
         var safeLifetime = double.IsFinite(lifetimeSeconds) && lifetimeSeconds > 0.05 ? lifetimeSeconds : 0.95;
         var safeScale = float.IsFinite(scale) && scale > 0.1f ? scale : 1.0f;
         return AddEntry(0L, "text", 0.0, text ?? string.Empty, worldPosition, color, safeScale, safeLifetime);
+    }
+
+    /// <summary>推送一条携带单条目弹性过冲与描边样式覆写的纯文本状态飘字。</summary>
+    /// <param name="text">展示文本。</param>
+    /// <param name="worldPosition">世界坐标。</param>
+    /// <param name="color">文字颜色。</param>
+    /// <param name="styleOverride">单条目弹性过冲与描边覆写参数。</param>
+    /// <param name="scale">文字缩放倍率（默认 <c>1.0f</c>）。</param>
+    /// <param name="lifetimeSeconds">存活时长（秒，默认 <c>0.95</c> 秒）。</param>
+    /// <returns>新增并应用样式覆写的飘字条目。</returns>
+    public FloatingTextEntry PushText(
+        string text,
+        Vector2 worldPosition,
+        Color color,
+        FloatingTextStyleOverride styleOverride,
+        float scale = 1.0f,
+        double lifetimeSeconds = 0.95)
+    {
+        var entry = PushText(text, worldPosition, color, scale, lifetimeSeconds);
+        return ReplaceEntryWithStyleOverride(entry, styleOverride);
+    }
+
+    private FloatingTextEntry ReplaceEntryWithStyleOverride(FloatingTextEntry entry, FloatingTextStyleOverride styleOverride)
+    {
+        var styled = entry.WithStyleOverride(styleOverride);
+        for (var i = _entries.Count - 1; i >= 0; i--)
+        {
+            if (_entries[i].Id == entry.Id)
+            {
+                _entries[i] = styled;
+                break;
+            }
+        }
+
+        return styled;
     }
 
     /// <summary>按帧增量推进全部飘字的上升位移与寿命并回收已过期条目。</summary>

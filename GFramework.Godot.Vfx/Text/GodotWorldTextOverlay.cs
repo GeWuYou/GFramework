@@ -227,14 +227,13 @@ public partial class GodotWorldTextOverlay : Node2D
             return;
         }
 
-        var popMultiplier = EnablePopOvershoot
-            ? EvaluateOvershootPopScale(
-                entry.NormalizedAge,
-                PopStartScale,
-                PopOvershootPeakScale,
-                PopDurationNormalized,
-                GodotUiMotion.GlobalReducedMotion)
-            : 1f;
+        var popMultiplier = ResolveEntryPopScale(
+            entry,
+            EnablePopOvershoot,
+            PopStartScale,
+            PopOvershootPeakScale,
+            PopDurationNormalized,
+            GodotUiMotion.GlobalReducedMotion);
         var fontSize = Math.Clamp(
             (int)MathF.Round(BaseFontSize * entry.Scale * popMultiplier, MidpointRounding.AwayFromZero),
             8,
@@ -261,7 +260,107 @@ public partial class GodotWorldTextOverlay : Node2D
                 MathF.Round(drawPos.Y, MidpointRounding.AwayFromZero));
         }
 
-        DrawStyledEntryText(this, font, drawPos, entry, fontSize, DrawShadow, stringOutlineSize, DrawOutline, outlineOffsets, OutlineColor);
+        DrawEntryWithResolvedOutline(font, drawPos, entry, fontSize, stringOutlineSize, outlineOffsets);
+    }
+
+    private void DrawEntryWithResolvedOutline(
+        Font font,
+        Vector2 drawPos,
+        FloatingTextEntry entry,
+        int fontSize,
+        int defaultStringOutlineSize,
+        ReadOnlySpan<Vector2> defaultOutlineOffsets)
+    {
+        var (entryStringOutlineSize, entryDrawOutline, entryOutlineThickness, entryOutlineColor) = ResolveEntryOutlineStyle(
+            entry,
+            UseStringOutline,
+            OutlineSizePx,
+            DrawOutline,
+            OutlineThicknessPx,
+            OutlineColor);
+        Span<Vector2> customOffsets = stackalloc Vector2[4];
+        var useCustomOffsets = entryStringOutlineSize <= 0 &&
+            entryDrawOutline &&
+            (defaultStringOutlineSize > 0 || !DrawOutline || MathF.Abs(entryOutlineThickness - OutlineThicknessPx) > 0.001f);
+        if (useCustomOffsets)
+        {
+            GetFourWayOutlineOffsets(entryOutlineThickness, customOffsets);
+        }
+
+        DrawStyledEntryText(
+            this,
+            font,
+            drawPos,
+            entry,
+            fontSize,
+            DrawShadow,
+            entryStringOutlineSize,
+            entryDrawOutline,
+            useCustomOffsets ? customOffsets : defaultOutlineOffsets,
+            entryOutlineColor);
+    }
+
+    /// <summary>
+    ///     结合单条飘字的可选弹性过冲覆写与覆盖层默认参数，计算本帧生效的缩放倍率（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="entry">飘字条目。</param>
+    /// <param name="defaultEnablePopOvershoot">覆盖层默认是否启用弹性过冲。</param>
+    /// <param name="defaultStartScale">覆盖层默认起始缩放倍率。</param>
+    /// <param name="defaultPeakScale">覆盖层默认峰值缩放倍率。</param>
+    /// <param name="defaultPopDurationNormalized">覆盖层默认弹出归一化时长。</param>
+    /// <param name="reducedMotion">是否处于无障碍减少动态模式。</param>
+    /// <returns>生效的弹出缩放系数。</returns>
+    public static float ResolveEntryPopScale(
+        FloatingTextEntry entry,
+        bool defaultEnablePopOvershoot,
+        float defaultStartScale = 0.65f,
+        float defaultPeakScale = 1.35f,
+        float defaultPopDurationNormalized = 0.22f,
+        bool reducedMotion = false)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var enabled = entry.EnablePopOvershoot ?? defaultEnablePopOvershoot;
+        if (!enabled)
+        {
+            return 1f;
+        }
+
+        return EvaluateOvershootPopScale(
+            entry.NormalizedAge,
+            entry.PopStartScale ?? defaultStartScale,
+            entry.PopOvershootPeakScale ?? defaultPeakScale,
+            entry.PopDurationNormalized ?? defaultPopDurationNormalized,
+            reducedMotion);
+    }
+
+    /// <summary>
+    ///     结合单条飘字的可选描边覆写与覆盖层默认参数，解析本条目最终生效的原生描边与 4 向描边配置（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="entry">飘字条目。</param>
+    /// <param name="defaultUseStringOutline">覆盖层默认是否启用原生描边。</param>
+    /// <param name="defaultOutlineSizePx">覆盖层默认原生描边像素尺寸。</param>
+    /// <param name="defaultDrawOutline">覆盖层默认是否启用 4 向描边。</param>
+    /// <param name="defaultOutlineThicknessPx">覆盖层默认 4 向描边厚度。</param>
+    /// <param name="defaultOutlineColor">覆盖层默认描边颜色。</param>
+    /// <returns>解析后的原生描边像素宽、4 向描边开关、4 向厚度与描边颜色。</returns>
+    public static (int StringOutlineSize, bool DrawFourWayOutline, float OutlineThicknessPx, Color OutlineColor) ResolveEntryOutlineStyle(
+        FloatingTextEntry entry,
+        bool defaultUseStringOutline,
+        int defaultOutlineSizePx,
+        bool defaultDrawOutline,
+        float defaultOutlineThicknessPx,
+        Color defaultOutlineColor)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var useStringOutline = entry.UseStringOutline ?? defaultUseStringOutline;
+        var outlineSizePx = entry.OutlineSizePx ?? defaultOutlineSizePx;
+        var drawOutline = entry.DrawOutline ?? defaultDrawOutline;
+        var thicknessPx = entry.OutlineThicknessPx ?? defaultOutlineThicknessPx;
+        var outlineColor = entry.OutlineColor ?? defaultOutlineColor;
+        var resolvedStringOutline = entry.OutlineSizePx.HasValue && entry.OutlineSizePx.Value <= 0 && entry.UseStringOutline != true
+            ? 0
+            : ResolveStringOutlineSize(useStringOutline, outlineSizePx, thicknessPx);
+        return (resolvedStringOutline, drawOutline, thicknessPx, outlineColor);
     }
 
     /// <summary>

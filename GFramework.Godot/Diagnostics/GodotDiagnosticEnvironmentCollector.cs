@@ -20,22 +20,47 @@ public static class GodotDiagnosticEnvironmentCollector
     /// </summary>
     /// <returns>脱敏环境信息快照。</returns>
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Engine, OS, RenderingServer, and ProjectSettings.")]
-    public static GodotEnvironmentSummary CollectCurrent()
+    public static GodotEnvironmentSummary CollectCurrent() => CollectCurrent(appVersionOverride: null);
+
+    /// <summary>
+    ///     采集当前 Godot 运行时的脱敏软硬件环境信息，并支持显式覆盖应用版本号（例如读取自定义版本文件或构建元数据）。
+    /// </summary>
+    /// <param name="appVersionOverride">可选应用版本号覆盖；为空或空白时回退至 <c>application/config/version</c> 与 <c>"dev"</c>。</param>
+    /// <returns>脱敏环境信息快照。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Engine, OS, RenderingServer, and ProjectSettings.")]
+    public static GodotEnvironmentSummary CollectCurrent(string? appVersionOverride)
     {
-        var appVersion = ProjectSettings.GetSetting("application/config/version").AsString();
+        var projectVersion = ProjectSettings.GetSetting("application/config/version").AsString();
+        var appVersion = ResolveApplicationVersion(appVersionOverride, projectVersion);
         var godotVerDict = Engine.GetVersionInfo();
         var godotVer = godotVerDict.TryGetValue("string", out var v) ? v.AsString() : "unknown";
         var renderingMethod = ProjectSettings.GetSetting("rendering/renderer/rendering_method").AsString();
         var adapter = RenderingServer.GetVideoAdapterName();
 
         return new GodotEnvironmentSummary(
-            SanitizeSingleLine(appVersion, "dev"),
+            appVersion,
             OS.IsDebugBuild() ? "Debug" : "Release",
             SanitizeSingleLine(godotVer),
             SanitizeSingleLine(OS.GetName()),
             Math.Max(1, OS.GetProcessorCount()),
             SanitizeSingleLine(renderingMethod),
             SanitizeSingleLine(adapter));
+    }
+
+    /// <summary>
+    ///     解析最终应用版本号：优先使用显式覆盖值，其次回退至 Godot 项目配置版本号，最后回退为 <c>"dev"</c>（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="appVersionOverride">调用方显式提供的应用版本号覆盖。</param>
+    /// <param name="projectSettingVersion">项目设置中的版本号。</param>
+    /// <returns>清洗为单行的有效应用版本号。</returns>
+    public static string ResolveApplicationVersion(string? appVersionOverride, string? projectSettingVersion)
+    {
+        if (!string.IsNullOrWhiteSpace(appVersionOverride))
+        {
+            return SanitizeSingleLine(appVersionOverride, "dev");
+        }
+
+        return SanitizeSingleLine(projectSettingVersion, "dev");
     }
 
     /// <summary>
@@ -91,6 +116,131 @@ public static class GodotDiagnosticEnvironmentCollector
         sb.AppendLine();
         sb.AppendLine(RuntimePerformanceMonitor.FormatSummary(snapshot));
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    ///     构建标准化的脱敏诊断包 <c>summary.txt</c> 正文，自动融合环境信息、性能快照、会话/导出序号、
+    ///     异常退出提示、0.5 秒周期引擎峰值、卡顿统计、诊断水印计数器及自定义元数据段落。
+    /// </summary>
+    /// <param name="environment">脱敏运行环境信息。</param>
+    /// <param name="snapshot">运行时性能快照。</param>
+    /// <param name="options">可选摘要构建扩展选项。</param>
+    /// <returns>经过路径与凭据脱敏的多行标准 <c>summary.txt</c> 正文。</returns>
+    public static string BuildStandardSummaryDocument(
+        GodotEnvironmentSummary environment,
+        RuntimePerformanceSnapshot snapshot,
+        DiagnosticSummaryOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var sb = new StringBuilder(1536);
+        sb.AppendLine(FormatSummaryDocument(environment, snapshot));
+
+        if (options is not null)
+        {
+            AppendSessionMetadataLines(sb, options);
+            AppendEnginePeaksSummary(sb, options.EnginePeaks);
+            AppendKeyValueSection(sb, "Watermark Counters:", options.WatermarkCounters);
+            AppendKeyValueSection(sb, "Extra Metadata:", options.ExtraMetadata);
+            AppendExtraSections(sb, options.ExtraSections);
+        }
+
+        return DiagnosticTextSanitizer.SanitizePathAndSecrets(sb.ToString()).TrimEnd();
+    }
+
+    private static void AppendSessionMetadataLines(StringBuilder sb, DiagnosticSummaryOptions options)
+    {
+        var wroteHeader = false;
+        if (!string.IsNullOrWhiteSpace(options.SessionId))
+        {
+            EnsureSectionBreak(sb, ref wroteHeader);
+            sb.AppendLine($"SessionId    : {SanitizeSingleLine(options.SessionId)}");
+        }
+
+        if (options.ExportIndex is > 0)
+        {
+            EnsureSectionBreak(sb, ref wroteHeader);
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"ExportIndex  : {options.ExportIndex.Value}"));
+        }
+
+        if (options.TotalHitchCount.HasValue || options.LatestHitchSequence.HasValue)
+        {
+            EnsureSectionBreak(sb, ref wroteHeader);
+            sb.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Hitches      : total={options.TotalHitchCount ?? 0} latestSeq={options.LatestHitchSequence ?? 0}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.PreviousUncleanSummaryLine))
+        {
+            EnsureSectionBreak(sb, ref wroteHeader);
+            sb.AppendLine(SanitizeSingleLine(options.PreviousUncleanSummaryLine));
+        }
+    }
+
+    private static void AppendEnginePeaksSummary(StringBuilder sb, GodotEngineGaugePeaksSnapshot? peaks)
+    {
+        if (peaks is not { SampleCount: > 0 } p)
+        {
+            return;
+        }
+
+        sb.AppendLine();
+        sb.AppendLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Engine Peaks ({p.SampleCount} samples) | process={p.PeakProcessMs:0.00}ms physics={p.PeakPhysicsMs:0.00}ms dc={p.PeakDrawCalls:0} prim={p.PeakPrimitives:0} nodes={p.PeakNodes:0} orphans={p.PeakOrphanNodes:0} managed={p.PeakManagedMemoryBytes / (1024.0 * 1024.0):0.0}MB"));
+    }
+
+    private static void AppendKeyValueSection(
+        StringBuilder sb,
+        string heading,
+        IReadOnlyDictionary<string, string>? values)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return;
+        }
+
+        sb.AppendLine();
+        sb.AppendLine(heading);
+        foreach (var pair in values)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+            {
+                continue;
+            }
+
+            sb.AppendLine($"  - {SanitizeSingleLine(pair.Key)}: {SanitizeSingleLine(pair.Value, string.Empty)}");
+        }
+    }
+
+    private static void AppendExtraSections(StringBuilder sb, IReadOnlyList<string>? extraSections)
+    {
+        if (extraSections is null || extraSections.Count == 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < extraSections.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(extraSections[i]))
+            {
+                continue;
+            }
+
+            sb.AppendLine();
+            sb.AppendLine(extraSections[i].TrimEnd());
+        }
+    }
+
+    private static void EnsureSectionBreak(StringBuilder sb, ref bool wroteHeader)
+    {
+        if (!wroteHeader)
+        {
+            sb.AppendLine();
+            wroteHeader = true;
+        }
     }
 
     /// <summary>

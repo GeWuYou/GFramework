@@ -275,10 +275,10 @@ public sealed class GodotSettingsOptionsTests
         }
 
         // 若用户显式清空了某动作的绑定（当前为空列表但原默认非空），MergeDefaultSnapshot 不得擅自恢复默认键位。
-        var customizedStore = new InputBindingStore(defaultSnapshot);
+        var customizedStore = new InputBindingStore(defaultSnapshot, new InputRebindOptions { SingleBindingPerAction = true });
         customizedStore.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
         {
-            ["action_jump"] = new(InputDeviceKind.KeyboardMouse, InputBindingKind.Unbound, "unbound", string.Empty),
+            ["action_jump"] = new(InputDeviceKind.Unknown, InputBindingKind.Unbound, "unbound", string.Empty),
         });
         Assert.That(customizedStore.GetBindings("action_jump").Bindings, Is.Empty);
 
