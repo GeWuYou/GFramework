@@ -91,7 +91,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>当前工作流实例，支持链式调用。</returns>
     public GuardedSaveWorkflow ConfigureSlotDebounce(string slotId, AutoSaveDebounceOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         options?.Validate(nameof(options));
         _ = GetRegistrationOrThrow(slotId);
         var state = GetOrCreateCoalescer(slotId);
@@ -107,7 +107,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <param name="highPriority">是否为高优先级刷盘请求（绕过防抖等待窗）。</param>
     public void MarkSlotDirty(string slotId, long revision, bool highPriority = false)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         _ = GetRegistrationOrThrow(slotId);
         GetOrCreateCoalescer(slotId).MarkDirty(revision, highPriority);
     }
@@ -120,7 +120,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>新分配的单调修订号。</returns>
     public long MarkSlotDirty(string slotId, bool highPriority = false)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         _ = GetRegistrationOrThrow(slotId);
         return GetOrCreateCoalescer(slotId).MarkDirty(highPriority);
     }
@@ -130,7 +130,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>处于脏态返回 <see langword="true" />。</returns>
     public bool IsSlotDirty(string slotId)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         _ = GetRegistrationOrThrow(slotId);
         return TryGetCoalescer(slotId, out var state) && state.IsDirty;
     }
@@ -143,7 +143,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>满足刷盘条件返回 <see langword="true" />。</returns>
     public bool ShouldFlushSlot(string slotId, double deltaSeconds = 0.0)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         _ = GetRegistrationOrThrow(slotId);
         return TryGetCoalescer(slotId, out var state) &&
                state.ShouldFlush(deltaSeconds) &&
@@ -168,7 +168,7 @@ public sealed partial class GuardedSaveWorkflow
         Action<Exception>? onError = null)
         where T : class
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         ArgumentNullException.ThrowIfNull(data);
         var registration = GetRegistrationOrThrow(slotId);
         _ = RequireTypedAdapter<T>(slotId, registration);
@@ -228,30 +228,50 @@ public sealed partial class GuardedSaveWorkflow
         Action<Exception>? onError = null)
         where T : class
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         ArgumentNullException.ThrowIfNull(snapshotFactory);
         var registration = GetRegistrationOrThrow(slotId);
         _ = RequireTypedAdapter<T>(slotId, registration);
 
-        if (!TryGetCoalescer(slotId, out var state) || !state.ShouldFlush(deltaSeconds) || !CanSaveSlot(slotId))
+        if (!TryGetCoalescer(slotId, out var state))
         {
             return false;
         }
 
-        var snapshot = snapshotFactory()
-                       ?? throw new InvalidOperationException($"Auto-save snapshot factory for slot '{slotId}' returned null.");
-        if (!state.TryReserveFlush(out var revision, out var dispatchId))
+        if (!state.TryStepAndReserveFlush(deltaSeconds, out var revision, out var dispatchId, out var rollback))
         {
             return false;
         }
 
-        state.Enqueue(new CoalescedSlotWrite(
-            ExecuteAsync: ct => SaveSlotAsync(slotId, snapshot, confirmRecovery, ct),
-            Revision: revision,
-            DispatchId: dispatchId,
-            onCompleted,
-            onError));
-        return true;
+        try
+        {
+            if (!CanSaveSlot(slotId))
+            {
+                state.AbortReservedFlush(revision, dispatchId, rollback);
+                return false;
+            }
+
+            var snapshot = snapshotFactory()
+                           ?? throw new InvalidOperationException($"Auto-save snapshot factory for slot '{slotId}' returned null.");
+            if (!CanSaveSlot(slotId))
+            {
+                state.AbortReservedFlush(revision, dispatchId, rollback);
+                return false;
+            }
+
+            state.Enqueue(new CoalescedSlotWrite(
+                ExecuteAsync: ct => SaveSlotAsync(slotId, snapshot, confirmRecovery, ct),
+                Revision: revision,
+                DispatchId: dispatchId,
+                onCompleted,
+                onError));
+            return true;
+        }
+        catch
+        {
+            state.AbortReservedFlush(revision, dispatchId, rollback);
+            throw;
+        }
     }
 
     /// <summary>异步等待指定槽位当前已入队的全部后台合并写入完成落盘。</summary>
@@ -260,7 +280,7 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>等待完成的异步任务。</returns>
     public Task FlushSlotCoalescedWritesAsync(string slotId, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         _ = GetRegistrationOrThrow(slotId);
         return TryGetCoalescer(slotId, out var state)
             ? state.FlushAsync(cancellationToken)
@@ -272,11 +292,11 @@ public sealed partial class GuardedSaveWorkflow
     /// <returns>所有槽位排空后完成的异步任务。</returns>
     public async Task FlushAllCoalescedWritesAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDisposedOrDisposing();
         CoalescingSlotState[] snapshot;
         lock (_syncRoot)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ThrowIfDisposedOrDisposing();
             snapshot = [.. _coalescers.Values];
         }
 
@@ -295,26 +315,52 @@ public sealed partial class GuardedSaveWorkflow
         CoalescingSlotState[] coalescers;
         lock (_syncRoot)
         {
-            if (_disposed)
+            if (_disposed || _disposing)
             {
                 return;
             }
 
+            // 在快照待排空队列前立即拒绝新入队，但保持 _disposed == false 以允许已接受的在途写入完成 SaveSlotAsync。
+            _disposing = true;
             coalescers = [.. _coalescers.Values];
             _coalescers.Clear();
         }
 
+        List<Exception>? errors = null;
         try
         {
             for (var i = 0; i < coalescers.Length; i++)
             {
-                await coalescers[i].DisposeAsync().ConfigureAwait(false);
+                try
+                {
+                    await coalescers[i].DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    errors ??= [];
+                    errors.Add(ex);
+                }
             }
         }
         finally
         {
-            Dispose();
+            DisposeSyncResources();
         }
+
+        if (errors is { Count: 1 })
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        }
+
+        if (errors is { Count: > 1 })
+        {
+            throw new AggregateException("One or more coalesced save writes failed during workflow disposal.", errors);
+        }
+    }
+
+    private void ThrowIfDisposedOrDisposing()
+    {
+        ObjectDisposedException.ThrowIf(_disposed || _disposing, this);
     }
 
     private bool CanSaveSlot(string slotId)
@@ -334,7 +380,9 @@ public sealed partial class GuardedSaveWorkflow
         for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            status = await registration.LoadAsync(cancellationToken).ConfigureAwait(false);
+            var (loadedStatus, capturedStateVersion, capturedFingerprint) =
+                await registration.LoadWithSnapshotAsync(cancellationToken).ConfigureAwait(false);
+            status = loadedStatus;
             if (status is DocumentLoadStatus.Valid or DocumentLoadStatus.Missing || resolver is null)
             {
                 return status;
@@ -344,13 +392,17 @@ public sealed partial class GuardedSaveWorkflow
             switch (action)
             {
                 case GuardedDocumentRecoveryAction.Preserve:
-                    return status;
+                    return registration.Adapter.Status;
                 case GuardedDocumentRecoveryAction.Retry:
                     continue;
                 case GuardedDocumentRecoveryAction.DeleteCorrupt:
-                    var deleted = await DeleteSlotAsync(slotId, confirmRecovery: true, cancellationToken)
-                        .ConfigureAwait(false);
-                    return deleted.Succeeded ? DocumentLoadStatus.Missing : status;
+                    return await ApplyRecoveryDeleteForRegistrationAsync(
+                        slotId,
+                        registration,
+                        capturedStateVersion,
+                        capturedFingerprint,
+                        status,
+                        cancellationToken).ConfigureAwait(false);
                 case GuardedDocumentRecoveryAction.OverwriteWithReplacement:
                     throw new NotSupportedException(
                         $"Slot '{slotId}' requested OverwriteWithReplacement in untyped LoadAllWithRecoveryAsync; use GuardedDocumentSlot<T>.LoadWithRecoveryAsync or SaveSlotAsync<T> instead.");
@@ -362,11 +414,44 @@ public sealed partial class GuardedSaveWorkflow
         return status;
     }
 
+    private async Task<DocumentLoadStatus> ApplyRecoveryDeleteForRegistrationAsync(
+        string slotId,
+        SlotRegistration registration,
+        long capturedStateVersion,
+        string? capturedFingerprint,
+        DocumentLoadStatus fallbackStatus,
+        CancellationToken cancellationToken)
+    {
+        if (!IsActiveRegistration(slotId, registration))
+        {
+            return fallbackStatus;
+        }
+
+        using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsActiveRegistration(slotId, registration) ||
+            registration.StateVersion != capturedStateVersion ||
+            !string.Equals(registration.Adapter.ObservedFingerprint, capturedFingerprint, StringComparison.Ordinal))
+        {
+            return registration.Adapter.Status;
+        }
+
+        var deleted = await DeleteObservedCoreLockedAsync(registration, confirmRecovery: true, cancellationToken)
+            .ConfigureAwait(false);
+        if (!deleted.Succeeded)
+        {
+            return registration.Adapter.Status;
+        }
+
+        registration.IncrementStateVersion();
+        RemovePendingCleanupForRegistration(slotId, registration);
+        return DocumentLoadStatus.Missing;
+    }
+
     private CoalescingSlotState GetOrCreateCoalescer(string slotId)
     {
         lock (_syncRoot)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ThrowIfDisposedOrDisposing();
             if (!_coalescers.TryGetValue(slotId, out var state))
             {
                 state = new CoalescingSlotState();
@@ -385,6 +470,12 @@ public sealed partial class GuardedSaveWorkflow
         }
     }
 
+    private readonly record struct SlotDebounceRollback(
+        bool PendingHighPriority,
+        double IdleElapsed,
+        double DirtyAge,
+        double SinceLastFlush);
+
     private readonly record struct CoalescedSlotWrite(
         Func<CancellationToken, Task<DocumentSaveResult>> ExecuteAsync,
         long? Revision,
@@ -397,6 +488,7 @@ public sealed partial class GuardedSaveWorkflow
         private readonly Lock _lock = new();
         private CoalescingDocumentWriter<CoalescedSlotWrite>? _writer;
         private AutoSaveDebounceOptions? _debounceOptions;
+        private bool _disposed;
         private bool _isDirty;
         private bool _pendingHighPriority;
         private bool _hasFlushedRevision;
@@ -492,17 +584,39 @@ public sealed partial class GuardedSaveWorkflow
             }
         }
 
-        public bool TryReserveFlush(out long revision, out long dispatchId)
+        public bool TryStepAndReserveFlush(
+            double deltaSeconds,
+            out long revision,
+            out long dispatchId,
+            out SlotDebounceRollback rollback)
         {
+            var dt = double.IsFinite(deltaSeconds) && deltaSeconds > 0.0 ? deltaSeconds : 0.0;
             lock (_lock)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (dt > 0.0)
+                {
+                    if (double.IsFinite(_sinceLastFlush))
+                    {
+                        _sinceLastFlush += dt;
+                    }
+
+                    if (_isDirty)
+                    {
+                        _idleElapsed += dt;
+                        _dirtyAge += dt;
+                    }
+                }
+
                 if (!EvaluateReadyLocked())
                 {
                     revision = 0;
                     dispatchId = 0;
+                    rollback = default;
                     return false;
                 }
 
+                rollback = new SlotDebounceRollback(_pendingHighPriority, _idleElapsed, _dirtyAge, _sinceLastFlush);
                 revision = _dirtyRevision;
                 _isDirty = false;
                 _pendingHighPriority = false;
@@ -516,11 +630,36 @@ public sealed partial class GuardedSaveWorkflow
             }
         }
 
+        public void AbortReservedFlush(long revision, long dispatchId, SlotDebounceRollback rollback)
+        {
+            lock (_lock)
+            {
+                if (_hasInFlightRevision && _inFlightRevision == revision && dispatchId == _dispatchSequence)
+                {
+                    _hasInFlightRevision = false;
+                }
+
+                if (dispatchId == _dispatchSequence && dispatchId > _lastFlushedDispatchId)
+                {
+                    _sinceLastFlush = rollback.SinceLastFlush;
+                    if (!_isDirty)
+                    {
+                        _isDirty = true;
+                        _dirtyRevision = revision;
+                        _pendingHighPriority = rollback.PendingHighPriority;
+                        _idleElapsed = rollback.IdleElapsed;
+                        _dirtyAge = rollback.DirtyAge;
+                    }
+                }
+            }
+        }
+
         public void Enqueue(CoalescedSlotWrite write)
         {
             CoalescingDocumentWriter<CoalescedSlotWrite> writer;
             lock (_lock)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 writer = _writer ??= new CoalescingDocumentWriter<CoalescedSlotWrite>(ExecuteItemAsync);
             }
 
@@ -532,6 +671,7 @@ public sealed partial class GuardedSaveWorkflow
             CoalescingDocumentWriter<CoalescedSlotWrite>? writer;
             lock (_lock)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 writer = _writer;
             }
 
@@ -543,6 +683,7 @@ public sealed partial class GuardedSaveWorkflow
             CoalescingDocumentWriter<CoalescedSlotWrite>? writer;
             lock (_lock)
             {
+                _disposed = true;
                 writer = _writer;
                 _writer = null;
             }
@@ -555,6 +696,7 @@ public sealed partial class GuardedSaveWorkflow
             CoalescingDocumentWriter<CoalescedSlotWrite>? writer;
             lock (_lock)
             {
+                _disposed = true;
                 writer = _writer;
                 _writer = null;
             }
@@ -569,15 +711,27 @@ public sealed partial class GuardedSaveWorkflow
             {
                 result = await item.ExecuteAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                CompleteRevision(item, succeeded: false);
+                throw;
+            }
+            catch (Exception ex)
             {
                 CompleteRevision(item, succeeded: false);
                 item.OnError?.Invoke(ex);
-                return;
+                throw;
             }
 
             CompleteRevision(item, result.Succeeded);
             item.OnCompleted?.Invoke(result);
+            if (!result.Succeeded)
+            {
+                var failure = result.Error ?? new IOException(
+                    $"Coalesced guarded slot save did not succeed (status: {result.Status}).");
+                item.OnError?.Invoke(failure);
+                throw failure;
+            }
         }
 
         private void CompleteRevision(CoalescedSlotWrite item, bool succeeded)

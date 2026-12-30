@@ -69,27 +69,30 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     }
 
     /// <summary>
-    ///     使用显式 <see cref="GodotFileStorageOptions" /> 初始化 Godot 文件存储，支持配置裸相对键归属策略
+    ///     使用显式 <see cref="GodotFileStorageOptions" /> 创建 Godot 文件存储，支持配置裸相对键归属策略
     ///     （<see cref="GodotRelativeKeyRoot.UserData" /> / <see cref="GodotRelativeKeyRoot.Reject" /> /
     ///     <see cref="GodotRelativeKeyRoot.ProcessWorkingDirectory" />）。
+    ///     采用静态工厂方法以避免与 <see cref="GodotFileStorage(ISerializer?, IAsyncKeyLockManager?)" /> 传入 <see langword="null" /> 时产生重载歧义。
     /// </summary>
     /// <param name="options">相对键根目录与诊断告警选项。</param>
     /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写接口时必需。</param>
     /// <param name="lockManager">可选的外部共享锁管理器。</param>
+    /// <returns>按指定选项配置的 <see cref="GodotFileStorage" /> 实例。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
-    public GodotFileStorage(
+    public static GodotFileStorage Create(
         GodotFileStorageOptions options,
         ISerializer? serializer = null,
         IAsyncKeyLockManager? lockManager = null)
-        : this(
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return new GodotFileStorage(
             serializer,
             lockManager,
             DefaultGlobalizePath,
             resFileExists: null,
             resReadText: null,
             cacheUserRoot: true,
-            options: options ?? throw new ArgumentNullException(nameof(options)))
-    {
+            options: options);
     }
 
     /// <summary>
@@ -103,7 +106,7 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         ISerializer? serializer = null,
         IAsyncKeyLockManager? lockManager = null)
     {
-        return new GodotFileStorage(
+        return Create(
             new GodotFileStorageOptions { RelativeKeyRoot = GodotRelativeKeyRoot.UserData },
             serializer,
             lockManager);

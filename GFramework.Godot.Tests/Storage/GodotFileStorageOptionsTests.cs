@@ -161,4 +161,26 @@ public sealed class GodotFileStorageOptionsTests
             Assert.That(acceptanceStorage.RelativeKeyRoot, Is.EqualTo(GodotRelativeKeyRoot.UserData));
         });
     }
+
+    /// <summary>
+    ///     验证既有 <see cref="GodotFileStorage(GFramework.Core.Abstractions.Serializer.ISerializer?, GFramework.Core.Abstractions.Concurrency.IAsyncKeyLockManager?)" />
+    ///     传入 <see langword="null" /> 无重载歧义，且 <see cref="GodotFileStorage.Create" /> 工厂正确应用配置选项。
+    /// </summary>
+    [Test]
+    public void ConstructorsWithNullAndCreateFactory_ShouldRemainUnambiguous()
+    {
+        // 刻意使用位置实参 null，回归验证既有构造函数重载无编译歧义。
+#pragma warning disable MA0003
+        using var singleNull = new GodotFileStorage(null);
+        using var doubleNull = new GodotFileStorage(null, null);
+#pragma warning restore MA0003
+        using var created = GodotFileStorage.Create(new GodotFileStorageOptions { RelativeKeyRoot = GodotRelativeKeyRoot.Reject });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleNull.RelativeKeyRoot, Is.EqualTo(GodotRelativeKeyRoot.ProcessWorkingDirectory));
+            Assert.That(doubleNull.RelativeKeyRoot, Is.EqualTo(GodotRelativeKeyRoot.ProcessWorkingDirectory));
+            Assert.That(created.RelativeKeyRoot, Is.EqualTo(GodotRelativeKeyRoot.Reject));
+        });
+    }
 }

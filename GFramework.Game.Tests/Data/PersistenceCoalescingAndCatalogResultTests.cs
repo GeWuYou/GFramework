@@ -90,7 +90,7 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
         {
             // 1. Preserve：保留损坏文档不动。
             var preserved = await slot.LoadWithRecoveryAsync(
-                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision<TestDoc>.Preserve())).ConfigureAwait(false);
+                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision.Preserve<TestDoc>())).ConfigureAwait(false);
             Assert.That(preserved.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
 
             // 2. Retry：首次遇到损坏后外部修复文件，第二次加载成功。
@@ -100,7 +100,7 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
                 retries++;
                 await storage.WriteSnapshotAsync("user://recover.json", new StorageSnapshot(Encoding.UTF8.GetBytes(SerializeDoc(new TestDoc("fixed")))), ct)
                     .ConfigureAwait(false);
-                return GuardedDocumentRecoveryDecision<TestDoc>.Retry();
+                return GuardedDocumentRecoveryDecision.Retry<TestDoc>();
             }).ConfigureAwait(false);
             Assert.Multiple(() =>
             {
@@ -112,7 +112,7 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
             // 3. OverwriteWithReplacement：再次写入损坏内容后选择用默认值覆写。
             await storage.WriteSnapshotAsync("user://recover.json", new StorageSnapshot("{bad_again"u8.ToArray())).ConfigureAwait(false);
             var overwritten = await slot.LoadWithRecoveryAsync(
-                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision<TestDoc>.Overwrite(new TestDoc("rebuilt"))))
+                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision.Overwrite(new TestDoc("rebuilt"))))
                 .ConfigureAwait(false);
             Assert.Multiple(() =>
             {
@@ -123,7 +123,7 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
             // 4. DeleteCorrupt：损坏档删除后回到 Missing 状态且 .corrupt 侧车已保留。
             await storage.WriteSnapshotAsync("user://recover.json", new StorageSnapshot("{bad_delete"u8.ToArray())).ConfigureAwait(false);
             var deleted = await slot.LoadWithRecoveryAsync(
-                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision<TestDoc>.DeleteCorrupt()))
+                static (_, _) => Task.FromResult(GuardedDocumentRecoveryDecision.DeleteCorrupt<TestDoc>()))
                 .ConfigureAwait(false);
             var primaryExists = await storage.ExistsAsync("user://recover.json").ConfigureAwait(false);
             var corruptExists = await storage.ExistsAsync("user://recover.json.corrupt").ConfigureAwait(false);
@@ -252,6 +252,239 @@ public sealed class PersistenceCoalescingAndCatalogResultTests
             parsePayload: ParseDoc,
             getSlotId: static e => e.SlotId,
             getPayloadKey: static e => e.PayloadKey);
+
+    /// <summary>
+    ///     验证单槽与多槽在 <c>TryStepCoalescedSave</c> 捕获快照期间发生并发 <c>MarkDirty</c> 时，
+    ///     先预留旧修订号再采样快照，不会把更新的脏修订误标为已落盘。
+    /// </summary>
+    [Test]
+    public async Task TryStepCoalescedSave_WhenMarkedDirtyDuringSnapshotCapture_ShouldKeepNewerRevisionDirty()
+    {
+        var storage = new InMemoryStorage();
+        var slot = new GuardedDocumentSlot<TestDoc>(storage, "user://rev_order.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            slot.MarkDirty(revision: 1);
+
+            var stepped1 = slot.TryStepCoalescedSave(0.0, () =>
+            {
+                slot.MarkDirty(revision: 2);
+                return new TestDoc("rev-1");
+            });
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stepped1, Is.True);
+                Assert.That(slot.LastFlushedRevision, Is.EqualTo(1));
+                Assert.That(slot.IsCoalescedDirty, Is.True);
+                Assert.That(slot.Value?.Name, Is.EqualTo("rev-1"));
+            });
+
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("rev-2")), Is.True);
+            await slot.FlushCoalescedWritesAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(slot.LastFlushedRevision, Is.EqualTo(2));
+                Assert.That(slot.IsCoalescedDirty, Is.False);
+                Assert.That(slot.Value?.Name, Is.EqualTo("rev-2"));
+            });
+        }
+
+        var workflow = new GuardedSaveWorkflow();
+        await using (workflow.ConfigureAwait(false))
+        {
+            workflow.RegisterSlot("cp", new GuardedDocumentSlot<TestDoc>(storage, "user://wf_rev.json", SerializeDoc, ParseDoc));
+            _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+            workflow.MarkSlotDirty("cp", revision: 1);
+
+            Assert.That(workflow.TryStepCoalescedSave("cp", 0.0, () =>
+            {
+                workflow.MarkSlotDirty("cp", revision: 2);
+                return new TestDoc("wf-1");
+            }), Is.True);
+            await workflow.FlushAllCoalescedWritesAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(workflow.IsSlotDirty("cp"), Is.True);
+                Assert.That(workflow.GetValue<TestDoc>("cp")?.Name, Is.EqualTo("wf-1"));
+            });
+        }
+    }
+
+    /// <summary>
+    ///     验证单槽恢复回调等待玩家确认期间发生并发健康写入时，陈旧的 <c>DeleteCorrupt</c> 与 <c>Overwrite</c>
+    ///     决策均会被拒绝而绝不误删或覆写较新健康进度。
+    /// </summary>
+    [Test]
+    public async Task LoadWithRecovery_WhenConcurrentHealthySaveOccurs_ShouldRejectStaleDeleteAndOverwrite()
+    {
+        var storage = new InMemoryStorage();
+        await storage.WriteSnapshotAsync("user://race_slot.json", new StorageSnapshot("{corrupt"u8.ToArray())).ConfigureAwait(false);
+
+        var slot = new GuardedDocumentSlot<TestDoc>(storage, "user://race_slot.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            var deleteRace = await slot.LoadWithRecoveryAsync(async (_, ct) =>
+            {
+                await storage.WriteSnapshotAsync("user://race_slot.json", new StorageSnapshot(Encoding.UTF8.GetBytes(SerializeDoc(new TestDoc("healthy")))), ct).ConfigureAwait(false);
+                _ = await slot.LoadAsync(ct).ConfigureAwait(false);
+                return GuardedDocumentRecoveryDecision.DeleteCorrupt<TestDoc>();
+            }).ConfigureAwait(false);
+
+            var stillExists = await storage.ExistsAsync("user://race_slot.json").ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(deleteRace.Status, Is.EqualTo(DocumentLoadStatus.Valid));
+                Assert.That(deleteRace.Value?.Name, Is.EqualTo("healthy"));
+                Assert.That(stillExists, Is.True);
+            });
+
+            await storage.WriteSnapshotAsync("user://race_slot.json", new StorageSnapshot("{corrupt_again"u8.ToArray())).ConfigureAwait(false);
+            var overwriteRace = await slot.LoadWithRecoveryAsync(async (_, ct) =>
+            {
+                await storage.WriteSnapshotAsync("user://race_slot.json", new StorageSnapshot(Encoding.UTF8.GetBytes(SerializeDoc(new TestDoc("fresh")))), ct).ConfigureAwait(false);
+                _ = await slot.LoadAsync(ct).ConfigureAwait(false);
+                return GuardedDocumentRecoveryDecision.Overwrite(new TestDoc("stale-replacement"));
+            }).ConfigureAwait(false);
+
+            Assert.That(overwriteRace.Value?.Name, Is.EqualTo("fresh"));
+        }
+    }
+
+    /// <summary>
+    ///     验证多槽恢复回调等待期间若同名槽位被注销并替换为健康新槽，陈旧的 <c>DeleteCorrupt</c> 不会误删新注册槽位。
+    /// </summary>
+    [Test]
+    public async Task LoadAllWithRecovery_WhenSlotReplacedDuringDecision_ShouldNotDeleteNewSlot()
+    {
+        var storage = new InMemoryStorage();
+        await storage.WriteSnapshotAsync("user://race_old.json", new StorageSnapshot("{corrupt"u8.ToArray())).ConfigureAwait(false);
+        await storage.WriteSnapshotAsync("user://race_new.json", new StorageSnapshot(Encoding.UTF8.GetBytes(SerializeDoc(new TestDoc("new-slot"))))).ConfigureAwait(false);
+
+        var workflow = new GuardedSaveWorkflow();
+        await using (workflow.ConfigureAwait(false))
+        {
+            workflow.RegisterSlot("meta", new GuardedDocumentSlot<TestDoc>(storage, "user://race_old.json", SerializeDoc, ParseDoc));
+            _ = await workflow.LoadAllWithRecoveryAsync(async (slotId, _, ct) =>
+            {
+                Assert.That(workflow.UnregisterSlot(slotId, disposeIfOwned: true), Is.True);
+                workflow.RegisterSlot(slotId, new GuardedDocumentSlot<TestDoc>(storage, "user://race_new.json", SerializeDoc, ParseDoc));
+                var reloaded = await workflow.LoadSlotAsync<TestDoc>(slotId, ct).ConfigureAwait(false);
+                Assert.That(reloaded.IsValid, Is.True);
+                return GuardedDocumentRecoveryAction.DeleteCorrupt;
+            }).ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workflow.GetValue<TestDoc>("meta")?.Name, Is.EqualTo("new-slot"));
+                Assert.That(workflow.GetSlotStatus("meta"), Is.EqualTo(DocumentLoadStatus.Valid));
+            });
+        }
+    }
+
+    /// <summary>
+    ///     验证省略可选回调时，后台合并保存遇到磁盘 I/O 失败或冲突会将失败传播给
+    ///     <c>FlushCoalescedWritesAsync</c> 与 <c>DisposeAsync</c>，不再静默回报成功。
+    /// </summary>
+    [Test]
+    public async Task CoalescedSaveFailure_WithoutCallbacks_ShouldPropagateFromFlushAndDisposeAsync()
+    {
+        var failingStorage = new ToggleWriteFailStorage(new InMemoryStorage()) { FailWrites = true };
+        var slot = new GuardedDocumentSlot<TestDoc>(failingStorage, "user://fail_flush.json", SerializeDoc, ParseDoc);
+        await using (slot.ConfigureAwait(false))
+        {
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            slot.MarkDirty(revision: 1);
+            Assert.That(slot.TryStepCoalescedSave(0.0, static () => new TestDoc("boom")), Is.True);
+            await Assert.ThrowsAsync<IOException>(() => slot.FlushCoalescedWritesAsync()).ConfigureAwait(false);
+            Assert.That(slot.IsCoalescedDirty, Is.True);
+        }
+
+        // 未调用 Flush 直接 DisposeAsync 时同样必须暴露未观察到的写入失败。
+        var disposeSlot = new GuardedDocumentSlot<TestDoc>(failingStorage, "user://fail_dispose.json", SerializeDoc, ParseDoc);
+        _ = await disposeSlot.LoadAsync().ConfigureAwait(false);
+        disposeSlot.EnqueueCoalescedSave(new TestDoc("boom-dispose"));
+        await Assert.ThrowsAsync<IOException>(async () => await disposeSlot.DisposeAsync().ConfigureAwait(false))
+            .ConfigureAwait(false);
+
+        // 多槽位工作流在写入冲突且未传回调时，同样由 Flush / DisposeAsync 传播失败。
+        var conflictStorage = new InMemoryStorage();
+        await conflictStorage.WriteSnapshotAsync("user://conflict_wf.json", new StorageSnapshot("{corrupt"u8.ToArray())).ConfigureAwait(false);
+        var wf = new GuardedSaveWorkflow();
+        wf.RegisterSlot("s", new GuardedDocumentSlot<TestDoc>(conflictStorage, "user://conflict_wf.json", SerializeDoc, ParseDoc));
+        _ = await wf.LoadAllAsync().ConfigureAwait(false);
+        wf.EnqueueCoalescedSave("s", new TestDoc("no-confirm"), confirmRecovery: false);
+        await Assert.ThrowsAsync<IOException>(async () => await wf.DisposeAsync().ConfigureAwait(false))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GuardedSaveWorkflow.DisposeAsync" /> 在开始排空后立即拒绝新的合并写入入队，
+    ///     同时完整排空此前已接受的在途写入。
+    /// </summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_DisposeAsync_ShouldRejectNewEnqueuesWhileDrainingInFlightWrites()
+    {
+        var gated = new BlockingWriteStorage(new InMemoryStorage());
+        var workflow = new GuardedSaveWorkflow();
+        workflow.RegisterSlot("s", new GuardedDocumentSlot<TestDoc>(gated, "user://drain.json", SerializeDoc, ParseDoc));
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        gated.BlockNextWrite();
+        workflow.EnqueueCoalescedSave("s", new TestDoc("in-flight"));
+        await gated.WriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var disposeTask = workflow.DisposeAsync().AsTask();
+        Assert.Throws<ObjectDisposedException>(() => workflow.TryEnqueueCoalescedSave("s", new TestDoc("late")));
+
+        gated.ReleaseWrite();
+        await disposeTask.ConfigureAwait(false);
+
+        var persisted = await gated.ReadSnapshotAsync("user://drain.json").ConfigureAwait(false);
+        Assert.That(persisted.ReadText(), Does.Contain("in-flight"));
+    }
+
+    private sealed class BlockingWriteStorage(IStorage inner) : IStorage
+    {
+        private readonly TaskCompletionSource _releaseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _armed;
+        public TaskCompletionSource WriteEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void BlockNextWrite() => Volatile.Write(ref _armed, 1);
+        public void ReleaseWrite() => _releaseGate.TrySetResult();
+
+        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default) => inner.ExistsAsync(key, cancellationToken);
+        public Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken = default) => inner.ReadAsync<T>(key, cancellationToken);
+        public Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken = default) => inner.WriteAsync(key, value, cancellationToken);
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) => inner.DeleteAsync(key, cancellationToken);
+        public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) => inner.ReadSnapshotAsync(key, cancellationToken);
+        public async Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false);
+            await inner.WriteSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            await AwaitGateIfArmedAsync(cancellationToken).ConfigureAwait(false);
+            return await inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task AwaitGateIfArmedAsync(CancellationToken cancellationToken)
+        {
+            if (Interlocked.Exchange(ref _armed, 0) == 1)
+            {
+                WriteEntered.TrySetResult();
+                await _releaseGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "", CancellationToken cancellationToken = default) => inner.ListDirectoriesAsync(path, cancellationToken);
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "", CancellationToken cancellationToken = default) => inner.ListFilesAsync(path, cancellationToken);
+        public Task<bool> DirectoryExistsAsync(string path, CancellationToken cancellationToken = default) => inner.DirectoryExistsAsync(path, cancellationToken);
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) => inner.CreateDirectoryAsync(path, cancellationToken);
+    }
 
     private sealed record TestDoc(string Name);
 

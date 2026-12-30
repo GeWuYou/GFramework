@@ -397,7 +397,8 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         var (hadPreviousPayload, previousPayload) = await TryCapturePayloadSnapshotAsync(payloadKey, cancellationToken)
             .ConfigureAwait(false);
 
-        using (var payloadSlot = CreatePayloadSlot(payloadKey))
+        var payloadSlot = CreatePayloadSlot(payloadKey);
+        await using (payloadSlot.ConfigureAwait(false))
         {
             _ = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
             var savedPayload = await payloadSlot.SaveAsync(payload, confirmRecovery, cancellationToken)
@@ -615,19 +616,22 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
         }
 
         var entry = _entries[index];
-        using var payloadSlot = CreatePayloadSlot(_getPayloadKey(entry));
-        var loaded = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
-        return loaded.Status switch
+        var payloadSlot = CreatePayloadSlot(_getPayloadKey(entry));
+        await using (payloadSlot.ConfigureAwait(false))
         {
-            DocumentLoadStatus.Valid when loaded.Value is not null =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Valid, entry, loaded.Value),
-            DocumentLoadStatus.IncompatibleVersion =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.IncompatibleVersion, entry, Payload: null),
-            DocumentLoadStatus.Missing =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Missing, entry, Payload: null),
-            _ =>
-                new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Corrupt, entry, Payload: null),
-        };
+            var loaded = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
+            return loaded.Status switch
+            {
+                DocumentLoadStatus.Valid when loaded.Value is not null =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Valid, entry, loaded.Value),
+                DocumentLoadStatus.IncompatibleVersion =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.IncompatibleVersion, entry, Payload: null),
+                DocumentLoadStatus.Missing =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Missing, entry, Payload: null),
+                _ =>
+                    new SaveCatalogSlotLoadResult<TEntry, TPayload>(SaveCatalogSlotStatus.Corrupt, entry, Payload: null),
+            };
+        }
     }
 
     private async Task<DocumentSaveResult> CommitEntryUpdateLockedAsync(
@@ -804,9 +808,12 @@ public sealed partial class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
         try
         {
-            using var slot = CreatePayloadSlot(payloadKey);
-            _ = await slot.LoadAsync(cancellationToken).ConfigureAwait(false);
-            _ = await slot.DeleteObservedAsync(confirmRecovery: true, cancellationToken).ConfigureAwait(false);
+            var slot = CreatePayloadSlot(payloadKey);
+            await using (slot.ConfigureAwait(false))
+            {
+                _ = await slot.LoadAsync(cancellationToken).ConfigureAwait(false);
+                _ = await slot.DeleteObservedAsync(confirmRecovery: true, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

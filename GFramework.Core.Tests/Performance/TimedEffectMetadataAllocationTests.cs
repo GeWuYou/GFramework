@@ -34,9 +34,9 @@ public sealed class TimedEffectMetadataAllocationTests
                 minStacksAfterDecay: 1);
         }
 
-        var ticksObserved = 0;
-        Action<int, int, EffectMeta> onTick = (_, stacks, meta) => ticksObserved += stacks + meta.SourceId;
-        Action<int, EffectMeta> onExpired = (_, _) => { };
+        var collector = new TickCollector();
+        Action<int, int, EffectMeta> onTick = collector.OnTick;
+        Action<int, EffectMeta> onExpired = TickCollector.OnExpired;
 
         // 预热内部缓冲。
         _ = tracker.Tick(0.1, onTick, onExpired);
@@ -50,9 +50,24 @@ public sealed class TimedEffectMetadataAllocationTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Multiple(() =>
         {
-            Assert.That(ticksObserved, Is.GreaterThan(0));
+            Assert.That(collector.TicksObserved, Is.GreaterThan(0));
             Assert.That(allocated, Is.Zero, "TimedEffectTracker<TKey, TMetadata>.Tick must allocate 0 bytes in steady state.");
         });
+    }
+
+    private sealed class TickCollector
+    {
+        public int TicksObserved
+        {
+            get;
+            private set;
+        }
+
+        public void OnTick(int _, int stacks, EffectMeta meta) => TicksObserved += stacks + meta.SourceId;
+
+        public static void OnExpired(int _, EffectMeta __)
+        {
+        }
     }
 
     [StructLayout(LayoutKind.Auto)]

@@ -45,7 +45,7 @@ generated: true
 
 `public sealed class GodotYamlConfigLoader`
 
-为 Godot 运行时提供 YAML 配置加载适配层。 编辑器态优先直接把项目目录交给 `YamlConfigLoader`， 导出态则把显式声明的 YAML 与 schema 文本同步到运行时缓存目录后再加载。
+为 Godot 运行时提供 YAML 配置加载适配层。 编辑器态与普通物理目录优先直接交给 `YamlConfigLoader`（支持热重载）； 导出态默认通过 `GodotReadOnlyFileProvider` 直接读取 `res://` YAML 与 schema 文本（零 `user://` 磁盘拷贝）， 仅当显式启用 `GodotYamlConfigLoaderOptions.UseRuntimeCache` 时才回退到同步至运行时缓存目录后加载。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ generated: true
 | 属性 | `string SourceRootPath { get; }` | 获取配置源根目录。 |
 | 属性 | `YamlConfigLoader Loader { get; }` | 获取底层 `YamlConfigLoader` 实例。 调用方可继续在该实例上追加注册表定义或读取注册数量。 |
 | 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | 在当前环境允许的情况下启用底层 YAML 热重载。 返回：用于停止监听的注销句柄。 |
-| 方法 | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | 执行 Godot 场景下的配置加载。 当源目录无法直接作为普通文件系统目录访问时，加载器会先把显式声明的 YAML 与 schema 文本同步到运行时缓存， 再委托底层 `YamlConfigLoader` 完成解析与注册。 返回：表示加载流程的异步任务。 |
+| 方法 | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | 执行 Godot 场景下的配置加载。 当源目录无法直接作为普通文件系统目录访问时：默认校验声明的表路径并通过 `GodotReadOnlyFileProvider` 直接从 `res://` 读取 YAML 与 schema 文本（零 `user://` 缓存拷贝）； 仅当显式启用 `GodotYamlConfigLoaderOptions.UseRuntimeCache` 时，才会先把声明的文本资产同步到运行时缓存后再加载。 返回：表示加载流程的异步任务。 |
 
 ### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-yaml-config-godotyamlconfigloaderoptions}
 

@@ -23,6 +23,7 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
     private readonly Dictionary<string, PendingCleanupRecord> _pendingCleanups = new(StringComparer.Ordinal);
     private long _nextRegistrationId;
     private volatile bool _disposed;
+    private volatile bool _disposing;
 
     /// <summary>获取按注册顺序排列的只读槽位标识列表。</summary>
     public IReadOnlyList<string> SlotIds
@@ -292,7 +293,9 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
         var registration = GetRegistrationOrThrow(slotId);
         var typed = RequireTypedAdapter<T>(slotId, registration);
         using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-        return await typed.Slot.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var loaded = await typed.Slot.LoadAsync(cancellationToken).ConfigureAwait(false);
+        registration.IncrementStateVersion();
+        return loaded;
     }
 
     /// <summary>依据指定命名槽位最近一次观察到的指纹执行受保护保存。</summary>
@@ -348,14 +351,8 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
             .ConfigureAwait(false);
         if (result.Succeeded)
         {
-            lock (_syncRoot)
-            {
-                if (_pendingCleanups.TryGetValue(slotId, out var existing) &&
-                    ReferenceEquals(existing.Registration, registration))
-                {
-                    _pendingCleanups.Remove(slotId);
-                }
-            }
+            registration.IncrementStateVersion();
+            RemovePendingCleanupForRegistration(slotId, registration);
         }
 
         return result;
@@ -573,6 +570,11 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        DisposeSyncResources();
+    }
+
+    private void DisposeSyncResources()
+    {
         SlotRegistration[] registrations;
         CoalescingSlotState[] coalescers;
         lock (_syncRoot)
@@ -582,6 +584,7 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
                 return;
             }
 
+            _disposing = true;
             _disposed = true;
             registrations = [.. _slots.Values];
             coalescers = [.. _coalescers.Values];
@@ -599,6 +602,18 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
         for (var i = 0; i < registrations.Length; i++)
         {
             registrations[i].Close(disposeAdapter: registrations[i].OwnsSlot);
+        }
+    }
+
+    private void RemovePendingCleanupForRegistration(string slotId, SlotRegistration registration)
+    {
+        lock (_syncRoot)
+        {
+            if (_pendingCleanups.TryGetValue(slotId, out var existing) &&
+                ReferenceEquals(existing.Registration, registration))
+            {
+                _pendingCleanups.Remove(slotId);
+            }
         }
     }
 
@@ -707,6 +722,7 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
         private readonly Lock _stateLock = new();
         private readonly SemaphoreSlim _gate = new(1, 1);
         private long _writeVersion;
+        private long _stateVersion;
         private int _inFlightCount;
         private bool _closed;
         private bool _gateDisposed;
@@ -720,9 +736,18 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
         public bool OwnsSlot { get; } = ownsSlot;
         /// <summary>获取槽位单调递增的写入版本号。</summary>
         public long WriteVersion => Volatile.Read(ref _writeVersion);
+        /// <summary>获取槽位单调递增的观测状态版本号（加载、保存与删除均递增）。</summary>
+        public long StateVersion => Volatile.Read(ref _stateVersion);
 
-        /// <summary>递增槽位写入版本号以标记最新写入代际。</summary>
-        public void IncrementWriteVersion() => Interlocked.Increment(ref _writeVersion);
+        /// <summary>递增槽位写入版本号与状态版本号以标记最新写入代际。</summary>
+        public void IncrementWriteVersion()
+        {
+            Interlocked.Increment(ref _writeVersion);
+            Interlocked.Increment(ref _stateVersion);
+        }
+
+        /// <summary>递增槽位状态版本号以标记最新加载或删除观测代际。</summary>
+        public void IncrementStateVersion() => Interlocked.Increment(ref _stateVersion);
 
         /// <summary>获取槽位异步互斥门闸租约并在排空后安全释放。</summary>
         public async Task<GateLease> AcquireGateAsync(CancellationToken cancellationToken)
@@ -753,8 +778,18 @@ public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
         /// <summary>在槽位互斥门闸保护下加载文档并刷新观察状态。</summary>
         public async Task<DocumentLoadStatus> LoadAsync(CancellationToken cancellationToken)
         {
+            var (status, _, _) = await LoadWithSnapshotAsync(cancellationToken).ConfigureAwait(false);
+            return status;
+        }
+
+        /// <summary>在槽位互斥门闸保护下加载文档并返回加载状态、观测状态版本号与观察指纹。</summary>
+        public async Task<(DocumentLoadStatus Status, long StateVersion, string? ObservedFingerprint)> LoadWithSnapshotAsync(
+            CancellationToken cancellationToken)
+        {
             using var lease = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-            return await Adapter.LoadAsync(cancellationToken).ConfigureAwait(false);
+            var status = await Adapter.LoadAsync(cancellationToken).ConfigureAwait(false);
+            var version = Interlocked.Increment(ref _stateVersion);
+            return (status, version, Adapter.ObservedFingerprint);
         }
 
         /// <summary>关闭槽位准入并在全部在途操作完成后延迟释放门闸与适配器。</summary>

@@ -3137,8 +3137,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | — |
 | Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | — |
+| Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModelWithOptions(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | — |
 
 ### `GodotSettingsOptions` {#type-gframework-godot-setting-godotsettingsoptions}
 
@@ -3252,9 +3252,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotFileStorage(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Constructor | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Property | `GodotRelativeKeyRoot RelativeKeyRoot { get; }` | — |
+| Method | `GodotFileStorage Create(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Method | `GodotFileStorage ForUserData(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Method | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | Inherited documentation. |

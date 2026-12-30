@@ -127,17 +127,24 @@ public partial class SettingsModel<TRepository> : ISettingsShutdownFlushProvider
 
     /// <summary>
     ///     直接格式化当前设置模型的脱敏诊断 JSON 文本（零反射、NativeAOT 兼容）。
+    ///     默认仅包含异常类型名而不包含原始异常消息，以避免泄露宿主绝对路径。
     /// </summary>
     /// <param name="customSectionWriter">可选的自定义设置节 JSON 写入回调。</param>
     /// <param name="redactedSectionKeys">可选的需脱敏屏蔽的设置节键集合。</param>
     /// <param name="indented">是否缩进格式化输出（默认 <see langword="true" />）。</param>
+    /// <param name="includeFailureMessage">是否在输出中包含原始异常消息（默认 <see langword="false" />）。</param>
     /// <returns>脱敏后的 UTF-8 JSON 字符串。</returns>
     public string FormatSanitizedDiagnosticJson(
         Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter = null,
         IReadOnlySet<string>? redactedSectionKeys = null,
-        bool indented = true)
+        bool indented = true,
+        bool includeFailureMessage = false)
     {
-        return CaptureDiagnosticSnapshot().ToSanitizedJson(customSectionWriter, redactedSectionKeys, indented);
+        return CaptureDiagnosticSnapshot().ToSanitizedJson(
+            customSectionWriter,
+            redactedSectionKeys,
+            indented,
+            includeFailureMessage);
     }
 
     /// <summary>

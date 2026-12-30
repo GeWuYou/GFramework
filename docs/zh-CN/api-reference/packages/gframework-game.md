@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 84 |
+| 已记录类型数 | 85 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 33 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -322,6 +322,19 @@ generated: true
 | 字段 | `Preserve` | 保留原文件与当前观察结果，不覆盖也不删除磁盘内容。 |
 | 字段 | `Retry` | 重新执行一次加载尝试（适用于瞬态文件锁或外部恢复后的重试）。 |
 
+### `GuardedDocumentRecoveryDecision` {#type-gframework-game-data-guardeddocumentrecoverydecision}
+
+`public static class GuardedDocumentRecoveryDecision`
+
+提供用于构造 `GuardedDocumentRecoveryDecision<T>` 的静态工厂方法，支持泛型类型推断。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt<T>()` | 创建删除损坏/不兼容文档的恢复决策。 返回：删除决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Overwrite<T>(T replacement)` | 创建使用指定替代文档覆写损坏/不兼容文档的恢复决策。 返回：覆写决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Preserve<T>()` | 创建保留原文档不作写入/删除的恢复决策。 返回：保留决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Retry<T>()` | 创建重新尝试加载的恢复决策。 返回：重试决策。 |
+
 ### `GuardedDocumentRecoveryDecision<T>` {#type-gframework-game-data-guardeddocumentrecoverydecision-1}
 
 `public readonly struct GuardedDocumentRecoveryDecision<T>`
@@ -333,10 +346,6 @@ generated: true
 | 构造函数 | `GuardedDocumentRecoveryDecision(GuardedDocumentRecoveryAction Action, T? Replacement)` | 表示面向强类型守卫文档槽的恢复决策结果，可在选择覆写策略时携带替代文档实例。 |
 | 属性 | `GuardedDocumentRecoveryAction Action { get; init; }` | 要执行的恢复动作。 |
 | 属性 | `T? Replacement { get; init; }` | 当 `Action` 为 `GuardedDocumentRecoveryAction.OverwriteWithReplacement` 时使用的替代文档实例。 |
-| 方法 | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt()` | 创建删除损坏/不兼容文档的恢复决策。 返回：删除决策。 |
-| 方法 | `GuardedDocumentRecoveryDecision<T> Overwrite(T replacement)` | 创建使用指定替代文档覆写损坏/不兼容文档的恢复决策。 返回：覆写决策。 |
-| 方法 | `GuardedDocumentRecoveryDecision<T> Preserve()` | 创建保留原文档不作写入/删除的恢复决策。 返回：保留决策。 |
-| 方法 | `GuardedDocumentRecoveryDecision<T> Retry()` | 创建重新尝试加载的恢复决策。 返回：重试决策。 |
 
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
@@ -1232,9 +1241,9 @@ generated: true
 | 属性 | `bool IsInitialized { get; }` | 获取设置模型是否已完成初始化。 |
 | 属性 | `bool IsWriteProtected { get; }` | 获取设置模型是否处于读取失败写保护锁存态。 |
 | 属性 | `IReadOnlyDictionary<string, ISettingsData> Sections { get; }` | 获取按位置键索引的脱离引用设置节快照映射。 |
-| 属性 | `string? LastLoadFailureMessage { get; }` | 获取最近一次触发写保护的异常摘要消息；无故障时为 `null`。 |
+| 属性 | `string? LastLoadFailureMessage { get; }` | 获取最近一次触发写保护的异常摘要消息；无故障时为 `null`。 为避免绝对宿主路径泄露，默认不会写入 `SettingsDiagnosticSnapshot.ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>, IReadOnlySet<string>, bool, bool)` 输出，仅在显式开启 `includeFailureMessage` 时包含。 |
 | 属性 | `string? LastLoadFailureType { get; }` | 获取最近一次触发写保护的异常类型名；无故障时为 `null`。 |
-| 方法 | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | 以零反射、NativeAOT 兼容方式将当前设置诊断快照序列化为脱敏 JSON 文本： 内置支持所有框架标准设置节，并允许通过 `customSectionWriter` 扩展自定义设置节输出、 通过 `redactedSectionKeys` 将指定敏感节脱敏为 `"[REDACTED]"`。 返回：脱敏后的 UTF-8 JSON 字符串。 |
+| 方法 | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented, bool includeFailureMessage)` | 以零反射、NativeAOT 兼容方式将当前设置诊断快照序列化为脱敏 JSON 文本： 内置支持所有框架标准设置节，并允许通过 `customSectionWriter` 扩展自定义设置节输出、 通过 `redactedSectionKeys` 将指定敏感节脱敏为 `"[REDACTED]"`。 默认仅输出 `SettingsDiagnosticSnapshot.LastLoadFailureType` 而不输出原始 `SettingsDiagnosticSnapshot.LastLoadFailureMessage`，防止泄露本地文件路径。 返回：脱敏后的 UTF-8 JSON 字符串。 |
 
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
@@ -1281,7 +1290,7 @@ generated: true
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |
 | 方法 | `SettingsDiagnosticSnapshot CaptureDiagnosticSnapshot()` | 捕获当前所有已注册设置节与生命周期保护状态的脱离引用脱敏诊断快照（零反射、NativeAOT 兼容）。 返回：脱离当前可变设置对象的诊断快照。 |
-| 方法 | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | 直接格式化当前设置模型的脱敏诊断 JSON 文本（零反射、NativeAOT 兼容）。 返回：脱敏后的 UTF-8 JSON 字符串。 |
+| 方法 | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented, bool includeFailureMessage)` | 直接格式化当前设置模型的脱敏诊断 JSON 文本（零反射、NativeAOT 兼容）。 默认仅包含异常类型名而不包含原始异常消息，以避免泄露宿主绝对路径。 返回：脱敏后的 UTF-8 JSON 字符串。 |
 | 方法 | `T GetData<T>()` | 继承自基类或接口文档。 |
 | 方法 | `T? GetApplicator<T>()` | 继承自基类或接口文档。 |
 | 方法 | `Task ClearWriteProtectionAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | 显式解除读取失败写保护锁存，使后续保存操作重新允许写入磁盘； 若底层仓库为 `UnifiedSettingsDataRepository`，会同步解除仓库只读锁存。 返回：解除写保护完成的异步任务。 |

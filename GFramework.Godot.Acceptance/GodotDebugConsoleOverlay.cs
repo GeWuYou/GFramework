@@ -443,7 +443,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
         if (_options.Registry is not null)
         {
-            return Task.FromResult(_options.Registry.Execute(trimmed));
+            return _options.Registry.ExecuteAsync(trimmed);
         }
 
         return Task.FromResult(SlashCommandResult.Fail("No command registry or executor is configured."));

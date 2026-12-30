@@ -16,8 +16,9 @@ namespace GFramework.Godot.Tests.Setting;
 
 /// <summary>
 ///     验证 v5.4.0 <see cref="GodotSettingsOptions" /> 与
-///     <see cref="GodotSettings.CreateModel(IStorage, GFramework.Core.Abstractions.Serializer.IRuntimeTypeSerializer, string, GFramework.Game.Abstractions.Runtime.IGameDispatcher, GodotSettingsOptions)" />
-///     对备份、只读损坏保护、版本迁移、作用域键位、本地化选项、无障碍回调与扩展节注册的统一装配契约。
+///     <see cref="GodotSettings.CreateModelWithOptions" />
+///     对备份、只读损坏保护、版本迁移、作用域键位、本地化选项、无障碍回调与扩展节注册的统一装配契约，
+///     以及既有 <see cref="GodotSettings.CreateModel" /> 可空重载无歧义兼容。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -40,7 +41,7 @@ public sealed class GodotSettingsOptionsTests
             data => appliedAccessibility = data,
             () => configureModelCalled = true);
 
-        var model = GodotSettings.CreateModel(
+        var model = GodotSettings.CreateModelWithOptions(
             storage,
             serializer,
             "user://settings_options.json",
@@ -124,7 +125,7 @@ public sealed class GodotSettingsOptionsTests
         const string key = "user://settings_corrupt.json";
         await storage.WriteSnapshotAsync(key, new StorageSnapshot("{broken_json"u8.ToArray())).ConfigureAwait(false);
 
-        var model = GodotSettings.CreateModel(
+        var model = GodotSettings.CreateModelWithOptions(
             storage,
             serializer,
             key,
@@ -187,7 +188,7 @@ public sealed class GodotSettingsOptionsTests
                 }),
         ]);
 
-        var model = GodotSettings.CreateModel(
+        var model = GodotSettings.CreateModelWithOptions(
             storage,
             serializer,
             key,
@@ -207,6 +208,30 @@ public sealed class GodotSettingsOptionsTests
                 Assert.That(migrated, Is.True);
                 Assert.That(model.GetData<AudioSettings>().MasterVolume, Is.EqualTo(0.45f).Within(0.001f));
             });
+        }
+    }
+
+    /// <summary>
+    ///     验证既有 <see cref="GodotSettings.CreateModel" /> 在第 5 个参数显式传入 <see langword="null" /> 时仍可无歧义编译与运行。
+    /// </summary>
+    [Test]
+    public async Task CreateModel_WithNullFifthArgument_ShouldRemainUnambiguous()
+    {
+        var serializer = GodotTestsJsonContext.CreateSerializer();
+        var storage = new InMemoryStorage(serializer);
+        // 刻意使用位置实参 null，回归验证既有 CreateModel 重载无编译歧义。
+#pragma warning disable MA0003
+        var model = GodotSettings.CreateModel(
+            storage,
+            serializer,
+            "user://settings_legacy_null.json",
+            new InlineGameDispatcher(),
+            null);
+#pragma warning restore MA0003
+        await using (model.ConfigureAwait(false))
+        {
+            await model.InitializeAsync().ConfigureAwait(false);
+            Assert.That(model.IsInitialized, Is.True);
         }
     }
 }

@@ -395,8 +395,11 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         {
             if (entry.MinStacksAfterDecay > 0)
             {
-                entry.Stacks = Math.Max(entry.MinStacksAfterDecay, entry.Stacks - 1);
-                _entries[index] = entry;
+                if (entry.Stacks > entry.MinStacksAfterDecay)
+                {
+                    entry.Stacks--;
+                    _entries[index] = entry;
+                }
             }
             else
             {

@@ -3367,14 +3367,14 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | 使用可扩展的 `GodotSettingsOptions` 组合单文件统一设置仓库、模型写保护/迁移策略与选定的 Godot 原生应用器。 返回：尚未调用 `SettingsModel<T>.InitializeAsync(CancellationToken)` 的统一设置模型实例。 |
 | 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | 仅登记显式选择的应用器，允许调用者追加领域设置后再启动系统。 返回：未初始化的模型，注册领域应用器后再初始化。 |
+| 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModelWithOptions(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | 使用可扩展的 `GodotSettingsOptions` 组合单文件统一设置仓库、模型写保护/迁移策略与选定的 Godot 原生应用器。 采用独立方法名以避免与既有 `GodotSettings.CreateModel(IStorage, IRuntimeTypeSerializer, string, IGameDispatcher, IDataLocationProvider, AudioBusMap, ValueTuple<LocalizationMap, ILocalizationService>?, IInputBindingStore, GodotGraphicsSettingsOptions)` 中可空 `IDataLocationProvider` 参数重载产生调用歧义。 返回：尚未调用 `SettingsModel<T>.InitializeAsync(CancellationToken)` 的统一设置模... |
 
 ### `GodotSettingsOptions` {#type-gframework-godot-setting-godotsettingsoptions}
 
 `public sealed class GodotSettingsOptions`
 
-配置 `GodotSettings.CreateModel(IStorage, IRuntimeTypeSerializer, string, IGameDispatcher, GodotSettingsOptions)` 的可扩展选项对象，统一聚合单文件仓库备份/迁移/损坏写保护策略、各 Godot 原生应用器与自定义领域配置节注册回调。
+配置 `GodotSettings.CreateModelWithOptions(IStorage, IRuntimeTypeSerializer, string, IGameDispatcher, GodotSettingsOptions)` 的可扩展选项对象，统一聚合单文件仓库备份/迁移/损坏写保护策略、各 Godot 原生应用器与自定义领域配置节注册回调。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -3496,9 +3496,9 @@ Godot 特化的全异步文件存储实现，支持 `res://`、`user://` 与普�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotFileStorage(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 使用显式 `GodotFileStorageOptions` 初始化 Godot 文件存储，支持配置裸相对键归属策略 （`GodotRelativeKeyRoot.UserData` / `GodotRelativeKeyRoot.Reject` / `GodotRelativeKeyRoot.ProcessWorkingDirectory`）。 |
 | 构造函数 | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 初始化 Godot 文件存储，并在 Godot 原生运行时可用时立即缓存 `user://` 物理根目录。 |
 | 属性 | `GodotRelativeKeyRoot RelativeKeyRoot { get; }` | 获取当前实例生效的裸相对存储键解析根目录策略。 |
+| 方法 | `GodotFileStorage Create(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 使用显式 `GodotFileStorageOptions` 创建 Godot 文件存储，支持配置裸相对键归属策略 （`GodotRelativeKeyRoot.UserData` / `GodotRelativeKeyRoot.Reject` / `GodotRelativeKeyRoot.ProcessWorkingDirectory`）。 采用静态工厂方法以避免与 `GodotFileStorage(ISerializer, IAsyncKeyLockManager)` 传入 `null` 时产生重载歧义。 返回：按指定选项配置的 `GodotFileStorage` 实例。 |
 | 方法 | `GodotFileStorage ForUserData(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 创建默认将所有裸相对存储键自动归属到 Godot `user://` 用户数据目录的 `GodotFileStorage` 实例， 消除遗漏 `user://` 前缀时误写入进程工作目录的风险。 返回：配置为 `GodotRelativeKeyRoot.UserData` 的文件存储实例。 |
 | 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |

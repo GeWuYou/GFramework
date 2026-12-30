@@ -134,42 +134,99 @@ public sealed partial class GuardedDocumentSlot<T>
         {
             cancellationToken.ThrowIfCancellationRequested();
             lastResult = await LoadAsync(cancellationToken).ConfigureAwait(false);
+            var (expectedObserved, expectedGeneration) = CaptureObservedState();
             if (lastResult.IsValid || lastResult.Status == DocumentLoadStatus.Missing || resolver is null)
             {
                 return lastResult;
             }
 
+            var targetObserved = ReferenceEquals(expectedObserved, lastResult) ? expectedObserved : lastResult;
             var decision = await resolver(lastResult, cancellationToken).ConfigureAwait(false);
             switch (decision.Action)
             {
                 case GuardedDocumentRecoveryAction.Preserve:
-                    return lastResult;
+                    return GetObservedSnapshot() ?? lastResult;
                 case GuardedDocumentRecoveryAction.Retry:
                     continue;
                 case GuardedDocumentRecoveryAction.OverwriteWithReplacement:
-                    if (decision.Replacement is null)
-                    {
-                        throw new InvalidOperationException(
-                            "Recovery decision OverwriteWithReplacement requires a non-null replacement document.");
-                    }
-
-                    var saved = await SaveAsync(decision.Replacement, confirmRecovery: true, cancellationToken)
-                        .ConfigureAwait(false);
-                    return saved.Succeeded
-                        ? (_observed ?? new DocumentLoadResult<T>(DocumentLoadStatus.Valid, decision.Replacement, saved.Fingerprint))
-                        : lastResult;
+                    return await ApplyRecoveryOverwriteAsync(
+                        decision.Replacement,
+                        targetObserved,
+                        expectedGeneration,
+                        cancellationToken).ConfigureAwait(false);
                 case GuardedDocumentRecoveryAction.DeleteCorrupt:
-                    var deleted = await DeleteObservedAsync(confirmRecovery: true, cancellationToken)
-                        .ConfigureAwait(false);
-                    return deleted.Succeeded
-                        ? (_observed ?? new DocumentLoadResult<T>(DocumentLoadStatus.Missing, default))
-                        : lastResult;
+                    return await ApplyRecoveryDeleteAsync(
+                        targetObserved,
+                        expectedGeneration,
+                        cancellationToken).ConfigureAwait(false);
                 default:
                     throw new ArgumentOutOfRangeException(nameof(recoveryResolver), decision.Action, "Unknown recovery action.");
             }
         }
 
         return lastResult;
+    }
+
+    private async Task<DocumentLoadResult<T>> ApplyRecoveryOverwriteAsync(
+        T? replacement,
+        DocumentLoadResult<T> expectedObserved,
+        long expectedGeneration,
+        CancellationToken cancellationToken)
+    {
+        if (replacement is null)
+        {
+            throw new InvalidOperationException(
+                "Recovery decision OverwriteWithReplacement requires a non-null replacement document.");
+        }
+
+        if (!IsObservedUnchanged(expectedObserved, expectedGeneration, out var currentObserved))
+        {
+            return currentObserved ?? expectedObserved;
+        }
+
+        if (!CanWriteDocument(replacement) || !expectedObserved.RequiresRecoveryConfirmation)
+        {
+            return expectedObserved;
+        }
+
+        var saved = await _store.SaveGuardedAsync(replacement, expectedObserved, confirmRecovery: true, cancellationToken)
+            .ConfigureAwait(false);
+        if (!saved.Succeeded)
+        {
+            return GetObservedSnapshot() ?? expectedObserved;
+        }
+
+        var next = new DocumentLoadResult<T>(DocumentLoadStatus.Valid, replacement, saved.Fingerprint);
+        return TryCommitObservedIfUnchanged(expectedObserved, expectedGeneration, next)
+            ? next
+            : (GetObservedSnapshot() ?? next);
+    }
+
+    private async Task<DocumentLoadResult<T>> ApplyRecoveryDeleteAsync(
+        DocumentLoadResult<T> expectedObserved,
+        long expectedGeneration,
+        CancellationToken cancellationToken)
+    {
+        if (!IsObservedUnchanged(expectedObserved, expectedGeneration, out var currentObserved))
+        {
+            return currentObserved ?? expectedObserved;
+        }
+
+        if (expectedObserved is not { Fingerprint.Length: > 0 } || !expectedObserved.RequiresRecoveryConfirmation)
+        {
+            return expectedObserved;
+        }
+
+        var deleted = await _store.DeleteGuardedAsync(expectedObserved, cancellationToken).ConfigureAwait(false);
+        if (!deleted.Succeeded)
+        {
+            return GetObservedSnapshot() ?? expectedObserved;
+        }
+
+        var next = new DocumentLoadResult<T>(DocumentLoadStatus.Missing, default);
+        return TryCommitObservedIfUnchanged(expectedObserved, expectedGeneration, next)
+            ? next
+            : (GetObservedSnapshot() ?? next);
     }
 
     /// <summary>
@@ -302,40 +359,52 @@ public sealed partial class GuardedDocumentSlot<T>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(snapshotFactory);
-        if (!ShouldFlushDirty(deltaSeconds))
-        {
-            return false;
-        }
 
-        var snapshot = snapshotFactory()
-                       ?? throw new InvalidOperationException("Coalesced save snapshot factory returned null.");
-        if (!CanWriteDocument(snapshot))
-        {
-            return false;
-        }
-
-        CoalescingDocumentWriter<CoalescedWriteItem> writer;
+        var dt = double.IsFinite(deltaSeconds) && deltaSeconds > 0.0 ? deltaSeconds : 0.0;
         long targetRevision;
         long dispatchId;
+        DebounceRollbackState rollback;
         lock (_coalesceSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!TryReserveDirtyFlushLocked(out targetRevision, out dispatchId))
+            AdvanceDebounceTimersLocked(dt);
+            if (!TryReserveDirtyFlushLocked(out targetRevision, out dispatchId, out rollback))
             {
                 return false;
             }
-
-            writer = EnsureCoalescingWriterLocked();
         }
 
-        writer.Enqueue(new CoalescedWriteItem(
-            snapshot,
-            confirmRecovery,
-            targetRevision,
-            dispatchId,
-            onCompleted,
-            onError));
-        return true;
+        try
+        {
+            var snapshot = snapshotFactory()
+                           ?? throw new InvalidOperationException("Coalesced save snapshot factory returned null.");
+            if (!CanWriteDocument(snapshot))
+            {
+                AbortReservedFlush(targetRevision, dispatchId, rollback);
+                return false;
+            }
+
+            CoalescingDocumentWriter<CoalescedWriteItem> writer;
+            lock (_coalesceSync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                writer = EnsureCoalescingWriterLocked();
+            }
+
+            writer.Enqueue(new CoalescedWriteItem(
+                snapshot,
+                confirmRecovery,
+                targetRevision,
+                dispatchId,
+                onCompleted,
+                onError));
+            return true;
+        }
+        catch
+        {
+            AbortReservedFlush(targetRevision, dispatchId, rollback);
+            throw;
+        }
     }
 
     /// <summary>
@@ -444,22 +513,34 @@ public sealed partial class GuardedDocumentSlot<T>
         DocumentSaveResult result;
         try
         {
-            if (_observed is null)
+            if (GetObservedSnapshot() is null)
             {
                 _ = await LoadAsync(cancellationToken).ConfigureAwait(false);
             }
 
             result = await SaveAsync(item.Data, item.ConfirmRecovery, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            CompleteTrackedRevision(item, succeeded: false);
+            throw;
+        }
+        catch (Exception ex)
         {
             CompleteTrackedRevision(item, succeeded: false);
             item.OnError?.Invoke(ex);
-            return;
+            throw;
         }
 
         CompleteTrackedRevision(item, result.Succeeded);
         item.OnCompleted?.Invoke(result);
+        if (!result.Succeeded)
+        {
+            var failure = result.Error ?? new IOException(
+                $"Coalesced guarded document save did not succeed (status: {result.Status}).");
+            item.OnError?.Invoke(failure);
+            throw failure;
+        }
     }
 
     private void CompleteTrackedRevision(CoalescedWriteItem item, bool succeeded)
@@ -507,15 +588,24 @@ public sealed partial class GuardedDocumentSlot<T>
         }
     }
 
-    private bool TryReserveDirtyFlushLocked(out long targetRevision, out long dispatchId)
+    private bool TryReserveDirtyFlushLocked(
+        out long targetRevision,
+        out long dispatchId,
+        out DebounceRollbackState rollback)
     {
         if (!EvaluateDebounceReadyLocked())
         {
             targetRevision = 0;
             dispatchId = 0;
+            rollback = default;
             return false;
         }
 
+        rollback = new DebounceRollbackState(
+            _pendingHighPriorityFlush,
+            _idleElapsedSeconds,
+            _dirtyAgeSeconds,
+            _sinceLastFlushSeconds);
         targetRevision = _dirtyRevision;
         _isCoalescedDirty = false;
         _pendingHighPriorityFlush = false;
@@ -526,6 +616,30 @@ public sealed partial class GuardedDocumentSlot<T>
         _hasInFlightRevision = true;
         _sinceLastFlushSeconds = 0.0;
         return true;
+    }
+
+    private void AbortReservedFlush(long targetRevision, long dispatchId, DebounceRollbackState rollback)
+    {
+        lock (_coalesceSync)
+        {
+            if (_hasInFlightRevision && _inFlightRevision == targetRevision && dispatchId == _dispatchSequence)
+            {
+                _hasInFlightRevision = false;
+            }
+
+            if (dispatchId == _dispatchSequence && dispatchId > _lastFlushedDispatchId)
+            {
+                _sinceLastFlushSeconds = rollback.SinceLastFlush;
+                if (!_isCoalescedDirty)
+                {
+                    _isCoalescedDirty = true;
+                    _dirtyRevision = targetRevision;
+                    _pendingHighPriorityFlush = rollback.PendingHighPriority;
+                    _idleElapsedSeconds = rollback.IdleElapsed;
+                    _dirtyAgeSeconds = rollback.DirtyAge;
+                }
+            }
+        }
     }
 
     private void MarkDirtyCoreLocked(long revision, bool highPriority)
@@ -621,6 +735,12 @@ public sealed partial class GuardedDocumentSlot<T>
         _autoRevisionCounter = floor + 1;
         return _autoRevisionCounter;
     }
+
+    private readonly record struct DebounceRollbackState(
+        bool PendingHighPriority,
+        double IdleElapsed,
+        double DirtyAge,
+        double SinceLastFlush);
 
     private readonly record struct CoalescedWriteItem(
         T Data,

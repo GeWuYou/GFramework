@@ -248,6 +248,43 @@ public sealed class SettingsLifecycleProtectionTests
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     验证 <see cref="SettingsDiagnosticSnapshot.ToSanitizedJson" /> 默认省略原始加载异常消息以防泄露本地绝对路径，
+    ///     仅保留 <c>lastLoadFailureType</c> 并在显式传入 <c>includeFailureMessage: true</c> 时才输出详细消息。
+    /// </summary>
+    [Test]
+    public async Task FormatSanitizedDiagnosticJson_ShouldOmitRawFailureMessageByDefault_AndIncludeOnlyWhenOptedIn()
+    {
+        const string secretPathMessage = "Failed reading /home/alice/private/settings.json";
+        var repository = new ControllableSettingsRepository { ThrowOnLoad = new IOException(secretPathMessage) };
+        var model = new SettingsModel<ControllableSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository,
+            dispatcher: new InlineGameDispatcher())
+        {
+            ProtectExistingFileOnLoadFailure = true,
+        };
+        await using (model.ConfigureAwait(false))
+        {
+            await model.InitializeAsync().ConfigureAwait(false);
+
+            var sanitizedDefault = model.FormatSanitizedDiagnosticJson();
+            using (var defaultDoc = JsonDocument.Parse(sanitizedDefault))
+            {
+                Assert.Multiple(() =>
+                {
+                    Assert.That(defaultDoc.RootElement.GetProperty("lastLoadFailureType").GetString(), Is.EqualTo("IOException"));
+                    Assert.That(defaultDoc.RootElement.TryGetProperty("lastLoadFailureMessage", out _), Is.False);
+                    Assert.That(sanitizedDefault, Does.Not.Contain("/home/alice/private"));
+                });
+            }
+
+            var withMessage = model.FormatSanitizedDiagnosticJson(includeFailureMessage: true);
+            using var optInDoc = JsonDocument.Parse(withMessage);
+            Assert.That(optInDoc.RootElement.GetProperty("lastLoadFailureMessage").GetString(), Is.EqualTo(secretPathMessage));
+        }
+    }
+
     private sealed class CustomDiagnosticSettings : ISettingsData, ICloneable
     {
         public string ProfileTag { get; set; } = string.Empty;

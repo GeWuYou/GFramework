@@ -82,7 +82,10 @@ public sealed class SettingsDiagnosticSnapshot
         get;
     }
 
-    /// <summary>获取最近一次触发写保护的异常摘要消息；无故障时为 <see langword="null" />。</summary>
+    /// <summary>
+    ///     获取最近一次触发写保护的异常摘要消息；无故障时为 <see langword="null" />。
+    ///     为避免绝对宿主路径泄露，默认不会写入 <see cref="ToSanitizedJson" /> 输出，仅在显式开启 <c>includeFailureMessage</c> 时包含。
+    /// </summary>
     public string? LastLoadFailureMessage
     {
         get;
@@ -98,15 +101,18 @@ public sealed class SettingsDiagnosticSnapshot
     ///     以零反射、NativeAOT 兼容方式将当前设置诊断快照序列化为脱敏 JSON 文本：
     ///     内置支持所有框架标准设置节，并允许通过 <paramref name="customSectionWriter" /> 扩展自定义设置节输出、
     ///     通过 <paramref name="redactedSectionKeys" /> 将指定敏感节脱敏为 <c>"[REDACTED]"</c>。
+    ///     默认仅输出 <see cref="LastLoadFailureType" /> 而不输出原始 <see cref="LastLoadFailureMessage" />，防止泄露本地文件路径。
     /// </summary>
     /// <param name="customSectionWriter">可选的自定义设置节 JSON 写入回调（由调用方写入单个 JSON 值，如对象或标量）。</param>
     /// <param name="redactedSectionKeys">可选的需要脱敏屏蔽的设置节键集合（区分大小写）。</param>
     /// <param name="indented">是否格式化缩进输出（默认 <see langword="true" />）。</param>
+    /// <param name="includeFailureMessage">是否在输出中包含原始 <see cref="LastLoadFailureMessage" />（默认 <see langword="false" />）。</param>
     /// <returns>脱敏后的 UTF-8 JSON 字符串。</returns>
     public string ToSanitizedJson(
         Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter = null,
         IReadOnlySet<string>? redactedSectionKeys = null,
-        bool indented = true)
+        bool indented = true,
+        bool includeFailureMessage = false)
     {
         var buffer = new ArrayBufferWriter<byte>(512);
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = indented }))
@@ -122,7 +128,7 @@ public sealed class SettingsDiagnosticSnapshot
                 writer.WriteString("lastLoadFailureType", LastLoadFailureType);
             }
 
-            if (!string.IsNullOrWhiteSpace(LastLoadFailureMessage))
+            if (includeFailureMessage && !string.IsNullOrWhiteSpace(LastLoadFailureMessage))
             {
                 writer.WriteString("lastLoadFailureMessage", LastLoadFailureMessage);
             }

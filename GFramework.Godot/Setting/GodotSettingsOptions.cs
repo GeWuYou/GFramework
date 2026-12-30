@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace GFramework.Godot.Setting;
 
 /// <summary>
-///     配置 <see cref="GodotSettings.CreateModel(GFramework.Core.Abstractions.Storage.IStorage, GFramework.Core.Abstractions.Serializer.IRuntimeTypeSerializer, string, GFramework.Game.Abstractions.Runtime.IGameDispatcher, GodotSettingsOptions)" />
+///     配置 <see cref="GodotSettings.CreateModelWithOptions" />
 ///     的可扩展选项对象，统一聚合单文件仓库备份/迁移/损坏写保护策略、各 Godot 原生应用器与自定义领域配置节注册回调。
 /// </summary>
 public sealed class GodotSettingsOptions

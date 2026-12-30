@@ -38,7 +38,7 @@ public static class GodotSettings
         (LocalizationMap Map, ILocalizationService Service)? localization = null,
         IInputBindingStore? input = null, GodotGraphicsSettingsOptions? graphics = null)
     {
-        return CreateModel(
+        return CreateModelWithOptions(
             storage,
             serializer,
             path,
@@ -56,6 +56,7 @@ public static class GodotSettings
 
     /// <summary>
     ///     使用可扩展的 <see cref="GodotSettingsOptions" /> 组合单文件统一设置仓库、模型写保护/迁移策略与选定的 Godot 原生应用器。
+    ///     采用独立方法名以避免与既有 <see cref="CreateModel" /> 中可空 <see cref="IDataLocationProvider" /> 参数重载产生调用歧义。
     /// </summary>
     /// <param name="storage">由宿主持有的可序列化存储。</param>
     /// <param name="serializer">与存储兼容的零反射运行时序列化器。</param>
@@ -66,12 +67,12 @@ public static class GodotSettings
     /// <exception cref="ArgumentNullException">存储、序列化器或调度器为空引用时抛出。</exception>
     /// <exception cref="ArgumentException">设置路径为空白时抛出。</exception>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="GodotSettingsOptions.TargetVersion" /> 小于 <c>1</c> 或防抖间隔非法时抛出。</exception>
-    public static SettingsModel<UnifiedSettingsDataRepository> CreateModel(
+    public static SettingsModel<UnifiedSettingsDataRepository> CreateModelWithOptions(
         IStorage storage,
         IRuntimeTypeSerializer serializer,
         string path,
         IGameDispatcher dispatcher,
-        GodotSettingsOptions? options)
+        GodotSettingsOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(serializer);

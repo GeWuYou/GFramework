@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 84 |
+| Documented Types | 85 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 33 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -303,6 +303,17 @@ Discovers package descriptors without enabling them or loading native resources.
 | Field | `Preserve` | — |
 | Field | `Retry` | — |
 
+### `GuardedDocumentRecoveryDecision` {#type-gframework-game-data-guardeddocumentrecoverydecision}
+
+`public static class GuardedDocumentRecoveryDecision`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt<T>()` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Overwrite<T>(T replacement)` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Preserve<T>()` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Retry<T>()` | — |
+
 ### `GuardedDocumentRecoveryDecision<T>` {#type-gframework-game-data-guardeddocumentrecoverydecision-1}
 
 `public readonly struct GuardedDocumentRecoveryDecision<T>`
@@ -312,10 +323,6 @@ Discovers package descriptors without enabling them or loading native resources.
 | Constructor | `GuardedDocumentRecoveryDecision(GuardedDocumentRecoveryAction Action, T? Replacement)` | — |
 | Property | `GuardedDocumentRecoveryAction Action { get; init; }` | — |
 | Property | `T? Replacement { get; init; }` | — |
-| Method | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt()` | — |
-| Method | `GuardedDocumentRecoveryDecision<T> Overwrite(T replacement)` | — |
-| Method | `GuardedDocumentRecoveryDecision<T> Preserve()` | — |
-| Method | `GuardedDocumentRecoveryDecision<T> Retry()` | — |
 
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
@@ -1151,7 +1158,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Property | `IReadOnlyDictionary<string, ISettingsData> Sections { get; }` | — |
 | Property | `string? LastLoadFailureMessage { get; }` | — |
 | Property | `string? LastLoadFailureType { get; }` | — |
-| Method | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | — |
+| Method | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented, bool includeFailureMessage)` | — |
 
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
@@ -1192,7 +1199,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `IEnumerable<ISettingsData> AllData()` | Inherited documentation. |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | Inherited documentation. |
 | Method | `SettingsDiagnosticSnapshot CaptureDiagnosticSnapshot()` | — |
-| Method | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | — |
+| Method | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented, bool includeFailureMessage)` | — |
 | Method | `T GetData<T>()` | Inherited documentation. |
 | Method | `T? GetApplicator<T>()` | Inherited documentation. |
 | Method | `Task ClearWriteProtectionAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | — |

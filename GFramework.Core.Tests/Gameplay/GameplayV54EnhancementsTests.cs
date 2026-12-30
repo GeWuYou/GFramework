@@ -146,12 +146,7 @@ public sealed class GameplayV54EnhancementsTests
         });
 
         allowAdmin = true;
-        var syncOnAsync = registry.Execute("/flush cache");
-        Assert.Multiple(() =>
-        {
-            Assert.That(syncOnAsync.Succeeded, Is.False);
-            Assert.That(syncOnAsync.Message, Does.Contain("ExecuteAsync"));
-        });
+        AssertSyncExecuteRejectsAsyncCommand(registry);
 
         // ExecuteAsync 同时兼容异步命令（含别名）与同步命令。
         var asyncOk = await registry.ExecuteAsync("/fl saves").ConfigureAwait(false);
@@ -175,10 +170,61 @@ public sealed class GameplayV54EnhancementsTests
         var adminCommands = registry.GetDefinitionsByTag("ADMIN");
         Assert.Multiple(() =>
         {
-            Assert.That(diagCommands.Select(static d => d.Name), Is.EqualTo(["ping", "flush"]));
-            Assert.That(adminCommands.Select(static d => d.Name), Is.EqualTo(["flush"]));
+            Assert.That(diagCommands.Select(static d => d.Name), Is.EqualTo(ExpectedDiagCommands));
+            Assert.That(adminCommands.Select(static d => d.Name), Is.EqualTo(ExpectedAdminCommands));
             Assert.That(adminCommands[0].IsAsync, Is.True);
             Assert.That(adminCommands[0].HasTag("admin"), Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证周期衰减下限仅阻止向下继续扣减，绝不会将低于下限的初始层数或手动扣减后的层数反向抬高。
+    /// </summary>
+    [Test]
+    public void TimedEffectTrackers_DecayBelowMinFloor_ShouldNeverRaiseStackCount()
+    {
+        var plain = new TimedEffectTracker<string>(StringComparer.Ordinal);
+        plain.Apply(
+            "bleed",
+            durationSeconds: 5.0,
+            policy: TimedEffectStackPolicy.DecayStacksOnTick,
+            stacks: 1,
+            maxStacks: 5,
+            intervalSeconds: 1.0,
+            minStacksAfterDecay: 3);
+
+        _ = plain.Tick(1.0);
+        Assert.That(plain.GetStacks("bleed"), Is.EqualTo(1));
+
+        plain.Apply("bleed", 5.0, TimedEffectStackPolicy.AddStackAndRefresh, stacks: 3, maxStacks: 5, intervalSeconds: 1.0, minStacksAfterDecay: 3);
+        Assert.That(plain.TryAdjustStacks("bleed", -2, out var adjustedPlain), Is.True);
+        Assert.That(adjustedPlain, Is.EqualTo(2));
+        _ = plain.Tick(1.0);
+        Assert.That(plain.GetStacks("bleed"), Is.EqualTo(2));
+
+        var metaTracker = new TimedEffectTracker<int, StatusMetadata>();
+        var meta = new StatusMetadata(SourceEntityId: 42, Potency: 1.5f);
+        metaTracker.Apply(9, 5.0, meta, TimedEffectStackPolicy.DecayStacksOnTick, stacks: 1, maxStacks: 5, intervalSeconds: 1.0, minStacksAfterDecay: 3);
+        _ = metaTracker.Tick(1.0);
+        Assert.That(metaTracker.GetStacks(9), Is.EqualTo(1));
+
+        Assert.That(metaTracker.TryAdjustStacks(9, 3, out _), Is.True);
+        Assert.That(metaTracker.TryAdjustStacks(9, -2, out var adjustedMeta), Is.True);
+        Assert.That(adjustedMeta, Is.EqualTo(2));
+        _ = metaTracker.Tick(1.0);
+        Assert.That(metaTracker.GetStacks(9), Is.EqualTo(2));
+    }
+
+    private static readonly string[] ExpectedDiagCommands = ["ping", "flush"];
+    private static readonly string[] ExpectedAdminCommands = ["flush"];
+
+    private static void AssertSyncExecuteRejectsAsyncCommand(SlashCommandRegistry registry)
+    {
+        var syncOnAsync = registry.Execute("/flush cache");
+        Assert.Multiple(() =>
+        {
+            Assert.That(syncOnAsync.Succeeded, Is.False);
+            Assert.That(syncOnAsync.Message, Does.Contain("ExecuteAsync"));
         });
     }
 
