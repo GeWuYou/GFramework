@@ -9,6 +9,7 @@ using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
+using GFramework.Game.Scene;
 using GFramework.Game.UI;
 using GFramework.Godot.Pause;
 using GFramework.Godot.UI;
@@ -38,8 +39,114 @@ public static class GodotRuntimeExtensions
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
         ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, GodotRuntimeOptions? options = null)
     {
+        ArgumentNullException.ThrowIfNull(routes);
+        ArgumentNullException.ThrowIfNull(scenes);
+        return AddGodotGameRuntimeCore(
+            services,
+            dispatcher,
+            registerUi: runtime => runtime.AddGameUi(routes, uiRoot, dispatcher),
+            registerScenes: runtime => runtime.AddGameScenes(scenes, sceneRoot, dispatcher),
+            uiRoot,
+            sceneRoot,
+            curtain,
+            skipAnimation,
+            options);
+    }
+
+    /// <summary>
+    ///     使用 DI 回调延迟配置 UI 路由并组合宿主场景、转场、暂停处理器与可选输入桥接；
+    ///     适用于路由回调需要解析已注册服务而又避免组合根提前捕获容器的场景。
+    /// </summary>
+    /// <param name="services">组合根的服务集合。</param>
+    /// <param name="dispatcher">调度到宿主线程的实例。</param>
+    /// <param name="configureRoutes">接收 <see cref="UiRegistry" /> 与 <see cref="IServiceProvider" /> 的延迟路由配置回调。</param>
+    /// <param name="uiRoot">借用的 UI 宿主。</param>
+    /// <param name="scenes">场景工厂。</param>
+    /// <param name="sceneRoot">借用的场景根。</param>
+    /// <param name="curtain">非空时登记转场协调器。</param>
+    /// <param name="skipAnimation">是否默认跳过动画。</param>
+    /// <param name="options">可选运行时选项。</param>
+    /// <returns>包含运行时模块的原集合。</returns>
+    public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
+        IGameDispatcher dispatcher, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost uiRoot,
+        ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain = null,
+        bool skipAnimation = false, GodotRuntimeOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(configureRoutes);
+        ArgumentNullException.ThrowIfNull(scenes);
+        return AddGodotGameRuntimeCore(
+            services,
+            dispatcher,
+            registerUi: runtime => runtime.AddGameUi(configureRoutes, uiRoot, dispatcher),
+            registerScenes: runtime => runtime.AddGameScenes(scenes, sceneRoot, dispatcher),
+            uiRoot,
+            sceneRoot,
+            curtain,
+            skipAnimation,
+            options);
+    }
+
+    /// <summary>
+    ///     使用 DI 回调同时延迟配置 UI 路由与场景工厂，组合宿主运行时、转场、暂停处理器与可选输入桥接。
+    /// </summary>
+    /// <param name="services">组合根的服务集合。</param>
+    /// <param name="dispatcher">调度到宿主线程的实例。</param>
+    /// <param name="configureRoutes">接收 <see cref="UiRegistry" /> 与 <see cref="IServiceProvider" /> 的延迟路由配置回调。</param>
+    /// <param name="uiRoot">借用的 UI 宿主。</param>
+    /// <param name="sceneFactoryProvider">基于 <see cref="IServiceProvider" /> 创建 <see cref="ISceneFactory" /> 的工厂委托。</param>
+    /// <param name="sceneRoot">借用的场景根。</param>
+    /// <param name="curtain">非空时登记转场协调器。</param>
+    /// <param name="skipAnimation">是否默认跳过动画。</param>
+    /// <param name="options">可选运行时选项。</param>
+    /// <returns>包含运行时模块的原集合。</returns>
+    public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
+        IGameDispatcher dispatcher, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost uiRoot,
+        Func<IServiceProvider, ISceneFactory> sceneFactoryProvider, ISceneRoot sceneRoot,
+        ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, GodotRuntimeOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(configureRoutes);
+        ArgumentNullException.ThrowIfNull(sceneFactoryProvider);
+        ArgumentNullException.ThrowIfNull(sceneRoot);
+        return AddGodotGameRuntimeCore(
+            services,
+            dispatcher,
+            registerUi: runtime => runtime.AddGameUi(configureRoutes, uiRoot, dispatcher),
+            registerScenes: runtime =>
+            {
+                if (runtime.Any(static descriptor => descriptor.ServiceType == typeof(ISceneRouter)))
+                {
+                    throw new InvalidOperationException("A scene navigator is already registered in this collection.");
+                }
+
+                runtime.AddSingleton<ISceneRouter>(provider =>
+                {
+                    var factory = sceneFactoryProvider(provider)
+                        ?? throw new InvalidOperationException("Scene factory provider returned null.");
+                    return new SceneRouter(factory, sceneRoot, dispatcher, provider.GetService<ILogger<SceneRouter>>());
+                });
+            },
+            uiRoot,
+            sceneRoot,
+            curtain,
+            skipAnimation,
+            options);
+    }
+
+    private static IServiceCollection AddGodotGameRuntimeCore(
+        IServiceCollection services,
+        IGameDispatcher dispatcher,
+        Action<IServiceCollection> registerUi,
+        Action<IServiceCollection> registerScenes,
+        IUiHost uiRoot,
+        ISceneRoot sceneRoot,
+        ISceneTransitionCurtain? curtain,
+        bool skipAnimation,
+        GodotRuntimeOptions? options)
+    {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(uiRoot);
+        ArgumentNullException.ThrowIfNull(sceneRoot);
         var runtimeOptions = options?.Clone() ?? new GodotRuntimeOptions();
         var bridgeAccessor = new GodotUiInputBridgeAccessor();
 
@@ -55,11 +162,16 @@ public static class GodotRuntimeExtensions
         pending.AddModule(new GameRuntimeModule(dispatcher, runtime =>
         {
             runtime.AddGamePause();
-            runtime.AddGameUi(routes, uiRoot, dispatcher);
-            runtime.AddGameScenes(scenes, sceneRoot, dispatcher);
+            registerUi(runtime);
+            registerScenes(runtime);
             if (curtain is not null)
             {
-                runtime.AddSceneTransitionCoordinator(curtain, skipAnimation, dispatcher);
+                runtime.AddSceneTransitionCoordinator(
+                    curtain,
+                    skipAnimation,
+                    dispatcher,
+                    runtimeOptions.PauseDuringTransition,
+                    runtimeOptions.TransitionPauseGroup);
             }
 
             runtime.AddComponent(provider => GodotRuntimeBridgeLifecycle.CreateForRuntime(
@@ -265,14 +377,20 @@ public static class GodotRuntimeExtensions
     /// <param name="releasePauseRegistration">
     ///     可选的共享注册租约释放回调；仅当最后一个持有者释放时返回 <see langword="true" />，指示调用方执行注销。
     /// </param>
+    /// <param name="bindGameplayPause">
+    ///     可选的玩法暂停组绑定回调；当启用 <see cref="GodotRuntimeOptions.BindSceneMountRootToGameplayPause" /> 时用于将场景挂载根绑定至 <see cref="PauseGroup.Gameplay" />。
+    /// </param>
     internal sealed class GodotRuntimeBridgeLifecycle(
         IGameDispatcher dispatcher,
         IPauseStackManager? pauseManager,
         Func<IPauseHandler?> resolvePauseHandler,
         Func<Action?> attachInputBridge,
         Func<IPauseStackManager, IPauseHandler, (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy)>? acquirePauseRegistration = null,
-        Func<IPauseStackManager, IPauseHandler, bool>? releasePauseRegistration = null) : IAsyncInitializable, IAsyncDestroyable
+        Func<IPauseStackManager, IPauseHandler, bool>? releasePauseRegistration = null,
+        Func<IPauseHandler, IPauseStackManager, IDisposable?>? bindGameplayPause = null) : IAsyncInitializable, IAsyncDestroyable
     {
+        private static readonly SharedPauseBindingRegistry<GodotPauseHandler, Node> SharedGameplayPauseBindings = new();
+
         private readonly IGameDispatcher _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         private readonly IPauseStackManager? _pauseManager = pauseManager;
         private readonly Func<IPauseHandler?> _resolvePauseHandler = resolvePauseHandler ?? throw new ArgumentNullException(nameof(resolvePauseHandler));
@@ -281,7 +399,9 @@ public static class GodotRuntimeExtensions
             acquirePauseRegistration ?? DefaultAcquirePauseRegistration;
         private readonly Func<IPauseStackManager, IPauseHandler, bool> _releasePauseRegistration =
             releasePauseRegistration ?? DefaultReleasePauseRegistration;
+        private readonly Func<IPauseHandler, IPauseStackManager, IDisposable?>? _bindGameplayPause = bindGameplayPause;
         private IPauseHandler? _registeredPauseHandler;
+        private IDisposable? _gameplayPauseBinding;
         private Action? _detachOwnedBridge;
         private int _destroyed;
 
@@ -327,7 +447,10 @@ public static class GodotRuntimeExtensions
                 acquirePauseRegistration: (manager, handler) =>
                     AcquireRuntimePauseRegistration(manager, handler, ownership),
                 releasePauseRegistration: (manager, handler) =>
-                    ReleaseRuntimePauseRegistration(manager, handler, ownership));
+                    ReleaseRuntimePauseRegistration(manager, handler, ownership),
+                bindGameplayPause: runtimeOptions.BindSceneMountRootToGameplayPause
+                    ? (handler, manager) => BindSceneMountRootIfLive(uiRoot, sceneRoot, handler, manager)
+                    : null);
         }
 
         /// <inheritdoc />
@@ -342,7 +465,7 @@ public static class GodotRuntimeExtensions
                     return Task.CompletedTask;
                 }
 
-                // 先记录已注册的暂停处理器再挂载输入桥接，确保挂载抛错时后续 DestroyAsync 仍能回滚注销。
+                // 先记录已注册的暂停处理器再绑定场景根与挂载输入桥接，确保后续任一步骤抛错时 DestroyAsync 仍能完整回滚。
                 if (_pauseManager is not null && _resolvePauseHandler() is { } candidateHandler)
                 {
                     var (effectiveHandler, shouldRegister, shouldReleaseOnDestroy) =
@@ -368,6 +491,11 @@ public static class GodotRuntimeExtensions
                     {
                         Volatile.Write(ref _registeredPauseHandler, effectiveHandler);
                     }
+
+                    if (_bindGameplayPause is not null)
+                    {
+                        Volatile.Write(ref _gameplayPauseBinding, _bindGameplayPause(effectiveHandler, _pauseManager));
+                    }
                 }
 
                 Volatile.Write(ref _detachOwnedBridge, _attachInputBridge());
@@ -380,27 +508,35 @@ public static class GodotRuntimeExtensions
         {
             Interlocked.Exchange(ref _destroyed, 1);
             var handler = Interlocked.Exchange(ref _registeredPauseHandler, value: null);
+            var gameplayBinding = Interlocked.Exchange(ref _gameplayPauseBinding, value: null);
             var detachBridge = Interlocked.Exchange(ref _detachOwnedBridge, value: null);
-            if (handler is null && detachBridge is null)
+            if (handler is null && gameplayBinding is null && detachBridge is null)
             {
                 return;
             }
 
-            // Architecture 在异步组件销毁链中使用 ConfigureAwait(false)，必须显式切回宿主线程再注销与移除子节点。
+            // Architecture 在异步组件销毁链中使用 ConfigureAwait(false)，必须显式切回宿主线程再解绑与移除子节点。
             await _dispatcher.InvokeAsync(() =>
             {
                 try
                 {
-                    if (handler is not null && _pauseManager is not null &&
-                        _releasePauseRegistration(_pauseManager, handler))
+                    try
                     {
-                        try
+                        gameplayBinding?.Dispose();
+                    }
+                    finally
+                    {
+                        if (handler is not null && _pauseManager is not null &&
+                            _releasePauseRegistration(_pauseManager, handler))
                         {
-                            _pauseManager.UnregisterHandler(handler);
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                            // 停机阶段暂停管理器可能已先释放。
+                            try
+                            {
+                                _pauseManager.UnregisterHandler(handler);
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                // 停机阶段暂停管理器可能已先释放。
+                            }
                         }
                     }
                 }
@@ -411,6 +547,161 @@ public static class GodotRuntimeExtensions
 
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneMountRoot and GodotPauseHandler runtime.")]
+        private static IDisposable? BindSceneMountRootIfLive(
+            IUiHost uiRoot,
+            ISceneRoot sceneRoot,
+            IPauseHandler handler,
+            IPauseStackManager pauseManager)
+        {
+            if (handler is not GodotPauseHandler godotPauseHandler)
+            {
+                return null;
+            }
+
+            var targetNode = ResolveSceneMountRootForGameplayPause(uiRoot, sceneRoot);
+            if (targetNode is null)
+            {
+                return null;
+            }
+
+            return SharedGameplayPauseBindings.Acquire(
+                godotPauseHandler,
+                targetNode,
+                () => godotPauseHandler.BindGroup(
+                    PauseGroup.Gameplay,
+                    targetNode,
+                    pausedMode: Node.ProcessModeEnum.Disabled,
+                    resumedMode: null,
+                    currentlyPaused: pauseManager.IsPaused(PauseGroup.Gameplay)));
+        }
+
+        /// <summary>
+        ///     按 <c>(handler, target)</c> 引用计数共享玩法暂停组绑定（纯托管可测试辅助）：
+        ///     多个运行时共享同一暂停处理器与场景挂载根时复用唯一绑定，仅在最后一个运行时释放租约后才解绑。
+        /// </summary>
+        /// <typeparam name="THandler">暂停处理器引用类型。</typeparam>
+        /// <typeparam name="TTarget">场景挂载目标引用类型。</typeparam>
+        internal sealed class SharedPauseBindingRegistry<THandler, TTarget>
+            where THandler : class
+            where TTarget : class
+        {
+            private readonly Lock _gate = new();
+            private readonly Dictionary<(THandler Handler, TTarget Target), SharedEntry> _entries = new(PairComparer.Instance);
+
+            /// <summary>获取共享绑定的引用计数租约；首次获取时调用 <paramref name="createBinding" />。</summary>
+            public IDisposable Acquire(THandler handler, TTarget target, Func<IDisposable> createBinding)
+            {
+                ArgumentNullException.ThrowIfNull(handler);
+                ArgumentNullException.ThrowIfNull(target);
+                ArgumentNullException.ThrowIfNull(createBinding);
+
+                lock (_gate)
+                {
+                    var key = (handler, target);
+                    if (_entries.TryGetValue(key, out var existing))
+                    {
+                        existing.RefCount++;
+                        return new Lease(this, key);
+                    }
+
+                    var binding = createBinding();
+                    _entries[key] = new SharedEntry(binding);
+                    return new Lease(this, key);
+                }
+            }
+
+            /// <summary>获取当前活跃的共享绑定条目数量。</summary>
+            public int ActiveBindingCount
+            {
+                get
+                {
+                    lock (_gate)
+                    {
+                        return _entries.Count;
+                    }
+                }
+            }
+
+            private void Release((THandler Handler, TTarget Target) key)
+            {
+                IDisposable? toDispose = null;
+                lock (_gate)
+                {
+                    if (!_entries.TryGetValue(key, out var entry))
+                    {
+                        return;
+                    }
+
+                    entry.RefCount--;
+                    if (entry.RefCount <= 0)
+                    {
+                        _entries.Remove(key);
+                        toDispose = entry.Binding;
+                    }
+                }
+
+                toDispose?.Dispose();
+            }
+
+            private sealed class SharedEntry(IDisposable binding)
+            {
+                public IDisposable Binding { get; } = binding;
+                public int RefCount { get; set; } = 1;
+            }
+
+            private sealed class Lease(SharedPauseBindingRegistry<THandler, TTarget> owner, (THandler Handler, TTarget Target) key) : IDisposable
+            {
+                private int _disposed;
+
+                public void Dispose()
+                {
+                    if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    {
+                        owner.Release(key);
+                    }
+                }
+            }
+
+            private sealed class PairComparer : IEqualityComparer<(THandler Handler, TTarget Target)>
+            {
+                public static readonly PairComparer Instance = new();
+
+                public bool Equals((THandler Handler, TTarget Target) x, (THandler Handler, TTarget Target) y) =>
+                    ReferenceEquals(x.Handler, y.Handler) && ReferenceEquals(x.Target, y.Target);
+
+                public int GetHashCode((THandler Handler, TTarget Target) obj) =>
+                    HashCode.Combine(
+                        System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Handler),
+                        System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Target));
+            }
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Node hierarchy for SceneMountRoot.")]
+        private static Node? ResolveSceneMountRootForGameplayPause(IUiHost uiRoot, ISceneRoot sceneRoot)
+        {
+            if (uiRoot is GodotUiRoot { SceneMountRoot: { } uiSceneMount } &&
+                GodotObject.IsInstanceValid(uiSceneMount) &&
+                !uiSceneMount.IsQueuedForDeletion())
+            {
+                return uiSceneMount;
+            }
+
+            if (sceneRoot is GodotGameHost gameHost && gameHost.TryGetSceneMountRoot() is { } hostSceneMount)
+            {
+                return hostSceneMount;
+            }
+
+            if (sceneRoot is Node rootNode &&
+                GodotObject.IsInstanceValid(rootNode) &&
+                !rootNode.IsQueuedForDeletion())
+            {
+                return rootNode;
+            }
+
+            return null;
         }
 
         private static (IPauseHandler EffectiveHandler, bool ShouldRegister, bool ShouldReleaseOnDestroy) AcquireRuntimePauseRegistration(

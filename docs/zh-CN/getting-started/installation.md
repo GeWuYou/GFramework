@@ -90,7 +90,7 @@ flowchart TD
 | `GeWuYou.GFramework.Godot` | `net10.0` | `Game`、`Game.Abstractions`、`Core.Abstractions` | Godot 4.8 `.NET` 宿主（`GodotGameHost`、`GodotRuntimeOptions`）、主线程 `IGameDispatcher`、场景/UI 路由、`GodotThreadedResourceLoader`、`GodotUiInputBridge`、`GodotSafeAreaContainer`、音频/设置/存储/日志 |
 | `GeWuYou.GFramework.Godot.Acceptance` | `net10.0` | `Godot`、`Game`、`Core` | 运行时验收隔离（`GodotAcceptance`）、开发脚本回放、UI 可读性探针与调试控制台覆盖层 |
 | `GeWuYou.GFramework.Godot.Testing` | `net10.0` | `Godot`、`Testing` | 无头 Godot 场景树驱动与原生输入测试辅助包 |
-| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`、`Game.Yaml` | 可选 Godot `res://` / `user://` YAML 配置加载适配器（`GodotYamlConfigLoader`），支持编辑器直读热重载与导出缓存同步 |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`、`Game.Yaml` | 可选 Godot `res://` / `user://` YAML 配置加载适配器（`GodotYamlConfigLoader`），支持编辑器直读热重载、导出包经由 `GodotReadOnlyFileProvider` 零拷贝直读 `res://` 及可选运行时缓存同步 |
 | `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `Godot`、`Gameplay.Common` | 可选 Godot 4.8 视觉特效、图集清单与帧动画、动作演出、顿帧/镜头震动、世界飘字、`gl_compatibility` 着色器与零 SDK 分层立绘 |
 | `GeWuYou.GFramework.Ecs.Arch` | `net10.0` | `Core`、`Ecs.Arch.Abstractions` | Arch ECS 运行时（`ArchEcsModule`、`ArchRuntime`、五阶段更新、`ArchCommandBuffer`、暂停门控与多世界注册表，NativeAOT 兼容） |
 | `GeWuYou.GFramework.Networking` | `net10.0` | `Networking.Abstractions` | 引擎无关的主机席位权威、零反射 JSON 封包编解码与内存环回传输（NativeAOT 兼容） |

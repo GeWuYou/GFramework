@@ -72,11 +72,32 @@ internal static partial class YamlConfigSchemaValidator
     /// <exception cref="ArgumentException">当 <paramref name="tableName" /> 为空时抛出。</exception>
     /// <exception cref="ArgumentException">当 <paramref name="schemaPath" /> 为空时抛出。</exception>
     /// <exception cref="ConfigLoadException">当 schema 文件不存在或内容非法时抛出。</exception>
-    internal static async Task<YamlConfigSchema> LoadAsync(
+    internal static Task<YamlConfigSchema> LoadAsync(
         string tableName,
         string schemaPath,
         CancellationToken cancellationToken = default)
     {
+        return LoadAsync(tableName, schemaPath, PhysicalFileProvider.Instance, cancellationToken);
+    }
+
+    /// <summary>
+    ///     通过指定 <see cref="IReadOnlyFileProvider" /> 异步加载并解析 JSON Schema 文件。
+    /// </summary>
+    /// <param name="tableName">所属配置表名称。</param>
+    /// <param name="schemaPath">Schema 文件路径。</param>
+    /// <param name="fileProvider">只读文件提供器。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>解析后的 schema 模型。</returns>
+    /// <exception cref="ArgumentException">当 <paramref name="tableName" /> 或 <paramref name="schemaPath" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentNullException">当 <paramref name="fileProvider" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ConfigLoadException">当 schema 文件不存在或内容非法时抛出。</exception>
+    internal static async Task<YamlConfigSchema> LoadAsync(
+        string tableName,
+        string schemaPath,
+        IReadOnlyFileProvider fileProvider,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fileProvider);
         if (string.IsNullOrWhiteSpace(tableName))
         {
             throw new ArgumentException("Table name cannot be null or whitespace.", nameof(tableName));
@@ -87,7 +108,7 @@ internal static partial class YamlConfigSchemaValidator
             throw new ArgumentException("Schema path cannot be null or whitespace.", nameof(schemaPath));
         }
 
-        if (!File.Exists(schemaPath))
+        if (!fileProvider.FileExists(schemaPath))
         {
             throw ConfigLoadExceptionFactory.Create(
                 ConfigLoadFailureKind.SchemaFileNotFound,
@@ -99,7 +120,11 @@ internal static partial class YamlConfigSchemaValidator
         string schemaText;
         try
         {
-            schemaText = await File.ReadAllTextAsync(schemaPath, cancellationToken).ConfigureAwait(false);
+            schemaText = await fileProvider.ReadAllTextAsync(schemaPath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {

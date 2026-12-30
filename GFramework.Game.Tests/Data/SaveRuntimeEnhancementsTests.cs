@@ -238,34 +238,36 @@ public sealed class SaveRuntimeEnhancementsTests
         var originalSnapshot = new StorageSnapshot(v1Bytes);
         await storage.WriteSnapshotAsync("run.json", originalSnapshot).ConfigureAwait(false);
 
-        using var slot = new GuardedDocumentSlot<VersionedDoc>(
+        var slot = new GuardedDocumentSlot<VersionedDoc>(
             storage,
             "run.json",
             SerializeUtf8,
             ParseUtf8StrictV3,
             migrationGraph: graph);
+        await using (slot.ConfigureAwait(false))
+        {
+            var loaded = await slot.LoadAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(loaded.IsValid, Is.True);
+                Assert.That(loaded.Value, Is.EqualTo(new VersionedDoc(3, "LegacyRun", 500)));
+                Assert.That(loaded.Fingerprint, Is.EqualTo(originalSnapshot.Fingerprint));
+            });
 
-        var loaded = await slot.LoadAsync().ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(loaded.IsValid, Is.True);
-            Assert.That(loaded.Value, Is.EqualTo(new VersionedDoc(3, "LegacyRun", 500)));
-            Assert.That(loaded.Fingerprint, Is.EqualTo(originalSnapshot.Fingerprint));
-        });
-
-        // 保留原始磁盘指纹，因此将迁移后文档守卫写回磁盘必须成功。
-        var updatedDoc = loaded.Value! with
-        {
-            Score = 750,
-        };
-        var writeBack = await slot.SaveAsync(updatedDoc).ConfigureAwait(false);
-        var reloaded = await slot.LoadAsync().ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(writeBack.Status, Is.EqualTo(DocumentSaveStatus.Saved));
-            Assert.That(reloaded.IsValid, Is.True);
-            Assert.That(reloaded.Value, Is.EqualTo(new VersionedDoc(3, "LegacyRun", 750)));
-        });
+            // 保留原始磁盘指纹，因此将迁移后文档守卫写回磁盘必须成功。
+            var updatedDoc = loaded.Value! with
+            {
+                Score = 750,
+            };
+            var writeBack = await slot.SaveAsync(updatedDoc).ConfigureAwait(false);
+            var reloaded = await slot.LoadAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(writeBack.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+                Assert.That(reloaded.IsValid, Is.True);
+                Assert.That(reloaded.Value, Is.EqualTo(new VersionedDoc(3, "LegacyRun", 750)));
+            });
+        }
     }
 
     private static SaveMigrationGraph CreateV1ToV3MigrationGraph()
@@ -705,24 +707,26 @@ public sealed class SaveRuntimeEnhancementsTests
         var relaxedV1 = new StorageSnapshot(Encoding.UTF8.GetBytes("""{"version":1,"name":"Relaxed",/*c*/}"""));
         await storage.WriteSnapshotAsync("lossy.json", relaxedV1).ConfigureAwait(false);
 
-        using var guardedSlot = new GuardedDocumentSlot<VersionedDoc>(
+        var guardedSlot = new GuardedDocumentSlot<VersionedDoc>(
             storage,
             "lossy.json",
             SerializeUtf8,
             ParseUtf8StrictV3,
             migrationGraph: lossyGraph);
-
-        var blocked = await guardedSlot.LoadAsync().ConfigureAwait(false);
-        guardedSlot.AllowLossyAutoMigration = true;
-        var allowed = await guardedSlot.LoadAsync().ConfigureAwait(false);
-
-        Assert.Multiple(() =>
+        await using (guardedSlot.ConfigureAwait(false))
         {
-            Assert.That(blocked.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
-            Assert.That(blocked.Fingerprint, Is.EqualTo(relaxedV1.Fingerprint));
-            Assert.That(allowed.IsValid, Is.True);
-            Assert.That(allowed.Value, Is.EqualTo(new VersionedDoc(3, "Relaxed", 10)));
-        });
+            var blocked = await guardedSlot.LoadAsync().ConfigureAwait(false);
+            guardedSlot.AllowLossyAutoMigration = true;
+            var allowed = await guardedSlot.LoadAsync().ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(blocked.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
+                Assert.That(blocked.Fingerprint, Is.EqualTo(relaxedV1.Fingerprint));
+                Assert.That(allowed.IsValid, Is.True);
+                Assert.That(allowed.Value, Is.EqualTo(new VersionedDoc(3, "Relaxed", 10)));
+            });
+        }
     }
 
     private static ReadOnlyMemory<byte> SerializeUtf8(VersionedDoc doc)

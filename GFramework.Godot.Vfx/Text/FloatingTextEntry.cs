@@ -45,4 +45,88 @@ public sealed record FloatingTextEntry(
             return t <= 0.7f ? 1f : Math.Clamp((1f - t) / 0.3f, 0f, 1f);
         }
     }
+
+    /// <summary>获取或设置单条飘字的可选弹性过冲开关覆写；为 <see langword="null" /> 时继承覆盖层默认设置。</summary>
+    public bool? EnablePopOvershoot
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选弹性过冲起始缩放倍率覆写。</summary>
+    public float? PopStartScale
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选弹性过冲峰值缩放倍率覆写。</summary>
+    public float? PopOvershootPeakScale
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选弹性过冲归一化时长覆写。</summary>
+    public float? PopDurationNormalized
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选原生 <c>CanvasItem.DrawStringOutline</c> 描边开关覆写。</summary>
+    public bool? UseStringOutline
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选原生描边像素宽度覆写（设 <c>0</c> 可单独关闭该条目的原生描边）。</summary>
+    public int? OutlineSizePx
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选 4 向回退轮廓描边开关覆写。</summary>
+    public bool? DrawOutline
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选 4 向轮廓描边偏移厚度（像素）覆写。</summary>
+    public float? OutlineThicknessPx
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置单条飘字的可选轮廓描边颜色覆写。</summary>
+    public Color? OutlineColor
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     基于指定 <see cref="FloatingTextStyleOverride" /> 生成应用了单条目样式覆写的新条目副本。
+    /// </summary>
+    /// <param name="styleOverride">样式覆写配置。</param>
+    /// <returns>应用覆写后的新 <see cref="FloatingTextEntry" />。</returns>
+    public FloatingTextEntry WithStyleOverride(FloatingTextStyleOverride styleOverride)
+    {
+        return this with
+        {
+            EnablePopOvershoot = styleOverride.EnablePopOvershoot ?? EnablePopOvershoot,
+            PopStartScale = styleOverride.PopStartScale ?? PopStartScale,
+            PopOvershootPeakScale = styleOverride.PopOvershootPeakScale ?? PopOvershootPeakScale,
+            PopDurationNormalized = styleOverride.PopDurationNormalized ?? PopDurationNormalized,
+            UseStringOutline = styleOverride.UseStringOutline ?? UseStringOutline,
+            OutlineSizePx = styleOverride.OutlineSizePx ?? OutlineSizePx,
+            DrawOutline = styleOverride.DrawOutline ?? DrawOutline,
+            OutlineThicknessPx = styleOverride.OutlineThicknessPx ?? OutlineThicknessPx,
+            OutlineColor = styleOverride.OutlineColor ?? OutlineColor,
+        };
+    }
 }

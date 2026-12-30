@@ -288,7 +288,7 @@ public sealed class CoalescingDocumentWriterTests
         var loadedStore = await store.LoadAsync().ConfigureAwait(false);
         Assert.That(loadedStore.Value, Is.EqualTo(new SnapshotDoc(3, "C")));
 
-        using var slot = new GuardedDocumentSlot<SnapshotDoc>(
+        var slot = new GuardedDocumentSlot<SnapshotDoc>(
             storage,
             "slot.json",
             static doc => string.Create(CultureInfo.InvariantCulture, $"{doc.Revision}|{doc.Label}"),
@@ -297,17 +297,20 @@ public sealed class CoalescingDocumentWriterTests
                 var parts = raw.Split('|');
                 return DocumentParseResult.Valid(new SnapshotDoc(int.Parse(parts[0], CultureInfo.InvariantCulture), parts[1]));
             });
-        _ = await slot.LoadAsync().ConfigureAwait(false);
-
-        var slotWriter = CoalescingDocumentWriter.ForSlot(slot);
-        await using (slotWriter.ConfigureAwait(false))
+        await using (slot.ConfigureAwait(false))
         {
-            slotWriter.Enqueue(new SnapshotDoc(10, "X"));
-            slotWriter.Enqueue(new SnapshotDoc(11, "Y"));
-            await slotWriter.FlushPendingWritesAsync().ConfigureAwait(false);
-        }
+            _ = await slot.LoadAsync().ConfigureAwait(false);
 
-        Assert.That(slot.Value, Is.EqualTo(new SnapshotDoc(11, "Y")));
+            var slotWriter = CoalescingDocumentWriter.ForSlot(slot);
+            await using (slotWriter.ConfigureAwait(false))
+            {
+                slotWriter.Enqueue(new SnapshotDoc(10, "X"));
+                slotWriter.Enqueue(new SnapshotDoc(11, "Y"));
+                await slotWriter.FlushPendingWritesAsync().ConfigureAwait(false);
+            }
+
+            Assert.That(slot.Value, Is.EqualTo(new SnapshotDoc(11, "Y")));
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

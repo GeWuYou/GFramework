@@ -53,7 +53,7 @@ public sealed class VersionedDocumentStoreSidecarTests
     public async Task SidecarsEnabled_Should_PreserveCorruptAndBackupAndProtectBackupDuringRecovery()
     {
         var storage = new InMemoryStorage();
-        using var slot = new GuardedDocumentSlot<ProfileDoc>(
+        var slot = new GuardedDocumentSlot<ProfileDoc>(
             storage,
             DocumentKey,
             Serialize,
@@ -62,47 +62,49 @@ public sealed class VersionedDocumentStoreSidecarTests
             PreserveBackupSnapshot = true,
             PreserveCorruptSnapshot = true,
         };
-
-        _ = await slot.LoadAsync().ConfigureAwait(false);
-        var savedFirst = await slot.SaveAsync(new ProfileDoc(2, "Alpha")).ConfigureAwait(false);
-        Assert.Multiple(() =>
+        await using (slot.ConfigureAwait(false))
         {
-            Assert.That(savedFirst.Succeeded, Is.True);
-            Assert.That(storage.TryGetSnapshot(slot.BackupSidecarKey, out _), Is.False);
-        });
+            _ = await slot.LoadAsync().ConfigureAwait(false);
+            var savedFirst = await slot.SaveAsync(new ProfileDoc(2, "Alpha")).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedFirst.Succeeded, Is.True);
+                Assert.That(storage.TryGetSnapshot(slot.BackupSidecarKey, out _), Is.False);
+            });
 
-        // 第二次常规保存应把 Alpha 保留至 .bak。
-        var savedSecond = await slot.SaveAsync(new ProfileDoc(2, "Beta")).ConfigureAwait(false);
-        Assert.That(savedSecond.Succeeded, Is.True);
-        var backupAfterSecond = await slot.LoadBackupAsync().ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(backupAfterSecond.IsValid, Is.True);
-            Assert.That(backupAfterSecond.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
-        });
+            // 第二次常规保存应把 Alpha 保留至 .bak。
+            var savedSecond = await slot.SaveAsync(new ProfileDoc(2, "Beta")).ConfigureAwait(false);
+            Assert.That(savedSecond.Succeeded, Is.True);
+            var backupAfterSecond = await slot.LoadBackupAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(backupAfterSecond.IsValid, Is.True);
+                Assert.That(backupAfterSecond.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
+            });
 
-        // 模拟主文档损坏：加载时保留原始损坏字节至 .corrupt，并可通过 LoadBackupAsync 读回最近有效 .bak。
-        const string corruptText = "{truncated-json";
-        await storage.WriteSnapshotAsync(DocumentKey, new StorageSnapshot(Encoding.UTF8.GetBytes(corruptText)))
-            .ConfigureAwait(false);
-        var corruptLoad = await slot.LoadAsync().ConfigureAwait(false);
+            // 模拟主文档损坏：加载时保留原始损坏字节至 .corrupt，并可通过 LoadBackupAsync 读回最近有效 .bak。
+            const string corruptText = "{truncated-json";
+            await storage.WriteSnapshotAsync(DocumentKey, new StorageSnapshot(Encoding.UTF8.GetBytes(corruptText)))
+                .ConfigureAwait(false);
+            var corruptLoad = await slot.LoadAsync().ConfigureAwait(false);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(corruptLoad.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
-            Assert.That(storage.TryGetSnapshot(slot.CorruptSidecarKey, out var corruptSnap), Is.True);
-            Assert.That(corruptSnap!.ReadText(), Is.EqualTo(corruptText));
-        });
+            Assert.Multiple(() =>
+            {
+                Assert.That(corruptLoad.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
+                Assert.That(storage.TryGetSnapshot(slot.CorruptSidecarKey, out var corruptSnap), Is.True);
+                Assert.That(corruptSnap!.ReadText(), Is.EqualTo(corruptText));
+            });
 
-        // 确认恢复覆写时不得用损坏主档冲掉既有的有效 .bak。
-        var recovered = await slot.SaveAsync(new ProfileDoc(2, "Recovered"), confirmRecovery: true).ConfigureAwait(false);
-        var backupAfterRecovery = await slot.LoadBackupAsync().ConfigureAwait(false);
-        Assert.Multiple(() =>
-        {
-            Assert.That(recovered.Succeeded, Is.True);
-            Assert.That(backupAfterRecovery.IsValid, Is.True);
-            Assert.That(backupAfterRecovery.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
-        });
+            // 确认恢复覆写时不得用损坏主档冲掉既有的有效 .bak。
+            var recovered = await slot.SaveAsync(new ProfileDoc(2, "Recovered"), confirmRecovery: true).ConfigureAwait(false);
+            var backupAfterRecovery = await slot.LoadBackupAsync().ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(recovered.Succeeded, Is.True);
+                Assert.That(backupAfterRecovery.IsValid, Is.True);
+                Assert.That(backupAfterRecovery.Value, Is.EqualTo(new ProfileDoc(2, "Alpha")));
+            });
+        }
     }
 
     /// <summary>验证侧车写入遇到 I/O 异常时仅记录警告，绝不阻断损坏降级加载或主文档保存。</summary>

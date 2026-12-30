@@ -182,9 +182,9 @@ public sealed class GodotAcceptance : IAcceptanceContext
 
     /// <summary>为类型化读写配置存储层序列化器。</summary>
     /// <param name="serializer">应与设置仓库使用相同的序列化器，仅使用原始快照时可为空。</param>
-    /// <returns>隔离模式的内存存储或常规文件存储，调用方负责释放。</returns>
+    /// <returns>隔离模式的内存存储或以 <c>user://</c> 为默认裸相对键根目录的文件存储，调用方负责释放。</returns>
     public IStorage CreateStorage(ISerializer? serializer) =>
-        IsIsolated ? new InMemoryStorage(serializer) : new GodotFileStorage(serializer);
+        IsIsolated ? new InMemoryStorage(serializer) : GodotFileStorage.ForUserData(serializer);
 
     /// <summary>在音频节点挂载前配置静音。</summary>
     /// <param name="audio">挂载前的音频节点。</param>

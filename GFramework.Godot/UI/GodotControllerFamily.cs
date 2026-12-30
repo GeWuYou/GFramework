@@ -6,6 +6,7 @@ namespace GFramework.Godot.UI;
 /// <summary>
 ///     标识当前活跃的 UI 与游戏控制输入设备家族，用于驱动动态按键图标（Glyph）切换与提示文案。
 /// </summary>
+[Obsolete("Use ControllerGlyphFamily / GamepadStickMath; scheduled for removal in v6.0.0.", DiagnosticId = "GF_GODOT_0618")]
 public enum GodotControllerFamily
 {
     /// <summary>键盘与鼠标。</summary>

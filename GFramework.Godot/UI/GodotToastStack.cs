@@ -56,6 +56,23 @@ public partial class GodotToastStack : CanvasLayer
     }
 
     /// <summary>
+    ///     获取或设置可选自定义轻提示卡片原地更新委托；
+    ///     当使用 <see cref="CardFactory" /> 创建的自定义卡片因去重键刷新内容时，优先调用此委托原地更新而不销毁重建节点。
+    /// </summary>
+    public Action<Control, ToastMessage>? CardUpdater
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置同屏最大可见轻提示条数（转发至 <see cref="ToastQueueController.MaxVisible" />，支持运行期动态调整）。</summary>
+    public int MaxVisible
+    {
+        get => _controller.MaxVisible;
+        set => _controller.MaxVisible = value;
+    }
+
+    /// <summary>
     ///     获取或设置可选的外部 <see cref="Control" /> 挂载宿主；
     ///     设置后提示栈容器将挂载到该 <see cref="Control" /> 下，而非直接挂载在本 <see cref="CanvasLayer" /> 下。
     /// </summary>
@@ -532,10 +549,37 @@ public partial class GodotToastStack : CanvasLayer
         return new CardRecord(panel, message, label, IsDefaultCard: true);
     }
 
+    /// <summary>
+    ///     尝试使用可选自定义更新委托原地刷新卡片（纯托管可测试辅助）。
+    /// </summary>
+    /// <typeparam name="TCard">卡片类型。</typeparam>
+    /// <param name="card">目标自定义卡片。</param>
+    /// <param name="message">最新轻提示消息快照。</param>
+    /// <param name="updater">可选原地更新委托。</param>
+    /// <returns>存在更新委托并成功调用返回 <see langword="true" />；否则返回 <see langword="false" /> 交由调用方回退重建。</returns>
+    internal static bool TryApplyCustomCardUpdater<TCard>(
+        TCard card,
+        ToastMessage message,
+        Action<TCard, ToastMessage>? updater)
+    {
+        if (updater is null)
+        {
+            return false;
+        }
+
+        updater(card, message);
+        return true;
+    }
+
     private bool TryUpdateCardRecordInPlace(CardRecord record, ToastMessage message)
     {
-        if (!record.IsDefaultCard ||
-            record.Node is not PanelContainer panel ||
+        if (!record.IsDefaultCard)
+        {
+            return GodotObject.IsInstanceValid(record.Node) &&
+                   TryApplyCustomCardUpdater(record.Node, message, CardUpdater);
+        }
+
+        if (record.Node is not PanelContainer panel ||
             record.DefaultLabel is null ||
             !GodotObject.IsInstanceValid(record.DefaultLabel))
         {

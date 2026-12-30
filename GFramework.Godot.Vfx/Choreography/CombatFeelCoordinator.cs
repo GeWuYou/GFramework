@@ -20,10 +20,20 @@ public sealed class CombatFeelCoordinator(
     CameraTraumaController? trauma = null,
     FeedbackDensityGovernor? density = null)
 {
+    private static readonly CombatFeelFrameResult DefaultFrameResult = new(
+        EffectiveTimeScale: 1f,
+        ScaledSimulationDelta: 0.0,
+        IsHitstopActive: false,
+        CameraShake: default,
+        Density: 0f);
+
     private readonly HitstopController _hitstop = hitstop ?? new HitstopController();
     private readonly CameraTraumaController _trauma = trauma ?? new CameraTraumaController();
     private readonly FeedbackDensityGovernor _density = density ?? new FeedbackDensityGovernor();
+    private readonly DirectionalKickSpring _kickSpring = new();
     private float _screenShakeScale = 1.0f;
+    private float _externalDensity;
+    private CombatFeelFrameResult _lastFrameResult = DefaultFrameResult;
 
     /// <summary>获取或设置是否启用无障碍减少动态模式（启用时自动禁用顿帧冻结并衰减震屏）。</summary>
     public bool ReducedMotion
@@ -42,14 +52,53 @@ public sealed class CombatFeelCoordinator(
         set => _screenShakeScale = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 1.0f;
     }
 
-    /// <summary>获取当前归一化反馈拥挤度（<c>[0, 1]</c>）。</summary>
-    public float Density => _density.Density;
+    /// <summary>获取当前归一化反馈拥挤度（<c>[0, 1]</c>，取内部密度控制器与外部输入密度的较大值）。</summary>
+    public float Density => MathF.Max(_density.Density, _externalDensity);
 
     /// <summary>获取当前剩余镜头创伤值（<c>[0, 1]</c>）。</summary>
     public float Trauma => _trauma.Trauma;
 
     /// <summary>获取当前是否处于顿帧状态。</summary>
     public bool IsHitstopActive => _hitstop.IsActive;
+
+    /// <summary>获取最近一次 <see cref="Step(double, int)" /> 产出的非破坏性只读帧结果快照（读取不推进任何模拟状态）。</summary>
+    public CombatFeelFrameResult LastFrameResult => _lastFrameResult;
+
+    /// <summary>获取当前临界阻尼方向回弹弹簧的水平位移（像素，已缩放前原始位移）。</summary>
+    public float KickOffsetX => _kickSpring.OffsetX;
+
+    /// <summary>获取当前临界阻尼方向回弹弹簧的垂直位移（像素，已缩放前原始位移）。</summary>
+    public float KickOffsetY => _kickSpring.OffsetY;
+
+    /// <summary>
+    ///     触发一次临界阻尼方向性镜头回弹冲量（自动受拥挤度衰减、<see cref="ReducedMotion" /> 与 <see cref="ScreenShakeScale" /> 约束）。
+    /// </summary>
+    /// <param name="directionX">冲击方向 X 分量。</param>
+    /// <param name="directionY">冲击方向 Y 分量。</param>
+    /// <param name="impulsePixelsPerSecond">速度冲量大小（像素/秒，正数有效）。</param>
+    /// <param name="stiffnessOmega">临界阻尼自然角频率（弧度/秒，默认 <c>28f</c>）。</param>
+    /// <param name="maxOffsetPx">允许的最大方向偏移像素幅值（默认 <c>24f</c>）。</param>
+    public void RequestDirectionalKick(
+        float directionX,
+        float directionY,
+        float impulsePixelsPerSecond,
+        float stiffnessOmega = 28f,
+        float maxOffsetPx = 24f)
+    {
+        if (_screenShakeScale <= 0f || !float.IsFinite(impulsePixelsPerSecond) || impulsePixelsPerSecond <= 0f)
+        {
+            return;
+        }
+
+        var densityScale = Math.Clamp(1.0f - (0.65f * Density), 0.25f, 1.0f);
+        var motionScale = ReducedMotion ? 0.35f : 1.0f;
+        _kickSpring.AddImpulse(
+            directionX,
+            directionY,
+            impulsePixelsPerSecond * densityScale * motionScale,
+            stiffnessOmega,
+            maxOffsetPx);
+    }
 
     /// <summary>
     ///     触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤，并按需请求顿帧。
@@ -89,7 +138,7 @@ public sealed class CombatFeelCoordinator(
         }
 
         // 高密场景下自动柔和衰减单次创伤增量，避免满屏震动失控。
-        var densityScale = Math.Clamp(1.0f - (0.65f * _density.Density), 0.25f, 1.0f);
+        var densityScale = Math.Clamp(1.0f - (0.65f * Density), 0.25f, 1.0f);
         if (traumaAmount > 0f && float.IsFinite(traumaAmount) && _screenShakeScale > 0f)
         {
             if (maxTraumaCap.HasValue)
@@ -114,34 +163,56 @@ public sealed class CombatFeelCoordinator(
         }
     }
 
-    /// <summary>以未缩放真实帧时间推进顿帧、震屏与拥挤度控制器并返回综合帧结果。</summary>
+    /// <summary>以未缩放真实帧时间推进顿帧、震屏、方向弹簧与拥挤度控制器并返回综合帧结果。</summary>
     /// <param name="unscaledDeltaSeconds">真实帧时间增量（秒）。</param>
     /// <param name="activeEntityCount">当前视野内活跃实体数量。</param>
     /// <returns>包含缩放后模拟增量、镜头震动采样与拥挤度的结果。</returns>
-    public CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount = 0)
+    public CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount = 0) =>
+        Step(unscaledDeltaSeconds, activeEntityCount, externalDensity: null);
+
+    /// <summary>
+    ///     以未缩放真实帧时间与可选外部拥挤度输入推进顿帧、震屏、临界阻尼方向弹簧与拥挤度控制器，
+    ///     同时更新非破坏性只读快照 <see cref="LastFrameResult" />。
+    /// </summary>
+    /// <param name="unscaledDeltaSeconds">真实帧时间增量（秒）。</param>
+    /// <param name="activeEntityCount">当前视野内活跃实体数量。</param>
+    /// <param name="externalDensity">可选外部归一化拥挤度（<c>[0, 1]</c>；非空时与内部密度控制器取较大值作为本帧生效密度）。</param>
+    /// <returns>包含缩放后模拟增量、合并方向回弹后的镜头震动采样与生效拥挤度的结果。</returns>
+    public CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount, float? externalDensity)
     {
-        var currentDensity = _density.Step(unscaledDeltaSeconds, activeEntityCount);
+        var governorDensity = _density.Step(unscaledDeltaSeconds, activeEntityCount);
+        _externalDensity = externalDensity.HasValue && float.IsFinite(externalDensity.Value)
+            ? Math.Clamp(externalDensity.Value, 0f, 1f)
+            : 0f;
+        var currentDensity = MathF.Max(governorDensity, _externalDensity);
+
         var hitstopStep = _hitstop.Step(unscaledDeltaSeconds);
         var rawShake = _trauma.Step(unscaledDeltaSeconds);
+        var (kickX, kickY) = _kickSpring.Step(unscaledDeltaSeconds);
         var scaledShake = new CameraShakeSample(
-            rawShake.OffsetX * _screenShakeScale,
-            rawShake.OffsetY * _screenShakeScale,
+            (rawShake.OffsetX + kickX) * _screenShakeScale,
+            (rawShake.OffsetY + kickY) * _screenShakeScale,
             rawShake.RotationRadians * _screenShakeScale,
             rawShake.Trauma);
 
-        return new CombatFeelFrameResult(
+        var result = new CombatFeelFrameResult(
             hitstopStep.EffectiveTimeScale,
             hitstopStep.ScaledDeltaSeconds,
             hitstopStep.IsHitstopActive,
             scaledShake,
             currentDensity);
+        _lastFrameResult = result;
+        return result;
     }
 
-    /// <summary>重置顿帧、镜头震动与拥挤度状态。</summary>
+    /// <summary>重置顿帧、镜头震动、方向回弹弹簧、拥挤度与最近帧结果快照。</summary>
     public void Reset()
     {
         _hitstop.Reset();
         _trauma.Reset();
         _density.Reset();
+        _kickSpring.Reset();
+        _externalDensity = 0f;
+        _lastFrameResult = DefaultFrameResult;
     }
 }

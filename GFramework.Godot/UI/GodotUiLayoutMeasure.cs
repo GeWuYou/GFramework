@@ -613,6 +613,73 @@ public static class GodotUiLayoutMeasure
         ClampAndResetModal(modal, Vector2.Zero, margin, center);
 
     /// <summary>
+    ///     获取指定 <see cref="ModalWidthTier" /> 对应的逻辑像素宽度推荐区间（纯托管数学函数）。
+    /// </summary>
+    /// <param name="tier">模态宽度档位预设。</param>
+    /// <returns>该档位对应的 <c>(MinWidth, MaxWidth)</c> 逻辑像素范围。</returns>
+    public static (float MinWidth, float MaxWidth) GetModalWidthBounds(ModalWidthTier tier) => tier switch
+    {
+        ModalWidthTier.Compact => (360f, 480f),
+        ModalWidthTier.Wide => (720f, 920f),
+        ModalWidthTier.ExtraWide => (920f, 1180f),
+        _ => (520f, 680f),
+    };
+
+    /// <summary>
+    ///     根据 <see cref="ModalWidthTier" />、当前逻辑视口宽度与四边安全留白解析响应式目标模态宽度（纯托管数学函数）。
+    /// </summary>
+    /// <param name="tier">模态宽度档位预设。</param>
+    /// <param name="viewportWidth">逻辑视口宽度（像素）。</param>
+    /// <param name="margin">左右安全留白（像素，默认 <c>24f</c>）。</param>
+    /// <returns>严格落在视口安全宽度内的目标逻辑宽度（像素）。</returns>
+    public static float ResolveModalTierWidth(ModalWidthTier tier, float viewportWidth, float margin = 24f)
+    {
+        var (minWidth, maxWidth) = GetModalWidthBounds(tier);
+        var safeMargin = float.IsFinite(margin) ? MathF.Max(0f, margin) : 0f;
+        if (!float.IsFinite(viewportWidth) || viewportWidth <= 1f)
+        {
+            return maxWidth;
+        }
+
+        var available = MathF.Max(1f, viewportWidth - (safeMargin * 2f));
+        var desired = Math.Clamp(available, minWidth, maxWidth);
+        return MathF.Min(desired, available);
+    }
+
+    /// <summary>
+    ///     按指定 <see cref="ModalWidthTier" /> 宽度档位将模态面板夹取至当前逻辑视口安全区内并复位变换。
+    /// </summary>
+    /// <param name="modal">待夹取与复位的模态面板控件。</param>
+    /// <param name="widthTier">响应式模态宽度档位预设。</param>
+    /// <param name="preferredHeight">可选期望高度（像素）；不大于 0 时按换行测量自适应高度。</param>
+    /// <param name="margin">距视口四边的安全留白（像素，默认 <c>24f</c>）。</param>
+    /// <param name="center">是否居中定位（默认 <see langword="true" />）。</param>
+    /// <returns>应用后的逻辑模态矩形；控件未入树或视口无效时返回空矩形。</returns>
+    public static Rect2 ClampAndResetModal(
+        Control modal,
+        ModalWidthTier widthTier,
+        float preferredHeight = 0f,
+        float margin = 24f,
+        bool center = true)
+    {
+        ArgumentNullException.ThrowIfNull(modal);
+        if (!GodotObject.IsInstanceValid(modal) || !modal.IsInsideTree())
+        {
+            return default;
+        }
+
+        var viewportSize = ResolveLogicalViewportSize(modal);
+        if (viewportSize.X <= 1f || viewportSize.Y <= 1f)
+        {
+            return default;
+        }
+
+        var targetWidth = ResolveModalTierWidth(widthTier, viewportSize.X, margin);
+        var safeHeight = float.IsFinite(preferredHeight) && preferredHeight > 0.5f ? preferredHeight : 0f;
+        return ClampAndResetModal(modal, new Vector2(targetWidth, safeHeight), margin, center);
+    }
+
+    /// <summary>
     ///     计算受逻辑视口安全区约束的模态矩形（支持居中或保持当前位置夹取，纯托管数学函数）。
     /// </summary>
     /// <param name="viewportSize">逻辑视口尺寸。</param>
@@ -669,6 +736,16 @@ public static class GodotUiLayoutMeasure
     public static void SyncWrappedLabelWidths(Control root, float availableWidth) =>
         SyncWrappedLabelWidthsCore(root, availableWidth, allowHiddenRoot: false);
 
+    /// <summary>
+    ///     按指定可用宽度递归同步控件子树中自动换行 <see cref="Label" /> 与 <see cref="RichTextLabel" /> 的排版宽度，
+    ///     可选允许根节点当前处于隐藏态（适用于首次展示前的预热测量）。
+    /// </summary>
+    /// <param name="root">子树根控件。</param>
+    /// <param name="availableWidth">当前节点可用宽度（像素）。</param>
+    /// <param name="includeHiddenRoot">为 <see langword="true" /> 时即使 <paramref name="root" /> 当前隐藏仍执行预热排版。</param>
+    public static void SyncWrappedLabelWidths(Control root, float availableWidth, bool includeHiddenRoot) =>
+        SyncWrappedLabelWidthsCore(root, availableWidth, allowHiddenRoot: includeHiddenRoot);
+
     private static void SyncWrappedLabelWidthsCore(Control root, float availableWidth, bool allowHiddenRoot)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -680,7 +757,7 @@ public static class GodotUiLayoutMeasure
         switch (root)
         {
             case Label label:
-                SyncWrappedLabelWidth(label, availableWidth);
+                SyncWrappedLabelWidthCore(label, availableWidth, allowHidden: allowHiddenRoot);
                 return;
             case RichTextLabel richText:
                 if (richText.FitContent && richText.AutowrapMode != TextServer.AutowrapMode.Off)
@@ -731,10 +808,13 @@ public static class GodotUiLayoutMeasure
     /// </summary>
     /// <param name="label">目标标签控件。</param>
     /// <param name="targetWidth">目标宽度（像素）。</param>
-    public static void SyncWrappedLabelWidth(Label label, float targetWidth)
+    public static void SyncWrappedLabelWidth(Label label, float targetWidth) =>
+        SyncWrappedLabelWidthCore(label, targetWidth, allowHidden: false);
+
+    private static void SyncWrappedLabelWidthCore(Label label, float targetWidth, bool allowHidden)
     {
         ArgumentNullException.ThrowIfNull(label);
-        if (!label.IsInsideTree() || !label.Visible || label.AutowrapMode == TextServer.AutowrapMode.Off)
+        if (!label.IsInsideTree() || (!allowHidden && !label.Visible) || label.AutowrapMode == TextServer.AutowrapMode.Off)
         {
             return;
         }

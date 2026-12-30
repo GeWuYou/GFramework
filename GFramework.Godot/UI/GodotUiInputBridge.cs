@@ -4,12 +4,16 @@
 using System.Diagnostics.CodeAnalysis;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Abstractions.UI;
+using GFramework.Gameplay.Common.Input;
+using GFramework.Godot.Input;
 
 namespace GFramework.Godot.UI;
 
+#pragma warning disable CS0618 // Maintains v5.x GodotControllerFamily compatibility bridge members.
 /// <summary>
-///     Connects native Godot input to UI navigation, focus recovery, controller-family detection,
-///     dynamic glyph resolution, stick deadzone shaping, and decoupled buffering/coyote action hooks.
+///     Connects native Godot input to UI navigation, focus recovery, unified hysteresis device tracking,
+///     focus policy coordination (<see cref="UiFocusPolicy" />), dynamic glyph resolution, stick deadzone shaping,
+///     and decoupled buffering/coyote action hooks.
 /// </summary>
 /// <remarks>The host supplies its observed asynchronous action boundary; all action failures remain visible to that host.</remarks>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
@@ -30,6 +34,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     private static StringName[]? _defaultFocusRecoveryActions;
 
     private readonly ActionPressCoordinator _actionCoordinator = new();
+    private readonly GodotUiInputBridgeController _controller = new();
+    private IDisposable? _joyConnectionSubscription;
     private string? _cachedCancelAction;
     private StringName? _cachedCancelActionName;
     private string? _cachedConfirmAction;
@@ -51,8 +57,14 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         set => Volatile.Write(ref _exitedTreeCallback, value);
     }
 
-    /// <summary>Gets the underlying pure controller owning device state, glyph resolution, and action hooks.</summary>
-    public GodotUiInputBridgeController Controller { get; } = new();
+    /// <summary>Gets the underlying pure controller owning unified device tracking, glyph resolution, and action hooks.</summary>
+    public GodotUiInputBridgeController Controller => _controller;
+
+    /// <summary>Gets the unified hysteresis input device and hot-plug controller tracker backing this bridge.</summary>
+    public GodotInputDeviceHysteresisTracker DeviceTracker => _controller.DeviceTracker;
+
+    /// <summary>Gets the active gamepad glyph layout family reported by <see cref="DeviceTracker" />.</summary>
+    public ControllerGlyphFamily ActiveControllerFamily => _controller.ActiveControllerFamily;
 
     /// <summary>Gets or sets the service belonging to this scene tree.</summary>
     public IUiService Service { get; set; } = null!;
@@ -133,6 +145,37 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     /// <summary>Gets or sets whether navigation input automatically recovers focus when the viewport has no focused control.</summary>
     public bool EnableFocusRecovery { get; set; } = true;
 
+    /// <summary>
+    ///     Gets or sets the interactive control focus policy (default <see cref="UiFocusPolicy.Always" />).
+    ///     When set to <see cref="UiFocusPolicy.GamepadOnly" />, interactive controls are switched to
+    ///     <see cref="Control.FocusModeEnum.All" /> with automatic <see cref="ScrollContainer" /> focus tracking on Gamepad,
+    ///     and restored to <see cref="Control.FocusModeEnum.None" /> with non-text focus released on Keyboard/Mouse.
+    /// </summary>
+    public UiFocusPolicy FocusPolicy
+    {
+        get => _controller.FocusPolicy;
+        set
+        {
+            if (_controller.FocusPolicy == value)
+            {
+                return;
+            }
+
+            _controller.FocusPolicy = value;
+            OnFocusPolicyChanged(value);
+        }
+    }
+
+    /// <summary>
+    ///     Gets or sets an optional resolver returning the currently active top-level focus root control when
+    ///     <see cref="FocusPolicy" /> is <see cref="UiFocusPolicy.GamepadOnly" />.
+    /// </summary>
+    public Func<Control?>? FocusRootResolver
+    {
+        get;
+        set;
+    }
+
     /// <summary>Gets or sets an optional fallback control resolver used when the previously focused control is unavailable.</summary>
     public Func<Control?>? FocusRecoveryFallback
     {
@@ -148,6 +191,7 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     }
 
     /// <summary>Gets the currently detected controller family.</summary>
+    [Obsolete("Use ActiveControllerFamily / CurrentDevice instead; scheduled for removal in v6.0.0.", DiagnosticId = "GF_GODOT_0618")]
     public GodotControllerFamily CurrentControllerFamily => Controller.CurrentControllerFamily;
 
     /// <inheritdoc />
@@ -191,19 +235,49 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         set => Controller.ShouldAllowCoyoteAction = value;
     }
 
+    /// <summary>Occurs when the unified <see cref="DeviceTracker" /> detects an active input device change.</summary>
+    public event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged
+    {
+        add => _controller.DeviceChanged += value;
+        remove => _controller.DeviceChanged -= value;
+    }
+
+    /// <summary>Occurs when the unified <see cref="DeviceTracker" /> detects a gamepad glyph family change.</summary>
+    public event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ActiveControllerFamilyChanged
+    {
+        add => _controller.ActiveControllerFamilyChanged += value;
+        remove => _controller.ActiveControllerFamilyChanged -= value;
+    }
+
     /// <summary>Occurs when the active controller family transitions between input devices.</summary>
+    [Obsolete("Use ActiveControllerFamilyChanged / DeviceChanged instead; scheduled for removal in v6.0.0.", DiagnosticId = "GF_GODOT_0618")]
     public event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged
     {
-        add => Controller.ControllerFamilyChanged += value;
-        remove => Controller.ControllerFamilyChanged -= value;
+        add => _controller.ControllerFamilyChanged += value;
+        remove => _controller.ControllerFamilyChanged -= value;
+    }
+
+    /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        AttachDeviceAndFocusPolicyHooks();
     }
 
     /// <summary>Keeps UI navigation available while gameplay is paused.</summary>
-    public override void _Ready() => ProcessMode = ProcessModeEnum.Always;
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        if (FocusPolicy == UiFocusPolicy.GamepadOnly)
+        {
+            SyncFocusPolicyState();
+        }
+    }
 
     /// <summary>Clears cached weak focus references and notifies runtime ownership tracking when leaving the scene tree.</summary>
     public override void _ExitTree()
     {
+        DetachDeviceAndFocusPolicyHooks();
         NotifyExitedTree();
     }
 
@@ -225,12 +299,19 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
     public void ApplyOptions(GodotUiInputBridgeOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.DeviceSwitchOptions is { } switchOptions)
+        {
+            ReplaceDeviceTrackerOptions(switchOptions);
+        }
+
         CancelAction = options.CancelAction;
         ConfirmAction = options.ConfirmAction;
         NavigationActions = options.NavigationActions is null ? null : [.. options.NavigationActions];
         DispatchInInputPhase = options.DispatchInInputPhase;
         GateWorldInput = options.GateWorldInput;
         EnableFocusRecovery = options.EnableFocusRecovery;
+        FocusRootResolver = options.FocusRootResolver;
+        FocusPolicy = options.FocusPolicy;
         FocusRecoveryFallback = options.FocusRecoveryFallback;
         UnhandledCancelAsync = options.UnhandledCancelAsync;
         BufferedActions = options.BufferedActions is null ? null : [.. options.BufferedActions];
@@ -430,7 +511,14 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             return;
         }
 
-        if (EnableFocusRecovery && IsFocusRecoveryTrigger(inputEvent) && TryRecoverFocus())
+        if (FocusPolicy == UiFocusPolicy.GamepadOnly)
+        {
+            HandleGamepadOnlyInput(inputEvent);
+        }
+
+        if (GodotUiInputBridgeController.ShouldRecoverFocusOnNavigation(FocusPolicy, CurrentDevice.DeviceKind, EnableFocusRecovery) &&
+            IsFocusRecoveryTrigger(inputEvent) &&
+            TryRecoverFocus())
         {
             GetViewport()?.SetInputAsHandled();
         }
@@ -582,25 +670,21 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
 
     private void TrackControllerFamily(InputEvent inputEvent)
     {
-        switch (inputEvent)
+        _ = _controller.ProcessInputEvent(inputEvent);
+    }
+
+    private void ReplaceDeviceTrackerOptions(GodotInputDeviceSwitchOptions switchOptions)
+    {
+        var tracker = new GodotInputDeviceHysteresisTracker(new GodotInputDeviceSwitchOptions
         {
-            case InputEventKey { Pressed: true }:
-            case InputEventMouseButton { Pressed: true }:
-            case InputEventMouseMotion mouseMotion when mouseMotion.Relative.LengthSquared() > 1f:
-                Controller.NotifyKeyboardMouseInput();
-                break;
-            case InputEventJoypadButton { Pressed: true } joyButton:
-                Controller.NotifyGamepadInput(
-                    joyButton.Device,
-                    global::Godot.Input.GetJoyName(joyButton.Device),
-                    global::Godot.Input.GetJoyGuid(joyButton.Device));
-                break;
-            case InputEventJoypadMotion joyMotion when MathF.Abs(ShapeAxis(joyMotion.AxisValue)) > 0f:
-                Controller.NotifyGamepadInput(
-                    joyMotion.Device,
-                    global::Godot.Input.GetJoyName(joyMotion.Device),
-                    global::Godot.Input.GetJoyGuid(joyMotion.Device));
-                break;
+            GamepadAxisThreshold = switchOptions.GamepadAxisThreshold,
+            MouseMotionDistanceSquared = switchOptions.MouseMotionDistanceSquared,
+        });
+        _controller.ReplaceDeviceTracker(tracker);
+        if (_joyConnectionSubscription is not null)
+        {
+            _joyConnectionSubscription.Dispose();
+            _joyConnectionSubscription = DeviceTracker.AttachJoyConnectionChanged();
         }
     }
 
@@ -817,3 +901,4 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         }
     }
 }
+#pragma warning restore CS0618

@@ -2,20 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Setting;
 
 namespace GFramework.Godot.UI.Settings;
 
 /// <summary>
 ///     可复用的标签页式 Godot 设置弹窗外壳容器：
+///     实现 <see cref="IUiActionTarget" />、<see cref="IGodotUiInitialFocus" /> 与 <see cref="IGodotUiLifecycle" />，
 ///     通过 <see cref="IGameSettingsSection" /> 或跨分组共享草稿 <see cref="IGameSettingsSection{TDraft}" />
 ///     插件化承载音频、画面、键位、无障碍与语言分组，并在 <see cref="_Ready" /> 中延迟构建节点树、
 ///     在 <see cref="_ExitTree" /> 中完整反订阅信号与取消在途操作，杜绝构造函数建节点与 <c>async void</c> 信号处理。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and wires Godot UI signals.")]
-public partial class GodotSettingsShell : PanelContainer
+public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodotUiInitialFocus, IGodotUiLifecycle
 {
     private readonly SettingsShellController _controller = new();
+    private readonly SettingsShellCloseCoordinator _closeCoordinator = new();
     private readonly SettingsRowFactory _rowFactory;
     private readonly GodotSettingsShellOptions _options;
     private readonly Dictionary<string, Control> _sectionViews = new(StringComparer.Ordinal);
@@ -27,7 +30,10 @@ public partial class GodotSettingsShell : PanelContainer
     private Button? _resetButton;
     private Button? _revertButton;
     private Button? _applyButton;
-    private Task _pendingOperationTask = Task.CompletedTask;
+    private Button? _closeButton;
+    private readonly SettingsShellOperationTracker _operations = new();
+    private Task _pendingCloseObservedTask = Task.CompletedTask;
+    private int _invokingCloseRequested;
 
     /// <summary>
     ///     使用默认配置初始化设置外壳（遵循 Godot 生命周期规范，不在构造函数中实例化任何 Godot 节点）。
@@ -44,17 +50,35 @@ public partial class GodotSettingsShell : PanelContainer
     public GodotSettingsShell(GodotSettingsShellOptions? options)
     {
         _options = options ?? new GodotSettingsShellOptions();
+        ConfirmUnsavedChangesAsync = _options.ConfirmUnsavedChangesAsync;
         _rowFactory = new SettingsRowFactory(_options.RowFactoryOptions);
         _treeLifecycle = new SettingsShellTreeLifecycle(
             BuildVisualTree,
             WireSignalsAndEvents,
             UnwireSignalsAndEvents,
             SyncVisualState,
-            _controller.Dispose);
+            () =>
+            {
+                _operations.Dispose();
+                _controller.Dispose();
+            });
     }
 
     /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
     public event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed;
+
+    /// <summary>当设置外壳已完成未保存检查并请求宿主关闭当前设置界面时触发。</summary>
+    public event EventHandler? CloseRequested;
+
+    /// <summary>
+    ///     获取或设置存在未保存修改并请求关闭时触发的可选三态确认委托；
+    ///     默认初始化自 <see cref="GodotSettingsShellOptions.ConfirmUnsavedChangesAsync" />。
+    /// </summary>
+    public Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync
+    {
+        get;
+        set;
+    }
 
     /// <summary>获取内部纯逻辑设置外壳协调器。</summary>
     public SettingsShellController Controller => _controller;
@@ -62,8 +86,8 @@ public partial class GodotSettingsShell : PanelContainer
     /// <summary>获取外壳用于构建行控件的共享工厂。</summary>
     public SettingsRowFactory RowFactory => _rowFactory;
 
-    /// <summary>获取最近一次由按钮或取消输入发起的受观察异步操作任务（供宿主安全退出前等待）。</summary>
-    public Task PendingOperationTask => _pendingOperationTask;
+    /// <summary>获取最近一次由按钮、取消回滚或关闭确认提交发起的受观察异步操作任务（供宿主安全退出前等待）。</summary>
+    public Task PendingOperationTask => _operations.PendingOperationTask;
 
     /// <inheritdoc />
     public override void _EnterTree()
@@ -93,8 +117,586 @@ public partial class GodotSettingsShell : PanelContainer
         {
             _treeLifecycle.OnPermanentDestroy();
         }
+        else if (what == NotificationResized && _options.ClampToViewport && _treeLifecycle.IsTreeBuilt)
+        {
+            ClampToViewportIfEnabled();
+        }
 
         base._Notification(what);
+    }
+
+    /// <inheritdoc />
+    public Control? GetInitialFocusControl()
+    {
+        if (_controller.ActiveSection is { } active &&
+            _sectionViews.TryGetValue(active.SectionId, out var activeView) &&
+            GodotObject.IsInstanceValid(activeView))
+        {
+            var focusables = GodotFocusHelper.CollectFocusableControls(activeView);
+            if (focusables.Count > 0)
+            {
+                return focusables[0];
+            }
+        }
+
+        if (_tabBar is not null && GodotFocusHelper.CanReceiveFocus(_tabBar))
+        {
+            return _tabBar;
+        }
+
+        if (_applyButton is not null && GodotFocusHelper.CanReceiveFocus(_applyButton))
+        {
+            return _applyButton;
+        }
+
+        if (_revertButton is not null && GodotFocusHelper.CanReceiveFocus(_revertButton))
+        {
+            return _revertButton;
+        }
+
+        return _closeButton is not null && GodotFocusHelper.CanReceiveFocus(_closeButton) ? _closeButton : null;
+    }
+
+    /// <inheritdoc />
+    public Task OpenAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _operations.BeginSession();
+        RefreshAll();
+        RefreshLocalizedTexts();
+        ClampToViewportIfEnabled();
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public async Task CloseAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CancelPendingCloseAndResetObservedTask();
+        if (Volatile.Read(ref _invokingCloseRequested) != 0)
+        {
+            _operations.CancelSession();
+            return;
+        }
+
+        await _operations.CancelAndDrainAsync(cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default)
+    {
+        if (action != UiInputAction.Cancel)
+        {
+            return Task.FromResult(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return _closeCoordinator.HandleCancelActionAsync(
+            _controller,
+            _options.RevertUnsavedChangesOnCancel,
+            ConfirmUnsavedChangesAsync,
+            RaiseCloseRequested,
+            ScheduleDetachedClose,
+            TrackCloseSettingsWorkAsync);
+    }
+
+    /// <summary>
+    ///     异步请求关闭设置外壳：按“活动分组/忙碌拦截 -> 去重共享的未保存确认回调或回滚策略 -> 触发 <see cref="CloseRequested" />”执行。
+    ///     并发重复调用自动复用同一个在途确认任务，避免重叠弹窗或冲突提交。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>允许关闭并已触发 <see cref="CloseRequested" /> 时返回 <see langword="true" />；被取消或拦截保持打开返回 <see langword="false" />。</returns>
+    public Task<bool> RequestCloseAsync(CancellationToken cancellationToken = default) =>
+        _closeCoordinator.RequestCloseAsync(
+            _controller,
+            _options.RevertUnsavedChangesOnCancel,
+            ConfirmUnsavedChangesAsync,
+            RaiseCloseRequested,
+            cancellationToken,
+            TrackCloseSettingsWorkAsync);
+
+    /// <summary>
+    ///     执行取消/关闭决策状态机（纯托管可测试辅助）：
+    ///     返回值遵循 <see cref="IUiActionTarget.HandleActionAsync" /> 语义——返回 <see langword="true" /> 表示动作已被外壳内部消费（应保持弹窗打开），
+    ///     返回 <see langword="false" /> 表示可以安全关闭并触发 <paramref name="onCloseRequested" />。
+    /// </summary>
+    /// <param name="controller">内部设置外壳控制器。</param>
+    /// <param name="revertUnsavedChangesOnCancel">无确认回调时，存在未保存变更是否先回滚草稿。</param>
+    /// <param name="confirmUnsavedChangesAsync">可选三态未保存确认回调。</param>
+    /// <param name="onCloseRequested">允许关闭时触发的通知回调。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <param name="skipCancelInputCheck">为 <see langword="true" /> 时跳过再次派发 <c>controller.HandleCancelInput()</c>（避免单次 Cancel 被重复消费）。</param>
+    /// <param name="shouldCommitDecision">可选异步确认完成后的继续提交门控（视图已关闭/取消时返回 <see langword="false" /> 忽略过时决策）。</param>
+    /// <param name="trackSettingsWork">可选用于追踪保存/回滚设置的包装器，确保宿主关闭前等待设置写入或回滚完成而不阻塞在确认弹窗上。</param>
+    /// <returns>保持弹窗打开（已消费 Cancel）返回 <see langword="true" />；可关闭弹窗返回 <see langword="false" />。</returns>
+    internal static async Task<bool> EvaluateCancelActionCoreAsync(
+        SettingsShellController controller,
+        bool revertUnsavedChangesOnCancel,
+        Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+        Action? onCloseRequested,
+        CancellationToken cancellationToken,
+        bool skipCancelInputCheck = false,
+        Func<bool>? shouldCommitDecision = null,
+        Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork = null)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        if (!skipCancelInputCheck && controller.HandleCancelInput())
+        {
+            return true;
+        }
+
+        if (!controller.HasUnsavedChanges)
+        {
+            if (shouldCommitDecision is null || shouldCommitDecision())
+            {
+                onCloseRequested?.Invoke();
+            }
+
+            return false;
+        }
+
+        if (confirmUnsavedChangesAsync is not null)
+        {
+            return await HandleConfirmCloseDecisionAsync(
+                controller,
+                confirmUnsavedChangesAsync,
+                onCloseRequested,
+                shouldCommitDecision,
+                trackSettingsWork,
+                cancellationToken).ConfigureAwait(true);
+        }
+
+        if (revertUnsavedChangesOnCancel)
+        {
+            _ = await ExecuteTrackedSettingsWorkAsync(
+                trackSettingsWork,
+                controller.TryRevertAllAsync,
+                cancellationToken).ConfigureAwait(true);
+            return true;
+        }
+
+        if (cancellationToken.IsCancellationRequested || (shouldCommitDecision is not null && !shouldCommitDecision()))
+        {
+            return true;
+        }
+
+        onCloseRequested?.Invoke();
+        return false;
+    }
+
+    private static async Task<bool> HandleConfirmCloseDecisionAsync(
+        SettingsShellController controller,
+        Func<Task<SettingsCloseDecision>> confirmUnsavedChangesAsync,
+        Action? onCloseRequested,
+        Func<bool>? shouldCommitDecision,
+        Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork,
+        CancellationToken cancellationToken)
+    {
+        var confirmTask = confirmUnsavedChangesAsync();
+        SettingsCloseDecision decision;
+        try
+        {
+            decision = await confirmTask.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            ObserveAbandonedTask(confirmTask);
+            throw;
+        }
+
+        if (cancellationToken.IsCancellationRequested || (shouldCommitDecision is not null && !shouldCommitDecision()))
+        {
+            return true;
+        }
+
+        Func<CancellationToken, Task<bool>>? settingsWork = decision switch
+        {
+            SettingsCloseDecision.SaveAndClose => controller.TryApplyAllAsync,
+            SettingsCloseDecision.DiscardAndClose => controller.TryRevertAllAsync,
+            _ => null,
+        };
+        if (settingsWork is null)
+        {
+            return true;
+        }
+
+        if (!await ExecuteTrackedSettingsWorkAsync(trackSettingsWork, settingsWork, cancellationToken).ConfigureAwait(true))
+        {
+            return true;
+        }
+
+        if (cancellationToken.IsCancellationRequested || (shouldCommitDecision is not null && !shouldCommitDecision()))
+        {
+            return true;
+        }
+
+        onCloseRequested?.Invoke();
+        return false;
+    }
+
+    private static Task<bool> ExecuteTrackedSettingsWorkAsync(
+        Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork,
+        Func<CancellationToken, Task<bool>> work,
+        CancellationToken cancellationToken) =>
+        trackSettingsWork is not null
+            ? trackSettingsWork(work, cancellationToken)
+            : work(cancellationToken);
+
+    private static void ObserveAbandonedTask(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            if (task.IsFaulted)
+            {
+                _ = task.Exception;
+            }
+
+            return;
+        }
+
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private Task<bool> TrackCloseSettingsWorkAsync(
+        Func<CancellationToken, Task<bool>> settingsWork,
+        CancellationToken cancellationToken) =>
+        _operations.TrackAsync(settingsWork, cancellationToken);
+
+    private void CancelPendingCloseAndResetObservedTask()
+    {
+        _closeCoordinator.CancelPendingClose();
+        _pendingCloseObservedTask = Task.CompletedTask;
+    }
+
+    private void RaiseCloseRequested()
+    {
+        Interlocked.Increment(ref _invokingCloseRequested);
+        try
+        {
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _invokingCloseRequested);
+        }
+    }
+
+    private void ScheduleDetachedClose(Func<CancellationToken, Task<bool>> closeAction)
+    {
+        if (IsInsideTree())
+        {
+            Callable.From(() => StartObservedCloseOperation(closeAction)).CallDeferred();
+            return;
+        }
+
+        StartObservedCloseOperation(closeAction);
+    }
+
+    /// <summary>
+    ///     纯托管设置外壳关闭确认协调器：
+    ///     1) 将 <see cref="IUiActionTarget.HandleActionAsync" /> 中的未保存确认调度至 UI 队列之外执行且不重复派发 <c>HandleCancelInput()</c>；
+    ///     2) 去重并发的 <see cref="RequestCloseAsync" /> 调用，共享唯一在途确认任务直至决策完成；
+    ///     3) 支持宿主在退出/关闭视图时立即取消并作废在途确认决策，杜绝关闭死锁或过时回调误提交。
+    /// </summary>
+    internal sealed class SettingsShellCloseCoordinator
+    {
+        private Task<bool>? _pendingCloseTask;
+        private CancellationTokenSource? _pendingCloseCts;
+        private long _generation;
+
+        /// <summary>获取当前是否正有未保存关闭确认任务在途。</summary>
+        public bool IsCloseConfirmationPending => _pendingCloseTask is { IsCompleted: false };
+
+        /// <summary>
+        ///     立即取消并作废当前在途关闭确认（用于视图退树或宿主主动调用 <see cref="IUiService.CloseAsync" /> 时），
+        ///     确保视图退出不阻塞在确认弹窗上且后续过时决策被安全丢弃。
+        /// </summary>
+        public void CancelPendingClose()
+        {
+            Interlocked.Increment(ref _generation);
+            var cts = Interlocked.Exchange(ref _pendingCloseCts, value: null);
+            _pendingCloseTask = null;
+            if (cts is not null)
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                finally
+                {
+                    cts.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
+        ///     处理来自 <see cref="IUiActionTarget.HandleActionAsync" /> 的取消动作：
+        ///     干净状态或允许直接关闭时立即触发 <paramref name="onCloseRequested" /> 并返回 <see langword="false" />；
+        ///     需要未保存确认或回滚时立即消费本次 Cancel（返回 <see langword="true" />），并将去重后的关闭流程通过
+        ///     <paramref name="scheduleDetachedClose" /> 调度至 UI 动作队列外部执行，不再二次调用 <c>HandleCancelInput()</c>。
+        /// </summary>
+        public Task<bool> HandleCancelActionAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            Action<Func<CancellationToken, Task<bool>>> scheduleDetachedClose,
+            Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork = null)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            ArgumentNullException.ThrowIfNull(scheduleDetachedClose);
+
+            if (IsCloseConfirmationPending || controller.HandleCancelInput())
+            {
+                return Task.FromResult(true);
+            }
+
+            if (!controller.HasUnsavedChanges)
+            {
+                onCloseRequested?.Invoke();
+                return Task.FromResult(false);
+            }
+
+            if (confirmUnsavedChangesAsync is not null || revertUnsavedChangesOnCancel)
+            {
+                scheduleDetachedClose(ct => RequestCloseCoreAsync(
+                    controller,
+                    revertUnsavedChangesOnCancel,
+                    confirmUnsavedChangesAsync,
+                    onCloseRequested,
+                    skipCancelInputCheck: true,
+                    trackSettingsWork,
+                    ct));
+                return Task.FromResult(true);
+            }
+
+            onCloseRequested?.Invoke();
+            return Task.FromResult(false);
+        }
+
+        /// <summary>发起或复用当前唯一的在途关闭请求任务。</summary>
+        public Task<bool> RequestCloseAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            CancellationToken cancellationToken,
+            Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork = null) =>
+            RequestCloseCoreAsync(
+                controller,
+                revertUnsavedChangesOnCancel,
+                confirmUnsavedChangesAsync,
+                onCloseRequested,
+                skipCancelInputCheck: false,
+                trackSettingsWork,
+                cancellationToken);
+
+        private Task<bool> RequestCloseCoreAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            bool skipCancelInputCheck,
+            Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            if (_pendingCloseTask is { IsCompleted: false } existing)
+            {
+                return existing;
+            }
+
+            var generation = Interlocked.Increment(ref _generation);
+            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var previousCts = Interlocked.Exchange(ref _pendingCloseCts, linkedCts);
+            previousCts?.Dispose();
+
+            var task = RunSingleCloseRequestAsync(
+                controller,
+                revertUnsavedChangesOnCancel,
+                confirmUnsavedChangesAsync,
+                onCloseRequested,
+                skipCancelInputCheck,
+                generation,
+                linkedCts,
+                trackSettingsWork);
+            _pendingCloseTask = task;
+            return task;
+        }
+
+        private async Task<bool> RunSingleCloseRequestAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            bool skipCancelInputCheck,
+            long generation,
+            CancellationTokenSource linkedCts,
+            Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)
+        {
+            try
+            {
+                var consumed = await EvaluateCancelActionCoreAsync(
+                    controller,
+                    revertUnsavedChangesOnCancel,
+                    confirmUnsavedChangesAsync,
+                    onCloseRequested,
+                    linkedCts.Token,
+                    skipCancelInputCheck,
+                    shouldCommitDecision: () => Volatile.Read(ref _generation) == generation,
+                    trackSettingsWork: trackSettingsWork).ConfigureAwait(true);
+                return !consumed && Volatile.Read(ref _generation) == generation;
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref _generation) != generation)
+            {
+                return false;
+            }
+            finally
+            {
+                if (Volatile.Read(ref _generation) == generation)
+                {
+                    _pendingCloseTask = null;
+                }
+
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _pendingCloseCts, value: null, comparand: linkedCts), linkedCts))
+                {
+                    linkedCts.Dispose();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///     纯托管设置操作会话追踪器：为按钮提交/回滚/重置及未保存关闭确认后的保存/回滚提供独立的会话取消令牌与等待句柄；
+    ///     关闭视图前先取消在途操作令牌并等待其安全退出，保留实例重新打开时自动分配全新未取消令牌，杜绝退出死锁或控制项释放后继续回调。
+    /// </summary>
+    internal sealed class SettingsShellOperationTracker : IDisposable
+    {
+        private CancellationTokenSource? _sessionCts;
+        private Task _pendingOperationTask = Task.CompletedTask;
+        private int _closingDepth;
+
+        /// <summary>获取最近一次在途设置操作的排空等待任务（不会因内部取消或异常抛出破坏关闭流程）。</summary>
+        public Task PendingOperationTask => _pendingOperationTask;
+
+        /// <summary>获取当前是否有受追踪的设置操作尚未完成。</summary>
+        public bool IsOperationPending => !_pendingOperationTask.IsCompleted;
+
+        /// <summary>获取当前是否正处于关闭排空流程中。</summary>
+        public bool IsClosing => Volatile.Read(ref _closingDepth) > 0;
+
+        /// <summary>开始或恢复活跃操作会话；若先前会话令牌已被取消，则替换为全新的未取消令牌源。</summary>
+        public void BeginSession()
+        {
+            if (_sessionCts is not null && !_sessionCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var previous = Interlocked.Exchange(ref _sessionCts, new CancellationTokenSource());
+            previous?.Dispose();
+        }
+
+        /// <summary>追踪一项异步设置工作（将当前会话令牌与外部令牌链接），并更新 <see cref="PendingOperationTask" />。</summary>
+        public Task<TResult> TrackAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> work,
+            CancellationToken externalToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(work);
+            if (!IsClosing)
+            {
+                BeginSession();
+            }
+
+            var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
+            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, externalToken);
+            var workTask = RunAndDisposeCtsAsync(work, linkedCts);
+            _pendingOperationTask = ObserveDrainCompletionAsync(workTask);
+            return workTask;
+        }
+
+        /// <summary>仅取消当前操作会话令牌而不等待完成。</summary>
+        public void CancelSession()
+        {
+            var cts = _sessionCts;
+            if (cts is not null && !cts.IsCancellationRequested)
+            {
+                cts.Cancel();
+            }
+        }
+
+        /// <summary>先取消当前在途设置操作的会话令牌，再等待操作安全结束，防止释放控件前仍有异步回写。</summary>
+        public async Task CancelAndDrainAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _closingDepth);
+            try
+            {
+                CancelSession();
+                var pending = _pendingOperationTask;
+                if (!pending.IsCompleted)
+                {
+                    await pending.WaitAsync(cancellationToken).ConfigureAwait(true);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _closingDepth);
+            }
+        }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            var cts = Interlocked.Exchange(ref _sessionCts, value: null);
+            if (cts is not null)
+            {
+                try
+                {
+                    if (!cts.IsCancellationRequested)
+                    {
+                        cts.Cancel();
+                    }
+                }
+                finally
+                {
+                    cts.Dispose();
+                }
+            }
+        }
+
+        private static async Task<TResult> RunAndDisposeCtsAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> work,
+            CancellationTokenSource linkedCts)
+        {
+            try
+            {
+                return await work(linkedCts.Token).ConfigureAwait(true);
+            }
+            finally
+            {
+                linkedCts.Dispose();
+            }
+        }
+
+        private static async Task ObserveDrainCompletionAsync(Task workTask)
+        {
+            try
+            {
+                await workTask.ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                // 关闭触发的取消属于预期排空路径。
+            }
+            catch (Exception)
+            {
+                // 异常已由工作任务的直接调用方或控制器 OperationFailed 事件处理，排空句柄仅等待结束。
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -202,6 +804,11 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void BuildVisualTree()
     {
+        if (!string.IsNullOrWhiteSpace(_options.PanelThemeTypeVariation))
+        {
+            ThemeTypeVariation = _options.PanelThemeTypeVariation;
+        }
+
         var rootBox = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -213,12 +820,17 @@ public partial class GodotSettingsShell : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
+        if (!string.IsNullOrWhiteSpace(_options.TabBarThemeTypeVariation))
+        {
+            _tabBar.ThemeTypeVariation = _options.TabBarThemeTypeVariation;
+        }
 
         (_scrollContainer, _contentHost) = BuildScrollRegion();
-        var (footer, resetButton, revertButton, applyButton) = BuildFooter();
+        var (footer, resetButton, revertButton, applyButton, closeButton) = BuildFooter();
         _resetButton = resetButton;
         _revertButton = revertButton;
         _applyButton = applyButton;
+        _closeButton = closeButton;
 
         rootBox.AddChild(_tabBar);
         rootBox.AddChild(_scrollContainer);
@@ -232,14 +844,17 @@ public partial class GodotSettingsShell : PanelContainer
         DisplaySection(_controller.ActiveSection);
         RefreshFooterTexts();
         UpdateControlStates();
+        ClampToViewportIfEnabled();
     }
 
     private void WireSignalsAndEvents()
     {
+        _operations.BeginSession();
         _tabBar?.TabSelected += OnTabSelected;
         _resetButton?.Pressed += OnResetPressed;
         _revertButton?.Pressed += OnRevertPressed;
         _applyButton?.Pressed += OnApplyPressed;
+        _closeButton?.Pressed += OnClosePressed;
 
         _controller.SectionsChanged += OnSectionsChanged;
         _controller.ActiveSectionChanged += OnActiveSectionChanged;
@@ -250,6 +865,8 @@ public partial class GodotSettingsShell : PanelContainer
 
     private void UnwireSignalsAndEvents()
     {
+        CancelPendingCloseAndResetObservedTask();
+        _operations.CancelSession();
         if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
         {
             _tabBar.TabSelected -= OnTabSelected;
@@ -270,6 +887,11 @@ public partial class GodotSettingsShell : PanelContainer
             _applyButton.Pressed -= OnApplyPressed;
         }
 
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Pressed -= OnClosePressed;
+        }
+
         _controller.SectionsChanged -= OnSectionsChanged;
         _controller.ActiveSectionChanged -= OnActiveSectionChanged;
         _controller.DirtyStateChanged -= OnDirtyOrBusyStateChanged;
@@ -277,7 +899,7 @@ public partial class GodotSettingsShell : PanelContainer
         _controller.OperationFailed -= OnControllerOperationFailed;
     }
 
-    private static (ScrollContainer Scroll, MarginContainer Host) BuildScrollRegion()
+    private (ScrollContainer Scroll, MarginContainer Host) BuildScrollRegion()
     {
         var scroll = new ScrollContainer
         {
@@ -291,11 +913,17 @@ public partial class GodotSettingsShell : PanelContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
+        var rightPad = Math.Max(0, _options.ScrollPaddingRight);
+        if (rightPad > 0)
+        {
+            host.AddThemeConstantOverride("margin_right", rightPad);
+        }
+
         scroll.AddChild(host);
         return (scroll, host);
     }
 
-    private (HBoxContainer Footer, Button ResetButton, Button RevertButton, Button ApplyButton) BuildFooter()
+    private (HBoxContainer Footer, Button ResetButton, Button RevertButton, Button ApplyButton, Button? CloseButton) BuildFooter()
     {
         var footer = new HBoxContainer
         {
@@ -303,33 +931,56 @@ public partial class GodotSettingsShell : PanelContainer
         };
         footer.AddThemeConstantOverride("separation", _options.FooterSeparation);
 
-        var resetButton = new Button
-        {
-            Text = ResolveResetButtonText(),
-            Disabled = true,
-        };
-
+        var resetButton = CreateFooterButton(ResolveResetButtonText(), _options.ResetSectionButtonThemeTypeVariation, disabled: true);
         var spacer = new Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-
-        var revertButton = new Button
-        {
-            Text = ResolveRevertButtonText(),
-        };
-
-        var applyButton = new Button
-        {
-            Text = ResolveApplyButtonText(),
-            Disabled = true,
-        };
+        var revertButton = CreateFooterButton(ResolveRevertButtonText(), _options.RevertButtonThemeTypeVariation, disabled: false);
+        var applyButton = CreateFooterButton(ResolveApplyButtonText(), _options.ApplyButtonThemeTypeVariation, disabled: true);
+        Button? closeButton = null;
 
         footer.AddChild(resetButton);
         footer.AddChild(spacer);
         footer.AddChild(revertButton);
         footer.AddChild(applyButton);
-        return (footer, resetButton, revertButton, applyButton);
+
+        if (_options.ShowCloseButton)
+        {
+            closeButton = CreateFooterButton(ResolveCloseButtonText(), _options.CloseButtonThemeTypeVariation, disabled: false);
+            footer.AddChild(closeButton);
+        }
+
+        return (footer, resetButton, revertButton, applyButton, closeButton);
+    }
+
+    private static Button CreateFooterButton(string text, string? themeVariation, bool disabled)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Disabled = disabled,
+        };
+        if (!string.IsNullOrWhiteSpace(themeVariation))
+        {
+            button.ThemeTypeVariation = themeVariation;
+        }
+
+        return button;
+    }
+
+    private void ClampToViewportIfEnabled()
+    {
+        if (!_options.ClampToViewport || !IsInsideTree())
+        {
+            return;
+        }
+
+        _ = GodotUiLayoutMeasure.ClampAndResetModal(
+            this,
+            _options.ViewportPreferredSize,
+            _options.ViewportMargin,
+            _options.CenterInViewport);
     }
 
     private void RebuildTabs()
@@ -386,6 +1037,11 @@ public partial class GodotSettingsShell : PanelContainer
         if (_resetButton is not null && GodotObject.IsInstanceValid(_resetButton))
         {
             _resetButton.Text = ResolveResetButtonText();
+        }
+
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Text = ResolveCloseButtonText();
         }
     }
 
@@ -446,6 +1102,11 @@ public partial class GodotSettingsShell : PanelContainer
             _resetButton.Disabled = busy || _controller.ActiveSection is null;
         }
 
+        if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
+        {
+            _closeButton.Disabled = busy;
+        }
+
         if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
         {
             for (var i = 0; i < _tabBar.TabCount; i++)
@@ -461,15 +1122,32 @@ public partial class GodotSettingsShell : PanelContainer
         }
     }
 
-    private void StartObservedOperation(Func<CancellationToken, Task<bool>> operation)
+    private void StartObservedCloseOperation(Func<CancellationToken, Task<bool>> closeOperation)
     {
-        if (_controller.IsBusy)
+        if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || !_pendingCloseObservedTask.IsCompleted || _operations.IsClosing)
         {
             return;
         }
 
         var token = _treeLifecycle.LifetimeToken;
-        _pendingOperationTask = ObserveUiOperationAsync(operation, token);
+        _pendingCloseObservedTask = ObserveUiOperationAsync(closeOperation, token);
+    }
+
+    private void StartObservedOperation(Func<CancellationToken, Task<bool>> operation)
+    {
+        if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || _operations.IsOperationPending || _operations.IsClosing)
+        {
+            return;
+        }
+
+        var token = _treeLifecycle.LifetimeToken;
+        _ = _operations.TrackAsync(
+            async ct =>
+            {
+                await ObserveUiOperationAsync(operation, ct).ConfigureAwait(true);
+                return true;
+            },
+            token);
     }
 
     private async Task ObserveUiOperationAsync(
@@ -497,6 +1175,9 @@ public partial class GodotSettingsShell : PanelContainer
     private string ResolveResetButtonText() =>
         _options.ResetSectionButtonTextProvider?.Invoke() ?? _options.ResetSectionButtonText;
 
+    private string ResolveCloseButtonText() =>
+        _options.CloseButtonTextProvider?.Invoke() ?? _options.CloseButtonText;
+
     private void OnTabSelected(long tabIndex) => _controller.SelectSection((int)tabIndex);
 
     private void OnSectionsChanged(object? sender, EventArgs e)
@@ -521,4 +1202,6 @@ public partial class GodotSettingsShell : PanelContainer
     private void OnRevertPressed() => StartObservedOperation(_controller.TryRevertAllAsync);
 
     private void OnResetPressed() => StartObservedOperation(_controller.TryResetActiveSectionAsync);
+
+    private void OnClosePressed() => StartObservedCloseOperation(RequestCloseAsync);
 }

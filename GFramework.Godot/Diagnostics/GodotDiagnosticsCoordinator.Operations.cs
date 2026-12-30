@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 
 namespace GFramework.Godot.Diagnostics;
@@ -309,6 +310,57 @@ public sealed partial class GodotDiagnosticsCoordinator
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    ///     使用当前协调器会话标识、异常退出记录、已注册水印计数器与可选性能监控节点峰值/卡顿状态，
+    ///     构建标准化的脱敏诊断包 <c>summary.txt</c> 正文。
+    /// </summary>
+    /// <param name="environment">脱敏运行环境信息。</param>
+    /// <param name="snapshot">运行时性能快照。</param>
+    /// <param name="options">可选调用方扩展摘要选项（显式指定字段优先于协调器自动填充值）。</param>
+    /// <param name="monitorNode">可选性能监控节点（提供时自动补充引擎峰值与卡顿计数）。</param>
+    /// <returns>标准脱敏 <c>summary.txt</c> 文本。</returns>
+    public string BuildStandardSummaryText(
+        GodotEnvironmentSummary environment,
+        RuntimePerformanceSnapshot snapshot,
+        DiagnosticSummaryOptions? options = null,
+        GodotPerformanceMonitorNode? monitorNode = null)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var counters = options?.WatermarkCounters ?? CaptureWatermarkCountersSnapshot();
+        var merged = new DiagnosticSummaryOptions
+        {
+            SessionId = options?.SessionId ?? SessionId,
+            ExportIndex = options?.ExportIndex ?? Watermark.Capture().ExportIndex,
+            PreviousUncleanSummaryLine = options?.PreviousUncleanSummaryLine ?? FormatPreviousUncleanSummaryLine(),
+            EnginePeaks = options?.EnginePeaks ?? monitorNode?.CaptureEnginePeaksSnapshot(),
+            TotalHitchCount = options?.TotalHitchCount ?? monitorNode?.HitchDetector.TotalHitchCount,
+            LatestHitchSequence = options?.LatestHitchSequence ?? monitorNode?.LatestHitchSequence,
+            WatermarkCounters = counters.Count > 0 ? counters : null,
+            ExtraMetadata = options?.ExtraMetadata,
+            ExtraSections = options?.ExtraSections,
+        };
+        return GodotDiagnosticEnvironmentCollector.BuildStandardSummaryDocument(environment, snapshot, merged);
+    }
+
+    /// <summary>
+    ///     构建可直接写入诊断压缩包的标准 <c>summary.txt</c> 条目。
+    /// </summary>
+    /// <param name="environment">脱敏运行环境信息。</param>
+    /// <param name="snapshot">运行时性能快照。</param>
+    /// <param name="options">可选调用方扩展摘要选项。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <returns>路径为 <c>summary.txt</c> 的诊断包条目。</returns>
+    public DiagnosticBundleEntry CreateStandardSummaryEntry(
+        GodotEnvironmentSummary environment,
+        RuntimePerformanceSnapshot snapshot,
+        DiagnosticSummaryOptions? options = null,
+        GodotPerformanceMonitorNode? monitorNode = null)
+    {
+        return new DiagnosticBundleEntry("summary.txt", BuildStandardSummaryText(environment, snapshot, options, monitorNode));
     }
 
     /// <summary>

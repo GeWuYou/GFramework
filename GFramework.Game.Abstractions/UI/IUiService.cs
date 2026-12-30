@@ -14,6 +14,46 @@ public interface IUiService : IAsyncDisposable
     {
         get;
     }
+
+    /// <summary>
+    ///     Occurs when the committed UI stack snapshot changes (including view mount/unmount, presentation recomputation,
+    ///     busy transitions, and shutdown).
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "MA0046:Use EventHandler<T> to declare events",
+        Justification = "Explicit immutable snapshot callback contract exposed for lightweight UI stack observers.")]
+    event Action<UiStackSnapshot>? SnapshotChanged
+    {
+        add
+        {
+        }
+        remove
+        {
+        }
+    }
+
+    /// <summary>Gets whether at least one open instance with the specified <paramref name="routeKey" /> exists on the stack.</summary>
+    /// <param name="routeKey">Stable route key to query.</param>
+    /// <returns><see langword="true" /> when an open instance matches <paramref name="routeKey" />; otherwise <see langword="false" />.</returns>
+    bool IsOpen(string routeKey)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return false;
+        }
+
+        var views = Snapshot.Views;
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (string.Equals(views[i].RouteKey, routeKey, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     /// <summary>Pushes a page, hiding the previous page while retaining its navigation history.</summary>
     /// <typeparam name="TArgs">Opening argument type.</typeparam>
     /// <param name="route">Registered page definition.</param>
@@ -60,6 +100,56 @@ public interface IUiService : IAsyncDisposable
     /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
     /// <returns>Close outcome after cleanup.</returns>
     Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken = default);
+    /// <summary>Closes the frontmost open instance matching <paramref name="routeKey" /> after its leave guards accept.</summary>
+    /// <param name="routeKey">Stable route key to close.</param>
+    /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
+    /// <returns>Close outcome, or <see cref="UiOperationStatus.NoOp" /> when no matching instance is open.</returns>
+    Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp));
+        }
+
+        var views = Snapshot.Views;
+        for (var i = views.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(views[i].RouteKey, routeKey, StringComparison.Ordinal))
+            {
+                return CloseAsync(views[i].Handle, cancellationToken);
+            }
+        }
+
+        return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp));
+    }
+    /// <summary>
+    ///     Mounts an externally created view (such as a scene-owned gameplay modal) directly onto the unified UI stack
+    ///     without pre-registering a static route, so it shares modality barriers, pause policies, cancel routing, and focus restoration.
+    /// </summary>
+    /// <param name="view">Externally created view lease to mount.</param>
+    /// <param name="options">Optional route options; defaults to a back-enabled modal window when <see langword="null" />.</param>
+    /// <param name="cancellationToken">Cancellation of admission and preparation.</param>
+    /// <returns>An async disposable mount handle whose disposal idempotently unmounts the view.</returns>
+    Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Mounting external views is not supported by this IUiService implementation.");
+    /// <summary>
+    ///     Mounts an externally created view directly onto the unified UI stack under an explicit <paramref name="routeKey" />
+    ///     so callers can query <see cref="IsOpen(string)" /> or close it via <see cref="CloseByRouteKeyAsync(string, CancellationToken)" />.
+    /// </summary>
+    /// <param name="view">Externally created view lease to mount.</param>
+    /// <param name="routeKey">Stable diagnostic and lookup key for the external view.</param>
+    /// <param name="options">Optional route options; defaults to a back-enabled modal window when <see langword="null" />.</param>
+    /// <param name="cancellationToken">Cancellation of admission and preparation.</param>
+    /// <returns>An async disposable mount handle whose disposal idempotently unmounts the view.</returns>
+    Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        string routeKey,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        MountExternalViewAsync(view, options, cancellationToken);
     /// <summary>Closes the top back-enabled window, then the top back-enabled page when no window exists.</summary>
     /// <param name="cancellationToken">Cancellation before cleanup starts.</param>
     /// <returns>Back outcome.</returns>

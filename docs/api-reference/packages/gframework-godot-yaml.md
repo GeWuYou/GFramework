@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot.Yaml` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 3 |
+| Documented Types | 4 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-yaml) or IDE IntelliSense for those XML notes.
@@ -25,9 +25,23 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Yaml.Config`](#ns-gframework-godot-yaml-config) | 3 |
+| [`GFramework.Godot.Yaml.Config`](#ns-gframework-godot-yaml-config) | 4 |
 
 ## `GFramework.Godot.Yaml.Config` {#ns-gframework-godot-yaml-config}
+
+### `GodotReadOnlyFileProvider` {#type-gframework-godot-yaml-config-godotreadonlyfileprovider}
+
+`public sealed class GodotReadOnlyFileProvider`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotReadOnlyFileProvider()` | — |
+| Property | `bool SupportsFileSystemWatching { get; }` | Inherited documentation. |
+| Method | `bool DirectoryExists(string directoryPath)` | Inherited documentation. |
+| Method | `bool FileExists(string filePath)` | Inherited documentation. |
+| Method | `IEnumerable<string> EnumerateFiles(string directoryPath)` | Inherited documentation. |
+| Method | `string CombinePath(string rootPath, string relativePath)` | Inherited documentation. |
+| Method | `Task<string> ReadAllTextAsync(string filePath, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `GodotYamlConfigLoader` {#type-gframework-godot-yaml-config-godotyamlconfigloader}
 
@@ -37,6 +51,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `GodotYamlConfigLoader(GodotYamlConfigLoaderOptions options)` | — |
 | Property | `bool CanEnableHotReload { get; }` | — |
+| Property | `bool UsesDirectFileProvider { get; }` | — |
 | Property | `string LoaderRootPath { get; }` | — |
 | Property | `string RuntimeCacheRootPath { get; }` | — |
 | Property | `string SourceRootPath { get; }` | — |
@@ -52,6 +67,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `GodotYamlConfigLoaderOptions()` | — |
 | Property | `Action<YamlConfigLoader>? ConfigureLoader { get; init; }` | — |
+| Property | `bool UseRuntimeCache { get; init; }` | — |
 | Property | `IReadOnlyCollection<GodotYamlConfigTableSource> TableSources { get; init; }` | — |
 | Property | `string RuntimeCacheRootPath { get; init; }` | — |
 | Property | `string SourceRootPath { get; init; }` | — |

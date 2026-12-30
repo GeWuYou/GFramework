@@ -3,7 +3,7 @@ title: "Godot UI 输入与组件"
 description: "用 GodotUiInputBridge 解决手柄焦点恢复、控制器家族识别与动态按键字形，用 GodotSafeAreaContainer 适配异形屏，并组合多语言绑定、确认框、轻提示、浮层与无障碍动效。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "UiFocusPolicy", "GodotInputDeviceHysteresisTracker", "ControllerGlyphFamily", "GodotInputGlyphResolver", "GamepadStickMath", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
 difficulty: "intermediate"
 ---
 
@@ -33,16 +33,17 @@ difficulty: "intermediate"
 ```mermaid
 flowchart LR
     Input["Godot _Input / _UnhandledInput"] --> Bridge["GodotUiInputBridge (ProcessMode.Always)"]
-    Bridge --> Family["GodotControllerFamilyDetector -> ControllerFamilyChanged"]
+    Bridge --> Family["GodotInputDeviceHysteresisTracker -> DeviceChanged / ActiveControllerFamilyChanged"]
     Family --> Glyph["GodotInputGlyphResolver.ResolveGlyphKey(...)"]
-    Bridge --> Focus["焦点丢失自动恢复 (最近有效控件 -> FocusRecoveryFallback)"]
-    Bridge --> Stick["GodotStickDeadzoneShaper (ShapeAxis / ShapeStick)"]
+    Bridge --> Focus["UiFocusPolicy (Always / GamepadOnly) 与自动焦点恢复"]
+    Bridge --> Stick["GamepadStickMath (ShapeAxis / ShapeStick)"]
     Bridge --> Hooks["RecordBufferedInput / ShouldAllowCoyoteAction"]
     Bridge --> Cancel["ui_cancel -> IUiService.DispatchActionAsync(Cancel) / UnhandledCancelAsync"]
 ```
 
 ```csharp
 using GFramework.Game.Abstractions.UI;
+using GFramework.Gameplay.Common.Input;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -62,6 +63,7 @@ public static class UiInputBridgeSetup
             RunAction = runAction,
             UnhandledCancelAsync = openPauseMenuAsync,
             EnableFocusRecovery = true,
+            FocusPolicy = UiFocusPolicy.GamepadOnly,
             FocusRecoveryFallback = resolveFallbackFocus,
             StickInnerDeadzone = 0.22f,
             StickOuterThreshold = 0.95f,
@@ -69,19 +71,23 @@ public static class UiInputBridgeSetup
             BufferedActions = ["jump", "dodge"],
         };
 
-        // 为不同控制器家族覆写专属图标键；未注册的家族会自动回退为 "{prefix}.{actionName}"
+        // 为不同手柄布局家族覆写专属图标键；未注册的家族会自动回退为 "{prefix}.{actionName}"
         bridge.GlyphResolver
-            .RegisterGlyph("ui_accept", GodotControllerFamily.Xbox, "xbox.a")
-            .RegisterGlyph("ui_accept", GodotControllerFamily.PlayStation, "ps.cross")
-            .RegisterGlyph("ui_accept", GodotControllerFamily.Nintendo, "nintendo.b")
-            .RegisterGlyph("ui_accept", GodotControllerFamily.SteamDeck, "steamdeck.a")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.Xbox, "xbox.a")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.PlayStation, "ps.cross")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.Nintendo, "nintendo.b")
             .RegisterDefaultGlyph("ui_accept", "kbm.enter");
 
-        // 监听设备切换，动态刷新底部按键提示栏
-        bridge.ControllerFamilyChanged += (_, e) =>
+        // 监听设备切换与热插拔布局变化，动态刷新底部按键提示栏
+        bridge.DeviceChanged += (_, e) =>
         {
             var acceptGlyph = bridge.ResolveGlyphKey("ui_accept");
-            GD.Print($"Device switched {e.PreviousFamily} -> {e.CurrentFamily}, glyph={acceptGlyph}");
+            GD.Print($"Device switched to {e.Device.DeviceKind} ({bridge.ActiveControllerFamily}), glyph={acceptGlyph}");
+        };
+        bridge.ActiveControllerFamilyChanged += (_, e) =>
+        {
+            var acceptGlyph = bridge.ResolveGlyphKey("ui_accept");
+            GD.Print($"Controller family {e.PreviousFamily} -> {e.CurrentFamily}, glyph={acceptGlyph}");
         };
 
         host.AddChild(bridge);
@@ -92,9 +98,9 @@ public static class UiInputBridgeSetup
 
 ### 核心输入子组件说明 {#input-subcomponents}
 
-- **自动焦点恢复（`EnableFocusRecovery` 与 `NavigationActions`）**：当玩家按下任意导航动作（默认 `ui_up` / `ui_down` / `ui_left` / `ui_right` / `ui_focus_next` / `ui_focus_prev` / `ui_accept`，可通过 `NavigationActions` 或 `GodotUiInputBridgeOptions.NavigationActions` 自定义）而 `GuiGetFocusOwner()` 为空时，自动把焦点恢复给最近一次有效的焦点控件；若该控件已离树或不可见，则回退到 `FocusRecoveryFallback`，并消费本次导航输入防止焦点“跳过第一项”。使用 `AddGodotGameRuntime` 装配时，可通过 `GodotRuntimeOptions.UiInputBridge` 声明式配置全部属性（含 `Configure` 回调），并通过 `GodotGameHost.UiInputBridge`、`GodotUiRoot.InputBridge` 或 `IGodotUiInputBridgeAccessor` 类型化访问实例。
-- **控制器家族识别（`GodotControllerFamilyDetector`）**：根据手柄名称与 SDL GUID 自动区分 `KeyboardMouse`、`Xbox`、`PlayStation`、`Nintendo`、`SteamDeck` 与 `GenericGamepad`；同时实现 `IInputDeviceTracker`，方便纯 C# 层读取 `CurrentDevice`。
-- **径向/单轴摇杆死区整形（`GodotStickDeadzoneShaper`）**：提供 `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` 与保持方向角精度的二维径向死区 `ShapeStick(rawInput, ...)`，也可直接调用 `bridge.ShapeStick(raw)` 复用桥接器配置。
+- **事件驱动焦点策略（`UiFocusPolicy.GamepadOnly`）与自动焦点恢复（`EnableFocusRecovery` / `NavigationActions`）**：设为 `UiFocusPolicy.GamepadOnly` 后，手柄模式仅对最顶层激活模态/视图内的交互控件启用焦点并自动挂载 `ScrollContainer` 滚动跟随，切回键鼠模式立即释放非文本焦点并将受管控件设为 `FocusMode.None`（零 `_Process` 轮询）。当玩家按下任意导航动作（默认 `ui_up` / `ui_down` / `ui_left` / `ui_right` / `ui_focus_next` / `ui_focus_prev` / `ui_accept`，可通过 `NavigationActions` 或 `GodotUiInputBridgeOptions.NavigationActions` 自定义）而 `GuiGetFocusOwner()` 为空时，自动恢复焦点到最近有效控件或 `FocusRecoveryFallback`。使用 `AddGodotGameRuntime` 装配时，可通过 `GodotRuntimeOptions.UiInputBridge` 声明式配置全部属性（含 `Configure` 回调），并通过 `GodotGameHost.UiInputBridge`、`GodotUiRoot.InputBridge` 或 `IGodotUiInputBridgeAccessor` 类型化访问实例。
+- **统一迟滞设备与手柄布局识别（`GodotInputDeviceHysteresisTracker` 与 `ControllerGlyphFamily`）**：内置 `144px²` 鼠标位移与 `0.35f` 摇杆轴迟滞滤波以及 `Input.JoyConnectionChanged` 热插拔跟踪，对外暴露 `DeviceTracker`、`CurrentDevice`（`IInputDeviceTracker`）、`ActiveControllerFamily`、`DeviceChanged` 与 `ActiveControllerFamilyChanged`。（旧 `GodotControllerFamily` 与 `GodotControllerFamilyDetector` 作为 `[Obsolete]` 兼容层保留至 v6.0.0 移除。）
+- **径向/单轴摇杆死区整形（`GamepadStickMath`）**：提供 `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` 与保持方向角精度的二维径向死区 `ShapeStick(rawInput, ...)`，也可直接调用 `bridge.ShapeStick(raw)` 复用桥接器配置。（旧 `GodotStickDeadzoneShaper` 已标记 `[Obsolete]`，推荐迁移至 `GamepadStickMath`。）
 - **解耦的输入缓冲与土狼时间钩子**：不引入任何额外包依赖，通过 `BufferedActions`、`RecordBufferedInput`（`Action<string, double>`）与 `ShouldAllowCoyoteAction`（`Func<string, bool>`）即可对接你的输入缓冲或动作窗口判定系统，且内置去重协调器确保同一次物理按键在 `_Input` 与 `_UnhandledInput` 间只通知一次。
 
 ## 异形屏安全区容器（`GodotSafeAreaContainer`） {#safe-area}

@@ -3,6 +3,7 @@
 
 namespace GFramework.Godot.UI;
 
+#pragma warning disable CS0618 // Legacy GodotControllerFamily event payload; scheduled for removal in v6.0.0.
 /// <summary>
 ///     当活跃输入控制器家族发生变化时发布的事件参数。
 /// </summary>
@@ -28,3 +29,4 @@ public sealed class GodotControllerFamilyChangedEventArgs(
     /// <summary>获取宿主报告的设备名称。</summary>
     public string DeviceName { get; } = deviceName ?? string.Empty;
 }
+#pragma warning restore CS0618

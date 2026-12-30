@@ -174,6 +174,7 @@ Two details immediately separate a prototype from a polished multi-platform rele
 - **Radial stick deadzone & response curve**: Filter drift cleanly with `ShapeStick` / `ShapeAxis`.
 
 ```csharp
+using GFramework.Gameplay.Common.Input;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -193,11 +194,15 @@ var inputBridge = new GodotUiInputBridge
 
 // Register custom glyph keys per controller family (falls back to "{family}.{action}", e.g. "ps.ui_accept")
 inputBridge.GlyphResolver
-    .RegisterGlyph("ui_accept", GodotControllerFamily.KeyboardMouse, "kbm.enter")
-    .RegisterGlyph("ui_accept", GodotControllerFamily.Xbox, "xbox.a")
-    .RegisterGlyph("ui_accept", GodotControllerFamily.PlayStation, "ps.cross");
+    .RegisterDefaultGlyph("ui_accept", "kbm.enter")
+    .RegisterGlyph("ui_accept", ControllerGlyphFamily.Xbox, "xbox.a")
+    .RegisterGlyph("ui_accept", ControllerGlyphFamily.PlayStation, "ps.cross");
 
-inputBridge.ControllerFamilyChanged += (_, args) =>
+inputBridge.DeviceChanged += (_, _) =>
+{
+    confirmPromptIconKey = inputBridge.ResolveGlyphKey("ui_accept");
+};
+inputBridge.ActiveControllerFamilyChanged += (_, _) =>
 {
     confirmPromptIconKey = inputBridge.ResolveGlyphKey("ui_accept");
 };

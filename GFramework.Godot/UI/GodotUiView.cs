@@ -12,6 +12,7 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     private readonly Dictionary<Control, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _input = [];
     private readonly Node.ProcessModeEnum _processMode;
     private readonly bool _ownsControl;
+    private readonly Action? _onDisposed;
     private bool _disposed;
     private bool _active;
 
@@ -31,13 +32,43 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <param name="routeKey">Optional stable route key used for per-route scrim and diagnostics resolution.</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public GodotUiView(Control control, UiRouteOptions options, bool ownsControl, string? routeKey = null)
+        : this(control, options, ownsControl, routeKey, hideImmediately: true)
+    {
+    }
+
+    /// <summary>Creates a native view wrapper with explicit control over whether the control is hidden immediately on construction.</summary>
+    /// <param name="control">Target Godot Control instance.</param>
+    /// <param name="options">Registered route policy.</param>
+    /// <param name="ownsControl">Whether this view owns and frees the underlying control on disposal.</param>
+    /// <param name="routeKey">Optional stable route key.</param>
+    /// <param name="hideImmediately">When <see langword="false" />, defers hiding until the UI service accepts the mount.</param>
+    /// <param name="onDisposed">Optional callback invoked when this view lease is disposed.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    internal GodotUiView(
+        Control control,
+        UiRouteOptions options,
+        bool ownsControl,
+        string? routeKey,
+        bool hideImmediately,
+        Action? onDisposed = null)
     {
         Control = control ?? throw new ArgumentNullException(nameof(control));
         Options = options ?? throw new ArgumentNullException(nameof(options));
         _ownsControl = ownsControl;
+        _onDisposed = onDisposed;
         RouteKey = routeKey;
         _processMode = control.ProcessMode;
-        control.Hide();
+        if (hideImmediately)
+        {
+            control.Hide();
+        }
+    }
+
+    /// <summary>Gets whether <see cref="OpenAsync" /> has started for this view lease.</summary>
+    internal bool HasOpened
+    {
+        get;
+        private set;
     }
 
     /// <summary>Gets the optional route key associated with this native view.</summary>
@@ -45,6 +76,9 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     {
         get;
     }
+
+    /// <summary>Gets whether this view is currently interactive and not covered by a higher modal view.</summary>
+    public bool IsActive => _active;
 
     /// <summary>Gets whether this view retains its Control instance instead of freeing it on close.</summary>
     public bool RetainInstance => Options.RetainInstance || !_ownsControl;
@@ -89,6 +123,7 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     public Task OpenAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        HasOpened = true;
         Control.ProcessMode = ResolveProcessMode(_processMode, Options.ContinueProcessingWhenPaused);
         return Control is IGodotUiLifecycle lifecycle ? lifecycle.OpenAsync(cancellationToken) : Task.CompletedTask;
     }
@@ -161,6 +196,71 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
                 activation.OnDeactivated();
         }
     }
+
+    /// <summary>
+    ///     当本视图当前被上层模态覆盖处于非激活态时，接管指定子控件的原始 <see cref="Control.FocusModeEnum" /> 恢复值，
+    ///     将其写入内部恢复缓存而不立即启用控件，待模态关闭视图重新激活（或非托管视图释放）时统一恢复。
+    /// </summary>
+    /// <param name="control">属于本视图子树的目标控件。</param>
+    /// <param name="originalFocusMode">焦点策略记录的原始焦点模式。</param>
+    /// <returns>成功移交至本视图恢复缓存返回 <see langword="true" />。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    internal bool TryDeferFocusModeRestore(Control control, Control.FocusModeEnum originalFocusMode)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (_active || !IsAlive || !GodotObject.IsInstanceValid(control) || control.IsQueuedForDeletion())
+        {
+            return false;
+        }
+
+        if (!IsSameOrDescendant(Control, control))
+        {
+            return false;
+        }
+
+        return UpdateSavedFocusMode(_input, control, control.MouseFilter, originalFocusMode);
+    }
+
+    /// <summary>
+    ///     在非激活视图的输入恢复缓存中写入待恢复的原始焦点模式，保留已缓存的原始 <see cref="Control.MouseFilterEnum" />（纯托管可测试辅助）。
+    /// </summary>
+    /// <typeparam name="TControl">控件键类型。</typeparam>
+    /// <param name="savedInput">视图输入恢复缓存表。</param>
+    /// <param name="control">目标控件引用。</param>
+    /// <param name="currentMouseFilter">控件当前的鼠标过滤模式（仅当缓存尚无记录时使用）。</param>
+    /// <param name="originalFocusMode">退出焦点策略后应恢复的原始焦点模式。</param>
+    /// <returns>始终返回 <see langword="true" />。</returns>
+    internal static bool UpdateSavedFocusMode<TControl>(
+        Dictionary<TControl, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> savedInput,
+        TControl control,
+        Control.MouseFilterEnum currentMouseFilter,
+        Control.FocusModeEnum originalFocusMode)
+        where TControl : notnull
+    {
+        ArgumentNullException.ThrowIfNull(savedInput);
+        if (savedInput.TryGetValue(control, out var existing))
+        {
+            savedInput[control] = (existing.Mouse, originalFocusMode);
+            return true;
+        }
+
+        savedInput[control] = (currentMouseFilter, originalFocusMode);
+        return true;
+    }
+
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Walks live Godot Node parent chain.")]
+    private static bool IsSameOrDescendant(Node root, Node candidate)
+    {
+        for (Node? current = candidate; current is not null && GodotObject.IsInstanceValid(current); current = current.GetParent())
+        {
+            if (ReferenceEquals(current, root))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     /// <inheritdoc />
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     public Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default) =>
@@ -172,22 +272,29 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         if (_disposed)
             return ValueTask.CompletedTask;
         _disposed = true;
-        var isValid = GodotObject.IsInstanceValid(Control);
-        var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
-        _ = TryDisposeControl(
-            _ownsControl,
-            isValid,
-            isQueuedForDeletion,
-            restoreAuthoredInput: RestoreAuthoredInput,
-            hideControl: () => Control.Visible = false,
-            queueFreeControl: () =>
+        try
+        {
+            var isValid = GodotObject.IsInstanceValid(Control);
+            var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
+            _ = TryDisposeControl(
+                _ownsControl,
+                isValid,
+                isQueuedForDeletion,
+                restoreAuthoredInput: RestoreAuthoredInput,
+                hideControl: () => Control.Visible = false,
+                queueFreeControl: () =>
+                {
+                    _input.Clear();
+                    Control.QueueFree();
+                });
+            if (_ownsControl)
             {
                 _input.Clear();
-                Control.QueueFree();
-            });
-        if (_ownsControl)
+            }
+        }
+        finally
         {
-            _input.Clear();
+            _onDisposed?.Invoke();
         }
 
         return ValueTask.CompletedTask;

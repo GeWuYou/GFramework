@@ -59,6 +59,7 @@ public sealed partial class YamlConfigLoader
             new(StringComparer.Ordinal);
 
         private readonly IDeserializer _deserializer;
+        private readonly IReadOnlyFileProvider _fileProvider;
         private readonly Lock _gate = new();
         private readonly string _normalizedRootPath;
         private readonly Action<string>? _onTableReloaded;
@@ -82,6 +83,7 @@ public sealed partial class YamlConfigLoader
         ///     初始化一个热重载会话并立即开始监听文件变更。
         /// </summary>
         /// <param name="rootPath">配置根目录。</param>
+        /// <param name="fileProvider">只读文件提供器。</param>
         /// <param name="deserializer">YAML 反序列化器。</param>
         /// <param name="registry">要更新的配置注册表。</param>
         /// <param name="registrations">已注册的配置表定义。</param>
@@ -91,6 +93,7 @@ public sealed partial class YamlConfigLoader
         /// <param name="debounceDelay">监听事件防抖延迟。</param>
         public HotReloadSession(
             string rootPath,
+            IReadOnlyFileProvider fileProvider,
             IDeserializer deserializer,
             IConfigRegistry registry,
             IEnumerable<IYamlTableRegistration> registrations,
@@ -100,12 +103,14 @@ public sealed partial class YamlConfigLoader
             TimeSpan debounceDelay)
         {
             ArgumentNullException.ThrowIfNull(rootPath);
+            ArgumentNullException.ThrowIfNull(fileProvider);
             ArgumentNullException.ThrowIfNull(deserializer);
             ArgumentNullException.ThrowIfNull(registry);
             ArgumentNullException.ThrowIfNull(registrations);
             ArgumentNullException.ThrowIfNull(initialDependencies);
 
             _rootPath = rootPath;
+            _fileProvider = fileProvider;
             _normalizedRootPath = NormalizePath(rootPath);
             _deserializer = deserializer;
             _registry = registry;

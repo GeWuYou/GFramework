@@ -31,17 +31,22 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private readonly AudioCueCatalog _catalog = new();
     private readonly AudioPlaybackTelemetry _telemetry = new();
     private readonly AudioVoiceFadeTracker _voiceFadeTracker = new();
+    private readonly AudioBusEffectsLifecycleRegistry _busEffectsRegistry = new();
+    private readonly AudioCueFrameDeduplicator _frameDeduplicator = new();
+    private readonly AudioPlaybackHistoryBuffer _playbackHistory = new(options?.PlaybackHistoryCapacity ?? 0);
+    private readonly Dictionary<string, AudioStreamPlayer> _namedAmbientPlayers = new(StringComparer.Ordinal);
     private readonly HashSet<AudioStreamPlayer> _suspendedPlayers = [];
     private readonly HashSet<AudioStreamPlayer2D> _suspendedSpatialPlayers = [];
     private GodotAudioServiceOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private AudioStreamPlayer[] _sfxPool = [];
-    private AudioStreamPlayer2D[] _spatial2DPool = [];
+    private AudioStreamPlayer2D?[] _spatial2DPool = [];
     private string?[] _spatial2DChannelGroups = [];
     private AudioStreamPlayer[] _musicPlayers = [];
     private AudioStreamPlayer? _ambientPlayer;
     private AudioVoicePool? _voicePool;
     private AudioDualVoiceCrossfader? _crossfader;
     private AudioAmbientFader? _ambientFader;
+    private AudioAmbientChannelManager? _namedAmbientChannels;
     private float _livenessWatchdogElapsed;
     private long _lastProcessTimestamp;
     private bool _isMuted;
@@ -123,6 +128,27 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     public AudioPlaybackTelemetry Telemetry => _telemetry;
 
     /// <summary>
+    ///     获取可选有界音频播放历史环形缓冲区（仅在 <see cref="GodotAudioServiceOptions.PlaybackHistoryCapacity" /> 大于 0 时记录条目）。
+    /// </summary>
+    public AudioPlaybackHistoryBuffer PlaybackHistory => _playbackHistory;
+
+    /// <summary>
+    ///     获取单帧最大优先级音效去重器。
+    /// </summary>
+    public AudioCueFrameDeduplicator FrameDeduplicator => _frameDeduplicator;
+
+    /// <summary>
+    ///     获取当前已创建的命名环境音通道名称只读列表。
+    /// </summary>
+    public IReadOnlyList<string> NamedAmbientChannels => _namedAmbientChannels?.ChannelNames ?? [];
+
+    /// <summary>
+    ///     获取最近保留的有界音频播放历史记录副本；未启用历史缓冲时返回空数组。
+    /// </summary>
+    /// <returns>按时间升序排列的播放记录数组。</returns>
+    public AudioPlaybackRecord[] GetRecentPlaybackRecords() => _playbackHistory.Snapshot();
+
+    /// <summary>
     ///     获取最新请求的背景音乐音轨键。
     /// </summary>
     public string? RequestedBgm => _crossfader?.RequestedTrack;
@@ -148,6 +174,48 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     public event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted;
 
     /// <summary>
+    ///     当标准声道或 2D 空间声道完成底层播放器派发并开始播放时统一触发。
+    /// </summary>
+    public event EventHandler<AudioVoiceDispatchedEventArgs>? VoiceDispatched;
+
+    /// <summary>
+    ///     注册一个由当前音频服务托管生命周期的总线效果控制器；在 <see cref="Shutdown" /> 或 <see cref="_ExitTree" /> 时将自动安全释放。
+    /// </summary>
+    /// <param name="controller">待受生命周期托管的总线效果控制器。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="controller" /> 为空引用时抛出。</exception>
+    public void RegisterBusEffectsController(GodotAudioBusEffectsController controller)
+    {
+        _ = _busEffectsRegistry.Register(controller);
+    }
+
+    /// <summary>
+    ///     从当前音频服务的自动清理列表中注销指定总线效果控制器（不立即释放该控制器）。
+    /// </summary>
+    /// <param name="controller">待注销的总线效果控制器。</param>
+    /// <returns>成功注销返回 <see langword="true" />。</returns>
+    public bool UnregisterBusEffectsController(GodotAudioBusEffectsController? controller)
+    {
+        return _busEffectsRegistry.Unregister(controller);
+    }
+
+    /// <summary>
+    ///     开启单帧最大优先级音效去重批处理作用域；在对应的 <see cref="EndFrame" /> 调用前，
+    ///     同标识音效请求将按最高优先级（其次更高分贝增益）折叠为一条胜出请求。
+    /// </summary>
+    public void BeginFrame() => _frameDeduplicator.BeginFrame();
+
+    /// <summary>
+    ///     结束当前去重批处理作用域并在最外层关闭时按优先级降序冲刷派发所有去重后的胜出音效。
+    /// </summary>
+    /// <returns>本次冲刷提交调度的去重胜出条目数量。</returns>
+    public int EndFrame()
+    {
+        return _frameDeduplicator.EndFrame(
+            request => _ = PlaySfxImmediate(request),
+            DispatchDeferredSpatialFrameCue);
+    }
+
+    /// <summary>
     ///     在节点进入场景树前替换音频服务配置。
     /// </summary>
     /// <param name="options">新的音频配置。</param>
@@ -162,6 +230,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         _options = options;
+        _playbackHistory.Resize(_options.PlaybackHistoryCapacity);
     }
 
     /// <inheritdoc />
@@ -189,6 +258,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         {
             _crossfader?.Update(dt);
             _ambientFader?.Update(dt);
+            _namedAmbientChannels?.Update(dt);
             UpdateVoiceFades(dt);
             UpdateStreamLivenessWatchdog(dt);
         }
@@ -263,6 +333,15 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 _ambientPlayer.StreamPaused = true;
                 _suspendedPlayers.Add(_ambientPlayer);
             }
+
+            foreach (var player in _namedAmbientPlayers.Values)
+            {
+                if (GodotObject.IsInstanceValid(player) && player.Playing && !player.StreamPaused)
+                {
+                    player.StreamPaused = true;
+                    _suspendedPlayers.Add(player);
+                }
+            }
         }
         else
         {
@@ -316,6 +395,40 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 IsStreamLooping(_ambientPlayer.Stream)))
         {
             _ambientPlayer.Play();
+        }
+
+        ReviveNamedAmbientChannels();
+    }
+
+    private void ReviveNamedAmbientChannels()
+    {
+        if (_namedAmbientChannels is null || _namedAmbientPlayers.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var pair in _namedAmbientPlayers)
+        {
+            var player = pair.Value;
+            if (!GodotObject.IsInstanceValid(player))
+            {
+                continue;
+            }
+
+            var hasRequested = !string.IsNullOrWhiteSpace(_namedAmbientChannels.GetRequestedTrack(pair.Key));
+            if (ShouldReviveStream(
+                    hasRequested,
+                    player.Stream is not null,
+                    player.Playing,
+                    player.StreamPaused,
+                    IsPlaybackSuppressed,
+                    IsPlaybackSuspended,
+                    player.VolumeDb,
+                    _options.SilentDb,
+                    IsStreamLooping(player.Stream)))
+            {
+                player.Play();
+            }
         }
     }
 
@@ -490,9 +603,22 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <param name="enableSpatial2DPool">是否已启用 2D 空间/声像伴随池。</param>
     /// <param name="alreadyWarned">一次性警告去重标记引用。</param>
     /// <returns>首次命中未启用空间池的非零声像请求时返回 <see langword="true" /> 并将 <paramref name="alreadyWarned" /> 置为 <see langword="true" />。</returns>
-    internal static bool ShouldWarnDisabledSpatialPan(float pan, bool enableSpatial2DPool, ref bool alreadyWarned)
+    internal static bool ShouldWarnDisabledSpatialPan(float pan, bool enableSpatial2DPool, ref bool alreadyWarned) =>
+        ShouldWarnDisabledSpatialPan(
+            pan,
+            enableSpatial2DPool ? Spatial2DPoolMode.Eager : Spatial2DPoolMode.Disabled,
+            ref alreadyWarned);
+
+    /// <summary>
+    ///     判断是否应发出“请求了非零声像但 2D 空间池处于禁用模式”的一次性诊断警告（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="pan">夹取至 <c>[-1, +1]</c> 的声像偏移。</param>
+    /// <param name="poolMode">当前 2D 空间池分配模式。</param>
+    /// <param name="alreadyWarned">一次性警告去重标记引用。</param>
+    /// <returns>首次命中禁用态非零声像请求时返回 <see langword="true" />。</returns>
+    internal static bool ShouldWarnDisabledSpatialPan(float pan, Spatial2DPoolMode poolMode, ref bool alreadyWarned)
     {
-        if (alreadyWarned || enableSpatial2DPool || !float.IsFinite(pan) || MathF.Abs(pan) <= PanDeadzone)
+        if (alreadyWarned || poolMode != Spatial2DPoolMode.Disabled || !float.IsFinite(pan) || MathF.Abs(pan) <= PanDeadzone)
         {
             return false;
         }
@@ -531,7 +657,33 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <param name="enableSpatial2DPool">是否启用了 2D 空间/声像伴随池。</param>
     /// <returns>应路由至 2D 空间声像播放器时返回 <see langword="true" />。</returns>
     internal static bool ShouldUseSpatialPanning(float pan, bool enableSpatial2DPool) =>
-        enableSpatial2DPool && float.IsFinite(pan) && MathF.Abs(pan) > PanDeadzone;
+        ShouldUseSpatialPanning(pan, enableSpatial2DPool ? Spatial2DPoolMode.Eager : Spatial2DPoolMode.Disabled);
+
+    /// <summary>
+    ///     判断给定声像值与 2D 空间池模式下是否应通过通道伴随 <see cref="AudioStreamPlayer2D" /> 渲染立体声声像（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="pan">夹取至 <c>[-1, +1]</c> 的声像偏移。</param>
+    /// <param name="poolMode">当前 2D 空间池分配模式。</param>
+    /// <returns>应路由至 2D 空间声像播放器时返回 <see langword="true" />。</returns>
+    internal static bool ShouldUseSpatialPanning(float pan, Spatial2DPoolMode poolMode) =>
+        poolMode != Spatial2DPoolMode.Disabled && float.IsFinite(pan) && MathF.Abs(pan) > PanDeadzone;
+
+    /// <summary>
+    ///     判断是否应在服务初始化阶段急加载全部 2D 空间播放器节点（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="poolMode">2D 空间池分配模式。</param>
+    /// <returns>仅在 <see cref="Spatial2DPoolMode.Eager" /> 时返回 <see langword="true" />。</returns>
+    internal static bool ShouldAllocateSpatial2DEagerly(Spatial2DPoolMode poolMode) =>
+        poolMode == Spatial2DPoolMode.Eager;
+
+    /// <summary>
+    ///     判断是否应在首次访问指定 2D 声道时按需懒创建 <see cref="AudioStreamPlayer2D" /> 节点（纯托管静态判定方法）。
+    /// </summary>
+    /// <param name="poolMode">2D 空间池分配模式。</param>
+    /// <param name="hasExistingValidPlayer">该声道是否已持有有效播放器实例。</param>
+    /// <returns>模式已启用且目标槽尚无有效播放器时返回 <see langword="true" />。</returns>
+    internal static bool ShouldLazyCreateSpatial2DPlayer(Spatial2DPoolMode poolMode, bool hasExistingValidPlayer) =>
+        poolMode != Spatial2DPoolMode.Disabled && !hasExistingValidPlayer;
 
     /// <summary>
     ///     将归一化立体声声像 <c>[-1, +1]</c> 映射为相对听者的水平像素偏移（纯托管静态计算，便于单元测试）。
@@ -587,12 +739,12 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
     }
 
-    private void SuspendActiveSpatialPlayers(AudioStreamPlayer2D[] players)
+    private void SuspendActiveSpatialPlayers(AudioStreamPlayer2D?[] players)
     {
         for (var i = 0; i < players.Length; i++)
         {
             var player = players[i];
-            if (GodotObject.IsInstanceValid(player) && player.Playing && !player.StreamPaused)
+            if (player is not null && GodotObject.IsInstanceValid(player) && player.Playing && !player.StreamPaused)
             {
                 player.StreamPaused = true;
                 _suspendedSpatialPlayers.Add(player);
@@ -664,9 +816,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         _hasExplicitMuteRequest = false;
         _warnedDisabledSpatialPan = false;
         _voiceFadeTracker.Clear();
+        _frameDeduplicator.Reset();
+        _playbackHistory.Clear();
+        _ = _busEffectsRegistry.DisposeAll();
         _telemetry.Reset();
         _crossfader?.Reset();
         _ambientFader?.Reset();
+        _namedAmbientChannels?.ResetAll();
         _voicePool?.Reset();
 
         StopAndClearPlayers(_sfxPool);
@@ -680,17 +836,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             _ambientPlayer.VolumeDb = _options.SilentDb;
         }
 
-        foreach (var spatialPlayer in _spatial2DPool)
-        {
-            if (!GodotObject.IsInstanceValid(spatialPlayer))
-            {
-                continue;
-            }
-
-            spatialPlayer.Stop();
-            spatialPlayer.StreamPaused = false;
-            spatialPlayer.Stream = null;
-        }
+        StopAndClearNamedAmbientPlayers();
+        StopAndClearSpatialPlayers();
 
         Array.Clear(_spatial2DChannelGroups);
 
@@ -788,9 +935,41 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             InitializeAmbientChannel();
         }
 
-        if (_options.EnableSpatial2DPool)
+        EnsureSpatial2DPoolSlots(_voicePool.TotalChannels);
+        if (ShouldAllocateSpatial2DEagerly(_options.Spatial2DPoolMode))
         {
             InitializeSpatial2DPool(_voicePool.TotalChannels);
+        }
+    }
+
+    private void StopAndClearNamedAmbientPlayers()
+    {
+        foreach (var player in _namedAmbientPlayers.Values)
+        {
+            if (!GodotObject.IsInstanceValid(player))
+            {
+                continue;
+            }
+
+            player.Stop();
+            player.StreamPaused = false;
+            player.Stream = null;
+            player.VolumeDb = _options.SilentDb;
+        }
+    }
+
+    private void StopAndClearSpatialPlayers()
+    {
+        foreach (var spatialPlayer in _spatial2DPool)
+        {
+            if (spatialPlayer is null || !GodotObject.IsInstanceValid(spatialPlayer))
+            {
+                continue;
+            }
+
+            spatialPlayer.Stop();
+            spatialPlayer.StreamPaused = false;
+            spatialPlayer.Stream = null;
         }
     }
 
@@ -805,37 +984,72 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         return (uint)channel < (uint)_spatial2DPool.Length &&
-               GodotObject.IsInstanceValid(_spatial2DPool[channel]) &&
-               _spatial2DPool[channel].Playing;
+               _spatial2DPool[channel] is { } spatialPlayer &&
+               GodotObject.IsInstanceValid(spatialPlayer) &&
+               spatialPlayer.Playing;
+    }
+
+    private void EnsureSpatial2DPoolSlots(int unifiedChannelCount)
+    {
+        if (_options.Spatial2DPoolMode == Spatial2DPoolMode.Disabled)
+        {
+            return;
+        }
+
+        var size = Math.Max(unifiedChannelCount, Math.Max(1, _options.Spatial2DPoolSize));
+        if (_spatial2DPool.Length < size)
+        {
+            Array.Resize(ref _spatial2DPool, size);
+            Array.Resize(ref _spatial2DChannelGroups, size);
+        }
     }
 
     private void InitializeSpatial2DPool(int unifiedChannelCount)
     {
-        // 与 _voicePool 通道一一对齐，确保 2D 空间与声像音效共享 VoiceGroups 预算、限流与抢占策略。
-        var size = Math.Max(unifiedChannelCount, Math.Max(1, _options.Spatial2DPoolSize));
-        var busName = ResolveBusName(_options.Spatial2DBusName);
+        EnsureSpatial2DPoolSlots(unifiedChannelCount);
+        for (var i = 0; i < _spatial2DPool.Length; i++)
+        {
+            _ = EnsureSpatial2DPlayerForChannel(i);
+        }
+    }
+
+    private AudioStreamPlayer2D? EnsureSpatial2DPlayerForChannel(int channel)
+    {
+        if (_options.Spatial2DPoolMode == Spatial2DPoolMode.Disabled || channel < 0)
+        {
+            return null;
+        }
+
+        var targetSize = Math.Max(channel + 1, _voicePool?.TotalChannels ?? 0);
+        EnsureSpatial2DPoolSlots(targetSize);
+        if ((uint)channel >= (uint)_spatial2DPool.Length)
+        {
+            return null;
+        }
+
+        var existing = _spatial2DPool[channel];
+        if (!ShouldLazyCreateSpatial2DPlayer(_options.Spatial2DPoolMode, existing is not null && GodotObject.IsInstanceValid(existing)))
+        {
+            return existing;
+        }
+
         var maxDist = float.IsFinite(_options.Spatial2DMaxDistance) && _options.Spatial2DMaxDistance > 0f
             ? _options.Spatial2DMaxDistance
             : 2000f;
         var panStrength = float.IsFinite(_options.Spatial2DPanningStrength) && _options.Spatial2DPanningStrength >= 0f
             ? _options.Spatial2DPanningStrength
             : 1f;
-
-        _spatial2DPool = new AudioStreamPlayer2D[size];
-        _spatial2DChannelGroups = new string?[size];
-        for (var i = 0; i < size; i++)
+        var player = new AudioStreamPlayer2D
         {
-            var player = new AudioStreamPlayer2D
-            {
-                Name = string.Create(CultureInfo.InvariantCulture, $"SfxSpatial2D_{i}"),
-                Bus = busName,
-                MaxDistance = maxDist,
-                Attenuation = 0f,
-                PanningStrength = panStrength,
-            };
-            AddChild(player);
-            _spatial2DPool[i] = player;
-        }
+            Name = string.Create(CultureInfo.InvariantCulture, $"SfxSpatial2D_{channel}"),
+            Bus = ResolveBusName(_options.Spatial2DBusName),
+            MaxDistance = maxDist,
+            Attenuation = 0f,
+            PanningStrength = panStrength,
+        };
+        AddChild(player);
+        _spatial2DPool[channel] = player;
+        return player;
     }
 
     private void InitializeAmbientChannel()
@@ -852,6 +1066,28 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             _options.SilentDb,
             _options.AmbientFadeOutRate,
             _options.AmbientFadeInRate);
+        _namedAmbientChannels = new AudioAmbientChannelManager(
+            CreateNamedAmbientChannelSink,
+            _options.SilentDb,
+            _options.AmbientFadeOutRate,
+            _options.AmbientFadeInRate);
+    }
+
+    private NamedAmbientChannelSink CreateNamedAmbientChannelSink(string channelName)
+    {
+        if (!_namedAmbientPlayers.TryGetValue(channelName, out var player) || !GodotObject.IsInstanceValid(player))
+        {
+            player = new AudioStreamPlayer
+            {
+                Name = $"AmbientVoice_{channelName}",
+                Bus = ResolveBusName(_options.AmbientBusName),
+                VolumeDb = _options.SilentDb,
+            };
+            AddChild(player);
+            _namedAmbientPlayers[channelName] = player;
+        }
+
+        return new NamedAmbientChannelSink(this, player);
     }
 
     private int CountActiveSfxVoices()
@@ -887,8 +1123,9 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         if (isSpatial2D)
         {
             return (uint)channel < (uint)_spatial2DPool.Length &&
-                   GodotObject.IsInstanceValid(_spatial2DPool[channel]) &&
-                   _spatial2DPool[channel].Playing;
+                   _spatial2DPool[channel] is { } spatialPlayer &&
+                   GodotObject.IsInstanceValid(spatialPlayer) &&
+                   spatialPlayer.Playing;
         }
 
         return (uint)channel < (uint)_sfxPool.Length &&
@@ -900,7 +1137,12 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     {
         if (isSpatial2D)
         {
-            _spatial2DPool[channel].VolumeDb = volumeDb;
+            if ((uint)channel < (uint)_spatial2DPool.Length &&
+                _spatial2DPool[channel] is { } spatialPlayer &&
+                GodotObject.IsInstanceValid(spatialPlayer))
+            {
+                spatialPlayer.VolumeDb = volumeDb;
+            }
         }
         else
         {
@@ -912,7 +1154,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     {
         if (isSpatial2D)
         {
-            var player = _spatial2DPool[channel];
+            if ((uint)channel >= (uint)_spatial2DPool.Length ||
+                _spatial2DPool[channel] is not { } player ||
+                !GodotObject.IsInstanceValid(player))
+            {
+                return;
+            }
+
             player.Stop();
             player.StreamPaused = false;
             player.VolumeDb = restoredStartDb;
@@ -926,5 +1174,21 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             player.VolumeDb = restoredStartDb;
             _suspendedPlayers.Remove(player);
         }
+    }
+
+    private sealed class NamedAmbientChannelSink(GodotAudioService owner, AudioStreamPlayer player) : IAudioAmbientVoiceSink
+    {
+        public void StartAmbient(string trackId, float initialVolumeDb) =>
+            owner.StartAmbientOnPlayer(player, trackId, initialVolumeDb);
+
+        public void SetAmbientVolumeDb(float volumeDb)
+        {
+            if (GodotObject.IsInstanceValid(player))
+            {
+                player.VolumeDb = volumeDb;
+            }
+        }
+
+        public void StopAmbient() => owner.StopAmbientPlayer(player);
     }
 }

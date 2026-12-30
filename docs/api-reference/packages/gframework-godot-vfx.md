@@ -17,7 +17,7 @@ Opt-in Godot 4.8 VFX, sprite-sheet manifest, act choreography, hitstop/camera-tr
 | Assembly | `GFramework.Godot.Vfx` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 8 |
-| Documented Types | 84 |
+| Documented Types | 91 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-vfx) or IDE IntelliSense for those XML notes.
@@ -27,14 +27,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 12 |
-| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 20 |
+| [`GFramework.Godot.Vfx.Choreography`](#ns-gframework-godot-vfx-choreography) | 13 |
+| [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 22 |
 | [`GFramework.Godot.Vfx.Portraits`](#ns-gframework-godot-vfx-portraits) | 23 |
 | [`GFramework.Godot.Vfx.Preview`](#ns-gframework-godot-vfx-preview) | 1 |
-| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 10 |
-| [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 1 |
+| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 11 |
+| [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 3 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 12 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 13 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -162,10 +162,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool HitstopEnabled { get; set; }` | — |
 | Property | `bool IsHitstopActive { get; }` | — |
 | Property | `bool ReducedMotion { get; set; }` | — |
+| Property | `CombatFeelFrameResult LastFrameResult { get; }` | — |
 | Property | `float Density { get; }` | — |
+| Property | `float KickOffsetX { get; }` | — |
+| Property | `float KickOffsetY { get; }` | — |
 | Property | `float ScreenShakeScale { get; set; }` | — |
 | Property | `float Trauma { get; }` | — |
 | Method | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | — |
+| Method | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount, float? externalDensity)` | — |
+| Method | `void RequestDirectionalKick(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | — |
 | Method | `void Reset()` | — |
 | Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight)` | — |
 | Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight, float? maxTraumaCap)` | — |
@@ -182,6 +187,20 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `double ScaledSimulationDelta { get; init; }` | — |
 | Property | `float Density { get; init; }` | — |
 | Property | `float EffectiveTimeScale { get; init; }` | — |
+
+### `DirectionalKickSpring` {#type-gframework-godot-vfx-choreography-directionalkickspring}
+
+`public sealed class DirectionalKickSpring`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DirectionalKickSpring()` | — |
+| Property | `bool IsActive { get; }` | — |
+| Property | `float OffsetX { get; }` | — |
+| Property | `float OffsetY { get; }` | — |
+| Method | `ValueTuple<float, float> Step(double deltaSeconds)` | — |
+| Method | `void AddImpulse(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | — |
+| Method | `void Reset()` | — |
 
 ### `HitstopController` {#type-gframework-godot-vfx-choreography-hitstopcontroller}
 
@@ -276,8 +295,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `GodotSprite2DPool(Node parent, GodotSprite2DPoolOptions options)` | — |
 | Constructor | `GodotSprite2DPool(Node parent, int maxCapacity, Func<Sprite2D>? factory)` | — |
 | Property | `bool IsDisposed { get; }` | — |
+| Property | `bool PreserveMaterial { get; }` | — |
+| Property | `bool PreserveRegion { get; }` | — |
 | Property | `int ActiveCount { get; }` | — |
 | Property | `int IdleCount { get; }` | — |
 | Property | `int MaxCapacity { get; }` | — |
@@ -288,6 +310,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void Dispose()` | — |
 | Method | `void Prewarm(int count)` | — |
 | Method | `void ReleaseAll()` | — |
+
+### `GodotSprite2DPoolOptions` {#type-gframework-godot-vfx-pooling-godotsprite2dpooloptions}
+
+`public sealed class GodotSprite2DPoolOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSprite2DPoolOptions()` | — |
+| Property | `Action<Sprite2D>? OnAcquire { get; set; }` | — |
+| Property | `Action<Sprite2D>? OnReset { get; set; }` | — |
+| Property | `bool PreserveMaterial { get; set; }` | — |
+| Property | `bool PreserveRegion { get; set; }` | — |
+| Property | `Func<Sprite2D>? Factory { get; set; }` | — |
+| Property | `int MaxCapacity { get; set; }` | — |
 
 ### `GodotVfxInstance` {#type-gframework-godot-vfx-pooling-godotvfxinstance}
 
@@ -351,16 +387,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotVfxService()` | — |
 | Constructor | `GodotVfxService(int maxActiveSlots)` | — |
+| Property | `bool AutoUpdate { get; set; }` | — |
 | Property | `bool ReducedMotion { get; set; }` | — |
+| Property | `double ElapsedSimulationSeconds { get; }` | — |
 | Property | `float Density { get; set; }` | — |
 | Property | `int ActiveCount { get; }` | — |
 | Property | `int Capacity { get; }` | — |
+| Property | `VfxCoordinateSpace CoordinateSpace { get; set; }` | — |
 | Method | `bool TrySpawn(VfxSpawnRequest request)` | — |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void ClearAll()` | — |
 | Method | `void RegisterEffect(VfxEffectPolicy policy, Func<GodotVfxInstance> factory)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void Step(double scaledDelta)` | — |
 
 ### `GodotVfxService.GodotInternal` {#type-gframework-godot-vfx-pooling-godotvfxservice-godotinternal}
 
@@ -383,11 +423,14 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName AdvanceSimulationMsec` | Cached name for the 'AdvanceSimulationMsec' method. |
 | Field | `static readonly StringName ClearAll` | Cached name for the 'ClearAll' method. |
 | Field | `static readonly StringName CurrentClockMsec` | Cached name for the 'CurrentClockMsec' method. |
 | Field | `static readonly StringName DiscardInstance` | Cached name for the 'DiscardInstance' method. |
 | Field | `static readonly StringName EnsureNotMutating` | Cached name for the 'EnsureNotMutating' method. |
 | Field | `static readonly StringName RecycleExpiredCore` | Cached name for the 'RecycleExpiredCore' method. |
+| Field | `static readonly StringName ShouldUseGlobalPosition` | Cached name for the 'ShouldUseGlobalPosition' method. |
+| Field | `static readonly StringName Step` | Cached name for the 'Step' method. |
 
 ### `GodotVfxService.PropertyName` {#type-gframework-godot-vfx-pooling-godotvfxservice-propertyname}
 
@@ -402,8 +445,11 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _expiredScratch` | Cached name for the '_expiredScratch' field. |
 | Field | `static readonly StringName _isMutating` | Cached name for the '_isMutating' field. |
 | Field | `static readonly StringName ActiveCount` | Cached name for the 'ActiveCount' property. |
+| Field | `static readonly StringName AutoUpdate` | Cached name for the 'AutoUpdate' property. |
 | Field | `static readonly StringName Capacity` | Cached name for the 'Capacity' property. |
+| Field | `static readonly StringName CoordinateSpace` | Cached name for the 'CoordinateSpace' property. |
 | Field | `static readonly StringName Density` | Cached name for the 'Density' property. |
+| Field | `static readonly StringName ElapsedSimulationSeconds` | Cached name for the 'ElapsedSimulationSeconds' property. |
 | Field | `static readonly StringName ReducedMotion` | Cached name for the 'ReducedMotion' property. |
 
 ### `GodotVfxService.SignalName` {#type-gframework-godot-vfx-pooling-godotvfxservice-signalname}
@@ -445,6 +491,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void RegisterPolicy(VfxEffectPolicy policy)` | — |
 | Method | `void ReleaseSlot(int slotIndex)` | — |
 | Method | `void Reset()` | — |
+
+### `VfxCoordinateSpace` {#type-gframework-godot-vfx-pooling-vfxcoordinatespace}
+
+`public enum VfxCoordinateSpace`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Global` | — |
+| Field | `Local` | — |
 
 ### `VfxEffectPolicy` {#type-gframework-godot-vfx-pooling-vfxeffectpolicy}
 
@@ -861,16 +916,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `DualLayerBurstOverlay()` | — |
+| Property | `bool AutoUpdate { get; set; }` | — |
+| Property | `bool UseDualLayerGlowShader { get; set; }` | — |
 | Property | `int ActiveBurstCount { get; }` | — |
 | Property | `int MaxConcurrentBursts { get; set; }` | — |
+| Property | `VfxCoordinateSpace CoordinateSpace { get; set; }` | — |
+| Method | `bool ResolveUseGlowShader(DualLayerBurstSpec spec, bool overlayDefaultUseGlowShader)` | — |
 | Method | `bool SpawnBurst(DualLayerBurstSpec spec)` | — |
 | Method | `DualLayerBurstSample EvaluateBurstSample(double ageSeconds, double durationSeconds, float startScale, float endScale, float additiveScaleMultiplier, bool reducedMotion)` | — |
+| Method | `float EvaluateGlowShaderIntensity(float baseIntensity, float additiveOpacity)` | — |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void Clear()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void Step(double scaledDelta)` | — |
+| Method | `void Step(double scaledDelta, bool reducedMotion)` | — |
 
 ### `DualLayerBurstOverlay.GodotInternal` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-godotinternal}
 
@@ -895,8 +957,11 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ApplySpritePosition` | Cached name for the 'ApplySpritePosition' method. |
 | Field | `static readonly StringName Clear` | Cached name for the 'Clear' method. |
 | Field | `static readonly StringName EnsureLayersAndPools` | Cached name for the 'EnsureLayersAndPools' method. |
+| Field | `static readonly StringName EvaluateGlowShaderIntensity` | Cached name for the 'EvaluateGlowShaderIntensity' method. |
+| Field | `static readonly StringName Step` | Cached name for the 'Step' method. |
 
 ### `DualLayerBurstOverlay.PropertyName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-propertyname}
 
@@ -912,7 +977,10 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _alphaLayer` | Cached name for the '_alphaLayer' field. |
 | Field | `static readonly StringName _maxConcurrentBursts` | Cached name for the '_maxConcurrentBursts' field. |
 | Field | `static readonly StringName ActiveBurstCount` | Cached name for the 'ActiveBurstCount' property. |
+| Field | `static readonly StringName AutoUpdate` | Cached name for the 'AutoUpdate' property. |
+| Field | `static readonly StringName CoordinateSpace` | Cached name for the 'CoordinateSpace' property. |
 | Field | `static readonly StringName MaxConcurrentBursts` | Cached name for the 'MaxConcurrentBursts' property. |
+| Field | `static readonly StringName UseDualLayerGlowShader` | Cached name for the 'UseDualLayerGlowShader' property. |
 
 ### `DualLayerBurstOverlay.SignalName` {#type-gframework-godot-vfx-rendering-duallayerburstoverlay-signalname}
 
@@ -945,11 +1013,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `DualLayerBurstSpec(Vector2 Position, Texture2D? AlphaTexture, Texture2D? AdditiveTexture, Color AlphaColor, Color AdditiveColor, float StartScale, float EndScale, float DurationSeconds, float RotationRadians, float AdditiveScaleMultiplier)` | — |
+| Property | `bool? UseGlowShader { get; init; }` | — |
 | Property | `Color AdditiveColor { get; init; }` | — |
 | Property | `Color AlphaColor { get; init; }` | — |
+| Property | `Color? GlowCoreColor { get; init; }` | — |
 | Property | `float AdditiveScaleMultiplier { get; init; }` | — |
 | Property | `float DurationSeconds { get; init; }` | — |
 | Property | `float EndScale { get; init; }` | — |
+| Property | `float GlowCoreRadius { get; init; }` | — |
+| Property | `float GlowIntensity { get; init; }` | — |
+| Property | `float GlowSoftness { get; init; }` | — |
 | Property | `float RotationRadians { get; init; }` | — |
 | Property | `float StartScale { get; init; }` | — |
 | Property | `Texture2D? AdditiveTexture { get; init; }` | — |
@@ -1003,6 +1076,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `ArrayMesh CreateHollowRingMesh(float innerRadius, float outerRadius, int segments)` | — |
 | Method | `HollowRingMeshData BuildHollowRingGeometry(float innerRadius, float outerRadius, int segments)` | — |
 
+### `ProceduralVfxTextureFactory` {#type-gframework-godot-vfx-rendering-proceduralvfxtexturefactory}
+
+`public static class ProceduralVfxTextureFactory`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `byte[] BuildManhattanDiamondRgba8(int size, Color? tint, float edgeSharpness)` | — |
+| Method | `byte[] BuildSoftRadialRgba8(int size, Color? tint, float falloffExponent, float coreRadius)` | — |
+| Method | `ImageTexture CreateManhattanDiamondTexture(int size, Color? tint, float edgeSharpness)` | — |
+| Method | `ImageTexture CreateSoftRadialTexture(int size, Color? tint, float falloffExponent, float coreRadius)` | — |
+
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
 ### `GodotVisualShaders` {#type-gframework-godot-vfx-shaders-godotvisualshaders}
@@ -1012,20 +1096,150 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `ShaderMaterial CreateDualBufferPaletteFxMaterial()` | — |
+| Method | `ShaderMaterial CreateDualKawaseBlurMaterial()` | — |
 | Method | `ShaderMaterial CreateDualLayerGlowMaterial()` | — |
 | Method | `ShaderMaterial CreateEntityTintRimFlashMaterial()` | — |
+| Method | `ShaderMaterial CreateHitFlashDissolveMaterial()` | — |
+| Method | `ShaderMaterial CreateInstancedAtlasRimFlashMaterial()` | — |
 | Method | `ShaderMaterial CreatePaletteMaskMaterial()` | — |
 | Method | `ShaderMaterial CreatePortraitGlintAdditiveMaterial()` | — |
 | Method | `ShaderMaterial CreatePortraitGlintMaterial()` | — |
 | Method | `ShaderMaterial CreateSteppedNormalMetallicMaterial()` | — |
 | Method | `void ClearShaderCache()` | — |
 | Field | `const string DualBufferPaletteFxShaderCode` | — |
+| Field | `const string DualKawaseBlurShaderCode` | — |
 | Field | `const string DualLayerAdditiveGlowShaderCode` | — |
 | Field | `const string EntityTintRimFlashShaderCode` | — |
+| Field | `const string HitFlashDissolveShaderCode` | — |
+| Field | `const string InstancedAtlasRimFlashShaderCode` | — |
 | Field | `const string PaletteMaskSwapShaderCode` | — |
 | Field | `const string PortraitGlintAdditiveShaderCode` | — |
 | Field | `const string PortraitGlintShaderCode` | — |
 | Field | `const string SteppedNormalMetallicShaderCode` | — |
+
+### `GodotVisualShaders.UniformNames` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniformnames}
+
+`public static class GodotVisualShaders.UniformNames`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `const string AccentColor` | — |
+| Field | `const string AmbientColor` | — |
+| Field | `const string AtlasGrid` | — |
+| Field | `const string BiomeColor` | — |
+| Field | `const string BiomeStrength` | — |
+| Field | `const string BlurOffset` | — |
+| Field | `const string ClayMode` | — |
+| Field | `const string CoolTint` | — |
+| Field | `const string CoreColor` | — |
+| Field | `const string CoreRadius` | — |
+| Field | `const string DiffuseSteps` | — |
+| Field | `const string DissolveAmount` | — |
+| Field | `const string DissolveEdgeColor` | — |
+| Field | `const string DissolveEdgeWidth` | — |
+| Field | `const string FactionColor` | — |
+| Field | `const string FactionStrength` | — |
+| Field | `const string FlashAmount` | — |
+| Field | `const string FlashColor` | — |
+| Field | `const string GlintDarkBoost` | — |
+| Field | `const string GlintDir` | — |
+| Field | `const string GlintPhase` | — |
+| Field | `const string GlintStrength` | — |
+| Field | `const string GlintSweepSpan` | — |
+| Field | `const string GlintSweepStart` | — |
+| Field | `const string GlowColor` | — |
+| Field | `const string GlowStrength` | — |
+| Field | `const string HaloColor` | — |
+| Field | `const string Intensity` | — |
+| Field | `const string LightColor` | — |
+| Field | `const string LightDir` | — |
+| Field | `const string MetallicMap` | — |
+| Field | `const string NoiseScale` | — |
+| Field | `const string NoiseTexture` | — |
+| Field | `const string NormalMap` | — |
+| Field | `const string NormalStrength` | — |
+| Field | `const string PaletteRamp` | — |
+| Field | `const string PassMode` | — |
+| Field | `const string PrimaryColor` | — |
+| Field | `const string PulseAmount` | — |
+| Field | `const string PulseSpeed` | — |
+| Field | `const string RegionUvRect` | — |
+| Field | `const string RimColor` | — |
+| Field | `const string RimStrength` | — |
+| Field | `const string RimWidthPx` | — |
+| Field | `const string SecondaryColor` | — |
+| Field | `const string Shininess` | — |
+| Field | `const string Softness` | — |
+| Field | `const string SpecularStrength` | — |
+| Field | `const string TintColor` | — |
+| Field | `const string TintStrength` | — |
+| Field | `const string UseMetallicMap` | — |
+| Field | `const string UseNoiseTexture` | — |
+| Field | `const string UseNormalMap` | — |
+| Field | `const string UsePaletteRamp` | — |
+| Field | `const string WarmTint` | — |
+
+### `GodotVisualShaders.Uniforms` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniforms}
+
+`public static class GodotVisualShaders.Uniforms`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `static readonly StringName AccentColor` | — |
+| Field | `static readonly StringName AmbientColor` | — |
+| Field | `static readonly StringName AtlasGrid` | — |
+| Field | `static readonly StringName BiomeColor` | — |
+| Field | `static readonly StringName BiomeStrength` | — |
+| Field | `static readonly StringName BlurOffset` | — |
+| Field | `static readonly StringName ClayMode` | — |
+| Field | `static readonly StringName CoolTint` | — |
+| Field | `static readonly StringName CoreColor` | — |
+| Field | `static readonly StringName CoreRadius` | — |
+| Field | `static readonly StringName DiffuseSteps` | — |
+| Field | `static readonly StringName DissolveAmount` | — |
+| Field | `static readonly StringName DissolveEdgeColor` | — |
+| Field | `static readonly StringName DissolveEdgeWidth` | — |
+| Field | `static readonly StringName FactionColor` | — |
+| Field | `static readonly StringName FactionStrength` | — |
+| Field | `static readonly StringName FlashAmount` | — |
+| Field | `static readonly StringName FlashColor` | — |
+| Field | `static readonly StringName GlintDarkBoost` | — |
+| Field | `static readonly StringName GlintDir` | — |
+| Field | `static readonly StringName GlintPhase` | — |
+| Field | `static readonly StringName GlintStrength` | — |
+| Field | `static readonly StringName GlintSweepSpan` | — |
+| Field | `static readonly StringName GlintSweepStart` | — |
+| Field | `static readonly StringName GlowColor` | — |
+| Field | `static readonly StringName GlowStrength` | — |
+| Field | `static readonly StringName HaloColor` | — |
+| Field | `static readonly StringName Intensity` | — |
+| Field | `static readonly StringName LightColor` | — |
+| Field | `static readonly StringName LightDir` | — |
+| Field | `static readonly StringName MetallicMap` | — |
+| Field | `static readonly StringName NoiseScale` | — |
+| Field | `static readonly StringName NoiseTexture` | — |
+| Field | `static readonly StringName NormalMap` | — |
+| Field | `static readonly StringName NormalStrength` | — |
+| Field | `static readonly StringName PaletteRamp` | — |
+| Field | `static readonly StringName PassMode` | — |
+| Field | `static readonly StringName PrimaryColor` | — |
+| Field | `static readonly StringName PulseAmount` | — |
+| Field | `static readonly StringName PulseSpeed` | — |
+| Field | `static readonly StringName RegionUvRect` | — |
+| Field | `static readonly StringName RimColor` | — |
+| Field | `static readonly StringName RimStrength` | — |
+| Field | `static readonly StringName RimWidthPx` | — |
+| Field | `static readonly StringName SecondaryColor` | — |
+| Field | `static readonly StringName Shininess` | — |
+| Field | `static readonly StringName Softness` | — |
+| Field | `static readonly StringName SpecularStrength` | — |
+| Field | `static readonly StringName TintColor` | — |
+| Field | `static readonly StringName TintStrength` | — |
+| Field | `static readonly StringName UseMetallicMap` | — |
+| Field | `static readonly StringName UseNoiseTexture` | — |
+| Field | `static readonly StringName UseNormalMap` | — |
+| Field | `static readonly StringName UsePaletteRamp` | — |
+| Field | `static readonly StringName WarmTint` | — |
 
 ## `GFramework.Godot.Vfx.Sprites` {#ns-gframework-godot-vfx-sprites}
 
@@ -1120,7 +1334,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int MaxPerTarget { get; set; }` | — |
 | Property | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | — |
 | Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | — |
+| Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | — |
 | Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | — |
+| Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Update(double deltaSeconds, bool reducedMotion)` | — |
 
@@ -1131,18 +1347,44 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `FloatingTextEntry(long Id, long TargetId, string Category, double Amount, string DisplayText, Vector2 WorldPosition, Color Color, float Scale, double AgeSeconds, double LifetimeSeconds)` | — |
+| Property | `bool? DrawOutline { get; init; }` | — |
+| Property | `bool? EnablePopOvershoot { get; init; }` | — |
+| Property | `bool? UseStringOutline { get; init; }` | — |
 | Property | `Color Color { get; init; }` | — |
+| Property | `Color? OutlineColor { get; init; }` | — |
 | Property | `double AgeSeconds { get; init; }` | — |
 | Property | `double Amount { get; init; }` | — |
 | Property | `double LifetimeSeconds { get; init; }` | — |
 | Property | `float Alpha { get; }` | — |
 | Property | `float NormalizedAge { get; }` | — |
 | Property | `float Scale { get; init; }` | — |
+| Property | `float? OutlineThicknessPx { get; init; }` | — |
+| Property | `float? PopDurationNormalized { get; init; }` | — |
+| Property | `float? PopOvershootPeakScale { get; init; }` | — |
+| Property | `float? PopStartScale { get; init; }` | — |
+| Property | `int? OutlineSizePx { get; init; }` | — |
 | Property | `long Id { get; init; }` | — |
 | Property | `long TargetId { get; init; }` | — |
 | Property | `string Category { get; init; }` | — |
 | Property | `string DisplayText { get; init; }` | — |
 | Property | `Vector2 WorldPosition { get; init; }` | — |
+| Method | `FloatingTextEntry WithStyleOverride(FloatingTextStyleOverride styleOverride)` | — |
+
+### `FloatingTextStyleOverride` {#type-gframework-godot-vfx-text-floatingtextstyleoverride}
+
+`public readonly struct FloatingTextStyleOverride`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool? DrawOutline { get; init; }` | — |
+| Property | `bool? EnablePopOvershoot { get; init; }` | — |
+| Property | `bool? UseStringOutline { get; init; }` | — |
+| Property | `Color? OutlineColor { get; init; }` | — |
+| Property | `float? OutlineThicknessPx { get; init; }` | — |
+| Property | `float? PopDurationNormalized { get; init; }` | — |
+| Property | `float? PopOvershootPeakScale { get; init; }` | — |
+| Property | `float? PopStartScale { get; init; }` | — |
+| Property | `int? OutlineSizePx { get; init; }` | — |
 
 ### `GodotWorldTextControlLayer` {#type-gframework-godot-vfx-text-godotworldtextcontrollayer}
 
@@ -1271,8 +1513,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `IReadOnlyList<Rect2> HudAvoidRects { get; set; }` | — |
 | Property | `Rect2? ViewportClampRect { get; set; }` | — |
 | Method | `float EvaluateOvershootPopScale(float normalizedAge, float startScale, float peakScale, float popDurationNormalized, bool reducedMotion)` | — |
+| Method | `float ResolveEntryPopScale(FloatingTextEntry entry, bool defaultEnablePopOvershoot, float defaultStartScale, float defaultPeakScale, float defaultPopDurationNormalized, bool reducedMotion)` | — |
 | Method | `int ResolveStringOutlineSize(bool useStringOutline, int outlineSizePx, float fallbackThicknessPx)` | — |
 | Method | `Rect2 NudgeOutsideAvoidRects(Rect2 textRect, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | — |
+| Method | `ValueTuple<int, bool, float, Color> ResolveEntryOutlineStyle(FloatingTextEntry entry, bool defaultUseStringOutline, int defaultOutlineSizePx, bool defaultDrawOutline, float defaultOutlineThicknessPx, Color defaultOutlineColor)` | — |
 | Method | `Vector2 NudgeBaselineOriginOutsideAvoidRects(Vector2 baselineOrigin, Vector2 measuredSize, IReadOnlyList<Rect2>? avoidRects, Rect2? clampBounds, float paddingPx)` | — |
 | Method | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | — |
 | Method | `void _Draw()` | Inherited documentation. |

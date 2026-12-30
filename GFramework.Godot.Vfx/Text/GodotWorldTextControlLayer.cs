@@ -243,14 +243,13 @@ public partial class GodotWorldTextControlLayer : Control
             return;
         }
 
-        var popMultiplier = EnablePopOvershoot
-            ? GodotWorldTextOverlay.EvaluateOvershootPopScale(
-                entry.NormalizedAge,
-                PopStartScale,
-                PopOvershootPeakScale,
-                PopDurationNormalized,
-                GodotUiMotion.GlobalReducedMotion)
-            : 1f;
+        var popMultiplier = GodotWorldTextOverlay.ResolveEntryPopScale(
+            entry,
+            EnablePopOvershoot,
+            PopStartScale,
+            PopOvershootPeakScale,
+            PopDurationNormalized,
+            GodotUiMotion.GlobalReducedMotion);
         var fontSize = Math.Clamp(
             (int)MathF.Round(BaseFontSize * entry.Scale * popMultiplier, MidpointRounding.AwayFromZero),
             8,
@@ -273,6 +272,34 @@ public partial class GodotWorldTextControlLayer : Control
             MathF.Round(drawPos.X, MidpointRounding.AwayFromZero),
             MathF.Round(drawPos.Y, MidpointRounding.AwayFromZero));
 
+        DrawControlEntryWithResolvedOutline(font, drawPos, entry, fontSize, stringOutlineSize, outlineOffsets);
+    }
+
+    private void DrawControlEntryWithResolvedOutline(
+        Font font,
+        Vector2 drawPos,
+        FloatingTextEntry entry,
+        int fontSize,
+        int defaultStringOutlineSize,
+        ReadOnlySpan<Vector2> defaultOutlineOffsets)
+    {
+        var (entryStringOutlineSize, entryDrawOutline, entryOutlineThickness, entryOutlineColor) =
+            GodotWorldTextOverlay.ResolveEntryOutlineStyle(
+                entry,
+                UseStringOutline,
+                OutlineSizePx,
+                DrawOutline,
+                OutlineThicknessPx,
+                OutlineColor);
+        Span<Vector2> customOffsets = stackalloc Vector2[4];
+        var useCustomOffsets = entryStringOutlineSize <= 0 &&
+            entryDrawOutline &&
+            (defaultStringOutlineSize > 0 || !DrawOutline || MathF.Abs(entryOutlineThickness - OutlineThicknessPx) > 0.001f);
+        if (useCustomOffsets)
+        {
+            GodotWorldTextOverlay.GetFourWayOutlineOffsets(entryOutlineThickness, customOffsets);
+        }
+
         GodotWorldTextOverlay.DrawStyledEntryText(
             this,
             font,
@@ -280,9 +307,9 @@ public partial class GodotWorldTextControlLayer : Control
             entry,
             fontSize,
             DrawShadow,
-            stringOutlineSize,
-            DrawOutline,
-            outlineOffsets,
-            OutlineColor);
+            entryStringOutlineSize,
+            entryDrawOutline,
+            useCustomOffsets ? customOffsets : defaultOutlineOffsets,
+            entryOutlineColor);
     }
 }
