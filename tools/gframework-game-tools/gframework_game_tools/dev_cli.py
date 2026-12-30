@@ -830,6 +830,11 @@ def run_suite(
         if out_dir is not None
         else (Path(suite.out_dir) if suite.out_dir else None)
     )
+    if suite.expected_files and effective_out is None:
+        raise ToolError(
+            f"Suite {suite.name!r} declares expected_files ({', '.join(suite.expected_files)}) "
+            "but neither out_dir nor --out-dir was provided."
+        )
     merged_env = dict(suite.env)
     if env_overrides:
         merged_env.update(env_overrides)
@@ -842,6 +847,7 @@ def run_suite(
             dotnet_bin, dotnet_run_env = dotnet_env if dotnet_env is not None else _dotnet_env(cfg)
             base_env = dict(dotnet_run_env)
         resolved_out: Path | None = None
+        contained_expected: list[tuple[str, Path]] = []
         if effective_out is not None:
             resolved_out = (
                 effective_out.resolve()
@@ -850,7 +856,20 @@ def run_suite(
             )
             resolved_out.mkdir(parents=True, exist_ok=True)
             for expected in suite.expected_files:
-                (resolved_out / expected).unlink(missing_ok=True)
+                norm_exp = expected.replace("\\", "/")
+                exp_rel = Path(norm_exp)
+                if not norm_exp.strip() or exp_rel.is_absolute() or norm_exp.startswith("/") or ".." in exp_rel.parts:
+                    raise ToolError(
+                        f"suite-{suite.name} expected_files entry {expected!r} must be a relative path inside {resolved_out}."
+                    )
+                target_path = (resolved_out / exp_rel).resolve()
+                if not target_path.is_relative_to(resolved_out) or target_path == resolved_out:
+                    raise ToolError(
+                        f"suite-{suite.name} expected_files entry {expected!r} resolves outside out_dir {resolved_out}."
+                    )
+                contained_expected.append((expected, target_path))
+            for _expected, target_path in contained_expected:
+                target_path.unlink(missing_ok=True)
             if suite.report_dir_env:
                 merged_env[suite.report_dir_env] = str(resolved_out)
         base_env.update(merged_env)
@@ -867,8 +886,8 @@ def run_suite(
                 expanded = expanded.replace(placeholder, val)
             argv.append(expanded)
         execute(cfg, argv, base_env, f"suite-{suite.name}", effective_timeout)
-        if resolved_out is not None and suite.expected_files:
-            missing = [f for f in suite.expected_files if not (resolved_out / f).is_file()]
+        if contained_expected:
+            missing = [name for name, target_path in contained_expected if not target_path.is_file()]
             if missing:
                 raise ToolError(
                     f"suite-{suite.name} completed without expected file(s) in {resolved_out}: {', '.join(missing)}"

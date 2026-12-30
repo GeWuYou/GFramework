@@ -29,6 +29,7 @@ from gframework_game_tools import (
     config,
     dev_cli,
     export_hygiene_gate,
+    localization,
     localization_hygiene,
     png_io,
     ui_chrome_gate,
@@ -86,7 +87,7 @@ def _make_sine_wav(
 
 
 def _build_ico_bytes(sizes: list[tuple[int, int]], *, png_sizes: set[int] = frozenset({256})) -> bytes:
-    """Build a valid minimal Windows .ico binary containing BMP stubs and optional PNG-in-ICO frames."""
+    """Build a valid Windows .ico binary containing spec-compliant BMP DIB and optional PNG-in-ICO frames."""
     count = len(sizes)
     header = struct.pack("<HHH", 0, 1, count)
     dir_size = 6 + count * 16
@@ -95,12 +96,14 @@ def _build_ico_bytes(sizes: list[tuple[int, int]], *, png_sizes: set[int] = froz
     cur_offset = dir_size
     for w, h in sizes:
         if w in png_sizes or w >= 256 or h >= 256:
-            # Valid minimal PNG header + IHDR (sufficient for IHDR width/height inspection)
-            ihdr_data = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-            payload = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr_data)) + b"IHDR" + ihdr_data + b"\x00\x00\x00\x00"
+            payload = png_io.write_png(None, png_io.PngImage(width=w, height=h, pixels=bytes(w * h * 4)))
         else:
-            # Minimal BITMAPINFOHEADER stub (40 bytes)
-            payload = struct.pack("<IIIHHIIIIII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+            # Spec-compliant 32bpp BITMAPINFOHEADER (40 bytes) + XOR RGBA pixel bitmap + AND mask
+            xor_bytes = bytes(w * h * 4)
+            and_stride = ((w + 31) // 32) * 4
+            and_bytes = bytes(and_stride * h)
+            dib_hdr = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(xor_bytes) + len(and_bytes), 0, 0, 0, 0)
+            payload = dib_hdr + xor_bytes + and_bytes
         wb = 0 if w >= 256 else w
         hb = 0 if h >= 256 else h
         entries.extend(struct.pack("<BBBBHHII", wb, hb, 0, 0, 1, 32, len(payload), cur_offset))
@@ -355,6 +358,26 @@ class AudioGateV240Tests(unittest.TestCase):
 
             fail_diags, _ = audio_gate.check_audio_gate(root, pass_cfg, ffmpeg_runner=loud_runner)
             self.assertEqual([d.code for d in fail_diags], ["AUD009", "AUD009"])
+
+            # Oversized asset must be skipped by SHA-256 ledger hashing and ffmpeg LUFS pass
+            called_oversized: list[list[str]] = []
+            ledger = root / "game/assets/audio/ledger.json"
+            ledger.write_text(json.dumps({"game/assets/audio/bgm/theme.wav": "0" * 64}), encoding="utf-8")
+            oversized_cfg = audio_gate.AudioGateConfig(
+                audio_dirs=("game/assets/audio",),
+                max_file_size_bytes=64,
+                sha256_ledger_path="game/assets/audio/ledger.json",
+                check_ffmpeg_lufs=True,
+                min_integrated_lufs=-20.0,
+            )
+            ov_diags, ov_stats = audio_gate.check_audio_gate(
+                root,
+                oversized_cfg,
+                ffmpeg_runner=lambda cmd: (called_oversized.append(cmd) or (0, "I: -16.0 LUFS")),
+            )
+            self.assertEqual([d.code for d in ov_diags], ["AUD005"])
+            self.assertEqual(called_oversized, [])
+            self.assertEqual(ov_stats["lufsFilesAnalyzed"], 0)
 
 
 class UiThemeGateV240Tests(unittest.TestCase):
@@ -620,6 +643,25 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
             self.assertEqual([c for c, _ in by_file["game/assets/ui/panel_flat.png.import"]], ["UIB011"])
             self.assertNotIn("game/assets/ui/panel_good.png.import", by_file)
 
+            # Negative 9-slice margins must emit UIB001 cleanly without crashing pixel craft checks
+            neg_cfg = ui_chrome_gate.UiChromeGateConfig(
+                resource_dirs=("game/ui",),
+                nine_slice_assets=(
+                    ui_chrome_gate.NineSliceAssetSpec(
+                        rel_path="game/assets/ui/panel_good.png",
+                        margin_left=-10,
+                        margin_top=4,
+                        margin_right=4,
+                        margin_bottom=4,
+                    ),
+                ),
+                min_edge_visibility_delta=20.0,
+                max_symmetry_diff=8.0,
+                min_ornament_clearance_px=2,
+            )
+            neg_diags, _ = ui_chrome_gate.check_ui_chrome_gate(root, neg_cfg)
+            self.assertEqual([d.code for d in neg_diags], ["UIB001"])
+
     def test_uil005_scroll_margin_right_and_uil006_raw_create_tween(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -630,6 +672,7 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
                 '    void Build() {\n'
                 '        var sc = new ScrollContainer();\n'
                 '        var mc = new MarginContainer();\n'
+                '        sc.AddChild(mc);\n'
                 '        mc.AddThemeConstantOverride("margin_right", 8);\n'
                 '        mc.AddThemeConstantOverride(\n'
                 '            "margin_right",\n'
@@ -637,6 +680,8 @@ class UiChromeAndLayoutV240Tests(unittest.TestCase):
                 '        );\n'
                 '        mc.AddThemeConstantOverride("margin_right", 16);\n'
                 '        mc.AddThemeConstantOverride("margin_right", 4); // ui-layout:ignore\n'
+                '        var footer = new MarginContainer();\n'
+                '        footer.AddThemeConstantOverride("margin_right", 4);\n'
                 '        var tw = CreateTween();\n'
                 '    }\n'
                 '}\n',
@@ -720,11 +765,21 @@ class L10nBannedPatternsAndExportIconsTests(unittest.TestCase):
             ])
             self.assertIn("Remove draft TODO marker", diags[0].message)
 
+            # Configured banned_patterns without a manifest must raise instead of silently passing
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization_hygiene.check_localization_hygiene(root, None, cfg)
+
     def test_exp004_ico_parser_and_project_godot_brand_icons(self) -> None:
         valid_ico = _build_ico_bytes([(16, 16), (32, 32), (48, 48), (256, 256)])
         self.assertEqual(export_hygiene_gate.parse_ico_resolutions(valid_ico), [(16, 16), (32, 32), (48, 48), (256, 256)])
         self.assertIsNone(export_hygiene_gate.parse_ico_resolutions(b"BAD"))
         self.assertIsNone(export_hygiene_gate.parse_ico_resolutions(valid_ico[:12]))
+        # Reject broken 1-byte garbage frame payloads and header-only BMP stubs
+        garbage_ico = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, 1, 22) + b"\x00"
+        self.assertIsNone(export_hygiene_gate.parse_ico_resolutions(garbage_ico))
+        stub_hdr = struct.pack("<IiiHHIIiiII", 40, 16, 32, 1, 32, 0, 0, 0, 0, 0, 0)
+        stub_ico = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(stub_hdr), 22) + stub_hdr
+        self.assertIsNone(export_hygiene_gate.parse_ico_resolutions(stub_ico))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -805,6 +860,21 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(config.ConfigError, "ffmpeg_missing_behavior"):
                 config.load_config(root)
 
+            # Reject path-escaping or absolute expected_files in [suites.<name>]
+            self._write_base_toml(
+                root,
+                '[suites.escape]\ncommand = ["{python}", "-c", "pass"]\nout_dir = "artifacts/run"\nexpected_files = ["../../README.md"]\n',
+            )
+            with self.assertRaisesRegex(config.ConfigError, "contained relative path"):
+                config.load_config(root)
+
+            self._write_base_toml(
+                root,
+                '[suites.abs]\ncommand = ["{python}", "-c", "pass"]\nout_dir = "artifacts/run"\nexpected_files = ["/tmp/evil.txt"]\n',
+            )
+            with self.assertRaisesRegex(config.ConfigError, "contained relative path"):
+                config.load_config(root)
+
     def test_cli_run_suite_list_and_custom_command_suite_with_expected_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -851,6 +921,19 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             self.assertNotEqual(rc_fail, 0)
             self.assertIn("summary.json", err_buf.getvalue())
 
+            # 4. expected_files without out_dir (neither TOML nor --out-dir) fails instead of silently skipping
+            self._write_base_toml(
+                root,
+                '[suites.no_out]\n'
+                'command = ["{python}", "-c", "pass"]\n'
+                'expected_files = ["summary.json"]\n',
+            )
+            err_buf2 = io.StringIO()
+            with redirect_stderr(err_buf2):
+                rc_no_out = cli.main(["--root", str(root), "run-suite", "no_out"])
+            self.assertNotEqual(rc_no_out, 0)
+            self.assertIn("out_dir", err_buf2.getvalue())
+
     def test_cli_run_suite_nunit_category_and_filter_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -890,10 +973,12 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             ):
                 rc1 = cli.main(["--root", str(root), "run-suite", "balance", "--env", "EXTRA_FLAG=1"])
                 rc2 = cli.main(["--root", str(root), "run-suite", "targeted"])
+                rc3 = cli.main(["--root", str(root), "run-suite", "targeted", "--build"])
 
             self.assertEqual(rc1, 0)
             self.assertEqual(rc2, 0)
-            self.assertEqual(len(recorded), 2)
+            self.assertEqual(rc3, 0)
+            self.assertEqual(len(recorded), 3)
             cmd1, env1, _ = recorded[0]
             self.assertIn("Category=BalanceSoak", cmd1)
             self.assertEqual(env1.get("EXTRA_FLAG"), "1")
@@ -901,6 +986,9 @@ class DeclarativeRunSuiteAndTomlIntegrationTests(unittest.TestCase):
             cmd2, _, _ = recorded[1]
             self.assertIn("FullyQualifiedName~CombatMath", cmd2)
             self.assertIn("--no-build", cmd2)
+            cmd3, _, _ = recorded[2]
+            self.assertIn("FullyQualifiedName~CombatMath", cmd3)
+            self.assertNotIn("--no-build", cmd3)
 
     def test_toml_full_v240_gate_config_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

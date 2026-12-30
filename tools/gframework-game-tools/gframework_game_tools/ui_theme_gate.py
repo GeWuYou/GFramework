@@ -85,16 +85,16 @@ class UiThemeGateConfig:
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
     source_dirs: tuple[str, ...] = ()
     tokens_file: str | None = None
-    tokens_files: tuple[str, ...] = ()
     theme_facade_files: tuple[str, ...] = ()
     style_facade_files: tuple[str, ...] = ()
     forbid_inline_colors: bool = False
     color_allowlist: tuple[str, ...] = ()
-    color_allowlist_prefixes: tuple[str, ...] = ()
-    color_denylist: tuple[str, ...] = ()
     check_cs_variations: bool = False
     forbid_reduced_motion_false: bool = False
-    # Optional additive rules UIT007..UIT012 (all disabled by default)
+    # Optional additive rules UIT007..UIT012 and v2.4.0 expansions (appended for positional compatibility)
+    tokens_files: tuple[str, ...] = ()
+    color_allowlist_prefixes: tuple[str, ...] = ()
+    color_denylist: tuple[str, ...] = ()
     require_empty_panel_variation: bool = False
     required_variations: tuple[str, ...] = ()
     forbid_system_font: bool = False

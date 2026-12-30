@@ -69,14 +69,26 @@ def run_nunit_category_suite(
     if not effective_filter:
         raise ToolError("NUnit test category or filter expression must not be empty.")
 
+    if expected_files and out_dir is None:
+        raise ToolError("expected_files requires a non-empty out_dir.")
     run_env = dict(environment)
     resolved_out: Path | None = None
+    contained_expected: list[tuple[str, Path]] = []
     if out_dir is not None:
         resolved = out_dir.expanduser()
         resolved_out = (root / resolved).resolve() if not resolved.is_absolute() else resolved.resolve()
         resolved_out.mkdir(parents=True, exist_ok=True)
         for name in expected_files:
-            (resolved_out / name).unlink(missing_ok=True)
+            norm_name = name.replace("\\", "/")
+            rel_part = Path(norm_name)
+            if not norm_name.strip() or rel_part.is_absolute() or norm_name.startswith("/") or ".." in rel_part.parts:
+                raise ToolError(f"expected_files entry {name!r} must be a relative path inside {resolved_out}.")
+            target_path = (resolved_out / rel_part).resolve()
+            if not target_path.is_relative_to(resolved_out) or target_path == resolved_out:
+                raise ToolError(f"expected_files entry {name!r} resolves outside out_dir {resolved_out}.")
+            contained_expected.append((name, target_path))
+        for _name, target_path in contained_expected:
+            target_path.unlink(missing_ok=True)
         if report_dir_env:
             run_env[report_dir_env] = str(resolved_out)
 
@@ -114,8 +126,8 @@ def run_nunit_category_suite(
         if require_executed_tests:
             _verify_trx_executed_tests(results_dir / trx_name, suite_label)
 
-    if resolved_out is not None and expected_files:
-        missing = [name for name in expected_files if not (resolved_out / name).is_file()]
+    if contained_expected:
+        missing = [name for name, target_path in contained_expected if not target_path.is_file()]
         if missing:
             raise ToolError(f"{suite_label} completed without expected report file(s) in {resolved_out}: {', '.join(missing)}")
     return resolved_out

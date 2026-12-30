@@ -153,7 +153,7 @@ def _check_nine_slice_pixel_craft(
 ) -> None:
     w, h, px = img.width, img.height, img.pixels
     ml, mt, mr, mb = spec.margin_left, spec.margin_top, spec.margin_right, spec.margin_bottom
-    if ml + mr >= w or mt + mb >= h:
+    if ml < 0 or mt < 0 or mr < 0 or mb < 0 or ml + mr >= w or mt + mb >= h:
         return
 
     # 1. Edge visibility delta (4-edge border contrast vs center fill)
@@ -273,14 +273,15 @@ def _check_nine_slice_assets(
         except ValueError as exc:
             diags.append(UiChromeDiagnostic(spec.rel_path, 1, "UIB001", f"Invalid PNG asset: {exc}"))
             continue
-        if (
+        margins_invalid = (
             spec.margin_left < 0
             or spec.margin_top < 0
             or spec.margin_right < 0
             or spec.margin_bottom < 0
             or spec.margin_left + spec.margin_right >= img.width
             or spec.margin_top + spec.margin_bottom >= img.height
-        ):
+        )
+        if margins_invalid:
             diags.append(UiChromeDiagnostic(
                 spec.rel_path,
                 1,
@@ -294,7 +295,8 @@ def _check_nine_slice_assets(
                 "UIB002",
                 f"Outer 1px border contains opaque pixels (alpha > {cfg.alpha_bleed_threshold}); add 1px transparent padding to avoid edge clipping.",
             ))
-        _check_nine_slice_pixel_craft(spec, img, cfg, diags)
+        if not margins_invalid:
+            _check_nine_slice_pixel_craft(spec, img, cfg, diags)
     return checked
 
 

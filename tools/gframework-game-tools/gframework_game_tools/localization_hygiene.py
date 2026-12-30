@@ -693,7 +693,11 @@ def check_localization_hygiene(
     cs_files = _check_cs_ui_literals(root, cfg, diags)
     po_entries = _check_po_hygiene(root, manifest_path, diags) if cfg.check_po_whitespace_parity else 0
     manifest: LocalizationManifest | None = None
-    if manifest_path is not None and (cfg.check_orphan_po_keys or cfg.banned_patterns):
+    if cfg.check_orphan_po_keys or cfg.banned_patterns:
+        if manifest_path is None:
+            raise LocalizationConfigError(
+                "Configured check_orphan_po_keys / banned_patterns require a valid localization manifest path."
+            )
         manifest = load_manifest(manifest_path)
     orphan_stats: dict[str, int] = {}
     if cfg.check_orphan_po_keys and manifest is not None:

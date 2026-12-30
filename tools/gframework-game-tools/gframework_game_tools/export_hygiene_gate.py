@@ -383,10 +383,73 @@ def _check_pck_file(
     return len(spans)
 
 
+_VALID_BMP_HEADER_SIZES: frozenset[int] = frozenset({40, 52, 56, 108, 124})
+_VALID_BMP_BPPS: frozenset[int] = frozenset({1, 4, 8, 16, 24, 32})
+_VALID_PNG_BIT_DEPTHS: frozenset[int] = frozenset({1, 2, 4, 8, 16})
+_VALID_PNG_COLOR_TYPES: frozenset[int] = frozenset({0, 2, 3, 4, 6})
+
+
+def _parse_ico_png_frame(payload: bytes) -> tuple[int, int] | None:
+    if len(payload) < 33 or payload[:8] != _PNG_SIG:
+        return None
+    pos = 8
+    png_w = png_h = 0
+    seen_ihdr = seen_idat = seen_iend = False
+    while pos + 12 <= len(payload):
+        chunk_len = struct.unpack_from(">I", payload, pos)[0]
+        chunk_type = payload[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + chunk_len
+        if data_end + 4 > len(payload):
+            return None
+        if chunk_type == b"IHDR":
+            if seen_ihdr or chunk_len != 13:
+                return None
+            png_w, png_h, bit_depth, color_type = struct.unpack_from(">IIBB", payload, data_start)
+            if png_w <= 0 or png_h <= 0 or bit_depth not in _VALID_PNG_BIT_DEPTHS or color_type not in _VALID_PNG_COLOR_TYPES:
+                return None
+            seen_ihdr = True
+        elif chunk_type == b"IDAT":
+            if not seen_ihdr:
+                return None
+            seen_idat = True
+        elif chunk_type == b"IEND":
+            if chunk_len != 0 or not seen_ihdr:
+                return None
+            seen_iend = True
+            break
+        pos = data_end + 4
+    if not (seen_ihdr and seen_idat and seen_iend):
+        return None
+    return int(png_w), int(png_h)
+
+
+def _parse_ico_bmp_frame(payload: bytes) -> tuple[int, int] | None:
+    if len(payload) < 40:
+        return None
+    bi_size, bi_width, bi_height, bi_planes, bi_bpp, bi_compression = struct.unpack_from("<IiiHHI", payload, 0)
+    if bi_size not in _VALID_BMP_HEADER_SIZES or bi_size > len(payload):
+        return None
+    if bi_width <= 0 or bi_height == 0 or (abs(bi_height) % 2) != 0:
+        return None
+    if bi_planes != 1 or bi_bpp not in _VALID_BMP_BPPS:
+        return None
+    frame_h = abs(bi_height) // 2
+    if frame_h <= 0:
+        return None
+    if bi_compression == 0:
+        # Uncompressed BI_RGB frame must hold at least the XOR pixel bitmap bytes
+        xor_row_bytes = ((bi_width * bi_bpp + 31) // 32) * 4
+        if len(payload) < bi_size + (xor_row_bytes * frame_h):
+            return None
+    return int(bi_width), int(frame_h)
+
+
 def parse_ico_resolutions(ico_bytes: bytes) -> list[tuple[int, int]] | None:
     """Parse a Windows .ico binary container into ``[(width, height), ...]`` frame dimensions.
 
-    Returns ``None`` when the header is invalid or any directory/frame span is truncated.
+    Validates each embedded PNG or BMP/DIB frame structure and returns ``None`` when the header,
+    directory span, or any frame payload is malformed, unknown, or truncated.
     """
     if len(ico_bytes) < 6:
         return None
@@ -399,19 +462,16 @@ def parse_ico_resolutions(ico_bytes: bytes) -> list[tuple[int, int]] | None:
     frames: list[tuple[int, int]] = []
     for idx in range(count):
         off = 6 + idx * 16
-        w_byte, h_byte, _colors, _res, _planes, _bpp, size_bytes, img_offset = struct.unpack_from(
+        _w_byte, _h_byte, _colors, _res, _planes, _bpp, size_bytes, img_offset = struct.unpack_from(
             "<BBBBHHII", ico_bytes, off
         )
         if size_bytes == 0 or img_offset < dir_end or img_offset + size_bytes > len(ico_bytes):
             return None
-        w = 256 if w_byte == 0 else w_byte
-        h = 256 if h_byte == 0 else h_byte
         payload = ico_bytes[img_offset : img_offset + size_bytes]
-        if len(payload) >= 24 and payload[:8] == _PNG_SIG and payload[12:16] == b"IHDR":
-            png_w, png_h = struct.unpack_from(">II", payload, 16)
-            if png_w > 0 and png_h > 0:
-                w, h = int(png_w), int(png_h)
-        frames.append((w, h))
+        dims = _parse_ico_png_frame(payload) if payload[:8] == _PNG_SIG else _parse_ico_bmp_frame(payload)
+        if dims is None:
+            return None
+        frames.append(dims)
     return frames
 
 

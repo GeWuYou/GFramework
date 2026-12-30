@@ -304,6 +304,8 @@ def run_check_l10n_hygiene(
         or bool(hyg.manifest)
         or bool(cfg.gates.localization.manifest)
         or cfg.paths.localization_manifest_explicit
+        or hyg.check_orphan_po_keys
+        or bool(hyg.banned_patterns)
     )
     manifest_path = (
         (manifest if manifest.is_absolute() else cfg.root / manifest).resolve()

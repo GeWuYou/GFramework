@@ -44,7 +44,17 @@ _METHOD_HEADER_RE = re.compile(
 _CONTROL_KEYWORDS = frozenset({"if", "for", "foreach", "while", "switch", "catch", "using", "lock"})
 _SCROLL_CLASS_RE = re.compile(r"\bScrollContainer\b")
 _MARGIN_CLASS_RE = re.compile(r"\bMarginContainer\b")
-_MARGIN_RIGHT_CALL_RE = re.compile(r'\bAddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)')
+_SCROLL_INHERIT_RE = re.compile(r"\bclass\s+[A-Za-z_]\w*\s*:\s*ScrollContainer\b")
+_SCROLL_DECL_RE = re.compile(
+    r"(?:\bScrollContainer\??\s+([A-Za-z_]\w*)\b|\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+ScrollContainer\b)"
+)
+_MARGIN_DECL_RE = re.compile(
+    r"(?:\bMarginContainer\??\s+([A-Za-z_]\w*)\b|\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+MarginContainer\b)"
+)
+_ADD_CHILD_CALL_RE = re.compile(r"(?:([A-Za-z_]\w*)\s*\.\s*)?AddChild\s*\(\s*([A-Za-z_]\w*)\s*[,)]")
+_MARGIN_RIGHT_RECV_CALL_RE = re.compile(
+    r'\b([A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
+)
 _RAW_CREATE_TWEEN_RE = re.compile(r"\bCreateTween\s*\(")
 
 
@@ -417,21 +427,43 @@ def _scan_cs_file(
     if cfg is not None and cfg.check_modal_input_guards:
         _scan_cs_modal_input_guards(rel, raw, clean, cfg, diags)
 
-    # UIL005: C# ScrollContainer inner MarginContainer right-padding scanner
+    # UIL005: C# ScrollContainer inner MarginContainer right-padding scanner (receiver-scoped)
     if cfg is not None and cfg.min_cs_scroll_inner_right_padding is not None:
         if _SCROLL_CLASS_RE.search(clean) and _MARGIN_CLASS_RE.search(clean):
-            for match in _MARGIN_RIGHT_CALL_RE.finditer(clean):
-                pad = int(match.group(1))
-                if pad < cfg.min_cs_scroll_inner_right_padding:
-                    line_no = clean.count("\n", 0, match.start()) + 1
-                    if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+            scroll_vars = {
+                m.group(1) or m.group(2)
+                for m in _SCROLL_DECL_RE.finditer(clean)
+                if (m.group(1) or m.group(2))
+            }
+            margin_vars = {
+                m.group(1) or m.group(2)
+                for m in _MARGIN_DECL_RE.finditer(clean)
+                if (m.group(1) or m.group(2))
+            }
+            inherits_scroll = bool(_SCROLL_INHERIT_RE.search(clean))
+            inner_margin_vars: set[str] = set()
+            for am in _ADD_CHILD_CALL_RE.finditer(clean):
+                parent_var, child_var = am.group(1), am.group(2)
+                if child_var not in margin_vars:
+                    continue
+                if parent_var in scroll_vars or (inherits_scroll and parent_var in (None, "this")):
+                    inner_margin_vars.add(child_var)
+            if inner_margin_vars:
+                for match in _MARGIN_RIGHT_RECV_CALL_RE.finditer(clean):
+                    recv = match.group(1)
+                    if recv not in inner_margin_vars:
                         continue
-                    diags.append(UiLayoutDiagnostic(
-                        rel,
-                        line_no,
-                        "UIL005",
-                        f"ScrollContainer inner MarginContainer margin_right ({pad}px) is below minimum {cfg.min_cs_scroll_inner_right_padding}px (scrollbar clearance).",
-                    ))
+                    pad = int(match.group(2))
+                    if pad < cfg.min_cs_scroll_inner_right_padding:
+                        line_no = clean.count("\n", 0, match.start()) + 1
+                        if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+                            continue
+                        diags.append(UiLayoutDiagnostic(
+                            rel,
+                            line_no,
+                            "UIL005",
+                            f"ScrollContainer inner MarginContainer '{recv}' margin_right ({pad}px) is below minimum {cfg.min_cs_scroll_inner_right_padding}px (scrollbar clearance).",
+                        ))
 
     # UIL006: Raw CreateTween() guard outside configured UI motion facade files
     if cfg is not None and cfg.forbid_raw_create_tween:

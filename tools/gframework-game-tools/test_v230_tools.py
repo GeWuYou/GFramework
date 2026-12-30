@@ -719,9 +719,54 @@ class ExtraRulesAndPromotedStaticGatesTests(unittest.TestCase):
         self.assertEqual(__version__, "2.4.0")
 
     def test_positional_backward_compatibility_for_extended_dataclasses(self) -> None:
-        th = ui_theme_gate.UiThemeGateConfig(("game",), ("game/t.tres",), 0, 12)
+        # Full v2.3.x positional constructor compatibility for UiThemeGateConfig (all 14 pre-v2.4.0 args)
+        th = ui_theme_gate.UiThemeGateConfig(
+            ("game",),
+            ("game/t.tres",),
+            0,
+            12,
+            ("/obj/",),
+            ("game/ui",),
+            "game/ui/Tokens.cs",
+            ("game/ui/ThemeFacade.cs",),
+            ("game/ui/StyleFacade.cs",),
+            True,
+            ("game/ui/Allowed.cs",),
+            True,
+            True,
+        )
         self.assertEqual(th.scene_dirs, ("game",))
-        self.assertEqual(th.tokens_file, None)
+        self.assertEqual(th.tokens_file, "game/ui/Tokens.cs")
+        self.assertEqual(th.theme_facade_files, ("game/ui/ThemeFacade.cs",))
+        self.assertEqual(th.style_facade_files, ("game/ui/StyleFacade.cs",))
+        self.assertTrue(th.forbid_inline_colors)
+        self.assertEqual(th.color_allowlist, ("game/ui/Allowed.cs",))
+        self.assertTrue(th.check_cs_variations)
+        self.assertTrue(th.forbid_reduced_motion_false)
+
+        # Full v2.3.x positional constructor compatibility for UiThemeConfig (all 17 pre-v2.4.0 args)
+        th_cfg = config.UiThemeConfig(
+            True,
+            ("game",),
+            ("game/t.tres",),
+            0,
+            12,
+            ("game/allow.tscn",),
+            ("THEME001",),
+            ("scripts/hook.py:rule",),
+            ("game/ui",),
+            "game/ui/Tokens.cs",
+            ("game/ui/ThemeFacade.cs",),
+            ("game/ui/StyleFacade.cs",),
+            True,
+            ("game/ui/Allowed.cs",),
+            True,
+            True,
+        )
+        self.assertEqual(th_cfg.theme_facade_files, ("game/ui/ThemeFacade.cs",))
+        self.assertEqual(th_cfg.style_facade_files, ("game/ui/StyleFacade.cs",))
+        self.assertTrue(th_cfg.forbid_inline_colors)
+        self.assertTrue(th_cfg.forbid_reduced_motion_false)
 
         ch = ui_chrome_gate.UiChromeGateConfig(("game",), (), ("req.png",), 16)
         self.assertEqual(ch.required_assets, ("req.png",))

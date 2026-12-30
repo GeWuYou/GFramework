@@ -909,6 +909,18 @@ def _parse_suites(raw: Mapping[str, Any]) -> dict[str, SuiteConfig]:
         if "env" in tbl:
             for ek, ev in _expect_table(tbl["env"], f"{label}.env").items():
                 env_map[_expect_str(ek, f"{label}.env key")] = _expect_str(ev, f"{label}.env.{ek}", allow_empty=True)
+        expected_files = (
+            _expect_str_tuple(tbl["expected_files"], f"{label}.expected_files", allow_single_str=True)
+            if "expected_files" in tbl
+            else ()
+        )
+        for ef_idx, ef_raw in enumerate(expected_files):
+            ef_norm = ef_raw.replace("\\", "/")
+            ef_path = Path(ef_norm)
+            if ef_path.is_absolute() or ef_norm.startswith("/") or ".." in ef_path.parts or not ef_norm.strip():
+                raise ConfigError(
+                    f"[{label}.expected_files[{ef_idx}]] must be a contained relative path inside out_dir (got {ef_raw!r})."
+                )
         suites[name] = SuiteConfig(
             name=name,
             category=category,
@@ -920,7 +932,7 @@ def _parse_suites(raw: Mapping[str, Any]) -> dict[str, SuiteConfig]:
             env=env_map,
             out_dir=_expect_optional_str(tbl.get("out_dir"), f"{label}.out_dir"),
             report_dir_env=_expect_optional_str(tbl.get("report_dir_env"), f"{label}.report_dir_env"),
-            expected_files=_expect_str_tuple(tbl["expected_files"], f"{label}.expected_files", allow_single_str=True) if "expected_files" in tbl else (),
+            expected_files=expected_files,
             timeout=_expect_int(tbl.get("timeout", 300), f"{label}.timeout", min_value=1),
             verify_trx=_expect_bool(tbl.get("verify_trx", True), f"{label}.verify_trx"),
             description=_expect_str(tbl.get("description", ""), f"{label}.description", allow_empty=True),

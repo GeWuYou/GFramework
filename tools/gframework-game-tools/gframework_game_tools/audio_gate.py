@@ -368,10 +368,16 @@ def _inspect_wav_spectral(
             ))
 
 
+def _hash_file_chunked(path: Path) -> str:
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest().lower()
+
+
 def _check_sha256_ledger(
     root: Path,
     cfg: AudioGateConfig,
     discovered: set[str],
+    oversized: set[str],
     diags: list[AudioDiagnostic],
 ) -> int:
     if not cfg.sha256_ledger_path:
@@ -416,7 +422,16 @@ def _check_sha256_ledger(
         if not target.is_relative_to(resolved_root) or not target.is_file():
             diags.append(AudioDiagnostic(rel_path, "AUD008", f"Ledger audio asset '{rel_path}' is missing on disk."))
             continue
-        actual_hex = hashlib.sha256(target.read_bytes()).hexdigest().lower()
+        if rel_path in oversized:
+            continue
+        if target.stat().st_size > cfg.max_file_size_bytes:
+            diags.append(AudioDiagnostic(
+                rel_path,
+                "AUD005",
+                f"Audio asset size {target.stat().st_size} bytes exceeds budget {cfg.max_file_size_bytes} bytes.",
+            ))
+            continue
+        actual_hex = _hash_file_chunked(target)
         if actual_hex != expected_hex:
             diags.append(AudioDiagnostic(
                 rel_path,
@@ -438,6 +453,7 @@ def _check_ffmpeg_lufs(
     root: Path,
     cfg: AudioGateConfig,
     discovered: set[str],
+    oversized: set[str],
     diags: list[AudioDiagnostic],
     ffmpeg_runner: Callable[[list[str]], tuple[int, str]] | None = None,
 ) -> tuple[int, int]:
@@ -455,6 +471,8 @@ def _check_ffmpeg_lufs(
     exts = tuple(e.lower() if e.startswith(".") else f".{e.lower()}" for e in cfg.lufs_target_extensions)
     analyzed = 0
     for rel in sorted(discovered):
+        if rel in oversized:
+            continue
         path = root / rel
         if path.suffix.lower() not in exts:
             continue
@@ -793,6 +811,7 @@ def check_audio_gate(
     cfg = config or AudioGateConfig()
     diags: list[AudioDiagnostic] = []
     discovered: set[str] = set()
+    oversized: set[str] = set()
     wav_checked = 0
 
     for base in cfg.audio_dirs:
@@ -812,6 +831,7 @@ def check_audio_gate(
                 diags.append(AudioDiagnostic(rel, "AUD001", "Audio asset file is empty (0 bytes)."))
                 continue
             if size > cfg.max_file_size_bytes:
+                oversized.add(rel)
                 diags.append(AudioDiagnostic(
                     rel,
                     "AUD005",
@@ -825,8 +845,8 @@ def check_audio_gate(
                 _inspect_compressed_header(rel, path, diags)
 
     cues_checked, tracks_checked = _check_manifest(root, cfg, discovered, diags)
-    ledger_checked = _check_sha256_ledger(root, cfg, discovered, diags)
-    lufs_analyzed, ffmpeg_skipped = _check_ffmpeg_lufs(root, cfg, discovered, diags, ffmpeg_runner=ffmpeg_runner)
+    ledger_checked = _check_sha256_ledger(root, cfg, discovered, oversized, diags)
+    lufs_analyzed, ffmpeg_skipped = _check_ffmpeg_lufs(root, cfg, discovered, oversized, diags, ffmpeg_runner=ffmpeg_runner)
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:
         diags.extend(rule_fn(root, cfg))
