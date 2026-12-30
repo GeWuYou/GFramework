@@ -49,7 +49,10 @@ public sealed class GodotThreadedResourceLoader
 
     /// <summary>
     ///     异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度；
-    ///     对同一规范化路径的并发请求自动执行单飞去重，避免重复调用 <c>RequestLoad</c> 与竞争读取。
+    ///     对同一规范化路径且同为 <see cref="ResourceLoader.CacheMode.Reuse" /> 的并发请求自动执行单飞去重，
+    ///     避免重复调用 <c>RequestLoad</c> 与竞争读取；当并发请求携带不同的 <paramref name="cacheMode" />
+    ///     （如 <see cref="ResourceLoader.CacheMode.Replace" /> 或 <see cref="ResourceLoader.CacheMode.Ignore" />）时，
+    ///     会先等待在途加载完成以避免与 Godot 原生按路径索引的线程加载器冲突，再按所请求的 <paramref name="cacheMode" /> 发起独立加载。
     /// </summary>
     /// <typeparam name="TResource">期望的资源类型。</typeparam>
     /// <param name="resourcePath">目标资源路径（例如 <c>res://scenes/level.tscn</c>）。</param>
@@ -75,13 +78,66 @@ public sealed class GodotThreadedResourceLoader
         cancellationToken.ThrowIfCancellationRequested();
 
         var normalizedPath = NormalizeResourcePath(resourcePath);
-        var (inFlight, isOwner) = AcquireOrJoinInFlight(normalizedPath, progress);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (inFlight, isOwner, blockingLoad) = AcquireOrJoinInFlight(normalizedPath, cacheMode, progress);
+            if (blockingLoad is not null)
+            {
+                await WaitForIncompatibleInFlightAsync(blockingLoad, cancellationToken).ConfigureAwait(true);
+                continue;
+            }
+
+            var loaded = await ExecuteOrAwaitActiveLoadAsync(
+                inFlight!,
+                isOwner,
+                normalizedPath,
+                typeHint,
+                useSubThreads,
+                cacheMode,
+                progress,
+                cancellationToken).ConfigureAwait(true);
+
+            return ValidateLoadedResource<TResource>(normalizedPath, loaded, progress);
+        }
+    }
+
+    private static async Task WaitForIncompatibleInFlightAsync(
+        InFlightLoad blockingLoad,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            _ = await (cancellationToken.CanBeCanceled
+                ? blockingLoad.Task.WaitAsync(cancellationToken)
+                : blockingLoad.Task).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // 前序不兼容 cacheMode 的加载结束（失败或由其调用方取消）后路径槽位已释放，重试发起独立加载。
+        }
+    }
+
+    private async Task<object?> ExecuteOrAwaitActiveLoadAsync(
+        InFlightLoad activeLoad,
+        bool isOwner,
+        string normalizedPath,
+        string typeHint,
+        bool useSubThreads,
+        ResourceLoader.CacheMode cacheMode,
+        IProgress<GodotThreadedLoadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
         var released = 0;
         void ReleaseOnce()
         {
             if (Interlocked.Exchange(ref released, 1) == 0)
             {
-                ReleaseWaiter(normalizedPath, inFlight, progress);
+                ReleaseWaiter(normalizedPath, activeLoad, progress);
             }
         }
 
@@ -90,27 +146,24 @@ public sealed class GodotThreadedResourceLoader
             ? cancellationToken.Register(ReleaseOnce)
             : default;
 
-        object? loaded;
         await using (cancelRegistration.ConfigureAwait(true))
         {
             if (isOwner)
             {
-                _ = ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode);
+                _ = ExecuteSingleFlightLoadAsync(activeLoad, normalizedPath, typeHint, useSubThreads, cacheMode);
             }
 
             try
             {
-                loaded = await (cancellationToken.CanBeCanceled
-                    ? inFlight.Task.WaitAsync(cancellationToken)
-                    : inFlight.Task).ConfigureAwait(true);
+                return await (cancellationToken.CanBeCanceled
+                    ? activeLoad.Task.WaitAsync(cancellationToken)
+                    : activeLoad.Task).ConfigureAwait(true);
             }
             finally
             {
                 ReleaseOnce();
             }
         }
-
-        return ValidateLoadedResource<TResource>(normalizedPath, loaded, progress);
     }
 
     /// <summary>
@@ -223,22 +276,34 @@ public sealed class GodotThreadedResourceLoader
     internal static string NormalizeResourcePath(string resourcePath) =>
         resourcePath.Trim().Replace('\\', '/');
 
-    private (InFlightLoad Entry, bool IsOwner) AcquireOrJoinInFlight(
+    private static bool CanShareInFlight(
+        ResourceLoader.CacheMode existingCacheMode,
+        ResourceLoader.CacheMode requestedCacheMode) =>
+        existingCacheMode == ResourceLoader.CacheMode.Reuse &&
+        requestedCacheMode == ResourceLoader.CacheMode.Reuse;
+
+    private (InFlightLoad? Entry, bool IsOwner, InFlightLoad? BlockingLoad) AcquireOrJoinInFlight(
         string normalizedPath,
+        ResourceLoader.CacheMode cacheMode,
         IProgress<GodotThreadedLoadProgress>? progress)
     {
         lock (_inFlightLock)
         {
             if (_inFlight.TryGetValue(normalizedPath, out var existing) && !existing.IsFinished)
             {
-                existing.AddWaiter(progress);
-                return (existing, false);
+                if (CanShareInFlight(existing.CacheMode, cacheMode))
+                {
+                    existing.AddWaiter(progress);
+                    return (existing, false, null);
+                }
+
+                return (null, false, existing);
             }
 
-            var created = new InFlightLoad();
+            var created = new InFlightLoad(cacheMode);
             created.AddWaiter(progress);
             _inFlight[normalizedPath] = created;
-            return (created, true);
+            return (created, true, null);
         }
     }
 
@@ -414,13 +479,16 @@ public sealed class GodotThreadedResourceLoader
         return previousMax > finite ? previousMax : finite;
     }
 
-    private sealed class InFlightLoad
+    private sealed class InFlightLoad(ResourceLoader.CacheMode cacheMode)
     {
         private readonly TaskCompletionSource<object?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Lock _progressLock = new();
         private readonly List<IProgress<GodotThreadedLoadProgress>> _subscribers = [];
         private int _waiterCount;
         private bool _finished;
+
+        /// <summary>获取本次单飞加载请求所使用的资源缓存模式。</summary>
+        public ResourceLoader.CacheMode CacheMode { get; } = cacheMode;
 
         /// <summary>获取本次单飞加载的内部取消令牌源。</summary>
         public CancellationTokenSource Cts { get; } = new();

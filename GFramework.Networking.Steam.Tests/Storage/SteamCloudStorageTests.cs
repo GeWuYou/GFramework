@@ -245,6 +245,104 @@ public sealed partial class SteamCloudStorageTests
         });
     }
 
+    /// <summary>
+    ///     验证 Steam 主线程调度超时时，<see cref="SteamworksRemoteStorage" /> 将失败传播为 <see cref="IOException" />
+    ///     而非吞掉为 <see langword="false" />/<see langword="null" />：
+    ///     不会令 <see cref="SteamCloudStorage.ReadAsync{T}" />/<see cref="SteamCloudStorage.ReadSnapshotAsync" /> 误抛 <see cref="FileNotFoundException" />，
+    ///     不会令 <see cref="SteamCloudStorage.TryCreateSnapshotAsync" /> 误判缺失并覆盖现有存档，
+    ///     同时正常排空下对真实不存在的文件仍保持抛出 <see cref="FileNotFoundException" />。
+    /// </summary>
+    [Test]
+    public void SteamworksRemoteStorage_WhenMainThreadDispatchTimesOut_ShouldThrowIOExceptionAndNeverOverwriteOrReportMissing()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        dispatcher.BindCurrentThread();
+        var backing = new InMemorySteamRemoteStorage();
+        var originalBytes = Encoding.UTF8.GetBytes("{\"slot\":1,\"hp\":100}");
+        Assert.That(backing.WriteAllBytes("saves/slot1.json", originalBytes), Is.True);
+
+        var remote = new SteamworksRemoteStorage(
+            static () => true,
+            log: null,
+            mainThreadDispatcher: dispatcher,
+            operationTimeout: TimeSpan.FromMilliseconds(40),
+            innerOperations: backing);
+        var storage = new SteamCloudStorage(remote, keyPrefix: "saves");
+
+        // 后台线程发起调用，但已绑定的主线程不排空队列，迫使主线程封送超时。
+        var readEx = Task.Run(() => Assert.ThrowsAsync<IOException>(() => storage.ReadAsync<string>("slot1.json")))
+            .GetAwaiter().GetResult();
+        var readSnapEx = Task.Run(() => Assert.ThrowsAsync<IOException>(() => storage.ReadSnapshotAsync("slot1.json")))
+            .GetAwaiter().GetResult();
+        var createEx = Task.Run(() => Assert.ThrowsAsync<IOException>(() =>
+                storage.TryCreateSnapshotAsync("slot1.json", new StorageSnapshot(Encoding.UTF8.GetBytes("OVERWRITE")))))
+            .GetAwaiter().GetResult();
+        var deleteEx = Task.Run(() => Assert.ThrowsAsync<IOException>(() => storage.DeleteAsync("slot1.json")))
+            .GetAwaiter().GetResult();
+        var existsEx = Task.Run(() => Assert.ThrowsAsync<IOException>(() => storage.ExistsAsync("slot1.json")))
+            .GetAwaiter().GetResult();
+
+        // 排空此前因超时被原子放弃的排队项，确保后续主线程调用正常工作且原存档完好无损。
+        dispatcher.Drain();
+        var missingEx = Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<string>("confirmed-missing.json"))
+            .GetAwaiter().GetResult();
+        var persistedBytes = backing.ReadAllBytes("saves/slot1.json");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(readEx, Is.TypeOf<IOException>());
+            Assert.That(readSnapEx, Is.TypeOf<IOException>());
+            Assert.That(createEx, Is.TypeOf<IOException>());
+            Assert.That(deleteEx, Is.TypeOf<IOException>());
+            Assert.That(existsEx, Is.TypeOf<IOException>());
+            Assert.That(missingEx, Is.TypeOf<FileNotFoundException>());
+            Assert.That(persistedBytes, Is.EqualTo(originalBytes));
+        });
+    }
+
+    /// <summary>
+    ///     验证后台线程与 Steam 主线程并发通过共享 <see cref="SteamworksRemoteStorage" /> 调用
+    ///     <see cref="SteamCloudStorage.TryCreateSnapshotAsync" /> 时不会发生交叉持锁死锁，且仍保持严格排他建档语义。
+    /// </summary>
+    [Test]
+    public void SteamCloudStorage_TryCreateSnapshotAsync_ConcurrentMainThreadAndBackground_ShouldNotDeadlockAndRemainExclusive()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        dispatcher.BindCurrentThread();
+        var backing = new InMemorySteamRemoteStorage();
+        var remote = new SteamworksRemoteStorage(
+            static () => true,
+            log: null,
+            mainThreadDispatcher: dispatcher,
+            operationTimeout: TimeSpan.FromSeconds(5),
+            innerOperations: backing);
+
+        var storageMain = new SteamCloudStorage(remote, keyPrefix: "race");
+        var storageBg = new SteamCloudStorage(remote, keyPrefix: "race");
+        var mainSnap = new StorageSnapshot(Encoding.UTF8.GetBytes("from-main-thread"));
+        var bgSnap = new StorageSnapshot(Encoding.UTF8.GetBytes("from-bg-thread"));
+
+        // 1. 后台线程先发起 TryCreateSnapshotAsync 并阻塞在等待 Steam 主线程排空。
+        var bgTask = Task.Run(() => storageBg.TryCreateSnapshotAsync("slot.bin", bgSnap));
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+
+        // 2. 在主线程排空前，主线程自身也调用 TryCreateSnapshotAsync；若后台线程跨调度持锁此处将死锁。
+        var mainCreated = storageMain.TryCreateSnapshotAsync("slot.bin", mainSnap).GetAwaiter().GetResult();
+
+        // 3. 主线程随后排空队列，后台线程的原子建档在主线程看到文件已存在并干净返回 false，不覆写主线程写入。
+        dispatcher.Drain();
+        Assert.That(bgTask.Wait(TimeSpan.FromSeconds(3)), Is.True);
+        var bgCreated = bgTask.GetAwaiter().GetResult();
+        var persisted = storageMain.ReadSnapshotAsync("slot.bin").GetAwaiter().GetResult();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mainCreated, Is.True);
+            Assert.That(bgCreated, Is.False);
+            Assert.That(persisted.Fingerprint, Is.EqualTo(mainSnap.Fingerprint));
+        });
+    }
+
     private sealed class FailingDeleteRemoteStorage : ISteamRemoteStorage
     {
         private readonly InMemorySteamRemoteStorage _inner = new();

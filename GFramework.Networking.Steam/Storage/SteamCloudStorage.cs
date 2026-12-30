@@ -122,7 +122,14 @@ public sealed class SteamCloudStorage(
         var resolvedKey = ResolveKey(key);
         var payload = snapshot.ToArray();
 
-        // 在进程内按共享后端实例串行化“存在性检查 -> 首次写入”，避免多包装实例并发排他建档竞态。
+        // SteamworksRemoteStorage 需要跨线程封送至 Steam 主线程执行，绝不在等待主线程期间持有进程内互斥锁，
+        // 改为将“可用性检查 + 存在性检查 + 首次写入”整段原子操作直接派发至 Steam 主线程串行执行。
+        if (RemoteStorage is SteamworksRemoteStorage steamworksStorage)
+        {
+            return Task.FromResult(steamworksStorage.TryCreateFileAtomic(resolvedKey, payload));
+        }
+
+        // 对非主线程调度后端，在进程内按共享后端实例串行化“存在性检查 -> 首次写入”，避免多包装实例并发排他建档竞态。
         var backendGate = BackendExclusiveGates.GetValue(RemoteStorage, static _ => new System.Threading.Lock());
         lock (backendGate)
         {

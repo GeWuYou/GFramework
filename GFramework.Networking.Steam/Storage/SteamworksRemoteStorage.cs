@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Threading;
 using GFramework.Networking.Steam.Lobby;
 using Steamworks;
 
@@ -20,6 +22,8 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     private readonly Action<string>? _log;
     private readonly SteamMainThreadDispatcher _mainThreadDispatcher;
     private readonly TimeSpan _operationTimeout;
+    private readonly ISteamRemoteStorage? _innerOperations;
+    private readonly Lock _atomicCreateLock = new();
 
     /// <summary>
     ///     创建生产环境 Steam Remote Storage 包装实例。
@@ -28,7 +32,7 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     /// <param name="log">可选诊断日志输出回调。</param>
     /// <exception cref="ArgumentNullException"><paramref name="isPlatformAvailable" /> 为 <see langword="null" /> 时抛出。</exception>
     public SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string>? log = null)
-        : this(isPlatformAvailable, log, mainThreadDispatcher: null, operationTimeout: null)
+        : this(isPlatformAvailable, log, mainThreadDispatcher: null, operationTimeout: null, innerOperations: null)
     {
     }
 
@@ -39,16 +43,19 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     /// <param name="log">可选诊断日志输出回调。</param>
     /// <param name="mainThreadDispatcher">与所属平台共享的 Steam 主线程亲和性调度器。</param>
     /// <param name="operationTimeout">后台线程等待主线程执行的最大超时时间（默认 15 秒）。</param>
+    /// <param name="innerOperations">可选的托管测试操作实现；生产环境为 <see langword="null" /> 并直接调用原生 <c>SteamRemoteStorage</c>。</param>
     internal SteamworksRemoteStorage(
         Func<bool> isPlatformAvailable,
         Action<string>? log,
         SteamMainThreadDispatcher? mainThreadDispatcher,
-        TimeSpan? operationTimeout = null)
+        TimeSpan? operationTimeout = null,
+        ISteamRemoteStorage? innerOperations = null)
     {
         _isPlatformAvailable = isPlatformAvailable ?? throw new ArgumentNullException(nameof(isPlatformAvailable));
         _log = log;
         _mainThreadDispatcher = mainThreadDispatcher ?? new SteamMainThreadDispatcher();
         _operationTimeout = operationTimeout is { } t && t > TimeSpan.Zero ? t : TimeSpan.FromSeconds(15);
+        _innerOperations = innerOperations;
     }
 
     /// <inheritdoc />
@@ -57,14 +64,18 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     /// <inheritdoc />
     public bool IsCloudEnabledForAccount =>
         ExecuteOnMainThread(
-            static () => SteamRemoteStorage.IsCloudEnabledForAccount(),
+            () => _innerOperations is not null
+                ? _innerOperations.IsCloudEnabledForAccount
+                : SteamRemoteStorage.IsCloudEnabledForAccount(),
             fallback: false,
             operationLabel: nameof(IsCloudEnabledForAccount));
 
     /// <inheritdoc />
     public bool IsCloudEnabledForApp =>
         ExecuteOnMainThread(
-            static () => SteamRemoteStorage.IsCloudEnabledForApp(),
+            () => _innerOperations is not null
+                ? _innerOperations.IsCloudEnabledForApp
+                : SteamRemoteStorage.IsCloudEnabledForApp(),
             fallback: false,
             operationLabel: nameof(IsCloudEnabledForApp));
 
@@ -77,7 +88,9 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            () => SteamRemoteStorage.FileExists(fileName),
+            () => _innerOperations is not null
+                ? _innerOperations.FileExists(fileName)
+                : SteamRemoteStorage.FileExists(fileName),
             fallback: false,
             operationLabel: $"FileExists('{fileName}')");
     }
@@ -91,7 +104,11 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            () => Math.Max(0, SteamRemoteStorage.GetFileSize(fileName)),
+            () => Math.Max(
+                0,
+                _innerOperations is not null
+                    ? _innerOperations.GetFileSize(fileName)
+                    : SteamRemoteStorage.GetFileSize(fileName)),
             fallback: 0,
             operationLabel: $"GetFileSize('{fileName}')");
     }
@@ -105,7 +122,9 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            () => ReadAllBytesNative(fileName),
+            () => _innerOperations is not null
+                ? _innerOperations.ReadAllBytes(fileName)
+                : ReadAllBytesNative(fileName),
             fallback: null,
             operationLabel: $"FileRead('{fileName}')");
     }
@@ -120,7 +139,9 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            () => SteamRemoteStorage.FileWrite(fileName, data, data.Length),
+            () => _innerOperations is not null
+                ? _innerOperations.WriteAllBytes(fileName, data)
+                : SteamRemoteStorage.FileWrite(fileName, data, data.Length),
             fallback: false,
             operationLabel: $"FileWrite('{fileName}')");
     }
@@ -134,7 +155,9 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            () => SteamRemoteStorage.FileDelete(fileName),
+            () => _innerOperations is not null
+                ? _innerOperations.DeleteFile(fileName)
+                : SteamRemoteStorage.FileDelete(fileName),
             fallback: false,
             operationLabel: $"FileDelete('{fileName}')");
     }
@@ -148,7 +171,9 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         return ExecuteOnMainThread(
-            ListFilesNative,
+            () => _innerOperations is not null
+                ? _innerOperations.ListFiles()
+                : ListFilesNative(),
             fallback: [],
             operationLabel: nameof(ListFiles));
     }
@@ -163,9 +188,19 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         }
 
         var (succeeded, resolvedQuota) = ExecuteOnMainThread(
-            static () => SteamRemoteStorage.GetQuota(out var totalBytes, out var availableBytes)
-                ? (true, new SteamCloudQuota(totalBytes, availableBytes))
-                : (false, default),
+            () =>
+            {
+                if (_innerOperations is not null)
+                {
+                    return _innerOperations.TryGetQuota(out var innerQuota)
+                        ? (true, innerQuota)
+                        : (false, default);
+                }
+
+                return SteamRemoteStorage.GetQuota(out var totalBytes, out var availableBytes)
+                    ? (true, new SteamCloudQuota(totalBytes, availableBytes))
+                    : (false, default);
+            },
             fallback: (false, default),
             operationLabel: "GetQuota");
         quota = resolvedQuota;
@@ -173,13 +208,43 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     }
 
     /// <summary>
+    ///     将“可用性检查 + 存在性检查 + 首次写入”作为单次原子操作封送至 Steam 主线程执行，
+    ///     不在跨线程调度等待期间持有同步锁，彻底避免后台线程与 Steam 主线程并发建档时的死锁。
+    /// </summary>
+    /// <param name="fileName">规范化后的云端相对文件路径。</param>
+    /// <param name="data">待写入的原始字节内容。</param>
+    /// <returns>若文件此前不存在且写入成功则返回 <see langword="true" />；若文件已存在则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="IOException">Steam 不可用、主线程调度超时/取消或底层写入失败时抛出。</exception>
+    internal bool TryCreateFileAtomic(string fileName, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (!IsAvailable)
+        {
+            throw new IOException($"Steam Cloud storage is unavailable while accessing '{fileName}'.");
+        }
+
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return false;
+        }
+
+        return InvokeMarshaled(
+            () => TryCreateFileOnMainThread(fileName, data),
+            operationLabel: $"TryCreateFile('{fileName}')");
+    }
+
+    /// <summary>
     ///     通过 <see cref="SteamMainThreadDispatcher" /> 在 Steam 主线程执行给定操作，供单元测试验证跨线程封送语义。
+    ///     平台不可用时返回 <paramref name="fallback" />；主线程调度超时、取消或发生执行异常时抛出 <see cref="IOException" />，
+    ///     避免将调度失败误报为文件缺失或引发覆盖。
     /// </summary>
     /// <typeparam name="T">返回值类型。</typeparam>
     /// <param name="nativeCall">需在主线程执行的原生委托。</param>
-    /// <param name="fallback">平台不可用或发生异常时的回退值。</param>
+    /// <param name="fallback">平台不可用时的回退值。</param>
     /// <param name="operationLabel">诊断日志操作标签。</param>
-    /// <returns>主线程执行结果或回退值。</returns>
+    /// <returns>主线程执行结果或平台不可用时的回退值。</returns>
+    /// <exception cref="IOException">主线程调度超时、取消或底层操作抛出异常时抛出。</exception>
     internal T ExecuteOnMainThread<T>(Func<T> nativeCall, T fallback, string operationLabel)
     {
         if (!IsAvailable)
@@ -187,16 +252,73 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
             return fallback;
         }
 
+        return InvokeMarshaled(
+            () => IsAvailable ? nativeCall() : fallback,
+            operationLabel);
+    }
+
+    private T InvokeMarshaled<T>(Func<T> action, string operationLabel)
+    {
         try
         {
-            return _mainThreadDispatcher.Invoke(
-                () => IsAvailable ? nativeCall() : fallback,
-                _operationTimeout);
+            return _mainThreadDispatcher.Invoke(action, _operationTimeout);
+        }
+        catch (IOException ex)
+        {
+            _log?.Invoke($"[Steam] {operationLabel} failed with I/O error: {ex.Message}");
+            throw;
+        }
+        catch (TimeoutException ex)
+        {
+            _log?.Invoke($"[Steam] {operationLabel} timed out waiting for Steam main thread: {ex.Message}");
+            throw new IOException(
+                $"Steam Remote Storage operation '{operationLabel}' timed out waiting for the Steam main thread.",
+                ex);
+        }
+        catch (OperationCanceledException ex)
+        {
+            _log?.Invoke($"[Steam] {operationLabel} was canceled while waiting for Steam main thread: {ex.Message}");
+            throw new IOException(
+                $"Steam Remote Storage operation '{operationLabel}' was canceled while waiting for the Steam main thread.",
+                ex);
         }
         catch (Exception ex)
         {
-            _log?.Invoke($"[Steam] {operationLabel} ignored error: {ex.Message}");
-            return fallback;
+            _log?.Invoke($"[Steam] {operationLabel} failed on Steam main thread: {ex.Message}");
+            throw new IOException(
+                $"Steam Remote Storage operation '{operationLabel}' failed on the Steam main thread: {ex.Message}",
+                ex);
+        }
+    }
+
+    private bool TryCreateFileOnMainThread(string fileName, byte[] data)
+    {
+        // 仅在主线程回调内部持锁（绝不跨 _mainThreadDispatcher.Invoke 持锁），
+        // 兼容未显式绑定主线程时的并发内联调用且不会与 Steam 主线程产生死锁。
+        lock (_atomicCreateLock)
+        {
+            if (!IsAvailable)
+            {
+                throw new IOException($"Steam Cloud storage is unavailable while accessing '{fileName}'.");
+            }
+
+            var exists = _innerOperations is not null
+                ? _innerOperations.FileExists(fileName)
+                : SteamRemoteStorage.FileExists(fileName);
+            if (exists)
+            {
+                return false;
+            }
+
+            var wrote = _innerOperations is not null
+                ? _innerOperations.WriteAllBytes(fileName, data)
+                : SteamRemoteStorage.FileWrite(fileName, data, data.Length);
+            if (!wrote)
+            {
+                throw new IOException($"Failed to create Steam Cloud snapshot '{fileName}'.");
+            }
+
+            return true;
         }
     }
 
@@ -235,7 +357,7 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
         return trimmed;
     }
 
-    private static IReadOnlyList<SteamCloudFileInfo> ListFilesNative()
+    private static List<SteamCloudFileInfo> ListFilesNative()
     {
         var count = SteamRemoteStorage.GetFileCount();
         if (count <= 0)

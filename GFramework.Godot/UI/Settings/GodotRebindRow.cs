@@ -227,12 +227,13 @@ public partial class GodotRebindRow : VBoxContainer
                 return;
             }
 
+            var viewportPoint = mouseEvent.Position;
             var decision = ClassifyMouseInput(
                 mouseEvent.ButtonIndex,
-                isInsideRow: GetGlobalRect().HasPoint(mouseEvent.GlobalPosition),
-                isOnControlActionButton: IsPointOnControl(_resetButton, mouseEvent.GlobalPosition) ||
-                                         IsPointOnControl(_cancelButton, mouseEvent.GlobalPosition) ||
-                                         IsPointOnControl(_confirmButton, mouseEvent.GlobalPosition));
+                isInsideRow: IsPointOnControl(this, viewportPoint),
+                isOnControlActionButton: IsPointOnControl(_resetButton, viewportPoint) ||
+                                         IsPointOnControl(_cancelButton, viewportPoint) ||
+                                         IsPointOnControl(_confirmButton, viewportPoint));
             if (decision == MouseListeningDecision.IgnorePassThrough)
             {
                 return;
@@ -317,11 +318,47 @@ public partial class GodotRebindRow : VBoxContainer
         return IsCancelTrigger(key, joyButton, isUiCancel);
     }
 
-    private static bool IsPointOnControl(Control? control, Vector2 globalPoint) =>
+    /// <summary>
+    ///     将视口坐标点经由控件的 <c>GetGlobalTransformWithCanvas()</c> 逆变换转换到控件局部坐标系，
+    ///     并判定其是否落在 <c>[0, controlSize)</c> 矩形内（正确支持缩放、偏移或旋转的 <see cref="CanvasLayer" /> 与控件变换）。
+    /// </summary>
+    /// <param name="globalTransformWithCanvas">控件从局部坐标系到视口画布坐标系的仿射变换。</param>
+    /// <param name="controlSize">控件局部尺寸。</param>
+    /// <param name="viewportPoint">来自 <see cref="InputEventMouse.Position" /> 的视口坐标点。</param>
+    /// <returns>命中控件局部区域时返回 <see langword="true" />；尺寸非正或变换奇异时返回 <see langword="false" />。</returns>
+    internal static bool IsViewportPointInsideControl(
+        Transform2D globalTransformWithCanvas,
+        Vector2 controlSize,
+        Vector2 viewportPoint)
+    {
+        if (!float.IsFinite(controlSize.X) || !float.IsFinite(controlSize.Y) ||
+            controlSize.X <= 0f || controlSize.Y <= 0f ||
+            !float.IsFinite(viewportPoint.X) || !float.IsFinite(viewportPoint.Y))
+        {
+            return false;
+        }
+
+        var determinant = (globalTransformWithCanvas.X.X * globalTransformWithCanvas.Y.Y) -
+                          (globalTransformWithCanvas.X.Y * globalTransformWithCanvas.Y.X);
+        if (!float.IsFinite(determinant) || MathF.Abs(determinant) < 1e-6f)
+        {
+            return false;
+        }
+
+        var localPoint = globalTransformWithCanvas.AffineInverse() * viewportPoint;
+        if (!float.IsFinite(localPoint.X) || !float.IsFinite(localPoint.Y))
+        {
+            return false;
+        }
+
+        return new Rect2(Vector2.Zero, controlSize).HasPoint(localPoint);
+    }
+
+    private static bool IsPointOnControl(Control? control, Vector2 viewportPoint) =>
         control is not null &&
         GodotObject.IsInstanceValid(control) &&
         control.IsVisibleInTree() &&
-        control.GetGlobalRect().HasPoint(globalPoint);
+        IsViewportPointInsideControl(control.GetGlobalTransformWithCanvas(), control.Size, viewportPoint);
 
     private static bool IsNonMouseCaptureCandidate(InputEvent @event, float axisThreshold) => @event switch
     {

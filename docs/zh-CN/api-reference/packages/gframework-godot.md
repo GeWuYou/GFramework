@@ -1313,7 +1313,7 @@ Godot资源仓储实现类，用于管理Godot资源的存储和加载。 实现
 | 构造函数 | `GodotThreadedResourceLoader(IGodotThreadedResourceLoaderBackend? backend, Func<TimeSpan, CancellationToken, Task>? delayAsync, TimeSpan? pollInterval)` | 创建线程化资源加载器实例。 |
 | 方法 | `Task<Node> LoadSceneAdditiveAsync(string scenePath, Node parent, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载场景资源并在取消与父节点有效性检查通过后实例化并挂载至父节点（叠加场景加载），不替换当前主场景。 若父节点在等待期间已被释放或 `Node.AddChild(Node, bool, InternalMode)` 抛出异常，则自动释放已实例化节点防止泄漏。 返回：已实例化并添加到 `parent` 下的场景根节点。 |
 | 方法 | `Task<TNode> LoadAdditiveAsync<TScene, TNode>(string scenePath, Func<TScene, TNode> instantiate, Action<TNode> attach, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 可测试的通用叠加加载编排：异步加载资源后，仅在未取消时执行实例化与挂载回调。 返回：已实例化并完成挂载的节点。 |
-| 方法 | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress>? progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度； 对同一规范化路径的并发请求自动执行单飞去重，避免重复调用 `RequestLoad` 与竞争读取。 返回：加载完成且类型匹配的资源实例。 |
+| 方法 | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress>? progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度； 对同一规范化路径且同为 `CacheMode.Reuse` 的并发请求自动执行单飞去重， 避免重复调用 `RequestLoad` 与竞争读取；当并发请求携带不同的 `cacheMode` （如 `CacheMode.Replace` 或 `CacheMode.Ignore`）时， 会先等待在途加载完成以避免与 Godot 原生按路径索引的线程加载器冲突，再按所请求的 `cacheMode` 发起独立加载。 返回：加载完成且类型匹配的资源实例。 |
 | 字段 | `static readonly TimeSpan DefaultPollInterval` | 默认后台加载状态轮询间隔（16 毫秒，约一帧）。 |
 
 ### `GodotThreadedResourceLoaderBackend` {#type-gframework-godot-data-godotthreadedresourceloaderbackend}
@@ -5281,6 +5281,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName IsMouseWheelButton` | — |
 | 字段 | `static readonly StringName IsNonMouseCaptureCandidate` | — |
 | 字段 | `static readonly StringName IsPointOnControl` | — |
+| 字段 | `static readonly StringName IsViewportPointInsideControl` | — |
 | 字段 | `static readonly StringName OnBindingButtonPressed` | — |
 | 字段 | `static readonly StringName OnVisibilityChanged` | — |
 | 字段 | `static readonly StringName RefreshDisplay` | — |

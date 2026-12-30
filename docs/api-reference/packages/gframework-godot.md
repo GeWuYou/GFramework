@@ -5051,6 +5051,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName IsMouseWheelButton` | Cached name for the 'IsMouseWheelButton' method. |
 | Field | `static readonly StringName IsNonMouseCaptureCandidate` | Cached name for the 'IsNonMouseCaptureCandidate' method. |
 | Field | `static readonly StringName IsPointOnControl` | Cached name for the 'IsPointOnControl' method. |
+| Field | `static readonly StringName IsViewportPointInsideControl` | Cached name for the 'IsViewportPointInsideControl' method. |
 | Field | `static readonly StringName OnBindingButtonPressed` | Cached name for the 'OnBindingButtonPressed' method. |
 | Field | `static readonly StringName OnVisibilityChanged` | Cached name for the 'OnVisibilityChanged' method. |
 | Field | `static readonly StringName RefreshDisplay` | Cached name for the 'RefreshDisplay' method. |
