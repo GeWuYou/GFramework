@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Godot.Coroutine;
 
@@ -204,11 +205,15 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
                 var elapsed = 0d;
                 using var hold = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime!.Token);
                 var tree = GetTree();
+                var lastTicks = Stopwatch.GetTimestamp();
                 while (elapsed < HoldSeconds && !_skip && _active)
                 {
                     await WaitForProcessFrameAsync(tree, hold.Token).ConfigureAwait(true);
                     hold.Token.ThrowIfCancellationRequested();
-                    elapsed += GetProcessDeltaTime();
+                    var nowTicks = Stopwatch.GetTimestamp();
+                    // 使用未受 Engine.TimeScale 影响的墙钟帧增量，避免 TimeScale == 0 时转场停留死锁。
+                    elapsed += ComputeUnscaledDeltaSeconds(lastTicks, nowTicks, Stopwatch.Frequency);
+                    lastTicks = nowTicks;
                 }
 
                 await AnimateAsync(SetAlpha, 1, 0, 0.14, cancellationToken).ConfigureAwait(true);
@@ -263,6 +268,7 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         setter(from);
         var tween = CreateTween()
             .SetPauseMode(Tween.TweenPauseMode.Process)
+            .SetIgnoreTimeScale(ignore: true)
             .SetEase(Tween.EaseType.InOut)
             .SetTrans(Tween.TransitionType.Cubic);
         var finishedCallable = Callable.From(() => done.TrySetResult());
@@ -329,6 +335,23 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         {
             OnTransitionEnd();
         }
+    }
+
+    /// <summary>
+    ///     根据高精度计时器前后刻度计算未受 <c>Engine.TimeScale</c> 影响的帧时间增量（秒，纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="previousTicks">上一帧刻度。</param>
+    /// <param name="currentTicks">当前帧刻度。</param>
+    /// <param name="frequency">计时器频率（每秒刻度数）。</param>
+    /// <returns>非负有限秒数。</returns>
+    internal static double ComputeUnscaledDeltaSeconds(long previousTicks, long currentTicks, long frequency)
+    {
+        if (frequency <= 0 || currentTicks <= previousTicks)
+        {
+            return 0d;
+        }
+
+        return (double)(currentTicks - previousTicks) / frequency;
     }
 
     /// <inheritdoc />

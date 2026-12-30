@@ -9,17 +9,42 @@ using GFramework.Godot.Input;
 namespace GFramework.Godot.UI.Settings;
 
 /// <summary>
-///     交互式 Godot 键位/手柄按钮改键行控件：
-///     支持点击进入监听态、按 <c>Esc</c> 取消、自动过滤纯修饰键、内联冲突确认与键位互换以及单项恢复默认。
+///     交互式 Godot 键位/手柄按钮/手柄扳机轴改键行控件：
+///     支持点击进入监听态、按 <c>Esc</c> / <c>ui_cancel</c> / 手柄 B 取消、忽略滚轮与外部或重置/取消按钮点击、
+///     自动过滤纯修饰键、接收超阈值手柄轴输入（如 LT/RT 扳机）、内联冲突确认与键位互换以及单项恢复默认。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and processes native InputEvent callbacks.")]
 public partial class GodotRebindRow : VBoxContainer
 {
+    /// <summary>监听态捕获手柄轴（如 LT/RT 扳机或摇杆）的默认绝对值阈值。</summary>
+    public const float DefaultJoypadAxisCaptureThreshold = 0.5f;
+
+    private static readonly StringName UiCancelAction = new("ui_cancel");
+
     private readonly RebindRowController _controller;
     private readonly GodotRebindRowOptions _options;
     private readonly Button _bindingButton;
+    private readonly Button _resetButton;
     private readonly HBoxContainer _conflictBar;
     private readonly Label _conflictLabel;
+    private readonly Button _confirmButton;
+    private readonly Button _cancelButton;
+    private float _joypadAxisCaptureThreshold = DefaultJoypadAxisCaptureThreshold;
+
+    /// <summary>
+    ///     监听态下对鼠标按键输入的处理决策（纯托管可测试辅助枚举）。
+    /// </summary>
+    internal enum MouseListeningDecision
+    {
+        /// <summary>忽略并不拦截输入（如滚轮滚动或点击重置/取消按钮）。</summary>
+        IgnorePassThrough,
+
+        /// <summary>取消监听态并不拦截输入（点击行控件外部区域）。</summary>
+        CancelPassThrough,
+
+        /// <summary>捕获该鼠标按键作为新绑定并消费输入。</summary>
+        CaptureBinding,
+    }
 
     /// <summary>
     ///     使用 <see cref="InputBindingDraft" /> 初始化交互式改键行控件。
@@ -65,8 +90,8 @@ public partial class GodotRebindRow : VBoxContainer
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         AddThemeConstantOverride("separation", 6);
 
-        _bindingButton = BuildMainRow(displayLabel);
-        (_conflictBar, _conflictLabel) = BuildConflictBar();
+        (_bindingButton, _resetButton) = BuildMainRow(displayLabel);
+        (_conflictBar, _conflictLabel, _confirmButton, _cancelButton) = BuildConflictBar();
 
         _controller.StateChanged += (_, _) => RefreshDisplay();
         _controller.RebindCommitted += (_, args) => RebindCommitted?.Invoke(this, args);
@@ -87,6 +112,26 @@ public partial class GodotRebindRow : VBoxContainer
 
     /// <summary>获取当前等待用户确认的键位冲突信息。</summary>
     public RebindConflictInfo? PendingConflict => _controller.PendingConflict;
+
+    /// <summary>
+    ///     获取或设置监听态捕获 <see cref="InputEventJoypadMotion" />（如 LT/RT 扳机轴）所需的最小绝对值阈值（范围 <c>(0, 1]</c>，默认 <c>0.5</c>）。
+    /// </summary>
+    public float JoypadAxisCaptureThreshold
+    {
+        get => _joypadAxisCaptureThreshold;
+        set
+        {
+            if (!float.IsFinite(value) || value <= 0f || value > 1f)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(value),
+                    value,
+                    "Joypad axis capture threshold must be within (0, 1].");
+            }
+
+            _joypadAxisCaptureThreshold = value;
+        }
+    }
 
     /// <summary>当键位变更成功提交时触发。</summary>
     public event EventHandler<RebindCommittedEventArgs>? RebindCommitted;
@@ -163,15 +208,45 @@ public partial class GodotRebindRow : VBoxContainer
             return;
         }
 
-        if (@event is null || !IsCaptureCandidate(@event))
+        if (@event is null)
         {
             return;
         }
 
-        if (@event is InputEventKey { Keycode: Key.Escape })
+        if (IsCancelEvent(@event))
         {
             GetViewport()?.SetInputAsHandled();
             _controller.Cancel();
+            return;
+        }
+
+        if (@event is InputEventMouseButton mouseEvent)
+        {
+            if (!mouseEvent.Pressed)
+            {
+                return;
+            }
+
+            var viewportPoint = mouseEvent.Position;
+            var decision = ClassifyMouseInput(
+                mouseEvent.ButtonIndex,
+                isInsideRow: IsPointOnControl(this, viewportPoint),
+                isOnControlActionButton: IsPointOnControl(_resetButton, viewportPoint) ||
+                                         IsPointOnControl(_cancelButton, viewportPoint) ||
+                                         IsPointOnControl(_confirmButton, viewportPoint));
+            if (decision == MouseListeningDecision.IgnorePassThrough)
+            {
+                return;
+            }
+
+            if (decision == MouseListeningDecision.CancelPassThrough)
+            {
+                _controller.Cancel();
+                return;
+            }
+        }
+        else if (!IsNonMouseCaptureCandidate(@event, _joypadAxisCaptureThreshold))
+        {
             return;
         }
 
@@ -182,7 +257,118 @@ public partial class GodotRebindRow : VBoxContainer
         }
     }
 
-    private Button BuildMainRow(string displayLabel)
+    /// <summary>判定鼠标按键事件是否为滚轮滚动事件（纯托管可测试辅助）。</summary>
+    /// <param name="button">鼠标按键枚举。</param>
+    /// <returns>滚轮方向按钮返回 <see langword="true" />。</returns>
+    internal static bool IsMouseWheelButton(MouseButton button) =>
+        button is MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight;
+
+    /// <summary>
+    ///     根据鼠标按键类型与点击命中区域判定监听态是否应捕获绑定、透传忽略或取消监听（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="button">鼠标按键枚举。</param>
+    /// <param name="isInsideRow">点击位置是否落在当前改键行控件矩形内。</param>
+    /// <param name="isOnControlActionButton">点击位置是否命中重置或取消/确认辅助按钮。</param>
+    /// <returns>监听态鼠标输入处理决策。</returns>
+    internal static MouseListeningDecision ClassifyMouseInput(
+        MouseButton button,
+        bool isInsideRow,
+        bool isOnControlActionButton)
+    {
+        if (IsMouseWheelButton(button) || isOnControlActionButton)
+        {
+            return MouseListeningDecision.IgnorePassThrough;
+        }
+
+        return isInsideRow
+            ? MouseListeningDecision.CaptureBinding
+            : MouseListeningDecision.CancelPassThrough;
+    }
+
+    /// <summary>判定手柄轴输入幅值是否达到改键捕获阈值（纯托管可测试辅助）。</summary>
+    /// <param name="axisValue">手柄轴原始数值。</param>
+    /// <param name="threshold">最小绝对值阈值。</param>
+    /// <returns>有限且绝对值不小于阈值时返回 <see langword="true" />。</returns>
+    internal static bool IsJoypadAxisAboveThreshold(
+        float axisValue,
+        float threshold = DefaultJoypadAxisCaptureThreshold) =>
+        float.IsFinite(axisValue) &&
+        float.IsFinite(threshold) &&
+        threshold > 0f &&
+        MathF.Abs(axisValue) >= threshold;
+
+    /// <summary>判定键盘逻辑键、手柄按钮或 <c>ui_cancel</c> 动作是否应取消监听态（纯托管可测试辅助）。</summary>
+    /// <param name="key">可选逻辑键（非键盘事件时传 <see cref="Key.None" />）。</param>
+    /// <param name="joyButton">可选手柄按钮（非手柄按钮事件时传 <see cref="JoyButton.Invalid" />）。</param>
+    /// <param name="isUiCancelActionPressed">原生事件是否触发了 <c>ui_cancel</c> 动作。</param>
+    /// <returns>属于取消输入返回 <see langword="true" />。</returns>
+    internal static bool IsCancelTrigger(Key key, JoyButton joyButton, bool isUiCancelActionPressed) =>
+        isUiCancelActionPressed || key == Key.Escape || joyButton == JoyButton.B;
+
+    private static bool IsCancelEvent(InputEvent @event)
+    {
+        if (@event.IsEcho())
+        {
+            return false;
+        }
+
+        var key = @event is InputEventKey { Pressed: true } keyEvent ? keyEvent.Keycode : Key.None;
+        var joyButton = @event is InputEventJoypadButton { Pressed: true } joyEvent ? joyEvent.ButtonIndex : JoyButton.Invalid;
+        var isUiCancel = @event.IsActionPressed(UiCancelAction);
+        return IsCancelTrigger(key, joyButton, isUiCancel);
+    }
+
+    /// <summary>
+    ///     将视口坐标点经由控件的 <c>GetGlobalTransformWithCanvas()</c> 逆变换转换到控件局部坐标系，
+    ///     并判定其是否落在 <c>[0, controlSize)</c> 矩形内（正确支持缩放、偏移或旋转的 <see cref="CanvasLayer" /> 与控件变换）。
+    /// </summary>
+    /// <param name="globalTransformWithCanvas">控件从局部坐标系到视口画布坐标系的仿射变换。</param>
+    /// <param name="controlSize">控件局部尺寸。</param>
+    /// <param name="viewportPoint">来自 <see cref="InputEventMouse.Position" /> 的视口坐标点。</param>
+    /// <returns>命中控件局部区域时返回 <see langword="true" />；尺寸非正或变换奇异时返回 <see langword="false" />。</returns>
+    internal static bool IsViewportPointInsideControl(
+        Transform2D globalTransformWithCanvas,
+        Vector2 controlSize,
+        Vector2 viewportPoint)
+    {
+        if (!float.IsFinite(controlSize.X) || !float.IsFinite(controlSize.Y) ||
+            controlSize.X <= 0f || controlSize.Y <= 0f ||
+            !float.IsFinite(viewportPoint.X) || !float.IsFinite(viewportPoint.Y))
+        {
+            return false;
+        }
+
+        var determinant = (globalTransformWithCanvas.X.X * globalTransformWithCanvas.Y.Y) -
+                          (globalTransformWithCanvas.X.Y * globalTransformWithCanvas.Y.X);
+        if (!float.IsFinite(determinant) || MathF.Abs(determinant) < 1e-6f)
+        {
+            return false;
+        }
+
+        var localPoint = globalTransformWithCanvas.AffineInverse() * viewportPoint;
+        if (!float.IsFinite(localPoint.X) || !float.IsFinite(localPoint.Y))
+        {
+            return false;
+        }
+
+        return new Rect2(Vector2.Zero, controlSize).HasPoint(localPoint);
+    }
+
+    private static bool IsPointOnControl(Control? control, Vector2 viewportPoint) =>
+        control is not null &&
+        GodotObject.IsInstanceValid(control) &&
+        control.IsVisibleInTree() &&
+        IsViewportPointInsideControl(control.GetGlobalTransformWithCanvas(), control.Size, viewportPoint);
+
+    private static bool IsNonMouseCaptureCandidate(InputEvent @event, float axisThreshold) => @event switch
+    {
+        InputEventKey keyEvent => keyEvent.Pressed && !keyEvent.Echo && !GodotKeyFormatting.IsModifierKey(keyEvent.Keycode),
+        InputEventJoypadButton joyButton => joyButton.Pressed,
+        InputEventJoypadMotion joyMotion => IsJoypadAxisAboveThreshold(joyMotion.AxisValue, axisThreshold),
+        _ => false,
+    };
+
+    private (Button BindingButton, Button ResetButton) BuildMainRow(string displayLabel)
     {
         var mainRow = new HBoxContainer
         {
@@ -213,10 +399,10 @@ public partial class GodotRebindRow : VBoxContainer
         mainRow.AddChild(bindingButton);
         mainRow.AddChild(resetButton);
         AddChild(mainRow);
-        return bindingButton;
+        return (bindingButton, resetButton);
     }
 
-    private (HBoxContainer Bar, Label PromptLabel) BuildConflictBar()
+    private (HBoxContainer Bar, Label PromptLabel, Button ConfirmButton, Button CancelButton) BuildConflictBar()
     {
         var bar = new HBoxContainer
         {
@@ -247,16 +433,8 @@ public partial class GodotRebindRow : VBoxContainer
         bar.AddChild(confirmButton);
         bar.AddChild(cancelButton);
         AddChild(bar);
-        return (bar, label);
+        return (bar, label, confirmButton, cancelButton);
     }
-
-    private static bool IsCaptureCandidate(InputEvent @event) => @event switch
-    {
-        InputEventKey keyEvent => keyEvent.Pressed && !keyEvent.Echo && !GodotKeyFormatting.IsModifierKey(keyEvent.Keycode),
-        InputEventMouseButton mouseEvent => mouseEvent.Pressed,
-        InputEventJoypadButton joyButton => joyButton.Pressed,
-        _ => false,
-    };
 
     private void OnVisibilityChanged()
     {

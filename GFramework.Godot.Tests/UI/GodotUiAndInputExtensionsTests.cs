@@ -251,4 +251,79 @@ public sealed class GodotUiAndInputExtensionsTests
             Assert.That(toast.ActiveMessages, Is.Empty);
         });
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotToastStack.SyncCardsCore{TCard}" /> 在 <see cref="ToastQueueController.PauseExpiration" />
+    ///     切换悬停暂停状态时不销毁或重建已有卡片（修复悬停自毁），仅增量更新变更项或移除退出项。
+    /// </summary>
+    [Test]
+    public void GodotToastStack_SyncCardsCore_OnPauseExpiration_ShouldKeepCardIntactWithoutDestroyingHover()
+    {
+        var controller = new ToastQueueController(maxVisible: 4, defaultDurationSeconds: 3.0);
+        var msg = controller.Enqueue("Hover me", ToastSeverity.Info, deduplicationKey: "hover")!;
+        var cards = new Dictionary<long, (FakeToastCard Card, ToastMessage VisualState)>();
+        var createdCount = 0;
+        var removedCount = 0;
+        var updatedInPlaceCount = 0;
+
+        void Sync() => GodotToastStack.SyncCardsCore(
+            controller.ActiveMessages,
+            cards,
+            static card => !card.Freed,
+            message =>
+            {
+                createdCount++;
+                return new FakeToastCard(message.Id, message.Text);
+            },
+            (card, message) =>
+            {
+                updatedInPlaceCount++;
+                card.Text = message.Text;
+                return true;
+            },
+            card =>
+            {
+                removedCount++;
+                card.Freed = true;
+            },
+            static (_, _) => { });
+
+        Sync();
+        var originalCard = cards[msg.Id].Card;
+
+        // 悬停暂停与恢复倒计时不应销毁或重建原卡片。
+        Assert.That(controller.PauseExpiration(msg.Id, paused: true), Is.True);
+        Sync();
+        Assert.That(controller.PauseExpiration(msg.Id, paused: false), Is.True);
+        Sync();
+
+        // 去重刷新文本时应原地更新默认卡片而不销毁节点。
+        _ = controller.Enqueue("Hover me updated", ToastSeverity.Info, deduplicationKey: "hover");
+        Sync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(createdCount, Is.EqualTo(1));
+            Assert.That(removedCount, Is.Zero);
+            Assert.That(updatedInPlaceCount, Is.EqualTo(1));
+            Assert.That(cards[msg.Id].Card, Is.SameAs(originalCard));
+            Assert.That(originalCard.Freed, Is.False);
+            Assert.That(originalCard.Text, Is.EqualTo("Hover me updated"));
+        });
+    }
+
+    private sealed class FakeToastCard(long id, string text)
+    {
+        /// <summary>获取卡片对应的消息 ID。</summary>
+        public long Id { get; } = id;
+
+        /// <summary>获取或设置卡片当前展示文案。</summary>
+        public string Text { get; set; } = text;
+
+        /// <summary>获取或设置卡片是否已被标记释放。</summary>
+        public bool Freed
+        {
+            get; set;
+        }
+    }
 }

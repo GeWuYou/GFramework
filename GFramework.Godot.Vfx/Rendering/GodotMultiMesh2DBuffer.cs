@@ -55,11 +55,54 @@ public sealed class GodotMultiMesh2DBuffer
         _shrinkFloorCapacity = initialCapacity;
         _buffer = new float[checked(initialCapacity * _stride)];
 
-        _multiMesh.TransformFormat = MultiMesh.TransformFormatEnum.Transform2D;
-        _multiMesh.UseColors = useColors;
-        _multiMesh.UseCustomData = useCustomData;
-        _multiMesh.InstanceCount = initialCapacity;
-        _multiMesh.VisibleInstanceCount = 0;
+        ConfigureMultiMeshLayout(
+            count => _multiMesh.InstanceCount = count,
+            format => _multiMesh.TransformFormat = format,
+            colors => _multiMesh.UseColors = colors,
+            customData => _multiMesh.UseCustomData = customData,
+            visibleCount => _multiMesh.VisibleInstanceCount = visibleCount,
+            initialCapacity,
+            useColors,
+            useCustomData);
+    }
+
+    /// <summary>
+    ///     按 Godot 4 原生约束顺序配置 <see cref="MultiMesh" /> 布局：先将 <c>InstanceCount</c> 清零，
+    ///     再依次设置 <c>TransformFormat</c>、<c>UseColors</c>、<c>UseCustomData</c>，最后分配目标容量并隐藏全部实例（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="setInstanceCount">写入 <c>InstanceCount</c> 的回调。</param>
+    /// <param name="setTransformFormat">写入 <c>TransformFormat</c> 的回调。</param>
+    /// <param name="setUseColors">写入 <c>UseColors</c> 的回调。</param>
+    /// <param name="setUseCustomData">写入 <c>UseCustomData</c> 的回调。</param>
+    /// <param name="setVisibleInstanceCount">写入 <c>VisibleInstanceCount</c> 的回调。</param>
+    /// <param name="initialCapacity">初始实例容量。</param>
+    /// <param name="useColors">是否启用每实例颜色。</param>
+    /// <param name="useCustomData">是否启用每实例自定义数据。</param>
+    internal static void ConfigureMultiMeshLayout(
+        Action<int> setInstanceCount,
+        Action<MultiMesh.TransformFormatEnum> setTransformFormat,
+        Action<bool> setUseColors,
+        Action<bool> setUseCustomData,
+        Action<int> setVisibleInstanceCount,
+        int initialCapacity,
+        bool useColors,
+        bool useCustomData)
+    {
+        ArgumentNullException.ThrowIfNull(setInstanceCount);
+        ArgumentNullException.ThrowIfNull(setTransformFormat);
+        ArgumentNullException.ThrowIfNull(setUseColors);
+        ArgumentNullException.ThrowIfNull(setUseCustomData);
+        ArgumentNullException.ThrowIfNull(setVisibleInstanceCount);
+        ArgumentOutOfRangeException.ThrowIfLessThan(initialCapacity, 1);
+
+        // Godot 4 要求仅在 InstanceCount == 0 时才能修改 TransformFormat、UseColors 与 UseCustomData，
+        // 复用已有 MultiMesh 时必须先清零实例数再配置格式。
+        setInstanceCount(0);
+        setTransformFormat(MultiMesh.TransformFormatEnum.Transform2D);
+        setUseColors(useColors);
+        setUseCustomData(useCustomData);
+        setInstanceCount(initialCapacity);
+        setVisibleInstanceCount(0);
     }
 
     /// <summary>获取当前帧已压入的实例数量。</summary>

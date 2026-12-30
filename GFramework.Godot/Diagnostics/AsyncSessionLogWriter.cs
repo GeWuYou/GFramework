@@ -82,7 +82,7 @@ internal sealed class AsyncSessionLogWriter
     {
         lock (_sync)
         {
-            if (_activeWriter is null)
+            if (_activeWriter is null || _activeWriter.WriterTask.IsCompleted)
             {
                 var channel = Channel.CreateBounded<LogWorkItem>(
                     new BoundedChannelOptions(_capacity)
@@ -358,11 +358,30 @@ internal sealed class AsyncSessionLogWriter
         {
             // 节点退出时按预期中止后台写日志循环。
         }
+        catch (Exception)
+        {
+            // 非取消写入异常终止当前后台写入器时立即解绑，避免后续 Enqueue 落入无人消费的死通道而 Flush 仍误报成功。
+            DetachActiveWriterIfSame(state);
+        }
         finally
         {
+            DetachActiveWriterIfSame(state);
             CompleteAllWaiters(state);
             state.Cts.Dispose();
         }
+    }
+
+    private void DetachActiveWriterIfSame(WriterState state)
+    {
+        lock (_sync)
+        {
+            if (ReferenceEquals(_activeWriter, state))
+            {
+                _activeWriter = null;
+            }
+        }
+
+        state.Channel.Writer.TryComplete();
     }
 
     private void CompleteWaitersUpTo(WriterState state, long sequence)

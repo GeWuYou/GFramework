@@ -1570,6 +1570,7 @@ Explicitly attach a subscription lifetime to a Godot node's current tree members
 | --- | --- | --- |
 | Constructor | `GodotGameHost()` | — |
 | Property | `bool IsApplicationFocused { get; }` | — |
+| Property | `bool PreserveArchitectureSynchronizationContext { get; }` | — |
 | Property | `bool SyncDefaultThemeFallback { get; }` | — |
 | Property | `double ReconcileFocusIntervalSeconds { get; set; }` | — |
 | Property | `GodotHostLifecycle Lifecycle { get; }` | — |
@@ -1658,6 +1659,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _postStartupTriggered` | Cached name for the '_postStartupTriggered' field. |
 | Field | `static readonly StringName _subscribedWindow` | Cached name for the '_subscribedWindow' field. |
 | Field | `static readonly StringName IsApplicationFocused` | Cached name for the 'IsApplicationFocused' property. |
+| Field | `static readonly StringName PreserveArchitectureSynchronizationContext` | Cached name for the 'PreserveArchitectureSynchronizationContext' property. |
 | Field | `static readonly StringName ReconcileFocusIntervalSeconds` | Cached name for the 'ReconcileFocusIntervalSeconds' property. |
 | Field | `static readonly StringName SceneMountRoot` | Cached name for the 'SceneMountRoot' property. |
 | Field | `static readonly StringName SyncDefaultThemeFallback` | Cached name for the 'SyncDefaultThemeFallback' property. |
@@ -2104,11 +2106,15 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
-| Field | `static readonly StringName AdvancePrewarmStepDeferred` | Cached name for the 'AdvancePrewarmStepDeferred' method. |
 | Field | `static readonly StringName AttachQuadDeferred` | Cached name for the 'AttachQuadDeferred' method. |
+| Field | `static readonly StringName DisposeTemporaryQuad` | Cached name for the 'DisposeTemporaryQuad' method. |
 | Field | `static readonly StringName EnsurePostDrawSubscribed` | Cached name for the 'EnsurePostDrawSubscribed' method. |
 | Field | `static readonly StringName EnsureQuadAndApplyCurrentMaterial` | Cached name for the 'EnsureQuadAndApplyCurrentMaterial' method. |
+| Field | `static readonly StringName EvaluateDeferredAttach` | Cached name for the 'EvaluateDeferredAttach' method. |
+| Field | `static readonly StringName HandleFramePostDrawOnMainThread` | Cached name for the 'HandleFramePostDrawOnMainThread' method. |
 | Field | `static readonly StringName OnFramePostDraw` | Cached name for the 'OnFramePostDraw' method. |
+| Field | `static readonly StringName ShouldProcessDeferredStep` | Cached name for the 'ShouldProcessDeferredStep' method. |
+| Field | `static readonly StringName ShouldScheduleQuadAttach` | Cached name for the 'ShouldScheduleQuadAttach' method. |
 | Field | `static readonly StringName StopPrewarmSubscription` | Cached name for the 'StopPrewarmSubscription' method. |
 
 ### `GodotShaderPrewarmer.PropertyName` {#type-gframework-godot-rendering-godotshaderprewarmer-propertyname}
@@ -2123,11 +2129,13 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _currentIndex` | Cached name for the '_currentIndex' field. |
 | Field | `static readonly StringName _framesOnCurrent` | Cached name for the '_framesOnCurrent' field. |
 | Field | `static readonly StringName _framesPerMaterial` | Cached name for the '_framesPerMaterial' field. |
+| Field | `static readonly StringName _generation` | Cached name for the '_generation' field. |
+| Field | `static readonly StringName _postDrawQueued` | Cached name for the '_postDrawQueued' field. |
 | Field | `static readonly StringName _quad` | Cached name for the '_quad' field. |
-| Field | `static readonly StringName _quadAttachScheduled` | Cached name for the '_quadAttachScheduled' field. |
 | Field | `static readonly StringName _running` | Cached name for the '_running' field. |
-| Field | `static readonly StringName _stepScheduled` | Cached name for the '_stepScheduled' field. |
+| Field | `static readonly StringName _scheduledAttachGeneration` | Cached name for the '_scheduledAttachGeneration' field. |
 | Field | `static readonly StringName _subscribedPostDraw` | Cached name for the '_subscribedPostDraw' field. |
+| Field | `static readonly StringName _totalCount` | Cached name for the '_totalCount' field. |
 | Field | `static readonly StringName CompletedCount` | Cached name for the 'CompletedCount' property. |
 | Field | `static readonly StringName IsRunning` | Cached name for the 'IsRunning' property. |
 | Field | `static readonly StringName TotalCount` | Cached name for the 'TotalCount' property. |
@@ -2297,6 +2305,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _ShortcutInput` | Cached name for the '_ShortcutInput' method. |
 | Field | `static readonly StringName _UnhandledInput` | Cached name for the '_UnhandledInput' method. |
 | Field | `static readonly StringName _UnhandledKeyInput` | Cached name for the '_UnhandledKeyInput' method. |
+| Field | `static readonly StringName ComputeUnscaledDeltaSeconds` | Cached name for the 'ComputeUnscaledDeltaSeconds' method. |
 | Field | `static readonly StringName HideImmediately` | Cached name for the 'HideImmediately' method. |
 | Field | `static readonly StringName OnTransitionBegin` | Cached name for the 'OnTransitionBegin' method. |
 | Field | `static readonly StringName OnTransitionEnd` | Cached name for the 'OnTransitionEnd' method. |
@@ -4324,6 +4333,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName Dismiss` | Cached name for the 'Dismiss' method. |
 | Field | `static readonly StringName PauseExpiration` | Cached name for the 'PauseExpiration' method. |
 | Field | `static readonly StringName RebuildCards` | Cached name for the 'RebuildCards' method. |
+| Field | `static readonly StringName SyncCards` | Cached name for the 'SyncCards' method. |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
 
@@ -4990,6 +5000,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Constructor | `GodotRebindRow(string actionName, string displayLabel, IInputBindingStore store, GodotRebindRowOptions? options)` | — |
 | Constructor | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | — |
 | Property | `bool IsListening { get; }` | — |
+| Property | `float JoypadAxisCaptureThreshold { get; set; }` | — |
 | Property | `RebindConflictInfo? PendingConflict { get; }` | — |
 | Property | `RebindRowController Controller { get; }` | — |
 | Property | `string ActionName { get; }` | — |
@@ -5005,6 +5016,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
 | Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
+| Field | `const float DefaultJoypadAxisCaptureThreshold` | — |
 
 ### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
 
@@ -5029,11 +5041,17 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName BeginListening` | Cached name for the 'BeginListening' method. |
-| Field | `static readonly StringName BuildMainRow` | Cached name for the 'BuildMainRow' method. |
 | Field | `static readonly StringName CancelConflict` | Cached name for the 'CancelConflict' method. |
 | Field | `static readonly StringName CancelListening` | Cached name for the 'CancelListening' method. |
+| Field | `static readonly StringName ClassifyMouseInput` | Cached name for the 'ClassifyMouseInput' method. |
 | Field | `static readonly StringName ConfirmConflictSwap` | Cached name for the 'ConfirmConflictSwap' method. |
-| Field | `static readonly StringName IsCaptureCandidate` | Cached name for the 'IsCaptureCandidate' method. |
+| Field | `static readonly StringName IsCancelEvent` | Cached name for the 'IsCancelEvent' method. |
+| Field | `static readonly StringName IsCancelTrigger` | Cached name for the 'IsCancelTrigger' method. |
+| Field | `static readonly StringName IsJoypadAxisAboveThreshold` | Cached name for the 'IsJoypadAxisAboveThreshold' method. |
+| Field | `static readonly StringName IsMouseWheelButton` | Cached name for the 'IsMouseWheelButton' method. |
+| Field | `static readonly StringName IsNonMouseCaptureCandidate` | Cached name for the 'IsNonMouseCaptureCandidate' method. |
+| Field | `static readonly StringName IsPointOnControl` | Cached name for the 'IsPointOnControl' method. |
+| Field | `static readonly StringName IsViewportPointInsideControl` | Cached name for the 'IsViewportPointInsideControl' method. |
 | Field | `static readonly StringName OnBindingButtonPressed` | Cached name for the 'OnBindingButtonPressed' method. |
 | Field | `static readonly StringName OnVisibilityChanged` | Cached name for the 'OnVisibilityChanged' method. |
 | Field | `static readonly StringName RefreshDisplay` | Cached name for the 'RefreshDisplay' method. |
@@ -5049,10 +5067,15 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _bindingButton` | Cached name for the '_bindingButton' field. |
+| Field | `static readonly StringName _cancelButton` | Cached name for the '_cancelButton' field. |
+| Field | `static readonly StringName _confirmButton` | Cached name for the '_confirmButton' field. |
 | Field | `static readonly StringName _conflictBar` | Cached name for the '_conflictBar' field. |
 | Field | `static readonly StringName _conflictLabel` | Cached name for the '_conflictLabel' field. |
+| Field | `static readonly StringName _joypadAxisCaptureThreshold` | Cached name for the '_joypadAxisCaptureThreshold' field. |
+| Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName ActionName` | Cached name for the 'ActionName' property. |
 | Field | `static readonly StringName IsListening` | Cached name for the 'IsListening' property. |
+| Field | `static readonly StringName JoypadAxisCaptureThreshold` | Cached name for the 'JoypadAxisCaptureThreshold' property. |
 
 ### `GodotRebindRow.SignalName` {#type-gframework-godot-ui-settings-godotrebindrow-signalname}
 

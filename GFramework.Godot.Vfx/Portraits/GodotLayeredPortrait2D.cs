@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using GFramework.Godot.Vfx.Shaders;
 using Godot;
 using GodotArray = Godot.Collections.Array;
@@ -16,17 +17,19 @@ namespace GFramework.Godot.Vfx.Portraits;
 /// </summary>
 /// <remarks>
 ///     <para>
-///         <strong>线程与共享材质所有权：</strong>本控件及其内部复用的静态加法混合材质（<see cref="CanvasItemMaterial" />）
-///         仅允许在 Godot 主线程访问。纯加法图层共享同一只读 <see cref="CanvasItemMaterial" /> 实例以减少材质切换开销，
-///         调用方不得修改该共享材质属性或手动销毁它；若原生实例失效，控件会在下一次 <see cref="Configure" /> 时在主线程重建。
+///         <strong>线程与材质所有权：</strong>本控件及其内部复用的实例级加法混合材质（<see cref="CanvasItemMaterial" />）
+///         仅允许在 Godot 主线程访问（跨线程调用将抛出 <see cref="InvalidOperationException" />）。
+///         不再持有进程级静态原生材质，避免引擎关闭时触发 Godot 原生资源泄漏告警；
+///         节点离开场景树或释放时自动解除并释放内部材质，重新入树时按需重建。
 ///     </para>
 /// </remarks>
 public partial class GodotLayeredPortrait2D : Control
 {
-    private static CanvasItemMaterial? _sharedAdditiveMaterial;
     private readonly PortraitStageController _controller = new();
     private readonly List<LayerBinding> _layers = [];
+    private CanvasItemMaterial? _additiveMaterial;
     private Node2D? _stage;
+    private int _ownerThreadId = System.Environment.CurrentManagedThreadId;
 
     /// <summary>
     ///     获取或设置是否启用无障碍减少动态模式（启用时锁定在静态默认位姿并隐藏闭眼层）。
@@ -80,6 +83,7 @@ public partial class GodotLayeredPortrait2D : Control
     /// <exception cref="KeyNotFoundException">任一图层无法在 <paramref name="textures" /> 中解析到非空纹理时抛出。</exception>
     public void Configure(PortraitRigSpec spec, IReadOnlyDictionary<string, Texture2D> textures)
     {
+        EnsureMainThread();
         var prepared = PortraitStageController.PrepareLayers(spec, textures);
 
         ClearStage();
@@ -108,12 +112,32 @@ public partial class GodotLayeredPortrait2D : Control
     /// <param name="deltaSeconds">帧间隔时间（秒）。</param>
     public void Advance(double deltaSeconds)
     {
+        EnsureMainThread();
         if (_layers.Count == 0 || !_controller.TryAdvanceIfDirty(deltaSeconds, out var useStaticPose))
         {
             return;
         }
 
         ApplyPose(useStaticPose);
+    }
+
+    /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        Volatile.Write(ref _ownerThreadId, System.Environment.CurrentManagedThreadId);
+        RebindAdditiveMaterialsIfNeeded();
+    }
+
+    /// <inheritdoc />
+    public override void _Ready()
+    {
+        Volatile.Write(ref _ownerThreadId, System.Environment.CurrentManagedThreadId);
+    }
+
+    /// <inheritdoc />
+    public override void _ExitTree()
+    {
+        ReleaseAdditiveMaterial();
     }
 
     /// <inheritdoc />
@@ -133,6 +157,30 @@ public partial class GodotLayeredPortrait2D : Control
         {
             UpdateStageTransform();
         }
+        else if (what == NotificationPredelete)
+        {
+            ReleaseAdditiveMaterial();
+        }
+    }
+
+    /// <summary>
+    ///     校验当前调用线程是否与控件所属主线程一致（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="ownerThreadId">控件所属托管主线程 ID。</param>
+    /// <param name="currentThreadId">当前调用托管线程 ID。</param>
+    /// <exception cref="InvalidOperationException">在非主线程访问立绘节点时抛出。</exception>
+    internal static void ValidateMainThreadAccess(int ownerThreadId, int currentThreadId)
+    {
+        if (ownerThreadId != 0 && currentThreadId != ownerThreadId)
+        {
+            throw new InvalidOperationException(
+                "GodotLayeredPortrait2D must only be accessed on the Godot main thread.");
+        }
+    }
+
+    private void EnsureMainThread()
+    {
+        ValidateMainThreadAccess(Volatile.Read(ref _ownerThreadId), System.Environment.CurrentManagedThreadId);
     }
 
     private void ClearStage()
@@ -142,12 +190,14 @@ public partial class GodotLayeredPortrait2D : Control
             var polygon = _layers[i].PolygonNode;
             if (GodotObject.IsInstanceValid(polygon))
             {
+                polygon.Material = null;
                 polygon.GetParent()?.RemoveChild(polygon);
                 polygon.QueueFree();
             }
         }
 
         _layers.Clear();
+        ReleaseAdditiveMaterial();
 
         if (_stage is not null && GodotObject.IsInstanceValid(_stage))
         {
@@ -159,7 +209,7 @@ public partial class GodotLayeredPortrait2D : Control
         _controller.Clear();
     }
 
-    private static LayerBinding CreateLayerBinding(
+    private LayerBinding CreateLayerBinding(
         PortraitRigSpec rig,
         PortraitStageController.PreparedLayer<Texture2D> prepared)
     {
@@ -194,12 +244,13 @@ public partial class GodotLayeredPortrait2D : Control
             prepared.DeformSpec,
             restGrid,
             polygonNode,
+            prepared.MaterialKind,
             glintMaterial,
             new NumericsVector2[vertexCount],
             new Vector2[vertexCount]);
     }
 
-    private static ShaderMaterial? ConfigureLayerMaterial(
+    private ShaderMaterial? ConfigureLayerMaterial(
         Polygon2D polygonNode,
         PortraitLayerSpec layer,
         PortraitStageController.LayerMaterialKind materialKind)
@@ -223,23 +274,58 @@ public partial class GodotLayeredPortrait2D : Control
 
         if (materialKind == PortraitStageController.LayerMaterialKind.Additive)
         {
-            polygonNode.Material = GetSharedAdditiveMaterial();
+            polygonNode.Material = GetOrCreateAdditiveMaterial();
         }
 
         return null;
     }
 
-    private static CanvasItemMaterial GetSharedAdditiveMaterial()
+    private CanvasItemMaterial GetOrCreateAdditiveMaterial()
     {
-        if (_sharedAdditiveMaterial is null || !GodotObject.IsInstanceValid(_sharedAdditiveMaterial))
+        EnsureMainThread();
+        if (_additiveMaterial is null || !GodotObject.IsInstanceValid(_additiveMaterial))
         {
-            _sharedAdditiveMaterial = new CanvasItemMaterial
+            _additiveMaterial = new CanvasItemMaterial
             {
                 BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
             };
         }
 
-        return _sharedAdditiveMaterial;
+        return _additiveMaterial;
+    }
+
+    private void RebindAdditiveMaterialsIfNeeded()
+    {
+        for (var i = 0; i < _layers.Count; i++)
+        {
+            var binding = _layers[i];
+            if (binding.MaterialKind == PortraitStageController.LayerMaterialKind.Additive &&
+                GodotObject.IsInstanceValid(binding.PolygonNode) &&
+                binding.PolygonNode.Material is null)
+            {
+                binding.PolygonNode.Material = GetOrCreateAdditiveMaterial();
+            }
+        }
+    }
+
+    private void ReleaseAdditiveMaterial()
+    {
+        for (var i = 0; i < _layers.Count; i++)
+        {
+            var binding = _layers[i];
+            if (binding.MaterialKind == PortraitStageController.LayerMaterialKind.Additive &&
+                GodotObject.IsInstanceValid(binding.PolygonNode))
+            {
+                binding.PolygonNode.Material = null;
+            }
+        }
+
+        var material = _additiveMaterial;
+        _additiveMaterial = null;
+        if (material is not null && GodotObject.IsInstanceValid(material))
+        {
+            material.Dispose();
+        }
     }
 
     private void UpdateStageTransform()
@@ -386,6 +472,7 @@ public partial class GodotLayeredPortrait2D : Control
         PortraitLayerSpec deformSpec,
         PortraitRestGrid restGrid,
         Polygon2D polygonNode,
+        PortraitStageController.LayerMaterialKind materialKind,
         ShaderMaterial? glintMaterial,
         NumericsVector2[] scratchNormalized,
         Vector2[] scratchCanvas)
@@ -401,6 +488,9 @@ public partial class GodotLayeredPortrait2D : Control
 
         /// <summary>获取绑定到场景树的 <see cref="Polygon2D" /> 节点。</summary>
         public Polygon2D PolygonNode { get; } = polygonNode;
+
+        /// <summary>获取图层所采用的材质类别。</summary>
+        public PortraitStageController.LayerMaterialKind MaterialKind { get; } = materialKind;
 
         /// <summary>获取可选的扫光着色器材质。</summary>
         public ShaderMaterial? GlintMaterial { get; } = glintMaterial;

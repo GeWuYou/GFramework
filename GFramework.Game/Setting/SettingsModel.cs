@@ -146,29 +146,34 @@ public class SettingsModel<TRepository>(
 
         if (startedCompletion is not null)
         {
-            _ = RunInitializeAsync(startedCompletion, cancellationToken);
+            // 已受理的共享初始化使用 CancellationToken.None 驱动，使单个调用方取消仅退出自身 WaitAsync 而不中止其他并发等待者。
+            _ = RunInitializeAsync(startedCompletion);
         }
 
         return cancellationToken.CanBeCanceled ? initTask.WaitAsync(cancellationToken) : initTask;
     }
 
-    private async Task RunInitializeAsync(TaskCompletionSource completion, CancellationToken cancellationToken)
+    private async Task RunInitializeAsync(TaskCompletionSource completion)
     {
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             _initialized = false;
-            var allData = await LoadAllSettingsDataAsync(cancellationToken).ConfigureAwait(false);
-            var pending = StageLoadedSections(allData, cancellationToken);
+            var allData = await LoadAllSettingsDataAsync(CancellationToken.None).ConfigureAwait(false);
+            var pending = StageLoadedSections(allData, CancellationToken.None);
 
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var (target, source) in pending)
+            // 将设置数据回写与初始化完成事件通知封送至宿主主线程调度器，避免后台线程池直接修改主线程观测的设置对象。
+            await _dispatcher.InvokeAsync(() =>
             {
-                target.LoadFrom(source);
-            }
+                foreach (var (target, source) in pending)
+                {
+                    target.LoadFrom(source);
+                }
 
-            _initialized = true;
-            ObserverNotification.Notify(publishEvent, (object)new SettingsInitializedEvent(), _logger);
+                _initialized = true;
+                ObserverNotification.Notify(publishEvent, (object)new SettingsInitializedEvent(), _logger);
+                return Task.CompletedTask;
+            }, CancellationToken.None).ConfigureAwait(false);
+
             ClearInitializingTask(completion.Task);
             completion.TrySetResult();
         }

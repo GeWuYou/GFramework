@@ -116,6 +116,100 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(row.GetCurrentPrimaryBinding()?.Code, Is.EqualTo(keyW.Code));
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotRebindRow" /> 监听态输入过滤与取消规则：
+    ///     忽略滚轮滚动与重置/取消按钮点击、点击行外区域取消监听并透传、支持 Escape/<c>ui_cancel</c>/手柄 B 取消，
+    ///     并按阈值接受手柄扳机轴（<see cref="InputEventJoypadMotion" />）输入。
+    /// </summary>
+    [Test]
+    public void GodotRebindRow_InputFilters_ShouldIgnoreWheelAndButtons_SupportCancelTriggers_AndAcceptJoypadAxes()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.WheelUp), Is.True);
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.WheelDown), Is.True);
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.Left), Is.False);
+
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.WheelUp, isInsideRow: true, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.IgnorePassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Left, isInsideRow: true, isOnControlActionButton: true),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.IgnorePassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Left, isInsideRow: false, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.CancelPassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Right, isInsideRow: true, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.CaptureBinding));
+
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.Escape, JoyButton.Invalid, isUiCancelActionPressed: false), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.None, JoyButton.B, isUiCancelActionPressed: false), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.None, JoyButton.Invalid, isUiCancelActionPressed: true), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.Space, JoyButton.A, isUiCancelActionPressed: false), Is.False);
+
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(0.15f), Is.False);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(float.NaN), Is.False);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(0.5f), Is.True);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(-0.85f), Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotRebindRow.IsViewportPointInsideControl" /> 在缩放、平移与旋转的
+    ///     <see cref="CanvasLayer" /> / 控件变换下通过逆矩阵转换视口坐标进行命中检测，而非错误依赖未含画布变换的全局矩形；
+    ///     并验证奇异变换（零缩放）与非正尺寸安全返回 <see langword="false" />。
+    /// </summary>
+    [Test]
+    public void GodotRebindRow_IsViewportPointInsideControl_ShouldRespectScaledOffsetAndRotatedCanvasTransforms()
+    {
+        // CanvasLayer Offset=(200, 100), Scale=(2, 2); Control 本地位置=(10, 20), 尺寸=(100, 40)
+        // 视口空间对应矩形为 [220..420, 140..220]。
+        var canvasTransform = new Transform2D(new Vector2(2f, 0f), new Vector2(0f, 2f), new Vector2(200f, 100f));
+        var controlGlobalTransform = new Transform2D(0f, new Vector2(10f, 20f));
+        var globalWithCanvas = canvasTransform * controlGlobalTransform;
+        var controlSize = new Vector2(100f, 40f);
+
+        // 顺时针旋转 90° 后位于原点 (300, 100)：局部 (x, y) 映射至 (300 - y, 100 + x)。
+        // 局部尺寸 (100, 40) 在视口中占据 X:[260..300], Y:[100..200]。
+        var rotatedTransform = new Transform2D(MathF.PI / 2f, new Vector2(300f, 100f));
+        var degenerateScale = new Transform2D(Vector2.Zero, Vector2.Zero, new Vector2(50f, 50f));
+
+        Assert.Multiple(() =>
+        {
+            // 位于缩放+偏移后视口矩形内部的点命中。
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(globalWithCanvas, controlSize, new Vector2(300f, 180f)),
+                Is.True);
+            // 若错误比较未含 CanvasLayer 变换的 GetGlobalRect ([10..110, 20..60]) 会误判为命中，此处必须返回 false。
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(globalWithCanvas, controlSize, new Vector2(50f, 40f)),
+                Is.False);
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(globalWithCanvas, controlSize, new Vector2(421f, 180f)),
+                Is.False);
+
+            // 旋转 90° 控件内部点 (280, 150) 命中，旋转前未变换区域点 (350, 120) 不命中。
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(rotatedTransform, controlSize, new Vector2(280f, 150f)),
+                Is.True);
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(rotatedTransform, controlSize, new Vector2(350f, 120f)),
+                Is.False);
+
+            // 零缩放奇异变换与零尺寸控件必须安全返回 false。
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(degenerateScale, controlSize, new Vector2(50f, 50f)),
+                Is.False);
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(globalWithCanvas, Vector2.Zero, new Vector2(220f, 140f)),
+                Is.False);
+            Assert.That(
+                GodotRebindRow.IsViewportPointInsideControl(globalWithCanvas, controlSize, new Vector2(float.NaN, 180f)),
+                Is.False);
+        });
+    }
+
     /// <summary>验证设置行工厂的纯格式化与滑条范围夹取辅助方法。</summary>
     [Test]
     public void SettingsRowFactoryHelpers_Should_FormatAndClampValuesDeterministically()

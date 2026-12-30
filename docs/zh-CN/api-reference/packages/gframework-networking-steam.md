@@ -206,13 +206,11 @@ generated: true
 
 `public sealed class SteamworksLeaderboardClient`
 
-生产环境 Steamworks 排行榜客户端实现（基于 `SteamUserStats` 与 `CallResult<T>`）， 内部缓存已解析的排行榜句柄并在平台不可用或超时时返回结构化失败结果而不抛出未捕获异常。
-
-> 创建生产环境 Steamworks 排行榜客户端。
+生产环境 Steamworks 排行榜客户端实现（基于 `SteamUserStats` 与 `CallResult<T>`）， 内部缓存已解析的排行榜句柄，通过 `SteamMainThreadDispatcher` 保证全部原生 Steamworks API 与 `CallResult<T>` 生命周期调用在主线程执行，并在平台不可用、返回无效调用句柄或超时时返回结构化失败结果。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamworksLeaderboardClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | 生产环境 Steamworks 排行榜客户端实现（基于 `SteamUserStats` 与 `CallResult<T>`）， 内部缓存已解析的排行榜句柄并在平台不可用或超时时返回结构化失败结果而不抛出未捕获异常。 |
+| 构造函数 | `SteamworksLeaderboardClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | 创建生产环境 Steamworks 排行榜客户端。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -919,13 +917,11 @@ Steam 联机大厅的可见性策略。
 
 `public sealed class SteamworksRemoteStorage`
 
-基于原生 `Steamworks.SteamRemoteStorage` 的生产环境 Steam Cloud 后端实现。
-
-> 创建生产环境 Steam Remote Storage 包装实例。
+基于原生 `Steamworks.SteamRemoteStorage` 的生产环境 Steam Cloud 后端实现， 通过 `SteamMainThreadDispatcher` 保证全部原生远程存储 API 在 Steam 主线程执行。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string>? log)` | 基于原生 `Steamworks.SteamRemoteStorage` 的生产环境 Steam Cloud 后端实现。 |
+| 构造函数 | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string>? log)` | 创建生产环境 Steam Remote Storage 包装实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForAccount { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForApp { get; }` | 继承自基类或接口文档。 |

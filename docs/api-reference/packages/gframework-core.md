@@ -70,7 +70,9 @@ Owns one DI provider and optionally orchestrates explicitly registered lifecycle
 | Constructor | `Architecture(IArchitectureConfiguration? configuration)` | Creates an instance owner without constructing or activating application services. |
 | Property | `ArchitecturePhase CurrentPhase { get; }` | The current operation state; observation does not grant permission to add registrations. |
 | Property | `bool IsReady { get; }` | Whether startup completed and new work is still accepted. |
+| Property | `bool PreserveSynchronizationContext { get; set; }` | — |
 | Property | `IServiceProvider Services { get; }` | Guarded root access, including keyed services; unavailable before build or during external stop. |
+| Method | `IDisposable BeginPreserveSynchronizationContextScope(bool preserve)` | — |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Builds once, starts participants in explicit order, then attaches the host. Returns: The unique startup result. |
 | Method | `Task WaitUntilReadyAsync()` | Waits for readiness or for failed/cancelled startup cleanup to finish. Returns: The shared readiness result. |
 | Method | `ValueTask DestroyAsync()` | Cancels and joins startup, then waits for one shared reverse-stop and provider disposal result. Returns: The shared terminal cleanup result. |

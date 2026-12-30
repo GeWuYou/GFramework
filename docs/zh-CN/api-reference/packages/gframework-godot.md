@@ -1304,16 +1304,16 @@ Godot资源仓储实现类，用于管理Godot资源的存储和加载。 实现
 
 `public sealed class GodotThreadedResourceLoader`
 
-封装 Godot `ResourceLoader.LoadThreaded*` 的异步资源加载器，支持进度报告、取消控制与叠加场景（Additive Scene）加载。
+封装 Godot `ResourceLoader.LoadThreaded*` 的异步资源加载器，支持按规范化路径单飞去重、进度报告、取消控制与叠加场景（Additive Scene）加载。
 
 > 轮询等待始终保留调用方同步上下文（不使用 `ConfigureAwait(false)`）， 确保主线程调用时 `IGodotThreadedResourceLoaderBackend.GetResource(string)` 与叠加场景节点挂载在 Godot 主线程安全执行。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotThreadedResourceLoader(IGodotThreadedResourceLoaderBackend? backend, Func<TimeSpan, CancellationToken, Task>? delayAsync, TimeSpan? pollInterval)` | 创建线程化资源加载器实例。 |
-| 方法 | `Task<Node> LoadSceneAdditiveAsync(string scenePath, Node parent, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载场景资源并在取消检查通过后实例化并挂载至父节点（叠加场景加载），不替换当前主场景。 返回：已实例化并添加到 `parent` 下的场景根节点。 |
+| 方法 | `Task<Node> LoadSceneAdditiveAsync(string scenePath, Node parent, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载场景资源并在取消与父节点有效性检查通过后实例化并挂载至父节点（叠加场景加载），不替换当前主场景。 若父节点在等待期间已被释放或 `Node.AddChild(Node, bool, InternalMode)` 抛出异常，则自动释放已实例化节点防止泄漏。 返回：已实例化并添加到 `parent` 下的场景根节点。 |
 | 方法 | `Task<TNode> LoadAdditiveAsync<TScene, TNode>(string scenePath, Func<TScene, TNode> instantiate, Action<TNode> attach, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 可测试的通用叠加加载编排：异步加载资源后，仅在未取消时执行实例化与挂载回调。 返回：已实例化并完成挂载的节点。 |
-| 方法 | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress>? progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度。 返回：加载完成且类型匹配的资源实例。 |
+| 方法 | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress>? progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | 异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度； 仅对同一规范化路径且同为 `CacheMode.Reuse`、相同 `typeHint` 与相同 `useSubThreads` 的并发请求执行单飞去重，避免重复调用 `RequestLoad` 与竞争读取； 当并发请求携带不同加载选项或前序加载正处于取消收尾阶段时，会先等待在途加载完成以避免与 Godot 原生按路径索引的线程加载器冲突， 再按调用方选项发起独立加载。 返回：加载完成且类型匹配的资源实例。 |
 | 字段 | `static readonly TimeSpan DefaultPollInterval` | 默认后台加载状态轮询间隔（16 毫秒，约一帧）。 |
 
 ### `GodotThreadedResourceLoaderBackend` {#type-gframework-godot-data-godotthreadedresourceloaderbackend}
@@ -1667,6 +1667,7 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 | --- | --- | --- |
 | 构造函数 | `GodotGameHost()` | — |
 | 属性 | `bool IsApplicationFocused { get; }` | 获取宿主窗口当前是否处于应用聚焦状态（默认 `true`；在 `GodotGameHost._Ready()` 中初始化为窗口实际焦点状态）。 |
+| 属性 | `bool PreserveArchitectureSynchronizationContext { get; }` | 指示在 `GodotGameHost.OnHostStartupAsync(IGameDispatcher)` 期间启动的 `Architecture` 是否默认启用 `Architecture.PreserveSynchronizationContext`（默认 `true`）， 使异步初始化与销毁延续始终保持在 Godot 主线程。 |
 | 属性 | `bool SyncDefaultThemeFallback { get; }` | 指示在 `GodotGameHost._Ready()` 应用窗口主题时是否同步写入 Godot 默认主题回退字体，默认 `true`。 |
 | 属性 | `double ReconcileFocusIntervalSeconds { get; set; }` | 获取或设置定期校正窗口焦点状态的轮询间隔（秒，默认 `0` 表示禁用）。 当运行在无头显示服务器（`DisplayServer.GetName() == "headless"`）下时自动禁用以避免无意义轮询。 |
 | 属性 | `GodotHostLifecycle Lifecycle { get; }` | 获取宿主生命周期协调器。 |
@@ -1751,6 +1752,7 @@ Godot 原生应用根宿主基类：统一封装常驻处理模式、窗口主�
 | 字段 | `static readonly StringName _postStartupTriggered` | — |
 | 字段 | `static readonly StringName _subscribedWindow` | — |
 | 字段 | `static readonly StringName IsApplicationFocused` | — |
+| 字段 | `static readonly StringName PreserveArchitectureSynchronizationContext` | — |
 | 字段 | `static readonly StringName ReconcileFocusIntervalSeconds` | — |
 | 字段 | `static readonly StringName SceneMountRoot` | — |
 | 字段 | `static readonly StringName SyncDefaultThemeFallback` | — |
@@ -2244,11 +2246,15 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
-| 字段 | `static readonly StringName AdvancePrewarmStepDeferred` | — |
 | 字段 | `static readonly StringName AttachQuadDeferred` | — |
+| 字段 | `static readonly StringName DisposeTemporaryQuad` | — |
 | 字段 | `static readonly StringName EnsurePostDrawSubscribed` | — |
 | 字段 | `static readonly StringName EnsureQuadAndApplyCurrentMaterial` | — |
+| 字段 | `static readonly StringName EvaluateDeferredAttach` | — |
+| 字段 | `static readonly StringName HandleFramePostDrawOnMainThread` | — |
 | 字段 | `static readonly StringName OnFramePostDraw` | — |
+| 字段 | `static readonly StringName ShouldProcessDeferredStep` | — |
+| 字段 | `static readonly StringName ShouldScheduleQuadAttach` | — |
 | 字段 | `static readonly StringName StopPrewarmSubscription` | — |
 
 ### `GodotShaderPrewarmer.PropertyName` {#type-gframework-godot-rendering-godotshaderprewarmer-propertyname}
@@ -2261,11 +2267,13 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 字段 | `static readonly StringName _currentIndex` | — |
 | 字段 | `static readonly StringName _framesOnCurrent` | — |
 | 字段 | `static readonly StringName _framesPerMaterial` | — |
+| 字段 | `static readonly StringName _generation` | — |
+| 字段 | `static readonly StringName _postDrawQueued` | — |
 | 字段 | `static readonly StringName _quad` | — |
-| 字段 | `static readonly StringName _quadAttachScheduled` | — |
 | 字段 | `static readonly StringName _running` | — |
-| 字段 | `static readonly StringName _stepScheduled` | — |
+| 字段 | `static readonly StringName _scheduledAttachGeneration` | — |
 | 字段 | `static readonly StringName _subscribedPostDraw` | — |
+| 字段 | `static readonly StringName _totalCount` | — |
 | 字段 | `static readonly StringName CompletedCount` | — |
 | 字段 | `static readonly StringName IsRunning` | — |
 | 字段 | `static readonly StringName TotalCount` | — |
@@ -2451,6 +2459,7 @@ Godot 场景注册表，使用字符串键保存 `PackedScene` 资源， 并可�
 | 字段 | `static readonly StringName _ShortcutInput` | — |
 | 字段 | `static readonly StringName _UnhandledInput` | — |
 | 字段 | `static readonly StringName _UnhandledKeyInput` | — |
+| 字段 | `static readonly StringName ComputeUnscaledDeltaSeconds` | — |
 | 字段 | `static readonly StringName HideImmediately` | — |
 | 字段 | `static readonly StringName OnTransitionBegin` | — |
 | 字段 | `static readonly StringName OnTransitionEnd` | — |
@@ -4138,9 +4147,9 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool CanReceiveFocus(Control? control)` | 判断控件当前是否有效、在场景树内可见、未被禁用且允许接收焦点。 返回：可安全调用 `Control.GrabFocus()` 时返回 `true`。 |
+| 方法 | `bool CanReceiveFocus(Control? control)` | 判断控件当前是否有效、在场景树内可见（含全部祖先 `CanvasLayer.Visible`）、未被禁用且允许接收焦点。 返回：可安全调用 `Control.GrabFocus()` 时返回 `true`。 |
 | 方法 | `bool FocusFirstControl(Node root)` | 将焦点聚焦到指定子树的首选初始控件或首个可聚焦控件。 返回：成功聚焦到某个控件返回 `true`。 |
-| 方法 | `bool HandleFocusTrapInput(Node modalRoot, InputEvent inputEvent)` | 拦截模态子树内的 Tab / Shift+Tab（或 `ui_focus_next` / `ui_focus_prev`）输入事件并执行焦点陷阱循环。 返回：已消费该事件并在模态内循环焦点时返回 `true`。 |
+| 方法 | `bool HandleFocusTrapInput(Node modalRoot, InputEvent inputEvent)` | 拦截模态子树内的 Tab / Shift+Tab（`ui_focus_next` / `ui_focus_prev`）以及方向焦点导航 （`ui_up` / `ui_down` / `ui_left` / `ui_right`）输入事件并执行焦点陷阱约束。 返回：已消费该事件并在模态内保持焦点时返回 `true`。 |
 | 方法 | `bool RestoreFocusOrFallback(Control? previousOwner, Node? fallbackRoot, Node? sceneMountRoot, Node? viewportContext)` | 在模态关闭后尝试恢复先前焦点；若原焦点已失效或不可见，依次回退至 `fallbackRoot` 与 `sceneMountRoot`（例如挂载于玩法场景根节点下的 HUD 控件），全部不可用时释放残留无效焦点。 返回：成功恢复到有效焦点控件返回 `true`。 |
 | 方法 | `bool TryCycleFocusInSubtree(Node modalRoot, bool backwards)` | 在模态子树内将焦点向前（Tab）或向后（Shift+Tab）循环移动一个位置；若当前焦点落在子树外则强制拉回子树首/末控件。 返回：成功将焦点移动至子树内有效控件时返回 `true`。 |
 | 方法 | `Control? CaptureFocusOwner(Node? contextNode)` | 捕获当前视口中有效的焦点持有控件，供模态打开前保存。 返回：当前有效焦点控件；无焦点或未入树时返回 `null`。 |
@@ -4552,6 +4561,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName Dismiss` | — |
 | 字段 | `static readonly StringName PauseExpiration` | — |
 | 字段 | `static readonly StringName RebuildCards` | — |
+| 字段 | `static readonly StringName SyncCards` | — |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
 
@@ -5215,13 +5225,14 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public class GodotRebindRow`
 
-交互式 Godot 键位/手柄按钮改键行控件： 支持点击进入监听态、按 `Esc` 取消、自动过滤纯修饰键、内联冲突确认与键位互换以及单项恢复默认。
+交互式 Godot 键位/手柄按钮/手柄扳机轴改键行控件： 支持点击进入监听态、按 `Esc` / `ui_cancel` / 手柄 B 取消、忽略滚轮与外部或重置/取消按钮点击、 自动过滤纯修饰键、接收超阈值手柄轴输入（如 LT/RT 扳机）、内联冲突确认与键位互换以及单项恢复默认。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotRebindRow(string actionName, string displayLabel, IInputBindingStore store, GodotRebindRowOptions? options)` | 使用 `IInputBindingStore` 初始化交互式改键行控件。 |
 | 构造函数 | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | 使用 `InputBindingDraft` 初始化交互式改键行控件。 |
 | 属性 | `bool IsListening { get; }` | 获取当前是否处于监听输入状态。 |
+| 属性 | `float JoypadAxisCaptureThreshold { get; set; }` | 获取或设置监听态捕获 `InputEventJoypadMotion`（如 LT/RT 扳机轴）所需的最小绝对值阈值（范围 `(0, 1]`，默认 `0.5`）。 |
 | 属性 | `RebindConflictInfo? PendingConflict { get; }` | 获取当前等待用户确认的键位冲突信息。 |
 | 属性 | `RebindRowController Controller { get; }` | 获取内部纯逻辑改键控制器。 |
 | 属性 | `string ActionName { get; }` | 获取目标动作名称。 |
@@ -5237,6 +5248,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功提交时触发。 |
 | 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要确认的键位冲突时触发。 |
+| 字段 | `const float DefaultJoypadAxisCaptureThreshold` | 监听态捕获手柄轴（如 LT/RT 扳机或摇杆）的默认绝对值阈值。 |
 
 ### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
 
@@ -5259,11 +5271,17 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Notification` | — |
 | 字段 | `static readonly StringName BeginListening` | — |
-| 字段 | `static readonly StringName BuildMainRow` | — |
 | 字段 | `static readonly StringName CancelConflict` | — |
 | 字段 | `static readonly StringName CancelListening` | — |
+| 字段 | `static readonly StringName ClassifyMouseInput` | — |
 | 字段 | `static readonly StringName ConfirmConflictSwap` | — |
-| 字段 | `static readonly StringName IsCaptureCandidate` | — |
+| 字段 | `static readonly StringName IsCancelEvent` | — |
+| 字段 | `static readonly StringName IsCancelTrigger` | — |
+| 字段 | `static readonly StringName IsJoypadAxisAboveThreshold` | — |
+| 字段 | `static readonly StringName IsMouseWheelButton` | — |
+| 字段 | `static readonly StringName IsNonMouseCaptureCandidate` | — |
+| 字段 | `static readonly StringName IsPointOnControl` | — |
+| 字段 | `static readonly StringName IsViewportPointInsideControl` | — |
 | 字段 | `static readonly StringName OnBindingButtonPressed` | — |
 | 字段 | `static readonly StringName OnVisibilityChanged` | — |
 | 字段 | `static readonly StringName RefreshDisplay` | — |
@@ -5277,10 +5295,15 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _bindingButton` | — |
+| 字段 | `static readonly StringName _cancelButton` | — |
+| 字段 | `static readonly StringName _confirmButton` | — |
 | 字段 | `static readonly StringName _conflictBar` | — |
 | 字段 | `static readonly StringName _conflictLabel` | — |
+| 字段 | `static readonly StringName _joypadAxisCaptureThreshold` | — |
+| 字段 | `static readonly StringName _resetButton` | — |
 | 字段 | `static readonly StringName ActionName` | — |
 | 字段 | `static readonly StringName IsListening` | — |
+| 字段 | `static readonly StringName JoypadAxisCaptureThreshold` | — |
 
 ### `GodotRebindRow.SignalName` {#type-gframework-godot-ui-settings-godotrebindrow-signalname}
 

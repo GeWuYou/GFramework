@@ -224,6 +224,18 @@ public sealed class ToastQueueController
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    ///     判定两条同 ID 轻提示快照的可见呈现内容（文本、级别与重复计数）是否发生变化；
+    ///     仅切换 <see cref="ToastMessage.IsExpirationPaused" /> 或倒计时剩余秒数时返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="previous">先前的消息快照。</param>
+    /// <param name="current">当前的消息快照。</param>
+    /// <returns>需要刷新卡片文案或语义样式时返回 <see langword="true" />。</returns>
+    internal static bool HasVisualContentChanged(ToastMessage previous, ToastMessage current) =>
+        previous.Severity != current.Severity ||
+        previous.RepeatCount != current.RepeatCount ||
+        !string.Equals(previous.Text, current.Text, StringComparison.Ordinal);
+
     private int FindEvictionVictimIndex(ToastPriority incomingPriority)
     {
         var victimIndex = -1;

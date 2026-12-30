@@ -473,8 +473,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool ShowStaticMaster { get; set; }` | — |
 | Property | `double Phase { get; set; }` | — |
 | Property | `PortraitRigSpec? Rig { get; }` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
+| Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Notification(int what)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
 | Method | `void Advance(double deltaSeconds)` | — |
 | Method | `void Configure(PortraitRigSpec spec, IReadOnlyDictionary<string, Texture2D> textures)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
@@ -500,13 +503,20 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName Advance` | Cached name for the 'Advance' method. |
 | Field | `static readonly StringName ApplyPose` | Cached name for the 'ApplyPose' method. |
 | Field | `static readonly StringName ClearStage` | Cached name for the 'ClearStage' method. |
-| Field | `static readonly StringName GetSharedAdditiveMaterial` | Cached name for the 'GetSharedAdditiveMaterial' method. |
+| Field | `static readonly StringName EnsureMainThread` | Cached name for the 'EnsureMainThread' method. |
+| Field | `static readonly StringName GetOrCreateAdditiveMaterial` | Cached name for the 'GetOrCreateAdditiveMaterial' method. |
+| Field | `static readonly StringName RebindAdditiveMaterialsIfNeeded` | Cached name for the 'RebindAdditiveMaterialsIfNeeded' method. |
+| Field | `static readonly StringName ReleaseAdditiveMaterial` | Cached name for the 'ReleaseAdditiveMaterial' method. |
 | Field | `static readonly StringName UpdateStageTransform` | Cached name for the 'UpdateStageTransform' method. |
+| Field | `static readonly StringName ValidateMainThreadAccess` | Cached name for the 'ValidateMainThreadAccess' method. |
 
 ### `GodotLayeredPortrait2D.PropertyName` {#type-gframework-godot-vfx-portraits-godotlayeredportrait2d-propertyname}
 
@@ -517,6 +527,8 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _additiveMaterial` | Cached name for the '_additiveMaterial' field. |
+| Field | `static readonly StringName _ownerThreadId` | Cached name for the '_ownerThreadId' field. |
 | Field | `static readonly StringName _stage` | Cached name for the '_stage' field. |
 | Field | `static readonly StringName Paused` | Cached name for the 'Paused' property. |
 | Field | `static readonly StringName Phase` | Cached name for the 'Phase' property. |

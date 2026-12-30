@@ -13,8 +13,14 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, CanvasLayer, and Control runtime.")]
 public partial class GodotToastStack : CanvasLayer
 {
+    private readonly record struct CardRecord(
+        Control Node,
+        ToastMessage LastVisualState,
+        Label? DefaultLabel,
+        bool IsDefaultCard);
+
     private readonly ToastQueueController _controller;
-    private readonly Dictionary<long, Control> _cards = [];
+    private readonly Dictionary<long, CardRecord> _cards = [];
     private GodotThemeTokens _tokens = GodotThemeTokens.CreateDefaultDark();
     private SafeAreaInsets _corridorInsets = new(Left: 18, Top: 18, Right: 18, Bottom: 18);
     private Control? _hostControl;
@@ -91,6 +97,8 @@ public partial class GodotToastStack : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         _marginContainer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
+        // TopRight 锚点必须向左扩展（Begin），否则卡片容器会向右溢出视口右边界。
+        _marginContainer.GrowHorizontal = Control.GrowDirection.Begin;
         ApplyCorridorInsets();
         AttachMarginContainerToHost();
 
@@ -102,7 +110,7 @@ public partial class GodotToastStack : CanvasLayer
         };
         _stackContainer.AddThemeConstantOverride(CachedNames.Separation, 8);
         _marginContainer.AddChild(_stackContainer);
-        RebuildCards();
+        SyncCards();
     }
 
     /// <inheritdoc />
@@ -114,7 +122,7 @@ public partial class GodotToastStack : CanvasLayer
             _subscribed = true;
         }
 
-        RebuildCards();
+        SyncCards();
     }
 
     /// <inheritdoc />
@@ -191,7 +199,7 @@ public partial class GodotToastStack : CanvasLayer
         _controller.Clear();
     }
 
-    private void OnControllerChanged(object? sender, EventArgs e) => RebuildCards();
+    private void OnControllerChanged(object? sender, EventArgs e) => SyncCards();
 
     private void AttachMarginContainerToHost()
     {
@@ -226,6 +234,117 @@ public partial class GodotToastStack : CanvasLayer
         _marginContainer.AddThemeConstantOverride(CachedNames.MarginBottom, Math.Max(0, _corridorInsets.Bottom));
     }
 
+    /// <summary>
+    ///     增量协调活跃轻提示卡片（纯托管可测试辅助）：仅移除已退出消息的卡片、按需更新视觉内容发生变化的卡片，
+    ///     绝不在 <see cref="PauseExpiration" /> 仅切换暂停状态时销毁并重建已有卡片，避免悬停卡片自毁。
+    /// </summary>
+    /// <typeparam name="TCard">卡片实例类型。</typeparam>
+    /// <param name="activeMessages">当前活跃消息列表（按展示顺序）。</param>
+    /// <param name="existingCards">当前已挂载卡片映射表。</param>
+    /// <param name="isCardValid">判定卡片实例是否仍有效的谓词。</param>
+    /// <param name="createCard">创建并挂载新卡片的委托。</param>
+    /// <param name="tryUpdateInPlace">尝试原地更新已有卡片内容与样式的委托；返回 <see langword="false" /> 时回退为替换该卡片。</param>
+    /// <param name="removeCard">从容器移除并释放单个卡片的委托。</param>
+    /// <param name="ensureOrder">确保卡片处于指定子索引位置的委托。</param>
+    internal static void SyncCardsCore<TCard>(
+        IReadOnlyList<ToastMessage> activeMessages,
+        IDictionary<long, (TCard Card, ToastMessage VisualState)> existingCards,
+        Func<TCard, bool> isCardValid,
+        Func<ToastMessage, TCard> createCard,
+        Func<TCard, ToastMessage, bool> tryUpdateInPlace,
+        Action<TCard> removeCard,
+        Action<TCard, int> ensureOrder)
+    {
+        var activeIds = new HashSet<long>();
+        for (var i = 0; i < activeMessages.Count; i++)
+        {
+            activeIds.Add(activeMessages[i].Id);
+        }
+
+        var staleIds = new List<long>();
+        foreach (var id in existingCards.Keys)
+        {
+            if (!activeIds.Contains(id))
+            {
+                staleIds.Add(id);
+            }
+        }
+
+        for (var i = 0; i < staleIds.Count; i++)
+        {
+            var id = staleIds[i];
+            if (existingCards.Remove(id, out var removed))
+            {
+                removeCard(removed.Card);
+            }
+        }
+
+        for (var i = 0; i < activeMessages.Count; i++)
+        {
+            var message = activeMessages[i];
+            if (existingCards.TryGetValue(message.Id, out var existing) && isCardValid(existing.Card))
+            {
+                if (ToastQueueController.HasVisualContentChanged(existing.VisualState, message))
+                {
+                    if (tryUpdateInPlace(existing.Card, message))
+                    {
+                        existingCards[message.Id] = (existing.Card, message);
+                    }
+                    else
+                    {
+                        removeCard(existing.Card);
+                        var replacement = createCard(message);
+                        existingCards[message.Id] = (replacement, message);
+                    }
+                }
+
+                ensureOrder(existingCards[message.Id].Card, i);
+                continue;
+            }
+
+            if (existingCards.Remove(message.Id, out var invalid))
+            {
+                removeCard(invalid.Card);
+            }
+
+            var created = createCard(message);
+            existingCards[message.Id] = (created, message);
+            ensureOrder(created, i);
+        }
+    }
+
+    private void SyncCards()
+    {
+        if (_stackContainer is null || !GodotObject.IsInstanceValid(_stackContainer))
+        {
+            return;
+        }
+
+        var proxy = new Dictionary<long, (CardRecord Card, ToastMessage VisualState)>(_cards.Count);
+        foreach (var (id, record) in _cards)
+        {
+            proxy[id] = (record, record.LastVisualState);
+        }
+
+        SyncCardsCore(
+            _controller.ActiveMessages,
+            proxy,
+            static record => GodotObject.IsInstanceValid(record.Node),
+            CreateAndAttachCardRecord,
+            TryUpdateCardRecordInPlace,
+            RemoveCardRecord,
+            EnsureCardOrder);
+
+        _cards.Clear();
+        foreach (var (id, entry) in proxy)
+        {
+            _cards[id] = entry.Card with
+            {
+                LastVisualState = entry.VisualState,
+            };
+        }
+    }
+
     private void RebuildCards()
     {
         if (_stackContainer is null || !GodotObject.IsInstanceValid(_stackContainer))
@@ -233,30 +352,96 @@ public partial class GodotToastStack : CanvasLayer
             return;
         }
 
-        foreach (var card in _cards.Values)
+        foreach (var record in _cards.Values)
         {
-            if (GodotObject.IsInstanceValid(card))
-            {
-                // 先从容器移除再释放，确保容器子节点计数与布局高度在本帧立即更新。
-                if (card.GetParent() == _stackContainer)
-                {
-                    _stackContainer.RemoveChild(card);
-                }
-
-                card.QueueFree();
-            }
+            RemoveCardRecord(record);
         }
 
         _cards.Clear();
         foreach (var message in _controller.ActiveMessages)
         {
-            var card = CardFactory?.Invoke(message, _tokens) ?? CreateToastCard(message);
-            _stackContainer.AddChild(card);
-            _cards[message.Id] = card;
+            var record = CreateAndAttachCardRecord(message);
+            _cards[message.Id] = record;
         }
     }
 
-    private PanelContainer CreateToastCard(ToastMessage message)
+    private CardRecord CreateAndAttachCardRecord(ToastMessage message)
+    {
+        if (CardFactory is not null)
+        {
+            var customCard = CardFactory(message, _tokens);
+            _stackContainer!.AddChild(customCard);
+            return new CardRecord(customCard, message, DefaultLabel: null, IsDefaultCard: false);
+        }
+
+        var (panel, label) = CreateDefaultToastCard(message);
+        _stackContainer!.AddChild(panel);
+        return new CardRecord(panel, message, label, IsDefaultCard: true);
+    }
+
+    private bool TryUpdateCardRecordInPlace(CardRecord record, ToastMessage message)
+    {
+        if (!record.IsDefaultCard ||
+            record.Node is not PanelContainer panel ||
+            record.DefaultLabel is null ||
+            !GodotObject.IsInstanceValid(record.DefaultLabel))
+        {
+            return false;
+        }
+
+        ApplyDefaultToastCardContent(panel, record.DefaultLabel, message);
+        return true;
+    }
+
+    private void RemoveCardRecord(CardRecord record)
+    {
+        if (!GodotObject.IsInstanceValid(record.Node))
+        {
+            return;
+        }
+
+        // 先从容器移除再释放，确保容器子节点计数与布局高度在本帧立即更新。
+        if (_stackContainer is not null && record.Node.GetParent() == _stackContainer)
+        {
+            _stackContainer.RemoveChild(record.Node);
+        }
+
+        record.Node.QueueFree();
+    }
+
+    private void EnsureCardOrder(CardRecord record, int targetIndex)
+    {
+        if (_stackContainer is null ||
+            !GodotObject.IsInstanceValid(record.Node) ||
+            record.Node.GetParent() != _stackContainer)
+        {
+            return;
+        }
+
+        if (record.Node.GetIndex() != targetIndex)
+        {
+            _stackContainer.MoveChild(record.Node, targetIndex);
+        }
+    }
+
+    private (PanelContainer Panel, Label Label) CreateDefaultToastCard(ToastMessage message)
+    {
+        var panel = new PanelContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = new Vector2(280f, 0f),
+        };
+        var label = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        panel.AddChild(label);
+        ApplyDefaultToastCardContent(panel, label, message);
+        return (panel, label);
+    }
+
+    private void ApplyDefaultToastCardContent(PanelContainer panel, Label label, ToastMessage message)
     {
         var border = message.Severity switch
         {
@@ -265,27 +450,14 @@ public partial class GodotToastStack : CanvasLayer
             ToastSeverity.Error => _tokens.Danger,
             _ => _tokens.Accent,
         };
-        var panel = new PanelContainer
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            CustomMinimumSize = new Vector2(280f, 0f),
-        };
         panel.AddThemeStyleboxOverride(
             CachedNames.Panel,
             GodotStyleBoxFactory.CreateFlat(_tokens.SurfaceElevated, border, _tokens.BorderWidth + 1, _tokens.RadiusMd, _tokens.PaddingMd, _tokens.PaddingSm));
 
-        var displayText = message.RepeatCount > 1
+        label.Text = message.RepeatCount > 1
             ? string.Create(CultureInfo.InvariantCulture, $"{message.Text} (x{message.RepeatCount})")
             : message.Text;
-        var label = new Label
-        {
-            Text = displayText,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
         label.AddThemeColorOverride(CachedNames.FontColor, _tokens.TextPrimary);
-        panel.AddChild(label);
-        return panel;
     }
 
     private static class CachedNames

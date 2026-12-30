@@ -270,6 +270,125 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotInputMapBackend" /> 非破坏性替换绑定：保留非编解码事件（如触控/手势/自定义手柄事件）与动作死区，
+    ///     不擦除整表事件，且 <see cref="GodotInputMapBackend.ResetAll" /> 能恢复运行期被擦除的默认动作。
+    /// </summary>
+    [Test]
+    public void GodotInputMapBackend_ShouldPreserveNonCodecEventsAndDeadzone_AndRestoreErasedDefaultsOnResetAll()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var keyJump = GodotInputBindingStore.LogicalKey(Key.Space);
+        var keyAltJump = GodotInputBindingStore.LogicalKey(Key.J);
+        var nonCodecTouch = new FakeNativeEvent(CodecBinding: null, Tag: "touch-jump-button");
+        var nonCodecJoySpecial = new FakeNativeEvent(CodecBinding: null, Tag: "raw-joypad-special");
+
+        nativeMap.SeedAction("jump", deadzone: 0.45f, [new FakeNativeEvent(keyJump, "key-space"), nonCodecTouch, nonCodecJoySpecial]);
+        nativeMap.SeedAction("dash", deadzone: 0.35f, [new FakeNativeEvent(GodotInputBindingStore.LogicalKey(Key.Shift), "key-shift")]);
+
+        var backend = GodotInputMapBackend.CreateForTesting(nativeMap);
+
+        // 替换 jump 的编解码绑定时必须保留非编解码事件与原死区。
+        backend.SetBindings("jump", [keyAltJump]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nativeMap.ActionGetDeadzone("jump"), Is.EqualTo(0.45f));
+            Assert.That(nativeMap.ActionGetEvents("jump").Select(static e => e.Tag), Does.Contain("touch-jump-button"));
+            Assert.That(nativeMap.ActionGetEvents("jump").Select(static e => e.Tag), Does.Contain("raw-joypad-special"));
+            Assert.That(backend.GetBindings("jump").Select(static b => b.Code), Is.EqualTo((string[])[keyAltJump.Code]));
+        });
+
+        // 运行期擦除默认动作 dash 并新增临时动作 temp_action，ResetAll 应恢复 dash（含死区与原键位）并删除 temp_action。
+        nativeMap.EraseAction("dash");
+        nativeMap.AddAction("temp_action", 0.2f);
+        nativeMap.ActionSetDeadzone("jump", 0.9f);
+
+        backend.ResetAll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nativeMap.HasAction("dash"), Is.True);
+            Assert.That(nativeMap.ActionGetDeadzone("dash"), Is.EqualTo(0.35f));
+            Assert.That(backend.GetBindings("dash").Select(static b => b.Code), Is.EqualTo((string[])[GodotInputBindingStore.LogicalKey(Key.Shift).Code]));
+            Assert.That(nativeMap.HasAction("temp_action"), Is.False);
+            Assert.That(nativeMap.ActionGetDeadzone("jump"), Is.EqualTo(0.45f));
+            Assert.That(nativeMap.ActionGetEvents("jump").Select(static e => e.Tag), Does.Contain("touch-jump-button"));
+            Assert.That(nativeMap.ActionGetEvents("jump").Select(static e => e.Tag), Does.Contain("raw-joypad-special"));
+            Assert.That(backend.GetBindings("jump").Select(static b => b.Code), Is.EqualTo((string[])[keyJump.Code]));
+        });
+    }
+
+    private sealed record FakeNativeEvent(InputBindingDescriptor? CodecBinding, string Tag);
+
+    private sealed class FakeNativeInputMap : GodotInputMapBackend.INativeInputMap<FakeNativeEvent>
+    {
+        private sealed class ActionState(float deadzone, List<FakeNativeEvent> events)
+        {
+            /// <summary>获取或设置动作死区值。</summary>
+            public float Deadzone { get; set; } = deadzone;
+
+            /// <summary>获取动作绑定的模拟事件列表。</summary>
+            public List<FakeNativeEvent> Events { get; } = events;
+        }
+
+        private readonly Dictionary<string, ActionState> _actions = new(StringComparer.Ordinal);
+
+        /// <summary>预置带死区与事件集合的测试动作。</summary>
+        /// <param name="actionName">动作名称。</param>
+        /// <param name="deadzone">动作死区。</param>
+        /// <param name="events">初始事件列表。</param>
+        public void SeedAction(string actionName, float deadzone, IEnumerable<FakeNativeEvent> events) =>
+            _actions[actionName] = new ActionState(deadzone, [.. events]);
+
+        /// <inheritdoc />
+        public IReadOnlyList<string> GetActions() => [.. _actions.Keys];
+
+        /// <inheritdoc />
+        public bool HasAction(string actionName) => _actions.ContainsKey(actionName);
+
+        /// <inheritdoc />
+        public void AddAction(string actionName, float deadzone = 0.2f) =>
+            _actions[actionName] = new ActionState(deadzone, []);
+
+        /// <inheritdoc />
+        public void EraseAction(string actionName) => _actions.Remove(actionName);
+
+        /// <inheritdoc />
+        public float ActionGetDeadzone(string actionName) => _actions[actionName].Deadzone;
+
+        /// <inheritdoc />
+        public void ActionSetDeadzone(string actionName, float deadzone) => _actions[actionName].Deadzone = deadzone;
+
+        /// <inheritdoc />
+        public IReadOnlyList<FakeNativeEvent> ActionGetEvents(string actionName) => [.. _actions[actionName].Events];
+
+        /// <inheritdoc />
+        public void ActionEraseEvent(string actionName, FakeNativeEvent inputEvent) =>
+            _actions[actionName].Events.Remove(inputEvent);
+
+        /// <inheritdoc />
+        public void ActionAddEvent(string actionName, FakeNativeEvent inputEvent) =>
+            _actions[actionName].Events.Add(inputEvent);
+
+        /// <inheritdoc />
+        public bool TryCreateBinding(FakeNativeEvent inputEvent, out InputBindingDescriptor binding)
+        {
+            if (inputEvent.CodecBinding is not null)
+            {
+                binding = inputEvent.CodecBinding;
+                return true;
+            }
+
+            binding = null!;
+            return false;
+        }
+
+        /// <inheritdoc />
+        public FakeNativeEvent CreateInputEvent(InputBindingDescriptor binding) =>
+            new(binding, $"codec:{binding.Code}");
+    }
+
+    /// <summary>
     ///     验证重置全部绑定时，会移除运行时新增且默认快照中不存在的动作。
     /// </summary>
     [Test]
