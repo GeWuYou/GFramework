@@ -201,7 +201,9 @@ public partial class GodotTopDownCamera2D : Camera2D
 
     /// <summary>
     ///     评估单帧平滑滚轮缩放状态推进结果（纯托管静态方法，便于单元测试）：
-    ///     当输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 <paramref name="currentZoom" />、
+    ///     当正在执行脚本运镜/缩放补间（<paramref name="hasActiveSmoothPanTween" /> 为 <see langword="true" />）时，
+    ///     保留脚本目标缩放且不推进滚轮平滑缩放（即使当前处于输入阻塞态，也不会用中间帧缩放覆盖脚本目标）；
+    ///     当无活跃补间且输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 <paramref name="currentZoom" />、
     ///     清除光标锚点标志，防止打开模态弹窗后镜头在背后继续缩放或漂移。
     /// </summary>
     /// <param name="currentZoom">当前缩放倍率。</param>
@@ -213,6 +215,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     /// <param name="maxZoom">允许的最大缩放倍率。</param>
     /// <param name="smoothZoomSpeed">平滑指数缩放速率系数。</param>
     /// <param name="deltaSeconds">夹取后的帧时间增量（秒）。</param>
+    /// <param name="hasActiveSmoothPanTween">当前是否存在正在运行的脚本运镜/缩放补间。</param>
     /// <returns>
     ///     包含本帧输出缩放 <c>NextZoom</c>、更新后目标缩放 <c>NextTargetZoom</c> 以及是否保留光标锚点 <c>KeepCursorAnchor</c> 的三元组。
     /// </returns>
@@ -225,8 +228,14 @@ public partial class GodotTopDownCamera2D : Camera2D
         float minZoom,
         float maxZoom,
         float smoothZoomSpeed,
-        float deltaSeconds)
+        float deltaSeconds,
+        bool hasActiveSmoothPanTween = false)
     {
+        if (hasActiveSmoothPanTween)
+        {
+            return (currentZoom, targetZoom, false);
+        }
+
         if (ShouldSuppressSmoothZoom(isInputBlocked, externalGateSuppressed))
         {
             return (currentZoom, currentZoom, false);
@@ -595,9 +604,11 @@ public partial class GodotTopDownCamera2D : Camera2D
             return;
         }
 
-        _panTween = CreateTween();
-        _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
-        _panTween.TweenProperty(this, CachedPaths.Position, clamped, durationSeconds);
+        var tween = CreateTween();
+        _panTween = tween;
+        tween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(this, CachedPaths.Position, clamped, durationSeconds);
+        tween.Finished += () => OnSmoothPanTweenFinished(tween);
     }
 
     /// <summary>立即设置相机世界坐标与缩放倍率。</summary>
@@ -633,11 +644,13 @@ public partial class GodotTopDownCamera2D : Camera2D
             return;
         }
 
-        _panTween = CreateTween();
-        _panTween.SetParallel(parallel: true);
-        _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
-        _panTween.TweenProperty(this, CachedPaths.Position, clampedPos, durationSeconds);
-        _panTween.TweenProperty(this, CachedPaths.Zoom, zoomVec, durationSeconds);
+        var tween = CreateTween();
+        _panTween = tween;
+        tween.SetParallel(parallel: true);
+        tween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
+        tween.TweenProperty(this, CachedPaths.Position, clampedPos, durationSeconds);
+        tween.TweenProperty(this, CachedPaths.Zoom, zoomVec, durationSeconds);
+        tween.Finished += () => OnSmoothPanTweenFinished(tween);
     }
 
     /// <summary>获取当前相机在世界坐标系中的可见矩形。</summary>
@@ -691,7 +704,11 @@ public partial class GodotTopDownCamera2D : Camera2D
         if (ShouldSuppressSmoothZoom(_inputBlocked, externalSuppressed))
         {
             ClearDragState();
-            SyncTargetZoom(Zoom.X);
+            if (!HasSmoothPanTween)
+            {
+                SyncTargetZoom(Zoom.X);
+            }
+
             return;
         }
 
@@ -812,7 +829,8 @@ public partial class GodotTopDownCamera2D : Camera2D
             _minZoom,
             _options.MaxZoom,
             _options.SmoothZoomSpeed,
-            dt);
+            dt,
+            HasSmoothPanTween);
         _targetZoom = nextTargetZoom;
         if (MathF.Abs(nextZoom - currentZoom) <= 0.00001f)
         {
@@ -835,15 +853,35 @@ public partial class GodotTopDownCamera2D : Camera2D
         _useCursorAnchorForSmoothZoom = keepCursorAnchor;
     }
 
-    /// <summary>立即取消正在进行的平滑运镜或缩放补间。</summary>
+    /// <summary>立即取消正在进行的平滑运镜或缩放补间，并将目标缩放同步至当前缩放以避免回弹。</summary>
     public void CancelSmoothPan()
     {
-        if (_panTween is not null && GodotObject.IsInstanceValid(_panTween))
+        var hadActiveTween = _panTween is not null && GodotObject.IsInstanceValid(_panTween);
+        if (hadActiveTween)
         {
-            _panTween.Kill();
+            _panTween!.Kill();
         }
 
         _panTween = null;
+        if (hadActiveTween && GodotObject.IsInstanceValid(this) && IsInsideTree())
+        {
+            SyncTargetZoom(Zoom.X);
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invoked by live Godot Tween.Finished signal.")]
+    private void OnSmoothPanTweenFinished(Tween finishedTween)
+    {
+        if (!ReferenceEquals(_panTween, finishedTween))
+        {
+            return;
+        }
+
+        _panTween = null;
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+        {
+            SyncTargetZoom(Zoom.X);
+        }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]

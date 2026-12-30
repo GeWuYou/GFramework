@@ -144,7 +144,7 @@ public sealed class GodotTopDownCameraV2Tests
             smoothZoomSpeed: 12f,
             deltaSeconds: 0.016f);
 
-        var (NextZoom, NextTargetZoom, KeepCursorAnchor) = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+        var (nextZoom, nextTargetZoom, keepCursorAnchor) = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
             currentZoom: 1.25f,
             targetZoom: 2.0f,
             useCursorAnchor: true,
@@ -163,9 +163,47 @@ public sealed class GodotTopDownCameraV2Tests
 
             Assert.That(blocked, Is.EqualTo((1.25f, 1.25f, false)));
             Assert.That(externallySuppressed, Is.EqualTo((1.25f, 1.25f, false)));
-            Assert.That(NextZoom, Is.GreaterThan(1.25f).And.LessThan(2.0f));
-            Assert.That(NextTargetZoom, Is.EqualTo(2.0f));
-            Assert.That(KeepCursorAnchor, Is.True);
+            Assert.That(nextZoom, Is.GreaterThan(1.25f).And.LessThan(2.0f));
+            Assert.That(nextTargetZoom, Is.EqualTo(2.0f));
+            Assert.That(keepCursorAnchor, Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证脚本运镜/缩放补间（<c>SmoothMoveAndZoom</c>）运行期间，即使输入阻塞或外部抑制闸门激活，
+    ///     也保留脚本目标缩放而不以中间帧缩放覆盖，避免解除阻塞后镜头回弹。
+    /// </summary>
+    [Test]
+    public void ResolveSmoothZoomFrame_Should_PreserveScriptedTargetZoomWhileSmoothPanTweenIsActive()
+    {
+        var blockedDuringTween = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+            currentZoom: 1.25f,
+            targetZoom: 2.0f,
+            useCursorAnchor: true,
+            isInputBlocked: true,
+            externalGateSuppressed: false,
+            minZoom: 0.5f,
+            maxZoom: 3.0f,
+            smoothZoomSpeed: 12f,
+            deltaSeconds: 0.016f,
+            hasActiveSmoothPanTween: true);
+
+        var externallySuppressedDuringTween = GodotTopDownCamera2D.ResolveSmoothZoomFrame(
+            currentZoom: 1.4f,
+            targetZoom: 2.0f,
+            useCursorAnchor: false,
+            isInputBlocked: false,
+            externalGateSuppressed: true,
+            minZoom: 0.5f,
+            maxZoom: 3.0f,
+            smoothZoomSpeed: 12f,
+            deltaSeconds: 0.016f,
+            hasActiveSmoothPanTween: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(blockedDuringTween, Is.EqualTo((1.25f, 2.0f, false)));
+            Assert.That(externallySuppressedDuringTween, Is.EqualTo((1.4f, 2.0f, false)));
         });
     }
 }

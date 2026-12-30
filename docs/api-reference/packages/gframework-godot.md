@@ -854,7 +854,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `float StepExponentialZoom(float currentZoom, float targetZoom, float speed, float deltaSeconds, float snapThreshold)` | — |
 | Method | `Rect2 GetVisibleWorldRect()` | — |
 | Method | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | — |
-| Method | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds)` | — |
+| Method | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds, bool hasActiveSmoothPanTween)` | — |
 | Method | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | — |
 | Method | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | — |
 | Method | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | — |
@@ -928,6 +928,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName IsExternallySuppressed` | Cached name for the 'IsExternallySuppressed' method. |
 | Field | `static readonly StringName IsHoveringBlockingGui` | Cached name for the 'IsHoveringBlockingGui' method. |
 | Field | `static readonly StringName IsPanInputPressed` | Cached name for the 'IsPanInputPressed' method. |
+| Field | `static readonly StringName OnSmoothPanTweenFinished` | Cached name for the 'OnSmoothPanTweenFinished' method. |
 | Field | `static readonly StringName OnWindowFocusExited` | Cached name for the 'OnWindowFocusExited' method. |
 | Field | `static readonly StringName OnWindowMouseEntered` | Cached name for the 'OnWindowMouseEntered' method. |
 | Field | `static readonly StringName OnWindowMouseExited` | Cached name for the 'OnWindowMouseExited' method. |
