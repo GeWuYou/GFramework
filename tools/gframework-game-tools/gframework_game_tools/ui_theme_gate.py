@@ -40,7 +40,7 @@ _CS_COLOR_OV_NEW_RE = re.compile(r"\bAddThemeColorOverride\s*\([^;]*\bnew\s+(?:C
 _CS_COLOR_FACTORY_RE = re.compile(r"\bColor\.(?:FromHtml|Color8|FromHsv|FromRgba|FromOkHsl|FromString)\s*\(")
 _CS_NEW_COLOR_RE = re.compile(r"\bnew\s+Color\s*\(")
 _CS_HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?(?![0-9A-Fa-f])")
-_CS_VARIATION_ASSIGN_RE = re.compile(r"\bThemeTypeVariation\s*=\s*([^;]+);")
+_CS_VARIATION_ASSIGN_RE = re.compile(r"\bThemeTypeVariation\s*=\s*([^,;}\r\n]+)")
 _CS_QUOTED_IDENT_RE = re.compile(r'"([A-Za-z0-9_]+)"')
 _CS_REDUCED_MOTION_FALSE_RE = re.compile(r"\breducedMotion\s*[:=]\s*false\b")
 _UI_THEME_IGNORE_MARKER = "ui-theme:ignore"

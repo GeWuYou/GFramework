@@ -93,13 +93,86 @@ def _has_unexpected_native_error(
     return False
 
 
-def _append_bounded_tail(tail: deque[str], current_chars: int, line: str, limit: int) -> int:
-    tail.append(line)
-    current_chars += len(line)
-    while len(tail) > 1 and current_chars > limit:
-        dropped = tail.popleft()
-        current_chars -= len(dropped)
+def _append_bounded_tail(tail: deque[str], current_chars: int, chunk: str, limit: int) -> int:
+    if limit <= 0:
+        tail.clear()
+        return 0
+    if len(chunk) >= limit:
+        tail.clear()
+        tail.append(chunk[-limit:])
+        return limit
+    tail.append(chunk)
+    current_chars += len(chunk)
+    while tail and current_chars > limit:
+        overflow = current_chars - limit
+        head = tail[0]
+        if len(head) <= overflow:
+            tail.popleft()
+            current_chars -= len(head)
+        else:
+            tail[0] = head[overflow:]
+            current_chars -= overflow
     return current_chars
+
+
+class _StreamLineScanner:
+    """Scan arbitrarily large chunked stdout streams across chunk boundaries with bounded memory."""
+
+    def __init__(
+        self,
+        *,
+        native: bool,
+        ignore_error_patterns: tuple[re.Pattern[str], ...],
+        expected_marker: str,
+    ) -> None:
+        self._native = native
+        self._ignore_error_patterns = ignore_error_patterns
+        self._expected_marker = expected_marker
+        self._line_cap = max(4096, len(expected_marker) + 128)
+        self._line_buf = ""
+        self._line_truncated = False
+        self.saw_native_error = False
+        self.saw_marker = False
+
+    def _finish_line(self) -> None:
+        line = self._line_buf.rstrip("\r")
+        truncated = self._line_truncated
+        self._line_buf = ""
+        self._line_truncated = False
+        if self._native and not self.saw_native_error and ERROR_LINE.search(line):
+            if not any(pattern.fullmatch(line.strip()) for pattern in self._ignore_error_patterns):
+                self.saw_native_error = True
+        if self._expected_marker and not truncated and line == self._expected_marker:
+            self.saw_marker = True
+
+    def feed(self, chunk: str) -> None:
+        start = 0
+        while True:
+            nl = chunk.find("\n", start)
+            if nl == -1:
+                piece = chunk[start:]
+                if piece and not self._line_truncated:
+                    rem = self._line_cap - len(self._line_buf)
+                    if len(piece) <= rem:
+                        self._line_buf += piece
+                    else:
+                        self._line_buf += piece[:rem]
+                        self._line_truncated = True
+                break
+            piece = chunk[start:nl]
+            if piece and not self._line_truncated:
+                rem = self._line_cap - len(self._line_buf)
+                if len(piece) <= rem:
+                    self._line_buf += piece
+                else:
+                    self._line_buf += piece[:rem]
+                    self._line_truncated = True
+            self._finish_line()
+            start = nl + 1
+
+    def finalize(self) -> None:
+        if self._line_buf or self._line_truncated:
+            self._finish_line()
 
 
 def execute(
@@ -111,20 +184,24 @@ def execute(
     *,
     native: bool = False,
     require_marker: bool = False,
+    expected_marker: str | None = None,
     mode: str | None = None,
     ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
     max_buffer_chars: int = MAX_CAPTURED_OUTPUT_CHARS,
 ) -> str:
-    """Run a child command with process-tree cleanup, live log streaming, bounded RAM tail, and contract checks."""
+    """Run a child command with process-tree cleanup, chunked log streaming, bounded RAM tail, and contract checks."""
     _ = mode
     logs = cfg.resolve_path(cfg.paths.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / f"{label}.log"
     tail_chunks: deque[str] = deque()
     tail_chars = 0
-    saw_native_error = False
-    saw_marker = False
-    expected_marker = cfg.project.smoke_marker if require_marker else ""
+    resolved_marker = (expected_marker if expected_marker is not None else cfg.project.smoke_marker) if require_marker else ""
+    scanner = _StreamLineScanner(
+        native=native,
+        ignore_error_patterns=ignore_error_patterns,
+        expected_marker=resolved_marker,
+    )
     proc = subprocess.Popen(
         argv,
         cwd=cfg.root,
@@ -151,20 +228,19 @@ def execute(
     with log_path.open("w", encoding="utf-8") as log_handle:
         try:
             def pump() -> None:
-                nonlocal tail_chars, saw_native_error, saw_marker
+                nonlocal tail_chars
                 assert proc.stdout is not None
-                for line in proc.stdout:
-                    log_handle.write(line)
+                while True:
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    log_handle.write(chunk)
                     log_handle.flush()
                     with _STDOUT_LOCK:
-                        print(line, end="", flush=True)
-                    tail_chars = _append_bounded_tail(tail_chunks, tail_chars, line, max_buffer_chars)
-                    stripped = line.rstrip("\r\n")
-                    if native and ERROR_LINE.search(stripped):
-                        if not any(pattern.fullmatch(stripped.strip()) for pattern in ignore_error_patterns):
-                            saw_native_error = True
-                    if expected_marker and stripped == expected_marker:
-                        saw_marker = True
+                        print(chunk, end="", flush=True)
+                    tail_chars = _append_bounded_tail(tail_chunks, tail_chars, chunk, max_buffer_chars)
+                    scanner.feed(chunk)
+                scanner.finalize()
 
             reader = threading.Thread(target=pump, daemon=True)
             reader.start()
@@ -210,10 +286,10 @@ def execute(
         if native:
             raise development.NativeProcessError(msg, proc.returncode, output)
         raise ToolError(msg)
-    if native and saw_native_error:
+    if native and scanner.saw_native_error:
         raise ToolError(f"{label} logged native errors. See {log_path}")
-    if require_marker and expected_marker and not saw_marker:
-        raise ToolError(f"{label} ended without {expected_marker}.")
+    if require_marker and resolved_marker and not scanner.saw_marker:
+        raise ToolError(f"{label} ended without {resolved_marker}.")
     return output
 
 
@@ -236,7 +312,7 @@ def execute_owned(
     log_path = logs / f"{label}.log"
     tail_chunks: deque[str] = deque()
     tail_chars = 0
-    saw_native_error = False
+    scanner = _StreamLineScanner(native=native, ignore_error_patterns=(), expected_marker="")
     lock_ctx = runtime.session_lock(cfg.root) if acquire_lock else nullcontext()
     with lock_ctx:
         proc = subprocess.Popen(
@@ -263,16 +339,19 @@ def execute_owned(
                 receipt = runtime.started(cfg.root, proc, **meta)
 
                 def pump() -> None:
-                    nonlocal tail_chars, saw_native_error
+                    nonlocal tail_chars
                     assert proc.stdout is not None
-                    for line in proc.stdout:
-                        log_handle.write(line)
+                    while True:
+                        chunk = proc.stdout.read(65536)
+                        if not chunk:
+                            break
+                        log_handle.write(chunk)
                         log_handle.flush()
                         with _STDOUT_LOCK:
-                            print(line, end="", flush=True)
-                        tail_chars = _append_bounded_tail(tail_chunks, tail_chars, line, max_buffer_chars)
-                        if native and ERROR_LINE.search(line):
-                            saw_native_error = True
+                            print(chunk, end="", flush=True)
+                        tail_chars = _append_bounded_tail(tail_chunks, tail_chars, chunk, max_buffer_chars)
+                        scanner.feed(chunk)
+                    scanner.finalize()
 
                 reader = threading.Thread(target=pump, daemon=True)
                 reader.start()
@@ -323,7 +402,7 @@ def execute_owned(
         raise ToolError(f"{label} timed out after {timeout}s. See {log_path}")
     if proc.returncode != 0:
         raise ToolError(f"{label} failed with exit {proc.returncode}. See {log_path}")
-    if native and saw_native_error:
+    if native and scanner.saw_native_error:
         raise ToolError(f"{label} logged native errors. See {log_path}")
     return output
 
@@ -337,13 +416,16 @@ def _make_execute_callback(cfg: GameToolsConfig):
         *,
         native: bool = False,
         require_marker: bool = False,
+        expected_marker: str | None = None,
         mode: str | None = None,
         ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
+        max_buffer_chars: int = MAX_CAPTURED_OUTPUT_CHARS,
     ) -> str:
         return execute(
             cfg, argv, env, label, timeout,
-            native=native, require_marker=require_marker, mode=mode,
-            ignore_error_patterns=ignore_error_patterns,
+            native=native, require_marker=require_marker, expected_marker=expected_marker,
+            mode=mode, ignore_error_patterns=ignore_error_patterns,
+            max_buffer_chars=max_buffer_chars,
         )
 
     return _cb
@@ -512,6 +594,24 @@ def run_build(cfg: GameToolsConfig, timeout: int, *, dotnet_env: tuple[str, dict
     return 0
 
 
+def _discover_python_test_files(py_dir: Path) -> list[Path]:
+    """Recursively collect ``test_*.py`` files from ``py_dir`` and importable subpackages (matching unittest discover)."""
+    if not py_dir.is_dir():
+        return []
+    found: list[Path] = []
+
+    def _walk(cur: Path) -> None:
+        for entry in sorted(cur.iterdir(), key=lambda p: p.name):
+            if entry.is_file() and entry.name.startswith("test_") and entry.suffix == ".py":
+                found.append(entry)
+            elif entry.is_dir() and not entry.name.startswith(".") and entry.name != "__pycache__":
+                if (entry / "__init__.py").is_file():
+                    _walk(entry)
+
+    _walk(py_dir)
+    return found
+
+
 def _run_py_test_file(
     root: Path,
     py_dir: Path,
@@ -520,8 +620,22 @@ def _run_py_test_file(
     timeout: int,
 ) -> tuple[str, int, str, float]:
     start = time.monotonic()
+    rel_name = test_file.relative_to(py_dir).as_posix()
     completed = subprocess.run(
-        [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-p", test_file.name, "-v"],
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            str(test_file.parent),
+            "-t",
+            str(py_dir),
+            "-p",
+            test_file.name,
+            "-v",
+        ],
         cwd=root,
         env=env,
         stdout=subprocess.PIPE,
@@ -532,22 +646,20 @@ def _run_py_test_file(
         timeout=timeout,
         check=False,
     )
-    return test_file.name, completed.returncode, completed.stdout or "", time.monotonic() - start
+    return rel_name, completed.returncode, completed.stdout or "", time.monotonic() - start
 
 
 def run_python_tests_parallel(cfg: GameToolsConfig, env: dict[str, str], timeout: int) -> None:
-    """Run all configured Python ``test_*.py`` modules concurrently capped by effective cgroup CPUs."""
+    """Run all configured Python ``test_*.py`` modules (including nested subpackages) concurrently."""
     if not cfg.gates.python_tests:
         return
     py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
-    if not py_dir.is_dir():
-        return
-    test_files = sorted(py_dir.glob("test_*.py"))
+    test_files = _discover_python_test_files(py_dir)
     if not test_files:
         return
     workers = min(4, development.effective_cpu_count(), len(test_files))
     tasks = [
-        (path.name, functools.partial(_run_py_test_file, cfg.root, py_dir, env, path, timeout))
+        (path.relative_to(py_dir).as_posix(), functools.partial(_run_py_test_file, cfg.root, py_dir, env, path, timeout))
         for path in test_files
     ]
     results = list(development.run_parallel_tasks(tasks, max_workers=workers).values())
@@ -624,7 +736,7 @@ def run_test(
             run_python_tests_parallel(cfg, env, timeout)
         else:
             py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
-            if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+            if _discover_python_test_files(py_dir):
                 execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], env, "tool-tests", timeout)
     if project is not None:
         resolved_proj = (project if project.is_absolute() else cfg.root / project).resolve()
@@ -1152,9 +1264,11 @@ def run_check(
     if not use_parallel:
         development.execute_check_steps(gate_steps, parallel=False)
         if not need_dotnet:
+            if post_restore_steps:
+                development.execute_check_steps(post_restore_steps, parallel=False)
             if want_tool_tests and cfg.gates.python_tests:
                 py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
-                if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+                if _discover_python_test_files(py_dir):
                     execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], dict(os.environ), "tool-tests", timeout)
             return 0
         dotnet_env = _dotnet_env(cfg)
@@ -1170,10 +1284,10 @@ def run_check(
         if want_build:
             run_build(cfg, timeout, dotnet_env=dotnet_env)
         if want_test:
-            run_test(cfg, timeout, dotnet_env=dotnet_env)
+            run_test(cfg, timeout, skip_python_tests=(not want_tool_tests), dotnet_env=dotnet_env)
         elif want_tool_tests and cfg.gates.python_tests:
             py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
-            if py_dir.is_dir() and any(py_dir.glob("test_*.py")):
+            if _discover_python_test_files(py_dir):
                 execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], dotnet_env[1], "tool-tests", timeout)
         if want_import:
             run_import(cfg, timeout, dotnet_env=dotnet_env)
@@ -1189,8 +1303,8 @@ def run_check(
     need_native = want_import or want_smoke
 
     def _phase1_build_chain() -> None:
-        assert dotnet_env is not None
         if want_restore:
+            assert dotnet_env is not None
             if release:
                 for rid in cfg.export.release_restore_runtimes:
                     _record_timing(
@@ -1205,8 +1319,10 @@ def run_check(
             for name, fn in post_restore_steps:
                 _record_timing(timings, tlock, name, fn)
         if want_build:
+            assert dotnet_env is not None
             _record_timing(timings, tlock, "release-build", lambda: run_build(cfg, timeout, dotnet_env=dotnet_env))
         if need_native and want_restore:
+            assert dotnet_env is not None
             _record_timing(
                 timings, tlock, "restore-debug-game",
                 lambda: run_restore(cfg, "Debug", None, False, timeout, game_only=True, dotnet_env=dotnet_env),
@@ -1242,7 +1358,7 @@ def run_check(
                 )
 
         phase2_tasks.append(("native-debug-build", lambda: _record_timing(timings, tlock, "native-debug-build", _single_debug_preflight)))
-    if (want_test or want_tool_tests) and cfg.gates.python_tests:
+    if want_tool_tests and cfg.gates.python_tests:
         py_env = dotnet_env[1] if dotnet_env is not None else dict(os.environ)
         phase2_tasks.append(("tool-tests", lambda: _record_timing(timings, tlock, "tool-tests", lambda: run_python_tests_parallel(cfg, py_env, timeout))))
 

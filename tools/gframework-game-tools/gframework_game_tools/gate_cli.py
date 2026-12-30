@@ -65,13 +65,21 @@ def load_extra_rules(root: Path, specs: tuple[str, ...]) -> list[Any]:
                 raise ToolError(f"extra_rules script path {target!r} escapes repository root '{resolved_root}'.")
             if not script_path.is_file():
                 raise ToolError(f"extra_rules script not found: {script_path}")
-            digest = hashlib.sha256(str(script_path).encode("utf-8")).hexdigest()[:12]
+            stat = script_path.stat()
+            digest = hashlib.sha256(
+                f"{script_path}:{stat.st_mtime_ns}:{stat.st_size}".encode("utf-8")
+            ).hexdigest()[:16]
             mod_name = f"_gft_extra_rule_{digest}"
             mod_spec = importlib.util.spec_from_file_location(mod_name, script_path)
             if mod_spec is None or mod_spec.loader is None:
                 raise ToolError(f"Failed to load Python module spec from {script_path}.")
             module = importlib.util.module_from_spec(mod_spec)
-            mod_spec.loader.exec_module(module)
+            sys.modules[mod_name] = module
+            try:
+                mod_spec.loader.exec_module(module)
+            except Exception:
+                sys.modules.pop(mod_name, None)
+                raise
         else:
             if not _MODULE_IDENT_RE.fullmatch(target):
                 raise ToolError(f"Invalid extra_rules Python module name: {target!r}.")

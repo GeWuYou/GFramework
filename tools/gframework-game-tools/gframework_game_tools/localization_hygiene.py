@@ -19,6 +19,7 @@ from .localization_ref_check import (
     DEFAULT_SKIP_DIR_SEGMENTS,
     HOLE_RE,
     INTERP_KEY_RE,
+    SINGLE_QUOTED_PREFIXED_LITERAL_RE,
     TYPED_REF_RE,
     YAML_UNQUOTED_KEY_RE,
     _strip_cs_string_literals,
@@ -512,10 +513,11 @@ def check_orphan_po_keys(
                         if lit.split(".", 1)[0] in prefixes:
                             direct_refs.add(lit)
                     if asset_path.suffix.lower() in (".yaml", ".yml"):
-                        for match in YAML_UNQUOTED_KEY_RE.finditer(text):
-                            lit = match.group(1)
-                            if lit.split(".", 1)[0] in prefixes:
-                                direct_refs.add(lit)
+                        for pat in (SINGLE_QUOTED_PREFIXED_LITERAL_RE, YAML_UNQUOTED_KEY_RE):
+                            for match in pat.finditer(text):
+                                lit = match.group(1)
+                                if lit.split(".", 1)[0] in prefixes:
+                                    direct_refs.add(lit)
 
     diags: list[LocalizationDiagnostic] = []
     referenced = 0

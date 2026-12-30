@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+import inspect
 import json
 from pathlib import Path
 import tempfile
@@ -108,8 +109,29 @@ def run_dev_probe(
             mode="import",
         )
 
+    exec_supports_expected_marker = False
+    try:
+        sig = inspect.signature(execute_fn)
+        exec_supports_expected_marker = (
+            "expected_marker" in sig.parameters
+            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        )
+    except (TypeError, ValueError):
+        exec_supports_expected_marker = False
+
     def probe_exec(argv, env, label, limit, *, native, require_marker=True):
         run_label = f"dev-probe-{args.resolution}"
+        if require_marker and exec_supports_expected_marker:
+            return execute_fn(
+                argv,
+                env,
+                run_label,
+                limit,
+                native=native,
+                mode="smoke",
+                require_marker=True,
+                expected_marker=marker,
+            )
         output = execute_fn(
             argv,
             env,

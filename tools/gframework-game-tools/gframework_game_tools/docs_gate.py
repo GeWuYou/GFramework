@@ -184,8 +184,10 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
     seen: set[Path] = set()
     all_md: list[Path] = []
     docs_md: list[Path] = []
+    docs_path = (root / cfg.docs_dir).resolve() if cfg.docs_dir else None
+    has_docs_dir = bool(docs_path is not None and docs_path.is_dir())
 
-    def add_file(p: Path, *, in_docs: bool = False) -> None:
+    def add_file(p: Path) -> None:
         resolved = p.resolve()
         if not resolved.is_file() or resolved in seen:
             return
@@ -196,17 +198,16 @@ def _discover_markdown_files(root: Path, cfg: DocsGateConfig) -> tuple[list[Path
             return
         seen.add(resolved)
         all_md.append(resolved)
-        if in_docs:
+        if has_docs_dir and docs_path is not None and resolved.is_relative_to(docs_path):
             docs_md.append(resolved)
 
-    for top_name in (cfg.agents_file, "README.md"):
+    for top_name in (cfg.agents_file, "README.md", *cfg.entrypoint_docs):
         if top_name:
             add_file(root / top_name)
 
-    docs_path = root / cfg.docs_dir
-    if docs_path.is_dir():
+    if has_docs_dir and docs_path is not None:
         for md in sorted(docs_path.rglob("*.md")):
-            add_file(md, in_docs=True)
+            add_file(md)
 
     skills_path = root / cfg.skills_dir
     if skills_path.is_dir():
@@ -227,6 +228,53 @@ def _is_archive_path(rel: str, archive_prefix: str) -> bool:
 
 def _is_template_or_glob(token: str) -> bool:
     return any(ch in token for ch in ("*", "?", "<", ">", "{", "}", "$", "...")) or ".." in token.split("/")
+
+
+def _resolve_doc_link_target(
+    root: Path,
+    md_path: Path,
+    path_part: str,
+    cfg: DocsGateConfig,
+) -> tuple[Path | None, bool]:
+    """Resolve a relative or site-root Markdown link against repo root, ``docs_dir``, and ``docs_dir/public``."""
+
+    def try_candidate(cand: Path, *, allow_md_variants: bool) -> tuple[Path | None, bool]:
+        resolved = cand.resolve()
+        if not resolved.is_relative_to(root):
+            return None, True
+        if resolved.exists():
+            return resolved, False
+        if allow_md_variants and resolved.name:
+            if resolved.suffix.lower() == ".html":
+                html_md = resolved.with_suffix(".md")
+                if html_md.is_file() and html_md.is_relative_to(root):
+                    return html_md, False
+            md_alt = resolved.parent / f"{resolved.name}.md"
+            if md_alt.is_file() and md_alt.is_relative_to(root):
+                return md_alt, False
+        return None, False
+
+    if not path_part.startswith("/"):
+        return try_candidate(md_path.parent / path_part, allow_md_variants=True)
+
+    stripped = path_part.lstrip("/")
+    escaped = False
+    search_bases: list[tuple[Path, bool]] = [(root, True)]
+    if cfg.docs_dir:
+        docs_root = root / cfg.docs_dir
+        if docs_root.is_dir():
+            search_bases.append((docs_root, True))
+            public_root = docs_root / "public"
+            if public_root.is_dir():
+                search_bases.append((public_root, False))
+
+    for base_dir, allow_md in search_bases:
+        cand = base_dir / stripped if stripped else base_dir
+        target, did_escape = try_candidate(cand, allow_md_variants=allow_md)
+        if target is not None:
+            return target, False
+        escaped = escaped or did_escape
+    return None, escaped
 
 
 def _check_doc001_links_and_paths(
@@ -275,22 +323,13 @@ def _check_doc001_links_and_paths(
                         diags.append(DocsDiagnostic(rel, line_no, "DOC001", f"Broken in-page anchor '#{frag}'."))
                     continue
 
-                if path_part.startswith("/"):
-                    target_path = (root / path_part.lstrip("/")).resolve()
-                else:
-                    target_path = (md_path.parent / path_part).resolve()
-
-                if not target_path.is_relative_to(root):
+                target_path, escaped_root = _resolve_doc_link_target(root, md_path, path_part, cfg)
+                if escaped_root:
                     diags.append(DocsDiagnostic(rel, line_no, "DOC001", f"Relative link escapes repository root: '{raw_target}'."))
                     continue
-                if not target_path.exists():
-                    # Allow extensionless .md links if sibling .md exists
-                    md_alt = target_path.with_suffix(".md")
-                    if md_alt.is_file():
-                        target_path = md_alt
-                    else:
-                        diags.append(DocsDiagnostic(rel, line_no, "DOC001", f"Broken relative link '{raw_target}'."))
-                        continue
+                if target_path is None:
+                    diags.append(DocsDiagnostic(rel, line_no, "DOC001", f"Broken relative link '{raw_target}'."))
+                    continue
                 if target_path.is_file() and target_path.suffix.lower() == ".md":
                     neighbors.add(target_path.relative_to(root).as_posix())
                     if frag and frag not in get_anchors(target_path):
@@ -303,10 +342,21 @@ def _check_doc001_links_and_paths(
                             )
                         )
                 elif target_path.is_dir():
+                    idx_files: list[Path] = []
                     for idx_name in ("README.md", "index.md"):
                         idx_file = target_path / idx_name
                         if idx_file.is_file():
                             neighbors.add(idx_file.relative_to(root).as_posix())
+                            idx_files.append(idx_file)
+                    if frag and idx_files and not any(frag in get_anchors(idx_f) for idx_f in idx_files):
+                        diags.append(
+                            DocsDiagnostic(
+                                rel,
+                                line_no,
+                                "DOC001",
+                                f"Broken anchor '#{frag}' in link '{raw_target}'.",
+                            )
+                        )
 
             # Validate explicit backtick repo paths (e.g. `src/...`, `game/...`, `scripts/...`, `docs/...`)
             if prefixes:
@@ -811,25 +861,35 @@ def _check_doc006_ai_index_offline(
         )
 
     # Cross-check version label in managed block against lockfile primary_version (offline, zero restore required)
-    ver_m = _AI_INDEX_VER_RE.search(block)
-    if ver_m:
-        from .ai_discovery import discover_package_graph
+    from .ai_discovery import discover_package_graph
 
-        graph = discover_package_graph(root)
-        if graph.version_conflicts:
+    block_line = text.count("\n", 0, start_idx) + 1
+    ver_m = _AI_INDEX_VER_RE.search(block)
+    graph = discover_package_graph(root)
+    if graph.version_conflicts:
+        diags.append(
+            DocsDiagnostic(
+                rel,
+                block_line,
+                "DOC006",
+                "Conflicting GeWuYou.GFramework package versions detected across lockfiles/project assets.",
+            )
+        )
+    elif graph.primary_version:
+        if ver_m is None:
             diags.append(
                 DocsDiagnostic(
                     rel,
-                    text.count("\n", 0, start_idx) + 1,
+                    block_line,
                     "DOC006",
-                    "Conflicting GeWuYou.GFramework package versions detected across lockfiles/project assets.",
+                    f"AI index header is missing a resolved version (unrestored or malformed), while lockfile resolves v{graph.primary_version}; run `gft ai sync`.",
                 )
             )
-        elif graph.primary_version and ver_m.group(1) != graph.primary_version:
+        elif ver_m.group(1) != graph.primary_version:
             diags.append(
                 DocsDiagnostic(
                     rel,
-                    text.count("\n", 0, start_idx) + 1,
+                    block_line,
                     "DOC006",
                     f"AI index header version v{ver_m.group(1)} disagrees with lockfile version v{graph.primary_version}; run `gft ai sync`.",
                 )

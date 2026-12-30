@@ -29,6 +29,7 @@ DEFAULT_ENUM_HOLE_SUFFIXES: tuple[str, ...] = (
 DIRECT_LITERAL_RE = re.compile(r'^(?:[A-Za-z_][A-Za-z0-9_]*\s*:\s*)?"([^"\r\n]+)"$')
 TERNARY_LITERAL_RE = re.compile(r'^.+\?\s*"([^"\r\n]+)"\s*:\s*"([^"\r\n]+)"$', re.DOTALL)
 ANY_PREFIXED_LITERAL_RE = re.compile(r'"([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)"')
+SINGLE_QUOTED_PREFIXED_LITERAL_RE = re.compile(r"'([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)'")
 YAML_UNQUOTED_KEY_RE = re.compile(r"(?:^|[:\s,\[\{])([a-z0-9][a-z0-9_]*(?:\.[A-Za-z0-9_]+)+)(?=$|[\s,\]\}#])", re.MULTILINE)
 INTERP_KEY_RE = re.compile(r'(?:\$@|@\$|\$)"([a-z0-9][a-z0-9_]*\.[^"\r\n]+)"')
 HOLE_RE = re.compile(r"\{([^}]+)\}")
@@ -953,11 +954,12 @@ def _scan_scene_and_yaml_references(
                         referenced_keys.add(key)
                         matched += 1
                 if path.suffix.lower() in (".yaml", ".yml"):
-                    for m in YAML_UNQUOTED_KEY_RE.finditer(text):
-                        key = m.group(1)
-                        if key.split(".", 1)[0] in prefixes and key in catalog:
-                            referenced_keys.add(key)
-                            matched += 1
+                    for pat in (SINGLE_QUOTED_PREFIXED_LITERAL_RE, YAML_UNQUOTED_KEY_RE):
+                        for m in pat.finditer(text):
+                            key = m.group(1)
+                            if key.split(".", 1)[0] in prefixes and key in catalog:
+                                referenced_keys.add(key)
+                                matched += 1
     return matched
 
 

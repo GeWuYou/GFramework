@@ -12,6 +12,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 from gframework_game_tools import cli, edition_strip, export_hygiene_gate
 
@@ -170,6 +171,42 @@ class ExportHygieneGateTests(unittest.TestCase):
             self.assertEqual(rc, 0, buf.getvalue() + err.getvalue())
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["verdict"], "pass")
+
+    def test_missing_artifact_dir_emits_exp002_and_pck_parses_directory_once_without_copying_payloads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            presets = root / "game/export_presets.cfg"
+            presets.parent.mkdir(parents=True)
+            presets.write_text('[preset.0]\nname="Linux"\n', encoding="utf-8")
+            pck = root / "artifacts/game.pck"
+            edition_strip.create_pck_archive(
+                pck,
+                {"res://data/secret.json": b'{"token":"LEAK_TOKEN_XYZ"}', "res://ok.txt": b"clean"},
+            )
+
+            cfg = export_hygiene_gate.ExportHygieneConfig(
+                artifact_dirs=("artifacts/does-not-exist",),
+                pck_paths=("artifacts/game.pck",),
+                forbidden_pck_markers=("LEAK_TOKEN_XYZ",),
+            )
+            with (
+                mock.patch.object(
+                    export_hygiene_gate,
+                    "_iter_gdpc_entry_spans",
+                    wraps=export_hygiene_gate._iter_gdpc_entry_spans,
+                ) as spans_spy,
+                mock.patch.object(
+                    export_hygiene_gate,
+                    "parse_gdpc_entries",
+                    wraps=export_hygiene_gate.parse_gdpc_entries,
+                ) as copy_spy,
+            ):
+                diags, _ = export_hygiene_gate.check_export_hygiene(root, cfg)
+
+            self.assertEqual(spans_spy.call_count, 1)
+            self.assertEqual(copy_spy.call_count, 0)
+            self.assertTrue(any(d.code == "EXP002" and "does-not-exist" in d.message for d in diags), diags)
+            self.assertTrue(any(d.code == "EXP003" and "res://data/secret.json" in d.message for d in diags), diags)
 
 
 if __name__ == "__main__":

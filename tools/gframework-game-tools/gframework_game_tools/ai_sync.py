@@ -600,8 +600,7 @@ def run_ai_sync(
         return 1
 
     metadata_missing = graph.capability_map_path is None and graph.skills_source_dir is None
-    has_lockfile_packages = bool(graph.packages)
-    use_offline_lockfile = check_only and metadata_missing and (offline or has_lockfile_packages)
+    use_offline_lockfile = check_only and metadata_missing and offline
 
     if use_offline_lockfile:
         result = _check_offline_lockfile_sync(graph, agents_file=agents_file, skills_dir=skills_dir)

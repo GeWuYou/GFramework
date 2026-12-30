@@ -56,12 +56,8 @@ class ExportHygieneConfig:
     scan_artifact_pcks: bool = True
 
 
-def parse_gdpc_entries(pck_bytes: bytes) -> list[tuple[str, bytes]] | None:
-    """Parse a Godot GDPC v2/v3/v4 .pck archive into ``(res_path, payload)`` pairs.
-
-    Returns ``None`` when the input is not a valid unencrypted GDPC v2/v3/v4 archive or is truncated.
-    Encrypted individual file entries are returned with an empty ``b""`` payload so path leak checks still run.
-    """
+def _iter_gdpc_entry_spans(pck_bytes: bytes) -> list[tuple[str, int, int, bool]] | None:
+    """Parse GDPC v2/v3/v4 directory metadata into ``(res_path, abs_ofs, size, is_encrypted)`` spans without copying payloads."""
     if len(pck_bytes) < 96 or pck_bytes[:4] != _GDPC_MAGIC:
         return None
     pack_version, _maj, _min, _patch, flags = struct.unpack_from("<5I", pck_bytes, 4)
@@ -84,7 +80,7 @@ def parse_gdpc_entries(pck_bytes: bytes) -> list[tuple[str, bytes]] | None:
     # Each GDPC directory entry is at least 40 bytes (4 path_len + 16 ofs/size + 16 md5 + 4 flags).
     if file_count > (len(pck_bytes) - pos) // 40:
         return None
-    entries: list[tuple[str, bytes]] = []
+    spans: list[tuple[str, int, int, bool]] = []
     for _ in range(file_count):
         if pos + 4 > len(pck_bytes):
             return None
@@ -100,35 +96,60 @@ def parse_gdpc_entries(pck_bytes: bytes) -> list[tuple[str, bytes]] | None:
         pos += 4
         res_path = raw_path if raw_path.startswith("res://") else f"res://{raw_path.lstrip('/')}"
         if entry_flags & _PACK_FILE_ENCRYPTED:
-            entries.append((res_path, b""))
+            spans.append((res_path, 0, 0, True))
             continue
         abs_ofs = file_base + rel_ofs
         if abs_ofs + size > len(pck_bytes):
             return None
-        entries.append((res_path, pck_bytes[abs_ofs : abs_ofs + size]))
-    return entries
+        spans.append((res_path, abs_ofs, size, False))
+    return spans
 
 
-def find_pck_marker_culprits(pck_bytes: bytes, markers: Iterable[str]) -> dict[str, list[str]]:
+def parse_gdpc_entries(pck_bytes: bytes) -> list[tuple[str, bytes]] | None:
+    """Parse a Godot GDPC v2/v3/v4 .pck archive into ``(res_path, payload)`` pairs.
+
+    Returns ``None`` when the input is not a valid unencrypted GDPC v2/v3/v4 archive or is truncated.
+    Encrypted individual file entries are returned with an empty ``b""`` payload so path leak checks still run.
+    """
+    spans = _iter_gdpc_entry_spans(pck_bytes)
+    if spans is None:
+        return None
+    return [
+        (res_path, b"" if is_enc else pck_bytes[abs_ofs : abs_ofs + size])
+        for res_path, abs_ofs, size, is_enc in spans
+    ]
+
+
+def find_pck_marker_culprits(
+    pck_bytes: bytes,
+    markers: Iterable[str],
+    *,
+    _spans: Sequence[tuple[str, int, int, bool]] | None = None,
+) -> dict[str, list[str]]:
     """Map each leaked marker to sorted ``res://`` entry paths whose path or payload contains it."""
     marker_list = [m for m in markers if m]
     if not marker_list:
         return {}
-    entries = parse_gdpc_entries(pck_bytes)
-    if entries is None:
+    spans = _spans if _spans is not None else _iter_gdpc_entry_spans(pck_bytes)
+    if spans is None:
         return {}
     encoded = [(marker, marker.encode("utf-8")) for marker in marker_list]
     culprits: dict[str, list[str]] = {marker: [] for marker in marker_list}
-    for res_path, payload in entries:
+    for res_path, abs_ofs, size, is_enc in spans:
         for marker, needle in encoded:
-            if marker in res_path or needle in payload:
+            if marker in res_path or (not is_enc and size > 0 and pck_bytes.find(needle, abs_ofs, abs_ofs + size) != -1):
                 culprits[marker].append(res_path)
     return {marker: sorted(set(paths)) for marker, paths in culprits.items() if paths}
 
 
-def format_pck_leak_report(pck_bytes: bytes, leaked_markers: Sequence[str]) -> str:
+def format_pck_leak_report(
+    pck_bytes: bytes,
+    leaked_markers: Sequence[str],
+    *,
+    _spans: Sequence[tuple[str, int, int, bool]] | None = None,
+) -> str:
     """Format leaked markers alongside offending ``res://`` paths when ``pck_bytes`` is a valid GDPC archive."""
-    culprits = find_pck_marker_culprits(pck_bytes, leaked_markers)
+    culprits = find_pck_marker_culprits(pck_bytes, leaked_markers, _spans=_spans)
     if not culprits:
         return ", ".join(leaked_markers)
     formatted: list[str] = []
@@ -313,8 +334,8 @@ def _check_pck_file(
         return 0
 
     pck_bytes = resolved_pck.read_bytes()
-    entries = parse_gdpc_entries(pck_bytes)
-    if entries is None:
+    spans = _iter_gdpc_entry_spans(pck_bytes)
+    if spans is None:
         diags.append(
             ExportHygieneDiagnostic(
                 display_rel,
@@ -325,7 +346,7 @@ def _check_pck_file(
         )
         return 0
 
-    for res_path, _payload in entries:
+    for res_path, _abs_ofs, _size, _is_enc in spans:
         normalized = res_path[len("res://"):] if res_path.startswith("res://") else res_path
         for pattern in cfg.forbidden_pck_path_patterns:
             if fnmatch.fnmatchcase(res_path, pattern) or fnmatch.fnmatchcase(normalized, pattern):
@@ -342,7 +363,7 @@ def _check_pck_file(
     if cfg.forbidden_pck_markers:
         leaked = [marker for marker in cfg.forbidden_pck_markers if marker and marker.encode("utf-8") in pck_bytes]
         if leaked:
-            details = format_pck_leak_report(pck_bytes, leaked)
+            details = format_pck_leak_report(pck_bytes, leaked, _spans=spans)
             diags.append(
                 ExportHygieneDiagnostic(
                     display_rel,
@@ -351,7 +372,7 @@ def _check_pck_file(
                     f"Archive '{display_rel}' leaked forbidden marker(s): {details}.",
                 )
             )
-    return len(entries)
+    return len(spans)
 
 
 def check_export_hygiene(
@@ -372,6 +393,20 @@ def check_export_hygiene(
     for rel_dir in cfg.artifact_dirs:
         art_dir = Path(rel_dir) if Path(rel_dir).is_absolute() else (resolved_root / rel_dir)
         if not art_dir.is_dir():
+            resolved_art = art_dir.resolve()
+            display_dir = (
+                resolved_art.relative_to(resolved_root).as_posix()
+                if resolved_art.is_relative_to(resolved_root)
+                else str(rel_dir)
+            )
+            diags.append(
+                ExportHygieneDiagnostic(
+                    display_dir,
+                    1,
+                    "EXP002",
+                    f"Configured export artifact directory not found: '{display_dir}'.",
+                )
+            )
             continue
         artifact_dirs_scanned += 1
         leaks = export_mod.find_forbidden_export_artifacts(

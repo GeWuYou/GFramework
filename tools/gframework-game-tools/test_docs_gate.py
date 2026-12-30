@@ -47,6 +47,39 @@ class DocsGateTests(unittest.TestCase):
             self.assertTrue(any("#nope" in m for m in messages))
             self.assertTrue(any("src/Core/DoesNotExist.cs" in m for m in messages))
 
+    def test_doc001_site_root_links_and_custom_entrypoint_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "docs/zh-CN/getting-started/index.md", "# 快速开始 {#intro}\n")
+            _write(root / "docs/guide/setup.md", "# Setup\n")
+            _write(root / "docs/spec.md", "# Spec\n")
+            logo = root / "docs/public/images/logo.png"
+            logo.parent.mkdir(parents=True)
+            logo.write_bytes(b"\x89PNG\r\n")
+            _write(
+                root / "README.md",
+                "# Home\n\n"
+                "- [ZH](/zh-CN/getting-started/#intro)\n"
+                "- [Setup](/guide/setup.html)\n"
+                "- ![Logo](/images/logo.png)\n"
+                "- [Broken Site Anchor](/zh-CN/getting-started/#missing)\n"
+                "- ![Broken Asset](/images/missing.png)\n",
+            )
+            _write(root / "engineering/README.md", "# Engineering\n\n- [Spec](../docs/spec.md)\n")
+
+            cfg = docs_gate.DocsGateConfig(
+                entrypoint_docs=("README.md", "engineering/README.md"),
+                check_orphan_docs=True,
+            )
+            diags, _ = docs_gate.check_docs_gate(root, cfg)
+            doc001 = [d for d in diags if d.code == "DOC001"]
+            doc005 = [d for d in diags if d.code == "DOC005"]
+            # Zero orphans: site-root links reach docs/zh-CN/... & docs/guide/setup.md, and engineering/README.md reaches docs/spec.md.
+            self.assertEqual(doc005, [], doc005)
+            self.assertEqual(len(doc001), 2, doc001)
+            self.assertTrue(any("#missing" in d.message for d in doc001))
+            self.assertTrue(any("/images/missing.png" in d.message for d in doc001))
+
     def test_doc002_agents_byte_and_line_density_budgets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -176,6 +209,21 @@ class DocsGateTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             payload = json.loads(out.getvalue())
             self.assertTrue(any(d["code"] == "DOC006" and "5.3.0" in d["message"] for d in payload["diagnostics"]), payload)
+
+            # Unrestored or malformed managed AI index header must fail DOC006 when lockfile resolves a version
+            for bad_header in (
+                "## GFramework AI Index (unrestored)",
+                "## Custom Header Without Version",
+            ):
+                _write(
+                    root / "AGENTS.md",
+                    f"# Agents\n\n{ai_sync.AI_INDEX_START}\n{bad_header}\n{ai_sync.AI_INDEX_END}\n",
+                )
+                diags_bad, _ = docs_gate.check_docs_gate(root, docs_gate.DocsGateConfig(check_orphan_docs=False))
+                self.assertTrue(
+                    any(d.code == "DOC006" and "5.3.0" in d.message for d in diags_bad),
+                    (bad_header, diags_bad),
+                )
 
             # Fix AGENTS.md header version -> passes completely offline
             _write(
