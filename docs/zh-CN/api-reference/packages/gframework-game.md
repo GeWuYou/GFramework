@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 68 |
+| 已记录类型数 | 73 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -34,7 +34,7 @@ generated: true
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -649,8 +649,10 @@ generated: true
 | 方法 | `bool Commit()` | 将草稿当前状态提交到关联的父存储，并推进基线快照使 `InputBindingDraft.HasPendingChanges` 归零。 返回：若存在变更并已提交返回 `true`；无待提交变更时返回 `false`。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 获取草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整绑定快照。 返回：当前草稿快照。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定绑定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内尝试为指定动作设置主绑定（遵循作用域、保留键与冲突互换策略）。 返回：重绑结果。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表（仅包含主绑定槽位差异）。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的所有槽位（含主绑定与副绑定）差量覆盖表。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
 | 方法 | `void ResetAction(string actionName)` | 将草稿中指定动作恢复为默认绑定。 |
 | 方法 | `void ResetAll()` | 将草稿中所有动作恢复为默认绑定。 |
 | 方法 | `void Rollback()` | 丢弃所有未提交编辑并将草稿还原至基线快照。 |
@@ -667,11 +669,15 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | 使用默认快照初始化输入绑定存储。 |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | 使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。 |
+| 属性 | `InputRebindOptions? RebindOptions { get; }` | 获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 `null`）。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `InputBindingDraft CreateDraft()` | 基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。 返回：可独立修改并在确认后提交回本存储的绑定草稿。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主绑定槽位 `0` 或次绑定槽位 `>= 1`）上执行无重复冲突互换重绑： 当目标键被其他互斥动作的主绑定或次绑定占用时，将该冲突槽位与当前槽位旧绑定精确互换， 同时避免在源动作中遗留重复旧键，确保主/次键全局互斥清晰。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出作用域内相对默认基线发生变更的主绑定差量覆盖表（仅覆盖主绑定槽位 `0`）。 如需持久化副绑定或全槽位变更，请改用 `InputBindingStore.ExportAllSlotOverrides()` 与 `InputBindingStore.ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>>)`。 返回：动作名称到自定义主绑定描述的只读字典。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出作用域内相对默认基线发生任意槽位变化（包含主绑定、副绑定增删改与槽位顺序调整）的完整槽位覆盖表， 避免仅导出主绑定时静默丢失副键重绑修改。 返回：动作名称到当前完整绑定序列的只读字典。 |
+| 方法 | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | 应用由 `InputBindingStore.ExportAllSlotOverrides()` 导出的完整多槽位覆盖表： 先将作用域内动作恢复默认，再逐项恢复每个动作的完整主/副绑定列表，自动过滤非作用域动作、无效占位与保留键。 |
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
@@ -886,6 +892,137 @@ generated: true
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
+### `AccessibilitySettingsSectionController` {#type-gframework-game-setting-accessibilitysettingssectioncontroller}
+
+`public sealed class AccessibilitySettingsSectionController`
+
+无头、可组合的无障碍设置分组控制器： 管理 `AccessibilitySettings` 的草稿绑定、缩放与震屏倍率校验、实时预览、恢复默认、原子提交与取消回滚。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AccessibilitySettingsSectionController(Func<AccessibilitySettings> readSource, Func<AccessibilitySettings, CancellationToken, Task> commitAsync, Func<AccessibilitySettings, CancellationToken, Task>? previewAsync, Func<AccessibilitySettings>? createDefaults)` | 使用自定义读写与提交委托初始化无障碍设置分组控制器。 |
+| 构造函数 | `AccessibilitySettingsSectionController(ISettingsModel model, Func<AccessibilitySettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AccessibilitySettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用/预览委托初始化无障碍设置分组控制器。 |
+| 属性 | `AccessibilitySettings Current { get; }` | 获取当前编辑态的无障碍设置草稿。 |
+| 属性 | `AccessibilitySettings Original { get; }` | 获取开启编辑会话时的基准无障碍设置。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的无障碍修改或待回滚预览。 |
+| 方法 | `AccessibilitySettings ResetToDefaults()` | 将当前草稿重置为默认无障碍设置。 返回：重置后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetEnableTypewriterText(bool enabled)` | 设置是否启用逐字打字机揭示效果。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetHighContrast(bool enabled)` | 设置高对比度模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetReducedFlash(bool enabled)` | 设置减少闪光模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetReducedMotion(bool enabled)` | 设置减少动态模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetScreenShakeScale(float scale)` | 设置屏幕震动倍率（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetShowDamageNumbers(bool enabled)` | 设置是否显示伤害/飘字数值。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetTextScaleIndex(int index)` | 设置文字缩放档位索引（非负整数）。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetUiScale(float scale)` | 设置界面缩放倍率（自动夹取至 `[0.75, 1.5]`）。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前无障碍设置草稿字段合法性。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task PreviewAsync(Action<AccessibilitySettings> mutator, CancellationToken cancellationToken)` | 更新草稿并触发可选实时预览回调。 返回：表示预览完成的异步任务。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前无障碍草稿并在执行过预览时回滚至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交并应用当前无障碍草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当无障碍草稿或脏状态发生变化时触发。 |
+
+### `AudioSettingsSectionController` {#type-gframework-game-setting-audiosettingssectioncontroller}
+
+`public sealed class AudioSettingsSectionController`
+
+无头、可组合的音频设置分组控制器： 管理 `AudioSettings` 的草稿绑定、数值范围夹取与校验、实时试听预览、恢复默认、原子提交与取消回滚， 不强绑任何具体 UI 皮肤或弹窗外壳。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioSettingsSectionController(Func<AudioSettings> readSource, Func<AudioSettings, CancellationToken, Task> commitAsync, Func<AudioSettings, CancellationToken, Task>? previewAsync, Func<AudioSettings>? createDefaults)` | 使用自定义读写与提交委托初始化音频设置分组控制器。 |
+| 构造函数 | `AudioSettingsSectionController(ISettingsModel model, Func<AudioSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AudioSettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用/预览委托初始化音频设置分组控制器。 |
+| 属性 | `AudioSettings Current { get; }` | 获取当前编辑态的音频草稿快照。 |
+| 属性 | `AudioSettings Original { get; }` | 获取开启编辑会话时的基准音频快照。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的音频修改或待回滚的实时预览。 |
+| 方法 | `AudioSettings ResetToDefaults()` | 将当前编辑草稿恢复为默认音频配置（保留基准快照以支持脏状态与取消回滚）。 返回：恢复默认后的草稿快照。 |
+| 方法 | `AudioSettings SetAmbientVolume(float volume)` | 更新环境底噪音轨音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetBgmVolume(float volume)` | 更新背景音乐音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMasterMuted(bool muted)` | 更新主总线手动静音开关。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMasterVolume(float volume)` | 更新主音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMuteWhenUnfocused(bool muteWhenUnfocused)` | 更新窗口失焦自动静音开关。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetSfxVolume(float volume)` | 更新音效音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetUiVolume(float volume)` | 更新界面交互音效音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前音频草稿各通道音量是否处于有效有限区间 `[0, 1]`。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task PreviewAsync(Action<AudioSettings> mutator, CancellationToken cancellationToken)` | 更新音频草稿并在配置了实时预览委托时立即触发预览试听。 返回：表示预览完成的异步任务。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前音频草稿并在执行过实时预览时回滚至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交并应用当前音频草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当音频草稿状态、脏状态或会话生命周期发生变化时触发。 |
+
+### `ControlsSettingsSectionController` {#type-gframework-game-setting-controlssettingssectioncontroller}
+
+`public sealed class ControlsSettingsSectionController`
+
+无头、可组合的控制/键位设置分组控制器： 基于 `InputBindingDraft` 管理多动作键位草稿、主/次键冲突互换重绑、单项与全量恢复默认、 提交持久化与取消回滚，不依赖任何具体 UI 控件树。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ControlsSettingsSectionController(Func<InputBindingDraft> createDraft, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用自定义草稿工厂与可选提交回调初始化控制设置分组控制器（兼容 `GodotInputBindingStore.CreateDraft` 等任意后端）。 |
+| 构造函数 | `ControlsSettingsSectionController(InputBindingStore store, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用 `InputBindingStore` 与可选提交后持久化回调初始化控制设置分组控制器。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前草稿相对基线是否存在未提交或尚未完成持久化回调的键位变更。 |
+| 属性 | `InputBindingDraft Draft { get; }` | 获取当前活动的输入绑定事务草稿。 |
+| 方法 | `InputActionBinding GetBindings(string actionName)` | 查询草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
+| 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整输入绑定快照。 返回：当前草稿快照。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
+| 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内为指定动作设置主绑定。 返回：重绑结果。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的主绑定差量覆盖字典（仅覆盖主绑定槽位 `0`）。 若需持久化副绑定变更，请使用 `ControlsSettingsSectionController.ExportAllSlotOverrides()` 或 `ControlsSettingsSectionController.ExportSnapshot()`。 返回：主绑定差量覆盖映射。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的全槽位（主绑定与副绑定）差量覆盖字典，确保次键修改在持久化往返中完整保留。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验草稿中每个动作是否均包含有效绑定（无 null 描述符）。 返回：校验错误列表；全部合法时返回空列表。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 回滚草稿中的所有未提交修改并恢复至编辑基线。 返回：已完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交草稿变更到底层存储，并触发可选异步持久化回调。 若持久化回调失败或被取消，控制器会保留待持久化脏态（`ControlsSettingsSectionController.IsDirty` 仍为 `true`）， 允许调用方直接重试 `ControlsSettingsSectionController.CommitAsync(CancellationToken)` 而不会丢失持久化。 返回：存在变更或待重试持久化并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从底层存储重新拉取快照并开启新的键位编辑草稿会话。 |
+| 方法 | `void ResetAction(string actionName)` | 将草稿中单个动作恢复为默认绑定。 |
+| 方法 | `void ResetToDefaults()` | 将草稿中全部动作恢复为默认绑定。 |
+| 事件 | `event EventHandler? StateChanged` | 当键位草稿发生修改、重置、提交或回滚时触发。 |
+
+### `DisplaySettingsSectionController` {#type-gframework-game-setting-displaysettingssectioncontroller}
+
+`public sealed class DisplaySettingsSectionController`
+
+无头、可组合的显示/图形设置分组控制器： 管理 `GraphicsSettings` 的草稿编辑、分辨率/帧率校验、恢复默认、原子提交与取消回滚， 并区分本次提交是否仅变更非几何参数（如垂直同步与帧率上限）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DisplaySettingsSectionController(Func<GraphicsSettings> readSource, Func<GraphicsSettings, CancellationToken, Task> commitAsync, Func<GraphicsSettings>? createDefaults)` | 使用自定义读写与提交委托初始化显示设置分组控制器。 |
+| 构造函数 | `DisplaySettingsSectionController(ISettingsModel model, Func<GraphicsSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<GraphicsSettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用委托初始化显示设置分组控制器。 |
+| 属性 | `bool HasGeometryChanges { get; }` | 获取当前草稿相对基准快照是否涉及窗口模式或分辨率等几何变更。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的显示设置修改。 |
+| 属性 | `GraphicsSettings Current { get; }` | 获取当前编辑态的图形设置草稿。 |
+| 属性 | `GraphicsSettings Original { get; }` | 获取开启编辑会话时的基准图形设置。 |
+| 方法 | `GraphicsSettings ResetToDefaults()` | 将当前显示草稿恢复为默认图形设置。 返回：恢复默认后的草稿快照。 |
+| 方法 | `GraphicsSettings SetFullscreen(bool fullscreen)` | 更新全屏开关（保留独占全屏兼容语义）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetMaxFps(int? maxFps)` | 更新最大帧率上限（`0` 表示不限制，`null` 表示不修改）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetResolution(int width, int height)` | 更新目标分辨率（宽高均须为正整数）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetVSync(bool? vsync)` | 更新垂直同步开关。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetWindowMode(WindowDisplayMode mode)` | 更新窗口显示模式。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前显示设置草稿的分辨率与帧率约束。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃未保存的显示草稿并还原至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 校验并提交当前显示草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当显示草稿或脏状态发生变化时触发。 |
+
+### `LocalizationSettingsSectionController` {#type-gframework-game-setting-localizationsettingssectioncontroller}
+
+`public sealed class LocalizationSettingsSectionController`
+
+无头、可组合的语言/本地化设置分组控制器： 管理 `LocalizationSettings` 的草稿编辑、可选受支持语言校验、可配置默认语言重置、原子提交与取消回滚。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LocalizationSettingsSectionController(Func<LocalizationSettings> readSource, Func<LocalizationSettings, CancellationToken, Task> commitAsync, LocalizationSettingsOptions? options)` | 使用自定义读写与提交委托初始化语言设置分组控制器。 |
+| 构造函数 | `LocalizationSettingsSectionController(ISettingsModel model, LocalizationSettingsOptions? options, Func<LocalizationSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit)` | 使用 `ISettingsModel` 及可选本地化配置初始化语言设置分组控制器。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的语言修改。 |
+| 属性 | `LocalizationSettings Current { get; }` | 获取当前编辑态的语言设置草稿。 |
+| 属性 | `LocalizationSettings Original { get; }` | 获取开启编辑会话时的基准语言设置。 |
+| 属性 | `LocalizationSettingsOptions Options { get; }` | 获取生效的本地化配置选项。 |
+| 方法 | `bool TrySetLanguage(string? language)` | 尝试在草稿中切换目标语言（若配置了受支持语言白名单，则仅接受白名单内语言）。 返回：语言有效并已更新草稿返回 `true`；为空或不在受支持列表中返回 `false`。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前语言草稿非空且（若配置了白名单）位于受支持语言集合中。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `LocalizationSettings ResetToDefaults()` | 将当前草稿重置为 `LocalizationSettingsSectionController.Options` 指定的默认语言。 返回：重置后的草稿快照。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前未保存语言草稿并还原至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 校验并提交当前语言草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当语言设置草稿或脏状态发生变化时触发。 |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -921,6 +1058,7 @@ generated: true
 | 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | 设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用） |
 | 属性 | `bool IsAcceptingChanges { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsInitialized { get; }` | 继承自基类或接口文档。 |
+| 属性 | `TimeSpan DebounceInterval { get; set; }` | 获取或设置 `SettingsModel<T>.RequestSaveDebouncedAsync(CancellationToken)` 使用的默认防抖等待时间间隔（默认 `250ms`）。 设为 `TimeSpan.Zero` 时退化为立即合并写盘，上限为 `int.MaxValue` 毫秒。 |
 | 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 继承自基类或接口文档。 |
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |
@@ -929,6 +1067,8 @@ generated: true
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task RequestSaveDebouncedAsync(CancellationToken cancellationToken)` | 以当前配置的 `SettingsModel<T>.DebounceInterval` 预约一次防抖合并写盘；在静默窗口内再次调用会重置计时器， 避免滑条连续拖动触发高频磁盘写入；调用 `SettingsModel<T>.FlushAsync(CancellationToken)` 或 `SettingsModel<T>.StopAsync(CancellationToken)` 会立即触发落盘而不丢失变更。 返回：在本次防抖窗口到期并完成对应落盘（或被显式 `SettingsModel<T>.FlushAsync(CancellationToken)` 提前落盘）后完成的任务。 |
+| 方法 | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | 使用指定静默时间窗口预约一次防抖合并写盘；窗口内到达的新请求将重置计时器并合并为单次快照写入。 返回：在覆盖本次请求的落盘完成后完成的任务。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |

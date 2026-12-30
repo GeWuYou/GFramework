@@ -16,8 +16,8 @@ Embedded JSON data and event buffers.
 | NuGet Package | `GeWuYou.GFramework.Gameplay.Common` |
 | Assembly | `GFramework.Gameplay.Common` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 4 |
-| Documented Types | 26 |
+| Namespaces | 7 |
+| Documented Types | 36 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -29,7 +29,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
+| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
+| [`GFramework.Gameplay.Common.Input`](#ns-gframework-gameplay-common-input) | 3 |
+| [`GFramework.Gameplay.Common.Localization`](#ns-gframework-gameplay-common-localization) | 4 |
 | [`GFramework.Gameplay.Common.Persistence`](#ns-gframework-gameplay-common-persistence) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
@@ -412,6 +415,46 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Method | `SlashCommandResult Fail(string message)` | — |
 | Method | `SlashCommandResult Ok(string message)` | — |
 
+## `GFramework.Gameplay.Common.Display` {#ns-gframework-gameplay-common-display}
+
+### `DisplayErgonomicsRecommendation` {#type-gframework-gameplay-common-display-displayergonomicsrecommendation}
+
+`public sealed class DisplayErgonomicsRecommendation`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DisplayErgonomicsRecommendation(DisplayTextSizePreset TextSizePreset, int TextScaleIndex, float RecommendedUiScale, float DiagonalInches, bool IsHandheldFormFactor, string ReasonCode)` | — |
+| Property | `bool IsHandheldFormFactor { get; init; }` | — |
+| Property | `DisplayTextSizePreset TextSizePreset { get; init; }` | — |
+| Property | `float DiagonalInches { get; init; }` | — |
+| Property | `float RecommendedUiScale { get; init; }` | — |
+| Property | `int TextScaleIndex { get; init; }` | — |
+| Property | `string ReasonCode { get; init; }` | — |
+
+### `DisplayErgonomicsRules` {#type-gframework-gameplay-common-display-displayergonomicsrules}
+
+`public static class DisplayErgonomicsRules`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool IsLikelySteamDeckDisplay(int screenWidthPx, int screenHeightPx, int dpi, string? steamDeckEnvValue)` | — |
+| Method | `DisplayErgonomicsRecommendation RecommendFirstBoot(int screenWidthPx, int screenHeightPx, int dpi, bool isSteamDeck, bool isHandheld)` | — |
+| Method | `float ComputeDiagonalInches(int screenWidthPx, int screenHeightPx, int dpi)` | — |
+| Field | `const float MaxUiScale` | — |
+| Field | `const float MinUiScale` | — |
+| Field | `const int SteamDeckNativeHeight` | — |
+| Field | `const int SteamDeckNativeWidth` | — |
+
+### `DisplayTextSizePreset` {#type-gframework-gameplay-common-display-displaytextsizepreset}
+
+`public enum DisplayTextSizePreset`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `ExtraLarge` | — |
+| Field | `Large` | — |
+| Field | `Standard` | — |
+
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 
 ### `FeedbackDensityGovernor` {#type-gframework-gameplay-common-feedback-feedbackdensitygovernor}
@@ -445,6 +488,101 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `int SparseEntityThreshold { get; init; }` | — |
 | Property | `int SparseEventsPerWindow { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
+
+## `GFramework.Gameplay.Common.Input` {#ns-gframework-gameplay-common-input}
+
+### `ControllerGlyphFamily` {#type-gframework-gameplay-common-input-controllerglyphfamily}
+
+`public enum ControllerGlyphFamily`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Nintendo` | — |
+| Field | `PlayStation` | — |
+| Field | `Xbox` | — |
+
+### `GamepadStickMath` {#type-gframework-gameplay-common-input-gamepadstickmath}
+
+`public static class GamepadStickMath`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `ControllerGlyphFamily DetectControllerFamily(string? joyName)` | — |
+| Method | `ControllerGlyphFamily DetectControllerFamily(string? joyName, string? joyGuid)` | — |
+| Method | `TriggerHysteresisResult EvaluateTriggerHysteresis(float axisValue, bool wasPressed, float pressThreshold, float releaseThreshold)` | — |
+| Method | `ValueTuple<float, float> ShapeAnalogVector(float x, float y, float deadzone, float responseExponent)` | — |
+| Method | `ValueTuple<int, int> QuantizeOctant(float x, float y, float deadzone)` | — |
+| Field | `const float DefaultDeadzone` | — |
+| Field | `const float DefaultOctantDeadzone` | — |
+| Field | `const float DefaultResponseExponent` | — |
+| Field | `const float DefaultTriggerPressThreshold` | — |
+| Field | `const float DefaultTriggerReleaseThreshold` | — |
+
+### `TriggerHysteresisResult` {#type-gframework-gameplay-common-input-triggerhysteresisresult}
+
+`public readonly struct TriggerHysteresisResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TriggerHysteresisResult(bool IsPressed, bool JustPressed, bool JustReleased)` | — |
+| Property | `bool IsPressed { get; init; }` | — |
+| Property | `bool JustPressed { get; init; }` | — |
+| Property | `bool JustReleased { get; init; }` | — |
+
+## `GFramework.Gameplay.Common.Localization` {#ns-gframework-gameplay-common-localization}
+
+### `LocaleDetectionRules` {#type-gframework-gameplay-common-localization-localedetectionrules}
+
+`public static class LocaleDetectionRules`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `string DetectBestLocale(IEnumerable<string?> candidates, IReadOnlyList<string> supportedLocales, string fallbackLocale)` | — |
+| Method | `string DetectBestLocale(string? steamLanguage, string? osLocale, IReadOnlyList<string> supportedLocales, string fallbackLocale)` | — |
+| Method | `string NormalizeLocaleTag(string? rawLocale)` | — |
+
+### `LocaleFontProfile` {#type-gframework-gameplay-common-localization-localefontprofile}
+
+`public sealed class LocaleFontProfile`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocaleFontProfile(LocaleScriptFamily ScriptFamily, string PrimaryFontTag, IReadOnlyList<string> FallbackFontTags, float LineHeightMultiplier, float BaseSizeScale, bool AllowWordBreakAnywhere)` | — |
+| Property | `bool AllowWordBreakAnywhere { get; init; }` | — |
+| Property | `float BaseSizeScale { get; init; }` | — |
+| Property | `float LineHeightMultiplier { get; init; }` | — |
+| Property | `IReadOnlyList<string> FallbackFontTags { get; init; }` | — |
+| Property | `LocaleScriptFamily ScriptFamily { get; init; }` | — |
+| Property | `string PrimaryFontTag { get; init; }` | — |
+| Method | `LocaleFontProfile ResolveForLocale(string? locale)` | — |
+
+### `LocaleScriptFamily` {#type-gframework-gameplay-common-localization-localescriptfamily}
+
+`public enum LocaleScriptFamily`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Cyrillic` | — |
+| Field | `Japanese` | — |
+| Field | `Korean` | — |
+| Field | `Latin` | — |
+| Field | `SimplifiedChinese` | — |
+| Field | `TraditionalChinese` | — |
+
+### `LocalizedDataText` {#type-gframework-gameplay-common-localization-localizeddatatext}
+
+`public sealed class LocalizedDataText`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocalizedDataText(IReadOnlyDictionary<string, string>? translations, string? defaultText)` | — |
+| Property | `bool IsEmpty { get; }` | — |
+| Property | `IReadOnlyDictionary<string, string> Translations { get; }` | — |
+| Property | `string DefaultText { get; }` | — |
+| Method | `bool TryResolve(string? locale, string? fallbackLocale, out string text)` | — |
+| Method | `LocalizedDataText FromDictionary(IReadOnlyDictionary<string, string> translations, string? defaultText)` | — |
+| Method | `LocalizedDataText FromText(string? text)` | — |
+| Method | `string Resolve(string? locale, string? fallbackLocale)` | — |
 
 ## `GFramework.Gameplay.Common.Persistence` {#ns-gframework-gameplay-common-persistence}
 

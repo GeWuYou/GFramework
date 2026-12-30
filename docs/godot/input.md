@@ -67,6 +67,31 @@ if (result.Changed)
 - **Preview before applying**: When a settings screen needs live preview with Cancel/Discard support, construct a temporary `InputBindingStore` from `bindings.ExportSnapshot()`, let the user edit that copy, and apply confirmed changes back to the live `GodotInputBindingStore` using `MergeSnapshot(...)` so only managed actions update.
 - **Lossless single-key writeback**: Before writing a binding back to a legacy single-key format, check `GodotInputBindingStore.TryGetLogicalKey(descriptor, out var key)`. Physical keys, key labels, key locations, or modifier chords return `false` and must be stored using the full `InputBindingDescriptor`.
 
+## Gamepad Polling, Device Hysteresis & Dynamic Action Tokens {#gamepad-hysteresis-and-scoped-bindings}
+
+- **Zero-allocation 4-pad polling**: Use `GodotGamepadInputHelper` (`ReadStrongestStick`, `ReadStrongestStickOctant`, `IsJoyButtonHeld`, `PollLeftTrigger` / `PollRightTrigger`) to poll fixed pad slots `0..3` without calling `Input.GetConnectedJoypads()` each frame. Pure-C# radial deadzone/power-curve shaping, 45° octant quantization, and `0.55f`/`0.30f` trigger edge hysteresis are available in `GamepadStickMath` (`GFramework.Gameplay.Common.Input`).
+- **Device-switch hysteresis & hot-plug family tracking**: Forward input events to `GodotInputDeviceHysteresisTracker` (or `GodotInputBindingStore.UpdateDeviceFromInputWithHysteresis`) and call `AttachJoyConnectionChanged()` so small mouse bumps (`< 144px²`) or stick drift (`< 0.35f`) never cause prompt flicker, and hot-plugging Xbox/Steam Deck, PlayStation, or Nintendo controllers updates `ActiveControllerFamily` and `CurrentDevice` cleanly.
+- **Secondary-key conflict swap & scoped protection**: Use `RebindWithConflictSwap(actionName, binding, slotIndex)` to swap primary or secondary bindings without leaving duplicates, persist full multi-slot diffs with `ExportAllSlotOverrides()` / `ApplyAllSlotOverrides(...)`, and wrap game-scoped merges/overrides in `ScopedInputBindingsApplicator` so built-in `ui_*` actions such as `ui_accept` are never touched.
+- **Dynamic `%ACTION%` localized prompts**: Format cross-platform button prompts with `GodotGamepadGlyphFormatting` and compact keycap/mouse helpers (`FormatKeyCompact`, `FormatMouseButtonCompact`), and substitute `%action_name%` placeholders in localized strings via `GodotInputActionLabelCache.SubstituteActionTokens(...)`:
+
+```csharp
+using GFramework.Game.Abstractions.Input;
+using GFramework.Godot.Input;
+
+using var trackerSub = inputStore.AttachJoyConnectionChanged();
+using var labelCache = new GodotInputActionLabelCache(inputStore, localization);
+
+// Inside _Input(InputEvent @event):
+inputStore.UpdateDeviceFromInputWithHysteresis(@event);
+
+// Render localized prompt for the currently active device & controller family:
+var prompt = labelCache.SubstituteActionTokens(
+    localization.Get("hud.prompt.interact"), // e.g. "Press %interact% to open"
+    inputStore.CurrentDevice.DeviceKind,
+    inputStore.ActiveControllerFamily,
+    compact: true);
+```
+
 ## Key APIs & Contracts
 
 | Type | Namespace | Threading | Responsibility |

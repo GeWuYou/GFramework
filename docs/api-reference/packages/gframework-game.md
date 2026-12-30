@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 68 |
+| Documented Types | 73 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -34,7 +34,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -607,8 +607,10 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `bool Commit()` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | — |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
 | Method | `void ResetAction(string actionName)` | — |
 | Method | `void ResetAll()` | — |
 | Method | `void Rollback()` | — |
@@ -621,11 +623,15 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | --- | --- | --- |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | — |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | — |
+| Property | `InputRebindOptions? RebindOptions { get; }` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
-| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
+| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
@@ -838,6 +844,127 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
+### `AccessibilitySettingsSectionController` {#type-gframework-game-setting-accessibilitysettingssectioncontroller}
+
+`public sealed class AccessibilitySettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AccessibilitySettingsSectionController(Func<AccessibilitySettings> readSource, Func<AccessibilitySettings, CancellationToken, Task> commitAsync, Func<AccessibilitySettings, CancellationToken, Task>? previewAsync, Func<AccessibilitySettings>? createDefaults)` | — |
+| Constructor | `AccessibilitySettingsSectionController(ISettingsModel model, Func<AccessibilitySettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AccessibilitySettings>? createDefaults)` | — |
+| Property | `AccessibilitySettings Current { get; }` | — |
+| Property | `AccessibilitySettings Original { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Method | `AccessibilitySettings ResetToDefaults()` | — |
+| Method | `AccessibilitySettings SetEnableTypewriterText(bool enabled)` | — |
+| Method | `AccessibilitySettings SetHighContrast(bool enabled)` | — |
+| Method | `AccessibilitySettings SetReducedFlash(bool enabled)` | — |
+| Method | `AccessibilitySettings SetReducedMotion(bool enabled)` | — |
+| Method | `AccessibilitySettings SetScreenShakeScale(float scale)` | — |
+| Method | `AccessibilitySettings SetShowDamageNumbers(bool enabled)` | — |
+| Method | `AccessibilitySettings SetTextScaleIndex(int index)` | — |
+| Method | `AccessibilitySettings SetUiScale(float scale)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task PreviewAsync(Action<AccessibilitySettings> mutator, CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `AudioSettingsSectionController` {#type-gframework-game-setting-audiosettingssectioncontroller}
+
+`public sealed class AudioSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioSettingsSectionController(Func<AudioSettings> readSource, Func<AudioSettings, CancellationToken, Task> commitAsync, Func<AudioSettings, CancellationToken, Task>? previewAsync, Func<AudioSettings>? createDefaults)` | — |
+| Constructor | `AudioSettingsSectionController(ISettingsModel model, Func<AudioSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AudioSettings>? createDefaults)` | — |
+| Property | `AudioSettings Current { get; }` | — |
+| Property | `AudioSettings Original { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Method | `AudioSettings ResetToDefaults()` | — |
+| Method | `AudioSettings SetAmbientVolume(float volume)` | — |
+| Method | `AudioSettings SetBgmVolume(float volume)` | — |
+| Method | `AudioSettings SetMasterMuted(bool muted)` | — |
+| Method | `AudioSettings SetMasterVolume(float volume)` | — |
+| Method | `AudioSettings SetMuteWhenUnfocused(bool muteWhenUnfocused)` | — |
+| Method | `AudioSettings SetSfxVolume(float volume)` | — |
+| Method | `AudioSettings SetUiVolume(float volume)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task PreviewAsync(Action<AudioSettings> mutator, CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `ControlsSettingsSectionController` {#type-gframework-game-setting-controlssettingssectioncontroller}
+
+`public sealed class ControlsSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ControlsSettingsSectionController(Func<InputBindingDraft> createDraft, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | — |
+| Constructor | `ControlsSettingsSectionController(InputBindingStore store, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `InputBindingDraft Draft { get; }` | — |
+| Method | `InputActionBinding GetBindings(string actionName)` | — |
+| Method | `InputBindingSnapshot ExportSnapshot()` | — |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
+| Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
+| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Method | `void ResetAction(string actionName)` | — |
+| Method | `void ResetToDefaults()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `DisplaySettingsSectionController` {#type-gframework-game-setting-displaysettingssectioncontroller}
+
+`public sealed class DisplaySettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DisplaySettingsSectionController(Func<GraphicsSettings> readSource, Func<GraphicsSettings, CancellationToken, Task> commitAsync, Func<GraphicsSettings>? createDefaults)` | — |
+| Constructor | `DisplaySettingsSectionController(ISettingsModel model, Func<GraphicsSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<GraphicsSettings>? createDefaults)` | — |
+| Property | `bool HasGeometryChanges { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `GraphicsSettings Current { get; }` | — |
+| Property | `GraphicsSettings Original { get; }` | — |
+| Method | `GraphicsSettings ResetToDefaults()` | — |
+| Method | `GraphicsSettings SetFullscreen(bool fullscreen)` | — |
+| Method | `GraphicsSettings SetMaxFps(int? maxFps)` | — |
+| Method | `GraphicsSettings SetResolution(int width, int height)` | — |
+| Method | `GraphicsSettings SetVSync(bool? vsync)` | — |
+| Method | `GraphicsSettings SetWindowMode(WindowDisplayMode mode)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `LocalizationSettingsSectionController` {#type-gframework-game-setting-localizationsettingssectioncontroller}
+
+`public sealed class LocalizationSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocalizationSettingsSectionController(Func<LocalizationSettings> readSource, Func<LocalizationSettings, CancellationToken, Task> commitAsync, LocalizationSettingsOptions? options)` | — |
+| Constructor | `LocalizationSettingsSectionController(ISettingsModel model, LocalizationSettingsOptions? options, Func<LocalizationSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit)` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `LocalizationSettings Current { get; }` | — |
+| Property | `LocalizationSettings Original { get; }` | — |
+| Property | `LocalizationSettingsOptions Options { get; }` | — |
+| Method | `bool TrySetLanguage(string? language)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `LocalizationSettings ResetToDefaults()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -867,6 +994,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | — |
 | Property | `bool IsAcceptingChanges { get; }` | Inherited documentation. |
 | Property | `bool IsInitialized { get; }` | Inherited documentation. |
+| Property | `TimeSpan DebounceInterval { get; set; }` | — |
 | Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | Inherited documentation. |
 | Method | `IEnumerable<ISettingsData> AllData()` | Inherited documentation. |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | Inherited documentation. |
@@ -875,6 +1003,8 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task RequestSaveAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task RequestSaveDebouncedAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |

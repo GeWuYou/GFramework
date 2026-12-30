@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 121 |
+| Documented Types | 122 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -38,7 +38,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
 | [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
-| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
+| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
 
@@ -1177,12 +1177,26 @@ Describes the observable outcome of a completed scene operation.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `LocalizationSettings()` | — |
+| Constructor | `LocalizationSettings(LocalizationSettingsOptions? options)` | — |
 | Property | `DateTime LastModified { get; set; }` | — |
 | Property | `int Version { get; set; }` | — |
+| Property | `string DefaultLanguage { get; }` | — |
 | Property | `string Language { get; set; }` | — |
 | Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | — |
 | Method | `void Reset()` | — |
+
+### `LocalizationSettingsOptions` {#type-gframework-game-abstractions-setting-data-localizationsettingsoptions}
+
+`public sealed class LocalizationSettingsOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocalizationSettingsOptions()` | — |
+| Property | `IReadOnlyList<string>? SupportedLanguages { get; init; }` | — |
+| Property | `string DefaultLanguage { get; init; }` | — |
+| Method | `string ResolveDefaultLanguage()` | — |
+| Field | `const string LegacyDefaultLanguage` | — |
 
 ### `WindowDisplayMode` {#type-gframework-game-abstractions-setting-data-windowdisplaymode}
 

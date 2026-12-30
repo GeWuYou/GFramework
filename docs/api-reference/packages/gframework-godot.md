@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 348 |
+| Documented Types | 358 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -34,7 +34,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 13 |
-| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 6 |
+| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 14 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
@@ -48,7 +48,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 80 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 32 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -1772,6 +1772,51 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 ## `GFramework.Godot.Input` {#ns-gframework-godot-input}
 
+### `ControllerGlyphFamilyChangedEventArgs` {#type-gframework-godot-input-controllerglyphfamilychangedeventargs}
+
+`public sealed class ControllerGlyphFamilyChangedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ControllerGlyphFamilyChangedEventArgs(ControllerGlyphFamily previousFamily, ControllerGlyphFamily currentFamily, int? deviceIndex, string? deviceName)` | — |
+| Property | `ControllerGlyphFamily CurrentFamily { get; }` | — |
+| Property | `ControllerGlyphFamily PreviousFamily { get; }` | — |
+| Property | `int? DeviceIndex { get; }` | — |
+| Property | `string DeviceName { get; }` | — |
+
+### `GodotGamepadGlyphFormatting` {#type-gframework-godot-input-godotgamepadglyphformatting}
+
+`public static class GodotGamepadGlyphFormatting`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `ControllerGlyphFamily ToGlyphFamily(GodotControllerFamily controllerFamily)` | — |
+| Method | `string FormatBinding(InputBindingDescriptor? binding, ControllerGlyphFamily family, bool compact, string unboundText)` | — |
+| Method | `string FormatJoyAxis(JoyAxis axis, float direction, ControllerGlyphFamily family)` | — |
+| Method | `string FormatJoyButton(JoyButton button, ControllerGlyphFamily family, bool compact, string unboundText)` | — |
+
+### `GodotGamepadInputHelper` {#type-gframework-godot-input-godotgamepadinputhelper}
+
+`public sealed class GodotGamepadInputHelper`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotGamepadInputHelper(int maxPads, float stickDeadzone, float stickExponent, float triggerPressThreshold, float triggerReleaseThreshold)` | — |
+| Property | `bool IsLeftTriggerPressed { get; }` | — |
+| Property | `bool IsRightTriggerPressed { get; }` | — |
+| Property | `int MaxPads { get; }` | — |
+| Method | `bool IsJoyButtonHeld(JoyButton button)` | — |
+| Method | `bool IsJoyButtonHeld(JoyButton button, out int activeDevice)` | — |
+| Method | `float ReadStrongestPositiveAxis(JoyAxis axis)` | — |
+| Method | `TriggerHysteresisResult PollLeftTrigger()` | — |
+| Method | `TriggerHysteresisResult PollRightTrigger()` | — |
+| Method | `Vector2 ReadStrongestStick(JoyAxis xAxis, JoyAxis yAxis)` | — |
+| Method | `Vector2 ReadStrongestStick(out int activeDevice, JoyAxis xAxis, JoyAxis yAxis)` | — |
+| Method | `Vector2I ReadStrongestStickOctant(JoyAxis xAxis, JoyAxis yAxis)` | — |
+| Method | `void ResetTriggerStates()` | — |
+| Field | `const int DefaultMaxPads` | — |
+| Field | `const int MaxSupportedPads` | — |
+
 ### `GodotImeKeyHelper` {#type-gframework-godot-input-godotimekeyhelper}
 
 `public static class GodotImeKeyHelper`
@@ -1799,7 +1844,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int CachedCount { get; }` | — |
 | Property | `long CacheVersion { get; }` | — |
 | Method | `IReadOnlyList<string> GetAllLabels(string actionName)` | — |
+| Method | `string GetPrimaryLabel(string actionName, InputDeviceKind preferredDevice, ControllerGlyphFamily family, bool compact, string unboundFallback)` | — |
 | Method | `string GetPrimaryLabel(string actionName, string unboundFallback)` | — |
+| Method | `string SubstituteActionTokens(string? template, Func<string, string> labelResolver)` | — |
+| Method | `string SubstituteActionTokens(string? template, InputDeviceKind preferredDevice, ControllerGlyphFamily family, bool compact, string unboundFallback)` | — |
+| Method | `string SubstituteActionTokens(string? template, string unboundFallback)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Invalidate()` | — |
 | Event | `event EventHandler? Invalidated` | — |
@@ -1812,23 +1861,69 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotInputBindingStore()` | — |
 | Constructor | `GodotInputBindingStore(InputRebindOptions? options)` | — |
+| Property | `ControllerGlyphFamily ActiveControllerFamily { get; }` | — |
+| Property | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
+| Property | `InputRebindOptions? RebindOptions { get; }` | — |
 | Method | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | — |
+| Method | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | — |
+| Method | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | — |
+| Method | `IDisposable AttachJoyConnectionChanged()` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDescriptor LogicalKey(Key key)` | — |
+| Method | `InputBindingDescriptor MouseButton(MouseButton button)` | — |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
 | Method | `void MergeSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
+| Method | `void NotifyJoyConnectionChanged(long device, bool connected, string? joyName, string? joyGuid)` | — |
 | Method | `void ResetAction(string actionName)` | Inherited documentation. |
 | Method | `void ResetAll()` | Inherited documentation. |
 | Method | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
 | Method | `void UpdateDeviceFromInput(InputEvent inputEvent)` | — |
+| Event | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
+| Event | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | — |
 | Event | `event EventHandler? BindingsChanged` | Inherited documentation. |
+
+### `GodotInputDeviceHysteresisTracker` {#type-gframework-godot-input-godotinputdevicehysteresistracker}
+
+`public sealed class GodotInputDeviceHysteresisTracker`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotInputDeviceHysteresisTracker(GodotInputDeviceSwitchOptions? options)` | — |
+| Property | `ControllerGlyphFamily ActiveControllerFamily { get; }` | — |
+| Property | `GodotInputDeviceSwitchOptions Options { get; }` | — |
+| Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
+| Method | `bool ProcessGamepadAxisMotion(int device, float axisValue, string? joyName, string? joyGuid)` | — |
+| Method | `bool ProcessGamepadButtonInput(int device, string? joyName, string? joyGuid)` | — |
+| Method | `bool ProcessInputEvent(InputEvent inputEvent)` | — |
+| Method | `bool ProcessKeyboardOrMouseButtonInput()` | — |
+| Method | `bool ProcessMouseMotion(float relativeX, float relativeY)` | — |
+| Method | `bool TryGetConnectedControllerFamily(int device, out ControllerGlyphFamily family)` | — |
+| Method | `IDisposable AttachJoyConnectionChanged()` | — |
+| Method | `void HandleJoyConnectionChanged(long device, bool connected, string? joyName, string? joyGuid)` | — |
+| Event | `event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
+| Event | `event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged` | — |
+
+### `GodotInputDeviceSwitchOptions` {#type-gframework-godot-input-godotinputdeviceswitchoptions}
+
+`public sealed class GodotInputDeviceSwitchOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotInputDeviceSwitchOptions()` | — |
+| Property | `float GamepadAxisThreshold { get; init; }` | — |
+| Property | `float MouseMotionDistanceSquared { get; init; }` | — |
+| Field | `const float DefaultGamepadAxisThreshold` | — |
+| Field | `const float DefaultMouseMotionDistanceSquared` | — |
 
 ### `GodotInputRebindOptions` {#type-gframework-godot-input-godotinputrebindoptions}
 
@@ -1848,7 +1943,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool IsStandardSystemKey(Key key)` | — |
 | Method | `string FormatKey(Key key, string unboundText)` | — |
 | Method | `string FormatKeyCombo(Key key, KeyModifierMask modifiers, string unboundText)` | — |
+| Method | `string FormatKeyComboCompact(Key key, KeyModifierMask modifiers, string unboundText)` | — |
+| Method | `string FormatKeyCompact(Key key, string unboundText)` | — |
 | Method | `string FormatMouseButton(MouseButton button, string unboundText)` | — |
+| Method | `string FormatMouseButtonCompact(MouseButton button, string unboundText)` | — |
 
 ### `InputBindingStoreExportExtensions` {#type-gframework-godot-input-inputbindingstoreexportextensions}
 
@@ -1858,6 +1956,39 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `string ExportSanitizedJson(IInputBindingStore store, bool indented, IReadOnlySet<string>? allowedActions)` | — |
 | Method | `string ExportSanitizedJson(InputBindingSnapshot snapshot, bool indented, IReadOnlySet<string>? allowedActions)` | — |
+
+### `InputDeviceChangedEventArgs` {#type-gframework-godot-input-inputdevicechangedeventargs}
+
+`public sealed class InputDeviceChangedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InputDeviceChangedEventArgs(InputDeviceContext device)` | — |
+| Property | `InputDeviceContext Device { get; }` | — |
+
+### `ScopedInputBindingsApplicator` {#type-gframework-godot-input-scopedinputbindingsapplicator}
+
+`public sealed class ScopedInputBindingsApplicator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ScopedInputBindingsApplicator(IInputBindingStore store, ScopedInputBindingsApplicatorOptions? options)` | — |
+| Property | `IInputBindingStore Store { get; }` | — |
+| Method | `bool IsActionInScope(string? actionName)` | — |
+| Method | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | — |
+| Method | `int MergeSnapshot(InputBindingSnapshot snapshot)` | — |
+| Method | `int ResetScopedActions()` | — |
+
+### `ScopedInputBindingsApplicatorOptions` {#type-gframework-godot-input-scopedinputbindingsapplicatoroptions}
+
+`public sealed class ScopedInputBindingsApplicatorOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ScopedInputBindingsApplicatorOptions()` | — |
+| Property | `IReadOnlyCollection<string> ProtectedActionPrefixes { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? ProtectedActions { get; init; }` | — |
 
 ## `GFramework.Godot.Localization` {#ns-gframework-godot-localization}
 
@@ -2680,8 +2811,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotInputBindingsSettings(ISettingsModel model, IInputBindingStore bindingStore)` | — |
+| Constructor | `GodotInputBindingsSettings(ISettingsModel model, IInputBindingStore bindingStore, ScopedInputBindingsApplicatorOptions? scopeOptions)` | — |
 | Property | `IInputBindingStore BindingStore { get; }` | — |
 | Property | `ISettingsData Data { get; }` | Inherited documentation. |
+| Property | `ScopedInputBindingsApplicator? ScopedApplicator { get; }` | — |
 | Property | `Type DataType { get; }` | Inherited documentation. |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Reset()` | — |
@@ -2696,7 +2829,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
 | Property | `ILocalizationService? LocalizationService { get; }` | — |
 | Property | `ISettingsData Data { get; }` | Inherited documentation. |
+| Property | `LocalizationSettingsOptions? Options { get; }` | — |
 | Property | `Type DataType { get; }` | Inherited documentation. |
+| Method | `GodotLocalizationSettings CreateWithOptions(ISettingsModel model, LocalizationMap localizationMap, LocalizationSettingsOptions? options, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Reset()` | Inherited documentation. |
 
@@ -2775,6 +2910,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `LocalizationMap(IReadOnlyDictionary<string, string> languageMap, IReadOnlyDictionary<string, string> frameworkLanguageMap)` | — |
 | Property | `IReadOnlyDictionary<string, string> FrameworkLanguageMap { get; }` | — |
 | Property | `IReadOnlyDictionary<string, string> LanguageMap { get; }` | — |
+| Method | `string NormalizeLocaleAlias(string? locale)` | — |
 | Method | `string ResolveFrameworkLanguage(string? storedLanguage)` | — |
 | Method | `string ResolveFrameworkLanguage(string? storedLanguage, string? fallbackLanguage)` | — |
 | Method | `string ResolveGodotLocale(string? storedLanguage)` | — |
@@ -5001,6 +5137,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Constructor | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | — |
 | Property | `bool IsListening { get; }` | — |
 | Property | `float JoypadAxisCaptureThreshold { get; set; }` | — |
+| Property | `GodotRebindRowElements Elements { get; }` | — |
 | Property | `RebindConflictInfo? PendingConflict { get; }` | — |
 | Property | `RebindRowController Controller { get; }` | — |
 | Property | `string ActionName { get; }` | — |
@@ -5016,6 +5153,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
 | Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
+| Event | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | — |
 | Field | `const float DefaultJoypadAxisCaptureThreshold` | — |
 
 ### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
@@ -5040,6 +5178,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
+| Field | `static readonly StringName ApplyVariationAndName` | Cached name for the 'ApplyVariationAndName' method. |
 | Field | `static readonly StringName BeginListening` | Cached name for the 'BeginListening' method. |
 | Field | `static readonly StringName CancelConflict` | Cached name for the 'CancelConflict' method. |
 | Field | `static readonly StringName CancelListening` | Cached name for the 'CancelListening' method. |
@@ -5087,6 +5226,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `SignalName()` | — |
 
+### `GodotRebindRowElements` {#type-gframework-godot-ui-settings-godotrebindrowelements}
+
+`public sealed class GodotRebindRowElements`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotRebindRowElements(GodotRebindRow Row, HBoxContainer MainRow, Label ActionLabel, Button BindingButton, Button ResetButton, HBoxContainer ConflictBar, Label ConflictLabel, Button ConfirmButton, Button CancelButton)` | — |
+| Property | `Button BindingButton { get; init; }` | — |
+| Property | `Button CancelButton { get; init; }` | — |
+| Property | `Button ConfirmButton { get; init; }` | — |
+| Property | `Button ResetButton { get; init; }` | — |
+| Property | `GodotRebindRow Row { get; init; }` | — |
+| Property | `HBoxContainer ConflictBar { get; init; }` | — |
+| Property | `HBoxContainer MainRow { get; init; }` | — |
+| Property | `Label ActionLabel { get; init; }` | — |
+| Property | `Label ConflictLabel { get; init; }` | — |
+
 ### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
 
 `public sealed class GodotRebindRowOptions`
@@ -5094,6 +5250,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotRebindRowOptions()` | — |
+| Property | `Action<GodotRebindRowElements>? StyleRow { get; init; }` | — |
 | Property | `bool PromptOnConflict { get; init; }` | — |
 | Property | `Func<InputBindingDescriptor, string>? BindingDisplayFormatter { get; init; }` | — |
 | Property | `Func<RebindConflictInfo, string>? ConflictPromptFormatter { get; init; }` | — |
@@ -5102,6 +5259,18 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string ResetButtonText { get; init; }` | — |
 | Property | `string SwapConfirmText { get; init; }` | — |
 | Property | `string UnboundText { get; init; }` | — |
+| Property | `string? ActionLabelName { get; init; }` | — |
+| Property | `string? ActionLabelThemeTypeVariation { get; init; }` | — |
+| Property | `string? BindingButtonName { get; init; }` | — |
+| Property | `string? BindingButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? CancelButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? ConfirmButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? ConflictLabelThemeTypeVariation { get; init; }` | — |
+| Property | `string? ResetButtonName { get; init; }` | — |
+| Property | `string? ResetButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? ThemeTypeVariation { get; init; }` | — |
+| Property | `Vector2? BindingButtonMinSize { get; init; }` | — |
+| Property | `Vector2? ResetButtonMinSize { get; init; }` | — |
 
 ### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
 
@@ -5296,6 +5465,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string ConflictingAction { get; init; }` | — |
 | Property | `string TargetAction { get; init; }` | — |
 
+### `RebindResetEventArgs` {#type-gframework-godot-ui-settings-rebindreseteventargs}
+
+`public sealed class RebindResetEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindResetEventArgs(string actionName, InputBindingDescriptor? restoredBinding)` | — |
+| Property | `InputBindingDescriptor? RestoredBinding { get; }` | — |
+| Property | `string ActionName { get; }` | — |
+
 ### `RebindRowController` {#type-gframework-godot-ui-settings-rebindrowcontroller}
 
 `public sealed class RebindRowController`
@@ -5317,6 +5496,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ResetToDefault()` | — |
 | Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
 | Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
+| Event | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | — |
 | Event | `event EventHandler? StateChanged` | — |
 
 ### `RebindRowStatus` {#type-gframework-godot-ui-settings-rebindrowstatus}
@@ -5365,10 +5545,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | — |
 | Property | `SettingsRowFactoryOptions Options { get; }` | — |
+| Method | `Control WrapRow(Control row)` | — |
 | Method | `double ClampSliderValue(double value, double min, double max)` | — |
 | Method | `Label CreateSectionHeader(string title)` | — |
 | Method | `string FormatDecimal(double value, int decimals)` | — |
 | Method | `string FormatPercentage(double ratio)` | — |
+| Method | `ValueTuple<Control, HBoxContainer, Label, Label?, Button> CreateActionRowWithHint(string label, string buttonText, Action onPressed, string? subtitle, string? tooltip)` | — |
+| Method | `ValueTuple<Control, HBoxContainer, Label, Label?, CheckButton> CreateToggleRowWithHint(string label, bool initialValue, Action<bool> onChanged, string? subtitle, string? tooltip)` | — |
+| Method | `ValueTuple<Control, HBoxContainer, Label, Label?, HSlider, Label> CreateSliderRowWithHint(SettingsSliderRowSpec spec)` | — |
+| Method | `ValueTuple<Control, HBoxContainer, Label, Label?, OptionButton> CreateOptionRowWithHint(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? subtitle, string? tooltip)` | — |
+| Method | `ValueTuple<Control, HBoxContainer, Label, Label?> CreateLabeledRow(string label, Control editorControl, string? subtitle, string? tooltip)` | — |
 | Method | `ValueTuple<HBoxContainer, Label, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | — |
 | Method | `ValueTuple<HBoxContainer, Label, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | — |
 | Method | `ValueTuple<HBoxContainer, Label, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | — |
@@ -5382,13 +5568,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SettingsRowFactoryOptions()` | — |
+| Property | `bool SliderScrollable { get; init; }` | — |
 | Property | `float ControlMinWidth { get; init; }` | — |
 | Property | `float LabelMinWidth { get; init; }` | — |
 | Property | `float RowMinHeight { get; init; }` | — |
 | Property | `float SliderValueMinWidth { get; init; }` | — |
+| Property | `Func<Control, Control>? RowWrapper { get; init; }` | — |
 | Property | `int RowSeparation { get; init; }` | — |
 | Property | `string? RowLabelVariation { get; init; }` | — |
 | Property | `string? SectionHeaderVariation { get; init; }` | — |
+| Property | `string? SubtitleLabelVariation { get; init; }` | — |
 
 ### `SettingsSectionOrders` {#type-gframework-godot-ui-settings-settingssectionorders}
 
@@ -5473,6 +5662,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `double Step { get; init; }` | — |
 | Property | `Func<double, string>? ValueFormatter { get; init; }` | — |
 | Property | `string Label { get; init; }` | — |
+| Property | `string? Subtitle { get; init; }` | — |
 | Property | `string? Tooltip { get; init; }` | — |
 
 ## `GFramework.Godot.Versioning` {#ns-gframework-godot-versioning}
