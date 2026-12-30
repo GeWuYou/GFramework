@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 68 |
+| 已记录类型数 | 81 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,14 +27,14 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -237,6 +237,39 @@ generated: true
 | 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规自动存档刷盘之间的最小间隔秒数（默认 `5.0` 秒），用于限制磁盘写入频率。 |
 | 方法 | `void Validate(string paramName)` | 校验各项时间参数均为有限非负数。 |
 
+### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
+
+`public static class CoalescingDocumentWriter`
+
+提供面向 `VersionedDocumentStore<T>` 与 `IGuardedDocumentSlot<T>` 的 `CoalescingDocumentWriter<T>` 静态工厂方法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `CoalescingDocumentWriter<T> ForSlot<T>(IGuardedDocumentSlot<T> slot, bool confirmRecovery, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | 基于 `IGuardedDocumentSlot<T>` 创建合并写入器；当守卫保存未成功时自动抛出异常以便刷盘调用方感知。 返回：新的 `CoalescingDocumentWriter<T>` 实例。 |
+| 方法 | `CoalescingDocumentWriter<T> ForStore<T>(VersionedDocumentStore<T> store, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | 基于 `VersionedDocumentStore<T>` 创建合并写入器；当底层保存未成功时自动抛出异常以便刷盘调用方感知。 返回：新的 `CoalescingDocumentWriter<T>` 实例。 |
+
+### `CoalescingDocumentWriter<T>` {#type-gframework-game-data-coalescingdocumentwriter-1}
+
+`public sealed class CoalescingDocumentWriter<T>`
+
+单通道、最新快照优先（latest-wins）的后台文档合并写入器。
+
+> 当业务侧高频提交文档状态（例如连续属性变化或高频自动存档）时，本类将尚未开始落盘的中间快照自动合并为最新一份， 仅由单一后台工作者串行执行写入，确保不丢失最终状态且避免并发写盘抖动。
+> 生命周期与线程安全：所有公共成员均线程安全；调用 `CoalescingDocumentWriter<T>.FlushPendingWritesAsync(CancellationToken)` 可等待截至调用时刻所有已入队快照完成写入； `CoalescingDocumentWriter<T>.DisposeAsync()` 会优雅排空最后一份待写快照后再结束后台任务；同步 `CoalescingDocumentWriter<T>.Dispose()` 会取消后台写入并不阻塞调用线程。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CoalescingDocumentWriter(Func<T, CancellationToken, Task> writeAsync, Action<Exception>? onWriteError, ILogger? logger)` | 使用异步写入委托初始化合并写入器。 |
+| 属性 | `bool HasPendingWrites { get; }` | 获取当前是否存在尚未完成落盘的入队写入。 |
+| 属性 | `Exception? LastError { get; }` | 获取最近一次后台写入失败时捕获的异常；若后续写入成功则返回 `null`。 |
+| 属性 | `long CompletedCount { get; }` | 获取已完成持久化或已被后续快照覆盖完成的最大序号。 |
+| 属性 | `long EnqueuedCount { get; }` | 获取累计已入队的文档写入请求总数（包含被合并跳过的中间快照）。 |
+| 方法 | `Task FlushPendingWritesAsync(CancellationToken cancellationToken)` | 异步等待截至调用时刻已入队的所有写入全部完成；若对应写入失败则向调用方传播失败异常。 返回：在目标序号完成写入后完成的异步任务。 |
+| 方法 | `ValueTask DisposeAsync()` | 优雅关闭写入器：拒绝新入队请求，等待后台工作者排空最后一份待写快照并释放内部资源。 返回：在后台工作者完全退出后完成的异步释放任务。 |
+| 方法 | `void Dispose()` | 同步释放写入器：立即关闭写入通道并请求取消正在执行的后台写入，避免在具备同步上下文的线程上阻塞死锁。 |
+| 方法 | `void Enqueue(T document)` | 非阻塞入队一份文档快照；若存在尚未开始写入的较旧快照则以最新快照直接覆盖合并。 |
+| 方法 | `void EnqueueWrite(T document)` | `CoalescingDocumentWriter<T>.Enqueue(T)` 的显式别名：非阻塞入队文档快照并合并未落盘的较旧版本。 |
+
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -291,14 +324,21 @@ generated: true
 | 构造函数 | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托（透传至底层 `VersionedDocumentStore<T>.OffloadSerialization`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在常规覆写前将上一份已知内容保留至备份侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveBackupSnapshot`）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节时保留原始字节至损坏侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveCorruptSnapshot`）。 |
 | 属性 | `DocumentLoadResult<T>? Observed { get; }` | 继承自基类或接口文档。 |
 | 属性 | `DocumentLoadStatus Status { get; }` | 继承自基类或接口文档。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `GuardedDocumentSlot<T>.MigrationGraph` 使用的目标架构版本号。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图（透传至底层 `VersionedDocumentStore<T>.MigrationGraph`）。 |
+| 属性 | `string BackupSidecarKey { get; }` | 获取当前槽位对应的备份侧车存储键。 |
+| 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
+| 属性 | `string CorruptSidecarKey { get; }` | 获取当前槽位对应的损坏/被拒字节侧车存储键。 |
+| 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
 | 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名。 |
 | 属性 | `T? Value { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析当前槽位对应的备份侧车文档（不修改当前主文档观察指纹）。 返回：备份侧车文档的完整加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
@@ -466,6 +506,46 @@ generated: true
 | 方法 | `T DeserializeData<T>(JsonObject data)` | 继承自基类或接口文档。 |
 | 方法 | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | 使用调用方显式提供的 `JsonTypeInfo<T>` 将 JSON 对象反序列化为当前 DTO。 返回：新构造的非空 DTO 实例。 |
 
+### `SaveCatalogDocument` {#type-gframework-game-data-savecatalogdocument}
+
+`public static class SaveCatalogDocument`
+
+提供 AOT 兼容且向后兼容旧版裸数组 JSON 的 `SaveCatalogDocument<T>` 编解码辅助方法。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelope<TEntry>(string rawJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson)` | 解析带头部封装或旧版无头部 JSON（如裸数组 `[...]`）为 `SaveCatalogDocument<T>`。 返回：文档解析结果。 |
+| 方法 | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelopeUtf8<TEntry>(ReadOnlyMemory<byte> rawJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8)` | 从 UTF-8 字节解析带头部封装或旧版无头部 JSON 为 `SaveCatalogDocument<T>`。 返回：文档解析结果。 |
+| 方法 | `ReadOnlyMemory<byte> SerializeJsonEnvelopeUtf8<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8)` | 将 `SaveCatalogDocument<T>` 序列化为包含 `header` 与 `entries` 的 UTF-8 字节序列。 返回：封装后的 UTF-8 JSON 字节序列。 |
+| 方法 | `string SerializeJsonEnvelope<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, string> serializeEntriesJson)` | 将 `SaveCatalogDocument<T>` 序列化为包含 `header` 与 `entries` 的 UTF-8 JSON 字符串。 返回：封装后的 JSON 字符串。 |
+
+### `SaveCatalogDocument<TEntry>` {#type-gframework-game-data-savecatalogdocument-1}
+
+`public sealed class SaveCatalogDocument<TEntry>`
+
+表示包含可选 `SaveCatalogHeader` 与目录条目列表的完整存档目录文档。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogDocument()` | — |
+| 属性 | `IReadOnlyList<TEntry> Entries { get; set; }` | 获取或设置目录索引条目列表。 |
+| 属性 | `SaveCatalogHeader Header { get; set; }` | 获取或设置目录头部元数据。 |
+
+### `SaveCatalogHeader` {#type-gframework-game-data-savecatalogheader}
+
+`public sealed class SaveCatalogHeader`
+
+表示多槽位存档目录的可选头部元数据，用于随目录索引一并持久化格式版本、当前活跃槽位与扩展键值元数据。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogHeader()` | — |
+| 属性 | `DateTimeOffset? UpdatedAtUtc { get; set; }` | 获取或设置目录头部最近一次更新的 UTC 时间戳（可选）。 |
+| 属性 | `IDictionary<string, string> Metadata { get; set; }` | 获取或设置自定义扩展元数据键值表（按序比较键名）。 |
+| 属性 | `int FormatVersion { get; set; }` | 获取或设置目录头部的格式版本号（默认 `1`）。 |
+| 属性 | `string? ActiveSlotId { get; set; }` | 获取或设置最近活跃或选中的槽位标识（可选）。 |
+| 方法 | `SaveCatalogHeader Clone()` | 创建当前目录头部的深拷贝副本，避免调用方修改影响存储器内部快照。 返回：独立的 `SaveCatalogHeader` 副本。 |
+
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
 `public sealed class SaveCatalogSlotLoadResult<TEntry, TPayload>`
@@ -496,24 +576,71 @@ generated: true
 
 `public sealed class SaveCatalogStore<TEntry, TPayload>`
 
-通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档与多份独立槽位载荷文档， 写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
+通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档（支持可选 `SaveCatalogHeader` 头部元数据） 与多份独立槽位载荷文档，写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
 
-> 线程安全契约：约定在宿主串行流程（如主线程存档协调器）调用；底层文档写入由 `VersionedDocumentStore<T>` 按键串行保护。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽。
+> 线程安全契约：内部通过内置非重入 `SemaphoreSlim` 与基于规范化底层存储与目录键的进程内跨实例协调锁 串行化所有异步读写与维护操作，防止并发保存与孤立载荷清理之间出现 TOCTOU 竞态； 同时通过不可变快照暴露 `SaveCatalogStore<T1, T2>.Entries`、`SaveCatalogStore<T1, T2>.Header` 与 `SaveCatalogStore<T1, T2>.FindEntry(string)` 的无锁只读视图。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽与并发闸门。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | 使用共享存储、目录文档键以及零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化多槽位存档目录存储器。 |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及文本编解码委托初始化多槽位存档目录存储器。 |
+| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | 使用 `SaveCatalogStoreCodec<T1, T2>` 初始化支持可选目录头部元数据的多槽位存档目录存储器。 |
+| 属性 | `bool AllowLossyPayloadAutoMigration { get; set; }` | 获取或设置是否允许对槽位载荷自动执行有损或降级迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行目录索引与各槽位载荷的序列化委托，避免大体积存档阻塞渲染或 UI 线程（默认 `false`）。 |
+| 属性 | `bool SupportsHeaderPersistence { get; }` | 获取当前存储实例是否支持持久化 `SaveCatalogHeader` 目录头部元数据 （使用 `SaveCatalogStoreCodec<T1, T2>` 构造时为 `true`，使用旧版仅条目委托构造函数时为 `false`）。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
-| 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
+| 属性 | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | 获取或设置用于判定目录条目是否被固定（不可被保留策略驱逐）的可选谓词；返回 `true` 的条目受保护不被驱逐。 |
+| 属性 | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | 获取或设置可选的保留驱逐排序比较器；较小（较旧）的未固定条目将优先被驱逐。 为 `null` 时按目录条目的登记先后顺序（FIFO）从最早条目开始驱逐。 |
+| 属性 | `int? MaxEntries { get; set; }` | 获取或设置目录允许保留的最大条目数量上限；为 `null` 时不限制条目数。 |
+| 属性 | `int? PayloadTargetVersion { get; set; }` | 获取或设置配合 `SaveCatalogStore<T1, T2>.PayloadMigrationGraph` 使用的目标槽位载荷版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
+| 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目不可变只读视图。 |
+| 属性 | `SaveCatalogHeader Header { get; }` | 获取当前目录头部元数据的深拷贝副本。 |
+| 属性 | `SaveMigrationGraph? PayloadMigrationGraph { get; set; }` | 获取或设置可选的槽位载荷版本迁移有向图；配置后在 `SaveCatalogStore<T1, T2>.LoadSlotAsync(string, CancellationToken)` 与 `SaveCatalogStore<T1, T2>.InspectAllSlotsAsync(CancellationToken)` 读取旧版本 JSON 载荷时透明执行内存迁移。 |
+| 属性 | `string PayloadVersionPropertyName { get; set; }` | 获取或设置读取槽位载荷 JSON 版本号时优先检查的根属性名（默认 `"version"`）。 |
 | 方法 | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
-| 方法 | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
-| 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引。 返回：目录文档加载状态。 |
+| 方法 | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若配置了 `SaveCatalogStore<T1, T2>.MaxEntries` 则自动执行未固定条目保留驱逐。 若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
+| 方法 | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录头部元数据（`SaveCatalogHeader`）并持久化目录索引，不读取也不重写任何槽位载荷文件。 返回：目录头部更新并持久化成功返回 `true`。 |
+| 方法 | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录中指定槽位的条目元数据并持久化目录索引，不读取也不重写对应的底层载荷文件。 返回：成功更新并持久化目录返回 `true`；槽位不存在或目录写入失败返回 `false`。 |
+| 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引与头部元数据。 返回：目录文档加载状态。 |
 | 方法 | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
-| 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
-| 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
+| 方法 | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 按当前 `SaveCatalogStore<T1, T2>.MaxEntries`、`SaveCatalogStore<T1, T2>.IsPinnedPredicate` 与 `SaveCatalogStore<T1, T2>.EvictionOrderComparer` 执行一次显式保留策略驱逐，仅移除未固定的较旧条目并清理其载荷文件。 返回：本次成功驱逐的槽位标识列表（按驱逐先后顺序）。 |
+| 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档（支持透明迁移），隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
+| 方法 | `Task<SaveCatalogSweepResult> SweepOrphanPayloadsAsync(string payloadDirectory, Func<string, bool>? predicate, CancellationToken cancellationToken)` | 扫描指定存储目录，清理未被任何当前活跃目录条目引用且非目录索引自身的孤立载荷文件。 返回：包含扫描总数、已清理键列表与失败键列表的结果对象。 |
+| 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写，线程安全无锁读取）。 返回：匹配的目录条目；未找到返回 `null`。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+
+### `SaveCatalogStoreCodec` {#type-gframework-game-data-savecatalogstorecodec}
+
+`public static class SaveCatalogStoreCodec`
+
+提供创建 `SaveCatalogStoreCodec<T1, T2>` 的静态工厂方法，支持自定义文档编解码与向后兼容 JSON 头部封装。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentText<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | 使用显式文本 `SaveCatalogDocument<T>` 编解码委托创建目录编解码器。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentUtf8<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | 使用显式 UTF-8 `SaveCatalogDocument<T>` 编解码委托创建目录编解码器。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeText<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, string> serializeEntriesJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | 基于已有条目列表 JSON 编解码委托创建带头部封装的文本目录编解码器，同时向后兼容读取旧版无头部 JSON。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+| 方法 | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeUtf8<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | 基于已有条目列表 UTF-8 JSON 编解码委托创建带头部封装的 UTF-8 目录编解码器，同时向后兼容读取旧版无头部 JSON。 返回：新的 `SaveCatalogStoreCodec<T1, T2>` 实例。 |
+
+### `SaveCatalogStoreCodec<TEntry, TPayload>` {#type-gframework-game-data-savecatalogstorecodec-2}
+
+`public sealed class SaveCatalogStoreCodec<TEntry, TPayload>`
+
+封装 `SaveCatalogStore<T1, T2>` 所需的目录文档（含可选头部元数据）与槽位载荷编解码委托。
+
+### `SaveCatalogSweepResult` {#type-gframework-game-data-savecatalogsweepresult}
+
+`public sealed class SaveCatalogSweepResult`
+
+表示多槽位存档目录执行孤立载荷清理（Orphan Payload Sweep）后的统计结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SaveCatalogSweepResult(int ScannedCount, IReadOnlyList<string> SweptKeys, IReadOnlyList<string> FailedKeys)` | 表示多槽位存档目录执行孤立载荷清理（Orphan Payload Sweep）后的统计结果。 |
+| 属性 | `int ScannedCount { get; init; }` | 在目标目录中扫描到的文件总数。 |
+| 属性 | `int SweptCount { get; }` | 获取本次成功清理的孤立载荷文件数量。 |
+| 属性 | `IReadOnlyList<string> FailedKeys { get; init; }` | 因 I/O 或权限异常未能清理的孤立载荷存储键列表。 |
+| 属性 | `IReadOnlyList<string> SweptKeys { get; init; }` | 已成功清理的孤立载荷存储键列表。 |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -612,12 +739,19 @@ generated: true
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用文本序列化/解析委托初始化单文件版本化文档存储。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在非恢复覆写主文档前，将上一份已知内容尽力保留至 `VersionedDocumentStore<T>.BackupSidecarKey` （默认 `false`，保持历史行为不变）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节（以及确认恢复覆盖前）时，将原始字节尽力保留至 `VersionedDocumentStore<T>.CorruptSidecarKey`（默认 `false`，保持历史行为不变）。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图；配置后加载旧版本 JSON 文档时将自动规划并执行迁移管线， 返回迁移后解析出的文档对象并保留原磁盘快照指纹以支持后续受保护写回。 |
+| 属性 | `string BackupSidecarKey { get; }` | 获取当前主文档对应的最近有效备份侧车存储键。 |
+| 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
+| 属性 | `string CorruptSidecarKey { get; }` | 获取当前主文档对应的损坏/被拒字节侧车存储键。 |
+| 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
 | 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名（默认 `"version"`，不区分大小写，且默认兼容回退至 `"schemaVersion"`）。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析 `VersionedDocumentStore<T>.BackupSidecarKey` 对应的备份侧车文档，便于主文档损坏时进行显式回退恢复。 返回：备份侧车文档的完整加载结果（不存在时返回 `DocumentLoadStatus.Missing`）。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -649,8 +783,10 @@ generated: true
 | 方法 | `bool Commit()` | 将草稿当前状态提交到关联的父存储，并推进基线快照使 `InputBindingDraft.HasPendingChanges` 归零。 返回：若存在变更并已提交返回 `true`；无待提交变更时返回 `false`。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 获取草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整绑定快照。 返回：当前草稿快照。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定绑定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内尝试为指定动作设置主绑定（遵循作用域、保留键与冲突互换策略）。 返回：重绑结果。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表（仅包含主绑定槽位差异）。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的所有槽位（含主绑定与副绑定）差量覆盖表。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
 | 方法 | `void ResetAction(string actionName)` | 将草稿中指定动作恢复为默认绑定。 |
 | 方法 | `void ResetAll()` | 将草稿中所有动作恢复为默认绑定。 |
 | 方法 | `void Rollback()` | 丢弃所有未提交编辑并将草稿还原至基线快照。 |
@@ -667,11 +803,15 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | 使用默认快照初始化输入绑定存储。 |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | 使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。 |
+| 属性 | `InputRebindOptions? RebindOptions { get; }` | 获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 `null`）。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `InputBindingDraft CreateDraft()` | 基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。 返回：可独立修改并在确认后提交回本存储的绑定草稿。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主绑定槽位 `0` 或次绑定槽位 `>= 1`）上执行无重复冲突互换重绑： 当目标键被其他互斥动作的主绑定或次绑定占用时，将该冲突槽位与当前槽位旧绑定精确互换， 同时避免在源动作中遗留重复旧键，确保主/次键全局互斥清晰。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
-| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出作用域内相对默认基线发生变更的主绑定差量覆盖表（仅覆盖主绑定槽位 `0`）。 如需持久化副绑定或全槽位变更，请改用 `InputBindingStore.ExportAllSlotOverrides()` 与 `InputBindingStore.ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>>)`。 返回：动作名称到自定义主绑定描述的只读字典。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出作用域内相对默认基线发生任意槽位变化（包含主绑定、副绑定增删改与槽位顺序调整）的完整槽位覆盖表， 避免仅导出主绑定时静默丢失副键重绑修改。 返回：动作名称到当前完整绑定序列的只读字典。 |
+| 方法 | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | 应用由 `InputBindingStore.ExportAllSlotOverrides()` 导出的完整多槽位覆盖表： 先将作用域内动作恢复默认，再逐项恢复每个动作的完整主/副绑定列表，自动过滤非作用域动作、无效占位与保留键。 |
 | 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
 | 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
 | 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
@@ -886,6 +1026,137 @@ generated: true
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
+### `AccessibilitySettingsSectionController` {#type-gframework-game-setting-accessibilitysettingssectioncontroller}
+
+`public sealed class AccessibilitySettingsSectionController`
+
+无头、可组合的无障碍设置分组控制器： 管理 `AccessibilitySettings` 的草稿绑定、缩放与震屏倍率校验、实时预览、恢复默认、原子提交与取消回滚。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AccessibilitySettingsSectionController(Func<AccessibilitySettings> readSource, Func<AccessibilitySettings, CancellationToken, Task> commitAsync, Func<AccessibilitySettings, CancellationToken, Task>? previewAsync, Func<AccessibilitySettings>? createDefaults)` | 使用自定义读写与提交委托初始化无障碍设置分组控制器。 |
+| 构造函数 | `AccessibilitySettingsSectionController(ISettingsModel model, Func<AccessibilitySettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AccessibilitySettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用/预览委托初始化无障碍设置分组控制器。 |
+| 属性 | `AccessibilitySettings Current { get; }` | 获取当前编辑态的无障碍设置草稿。 |
+| 属性 | `AccessibilitySettings Original { get; }` | 获取开启编辑会话时的基准无障碍设置。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的无障碍修改或待回滚预览。 |
+| 方法 | `AccessibilitySettings ResetToDefaults()` | 将当前草稿重置为默认无障碍设置。 返回：重置后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetEnableTypewriterText(bool enabled)` | 设置是否启用逐字打字机揭示效果。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetHighContrast(bool enabled)` | 设置高对比度模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetReducedFlash(bool enabled)` | 设置减少闪光模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetReducedMotion(bool enabled)` | 设置减少动态模式。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetScreenShakeScale(float scale)` | 设置屏幕震动倍率（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetShowDamageNumbers(bool enabled)` | 设置是否显示伤害/飘字数值。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetTextScaleIndex(int index)` | 设置文字缩放档位索引（非负整数）。 返回：更新后的草稿快照。 |
+| 方法 | `AccessibilitySettings SetUiScale(float scale)` | 设置界面缩放倍率（自动夹取至 `[0.75, 1.5]`）。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前无障碍设置草稿字段合法性。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task PreviewAsync(Action<AccessibilitySettings> mutator, CancellationToken cancellationToken)` | 更新草稿并触发可选实时预览回调。 返回：表示预览完成的异步任务。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前无障碍草稿并在执行过预览时回滚至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交并应用当前无障碍草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当无障碍草稿或脏状态发生变化时触发。 |
+
+### `AudioSettingsSectionController` {#type-gframework-game-setting-audiosettingssectioncontroller}
+
+`public sealed class AudioSettingsSectionController`
+
+无头、可组合的音频设置分组控制器： 管理 `AudioSettings` 的草稿绑定、数值范围夹取与校验、实时试听预览、恢复默认、原子提交与取消回滚， 不强绑任何具体 UI 皮肤或弹窗外壳。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AudioSettingsSectionController(Func<AudioSettings> readSource, Func<AudioSettings, CancellationToken, Task> commitAsync, Func<AudioSettings, CancellationToken, Task>? previewAsync, Func<AudioSettings>? createDefaults)` | 使用自定义读写与提交委托初始化音频设置分组控制器。 |
+| 构造函数 | `AudioSettingsSectionController(ISettingsModel model, Func<AudioSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AudioSettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用/预览委托初始化音频设置分组控制器。 |
+| 属性 | `AudioSettings Current { get; }` | 获取当前编辑态的音频草稿快照。 |
+| 属性 | `AudioSettings Original { get; }` | 获取开启编辑会话时的基准音频快照。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的音频修改或待回滚的实时预览。 |
+| 方法 | `AudioSettings ResetToDefaults()` | 将当前编辑草稿恢复为默认音频配置（保留基准快照以支持脏状态与取消回滚）。 返回：恢复默认后的草稿快照。 |
+| 方法 | `AudioSettings SetAmbientVolume(float volume)` | 更新环境底噪音轨音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetBgmVolume(float volume)` | 更新背景音乐音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMasterMuted(bool muted)` | 更新主总线手动静音开关。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMasterVolume(float volume)` | 更新主音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetMuteWhenUnfocused(bool muteWhenUnfocused)` | 更新窗口失焦自动静音开关。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetSfxVolume(float volume)` | 更新音效音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `AudioSettings SetUiVolume(float volume)` | 更新界面交互音效音量（自动夹取至 `[0, 1]`）。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前音频草稿各通道音量是否处于有效有限区间 `[0, 1]`。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task PreviewAsync(Action<AudioSettings> mutator, CancellationToken cancellationToken)` | 更新音频草稿并在配置了实时预览委托时立即触发预览试听。 返回：表示预览完成的异步任务。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前音频草稿并在执行过实时预览时回滚至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交并应用当前音频草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当音频草稿状态、脏状态或会话生命周期发生变化时触发。 |
+
+### `ControlsSettingsSectionController` {#type-gframework-game-setting-controlssettingssectioncontroller}
+
+`public sealed class ControlsSettingsSectionController`
+
+无头、可组合的控制/键位设置分组控制器： 基于 `InputBindingDraft` 管理多动作键位草稿、主/次键冲突互换重绑、单项与全量恢复默认、 提交持久化与取消回滚，不依赖任何具体 UI 控件树。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ControlsSettingsSectionController(Func<InputBindingDraft> createDraft, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用自定义草稿工厂与可选提交回调初始化控制设置分组控制器（兼容 `GodotInputBindingStore.CreateDraft` 等任意后端）。 |
+| 构造函数 | `ControlsSettingsSectionController(InputBindingStore store, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | 使用 `InputBindingStore` 与可选提交后持久化回调初始化控制设置分组控制器。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前草稿相对基线是否存在未提交或尚未完成持久化回调的键位变更。 |
+| 属性 | `InputBindingDraft Draft { get; }` | 获取当前活动的输入绑定事务草稿。 |
+| 方法 | `InputActionBinding GetBindings(string actionName)` | 查询草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
+| 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整输入绑定快照。 返回：当前草稿快照。 |
+| 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在草稿内按指定槽位（主/次键）执行无重复冲突互换重绑。 返回：重绑结果。 |
+| 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内为指定动作设置主绑定。 返回：重绑结果。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的主绑定差量覆盖字典（仅覆盖主绑定槽位 `0`）。 若需持久化副绑定变更，请使用 `ControlsSettingsSectionController.ExportAllSlotOverrides()` 或 `ControlsSettingsSectionController.ExportSnapshot()`。 返回：主绑定差量覆盖映射。 |
+| 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出草稿相对默认基线的全槽位（主绑定与副绑定）差量覆盖字典，确保次键修改在持久化往返中完整保留。 返回：发生任意槽位变更的动作名称到完整绑定列表映射。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验草稿中每个动作是否均包含有效绑定（无 null 描述符）。 返回：校验错误列表；全部合法时返回空列表。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 回滚草稿中的所有未提交修改并恢复至编辑基线。 返回：已完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 提交草稿变更到底层存储，并触发可选异步持久化回调。 若持久化回调失败或被取消，控制器会保留待持久化脏态（`ControlsSettingsSectionController.IsDirty` 仍为 `true`）， 允许调用方直接重试 `ControlsSettingsSectionController.CommitAsync(CancellationToken)` 而不会丢失持久化。 返回：存在变更或待重试持久化并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从底层存储重新拉取快照并开启新的键位编辑草稿会话。 |
+| 方法 | `void ResetAction(string actionName)` | 将草稿中单个动作恢复为默认绑定。 |
+| 方法 | `void ResetToDefaults()` | 将草稿中全部动作恢复为默认绑定。 |
+| 事件 | `event EventHandler? StateChanged` | 当键位草稿发生修改、重置、提交或回滚时触发。 |
+
+### `DisplaySettingsSectionController` {#type-gframework-game-setting-displaysettingssectioncontroller}
+
+`public sealed class DisplaySettingsSectionController`
+
+无头、可组合的显示/图形设置分组控制器： 管理 `GraphicsSettings` 的草稿编辑、分辨率/帧率校验、恢复默认、原子提交与取消回滚， 并区分本次提交是否仅变更非几何参数（如垂直同步与帧率上限）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DisplaySettingsSectionController(Func<GraphicsSettings> readSource, Func<GraphicsSettings, CancellationToken, Task> commitAsync, Func<GraphicsSettings>? createDefaults)` | 使用自定义读写与提交委托初始化显示设置分组控制器。 |
+| 构造函数 | `DisplaySettingsSectionController(ISettingsModel model, Func<GraphicsSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<GraphicsSettings>? createDefaults)` | 使用 `ISettingsModel` 及可选应用委托初始化显示设置分组控制器。 |
+| 属性 | `bool HasGeometryChanges { get; }` | 获取当前草稿相对基准快照是否涉及窗口模式或分辨率等几何变更。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的显示设置修改。 |
+| 属性 | `GraphicsSettings Current { get; }` | 获取当前编辑态的图形设置草稿。 |
+| 属性 | `GraphicsSettings Original { get; }` | 获取开启编辑会话时的基准图形设置。 |
+| 方法 | `GraphicsSettings ResetToDefaults()` | 将当前显示草稿恢复为默认图形设置。 返回：恢复默认后的草稿快照。 |
+| 方法 | `GraphicsSettings SetFullscreen(bool fullscreen)` | 更新全屏开关（保留独占全屏兼容语义）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetMaxFps(int? maxFps)` | 更新最大帧率上限（`0` 表示不限制，`null` 表示不修改）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetResolution(int width, int height)` | 更新目标分辨率（宽高均须为正整数）。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetVSync(bool? vsync)` | 更新垂直同步开关。 返回：更新后的草稿快照。 |
+| 方法 | `GraphicsSettings SetWindowMode(WindowDisplayMode mode)` | 更新窗口显示模式。 返回：更新后的草稿快照。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前显示设置草稿的分辨率与帧率约束。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃未保存的显示草稿并还原至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 校验并提交当前显示草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当显示草稿或脏状态发生变化时触发。 |
+
+### `LocalizationSettingsSectionController` {#type-gframework-game-setting-localizationsettingssectioncontroller}
+
+`public sealed class LocalizationSettingsSectionController`
+
+无头、可组合的语言/本地化设置分组控制器： 管理 `LocalizationSettings` 的草稿编辑、可选受支持语言校验、可配置默认语言重置、原子提交与取消回滚。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LocalizationSettingsSectionController(Func<LocalizationSettings> readSource, Func<LocalizationSettings, CancellationToken, Task> commitAsync, LocalizationSettingsOptions? options)` | 使用自定义读写与提交委托初始化语言设置分组控制器。 |
+| 构造函数 | `LocalizationSettingsSectionController(ISettingsModel model, LocalizationSettingsOptions? options, Func<LocalizationSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit)` | 使用 `ISettingsModel` 及可选本地化配置初始化语言设置分组控制器。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在未保存的语言修改。 |
+| 属性 | `LocalizationSettings Current { get; }` | 获取当前编辑态的语言设置草稿。 |
+| 属性 | `LocalizationSettings Original { get; }` | 获取开启编辑会话时的基准语言设置。 |
+| 属性 | `LocalizationSettingsOptions Options { get; }` | 获取生效的本地化配置选项。 |
+| 方法 | `bool TrySetLanguage(string? language)` | 尝试在草稿中切换目标语言（若配置了受支持语言白名单，则仅接受白名单内语言）。 返回：语言有效并已更新草稿返回 `true`；为空或不在受支持列表中返回 `false`。 |
+| 方法 | `IReadOnlyList<string> Validate()` | 校验当前语言草稿非空且（若配置了白名单）位于受支持语言集合中。 返回：校验失败原因列表；全部合法时返回空列表。 |
+| 方法 | `LocalizationSettings ResetToDefaults()` | 将当前草稿重置为 `LocalizationSettingsSectionController.Options` 指定的默认语言。 返回：重置后的草稿快照。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前未保存语言草稿并还原至基准快照。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | 校验并提交当前语言草稿。 返回：存在变更并完成提交返回 `true`；无变更时返回 `false`。 |
+| 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
+| 事件 | `event EventHandler? StateChanged` | 当语言设置草稿或脏状态发生变化时触发。 |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -921,6 +1192,7 @@ generated: true
 | 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | 设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用） |
 | 属性 | `bool IsAcceptingChanges { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsInitialized { get; }` | 继承自基类或接口文档。 |
+| 属性 | `TimeSpan DebounceInterval { get; set; }` | 获取或设置 `SettingsModel<T>.RequestSaveDebouncedAsync(CancellationToken)` 使用的默认防抖等待时间间隔（默认 `250ms`）。 设为 `TimeSpan.Zero` 时退化为立即合并写盘，上限为 `int.MaxValue` 毫秒。 |
 | 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 继承自基类或接口文档。 |
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |
@@ -929,6 +1201,8 @@ generated: true
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task RequestSaveDebouncedAsync(CancellationToken cancellationToken)` | 以当前配置的 `SettingsModel<T>.DebounceInterval` 预约一次防抖合并写盘；在静默窗口内再次调用会重置计时器， 避免滑条连续拖动触发高频磁盘写入；调用 `SettingsModel<T>.FlushAsync(CancellationToken)` 或 `SettingsModel<T>.StopAsync(CancellationToken)` 会立即触发落盘而不丢失变更。 返回：在本次防抖窗口到期并完成对应落盘（或被显式 `SettingsModel<T>.FlushAsync(CancellationToken)` 提前落盘）后完成的任务。 |
+| 方法 | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | 使用指定静默时间窗口预约一次防抖合并写盘；窗口内到达的新请求将重置计时器并合并为单次快照写入。 返回：在覆盖本次请求的落盘完成后完成的任务。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
@@ -1145,6 +1419,7 @@ generated: true
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |

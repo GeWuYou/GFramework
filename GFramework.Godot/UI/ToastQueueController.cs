@@ -4,14 +4,24 @@
 namespace GFramework.Godot.UI;
 
 /// <summary>
-///     纯托管轻提示队列控制器：支持最大同时展示上限、按可选去重键刷新合并、按优先级淘汰、单条过期暂停与确定性时间步进，
+///     纯托管轻提示队列控制器：支持最大同时展示上限、溢出等待队列（<see cref="MaxQueuedItems" />）、
+///     走廊像素高度预算（<see cref="MaxCorridorHeightPx" />）、退出动画占位槽（<see cref="ExitHoldDurationSeconds" />）、
+///     按可选去重键刷新合并、按优先级淘汰、单条过期暂停与确定性时间步进，
 ///     可供 <see cref="GodotToastStack" /> 或无头单元测试独立使用。
 /// </summary>
 public sealed class ToastQueueController
 {
     private readonly List<ToastMessage> _active = [];
+    private readonly List<ToastMessage> _queued = [];
+    private readonly List<ToastMessage> _exiting = [];
+    private readonly Dictionary<long, float> _reportedHeights = [];
     private readonly int _maxVisible;
     private readonly double _defaultDurationSeconds;
+    private int _maxQueuedItems;
+    private float _maxCorridorHeightPx;
+    private float _defaultEstimatedItemHeightPx = 56f;
+    private float _itemSpacingPx = 8f;
+    private double _exitHoldDurationSeconds;
     private long _nextId;
 
     /// <summary>初始化轻提示队列控制器。</summary>
@@ -33,11 +43,108 @@ public sealed class ToastQueueController
         _defaultDurationSeconds = defaultDurationSeconds;
     }
 
-    /// <summary>当活跃消息列表发生新增、刷新、过期、淘汰、关闭或清空时触发。</summary>
+    /// <summary>当活跃列表、等待队列或退出占位列表发生状态变更时触发。</summary>
     public event EventHandler? Changed;
 
     /// <summary>获取当前活跃轻提示列表只读视图（按入队顺序排列）。</summary>
     public IReadOnlyList<ToastMessage> ActiveMessages => _active;
+
+    /// <summary>获取当前溢出等待队列只读视图（待空闲槽位释放后自动晋升）。</summary>
+    public IReadOnlyList<ToastMessage> QueuedMessages => _queued;
+
+    /// <summary>获取当前处于退出动画占位期内的消息只读视图（其 <see cref="ToastMessage.RemainingSeconds" /> 表示剩余占位秒数）。</summary>
+    public IReadOnlyList<ToastMessage> ExitingMessages => _exiting;
+
+    /// <summary>获取当前占用的可见槽位总数（活跃条数 + 退出动画占位条数）。</summary>
+    public int OccupiedSlotCount => _active.Count + _exiting.Count;
+
+    /// <summary>
+    ///     获取或设置溢出等待队列最大容量（默认 <c>0</c>，即沿用满载直接按优先级淘汰旧条目的行为；
+    ///     大于 <c>0</c> 时超出可见上限或走廊高度预算的新提示将进入等待队列，待空位释放后自动晋升）。
+    /// </summary>
+    public int MaxQueuedItems
+    {
+        get => _maxQueuedItems;
+        set
+        {
+            _maxQueuedItems = Math.Max(0, value);
+            TrimWaitingQueueToCapacity();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置提示栈走廊的最大像素高度预算（默认 <c>0f</c> 表示不按像素高度限制）；
+    ///     始终允许至少 1 条活跃提示，避免单条提示超高时死锁。
+    /// </summary>
+    public float MaxCorridorHeightPx
+    {
+        get => _maxCorridorHeightPx;
+        set => _maxCorridorHeightPx = float.IsFinite(value) && value > 0f ? value : 0f;
+    }
+
+    /// <summary>获取或设置尚未测量实际高度时的默认单条卡片估算高度（像素，默认 <c>56f</c>）。</summary>
+    public float DefaultEstimatedItemHeightPx
+    {
+        get => _defaultEstimatedItemHeightPx;
+        set => _defaultEstimatedItemHeightPx = float.IsFinite(value) && value > 0f ? value : 56f;
+    }
+
+    /// <summary>获取或设置相邻提示卡片之间的间距（像素，默认 <c>8f</c>），参与走廊高度预算计算。</summary>
+    public float ItemSpacingPx
+    {
+        get => _itemSpacingPx;
+        set => _itemSpacingPx = float.IsFinite(value) && value >= 0f ? value : 8f;
+    }
+
+    /// <summary>
+    ///     获取或设置提示过期或关闭后保留退出动画占位槽的时长（秒，默认 <c>0.0</c> 即立即移除）；
+    ///     大于 <c>0.0</c> 时退出中的卡片继续占用可见槽位直至占位期结束或调用 <see cref="CompleteExitHold" />。
+    /// </summary>
+    public double ExitHoldDurationSeconds
+    {
+        get => _exitHoldDurationSeconds;
+        set => _exitHoldDurationSeconds = double.IsFinite(value) && value > 0.0 ? value : 0.0;
+    }
+
+    /// <summary>
+    ///     上报指定消息卡片的实际测量像素高度，用于走廊高度预算精确判定。
+    /// </summary>
+    /// <param name="id">目标消息 ID。</param>
+    /// <param name="heightPx">实测卡片高度（像素）。</param>
+    public void ReportItemHeight(long id, float heightPx)
+    {
+        if (!float.IsFinite(heightPx) || heightPx <= 0f)
+        {
+            return;
+        }
+
+        _reportedHeights[id] = heightPx;
+    }
+
+    /// <summary>计算当前所有占用槽位卡片（活跃 + 退出占位）的累计走廊像素高度（含卡片间距）。</summary>
+    /// <returns>累计像素高度。</returns>
+    public float ComputeOccupiedCorridorHeightPx()
+    {
+        var count = _active.Count + _exiting.Count;
+        if (count == 0)
+        {
+            return 0f;
+        }
+
+        var total = 0f;
+        for (var i = 0; i < _active.Count; i++)
+        {
+            total += ResolveHeightPx(_active[i].Id);
+        }
+
+        for (var i = 0; i < _exiting.Count; i++)
+        {
+            total += ResolveHeightPx(_exiting[i].Id);
+        }
+
+        total += Math.Max(0, count - 1) * _itemSpacingPx;
+        return total;
+    }
 
     /// <summary>为旧版本二进制调用方保留的四参数入队重载，默认使用 <see cref="ToastPriority.Normal" />。</summary>
     /// <param name="text">展示文本（空白将被忽略并返回 <see langword="null" />）。</param>
@@ -53,8 +160,9 @@ public sealed class ToastQueueController
         Enqueue(text, severity, durationSeconds, deduplicationKey, ToastPriority.Normal);
 
     /// <summary>
-    ///     向队列推送一条轻提示；若提供 <paramref name="deduplicationKey" /> 且已存在相同键，则刷新文案、取较高优先级与倒计时并递增重复计数；
-    ///     当队列已满时按优先级淘汰最早的最低优先级条目（若所有活跃消息均严格高于新消息优先级，则忽略新消息并返回 <see langword="null" />）。
+    ///     向队列推送一条轻提示；若提供 <paramref name="deduplicationKey" /> 且已存在相同键（活跃或等待队列中），则刷新文案、取较高优先级与倒计时并递增重复计数；
+    ///     当开启 <see cref="MaxQueuedItems" /> 且可见槽位或走廊高度预算已满时，新提示进入等待队列待空闲后晋升；
+    ///     未开启等待队列时按优先级淘汰最早的最低优先级活跃条目（若所有活跃消息均严格高于新消息优先级，则忽略新消息并返回 <see langword="null" />）。
     /// </summary>
     /// <param name="text">展示文本（空白将被忽略并返回 <see langword="null" />）。</param>
     /// <param name="severity">语义级别。</param>
@@ -77,38 +185,13 @@ public sealed class ToastQueueController
         var duration = durationSeconds is { } custom && double.IsFinite(custom) && custom > 0.0
             ? custom
             : _defaultDurationSeconds;
+        var safeDedupKey = string.IsNullOrWhiteSpace(deduplicationKey) ? null : deduplicationKey;
 
-        if (!string.IsNullOrWhiteSpace(deduplicationKey))
+        if (safeDedupKey is not null &&
+            TryDeduplicateActiveOrQueued(safeDedupKey, text, severity, duration, priority, out var merged))
         {
-            for (var i = 0; i < _active.Count; i++)
-            {
-                if (string.Equals(_active[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
-                {
-                    var updated = _active[i] with
-                    {
-                        Text = text,
-                        Severity = severity,
-                        DurationSeconds = duration,
-                        RemainingSeconds = duration,
-                        RepeatCount = _active[i].RepeatCount + 1,
-                        Priority = priority > _active[i].Priority ? priority : _active[i].Priority,
-                    };
-                    _active[i] = updated;
-                    Changed?.Invoke(this, EventArgs.Empty);
-                    return updated;
-                }
-            }
-        }
-
-        while (_active.Count >= _maxVisible)
-        {
-            var victimIndex = FindEvictionVictimIndex(priority);
-            if (victimIndex < 0)
-            {
-                return null;
-            }
-
-            _active.RemoveAt(victimIndex);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return merged;
         }
 
         var message = new ToastMessage(
@@ -117,11 +200,58 @@ public sealed class ToastQueueController
             severity,
             duration,
             duration,
-            string.IsNullOrWhiteSpace(deduplicationKey) ? null : deduplicationKey,
+            safeDedupKey,
             RepeatCount: 1)
         {
             Priority = priority,
         };
+
+        return TryAdmitOrQueueMessage(message);
+    }
+
+    private bool TryDeduplicateActiveOrQueued(
+        string deduplicationKey,
+        string text,
+        ToastSeverity severity,
+        double duration,
+        ToastPriority priority,
+        out ToastMessage merged) =>
+        TryDeduplicateInList(_active, deduplicationKey, text, severity, duration, priority, out merged) ||
+        TryDeduplicateInList(_queued, deduplicationKey, text, severity, duration, priority, out merged);
+
+    private ToastMessage? TryAdmitOrQueueMessage(ToastMessage message)
+    {
+        if (CanAdmitIntoActive(_defaultEstimatedItemHeightPx))
+        {
+            _active.Add(message);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return message;
+        }
+
+        if (_maxQueuedItems > 0)
+        {
+            if (!TryEnqueueWaiting(message))
+            {
+                return null;
+            }
+
+            Changed?.Invoke(this, EventArgs.Empty);
+            return message;
+        }
+
+        while (!CanAdmitIntoActive(_defaultEstimatedItemHeightPx))
+        {
+            var victimIndex = FindEvictionVictimIndex(_active, message.Priority);
+            if (victimIndex < 0)
+            {
+                return null;
+            }
+
+            var victimId = _active[victimIndex].Id;
+            _active.RemoveAt(victimIndex);
+            _reportedHeights.Remove(victimId);
+        }
+
         _active.Add(message);
         Changed?.Invoke(this, EventArgs.Empty);
         return message;
@@ -153,57 +283,43 @@ public sealed class ToastQueueController
         return false;
     }
 
-    /// <summary>按帧时间推进所有未暂停的活跃提示倒计时并移除已过期条目。</summary>
+    /// <summary>
+    ///     按帧时间推进所有未暂停的活跃提示倒计时与退出动画占位槽倒计时，
+    ///     将过期条目移入退出占位槽或彻底移除，并在空出槽位后自动晋升等待队列中的下一批提示。
+    /// </summary>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
-    /// <returns>本帧是否有条目过期移除。</returns>
+    /// <returns>本帧是否有条目状态发生移除、进入退出占位或晋升。</returns>
     public bool Update(double deltaSeconds)
     {
-        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0 || _active.Count == 0)
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0 || (_active.Count == 0 && _exiting.Count == 0))
         {
             return false;
         }
 
-        var removedAny = false;
-        for (var i = _active.Count - 1; i >= 0; i--)
-        {
-            if (_active[i].IsExpirationPaused)
-            {
-                continue;
-            }
+        var changed = AdvanceExitingSlots(deltaSeconds);
+        changed |= AdvanceActiveTimers(deltaSeconds);
+        changed |= PromoteQueuedMessages();
 
-            var remaining = _active[i].RemainingSeconds - deltaSeconds;
-            if (remaining <= 0.0)
-            {
-                _active.RemoveAt(i);
-                removedAny = true;
-            }
-            else
-            {
-                _active[i] = _active[i] with
-                {
-                    RemainingSeconds = remaining,
-                };
-            }
-        }
-
-        if (removedAny)
+        if (changed)
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
-        return removedAny;
+        return changed;
     }
 
-    /// <summary>按消息 ID 主动关闭指定轻提示。</summary>
-    /// <param name="id">目标消息 ID。</param>
-    /// <returns>找到并移除返回 <see langword="true" />。</returns>
-    public bool Dismiss(long id)
+    /// <summary>提前结束指定退出占位槽的退出动画并释放槽位（同时尝试晋升等待队列）。</summary>
+    /// <param name="id">退出中的消息 ID。</param>
+    /// <returns>找到并释放该占位槽返回 <see langword="true" />。</returns>
+    public bool CompleteExitHold(long id)
     {
-        for (var i = 0; i < _active.Count; i++)
+        for (var i = 0; i < _exiting.Count; i++)
         {
-            if (_active[i].Id == id)
+            if (_exiting[i].Id == id)
             {
-                _active.RemoveAt(i);
+                _exiting.RemoveAt(i);
+                _reportedHeights.Remove(id);
+                _ = PromoteQueuedMessages();
                 Changed?.Invoke(this, EventArgs.Empty);
                 return true;
             }
@@ -212,15 +328,50 @@ public sealed class ToastQueueController
         return false;
     }
 
-    /// <summary>清空全部活跃轻提示。</summary>
+    /// <summary>按消息 ID 主动关闭指定轻提示（可匹配活跃、等待队列或退出占位中的条目）。</summary>
+    /// <param name="id">目标消息 ID。</param>
+    /// <returns>找到并关闭返回 <see langword="true" />。</returns>
+    public bool Dismiss(long id)
+    {
+        for (var i = 0; i < _active.Count; i++)
+        {
+            if (_active[i].Id == id)
+            {
+                var item = _active[i];
+                _active.RemoveAt(i);
+                MoveToExitingOrFinalize(item);
+                _ = PromoteQueuedMessages();
+                Changed?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+        }
+
+        for (var i = 0; i < _queued.Count; i++)
+        {
+            if (_queued[i].Id == id)
+            {
+                _queued.RemoveAt(i);
+                _reportedHeights.Remove(id);
+                Changed?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+        }
+
+        return CompleteExitHold(id);
+    }
+
+    /// <summary>清空全部活跃、等待队列与退出占位轻提示。</summary>
     public void Clear()
     {
-        if (_active.Count == 0)
+        if (_active.Count == 0 && _queued.Count == 0 && _exiting.Count == 0)
         {
             return;
         }
 
         _active.Clear();
+        _queued.Clear();
+        _exiting.Clear();
+        _reportedHeights.Clear();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -236,13 +387,203 @@ public sealed class ToastQueueController
         previous.RepeatCount != current.RepeatCount ||
         !string.Equals(previous.Text, current.Text, StringComparison.Ordinal);
 
-    private int FindEvictionVictimIndex(ToastPriority incomingPriority)
+    private bool AdvanceExitingSlots(double deltaSeconds)
+    {
+        var changed = false;
+        for (var i = _exiting.Count - 1; i >= 0; i--)
+        {
+            var remaining = _exiting[i].RemainingSeconds - deltaSeconds;
+            if (remaining <= 0.0)
+            {
+                var id = _exiting[i].Id;
+                _exiting.RemoveAt(i);
+                _reportedHeights.Remove(id);
+                changed = true;
+            }
+            else
+            {
+                _exiting[i] = _exiting[i] with
+                {
+                    RemainingSeconds = remaining,
+                };
+            }
+        }
+
+        return changed;
+    }
+
+    private bool AdvanceActiveTimers(double deltaSeconds)
+    {
+        var changed = false;
+        for (var i = _active.Count - 1; i >= 0; i--)
+        {
+            if (_active[i].IsExpirationPaused)
+            {
+                continue;
+            }
+
+            var remaining = _active[i].RemainingSeconds - deltaSeconds;
+            if (remaining <= 0.0)
+            {
+                var expired = _active[i];
+                _active.RemoveAt(i);
+                MoveToExitingOrFinalize(expired);
+                changed = true;
+            }
+            else
+            {
+                _active[i] = _active[i] with
+                {
+                    RemainingSeconds = remaining,
+                };
+            }
+        }
+
+        return changed;
+    }
+
+    private void MoveToExitingOrFinalize(ToastMessage message)
+    {
+        if (_exitHoldDurationSeconds > 0.0)
+        {
+            _exiting.Add(message with
+            {
+                DurationSeconds = _exitHoldDurationSeconds,
+                RemainingSeconds = _exitHoldDurationSeconds,
+                IsExpirationPaused = false,
+            });
+            return;
+        }
+
+        _reportedHeights.Remove(message.Id);
+    }
+
+    private bool PromoteQueuedMessages()
+    {
+        var promotedAny = false;
+        while (_queued.Count > 0 && CanAdmitIntoActive(_defaultEstimatedItemHeightPx))
+        {
+            var nextIndex = FindHighestPriorityQueueIndex();
+            var next = _queued[nextIndex];
+            _queued.RemoveAt(nextIndex);
+            _active.Add(next);
+            promotedAny = true;
+        }
+
+        return promotedAny;
+    }
+
+    private bool CanAdmitIntoActive(float incomingHeightPx)
+    {
+        if (OccupiedSlotCount >= _maxVisible)
+        {
+            return false;
+        }
+
+        if (_maxCorridorHeightPx <= 0f || OccupiedSlotCount == 0)
+        {
+            return true;
+        }
+
+        var projected = ComputeOccupiedCorridorHeightPx() + _itemSpacingPx + incomingHeightPx;
+        return projected <= _maxCorridorHeightPx;
+    }
+
+    private bool TryEnqueueWaiting(ToastMessage message)
+    {
+        if (_maxQueuedItems <= 0)
+        {
+            return false;
+        }
+
+        while (_queued.Count >= _maxQueuedItems)
+        {
+            var victimIndex = FindEvictionVictimIndex(_queued, message.Priority);
+            if (victimIndex < 0)
+            {
+                return false;
+            }
+
+            _queued.RemoveAt(victimIndex);
+        }
+
+        _queued.Add(message);
+        return true;
+    }
+
+    private void TrimWaitingQueueToCapacity()
+    {
+        while (_queued.Count > _maxQueuedItems)
+        {
+            var victimIndex = FindEvictionVictimIndex(_queued, ToastPriority.Critical);
+            if (victimIndex < 0)
+            {
+                _queued.RemoveAt(0);
+            }
+            else
+            {
+                _queued.RemoveAt(victimIndex);
+            }
+        }
+    }
+
+    private int FindHighestPriorityQueueIndex()
+    {
+        var bestIndex = 0;
+        var bestPriority = _queued[0].Priority;
+        for (var i = 1; i < _queued.Count; i++)
+        {
+            if (_queued[i].Priority > bestPriority)
+            {
+                bestPriority = _queued[i].Priority;
+                bestIndex = i;
+            }
+        }
+
+        return bestIndex;
+    }
+
+    private float ResolveHeightPx(long id) =>
+        _reportedHeights.TryGetValue(id, out var height) ? height : _defaultEstimatedItemHeightPx;
+
+    private static bool TryDeduplicateInList(
+        List<ToastMessage> list,
+        string deduplicationKey,
+        string text,
+        ToastSeverity severity,
+        double duration,
+        ToastPriority priority,
+        out ToastMessage updated)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
+            {
+                updated = list[i] with
+                {
+                    Text = text,
+                    Severity = severity,
+                    DurationSeconds = duration,
+                    RemainingSeconds = duration,
+                    RepeatCount = list[i].RepeatCount + 1,
+                    Priority = priority > list[i].Priority ? priority : list[i].Priority,
+                };
+                list[i] = updated;
+                return true;
+            }
+        }
+
+        updated = default!;
+        return false;
+    }
+
+    private static int FindEvictionVictimIndex(List<ToastMessage> list, ToastPriority incomingPriority)
     {
         var victimIndex = -1;
         var lowestPriority = ToastPriority.Critical;
-        for (var i = 0; i < _active.Count; i++)
+        for (var i = 0; i < list.Count; i++)
         {
-            var candidatePriority = _active[i].Priority;
+            var candidatePriority = list[i].Priority;
             if (candidatePriority > incomingPriority)
             {
                 continue;

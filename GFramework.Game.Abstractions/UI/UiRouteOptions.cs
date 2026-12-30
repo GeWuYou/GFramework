@@ -86,4 +86,16 @@ public sealed record UiRouteOptions
     {
         get; init;
     }
+
+    /// <summary>
+    ///     Gets whether this route represents a persistent gameplay overlay (such as a HUD or status layer) that
+    ///     survives page transitions (<c>PushAsync</c>/<c>ReplaceAsync</c>) and standard <c>ClearAsync()</c> calls
+    ///     until explicitly closed via <c>CloseAsync</c>, <c>ClearAsync(includePersistentOverlays: true)</c>, or <c>StopAsync</c>.
+    ///     Requires <see cref="Kind" /> to be <see cref="UiRouteKind.Window" /> (non-page); configuring
+    ///     <see cref="PersistentOverlay" /> on a <see cref="UiRouteKind.Page" /> route is rejected with <see cref="ArgumentException" />.
+    /// </summary>
+    public bool PersistentOverlay
+    {
+        get; init;
+    }
 }

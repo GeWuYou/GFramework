@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 16 |
-| 已记录类型数 | 121 |
+| 已记录类型数 | 122 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-abstractions)或 IDE IntelliSense。
@@ -38,7 +38,7 @@ generated: true
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
 | [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
-| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
+| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
 
@@ -63,6 +63,7 @@ generated: true
 | 构造函数 | `AudioCueOptions()` | — |
 | 属性 | `float GainDb { get; set; }` | 获取或设置附加分贝增益偏移（dB），默认 `0f`。 |
 | 属性 | `float Pan { get; set; }` | 获取或设置可选立体声声像位置（`-1` 最左，`0` 居中，`+1` 最右），默认 `0f`。 |
+| 属性 | `float PitchScaleBias { get; set; }` | 获取或设置附加加性音高倍率偏移（例如 `+0.15f` 表示在基准 `1.0` 音高上额外提升 15%），默认 `0f`。 |
 | 属性 | `float? PitchJitter { get; set; }` | 获取或设置音高对称抖动幅度覆写；为空时使用清单默认值。 |
 | 属性 | `float? VolumeJitterDb { get; set; }` | 获取或设置分贝增益对称抖动幅度覆写；为空时使用清单默认值。 |
 | 属性 | `int? MaxConcurrentSameCue { get; set; }` | 获取或设置同一音效在同声道组内的最大并发上限覆写；为空时使用清单默认值。 |
@@ -1290,13 +1291,29 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LocalizationSettings()` | — |
+| 构造函数 | `LocalizationSettings()` | 使用历史默认语言（`"简体中文"`）初始化本地化设置，保持既有构造与反序列化完全兼容。 |
+| 构造函数 | `LocalizationSettings(LocalizationSettingsOptions? options)` | 使用可选配置初始化本地化设置，允许项目自定义默认语言与重置目标而不破坏既有默认值契约。 |
 | 属性 | `DateTime LastModified { get; set; }` | 获取或设置设置数据最后修改的时间 |
 | 属性 | `int Version { get; set; }` | 获取或设置设置数据的版本号 |
+| 属性 | `string DefaultLanguage { get; }` | 获取当前实例配置的默认语言（由构造函数选项确定，默认 `"简体中文"`）。 |
 | 属性 | `string Language { get; set; }` | 获取或设置当前使用的语言 |
 | 方法 | `object Clone()` | 创建脱离当前实例的本地化设置独立副本。 返回：新的 `LocalizationSettings` 副本。 |
 | 方法 | `void LoadFrom(ISettingsData source)` | 从指定的数据源加载本地化设置 |
-| 方法 | `void Reset()` | 重置本地化设置到默认状态 将Language属性恢复为默认的"简体中文"值 |
+| 方法 | `void Reset()` | 重置本地化设置到默认状态 将Language属性恢复为当前实例配置的默认语言（默认"简体中文"） |
+
+### `LocalizationSettingsOptions` {#type-gframework-game-abstractions-setting-data-localizationsettingsoptions}
+
+`public sealed class LocalizationSettingsOptions`
+
+配置 `LocalizationSettings` 与本地化设置分组的默认语言及可选受支持语言列表。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LocalizationSettingsOptions()` | — |
+| 属性 | `IReadOnlyList<string>? SupportedLanguages { get; init; }` | 获取或设置允许选择的语言标识白名单；为 `null` 或空集合时不限制语言集合。 |
+| 属性 | `string DefaultLanguage { get; init; }` | 获取或设置默认语言标识（默认保持历史兼容值 `"简体中文"`；设置后新建与重置将采用该语言）。 |
+| 方法 | `string ResolveDefaultLanguage()` | 解析规范化后的有效默认语言（空白时回退为 `LocalizationSettingsOptions.LegacyDefaultLanguage`）。 返回：非空默认语言标识。 |
+| 字段 | `const string LegacyDefaultLanguage` | 未显式配置时的历史兼容默认语言值（`"简体中文"`）。 |
 
 ### `WindowDisplayMode` {#type-gframework-game-abstractions-setting-data-windowdisplaymode}
 
@@ -1386,6 +1403,7 @@ generated: true
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | — |
+| 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
@@ -1486,6 +1504,7 @@ generated: true
 | 属性 | `bool? AllowBack { get; init; }` | 获取可选的默认返回键关闭策略覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `bool? Modal { get; init; }` | 获取可选的模态覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `bool? PauseWhileVisible { get; init; }` | 获取可选的可见期间暂停策略覆盖值；为 `null` 时沿用路由默认配置。 |
+| 属性 | `bool? PersistentOverlay { get; init; }` | 获取可选的常驻玩法覆盖层标记覆盖值；为 `null` 时沿用路由默认配置。 |
 | 属性 | `int? Layer { get; init; }` | 获取可选的视觉层级覆盖值；为 `null` 时沿用路由默认配置。 |
 
 ### `UiOperationResult` {#type-gframework-game-abstractions-ui-uioperationresult}
@@ -1550,6 +1569,7 @@ generated: true
 | 属性 | `bool ContinueProcessingWhenPaused { get; init; }` | — |
 | 属性 | `bool Modal { get; init; }` | — |
 | 属性 | `bool PauseWhileVisible { get; init; }` | — |
+| 属性 | `bool PersistentOverlay { get; init; }` | — |
 | 属性 | `bool RetainInstance { get; init; }` | — |
 | 属性 | `bool? DismissOnScrimClick { get; init; }` | — |
 | 属性 | `bool? ShowScrim { get; init; }` | — |

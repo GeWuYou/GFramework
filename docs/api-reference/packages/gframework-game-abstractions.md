@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 121 |
+| Documented Types | 122 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -38,7 +38,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
 | [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
-| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 6 |
+| [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
 
@@ -59,6 +59,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `AudioCueOptions()` | — |
 | Property | `float GainDb { get; set; }` | — |
 | Property | `float Pan { get; set; }` | — |
+| Property | `float PitchScaleBias { get; set; }` | — |
 | Property | `float? PitchJitter { get; set; }` | — |
 | Property | `float? VolumeJitterDb { get; set; }` | — |
 | Property | `int? MaxConcurrentSameCue { get; set; }` | — |
@@ -1177,12 +1178,26 @@ Describes the observable outcome of a completed scene operation.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `LocalizationSettings()` | — |
+| Constructor | `LocalizationSettings(LocalizationSettingsOptions? options)` | — |
 | Property | `DateTime LastModified { get; set; }` | — |
 | Property | `int Version { get; set; }` | — |
+| Property | `string DefaultLanguage { get; }` | — |
 | Property | `string Language { get; set; }` | — |
 | Method | `object Clone()` | — |
 | Method | `void LoadFrom(ISettingsData source)` | — |
 | Method | `void Reset()` | — |
+
+### `LocalizationSettingsOptions` {#type-gframework-game-abstractions-setting-data-localizationsettingsoptions}
+
+`public sealed class LocalizationSettingsOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocalizationSettingsOptions()` | — |
+| Property | `IReadOnlyList<string>? SupportedLanguages { get; init; }` | — |
+| Property | `string DefaultLanguage { get; init; }` | — |
+| Method | `string ResolveDefaultLanguage()` | — |
+| Field | `const string LegacyDefaultLanguage` | — |
 
 ### `WindowDisplayMode` {#type-gframework-game-abstractions-setting-data-windowdisplaymode}
 
@@ -1274,7 +1289,8 @@ Owns UI state, guarded navigation, window order and cleanup independently of an 
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Dispatches to the highest eligible capturing view, using normal back behavior for unhandled Cancel. Returns: Whether any view captured the action. |
 | Method | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | Shows a dialog and waits outside the mutation queue until it closes. Returns: Accepted business value or a dismissed result. |
 | Method | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | Closes the top back-enabled window, then the top back-enabled page when no window exists. Returns: Back outcome. |
-| Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Closes every view only if all leave guards accept. Returns: Clear outcome. |
+| Method | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | Closes open views after leave guards accept, optionally including routes marked with `UiRouteOptions.PersistentOverlay`. Returns: Clear outcome. |
+| Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Closes every non-persistent view only if all leave guards accept; routes marked `UiRouteOptions.PersistentOverlay` survive unless explicitly cleared. Returns: Clear outcome. |
 | Method | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | Closes one owned instance after its leave guards accept. Returns: Close outcome after cleanup. |
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Pushes a page, hiding the previous page while retaining its navigation history. Returns: Operation outcome and page identity. |
 | Method | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Prepares a page, then replaces page history; independent windows remain open. Returns: Operation outcome and page identity. |
@@ -1378,6 +1394,7 @@ Identifies an instance within the service that owns its entire lifecycle.
 | Property | `bool? AllowBack { get; init; }` | — |
 | Property | `bool? Modal { get; init; }` | — |
 | Property | `bool? PauseWhileVisible { get; init; }` | — |
+| Property | `bool? PersistentOverlay { get; init; }` | — |
 | Property | `int? Layer { get; init; }` | — |
 
 ### `UiOperationResult` {#type-gframework-game-abstractions-ui-uioperationresult}
@@ -1454,6 +1471,7 @@ Declares a route's presentation and interaction policy once, independently of it
 | Property | `bool ContinueProcessingWhenPaused { get; init; }` | Gets whether the native view should continue processing while gameplay is paused. |
 | Property | `bool Modal { get; init; }` | Gets whether lower visible views lose interaction while this view is open. |
 | Property | `bool PauseWhileVisible { get; init; }` | Gets whether visibility owns a pause request, released when hidden or closed. |
+| Property | `bool PersistentOverlay { get; init; }` | Gets whether this route represents a persistent gameplay overlay (such as a HUD or status layer) that survives page transitions (`PushAsync`/`ReplaceAsync`) and standard `ClearAsync()` calls until explicitly closed via `CloseAsync`, `ClearAsync(includePersistentOverlays: true)`, or `StopAsync`. Requires `UiRouteOptions.Kind` to be `UiRouteKind.Window` (non-page); configuring `UiRouteOptions.PersistentOverlay` on a... |
 | Property | `bool RetainInstance { get; init; }` | Gets whether closing or popping this route retains its underlying native view instance hidden in memory instead of disposing/freeing it, allowing subsequent opens to reuse the same instance. |
 | Property | `bool? DismissOnScrimClick { get; init; }` | Gets an optional per-route override controlling whether clicking the backdrop scrim dismisses this view. When `null`, the host's default scrim-dismiss setting is used. |
 | Property | `bool? ShowScrim { get; init; }` | Gets an optional per-route override controlling whether a backdrop scrim is rendered behind this view. When `null`, the host defaults to showing a scrim whenever `UiRouteOptions.Modal` is `true`. |

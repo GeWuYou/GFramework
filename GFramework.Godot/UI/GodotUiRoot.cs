@@ -11,11 +11,16 @@ namespace GFramework.Godot.UI;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiRoot : Node, IUiHost
 {
+    /// <summary>常驻玩法覆盖层的默认渲染层级（位于常规玩法页面之上、模态对话框与开屏层之下）。</summary>
+    public const int DefaultPersistentOverlayLayer = 20;
+
     private static readonly Color DefaultScrimColor = new(0f, 0f, 0f, 0.55f);
 
     private readonly Dictionary<int, CanvasLayer> _layers = [];
     private readonly Dictionary<IUiView, MountRecord> _mounts = [];
     private readonly Dictionary<string, GodotUiRouteScrimOptions> _routeScrims = new(StringComparer.Ordinal);
+    private readonly List<Control> _persistentOverlays = [];
+    private CanvasLayer? _persistentOverlayLayer;
     private GodotUiInputBridge? _inputBridge;
 
     /// <summary>
@@ -85,6 +90,139 @@ public partial class GodotUiRoot : Node, IUiHost
     ///     获取或设置是否在存在活动可见模态视图时启用 Tab / Shift+Tab 模态焦点陷阱（默认 <see langword="true" />）。
     /// </summary>
     public bool EnableModalFocusTrap { get; set; } = true;
+
+    /// <summary>
+    ///     获取当前挂载在常驻玩法覆盖层上的有效控件只读快照（自动剔除已释放节点）。
+    /// </summary>
+    public IReadOnlyList<Control> PersistentOverlays
+    {
+        get
+        {
+            PruneDeadPersistentOverlays();
+            return [.. _persistentOverlays];
+        }
+    }
+
+    /// <summary>
+    ///     获取或创建独立的常驻玩法覆盖层 <see cref="CanvasLayer" />，其生命周期独立于玩法页面切换与普通 <see cref="IUiService.ClearAsync(CancellationToken)" />。
+    /// </summary>
+    /// <returns>挂载于本根节点下的常驻玩法覆盖层。</returns>
+    public CanvasLayer GetOrCreatePersistentOverlayLayer()
+    {
+        if (_persistentOverlayLayer is not null &&
+            GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
+            !_persistentOverlayLayer.IsQueuedForDeletion())
+        {
+            return _persistentOverlayLayer;
+        }
+
+        var layerIndex = Options?.PersistentOverlayLayer ?? DefaultPersistentOverlayLayer;
+        _persistentOverlayLayer = new CanvasLayer
+        {
+            Name = "PersistentGameplayOverlayLayer",
+            Layer = layerIndex,
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(_persistentOverlayLayer);
+        return _persistentOverlayLayer;
+    }
+
+    /// <summary>
+    ///     将指定控件挂载到常驻玩法覆盖层；该控件不会因玩法页面跳转或默认 <see cref="IUiService.ClearAsync(CancellationToken)" /> 被卸载，
+    ///     直至显式调用 <see cref="DetachPersistentOverlay" /> 或 <see cref="ClearPersistentOverlays" />。
+    /// </summary>
+    /// <param name="overlay">要挂载的常驻覆盖层控件。</param>
+    public void AttachPersistentOverlay(Control overlay)
+    {
+        ArgumentNullException.ThrowIfNull(overlay);
+        if (!GodotObject.IsInstanceValid(overlay) || overlay.IsQueuedForDeletion())
+        {
+            return;
+        }
+
+        var layer = GetOrCreatePersistentOverlayLayer();
+        if (overlay.GetParent() is { } parent && parent != layer)
+        {
+            parent.RemoveChild(overlay);
+        }
+
+        if (overlay.GetParent() != layer)
+        {
+            layer.AddChild(overlay);
+        }
+
+        PruneDeadPersistentOverlays();
+        if (!_persistentOverlays.Contains(overlay))
+        {
+            _persistentOverlays.Add(overlay);
+        }
+    }
+
+    /// <summary>从常驻玩法覆盖层卸载指定控件，并可选择立即调用 <see cref="Node.QueueFree" /> 释放。</summary>
+    /// <param name="overlay">目标常驻覆盖层控件。</param>
+    /// <param name="queueFree">是否同时释放该控件节点（默认 <see langword="false" />）。</param>
+    /// <returns>控件原先在追踪列表中返回 <see langword="true" />。</returns>
+    public bool DetachPersistentOverlay(Control overlay, bool queueFree = false)
+    {
+        ArgumentNullException.ThrowIfNull(overlay);
+        var removed = _persistentOverlays.Remove(overlay);
+        if (GodotObject.IsInstanceValid(overlay))
+        {
+            if (_persistentOverlayLayer is not null &&
+                GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
+                overlay.GetParent() == _persistentOverlayLayer)
+            {
+                _persistentOverlayLayer.RemoveChild(overlay);
+            }
+
+            if (queueFree && !overlay.IsQueuedForDeletion())
+            {
+                overlay.QueueFree();
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>显式清空全部挂载于常驻玩法覆盖层的控件。</summary>
+    /// <param name="queueFree">是否为每个移除的控件调用 <see cref="Node.QueueFree" />（默认 <see langword="true" />）。</param>
+    public void ClearPersistentOverlays(bool queueFree = true)
+    {
+        var snapshot = _persistentOverlays.ToArray();
+        _persistentOverlays.Clear();
+        for (var i = 0; i < snapshot.Length; i++)
+        {
+            var overlay = snapshot[i];
+            if (!GodotObject.IsInstanceValid(overlay))
+            {
+                continue;
+            }
+
+            if (_persistentOverlayLayer is not null &&
+                GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
+                overlay.GetParent() == _persistentOverlayLayer)
+            {
+                _persistentOverlayLayer.RemoveChild(overlay);
+            }
+
+            if (queueFree && !overlay.IsQueuedForDeletion())
+            {
+                overlay.QueueFree();
+            }
+        }
+    }
+
+    private void PruneDeadPersistentOverlays()
+    {
+        for (var i = _persistentOverlays.Count - 1; i >= 0; i--)
+        {
+            var item = _persistentOverlays[i];
+            if (!GodotObject.IsInstanceValid(item) || item.IsQueuedForDeletion())
+            {
+                _persistentOverlays.RemoveAt(i);
+            }
+        }
+    }
 
     /// <summary>
     ///     为指定路由配置独立的遮罩背景色、显隐与点击关闭策略。

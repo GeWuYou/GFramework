@@ -17,7 +17,7 @@ namespace GFramework.Core.Pause;
 /// 支持多组暂停、嵌套暂停、以及暂停状态的通知机制。
 /// </summary>
 /// <remarks>创建暂停栈管理器；未注入日志时使用空输出。</remarks>
-public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAsyncDestroyable
+public partial class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAsyncDestroyable
 {
     private readonly List<IPauseHandler> _handlers = [];
     private IPauseHandler[] _handlersSnapshot = [];
@@ -105,6 +105,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             stack.Add(entry);
             _tokenMap[entry.TokenId] = entry;
+            IncrementReasonIndexLocked(group, reason);
 
             if (_logger.IsEnabled(LogLevel.Debug))
             {
@@ -186,6 +187,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             stack.Add(entry);
             _tokenMap[entry.TokenId] = entry;
             _keyedTokens[key] = new PauseToken(entry.TokenId);
+            IncrementReasonIndexLocked(group, key);
 
             if (_logger.IsEnabled(LogLevel.Debug))
             {
@@ -350,6 +352,8 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             }
 
             RemoveKeyedTokensForGroupLocked(group);
+            RemoveSharedReasonsForGroupLocked(group);
+            ClearReasonIndexForGroupLocked(group);
             stack.Clear();
 
             _logger.LogWarning("Cleared all pauses for group: {Group}", group);
@@ -383,6 +387,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _pauseStacks.Clear();
             _tokenMap.Clear();
             _keyedTokens.Clear();
+            ClearSharedAndReasonIndicesLocked();
 
             _logger.LogWarning("Cleared all pauses for all groups");
         }
@@ -478,6 +483,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _notifiedPausedStates.Clear();
             _tokenMap.Clear();
             _keyedTokens.Clear();
+            ClearSharedAndReasonIndicesLocked();
             _handlers.Clear();
             _handlersSnapshot = [];
 
@@ -552,6 +558,8 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
         _tokenMap.Remove(token.Id);
         RemoveKeyedTokenByIdLocked(token.Id);
+        RemoveSharedReasonByTokenIdLocked(token.Id);
+        DecrementReasonIndexLocked(entry.Group, entry.Reason);
         if (_logger.IsEnabled(LogLevel.Debug))
         {
             _logger.LogDebug("Pause popped: {Reason} (Group: {Group}, Remaining: {Remaining})", entry.Reason, entry.Group, stack.Count);

@@ -7,14 +7,18 @@ namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     基于 <see cref="CanvasLayer" /> 的非阻塞悬停提示覆盖层：
-///     支持悬停延迟与连续切项短延迟、通过 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, float, float)" /> 整像素防越界定位以及 <c>ThemeTypeVariation</c> 主题变体定制。
+///     支持悬停延迟与连续切项短延迟、内置 <c>Viewport.GuiGetHoveredControl()</c> 祖先链自动悬停侦测（<see cref="AttachAutoHover(Control, Func{string}, Func{string?}?, bool)" />）、
+///     主题自动传播、可选 BBCode 富文本正文、可配置最小/最大宽度约束以及整像素防越界定位。
 /// </summary>
-[ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, CanvasLayer, and Control runtime.")]
 public partial class GodotTooltipOverlay : CanvasLayer
 {
+    private readonly Dictionary<Control, AutoHoverEntry> _autoHoverEntries = [];
     private PanelContainer? _panel;
     private Label? _titleLabel;
     private Label? _bodyLabel;
+    private RichTextLabel? _richBodyLabel;
+    private Theme? _overlayTheme;
+    private Control? _activeAutoHoverTarget;
 
     /// <summary>初始化悬停提示覆盖层（默认层级 <c>100</c>，常驻处理模式）。</summary>
     public GodotTooltipOverlay()
@@ -38,6 +42,15 @@ public partial class GodotTooltipOverlay : CanvasLayer
     {
         get => StateMachine.SwitchDelaySeconds;
         set => StateMachine.SwitchDelaySeconds = value;
+    }
+
+    /// <summary>
+    ///     获取或设置提示面板最小宽度（像素，默认 <c>0f</c> 表示短提示按内容自然收缩，不再强加 <c>240px</c> 下限）。
+    /// </summary>
+    public float MinWidth
+    {
+        get;
+        set;
     }
 
     /// <summary>获取或设置提示面板最大排版宽度（像素，默认 <c>320f</c>）。</summary>
@@ -70,81 +83,290 @@ public partial class GodotTooltipOverlay : CanvasLayer
         set;
     }
 
+    /// <summary>
+    ///     获取或设置显式应用于提示覆盖层面板的 <see cref="Theme" />；设置后将立即同步至内部面板。
+    /// </summary>
+    public Theme? OverlayTheme
+    {
+        get => _overlayTheme;
+        set
+        {
+            _overlayTheme = value;
+            ApplyThemeToPanel(value);
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置当未显式指定 <see cref="OverlayTheme" /> 时，是否自动从当前锚点控件祖先链继承有效 <see cref="Theme" />（默认 <see langword="true" />）。
+    /// </summary>
+    public bool InheritThemeFromAnchor { get; set; } = true;
+
+    /// <summary>获取或设置是否默认使用支持 BBCode 的 <see cref="RichTextLabel" /> 渲染提示正文（默认 <see langword="false" />）。</summary>
+    public bool UseRichTextBody
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置是否在存在 <see cref="AttachAutoHover(Control, Func{string}, Func{string?}?, bool)" /> 注册项时自动轮询 <c>Viewport.GuiGetHoveredControl()</c>（默认 <see langword="true" />）。</summary>
+    public bool AutoWatchHoveredControl { get; set; } = true;
+
+    /// <summary>
+    ///     计算规范化后的提示框最小宽度与最大宽度边界（纯托管数学函数），
+    ///     允许短提示在 <paramref name="minWidth" /> 为 0 时自然贴合文本宽度而不强行撑宽至 240px。
+    /// </summary>
+    /// <param name="minWidth">配置的最小宽度（像素，非正数表示不强制最小宽）。</param>
+    /// <param name="maxWidth">配置的最大宽度（像素）。</param>
+    /// <returns>规范化后的 <c>(EffectiveMinWidth, EffectiveMaxWidth)</c>。</returns>
+    public static (float MinWidth, float MaxWidth) ComputeTooltipWidthBounds(float minWidth, float maxWidth)
+    {
+        var safeMax = float.IsFinite(maxWidth) ? MathF.Max(120f, maxWidth) : 320f;
+        var safeMin = float.IsFinite(minWidth) && minWidth > 0f ? MathF.Min(minWidth, safeMax) : 0f;
+        return (safeMin, safeMax);
+    }
+
+    /// <summary>
+    ///     从当前悬停控件向上遍历祖先链，返回首个已注册自动悬停提示的目标节点（纯托管可测试辅助）。
+    /// </summary>
+    /// <typeparam name="TNode">节点抽象类型。</typeparam>
+    /// <param name="hovered">当前命中悬停的叶子控件。</param>
+    /// <param name="getParent">获取父节点的委托。</param>
+    /// <param name="isRegistered">判定节点是否已注册自动悬停的谓词。</param>
+    /// <returns>最近的已注册祖先（含自身），未命中时返回 <see langword="null" />。</returns>
+    public static TNode? FindMatchingAutoHoverTarget<TNode>(
+        TNode? hovered,
+        Func<TNode, TNode?> getParent,
+        Func<TNode, bool> isRegistered)
+        where TNode : class
+    {
+        ArgumentNullException.ThrowIfNull(getParent);
+        ArgumentNullException.ThrowIfNull(isRegistered);
+        for (var cursor = hovered; cursor is not null; cursor = getParent(cursor))
+        {
+            if (isRegistered(cursor))
+            {
+                return cursor;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     为指定控件注册内置自动悬停提示（基于 <c>Viewport.GuiGetHoveredControl()</c> 祖先链匹配），
+    ///     并在控件触发 <see cref="Node.TreeExiting" /> 或释放返回的 <see cref="IDisposable" /> 句柄时自动解绑，防止信号与引用泄漏。
+    /// </summary>
+    /// <param name="control">要监听悬停的目标控件。</param>
+    /// <param name="body">提示正文（普通文本或 BBCode）。</param>
+    /// <param name="title">可选提示标题。</param>
+    /// <param name="useRichText">是否强制以 BBCode 富文本模式渲染正文。</param>
+    /// <returns>可用于提前解绑的可释放句柄。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Attaches to live Godot Control TreeExiting signal.")]
+    public IDisposable AttachAutoHover(Control control, string body, string? title = null, bool useRichText = false)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        return AttachAutoHover(
+            control,
+            () => body,
+            title is null ? null : () => title,
+            useRichText);
+    }
+
+    /// <summary>
+    ///     为指定控件注册动态文案自动悬停提示，在控件离开场景树或释放返回句柄时自动解绑。
+    /// </summary>
+    /// <param name="control">要监听悬停的目标控件。</param>
+    /// <param name="bodyProvider">每次悬停或刷新时计算提示正文的委托。</param>
+    /// <param name="titleProvider">可选计算提示标题的委托。</param>
+    /// <param name="useRichText">是否强制以 BBCode 富文本模式渲染正文。</param>
+    /// <returns>可用于提前解绑的可释放句柄。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Attaches to live Godot Control TreeExiting signal.")]
+    public IDisposable AttachAutoHover(
+        Control control,
+        Func<string> bodyProvider,
+        Func<string?>? titleProvider = null,
+        bool useRichText = false)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(bodyProvider);
+        if (!GodotObject.IsInstanceValid(control) || control.IsQueuedForDeletion())
+        {
+            return EmptyDisposable.Instance;
+        }
+
+        DetachAutoHover(control);
+        void OnTreeExiting() => DetachAutoHover(control);
+        var entry = new AutoHoverEntry(control, bodyProvider, titleProvider, useRichText, OnTreeExiting);
+        _autoHoverEntries[control] = entry;
+        control.TreeExiting += OnTreeExiting;
+        return new AutoHoverRegistrationHandle(this, control);
+    }
+
+    /// <summary>解除指定控件的自动悬停注册并清理其 <see cref="Node.TreeExiting" /> 监听。</summary>
+    /// <param name="control">已注册的目标控件。</param>
+    /// <returns>成功移除已有注册返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Detaches live Godot Control TreeExiting signal.")]
+    public bool DetachAutoHover(Control control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (!_autoHoverEntries.Remove(control, out var entry))
+        {
+            return false;
+        }
+
+        if (GodotObject.IsInstanceValid(entry.Control))
+        {
+            entry.Control.TreeExiting -= entry.OnTreeExiting;
+        }
+
+        if (ReferenceEquals(_activeAutoHoverTarget, control))
+        {
+            _activeAutoHoverTarget = null;
+            HideTooltip(control);
+        }
+
+        return true;
+    }
+
     /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, CanvasLayer, and Control runtime.")]
     public override void _Ready()
     {
         Name = "GodotTooltipOverlay";
-        _panel = new PanelContainer
-        {
-            Name = "TooltipPanel",
-            Visible = false,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        if (!string.IsNullOrWhiteSpace(PanelThemeTypeVariation))
-        {
-            _panel.ThemeTypeVariation = PanelThemeTypeVariation;
-        }
-        else
-        {
-            _panel.AddThemeStyleboxOverride(
-                "panel",
-                GodotStyleBoxFactory.CreateCard(GodotThemeTokens.CreateDefaultDark()));
-        }
+        _panel = CreateTooltipPanel();
 
         var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         box.AddThemeConstantOverride("separation", 4);
         _panel.AddChild(box);
 
-        _titleLabel = new Label
+        _titleLabel = CreateTooltipLabel("TooltipTitle", TitleThemeTypeVariation, visible: false);
+        _bodyLabel = CreateTooltipLabel("TooltipBody", BodyThemeTypeVariation, visible: true);
+        _richBodyLabel = CreateTooltipRichBodyLabel();
+
+        box.AddChild(_titleLabel);
+        box.AddChild(_bodyLabel);
+        box.AddChild(_richBodyLabel);
+        AddChild(_panel);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot PanelContainer.")]
+    private PanelContainer CreateTooltipPanel()
+    {
+        var panel = new PanelContainer
         {
-            Name = "TooltipTitle",
+            Name = "TooltipPanel",
             Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        if (_overlayTheme is not null)
+        {
+            panel.Theme = _overlayTheme;
+        }
+
+        if (!string.IsNullOrWhiteSpace(PanelThemeTypeVariation))
+        {
+            panel.ThemeTypeVariation = PanelThemeTypeVariation;
+        }
+        else
+        {
+            panel.AddThemeStyleboxOverride(
+                "panel",
+                GodotStyleBoxFactory.CreateCard(GodotThemeTokens.CreateDefaultDark()));
+        }
+
+        return panel;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Label.")]
+    private static Label CreateTooltipLabel(string name, string? themeVariation, bool visible)
+    {
+        var label = new Label
+        {
+            Name = name,
+            Visible = visible,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        if (!string.IsNullOrWhiteSpace(TitleThemeTypeVariation))
+        if (!string.IsNullOrWhiteSpace(themeVariation))
         {
-            _titleLabel.ThemeTypeVariation = TitleThemeTypeVariation;
+            label.ThemeTypeVariation = themeVariation;
         }
 
-        _bodyLabel = new Label
+        return label;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot RichTextLabel.")]
+    private RichTextLabel CreateTooltipRichBodyLabel()
+    {
+        var rich = new RichTextLabel
         {
-            Name = "TooltipBody",
+            Name = "TooltipRichBody",
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
+            Visible = false,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         if (!string.IsNullOrWhiteSpace(BodyThemeTypeVariation))
         {
-            _bodyLabel.ThemeTypeVariation = BodyThemeTypeVariation;
+            rich.ThemeTypeVariation = BodyThemeTypeVariation;
         }
 
-        box.AddChild(_titleLabel);
-        box.AddChild(_bodyLabel);
-        AddChild(_panel);
+        return rich;
     }
 
     /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Viewport runtime.")]
     public override void _Process(double delta)
     {
+        if (AutoWatchHoveredControl && _autoHoverEntries.Count > 0)
+        {
+            UpdateAutoHoverWatch();
+        }
+
         if (StateMachine.Update(delta))
         {
             SyncVisualState();
         }
     }
 
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree runtime.")]
+    public override void _ExitTree()
+    {
+        DetachAllAutoHover();
+        base._ExitTree();
+    }
+
     /// <summary>请求为指定控件展示悬停提示。</summary>
     /// <param name="anchor">锚点控件。</param>
     /// <param name="body">正文内容。</param>
     /// <param name="title">可选标题。</param>
-    public void ShowForControl(Control anchor, string body, string? title = null)
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    public void ShowForControl(Control anchor, string body, string? title = null) =>
+        ShowForControl(anchor, body, title, UseRichTextBody);
+
+    /// <summary>请求为指定控件展示悬停提示（可显式指定 BBCode 富文本模式）。</summary>
+    /// <param name="anchor">锚点控件。</param>
+    /// <param name="body">正文内容（普通文本或 BBCode）。</param>
+    /// <param name="title">可选标题。</param>
+    /// <param name="useRichText">是否启用 BBCode 富文本正文渲染。</param>
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    public void ShowForControl(Control anchor, string body, string? title, bool useRichText)
     {
         ArgumentNullException.ThrowIfNull(anchor);
-        if (!GodotObject.IsInstanceValid(anchor) || !anchor.IsInsideTree())
+        if (!GodotObject.IsInstanceValid(anchor) || anchor.IsQueuedForDeletion() || !anchor.IsInsideTree())
         {
             return;
         }
 
-        ShowAtRect(anchor, body, anchor.GetGlobalRect(), title);
+        if (_overlayTheme is null && InheritThemeFromAnchor)
+        {
+            ApplyThemeToPanel(ResolveEffectiveTheme(anchor));
+        }
+
+        ShowAtRect(anchor, body, anchor.GetGlobalRect(), title, useRichText);
     }
 
     /// <summary>请求在指定全局矩形旁展示悬停提示。</summary>
@@ -152,9 +374,20 @@ public partial class GodotTooltipOverlay : CanvasLayer
     /// <param name="body">正文内容。</param>
     /// <param name="anchorRect">锚点全局矩形。</param>
     /// <param name="title">可选标题。</param>
-    public void ShowAtRect(object targetKey, string body, Rect2 anchorRect, string? title = null)
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    public void ShowAtRect(object targetKey, string body, Rect2 anchorRect, string? title = null) =>
+        ShowAtRect(targetKey, body, anchorRect, title, UseRichTextBody);
+
+    /// <summary>请求在指定全局矩形旁展示悬停提示（可显式指定 BBCode 富文本模式）。</summary>
+    /// <param name="targetKey">悬停目标键。</param>
+    /// <param name="body">正文内容（普通文本或 BBCode）。</param>
+    /// <param name="anchorRect">锚点全局矩形。</param>
+    /// <param name="title">可选标题。</param>
+    /// <param name="useRichText">是否启用 BBCode 富文本正文渲染。</param>
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    public void ShowAtRect(object targetKey, string body, Rect2 anchorRect, string? title, bool useRichText)
     {
-        if (StateMachine.RequestShow(targetKey, body, anchorRect, title))
+        if (StateMachine.RequestShow(targetKey, body, anchorRect, title, useRichText))
         {
             SyncVisualState();
         }
@@ -162,6 +395,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
 
     /// <summary>隐藏悬停提示；提供 <paramref name="targetKey" /> 时仅当目标匹配才隐藏。</summary>
     /// <param name="targetKey">可选目标键。</param>
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
     public void HideTooltip(object? targetKey = null)
     {
         if (StateMachine.RequestHide(targetKey))
@@ -170,6 +404,81 @@ public partial class GodotTooltipOverlay : CanvasLayer
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Viewport and Control runtime.")]
+    private void UpdateAutoHoverWatch()
+    {
+        var hovered = GetViewport()?.GuiGetHoveredControl();
+        var matched = hovered is not null && GodotObject.IsInstanceValid(hovered)
+            ? FindMatchingAutoHoverTarget<Node>(
+                hovered,
+                static node => GodotObject.IsInstanceValid(node) ? node.GetParent() : null,
+                node => node is Control candidate &&
+                        GodotObject.IsInstanceValid(candidate) &&
+                        candidate.IsVisibleInTree() &&
+                        _autoHoverEntries.ContainsKey(candidate)) as Control
+            : null;
+
+        if (matched is not null && _autoHoverEntries.TryGetValue(matched, out var entry))
+        {
+            _activeAutoHoverTarget = matched;
+            var body = entry.BodyProvider();
+            var title = entry.TitleProvider?.Invoke();
+            ShowForControl(matched, body, title, entry.UseRichText || UseRichTextBody);
+            return;
+        }
+
+        if (_activeAutoHoverTarget is not null)
+        {
+            var previous = _activeAutoHoverTarget;
+            _activeAutoHoverTarget = null;
+            HideTooltip(previous);
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control runtime.")]
+    private void DetachAllAutoHover()
+    {
+        if (_autoHoverEntries.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entry in _autoHoverEntries.Values)
+        {
+            if (GodotObject.IsInstanceValid(entry.Control))
+            {
+                entry.Control.TreeExiting -= entry.OnTreeExiting;
+            }
+        }
+
+        _autoHoverEntries.Clear();
+        _activeAutoHoverTarget = null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control Theme propagation.")]
+    private void ApplyThemeToPanel(Theme? theme)
+    {
+        if (_panel is not null && GodotObject.IsInstanceValid(_panel))
+        {
+            _panel.Theme = theme;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Walks live Godot Control ancestors for Theme resolution.")]
+    private static Theme? ResolveEffectiveTheme(Control anchor)
+    {
+        for (Node? cursor = anchor; cursor is not null && GodotObject.IsInstanceValid(cursor); cursor = cursor.GetParent())
+        {
+            if (cursor is Control { Theme: { } theme })
+            {
+                return theme;
+            }
+        }
+
+        return null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and Viewport layout runtime.")]
     private void SyncVisualState()
     {
         if (_panel is null || !GodotObject.IsInstanceValid(_panel))
@@ -183,29 +492,45 @@ public partial class GodotTooltipOverlay : CanvasLayer
             return;
         }
 
-        var safeMaxWidth = MathF.Max(120f, MaxWidth);
+        var (safeMinWidth, safeMaxWidth) = ComputeTooltipWidthBounds(MinWidth, MaxWidth);
+        var useRich = UseRichTextBody || StateMachine.ActiveIsRichText;
+        var hasTitle = !string.IsNullOrWhiteSpace(StateMachine.ActiveTitle);
+        var hasBody = !string.IsNullOrWhiteSpace(StateMachine.ActiveBody);
+
         if (_titleLabel is not null && GodotObject.IsInstanceValid(_titleLabel))
         {
             _titleLabel.Text = StateMachine.ActiveTitle;
-            _titleLabel.Visible = !string.IsNullOrWhiteSpace(StateMachine.ActiveTitle);
-            _titleLabel.CustomMinimumSize = new Vector2(MathF.Min(safeMaxWidth, 240f), 0f);
+            _titleLabel.Visible = hasTitle;
+            _titleLabel.CustomMinimumSize = new Vector2(safeMinWidth, 0f);
         }
 
         if (_bodyLabel is not null && GodotObject.IsInstanceValid(_bodyLabel))
         {
-            _bodyLabel.Text = StateMachine.ActiveBody;
-            _bodyLabel.Visible = !string.IsNullOrWhiteSpace(StateMachine.ActiveBody);
-            _bodyLabel.CustomMinimumSize = new Vector2(MathF.Min(safeMaxWidth, 240f), 0f);
+            _bodyLabel.Text = useRich ? string.Empty : StateMachine.ActiveBody;
+            _bodyLabel.Visible = !useRich && hasBody;
+            _bodyLabel.CustomMinimumSize = new Vector2(safeMinWidth, 0f);
+        }
+
+        if (_richBodyLabel is not null && GodotObject.IsInstanceValid(_richBodyLabel))
+        {
+            _richBodyLabel.Text = useRich ? StateMachine.ActiveBody : string.Empty;
+            _richBodyLabel.Visible = useRich && hasBody;
+            _richBodyLabel.CustomMinimumSize = new Vector2(safeMinWidth, 0f);
         }
 
         _panel.Visible = true;
+        _panel.CustomMinimumSize = new Vector2(safeMinWidth, 0f);
         GodotUiLayoutMeasure.SyncWrappedLabelWidths(_panel, safeMaxWidth);
         var minSize = _panel.GetCombinedMinimumSize();
-        var contentSize = new Vector2(MathF.Min(safeMaxWidth, MathF.Max(minSize.X, 1f)), MathF.Max(minSize.Y, 1f));
-        var viewportSize = GodotUiLayoutMeasure.ResolveLogicalViewportSize(_panel);
-        var viewportRect = viewportSize.X > 1f && viewportSize.Y > 1f
-            ? new Rect2(Vector2.Zero, viewportSize)
-            : GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, new Vector2(1280f, 720f));
+        var contentSize = new Vector2(
+            Math.Clamp(MathF.Max(minSize.X, safeMinWidth), 1f, safeMaxWidth),
+            MathF.Max(minSize.Y, 1f));
+        var viewportRect = GodotUiLayoutMeasure.ResolveLogicalViewportRect(_panel);
+        if (viewportRect.Size.X <= 1f || viewportRect.Size.Y <= 1f)
+        {
+            viewportRect = GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, new Vector2(1280f, 720f));
+        }
+
         var placed = TooltipHoverStateMachine.ComputeSnappedRect(
             StateMachine.ActiveAnchor,
             contentSize,
@@ -214,5 +539,43 @@ public partial class GodotTooltipOverlay : CanvasLayer
             AnchorGap);
         _panel.Position = placed.Position;
         _panel.Size = placed.Size;
+    }
+
+    private sealed record AutoHoverEntry(
+        Control Control,
+        Func<string> BodyProvider,
+        Func<string?>? TitleProvider,
+        bool UseRichText,
+        Action OnTreeExiting);
+
+    private sealed class AutoHoverRegistrationHandle(GodotTooltipOverlay owner, Control control) : IDisposable
+    {
+        private bool _disposed;
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (GodotObject.IsInstanceValid(owner) && GodotObject.IsInstanceValid(control))
+            {
+                _ = owner.DetachAutoHover(control);
+            }
+        }
+    }
+
+    private sealed class EmptyDisposable : IDisposable
+    {
+        /// <summary>获取共享空可释放实例。</summary>
+        public static readonly EmptyDisposable Instance = new();
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+        }
     }
 }

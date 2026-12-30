@@ -10,13 +10,15 @@ using System.Text.Json;
 namespace GFramework.Godot.Audio;
 
 /// <summary>
-///     纯托管音效清单目录与确定性无连续重复变体选择器：负责解析 <c>audio_manifest.json</c>、
-///     存储每条音效的默认播放策略，并为多变体音效提供可复现的洗牌索引选择。
+///     纯托管音效清单目录与确定性无连续重复变体选择器：负责解析 <c>audio_manifest.json</c> 中的 <c>cues</c>、
+///     <c>bgm</c> 与 <c>ambient</c> 分区，存储默认播放策略，并为多变体音效提供可复现的洗牌索引选择。
 /// </summary>
 public sealed class AudioCueCatalog
 {
     private const uint FallbackSeed = 0x2468ACE1u;
     private readonly Dictionary<string, AudioCueDefinition> _definitions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AudioTrackDefinition> _bgmDefinitions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AudioTrackDefinition> _ambientDefinitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _lastVariantIndex = new(StringComparer.Ordinal);
     private readonly uint _initialSeed;
     private uint _rngState;
@@ -37,6 +39,16 @@ public sealed class AudioCueCatalog
     public int Count => _definitions.Count;
 
     /// <summary>
+    ///     获取已注册背景音乐（<c>bgm</c>）定义数量。
+    /// </summary>
+    public int BgmCount => _bgmDefinitions.Count;
+
+    /// <summary>
+    ///     获取已注册环境音（<c>ambient</c>）定义数量。
+    /// </summary>
+    public int AmbientCount => _ambientDefinitions.Count;
+
+    /// <summary>
     ///     获取清单声明的统一采样率（Hz）；未从清单加载时为 <c>0</c>。
     /// </summary>
     public int SampleRate
@@ -51,70 +63,71 @@ public sealed class AudioCueCatalog
     public IEnumerable<AudioCueDefinition> Definitions => _definitions.Values;
 
     /// <summary>
+    ///     获取当前已注册的全部背景音乐定义枚举。
+    /// </summary>
+    public IEnumerable<AudioTrackDefinition> BgmDefinitions => _bgmDefinitions.Values;
+
+    /// <summary>
+    ///     获取当前已注册的全部环境音定义枚举。
+    /// </summary>
+    public IEnumerable<AudioTrackDefinition> AmbientDefinitions => _ambientDefinitions.Values;
+
+    /// <summary>
     ///     从 JSON 文本解析并构建一个新的 <see cref="AudioCueCatalog" /> 实例。
     /// </summary>
     /// <param name="json">符合音频清单 schema v1 的 JSON 字符串。</param>
     /// <param name="seed">可选变体选择器种子。</param>
-    /// <returns>包含清单内所有音效定义的目录实例。</returns>
+    /// <returns>包含清单内所有音效与音轨定义的目录实例。</returns>
     /// <exception cref="ArgumentException">JSON 空白或缺少合法字段时抛出。</exception>
     /// <exception cref="JsonException">JSON 语法非法时抛出。</exception>
     public static AudioCueCatalog LoadFromJson(string json, uint seed = FallbackSeed)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         var catalog = new AudioCueCatalog(seed);
-        _ = catalog.MergeJson(json);
+        _ = catalog.MergeManifestJson(json);
         return catalog;
     }
 
     /// <summary>
-    ///     将 JSON 清单内容合并注册到当前目录中；重复的 <c>cueId</c> 将覆盖旧定义。
+    ///     将 JSON 清单内容合并注册到当前目录中（支持 <c>cues</c>、<c>bgm</c> 与 <c>ambient</c> 分区），
+    ///     并返回本次调用增量解析的音效定义列表。
     /// </summary>
     /// <param name="json">清单 JSON 文本。</param>
     /// <returns>本次调用解析并合并的音效定义列表。</returns>
     /// <exception cref="ArgumentException">JSON 为空、schema 版本不受支持或条目非法时抛出。</exception>
-    public IReadOnlyList<AudioCueDefinition> MergeJson(string json)
+    public IReadOnlyList<AudioCueDefinition> MergeJson(string json) => MergeManifestJson(json).Cues;
+
+    /// <summary>
+    ///     将 JSON 清单内容合并注册到当前目录中（支持 <c>cues</c>、<c>bgm</c> 与 <c>ambient</c> 分区），
+    ///     并返回包含三类增量解析条目的结构化结果。
+    /// </summary>
+    /// <param name="json">清单 JSON 文本。</param>
+    /// <returns>本次调用增量解析并合并的音效、BGM 与环境音条目。</returns>
+    /// <exception cref="ArgumentException">JSON 为空、schema 版本不受支持、缺少有效分区或条目非法时抛出。</exception>
+    public AudioManifestMergeResult MergeManifestJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new ArgumentException("Audio manifest root must be a JSON object.", nameof(json));
-        }
-
-        if (!root.TryGetProperty("schemaVersion", out var versionProp) ||
-            versionProp.ValueKind != JsonValueKind.Number ||
-            !versionProp.TryGetInt32(out var schemaVersion))
-        {
-            throw new ArgumentException("Audio manifest requires an integer 'schemaVersion' property.", nameof(json));
-        }
-
-        if (schemaVersion != 1)
-        {
-            throw new ArgumentException(
-                string.Create(CultureInfo.InvariantCulture, $"Unsupported audio manifest schemaVersion: {schemaVersion}."),
-                nameof(json));
-        }
+        ValidateManifestHeader(root, nameof(json));
 
         if (root.TryGetProperty("sampleRate", out var rateProp) && rateProp.ValueKind == JsonValueKind.Number)
         {
             SampleRate = rateProp.GetInt32();
         }
 
-        if (!root.TryGetProperty("cues", out var cuesElement) || cuesElement.ValueKind != JsonValueKind.Array)
+        var hasCues = root.TryGetProperty("cues", out var cuesElement);
+        var hasBgm = root.TryGetProperty("bgm", out var bgmElement);
+        var hasAmbient = root.TryGetProperty("ambient", out var ambientElement);
+        if (!hasCues && !hasBgm && !hasAmbient)
         {
-            throw new ArgumentException("Audio manifest requires a 'cues' array.", nameof(json));
+            throw new ArgumentException("Audio manifest requires at least one of 'cues', 'bgm', or 'ambient' arrays.", nameof(json));
         }
 
-        var merged = new List<AudioCueDefinition>();
-        foreach (var item in cuesElement.EnumerateArray())
-        {
-            var definition = ParseCueElement(item, nameof(json));
-            Register(definition);
-            merged.Add(definition);
-        }
-
-        return merged;
+        var mergedCues = ParseCuesSection(hasCues, cuesElement, nameof(json));
+        var mergedBgm = ParseTracksSection(hasBgm, bgmElement, "bgm", RegisterBgmDefinition, nameof(json));
+        var mergedAmbient = ParseTracksSection(hasAmbient, ambientElement, "ambient", RegisterAmbientDefinition, nameof(json));
+        return new AudioManifestMergeResult(mergedCues, mergedBgm, mergedAmbient);
     }
 
     /// <summary>
@@ -135,6 +148,40 @@ public sealed class AudioCueCatalog
     }
 
     /// <summary>
+    ///     以代码方式注册或更新一条背景音乐音轨定义。
+    /// </summary>
+    /// <param name="definition">背景音乐音轨定义。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="definition" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">音轨标识空白时抛出。</exception>
+    public void RegisterBgmDefinition(AudioTrackDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (string.IsNullOrWhiteSpace(definition.TrackId))
+        {
+            throw new ArgumentException("AudioTrackDefinition.TrackId cannot be null or whitespace.", nameof(definition));
+        }
+
+        _bgmDefinitions[definition.TrackId] = definition;
+    }
+
+    /// <summary>
+    ///     以代码方式注册或更新一条环境音轨定义。
+    /// </summary>
+    /// <param name="definition">环境音轨定义。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="definition" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentException">音轨标识空白时抛出。</exception>
+    public void RegisterAmbientDefinition(AudioTrackDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (string.IsNullOrWhiteSpace(definition.TrackId))
+        {
+            throw new ArgumentException("AudioTrackDefinition.TrackId cannot be null or whitespace.", nameof(definition));
+        }
+
+        _ambientDefinitions[definition.TrackId] = definition;
+    }
+
+    /// <summary>
     ///     尝试按标识获取音效定义。
     /// </summary>
     /// <param name="cueId">音效标识键。</param>
@@ -149,6 +196,40 @@ public sealed class AudioCueCatalog
         }
 
         return _definitions.TryGetValue(cueId, out definition);
+    }
+
+    /// <summary>
+    ///     尝试按标识获取背景音乐音轨定义。
+    /// </summary>
+    /// <param name="trackId">音轨标识键。</param>
+    /// <param name="definition">命中时输出对应定义。</param>
+    /// <returns>存在该定义时返回 <see langword="true" />。</returns>
+    public bool TryGetBgmDefinition(string trackId, [NotNullWhen(true)] out AudioTrackDefinition? definition)
+    {
+        if (string.IsNullOrWhiteSpace(trackId))
+        {
+            definition = null;
+            return false;
+        }
+
+        return _bgmDefinitions.TryGetValue(trackId, out definition);
+    }
+
+    /// <summary>
+    ///     尝试按标识获取环境音轨定义。
+    /// </summary>
+    /// <param name="trackId">音轨标识键。</param>
+    /// <param name="definition">命中时输出对应定义。</param>
+    /// <returns>存在该定义时返回 <see langword="true" />。</returns>
+    public bool TryGetAmbientDefinition(string trackId, [NotNullWhen(true)] out AudioTrackDefinition? definition)
+    {
+        if (string.IsNullOrWhiteSpace(trackId))
+        {
+            definition = null;
+            return false;
+        }
+
+        return _ambientDefinitions.TryGetValue(trackId, out definition);
     }
 
     /// <summary>
@@ -194,6 +275,81 @@ public sealed class AudioCueCatalog
         return _rngState;
     }
 
+    private static void ValidateManifestHeader(JsonElement root, string paramName)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Audio manifest root must be a JSON object.", paramName);
+        }
+
+        if (!root.TryGetProperty("schemaVersion", out var versionProp) ||
+            versionProp.ValueKind != JsonValueKind.Number ||
+            !versionProp.TryGetInt32(out var schemaVersion))
+        {
+            throw new ArgumentException("Audio manifest requires an integer 'schemaVersion' property.", paramName);
+        }
+
+        if (schemaVersion != 1)
+        {
+            throw new ArgumentException(
+                string.Create(CultureInfo.InvariantCulture, $"Unsupported audio manifest schemaVersion: {schemaVersion}."),
+                paramName);
+        }
+    }
+
+    private List<AudioCueDefinition> ParseCuesSection(bool hasCues, JsonElement cuesElement, string paramName)
+    {
+        var merged = new List<AudioCueDefinition>();
+        if (!hasCues)
+        {
+            return merged;
+        }
+
+        if (cuesElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new ArgumentException("Audio manifest 'cues' property must be a JSON array.", paramName);
+        }
+
+        foreach (var item in cuesElement.EnumerateArray())
+        {
+            var definition = ParseCueElement(item, paramName);
+            Register(definition);
+            merged.Add(definition);
+        }
+
+        return merged;
+    }
+
+    private static List<AudioTrackDefinition> ParseTracksSection(
+        bool hasSection,
+        JsonElement sectionElement,
+        string sectionName,
+        Action<AudioTrackDefinition> registerAction,
+        string paramName)
+    {
+        var merged = new List<AudioTrackDefinition>();
+        if (!hasSection)
+        {
+            return merged;
+        }
+
+        if (sectionElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new ArgumentException(
+$"Audio manifest '{sectionName}' property must be a JSON array.",
+                paramName);
+        }
+
+        foreach (var item in sectionElement.EnumerateArray())
+        {
+            var definition = ParseTrackElement(item, sectionName, paramName);
+            registerAction(definition);
+            merged.Add(definition);
+        }
+
+        return merged;
+    }
+
     private static AudioCueDefinition ParseCueElement(JsonElement item, string paramName)
     {
         if (item.ValueKind != JsonValueKind.Object)
@@ -207,23 +363,12 @@ public sealed class AudioCueCatalog
             throw new ArgumentException("Audio manifest cue entry is missing a non-empty 'cueId'.", paramName);
         }
 
-        var variants = new List<string>();
-        if (item.TryGetProperty("variants", out var variantsProp) && variantsProp.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var v in variantsProp.EnumerateArray())
-            {
-                if (v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
-                {
-                    variants.Add(v.GetString()!);
-                }
-            }
-        }
-
+        var variants = ReadStringArray(item, "variants");
         return new AudioCueDefinition
         {
             CueId = cueId,
             Category = ReadString(item, "category") ?? "impact",
-            Loop = ReadBool(item, "loop"),
+            Loop = ReadBool(item, "loop", defaultValue: false),
             VariantPaths = variants,
             VoiceGroup = ReadString(item, "voiceGroup") ?? AudioVoiceGroups.Combat,
             Priority = ReadInt(item, "priority"),
@@ -231,9 +376,65 @@ public sealed class AudioCueCatalog
             MaxConcurrentSameCue = ReadInt(item, "maxConcurrentSameCue"),
             GainDb = ReadFloat(item, "gainDb"),
             PitchJitter = ReadFloat(item, "pitchJitter"),
+            PitchScaleBias = ReadFloat(item, "pitchScaleBias"),
             VolumeJitterDb = ReadFloat(item, "volumeJitterDb"),
             BusOverride = ReadString(item, "bus"),
         };
+    }
+
+    private static AudioTrackDefinition ParseTrackElement(JsonElement item, string sectionName, string paramName)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException(
+$"Each '{sectionName}' entry in audio manifest must be a JSON object.",
+                paramName);
+        }
+
+        var trackId = ReadString(item, "trackId") ?? ReadString(item, "id") ?? ReadString(item, "cueId");
+        if (string.IsNullOrWhiteSpace(trackId))
+        {
+            throw new ArgumentException(
+$"Audio manifest '{sectionName}' entry is missing a non-empty 'trackId'.",
+                paramName);
+        }
+
+        var paths = ReadStringArray(item, "paths");
+        if (paths.Count == 0)
+        {
+            paths = ReadStringArray(item, "variants");
+        }
+
+        if (paths.Count == 0 && ReadString(item, "path") is { } singlePath && !string.IsNullOrWhiteSpace(singlePath))
+        {
+            paths.Add(singlePath);
+        }
+
+        return new AudioTrackDefinition
+        {
+            TrackId = trackId,
+            Paths = paths,
+            Loop = ReadBool(item, "loop", defaultValue: true),
+            GainDb = ReadFloat(item, "gainDb"),
+            BusOverride = ReadString(item, "bus"),
+        };
+    }
+
+    private static List<string> ReadStringArray(JsonElement item, string propertyName)
+    {
+        var values = new List<string>();
+        if (item.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var v in prop.EnumerateArray())
+            {
+                if (v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
+                {
+                    values.Add(v.GetString()!);
+                }
+            }
+        }
+
+        return values;
     }
 
     private static string? ReadString(JsonElement element, string name)
@@ -243,11 +444,12 @@ public sealed class AudioCueCatalog
             : null;
     }
 
-    private static bool ReadBool(JsonElement element, string name)
+    private static bool ReadBool(JsonElement element, string name, bool defaultValue)
     {
         return element.TryGetProperty(name, out var prop) &&
-               (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False) &&
-               prop.GetBoolean();
+               (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False)
+            ? prop.GetBoolean()
+            : defaultValue;
     }
 
     private static int ReadInt(JsonElement element, string name)

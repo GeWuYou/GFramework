@@ -25,11 +25,11 @@ namespace GFramework.Game.Data;
 ///     且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。
 ///     调用方保留底层存储的所有权；<see cref="Dispose" /> 仅关闭当前协调器实例的访问权限。
 /// </remarks>
-public sealed class VersionedDocumentStore<T> : IDisposable
+public sealed partial class VersionedDocumentStore<T> : IDisposable
 {
     private const string DefaultVersionPropertyName = "version";
     private const string FallbackVersionPropertyName = "schemaVersion";
-    private static readonly JsonDocumentOptions s_migrationJsonOptions = new()
+    private static readonly JsonDocumentOptions _migrationJsonOptions = new()
     {
         AllowTrailingCommas = true,
         CommentHandling = JsonCommentHandling.Skip,
@@ -43,7 +43,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     private readonly Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>? _parseUtf8;
     private readonly ILogger _logger;
     private readonly Func<string, CancellationToken, Task>? _deleteOverride;
-    private readonly SemaphoreSlim _gate;
     private string _versionPropertyName = DefaultVersionPropertyName;
     private bool _disposed;
 
@@ -134,7 +133,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         _logger = logger ?? NullLogger<VersionedDocumentStore<T>>.Instance;
         _deleteOverride = deleteOverride;
         MigrationGraph = migrationGraph;
-        _gate = VersionedDocumentStoreLocks.GetGate(storage, key);
     }
 
     /// <summary>
@@ -205,15 +203,9 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        using var lease = await VersionedDocumentStoreLocks.AcquireAsync(_storage, _key, cancellationToken)
+            .ConfigureAwait(false);
+        return await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -231,7 +223,12 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         string? expectedFingerprint = null,
         CancellationToken cancellationToken = default)
     {
-        return await WriteAsync(value, expectedFingerprint, requireMissing: false, cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(
+            value,
+            expectedFingerprint,
+            requireMissing: false,
+            isRecoveryOverwrite: false,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -253,7 +250,12 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         ArgumentNullException.ThrowIfNull(original);
         if (original.Status == DocumentLoadStatus.Missing)
         {
-            return WriteAsync(value, expectedFingerprint: null, requireMissing: true, cancellationToken);
+            return WriteAsync(
+                value,
+                expectedFingerprint: null,
+                requireMissing: true,
+                isRecoveryOverwrite: false,
+                cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(original.Fingerprint) ||
@@ -262,10 +264,19 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             throw new InvalidOperationException("Load the original document and confirm recovery before saving.");
         }
 
-        return WriteAsync(value, original.Fingerprint, requireMissing: false, cancellationToken);
+        return WriteAsync(
+            value,
+            original.Fingerprint,
+            requireMissing: false,
+            isRecoveryOverwrite: original.RequiresRecoveryConfirmation,
+            cancellationToken);
     }
 
-    private async Task<DocumentSaveResult> WriteAsync(T value, string? expectedFingerprint, bool requireMissing,
+    private async Task<DocumentSaveResult> WriteAsync(
+        T value,
+        string? expectedFingerprint,
+        bool requireMissing,
+        bool isRecoveryOverwrite,
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -281,15 +292,10 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             ? await Task.Run(() => CreateSnapshot(value), cancellationToken).ConfigureAwait(false)
             : CreateSnapshot(value);
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await SaveCoreAsync(snapshot, expectedFingerprint, requireMissing, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        using var lease = await VersionedDocumentStoreLocks.AcquireAsync(_storage, _key, cancellationToken)
+            .ConfigureAwait(false);
+        return await SaveCoreAsync(snapshot, expectedFingerprint, requireMissing, isRecoveryOverwrite, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private StorageSnapshot CreateSnapshot(T value)
@@ -321,7 +327,8 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var lease = await VersionedDocumentStoreLocks.AcquireAsync(_storage, _key, cancellationToken)
+            .ConfigureAwait(false);
         try
         {
             await DeleteCoreLockedAsync(cancellationToken).ConfigureAwait(false);
@@ -331,10 +338,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             _logger.LogWarning(ex, "Failed to delete versioned document '{DocumentKey}'.", _key);
             return new DocumentDeleteResult(Succeeded: false, Error: ex);
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
@@ -365,10 +368,11 @@ public sealed class VersionedDocumentStore<T> : IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var lease = await VersionedDocumentStoreLocks.AcquireAsync(_storage, _key, cancellationToken)
+            .ConfigureAwait(false);
         try
         {
-            var conflict = await CheckExpectedFingerprintAsync(original.Fingerprint, cancellationToken)
+            var (conflict, _) = await CheckExpectedFingerprintWithSnapshotAsync(original.Fingerprint, cancellationToken)
                 .ConfigureAwait(false);
             if (conflict is not null)
             {
@@ -382,10 +386,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             _logger.LogWarning(ex, "Failed to delete versioned document '{DocumentKey}'.", _key);
             return new DocumentDeleteResult(Succeeded: false, Error: ex);
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
@@ -423,9 +423,22 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             return new DocumentLoadResult<T>(DocumentLoadStatus.ReadFailed, default, Message: ex.Message, Error: ex);
         }
 
+        var result = await ParseLoadedSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        if (PreserveCorruptSnapshot && result.RequiresRecoveryConfirmation)
+        {
+            await TryPreserveSidecarSnapshotAsync(CorruptSidecarKey, snapshot, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private Task<DocumentLoadResult<T>> ParseLoadedSnapshotAsync(
+        StorageSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
         return _parseUtf8 is not null
-            ? await LoadUtf8SnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false)
-            : await LoadTextSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+            ? LoadUtf8SnapshotAsync(snapshot, cancellationToken)
+            : LoadTextSnapshotAsync(snapshot, cancellationToken);
     }
 
     private async Task<DocumentLoadResult<T>> LoadUtf8SnapshotAsync(
@@ -631,7 +644,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
         try
         {
-            rootObject = JsonNode.Parse(utf8Payload, nodeOptions: null, documentOptions: s_migrationJsonOptions) as JsonObject;
+            rootObject = JsonNode.Parse(utf8Payload, nodeOptions: null, documentOptions: _migrationJsonOptions) as JsonObject;
             failure = null;
             return true;
         }
@@ -762,6 +775,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         StorageSnapshot snapshot,
         string? expectedFingerprint,
         bool requireMissing,
+        bool isRecoveryOverwrite,
         CancellationToken cancellationToken)
     {
         try
@@ -775,15 +789,25 @@ public sealed class VersionedDocumentStore<T> : IDisposable
                     : new DocumentSaveResult(DocumentSaveStatus.Conflict);
             }
 
+            StorageSnapshot? existingSnapshot = null;
             if (expectedFingerprint is not null)
             {
-                var conflict = await CheckExpectedFingerprintAsync(expectedFingerprint, cancellationToken)
+                var (conflict, retained) = await CheckExpectedFingerprintWithSnapshotAsync(expectedFingerprint, cancellationToken)
                     .ConfigureAwait(false);
                 if (conflict is not null)
                 {
                     return conflict;
                 }
+
+                existingSnapshot = retained;
             }
+            else if (PreserveBackupSnapshot && !isRecoveryOverwrite)
+            {
+                existingSnapshot = await TryReadExistingSnapshotLockedAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await TryPreserveSidecarBeforeOverwriteAsync(existingSnapshot, isRecoveryOverwrite, cancellationToken)
+                .ConfigureAwait(false);
 
             await _storage.WriteSnapshotAsync(_key, snapshot, cancellationToken).ConfigureAwait(false);
             return new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint);
@@ -795,7 +819,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         }
     }
 
-    private async Task<DocumentSaveResult?> CheckExpectedFingerprintAsync(
+    private async Task<(DocumentSaveResult? Conflict, StorageSnapshot? Retained)> CheckExpectedFingerprintWithSnapshotAsync(
         string expectedFingerprint,
         CancellationToken cancellationToken)
     {
@@ -803,12 +827,12 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             var retained = await _storage.ReadSnapshotAsync(_key, cancellationToken).ConfigureAwait(false);
             return StringComparer.Ordinal.Equals(expectedFingerprint, retained.Fingerprint)
-                ? null
-                : new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: retained.Fingerprint);
+                ? (null, retained)
+                : (new DocumentSaveResult(DocumentSaveStatus.Conflict, Fingerprint: retained.Fingerprint), null);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new DocumentSaveResult(DocumentSaveStatus.Conflict);
+            return (new DocumentSaveResult(DocumentSaveStatus.Conflict), null);
         }
     }
 

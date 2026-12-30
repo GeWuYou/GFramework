@@ -19,19 +19,49 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 /// </summary>
 public class LocalizationSettings : ISettingsData, ICloneable
 {
+    private readonly string _defaultLanguage;
+
+    /// <summary>
+    ///     使用历史默认语言（<c>"简体中文"</c>）初始化本地化设置，保持既有构造与反序列化完全兼容。
+    /// </summary>
+    public LocalizationSettings()
+        : this(options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用可选配置初始化本地化设置，允许项目自定义默认语言与重置目标而不破坏既有默认值契约。
+    /// </summary>
+    /// <param name="options">可选的本地化设置配置；为 <see langword="null" /> 时使用历史默认语言 <c>"简体中文"</c>。</param>
+    public LocalizationSettings(LocalizationSettingsOptions? options)
+    {
+        _defaultLanguage = options is null
+            ? LocalizationSettingsOptions.LegacyDefaultLanguage
+            : options.ResolveDefaultLanguage();
+        Language = _defaultLanguage;
+    }
+
+    /// <summary>
+    ///     获取当前实例配置的默认语言（由构造函数选项确定，默认 <c>"简体中文"</c>）。
+    /// </summary>
+    public string DefaultLanguage => _defaultLanguage;
+
     /// <summary>
     ///     获取或设置当前使用的语言
     /// </summary>
-    /// <value>默认值为"简体中文"</value>
-    public string Language { get; set; } = "简体中文";
+    /// <value>默认值为"简体中文"（或在传入 <see cref="LocalizationSettingsOptions" /> 时为其指定的默认语言）</value>
+    public string Language
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     重置本地化设置到默认状态
-    ///     将Language属性恢复为默认的"简体中文"值
+    ///     将Language属性恢复为当前实例配置的默认语言（默认"简体中文"）
     /// </summary>
     public virtual void Reset()
     {
-        Language = "简体中文";
+        Language = _defaultLanguage;
     }
 
     /// <summary>
@@ -68,7 +98,7 @@ public class LocalizationSettings : ISettingsData, ICloneable
     /// <returns>新的 <see cref="LocalizationSettings" /> 副本。</returns>
     public virtual object Clone()
     {
-        var copy = new LocalizationSettings();
+        var copy = new LocalizationSettings(new LocalizationSettingsOptions { DefaultLanguage = _defaultLanguage });
         copy.LoadFrom(this);
         return copy;
     }

@@ -226,12 +226,33 @@ public sealed class FileStorage : IFileStorage, IDisposable
         if (!Directory.Exists(fullPath))
             return Task.FromResult<IReadOnlyList<string>>([]);
 
-        var files = Directory.GetFiles(fullPath)
-            .Select(Path.GetFileName)
-            .OfType<string>()
-            .Where(name => !string.IsNullOrEmpty(name))
-            .ToList();
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
+        var files = new List<string>();
+        foreach (var entryPath in Directory.GetFiles(fullPath))
+        {
+            var name = Path.GetFileName(entryPath);
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+
+            if (_extension.Length == 0)
+            {
+                files.Add(name);
+                continue;
+            }
+
+            // 仅返回匹配当前存储扩展名的键，并剥离单层后缀，避免调用方回传键时再次拼接扩展名导致双重后缀。
+            if (name.Length > _extension.Length && name.EndsWith(_extension, comparison))
+            {
+                files.Add(name[..^_extension.Length]);
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
         return Task.FromResult<IReadOnlyList<string>>(files);
     }
 

@@ -58,6 +58,12 @@ public sealed class AudioCueDefinition
         get; init;
     }
 
+    /// <summary>获取或设置默认加性音高倍率偏移（默认 <c>0f</c> 表示基准 <c>1.0f</c>，例如 <c>+0.15f</c> 表示中心音高 <c>1.15f</c>）。</summary>
+    public float PitchScaleBias
+    {
+        get; init;
+    }
+
     /// <summary>获取或设置默认分贝增益对称抖动幅度（dB）。</summary>
     public float VolumeJitterDb
     {

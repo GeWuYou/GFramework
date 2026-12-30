@@ -22,7 +22,7 @@ namespace GFramework.Godot.Diagnostics;
 ///     <see cref="ExportBundleAsync" /> 约定在 Godot 主线程调用以便安全采集场景/性能快照，随后将 ZIP 压缩与落盘移交后台线程池并通过
 ///     <c>Callable.CallDeferred</c> 切回主线程回调完成事件。
 /// </remarks>
-public sealed class GodotDiagnosticsCoordinator : IDisposable
+public sealed partial class GodotDiagnosticsCoordinator : IDisposable
 {
     private const int DefaultMaxRetainedSessions = 5;
     private const int DefaultMaxExportedRecentSessions = 2;
@@ -800,6 +800,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             return;
         }
 
+        DetachAllCrashHandlers();
         _journal.Dispose();
     }
 

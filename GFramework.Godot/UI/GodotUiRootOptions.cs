@@ -40,4 +40,9 @@ public sealed class GodotUiRootOptions
     {
         get;
     } = new Dictionary<string, GodotUiRouteScrimOptions>(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     获取或设置常驻玩法覆盖层（<see cref="GodotUiRoot.GetOrCreatePersistentOverlayLayer" />）的默认渲染层级（默认 <c>20</c>）。
+    /// </summary>
+    public int PersistentOverlayLayer { get; set; } = GodotUiRoot.DefaultPersistentOverlayLayer;
 }

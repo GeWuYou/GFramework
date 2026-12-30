@@ -1,8 +1,11 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Game.Input;
+using GFramework.Gameplay.Common.Input;
 
 namespace GFramework.Godot.Input;
 
@@ -62,9 +65,58 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         }
     }
 
+    /// <summary>从 Godot 鼠标按键构造绑定描述符，无需初始化原生引擎。</summary>
+    /// <param name="button">有效的鼠标按键枚举（不能为 <see cref="global::Godot.MouseButton.None" />）。</param>
+    /// <returns>可传给重绑存储的鼠标按键绑定描述。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">鼠标按键未定义或为 <see cref="global::Godot.MouseButton.None" /> 时抛出。</exception>
+    public static InputBindingDescriptor MouseButton(MouseButton button)
+    {
+        if (button == global::Godot.MouseButton.None || !Enum.IsDefined(button))
+        {
+            throw new ArgumentOutOfRangeException(nameof(button));
+        }
+
+        return new InputBindingDescriptor(
+            InputDeviceKind.KeyboardMouse,
+            InputBindingKind.MouseButton,
+            string.Create(CultureInfo.InvariantCulture, $"mouse:{(int)button}"),
+            button.ToString());
+    }
+
+    /// <summary>尝试从输入绑定描述符无损提取 Godot 鼠标按键枚举。</summary>
+    /// <param name="binding">待解析的输入绑定描述符。</param>
+    /// <param name="button">成功时返回对应鼠标按键，否则为 <see cref="global::Godot.MouseButton.None" />。</param>
+    /// <returns>属于合法鼠标按键绑定时返回 <see langword="true" />。</returns>
+    public static bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)
+    {
+        button = global::Godot.MouseButton.None;
+        if (binding is not { DeviceKind: InputDeviceKind.KeyboardMouse, BindingKind: InputBindingKind.MouseButton })
+        {
+            return false;
+        }
+
+        try
+        {
+            var raw = GodotInputBindingCodec.ParseSingleSegment(binding.Code, "mouse");
+            var parsed = (MouseButton)raw;
+            if (parsed == global::Godot.MouseButton.None || !Enum.IsDefined(parsed))
+            {
+                return false;
+            }
+
+            button = parsed;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private readonly IGodotInputMapBackend _backend;
     private readonly InputBindingStore _state;
     private readonly InputDeviceTracker _deviceTracker;
+    private readonly GodotInputDeviceHysteresisTracker _hysteresisTracker;
     private readonly InputRebindOptions? _options;
 
     /// <summary>
@@ -104,13 +156,31 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         _options = options;
         _state = new InputBindingStore(CaptureSnapshotFromBackend(), options);
         _deviceTracker = new InputDeviceTracker();
+        _hysteresisTracker = new GodotInputDeviceHysteresisTracker();
+        _hysteresisTracker.DeviceChanged += OnHysteresisDeviceChanged;
+        _hysteresisTracker.ControllerFamilyChanged += OnHysteresisControllerFamilyChanged;
     }
 
     /// <inheritdoc />
     public event EventHandler? BindingsChanged;
 
+    /// <summary>当经由迟滞追踪器触发的活跃输入设备类型切换时触发。</summary>
+    public event EventHandler<InputDeviceChangedEventArgs>? DeviceChanged;
+
+    /// <summary>当活跃手柄键位提示布局家族（含热插拔变化）变更时触发。</summary>
+    public event EventHandler<ControllerGlyphFamilyChangedEventArgs>? ControllerFamilyChanged;
+
     /// <inheritdoc />
     public InputDeviceContext CurrentDevice => _deviceTracker.CurrentDevice;
+
+    /// <summary>获取当前活跃的手柄键位提示布局家族（Xbox/Steam Deck、PlayStation 或 Nintendo）。</summary>
+    public ControllerGlyphFamily ActiveControllerFamily => _hysteresisTracker.ActiveControllerFamily;
+
+    /// <summary>获取内置的迟滞设备与热插拔手柄布局追踪器。</summary>
+    public GodotInputDeviceHysteresisTracker DeviceHysteresisTracker => _hysteresisTracker;
+
+    /// <summary>获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 <see langword="null" />）。</summary>
+    public InputRebindOptions? RebindOptions => _options;
 
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
@@ -199,11 +269,50 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         return result;
     }
 
+    /// <summary>
+    ///     在指定绑定槽位（主键槽位 <c>0</c> 或次键槽位 <c>&gt;= 1</c>）上执行无重复冲突互换重绑，
+    ///     仅将实际变更的动作同步回底层 Godot <c>InputMap</c>。
+    /// </summary>
+    /// <param name="actionName">目标动作名称。</param>
+    /// <param name="binding">新的输入绑定描述。</param>
+    /// <param name="slotIndex">目标槽位索引（<c>0</c> 表示主绑定，<c>1</c> 表示第一副绑定；默认 <c>0</c>）。</param>
+    /// <param name="swapIfTaken">冲突时是否自动互换；为 <see langword="false" /> 时仅探测冲突并拒绝修改。</param>
+    /// <returns>包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。</returns>
+    public InputRebindResult RebindWithConflictSwap(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex = 0,
+        bool swapIfTaken = true)
+    {
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
+        var result = _state.RebindWithConflictSwap(actionName, binding, slotIndex, swapIfTaken);
+        if (!result.Changed)
+        {
+            return result;
+        }
+
+        ApplyChangedActions(before, _state.ExportSnapshot());
+        ReloadFromBackend();
+        NotifyIfChanged(before);
+        return result;
+    }
+
     /// <inheritdoc />
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
     {
         ReloadFromBackend();
         return _state.ExportOverrides();
+    }
+
+    /// <summary>
+    ///     导出作用域内相对默认基线发生任意槽位变化（包含主绑定与副绑定）的完整绑定列表覆盖表。
+    /// </summary>
+    /// <returns>动作名称到完整绑定列表的只读字典。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()
+    {
+        ReloadFromBackend();
+        return _state.ExportAllSlotOverrides();
     }
 
     /// <inheritdoc />
@@ -214,6 +323,28 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         ReloadFromBackend();
         var before = _state.ExportSnapshot();
         _state.ApplyOverrides(overrides);
+        var after = _state.ExportSnapshot();
+
+        if (!InputBindingStore.AreSnapshotsEqual(before, after))
+        {
+            ApplyChangedActions(before, after);
+            ReloadFromBackend();
+            NotifyIfChanged(before);
+        }
+    }
+
+    /// <summary>
+    ///     应用全槽位（主绑定与副绑定）覆盖表并仅将实际变更的动作增量写回底层 Godot <c>InputMap</c>。
+    /// </summary>
+    /// <param name="slotOverrides">动作名称到完整绑定列表的映射。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="slotOverrides" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(slotOverrides);
+
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
+        _state.ApplyAllSlotOverrides(slotOverrides);
         var after = _state.ExportSnapshot();
 
         if (!InputBindingStore.AreSnapshotsEqual(before, after))
@@ -278,6 +409,54 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     {
         var context = GodotInputBindingCodec.GetDeviceContext(inputEvent);
         _deviceTracker.Update(context);
+    }
+
+    /// <summary>
+    ///     使用带迟滞滤波的规则（摇杆 <c>0.35f</c>、鼠标位移 <c>144px²</c>）从原生输入事件更新活跃设备与手柄布局家族，
+    ///     有效避免摇杆轻微漂移或鼠标微颤导致 UI 图标闪烁。
+    /// </summary>
+    /// <param name="inputEvent">原生输入事件。</param>
+    /// <returns>若触发设备切换或手柄家族变更返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Inspects native Godot InputEvent instances.")]
+    public bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)
+    {
+        var changed = _hysteresisTracker.ProcessInputEvent(inputEvent);
+        if (changed)
+        {
+            _deviceTracker.Update(_hysteresisTracker.CurrentDevice);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    ///     转发手柄热插拔事件以同步已连接手柄的控制器布局家族并在必要时触发 <see cref="ControllerFamilyChanged" />。
+    /// </summary>
+    /// <param name="device">手柄设备索引。</param>
+    /// <param name="connected">连接为 <see langword="true" />，断开为 <see langword="false" />。</param>
+    /// <param name="joyName">可选手柄展示名称。</param>
+    /// <param name="joyGuid">可选手柄 SDL GUID。</param>
+    public void NotifyJoyConnectionChanged(long device, bool connected, string? joyName = null, string? joyGuid = null)
+    {
+        _hysteresisTracker.HandleJoyConnectionChanged(device, connected, joyName, joyGuid);
+    }
+
+    /// <summary>
+    ///     订阅 Godot <c>Input.JoyConnectionChanged</c> 信号以自动跟踪手柄热插拔布局家族，返回释放时自动退订的句柄。
+    /// </summary>
+    /// <returns>退订句柄。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Subscribes to live Godot Input.JoyConnectionChanged signal.")]
+    public IDisposable AttachJoyConnectionChanged() => _hysteresisTracker.AttachJoyConnectionChanged();
+
+    private void OnHysteresisDeviceChanged(object? sender, InputDeviceChangedEventArgs args)
+    {
+        _deviceTracker.Update(args.Device);
+        DeviceChanged?.Invoke(this, args);
+    }
+
+    private void OnHysteresisControllerFamilyChanged(object? sender, ControllerGlyphFamilyChangedEventArgs args)
+    {
+        ControllerFamilyChanged?.Invoke(this, args);
     }
 
     private void ApplyActionBindings(InputActionBinding actionBinding)

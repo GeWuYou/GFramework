@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using GFramework.Core.Abstractions.Localization;
 
 namespace GFramework.Godot.Typography;
@@ -9,21 +10,41 @@ namespace GFramework.Godot.Typography;
 /// <summary>
 ///     语言感知的 Godot 字体回退栈协调器：
 ///     按当前语言代码重排 <see cref="FontVariation" /> 的主字体与回退链顺序（就地更新而不破坏已绑定主题引用与 OpenType 字重轴），
+///     维护统一的文字缩放倍率与控件安全生命周期（支持 <see cref="LabelSettings" /> 隔离克隆与可卸载信号追踪），
 ///     并可选订阅 <see cref="ILocalizationService.LocaleChanged" /> 自动同步。
 /// </summary>
 public sealed class GodotLocaleFontStack : IDisposable
 {
+    private const float MinTextScale = 0.75f;
+    private const float MaxTextScale = 1.75f;
+
     private readonly List<VariationBinding> _bindings = [];
-    private readonly List<FontScaleBinding> _scaleBindings = [];
+    private readonly ConditionalWeakTable<Control, FontScaleBinding> _scaleControlTable = [];
+    private readonly Dictionary<ulong, FontScaleBinding> _scaleBindings = [];
     private ILocalizationService? _localization;
     private string _currentLocale = string.Empty;
     private bool _hasSyncedLocale;
+    private bool _disposed;
 
     /// <summary>获取最近一次应用的语言代码。</summary>
     public string CurrentLocale => _currentLocale;
 
     /// <summary>获取最近一次应用的文字缩放倍率（默认 <c>1.0f</c>）。</summary>
     public float CurrentTextScale { get; private set; } = 1.0f;
+
+    /// <summary>获取当前已追踪的文字缩放目标控件数量。</summary>
+    public int TrackedScaleTargetCount => _scaleBindings.Count;
+
+    /// <summary>
+    ///     当 <see cref="SyncLocale" /> 完成一次语言栈同步后触发，参数为规范化后的语言代码。
+    ///     可供 <see cref="GodotTextScaleCoordinator{TRole, TPreset}" /> 订阅以刷新活跃主题与控件字体。
+    /// </summary>
+    public event EventHandler<GodotLocaleSyncedEventArgs>? LocaleSynced;
+
+    /// <summary>
+    ///     当 <see cref="ApplyTextScale" /> 或 <see cref="SetTextScale" /> 实际改变 <see cref="CurrentTextScale" /> 后触发。
+    /// </summary>
+    public event EventHandler<GodotTextScaleChangedEventArgs>? TextScaleChanged;
 
     /// <summary>按基字号与缩放倍率计算夹取后的整数像素字号（纯托管静态方法，便于单元测试）。</summary>
     /// <param name="baseSize">基准字号（像素）。</param>
@@ -39,6 +60,14 @@ public sealed class GodotLocaleFontStack : IDisposable
         var safeScale = float.IsFinite(scale) && scale > 0f ? scale : 1.0f;
         return Math.Clamp((int)MathF.Round(safeBase * safeScale, MidpointRounding.AwayFromZero), lo, hi);
     }
+
+    /// <summary>按当前 <see cref="CurrentTextScale" /> 计算给定基准字号的缩放后整数像素字号。</summary>
+    /// <param name="baseSize">1.0x 基准像素字号。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    /// <returns>缩放并夹取后的目标像素字号。</returns>
+    public int ResolveScaledFontSize(int baseSize, int minSize = 10, int maxSize = 96) =>
+        ComputeScaledFontSize(baseSize, CurrentTextScale, minSize, maxSize);
 
     /// <summary>将语言代码归一为规范的主语言家族标识（如 <c>zh_CN</c> -&gt; <c>zh</c>，<c>en-US</c> -&gt; <c>en</c>）。</summary>
     /// <param name="locale">输入语言代码。</param>
@@ -87,6 +116,33 @@ public sealed class GodotLocaleFontStack : IDisposable
         }
 
         return defaultOrder;
+    }
+
+    /// <summary>
+    ///     按当前已同步语言解析并返回第一个成功加载的字体资源；无可用资源时返回 <see langword="null" />。
+    /// </summary>
+    /// <param name="defaultOrder">默认字体资源路径顺序。</param>
+    /// <param name="localeOverrides">可选语言覆盖映射表。</param>
+    /// <param name="fontLoader">可选字体加载委托；为空时使用 <see cref="ResourceLoader.Load{T}" />。</param>
+    /// <returns>首个成功加载的字体实例，或 <see langword="null" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Loads Godot Font resources via ResourceLoader by default.")]
+    public Font? ResolvePrimaryFont(
+        IReadOnlyList<string> defaultOrder,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? localeOverrides = null,
+        Func<string, Font?>? fontLoader = null)
+    {
+        ArgumentNullException.ThrowIfNull(defaultOrder);
+        var loader = fontLoader ?? LoadFontResource;
+        var paths = ResolveFallbackOrder(_currentLocale, defaultOrder, localeOverrides);
+        for (var i = 0; i < paths.Count; i++)
+        {
+            if (loader(paths[i]) is { } font)
+            {
+                return font;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -140,7 +196,7 @@ public sealed class GodotLocaleFontStack : IDisposable
         _localization = null;
     }
 
-    /// <summary>按指定语言代码立即同步所有已注册字体槽位；对尚未成功应用的槽位保留同语言重试能力。</summary>
+    /// <summary>按指定语言代码立即同步所有已注册字体槽位；对尚未成功应用的槽位保留同语言重试能力，并在完成后触发 <see cref="LocaleSynced" />。</summary>
     /// <param name="locale">目标语言代码。</param>
     public void SyncLocale(string locale)
     {
@@ -169,60 +225,185 @@ public sealed class GodotLocaleFontStack : IDisposable
                 binding.SyncedLocale = normalized;
             }
         }
+
+        LocaleSynced?.Invoke(this, new GodotLocaleSyncedEventArgs(normalized));
     }
 
     /// <summary>
-    ///     注册一个接受统一文字缩放管理的控件及其基准字号，后续调用 <see cref="ApplyTextScale" /> 时自动更新其 <c>font_size</c> 主题覆写。
+    ///     注册一个接受统一文字缩放管理的控件及其基准字号，后续调用 <see cref="ApplyTextScale" /> 时自动更新其字号覆写（兼容 <see cref="LabelSettings" /> 隔离克隆）。
+    ///     重复注册同一控件将就地更新基准字号而不会重复绑定信号。
     /// </summary>
     /// <param name="control">目标控件（如 <see cref="Label" />、<see cref="Button" /> 或 <see cref="RichTextLabel" />）。</param>
     /// <param name="baseFontSize">1.0x 时的基准字号（像素）。</param>
-    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides and signals.")]
     public void RegisterFontScaleTarget(Control control, int baseFontSize)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentOutOfRangeException.ThrowIfLessThan(baseFontSize, 1);
 
-        _scaleBindings.Add(new FontScaleBinding(new WeakReference<Control>(control), baseFontSize));
-        ApplyFontSizeOverride(control, ComputeScaledFontSize(baseFontSize, CurrentTextScale));
+        var id = control.GetInstanceId();
+        var binding = _scaleControlTable.GetValue(control, c => new FontScaleBinding(this, c, id));
+        binding.BaseFontSize = baseFontSize;
+        _scaleBindings[id] = binding;
+        binding.AttachSignals(control);
+
+        ApplyFontSizeOverride(control, binding, ComputeScaledFontSize(baseFontSize, CurrentTextScale));
+    }
+
+    /// <summary>
+    ///     注销指定控件的文字缩放追踪并解除其 <see cref="Node.TreeExiting" /> 信号订阅。
+    /// </summary>
+    /// <param name="control">先前注册的控件。</param>
+    /// <returns>存在并成功注销返回 <see langword="true" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Detaches live Godot Control signals.")]
+    public bool UnregisterFontScaleTarget(Control control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        var removed = false;
+        if (_scaleControlTable.TryGetValue(control, out var binding))
+        {
+            removed = _scaleBindings.Remove(binding.InstanceId);
+            binding.DetachSignals(control);
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    ///     更新全局文字缩放倍率，并可选立即同步所有已注册控件（纯单元测试可传 <paramref name="applyToControls" /> = <see langword="false" />）。
+    /// </summary>
+    /// <param name="textScale">目标文字缩放倍率（夹取至 <c>[0.75, 1.75]</c>）。</param>
+    /// <param name="applyToControls">是否同步更新已注册 Godot 控件的字号覆写。</param>
+    public void SetTextScale(float textScale, bool applyToControls = true)
+    {
+        var clamped = float.IsFinite(textScale) ? Math.Clamp(textScale, MinTextScale, MaxTextScale) : 1.0f;
+        var changed = MathF.Abs(CurrentTextScale - clamped) > 0.0001f;
+        CurrentTextScale = clamped;
+
+        if (applyToControls && _scaleBindings.Count > 0)
+        {
+            RefreshScaleTargets();
+        }
+
+        if (changed)
+        {
+            TextScaleChanged?.Invoke(this, new GodotTextScaleChangedEventArgs(CurrentTextScale));
+        }
     }
 
     /// <summary>按给定缩放倍率同步更新所有已注册控件的字号覆写。</summary>
     /// <param name="textScale">目标文字缩放倍率（夹取至 <c>[0.75, 1.75]</c>）。</param>
-    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
-    public void ApplyTextScale(float textScale)
+    public void ApplyTextScale(float textScale) => SetTextScale(textScale, applyToControls: true);
+
+    /// <inheritdoc />
+    public void Dispose()
     {
-        CurrentTextScale = float.IsFinite(textScale) ? Math.Clamp(textScale, 0.75f, 1.75f) : 1.0f;
-        for (var i = _scaleBindings.Count - 1; i >= 0; i--)
+        if (_disposed)
         {
-            var binding = _scaleBindings[i];
+            return;
+        }
+
+        _disposed = true;
+        Unbind();
+        DetachAllScaleBindings();
+        _bindings.Clear();
+        LocaleSynced = null;
+        TextScaleChanged = null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    private void RefreshScaleTargets()
+    {
+        List<ulong>? staleIds = null;
+        foreach (var (id, binding) in _scaleBindings)
+        {
             if (!binding.ControlRef.TryGetTarget(out var control) || !GodotObject.IsInstanceValid(control))
             {
-                _scaleBindings.RemoveAt(i);
+                staleIds ??= [];
+                staleIds.Add(id);
                 continue;
             }
 
-            ApplyFontSizeOverride(control, ComputeScaledFontSize(binding.BaseFontSize, CurrentTextScale));
+            ApplyFontSizeOverride(control, binding, ComputeScaledFontSize(binding.BaseFontSize, CurrentTextScale));
+        }
+
+        if (staleIds is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < staleIds.Count; i++)
+        {
+            _scaleBindings.Remove(staleIds[i]);
         }
     }
 
-    private static void ApplyFontSizeOverride(Control control, int size)
+    [ExcludeFromCodeCoverage(Justification = "Detaches live Godot Control signals on disposal.")]
+    private void DetachAllScaleBindings()
     {
+        if (_scaleBindings.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var binding in _scaleBindings.Values)
+        {
+            if (binding.ControlRef.TryGetTarget(out var control) && GodotObject.IsInstanceValid(control))
+            {
+                binding.DetachSignals(control);
+            }
+        }
+
+        _scaleBindings.Clear();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control and LabelSettings native resources.")]
+    private static void ApplyFontSizeOverride(Control control, FontScaleBinding binding, int size)
+    {
+        if (control is Label { LabelSettings: { } existingSettings } label)
+        {
+            var isOwned = binding.OwnedLabelSettings is not null &&
+                          binding.OwnedLabelSettings.TryGetTarget(out var owned) &&
+                          ReferenceEquals(owned, existingSettings);
+            var action = GodotTextScaleCoordinator.DecideLabelSettingsAction(hasLabelSettings: true, isOwned);
+            var targetSettings = existingSettings;
+            if (action == GodotLabelSettingsAction.CloneAndMutate &&
+                existingSettings.Duplicate() is LabelSettings cloned)
+            {
+                label.LabelSettings = cloned;
+                binding.OwnedLabelSettings = new WeakReference<LabelSettings>(cloned);
+                targetSettings = cloned;
+            }
+
+            targetSettings.FontSize = size;
+        }
+
         if (control is RichTextLabel)
         {
-            control.AddThemeFontSizeOverride("normal_font_size", size);
-            control.AddThemeFontSizeOverride("bold_font_size", size);
-            control.AddThemeFontSizeOverride("italics_font_size", size);
-            control.AddThemeFontSizeOverride("bold_italics_font_size", size);
-            control.AddThemeFontSizeOverride("mono_font_size", size);
+            for (var i = 0; i < ThemeKeys.RichTextFontSizeNames.Length; i++)
+            {
+                control.AddThemeFontSizeOverride(ThemeKeys.RichTextFontSizeNames[i], size);
+            }
         }
         else
         {
-            control.AddThemeFontSizeOverride("font_size", size);
+            control.AddThemeFontSizeOverride(ThemeKeys.FontSizeName, size);
         }
     }
 
-    /// <inheritdoc />
-    public void Dispose() => Unbind();
+    private static class ThemeKeys
+    {
+        public static readonly StringName FontSizeName = new("font_size");
+
+        public static readonly StringName[] RichTextFontSizeNames =
+        [
+            new("normal_font_size"),
+            new("bold_font_size"),
+            new("italics_font_size"),
+            new("bold_italics_font_size"),
+            new("mono_font_size"),
+        ];
+    }
 
     private void OnLocaleChanged(object? sender, LocaleChangedEventArgs e) => SyncLocale(e.CurrentLocale);
 
@@ -284,11 +465,98 @@ public sealed class GodotLocaleFontStack : IDisposable
         return true;
     }
 
-    private sealed class FontScaleBinding(WeakReference<Control> controlRef, int baseFontSize)
+    private sealed class FontScaleBinding
     {
-        public WeakReference<Control> ControlRef { get; } = controlRef;
+        private readonly WeakReference<GodotLocaleFontStack> _ownerRef;
+        private readonly Action _onTreeExiting;
+        private readonly Action _onTreeEntered;
+        private bool _signalsBound;
 
-        public int BaseFontSize { get; } = baseFontSize;
+        public FontScaleBinding(GodotLocaleFontStack owner, Control control, ulong instanceId)
+        {
+            _ownerRef = new WeakReference<GodotLocaleFontStack>(owner);
+            ControlRef = new WeakReference<Control>(control);
+            InstanceId = instanceId;
+            _onTreeExiting = HandleTreeExiting;
+            _onTreeEntered = HandleTreeEntered;
+        }
+
+        public WeakReference<Control> ControlRef
+        {
+            get;
+        }
+
+        public ulong InstanceId
+        {
+            get;
+        }
+
+        public int BaseFontSize { get; set; } = 16;
+
+        public WeakReference<LabelSettings>? OwnedLabelSettings
+        {
+            get; set;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Attaches live Godot Node lifecycle signals.")]
+        public void AttachSignals(Control control)
+        {
+            if (_signalsBound)
+            {
+                return;
+            }
+
+            _signalsBound = true;
+            control.TreeExiting += _onTreeExiting;
+            control.TreeEntered += _onTreeEntered;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Detaches live Godot Node lifecycle signals.")]
+        public void DetachSignals(Control control)
+        {
+            if (!_signalsBound)
+            {
+                return;
+            }
+
+            _signalsBound = false;
+            control.TreeExiting -= _onTreeExiting;
+            control.TreeEntered -= _onTreeEntered;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Handles live Godot Node TreeExiting signal.")]
+        private void HandleTreeExiting()
+        {
+            var hasOwner = _ownerRef.TryGetTarget(out var owner) && !owner._disposed;
+            if (hasOwner)
+            {
+                owner!._scaleBindings.Remove(InstanceId);
+            }
+
+            if (ControlRef.TryGetTarget(out var control) && GodotObject.IsInstanceValid(control) &&
+                (!hasOwner || control.IsQueuedForDeletion()))
+            {
+                DetachSignals(control);
+            }
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Handles live Godot Node TreeEntered signal.")]
+        private void HandleTreeEntered()
+        {
+            if (!ControlRef.TryGetTarget(out var control) || !GodotObject.IsInstanceValid(control))
+            {
+                return;
+            }
+
+            if (!_ownerRef.TryGetTarget(out var owner) || owner._disposed)
+            {
+                DetachSignals(control);
+                return;
+            }
+
+            owner._scaleBindings[InstanceId] = this;
+            ApplyFontSizeOverride(control, this, ComputeScaledFontSize(BaseFontSize, owner.CurrentTextScale));
+        }
     }
 
     private sealed class VariationBinding(

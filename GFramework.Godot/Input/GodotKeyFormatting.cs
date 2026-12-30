@@ -114,6 +114,117 @@ public static class GodotKeyFormatting
         _ => button.ToString(),
     };
 
+    /// <summary>将 Godot 鼠标按键枚举格式化为超紧凑键帽标签（如 <c>LMB</c>、<c>MW↑</c>、<c>MB4</c>），适合窄徽章或 HUD 提示条。</summary>
+    /// <param name="button">Godot 鼠标按键枚举。</param>
+    /// <param name="unboundText">未知或无按键时的占位文本。</param>
+    /// <returns>紧凑鼠标按键标签。</returns>
+    public static string FormatMouseButtonCompact(MouseButton button, string unboundText = "") => button switch
+    {
+        MouseButton.None => unboundText,
+        MouseButton.Left => "LMB",
+        MouseButton.Right => "RMB",
+        MouseButton.Middle => "MMB",
+        MouseButton.WheelUp => "MW↑",
+        MouseButton.WheelDown => "MW↓",
+        MouseButton.WheelLeft => "MW←",
+        MouseButton.WheelRight => "MW→",
+        MouseButton.Xbutton1 => "MB4",
+        MouseButton.Xbutton2 => "MB5",
+        _ => button.ToString(),
+    };
+
+    /// <summary>将 Godot 逻辑键码格式化为超紧凑键帽标签（如 <c>SPC</c>、<c>ESC</c>、<c>BKSP</c>、<c>ENT</c>），适合固定宽度的图标键帽。</summary>
+    /// <param name="key">Godot 逻辑键码。</param>
+    /// <param name="unboundText">无按键时的占位文本。</param>
+    /// <returns>紧凑键帽标签。</returns>
+    public static string FormatKeyCompact(Key key, string unboundText = "") =>
+        FormatKeyCompact(key, unboundText, static k => OS.GetKeycodeString(k));
+
+    /// <summary>使用可替换键名解析器将逻辑键码格式化为超紧凑键帽标签（便于无原生宿主单元测试）。</summary>
+    /// <param name="key">Godot 逻辑键码。</param>
+    /// <param name="unboundText">未绑定占位文本。</param>
+    /// <param name="nativeNameResolver">原生键名解析委托。</param>
+    /// <returns>紧凑键帽标签。</returns>
+    internal static string FormatKeyCompact(Key key, string unboundText, Func<Key, string> nativeNameResolver)
+    {
+        if (key == Key.None)
+        {
+            return unboundText;
+        }
+
+        return key switch
+        {
+            Key.Escape => "ESC",
+            Key.Space => "SPC",
+            Key.Tab => "TAB",
+            Key.Enter or Key.KpEnter => "ENT",
+            Key.Backspace => "BKSP",
+            Key.Delete => "DEL",
+            Key.Insert => "INS",
+            Key.Home => "HOME",
+            Key.End => "END",
+            Key.Pageup => "PGUP",
+            Key.Pagedown => "PGDN",
+            Key.Shift => "SHF",
+            Key.Ctrl => "CTRL",
+            Key.Alt => "ALT",
+            Key.Meta => "META",
+            >= Key.Kp0 and <= Key.Kp9 => string.Create(CultureInfo.InvariantCulture, $"N{(int)(key - Key.Kp0)}"),
+            _ => FormatKey(key, unboundText, nativeNameResolver),
+        };
+    }
+
+    /// <summary>将主逻辑键码与修饰键组合格式化为紧凑快捷键标签（如 <c>"C+S+K"</c> 或 <c>"CTRL+SPC"</c>）。</summary>
+    /// <param name="key">主逻辑键码。</param>
+    /// <param name="modifiers">修饰键掩码。</param>
+    /// <param name="unboundText">未绑定占位文本。</param>
+    /// <returns>紧凑组合键标签。</returns>
+    public static string FormatKeyComboCompact(Key key, KeyModifierMask modifiers, string unboundText = "") =>
+        FormatKeyComboCompact(key, modifiers, unboundText, static k => OS.GetKeycodeString(k));
+
+    /// <summary>使用可替换键名解析器格式化紧凑组合键标签（便于无原生宿主单元测试）。</summary>
+    /// <param name="key">主逻辑键码。</param>
+    /// <param name="modifiers">修饰键掩码。</param>
+    /// <param name="unboundText">未绑定占位文本。</param>
+    /// <param name="nativeNameResolver">原生键名解析委托。</param>
+    /// <returns>紧凑组合键标签。</returns>
+    internal static string FormatKeyComboCompact(
+        Key key,
+        KeyModifierMask modifiers,
+        string unboundText,
+        Func<Key, string> nativeNameResolver)
+    {
+        var baseLabel = FormatKeyCompact(key, unboundText, nativeNameResolver);
+        if (key == Key.None || modifiers == (KeyModifierMask)0)
+        {
+            return baseLabel;
+        }
+
+        var parts = new List<string>(5);
+        if (modifiers.HasFlag(KeyModifierMask.MaskCtrl))
+        {
+            parts.Add("CTRL");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskAlt))
+        {
+            parts.Add("ALT");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskShift))
+        {
+            parts.Add("SHF");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskMeta))
+        {
+            parts.Add("META");
+        }
+
+        parts.Add(baseLabel);
+        return string.Join('+', parts);
+    }
+
     /// <summary>
     ///     使用可替换的键名解析委托格式化逻辑键码（供无原生宿主环境的单元测试复用）。
     /// </summary>

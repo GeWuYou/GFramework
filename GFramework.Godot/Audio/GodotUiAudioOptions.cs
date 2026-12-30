@@ -67,4 +67,31 @@ public sealed class GodotUiAudioOptions
     ///     获取或设置标识按钮拥有自定义点击音效的节点元数据键，默认 <c>"_gf_custom_audio_click"</c>。
     /// </summary>
     public string CustomClickMetaKey { get; set; } = "_gf_custom_audio_click";
+
+    /// <summary>
+    ///     获取或设置在按钮触发 <see cref="Node.TreeExiting" /> 时是否自动解绑所有信号处理器并清理绑定标记，默认 <see langword="true" />。
+    ///     设为 <see langword="false" /> 时仅在按钮标记为待释放（<c>Node.IsQueuedForDeletion</c>）或显式调用
+    ///     <see cref="GodotUiAudioBinder.DetachButton" /> / <see cref="IDisposable.Dispose" /> 时解绑。
+    /// </summary>
+    public bool AutoDetachOnTreeExiting { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置按钮级自定义点击音效键的节点元数据键，默认 <c>"_gf_audio_click_cue"</c>。
+    /// </summary>
+    public string ClickCueMetaKey { get; set; } = "_gf_audio_click_cue";
+
+    /// <summary>
+    ///     获取或设置按钮级自定义悬停音效键的节点元数据键，默认 <c>"_gf_audio_hover_cue"</c>。
+    /// </summary>
+    public string HoverCueMetaKey { get; set; } = "_gf_audio_hover_cue";
+
+    /// <summary>
+    ///     获取或设置按钮级自定义焦点音效键的节点元数据键，默认 <c>"_gf_audio_focus_cue"</c>。
+    /// </summary>
+    public string FocusCueMetaKey { get; set; } = "_gf_audio_focus_cue";
+
+    /// <summary>
+    ///     获取或设置按钮级自定义禁用点击音效键的节点元数据键，默认 <c>"_gf_audio_disabled_cue"</c>。
+    /// </summary>
+    public string DisabledClickCueMetaKey { get; set; } = "_gf_audio_disabled_cue";
 }

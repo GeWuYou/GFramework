@@ -14,24 +14,59 @@ namespace GFramework.Godot.UI;
 public static class GodotUiLayoutMeasure
 {
     /// <summary>
-    ///     按目标宽度同步测量 <see cref="RichTextLabel" /> 的内容高度，避免隐藏或刚赋值时取到过期高度。
+    ///     按目标宽度通过两趟无棘轮（zero-ratchet）收敛策略同步测量 <see cref="RichTextLabel" /> 的内容高度，
+    ///     消除隐藏态、初次赋值或宽度由窄变宽时残留 <c>CustomMinimumSize.Y</c> 引起的高度只增不减棘轮现象。
     /// </summary>
     /// <param name="label">目标富文本标签。</param>
     /// <param name="width">目标排版宽度（像素）。</param>
     /// <param name="minHeight">返回高度下限（像素）。</param>
-    /// <returns>不小于 <paramref name="minHeight" /> 的内容高度（像素）。</returns>
+    /// <returns>不小于 <paramref name="minHeight" /> 的收敛内容高度（像素）。</returns>
     public static float MeasureRichTextHeightForWidth(RichTextLabel label, float width, float minHeight = 0f)
     {
         ArgumentNullException.ThrowIfNull(label);
-        if (!label.IsInsideTree() || width <= 0.5f)
+        if (!GodotObject.IsInstanceValid(label) || !label.IsInsideTree() || width <= 0.5f)
         {
             return minHeight;
         }
 
         var safeWidth = MathF.Max(1f, width);
-        label.Size = new Vector2(safeWidth, label.Size.Y);
-        var contentHeight = MathF.Max(label.GetContentHeight(), label.GetCombinedMinimumSize().Y);
-        return MathF.Max(minHeight, MathF.Ceiling(contentHeight));
+        var previousCustomMin = label.CustomMinimumSize;
+        if (previousCustomMin.Y > 0f)
+        {
+            // 先清除历史竖向最小尺寸，防止 GetContentHeight / 布局缓存沿用旧的过高棘轮值。
+            label.CustomMinimumSize = new Vector2(previousCustomMin.X, 0f);
+        }
+
+        // 第一趟：在目标宽度下将高度复位为 0 触发完整重排。
+        label.Size = new Vector2(safeWidth, 0f);
+        var pass1Height = label.GetContentHeight();
+
+        // 第二趟：按首趟收敛高度重新稳定排版（解决带滚动条/段落重折在单趟下未收敛的问题）。
+        label.Size = new Vector2(safeWidth, MathF.Max(1f, pass1Height));
+        var pass2Height = label.GetContentHeight();
+        var converged = ComputeConvergedRichTextHeight(pass1Height, pass2Height, minHeight);
+        label.Size = new Vector2(safeWidth, MathF.Max(1f, converged));
+        return converged;
+    }
+
+    /// <summary>
+    ///     根据两趟测量得到的 <see cref="RichTextLabel" /> 内容高度计算无棘轮收敛高度（纯托管数学函数）。
+    ///     当第二趟返回有效高度时优先采纳第二趟结果（允许从过高的首趟估算自然收缩），否则回退首趟高度并应用 <paramref name="minHeight" />。
+    /// </summary>
+    /// <param name="pass1ContentHeight">第一趟重排后测得的内容高度（像素）。</param>
+    /// <param name="pass2ContentHeight">第二趟稳定后测得的内容高度（像素）。</param>
+    /// <param name="minHeight">允许的最小返回高度（像素，默认 <c>0f</c>）。</param>
+    /// <returns>向上取整的收敛内容高度（像素）。</returns>
+    public static float ComputeConvergedRichTextHeight(
+        float pass1ContentHeight,
+        float pass2ContentHeight,
+        float minHeight = 0f)
+    {
+        var safeMin = float.IsFinite(minHeight) ? MathF.Max(0f, minHeight) : 0f;
+        var safePass1 = float.IsFinite(pass1ContentHeight) && pass1ContentHeight > 0f ? pass1ContentHeight : 0f;
+        var safePass2 = float.IsFinite(pass2ContentHeight) && pass2ContentHeight > 0f ? pass2ContentHeight : 0f;
+        var resolved = safePass2 > 0f ? safePass2 : safePass1;
+        return MathF.Max(safeMin, MathF.Ceiling(resolved));
     }
 
     /// <summary>
@@ -69,17 +104,69 @@ public static class GodotUiLayoutMeasure
         float margin = 8f,
         float gap = 6f)
     {
-        var safeMargin = MathF.Max(0f, margin);
-        var safeGap = MathF.Max(0f, gap);
-        var maxWidth = MathF.Max(1f, viewportRect.Size.X - (safeMargin * 2f));
-        var maxHeight = MathF.Max(1f, viewportRect.Size.Y - (safeMargin * 2f));
-        var width = Math.Clamp(MathF.Max(1f, contentSize.X), 1f, maxWidth);
-        var height = Math.Clamp(MathF.Max(1f, contentSize.Y), 1f, maxHeight);
+        var safeMargin = float.IsFinite(margin) ? MathF.Max(0f, margin) : 0f;
+        return ComputeClampedPopoverRectCore(
+            anchorRect,
+            contentSize,
+            viewportRect,
+            placement,
+            safeMargin,
+            safeMargin,
+            safeMargin,
+            safeMargin,
+            gap);
+    }
 
-        var minX = viewportRect.Position.X + safeMargin;
-        var maxX = MathF.Max(minX, viewportRect.End.X - safeMargin - width);
-        var minY = viewportRect.Position.Y + safeMargin;
-        var maxY = MathF.Max(minY, viewportRect.End.Y - safeMargin - height);
+    /// <summary>
+    ///     按指定停靠方向与逐边安全区留白（<see cref="SafeAreaInsets" />）计算锚定浮层矩形，
+    ///     空间不足时沿对应轴自动翻转并严格夹取在逐边安全区内（纯托管数学函数）。
+    /// </summary>
+    /// <param name="anchorRect">锚点控件全局矩形。</param>
+    /// <param name="contentSize">浮层内容尺寸。</param>
+    /// <param name="viewportRect">可视视口矩形。</param>
+    /// <param name="placement">首选停靠方向与自动翻转策略。</param>
+    /// <param name="viewportInsets">四边独立安全区边距（左、上、右、下像素）。</param>
+    /// <param name="gap">浮层与锚点之间的间距（像素，默认 <c>6f</c>）。</param>
+    /// <returns>位于逐边安全区内的浮层矩形。</returns>
+    public static Rect2 ComputeClampedPopoverRect(
+        Rect2 anchorRect,
+        Vector2 contentSize,
+        Rect2 viewportRect,
+        PopoverPlacement placement,
+        SafeAreaInsets viewportInsets,
+        float gap = 6f) =>
+        ComputeClampedPopoverRectCore(
+            anchorRect,
+            contentSize,
+            viewportRect,
+            placement,
+            Math.Max(0, viewportInsets.Left),
+            Math.Max(0, viewportInsets.Top),
+            Math.Max(0, viewportInsets.Right),
+            Math.Max(0, viewportInsets.Bottom),
+            gap);
+
+    private static Rect2 ComputeClampedPopoverRectCore(
+        Rect2 anchorRect,
+        Vector2 contentSize,
+        Rect2 viewportRect,
+        PopoverPlacement placement,
+        float insetLeft,
+        float insetTop,
+        float insetRight,
+        float insetBottom,
+        float gap)
+    {
+        var safeGap = float.IsFinite(gap) ? MathF.Max(0f, gap) : 0f;
+        var maxWidth = MathF.Max(1f, viewportRect.Size.X - insetLeft - insetRight);
+        var maxHeight = MathF.Max(1f, viewportRect.Size.Y - insetTop - insetBottom);
+        var width = Math.Clamp(float.IsFinite(contentSize.X) ? MathF.Max(1f, contentSize.X) : 1f, 1f, maxWidth);
+        var height = Math.Clamp(float.IsFinite(contentSize.Y) ? MathF.Max(1f, contentSize.Y) : 1f, 1f, maxHeight);
+
+        var minX = viewportRect.Position.X + insetLeft;
+        var maxX = MathF.Max(minX, viewportRect.End.X - insetRight - width);
+        var minY = viewportRect.Position.Y + insetTop;
+        var maxY = MathF.Max(minY, viewportRect.End.Y - insetBottom - height);
 
         if (placement is PopoverPlacement.LeftOrRight or PopoverPlacement.RightOrLeft)
         {
@@ -161,7 +248,30 @@ public static class GodotUiLayoutMeasure
     }
 
     /// <summary>
-    ///     解析控件所在视口的逻辑 UI 尺寸（自动考虑 <see cref="Window.ContentScaleFactor" />，避免物理像素与逻辑像素混用）。
+    ///     计算在视口逐边安全区内居中且受约束的模态弹窗矩形（纯托管数学函数）。
+    /// </summary>
+    /// <param name="viewportSize">视口像素尺寸。</param>
+    /// <param name="preferredSize">期望弹窗尺寸。</param>
+    /// <param name="viewportInsets">四边独立安全区留白（像素）。</param>
+    /// <returns>在安全区内居中并夹取后的模态弹窗矩形。</returns>
+    public static Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, SafeAreaInsets viewportInsets)
+    {
+        var left = Math.Max(0, viewportInsets.Left);
+        var top = Math.Max(0, viewportInsets.Top);
+        var right = Math.Max(0, viewportInsets.Right);
+        var bottom = Math.Max(0, viewportInsets.Bottom);
+        var maxW = MathF.Max(1f, viewportSize.X - left - right);
+        var maxH = MathF.Max(1f, viewportSize.Y - top - bottom);
+        var w = Math.Clamp(MathF.Max(1f, preferredSize.X), 1f, maxW);
+        var h = Math.Clamp(MathF.Max(1f, preferredSize.Y), 1f, maxH);
+        var x = left + ((maxW - w) * 0.5f);
+        var y = top + ((maxH - h) * 0.5f);
+        return new Rect2(x, y, w, h);
+    }
+
+    /// <summary>
+    ///     解析控件所在视口的逻辑 UI 尺寸（自动区分 <see cref="SubViewport" /> 与 <see cref="Window" />，
+    ///     避免嵌套 <see cref="SubViewport" /> 误用宿主 <see cref="Window.Size" /> 与 <see cref="Window.ContentScaleFactor" />）。
     /// </summary>
     /// <param name="control">场景树中的参考控件。</param>
     /// <returns>逻辑视口尺寸；未入树或不可用时返回 <see cref="Vector2.Zero" />。</returns>
@@ -175,10 +285,37 @@ public static class GodotUiLayoutMeasure
 
         var viewport = control.GetViewport();
         var visibleRectSize = viewport?.GetVisibleRect().Size ?? Vector2.Zero;
+        if (viewport is SubViewport subViewport && GodotObject.IsInstanceValid(subViewport))
+        {
+            return ComputeLogicalViewportSize(visibleRectSize, subViewport.Size, contentScaleFactor: 1f, isSubViewport: true);
+        }
+
         var window = viewport as Window ?? control.GetWindow();
         var windowSize = window is not null && GodotObject.IsInstanceValid(window) ? window.Size : Vector2I.Zero;
         var scaleFactor = window is not null && GodotObject.IsInstanceValid(window) ? window.ContentScaleFactor : 1f;
-        return ComputeLogicalViewportSize(visibleRectSize, windowSize, scaleFactor);
+        return ComputeLogicalViewportSize(visibleRectSize, windowSize, scaleFactor, isSubViewport: false);
+    }
+
+    /// <summary>
+    ///     解析控件所在视口的逻辑 UI 可见矩形（考虑 <see cref="SubViewport" /> 隔离与 <see cref="Window.ContentScaleFactor" />）。
+    /// </summary>
+    /// <param name="control">场景树中的参考控件。</param>
+    /// <returns>原点与逻辑尺寸对齐的视口矩形；不可用时回退为空矩形。</returns>
+    public static Rect2 ResolveLogicalViewportRect(Control control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (!GodotObject.IsInstanceValid(control) || !control.IsInsideTree())
+        {
+            return default;
+        }
+
+        var logicalSize = ResolveLogicalViewportSize(control);
+        if (logicalSize.X > 0.5f && logicalSize.Y > 0.5f)
+        {
+            return new Rect2(Vector2.Zero, logicalSize);
+        }
+
+        return control.GetViewport()?.GetVisibleRect() ?? default;
     }
 
     /// <summary>
@@ -188,16 +325,35 @@ public static class GodotUiLayoutMeasure
     /// <param name="windowSize">窗口像素尺寸。</param>
     /// <param name="contentScaleFactor">窗口 <c>ContentScaleFactor</c>。</param>
     /// <returns>逻辑 UI 视口尺寸。</returns>
-    public static Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor)
+    public static Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor) =>
+        ComputeLogicalViewportSize(visibleRectSize, windowSize, contentScaleFactor, isSubViewport: false);
+
+    /// <summary>
+    ///     根据视口可见矩形、目标视口像素尺寸、内容缩放因子与是否为 <see cref="SubViewport" /> 计算逻辑 UI 视口尺寸（纯托管数学函数）。
+    ///     对 <see cref="SubViewport" /> 绝不套用外层窗口的 <paramref name="contentScaleFactor" />。
+    /// </summary>
+    /// <param name="visibleRectSize"><c>Viewport.GetVisibleRect().Size</c>。</param>
+    /// <param name="viewportPixelSize"><see cref="SubViewport.Size" /> 或 <see cref="Window.Size" /> 像素尺寸。</param>
+    /// <param name="contentScaleFactor">窗口 <c>ContentScaleFactor</c>（对 <see cref="SubViewport" /> 将被忽略）。</param>
+    /// <param name="isSubViewport">当前控件所属视口是否为 <see cref="SubViewport" />。</param>
+    /// <returns>逻辑 UI 视口尺寸。</returns>
+    public static Vector2 ComputeLogicalViewportSize(
+        Vector2 visibleRectSize,
+        Vector2I viewportPixelSize,
+        float contentScaleFactor,
+        bool isSubViewport)
     {
-        var safeScale = float.IsFinite(contentScaleFactor) && contentScaleFactor > 0.01f ? contentScaleFactor : 1f;
+        var safeScale = !isSubViewport && float.IsFinite(contentScaleFactor) && contentScaleFactor > 0.01f
+            ? contentScaleFactor
+            : 1f;
         if (visibleRectSize.X > 0.5f && visibleRectSize.Y > 0.5f &&
             float.IsFinite(visibleRectSize.X) && float.IsFinite(visibleRectSize.Y))
         {
-            if (MathF.Abs(safeScale - 1f) > 0.001f &&
-                windowSize.X > 0 && windowSize.Y > 0 &&
-                MathF.Abs(visibleRectSize.X - windowSize.X) <= 1.5f &&
-                MathF.Abs(visibleRectSize.Y - windowSize.Y) <= 1.5f)
+            if (!isSubViewport &&
+                MathF.Abs(safeScale - 1f) > 0.001f &&
+                viewportPixelSize.X > 0 && viewportPixelSize.Y > 0 &&
+                MathF.Abs(visibleRectSize.X - viewportPixelSize.X) <= 1.5f &&
+                MathF.Abs(visibleRectSize.Y - viewportPixelSize.Y) <= 1.5f)
             {
                 return new Vector2(visibleRectSize.X / safeScale, visibleRectSize.Y / safeScale);
             }
@@ -205,9 +361,9 @@ public static class GodotUiLayoutMeasure
             return visibleRectSize;
         }
 
-        if (windowSize.X > 0 && windowSize.Y > 0)
+        if (viewportPixelSize.X > 0 && viewportPixelSize.Y > 0)
         {
-            return new Vector2(windowSize.X / safeScale, windowSize.Y / safeScale);
+            return new Vector2(viewportPixelSize.X / safeScale, viewportPixelSize.Y / safeScale);
         }
 
         return Vector2.Zero;
@@ -346,6 +502,16 @@ public static class GodotUiLayoutMeasure
         {
             case Label label:
                 SyncWrappedLabelWidth(label, availableWidth);
+                return;
+            case RichTextLabel richText:
+                if (richText.FitContent && richText.AutowrapMode != TextServer.AutowrapMode.Off)
+                {
+                    var convergedHeight = MeasureRichTextHeightForWidth(richText, availableWidth);
+                    richText.CustomMinimumSize = new Vector2(richText.CustomMinimumSize.X, convergedHeight);
+                    richText.UpdateMinimumSize();
+                    PropagateQueueSortToAncestors(richText);
+                }
+
                 return;
             case PanelContainer panel:
                 var style = panel.GetThemeStylebox("panel");

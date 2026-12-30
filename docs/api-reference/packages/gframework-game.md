@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 68 |
+| Documented Types | 81 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,14 +27,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 23 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -235,6 +235,32 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `double MinIntervalSeconds { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
 
+### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
+
+`public static class CoalescingDocumentWriter`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `CoalescingDocumentWriter<T> ForSlot<T>(IGuardedDocumentSlot<T> slot, bool confirmRecovery, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | — |
+| Method | `CoalescingDocumentWriter<T> ForStore<T>(VersionedDocumentStore<T> store, Action<DocumentSaveResult>? onSaved, Action<Exception>? onWriteError, ILogger? logger)` | — |
+
+### `CoalescingDocumentWriter<T>` {#type-gframework-game-data-coalescingdocumentwriter-1}
+
+`public sealed class CoalescingDocumentWriter<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CoalescingDocumentWriter(Func<T, CancellationToken, Task> writeAsync, Action<Exception>? onWriteError, ILogger? logger)` | — |
+| Property | `bool HasPendingWrites { get; }` | — |
+| Property | `Exception? LastError { get; }` | — |
+| Property | `long CompletedCount { get; }` | — |
+| Property | `long EnqueuedCount { get; }` | — |
+| Method | `Task FlushPendingWritesAsync(CancellationToken cancellationToken)` | — |
+| Method | `ValueTask DisposeAsync()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Enqueue(T document)` | — |
+| Method | `void EnqueueWrite(T document)` | — |
+
 ### `DataLocation` {#type-gframework-game-data-datalocation}
 
 `public sealed class DataLocation`
@@ -277,14 +303,21 @@ Discovers package descriptors without enabling them or loading native resources.
 | Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
 | Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
 | Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string BackupSidecarKey { get; }` | — |
+| Property | `string BackupSidecarSuffix { get; set; }` | — |
+| Property | `string CorruptSidecarKey { get; }` | — |
+| Property | `string CorruptSidecarSuffix { get; set; }` | — |
 | Property | `string VersionPropertyName { get; set; }` | — |
 | Property | `T? Value { get; }` | Inherited documentation. |
 | Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 
@@ -438,6 +471,40 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | Method | `T DeserializeData<T>(JsonObject data)` | Inherited documentation. |
 | Method | `T DeserializeData<T>(JsonObject data, JsonTypeInfo<T> jsonTypeInfo)` | — |
 
+### `SaveCatalogDocument` {#type-gframework-game-data-savecatalogdocument}
+
+`public static class SaveCatalogDocument`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelope<TEntry>(string rawJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson)` | — |
+| Method | `DocumentParseResult<SaveCatalogDocument<TEntry>> ParseJsonEnvelopeUtf8<TEntry>(ReadOnlyMemory<byte> rawJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8)` | — |
+| Method | `ReadOnlyMemory<byte> SerializeJsonEnvelopeUtf8<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8)` | — |
+| Method | `string SerializeJsonEnvelope<TEntry>(SaveCatalogDocument<TEntry> document, Func<IReadOnlyList<TEntry>, string> serializeEntriesJson)` | — |
+
+### `SaveCatalogDocument<TEntry>` {#type-gframework-game-data-savecatalogdocument-1}
+
+`public sealed class SaveCatalogDocument<TEntry>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogDocument()` | — |
+| Property | `IReadOnlyList<TEntry> Entries { get; set; }` | — |
+| Property | `SaveCatalogHeader Header { get; set; }` | — |
+
+### `SaveCatalogHeader` {#type-gframework-game-data-savecatalogheader}
+
+`public sealed class SaveCatalogHeader`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogHeader()` | — |
+| Property | `DateTimeOffset? UpdatedAtUtc { get; set; }` | — |
+| Property | `IDictionary<string, string> Metadata { get; set; }` | — |
+| Property | `int FormatVersion { get; set; }` | — |
+| Property | `string? ActiveSlotId { get; set; }` | — |
+| Method | `SaveCatalogHeader Clone()` | — |
+
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
 
 `public sealed class SaveCatalogSlotLoadResult<TEntry, TPayload>`
@@ -468,16 +535,57 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | --- | --- | --- |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8, ILogger? logger)` | — |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
+| Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, SaveCatalogStoreCodec<TEntry, TPayload> codec, ILogger? logger)` | — |
+| Property | `bool AllowLossyPayloadAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool SupportsHeaderPersistence { get; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
+| Property | `Func<TEntry, bool>? IsPinnedPredicate { get; set; }` | — |
+| Property | `IComparer<TEntry>? EvictionOrderComparer { get; set; }` | — |
+| Property | `int? MaxEntries { get; set; }` | — |
+| Property | `int? PayloadTargetVersion { get; set; }` | — |
 | Property | `IReadOnlyList<TEntry> Entries { get; }` | — |
+| Property | `SaveCatalogHeader Header { get; }` | — |
+| Property | `SaveMigrationGraph? PayloadMigrationGraph { get; set; }` | — |
+| Property | `string PayloadVersionPropertyName { get; set; }` | — |
 | Method | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | — |
+| Method | `Task<SaveCatalogSweepResult> SweepOrphanPayloadsAsync(string payloadDirectory, Func<string, bool>? predicate, CancellationToken cancellationToken)` | — |
 | Method | `TEntry? FindEntry(string slotId)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+
+### `SaveCatalogStoreCodec` {#type-gframework-game-data-savecatalogstorecodec}
+
+`public static class SaveCatalogStoreCodec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentText<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateDocumentUtf8<TEntry, TPayload>(Func<SaveCatalogDocument<TEntry>, ReadOnlyMemory<byte>> serializeCatalogUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<SaveCatalogDocument<TEntry>>> parseCatalogUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeText<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, string> serializeEntriesJson, Func<string, DocumentParseResult<List<TEntry>>> parseEntriesJson, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload)` | — |
+| Method | `SaveCatalogStoreCodec<TEntry, TPayload> CreateJsonEnvelopeUtf8<TEntry, TPayload>(Func<IReadOnlyList<TEntry>, ReadOnlyMemory<byte>> serializeEntriesJsonUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<List<TEntry>>> parseEntriesJsonUtf8, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, ReadOnlyMemory<byte>> serializePayloadUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<TPayload>> parsePayloadUtf8)` | — |
+
+### `SaveCatalogStoreCodec<TEntry, TPayload>` {#type-gframework-game-data-savecatalogstorecodec-2}
+
+`public sealed class SaveCatalogStoreCodec<TEntry, TPayload>`
+
+### `SaveCatalogSweepResult` {#type-gframework-game-data-savecatalogsweepresult}
+
+`public sealed class SaveCatalogSweepResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SaveCatalogSweepResult(int ScannedCount, IReadOnlyList<string> SweptKeys, IReadOnlyList<string> FailedKeys)` | — |
+| Property | `int ScannedCount { get; init; }` | — |
+| Property | `int SweptCount { get; }` | — |
+| Property | `IReadOnlyList<string> FailedKeys { get; init; }` | — |
+| Property | `IReadOnlyList<string> SweptKeys { get; init; }` | — |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
@@ -574,12 +682,19 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string BackupSidecarKey { get; }` | — |
+| Property | `string BackupSidecarSuffix { get; set; }` | — |
+| Property | `string CorruptSidecarKey { get; }` | — |
+| Property | `string CorruptSidecarSuffix { get; set; }` | — |
 | Property | `string VersionPropertyName { get; set; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -607,8 +722,10 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `bool Commit()` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | — |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
 | Method | `void ResetAction(string actionName)` | — |
 | Method | `void ResetAll()` | — |
 | Method | `void Rollback()` | — |
@@ -621,11 +738,15 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | --- | --- | --- |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | — |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | — |
+| Property | `InputRebindOptions? RebindOptions { get; }` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
-| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
+| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
 | Method | `void ApplyDraft(InputBindingDraft draft)` | — |
 | Method | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | Inherited documentation. |
 | Method | `void ImportSnapshot(InputBindingSnapshot snapshot)` | Inherited documentation. |
@@ -838,6 +959,127 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
+### `AccessibilitySettingsSectionController` {#type-gframework-game-setting-accessibilitysettingssectioncontroller}
+
+`public sealed class AccessibilitySettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AccessibilitySettingsSectionController(Func<AccessibilitySettings> readSource, Func<AccessibilitySettings, CancellationToken, Task> commitAsync, Func<AccessibilitySettings, CancellationToken, Task>? previewAsync, Func<AccessibilitySettings>? createDefaults)` | — |
+| Constructor | `AccessibilitySettingsSectionController(ISettingsModel model, Func<AccessibilitySettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AccessibilitySettings>? createDefaults)` | — |
+| Property | `AccessibilitySettings Current { get; }` | — |
+| Property | `AccessibilitySettings Original { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Method | `AccessibilitySettings ResetToDefaults()` | — |
+| Method | `AccessibilitySettings SetEnableTypewriterText(bool enabled)` | — |
+| Method | `AccessibilitySettings SetHighContrast(bool enabled)` | — |
+| Method | `AccessibilitySettings SetReducedFlash(bool enabled)` | — |
+| Method | `AccessibilitySettings SetReducedMotion(bool enabled)` | — |
+| Method | `AccessibilitySettings SetScreenShakeScale(float scale)` | — |
+| Method | `AccessibilitySettings SetShowDamageNumbers(bool enabled)` | — |
+| Method | `AccessibilitySettings SetTextScaleIndex(int index)` | — |
+| Method | `AccessibilitySettings SetUiScale(float scale)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task PreviewAsync(Action<AccessibilitySettings> mutator, CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `AudioSettingsSectionController` {#type-gframework-game-setting-audiosettingssectioncontroller}
+
+`public sealed class AudioSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AudioSettingsSectionController(Func<AudioSettings> readSource, Func<AudioSettings, CancellationToken, Task> commitAsync, Func<AudioSettings, CancellationToken, Task>? previewAsync, Func<AudioSettings>? createDefaults)` | — |
+| Constructor | `AudioSettingsSectionController(ISettingsModel model, Func<AudioSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<AudioSettings>? createDefaults)` | — |
+| Property | `AudioSettings Current { get; }` | — |
+| Property | `AudioSettings Original { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Method | `AudioSettings ResetToDefaults()` | — |
+| Method | `AudioSettings SetAmbientVolume(float volume)` | — |
+| Method | `AudioSettings SetBgmVolume(float volume)` | — |
+| Method | `AudioSettings SetMasterMuted(bool muted)` | — |
+| Method | `AudioSettings SetMasterVolume(float volume)` | — |
+| Method | `AudioSettings SetMuteWhenUnfocused(bool muteWhenUnfocused)` | — |
+| Method | `AudioSettings SetSfxVolume(float volume)` | — |
+| Method | `AudioSettings SetUiVolume(float volume)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task PreviewAsync(Action<AudioSettings> mutator, CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `ControlsSettingsSectionController` {#type-gframework-game-setting-controlssettingssectioncontroller}
+
+`public sealed class ControlsSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ControlsSettingsSectionController(Func<InputBindingDraft> createDraft, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | — |
+| Constructor | `ControlsSettingsSectionController(InputBindingStore store, Func<InputBindingSnapshot, CancellationToken, Task>? onCommittedAsync)` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `InputBindingDraft Draft { get; }` | — |
+| Method | `InputActionBinding GetBindings(string actionName)` | — |
+| Method | `InputBindingSnapshot ExportSnapshot()` | — |
+| Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
+| Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
+| Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | — |
+| Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Method | `void ResetAction(string actionName)` | — |
+| Method | `void ResetToDefaults()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `DisplaySettingsSectionController` {#type-gframework-game-setting-displaysettingssectioncontroller}
+
+`public sealed class DisplaySettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DisplaySettingsSectionController(Func<GraphicsSettings> readSource, Func<GraphicsSettings, CancellationToken, Task> commitAsync, Func<GraphicsSettings>? createDefaults)` | — |
+| Constructor | `DisplaySettingsSectionController(ISettingsModel model, Func<GraphicsSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit, Func<GraphicsSettings>? createDefaults)` | — |
+| Property | `bool HasGeometryChanges { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `GraphicsSettings Current { get; }` | — |
+| Property | `GraphicsSettings Original { get; }` | — |
+| Method | `GraphicsSettings ResetToDefaults()` | — |
+| Method | `GraphicsSettings SetFullscreen(bool fullscreen)` | — |
+| Method | `GraphicsSettings SetMaxFps(int? maxFps)` | — |
+| Method | `GraphicsSettings SetResolution(int width, int height)` | — |
+| Method | `GraphicsSettings SetVSync(bool? vsync)` | — |
+| Method | `GraphicsSettings SetWindowMode(WindowDisplayMode mode)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `LocalizationSettingsSectionController` {#type-gframework-game-setting-localizationsettingssectioncontroller}
+
+`public sealed class LocalizationSettingsSectionController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LocalizationSettingsSectionController(Func<LocalizationSettings> readSource, Func<LocalizationSettings, CancellationToken, Task> commitAsync, LocalizationSettingsOptions? options)` | — |
+| Constructor | `LocalizationSettingsSectionController(ISettingsModel model, LocalizationSettingsOptions? options, Func<LocalizationSettings, CancellationToken, Task>? applyRuntimeAsync, bool saveOnCommit)` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `LocalizationSettings Current { get; }` | — |
+| Property | `LocalizationSettings Original { get; }` | — |
+| Property | `LocalizationSettingsOptions Options { get; }` | — |
+| Method | `bool TrySetLanguage(string? language)` | — |
+| Method | `IReadOnlyList<string> Validate()` | — |
+| Method | `LocalizationSettings ResetToDefaults()` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> CommitAsync(CancellationToken cancellationToken)` | — |
+| Method | `void BeginEdit()` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -867,6 +1109,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | — |
 | Property | `bool IsAcceptingChanges { get; }` | Inherited documentation. |
 | Property | `bool IsInitialized { get; }` | Inherited documentation. |
+| Property | `TimeSpan DebounceInterval { get; set; }` | — |
 | Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | Inherited documentation. |
 | Method | `IEnumerable<ISettingsData> AllData()` | Inherited documentation. |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | Inherited documentation. |
@@ -875,6 +1118,8 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task RequestSaveAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task RequestSaveDebouncedAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
@@ -1075,6 +1320,7 @@ Standalone UI runtime with explicit factories, host, dispatcher and optional pau
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |

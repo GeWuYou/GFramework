@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -104,7 +105,7 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
     {
         get;
-    } = [AnalyzerDiagnostics.ProcessHotPathAllocation];
+    } = [AnalyzerDiagnostics.ProcessHotPathAllocation, AnalyzerDiagnostics.InvalidConfigurationOption];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -121,18 +122,37 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+        var checkInputMethodsCache = new ConcurrentDictionary<SyntaxTree, bool>();
+
+        startContext.RegisterSyntaxTreeAction(
+            ctx => ValidateSyntaxTreeOptions(ctx, generatedTreeCache, checkInputMethodsCache));
+
         var symbols = HotPathSymbols.Create(startContext.Compilation);
         if (symbols.NodeSymbol is null && symbols.CanvasItemSymbol is null)
         {
             return;
         }
 
-        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
-
         startContext.RegisterOperationBlockStartAction(blockContext =>
         {
-            if (blockContext.OwningSymbol is not IMethodSymbol method
-                || !OverridesGodotHotPathCallback(method, symbols))
+            if (blockContext.OwningSymbol is not IMethodSymbol method)
+            {
+                return;
+            }
+
+            var callbackKind = ClassifyGodotHotPathCallback(method, symbols);
+            if (callbackKind == HotPathCallbackKind.None)
+            {
+                return;
+            }
+
+            if (callbackKind == HotPathCallbackKind.Input
+                && blockContext.OperationBlocks.Length > 0
+                && !ShouldCheckInputMethods(
+                    blockContext.OperationBlocks[0].Syntax.SyntaxTree,
+                    blockContext.Options.AnalyzerConfigOptionsProvider,
+                    checkInputMethodsCache))
             {
                 return;
             }
@@ -156,6 +176,49 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
                     OperationKind.Invocation);
             }
         });
+    }
+
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, bool> checkInputMethodsCache)
+    {
+        var tree = context.Tree;
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, context.CancellationToken))
+        {
+            return;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        var resolved = AnalyzerOptionsReader.ReadBoolean(
+            options,
+            AnalyzerOptionKeys.HotPathCheckInputMethods,
+            defaultValue: true,
+            tree,
+            context.ReportDiagnostic);
+        checkInputMethodsCache.TryAdd(tree, resolved);
+    }
+
+    private static bool ShouldCheckInputMethods(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, bool> checkInputMethodsCache)
+    {
+        if (checkInputMethodsCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        var resolved = AnalyzerOptionsReader.ReadBoolean(
+            options,
+            AnalyzerOptionKeys.HotPathCheckInputMethods,
+            defaultValue: true,
+            tree,
+            reportDiagnostic: null);
+        checkInputMethodsCache.TryAdd(tree, resolved);
+        return resolved;
     }
 
     private static void AnalyzeObjectCreation(
@@ -342,24 +405,35 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         return PredicateAllocatingEnumerableMethods.Contains(target.Name) && target.Parameters.Length > 1;
     }
 
-    private static bool OverridesGodotHotPathCallback(IMethodSymbol method, HotPathSymbols symbols)
+    private static HotPathCallbackKind ClassifyGodotHotPathCallback(IMethodSymbol method, HotPathSymbols symbols)
     {
         if (!method.IsOverride)
         {
-            return false;
+            return HotPathCallbackKind.None;
         }
 
         for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
         {
             if (IsGodotProcessOverride(current, symbols)
-                || IsGodotInputOverride(current, symbols)
                 || IsGodotDrawOverride(current, symbols))
             {
-                return true;
+                return HotPathCallbackKind.ProcessOrDraw;
+            }
+
+            if (IsGodotInputOverride(current, symbols))
+            {
+                return HotPathCallbackKind.Input;
             }
         }
 
-        return false;
+        return HotPathCallbackKind.None;
+    }
+
+    private enum HotPathCallbackKind
+    {
+        None = 0,
+        ProcessOrDraw = 1,
+        Input = 2,
     }
 
     private static bool IsGodotProcessOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)

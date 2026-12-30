@@ -18,13 +18,13 @@ Always await model initialization before applying values to the engine. Mutate d
 - **`GodotAudioSettings`**: Accepts an optional `ILogger<GodotAudioSettings>` and configures per-bus gain offsets (`MasterBaseDb`, `BgmBaseDb`, `SfxBaseDb`, `UiBaseDb`, `AmbientBaseDb`), declarative multi-bus target lists (`AudioBusMap.SfxTargets`, `BgmTargets`, `UiTargets`, and `AmbientTargets` using `AudioBusTarget(Name, BaseDb)`), mutable `ManageAmbientBus`, unified silence thresholds (`SilentDb = -72f`, `SilenceLinearThreshold`, `MuteBusWhenSilent`), complete `Reset()`, `ToAudioServiceOptions()` / `GodotAudioServiceOptions.FromBusMap(busMap)` parity, and manual or unfocused master muting (`MasterMuted`, `MuteWhenUnfocused`, and `SetWindowFocused(bool)`).
 - **`GodotGraphicsSettings`**:
   - Supports three-state `WindowDisplayMode`: `Windowed`, `BorderlessFullscreen` (mapped directly to Godot 4's native `Fullscreen`), and `ExclusiveFullscreen`.
-  - Restores saved windowed geometry when leaving fullscreen at an unchanged target resolution (and centers on the new size when resolution changes), applies windowed geometry idempotently, clears `Borderless` only when enabled, supports optional `VSync` / `MaxFps`, and clamps/centers windows safely inside the screen usable rect via `ClampWindowSizeToUsableRect`.
+  - Restores saved windowed geometry when leaving fullscreen at an unchanged target resolution (and centers on the new size when resolution changes), preserves maximized/minimized windows when only non-geometry settings such as `VSync` or `MaxFps` change, applies windowed geometry idempotently, clears `Borderless` only when enabled, and clamps/centers windows safely inside the screen usable rect via `ClampWindowSizeToUsableRect`.
   - Automatically skips window mode and geometry mutations under headless runtimes, embedded windows (embedded windows can opt into `ContentScaleFactor` and `OnApplied` via `ApplyScaleInEmbeddedWindow`), or whenever `screenCount <= 0`.
   - When `SkipWindowGeometry = true` (useful for isolated smoke tests or fixed-resolution captures), skips native window geometry, `VSync`, scale hooks, and `OnApplied` while still applying `MaxFps` if configured.
   - Accepts `GodotGraphicsSettingsOptions` for `TargetWindow` (controls embedded detection, `ContentScaleFactor`, and `OnApplied` callback size, while window mode/size/position always target the main window).
   - For standalone mutable display data, use `GodotGraphicsSettings.ForData(data, options)`, reuse one applicator across the main window lifetime, and call `Apply()` on the main thread after updates.
-- **`GodotInputBindingsSettings`**: Bridges `InputBindingsSettings` to an `IInputBindingStore` (`GodotInputBindingStore`), applying saved overrides in `ApplyAsync` and writing player rebind diffs back to the model via `SyncFromStore()`.
-- **`GodotLocalizationSettings` & `LocalizationMap`**: Default `LocalizationMap` accepts both display names (`简体中文`, `English`) and canonical locale codes (`zh_CN`, `zh-CN`, `en`, `en_US`).
+- **`GodotInputBindingsSettings`**: Bridges `InputBindingsSettings` to an `IInputBindingStore` (`GodotInputBindingStore`), applying saved overrides in `ApplyAsync` and writing player rebind diffs back to the model via `SyncFromStore()`. Pass optional `ScopedInputBindingsApplicatorOptions` to isolate game bindings from built-in `ui_*` actions such as `ui_accept`.
+- **`GodotLocalizationSettings` & `LocalizationMap`**: Default `LocalizationMap` accepts display names (`简体中文`, `English`) and canonical locale aliases across major languages (`zh_CN`/`zh-Hans`, `zh_TW`/`zh-Hant`, `en`, `ja`, `ko`, `fr`, `de`, `es`, `pt`, `ru`, `it`, `pl`, `tr`) via `LocalizationMap.NormalizeLocaleAlias`. Use `GodotLocalizationSettings.CreateWithOptions(...)` with `LocalizationSettingsOptions` when you want a custom default language while keeping existing defaults backward-compatible.
 - **`GodotAccessibilitySettings`**: Applies `AccessibilitySettings` to the Godot runtime, synchronizing `GodotUiMotion.GlobalReducedMotion` and invoking an optional `onApplied` callback for UI scale, text scale, high contrast, reduced flash, and screen-shake intensity.
 
 ## Persist and Synchronize Input Rebindings {#input-rebind-persistence}
@@ -254,6 +254,63 @@ var sanitizedJson = inputStore.ExportSanitizedJson();
 
 - **Godot lifecycle & zero `async void`**: `GodotSettingsShell` defers all Godot node construction to `_Ready()`, tracks every UI-triggered transaction via `PendingOperationTask` (zero `async void` signal handlers), unsubscribes every signal and controller event in `_ExitTree()`, and routes Escape/Back cleanly via `HandleCancelInput()`.
 - **Main-thread context and serialized actions**: `SettingsShellController` preserves the caller's `SynchronizationContext` across `ApplyAllAsync`, `RevertAllAsync`, `ResetActiveSectionAsync`, and `ResetAllSectionsAsync`, disables footer controls and tabs while an async transaction is in flight, and reports recoverable save failures through `OperationFailed` while keeping unsaved drafts intact for retry.
+
+## Headless Section Controllers & Debounced Slider Saves {#headless-sections-and-debounce}
+
+When your project uses custom UI styling instead of the built-in modal shell, wire the pure-C# headless section controllers in `GFramework.Game.Setting` (`AudioSettingsSectionController`, `DisplaySettingsSectionController`, `ControlsSettingsSectionController`, `AccessibilitySettingsSectionController`, and `LocalizationSettingsSectionController`). Each controller manages draft editing, live preview, validation, reset-to-defaults, atomic commit, and cancel rollback without dictating any Godot layout or skin.
+
+For continuous controls such as volume or camera sensitivity sliders, call `model.RequestSaveDebouncedAsync()` (configured via `model.DebounceInterval`, default `250ms`) so rapid drags coalesce into a single disk write after the user pauses, and call `await model.FlushAsync()` when closing the settings menu so pending changes are never dropped:
+
+```csharp
+using System;
+using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Setting;
+using GFramework.Godot.Setting;
+
+model.DebounceInterval = TimeSpan.FromMilliseconds(250);
+
+var audioSection = new AudioSettingsSectionController(
+    model,
+    applyRuntimeAsync: (preview, ct) =>
+    {
+        // Preview or revert audio buses without persisting uncommitted draft values to disk
+        model.GetData<AudioSettings>().LoadFrom(preview);
+        return audioApplicator.ApplyAsync(ct);
+    },
+    saveOnCommit: false);
+
+// 1) Transactional dialog: preview live audio, then either RevertAsync() or CommitAsync() + save
+await audioSection.PreviewAsync(settings => settings.MasterVolume = 0.65f);
+if (await audioSection.CommitAsync(cancellationToken))
+{
+    await model.RequestSaveAsync(cancellationToken);
+}
+
+// 2) Instant-apply slider (no Cancel button): coalesce rapid drags into one debounced disk write
+model.GetData<AudioSettings>().SfxVolume = 0.50f;
+await audioApplicator.ApplyAsync(cancellationToken);
+_ = model.RequestSaveDebouncedAsync(); // flush on dialog close via await model.FlushAsync(cancellationToken)
+
+// Commit display edits before choosing non-geometry vs full window apply
+var displaySection = new DisplaySettingsSectionController(model);
+displaySection.SetVSync(false);
+var geometryChanged = displaySection.HasGeometryChanges;
+if (await displaySection.CommitAsync(cancellationToken))
+{
+    if (geometryChanged)
+    {
+        await graphicsApplicator.ApplyAsync(cancellationToken);
+    }
+    else
+    {
+        graphicsApplicator.ApplyNonGeometry();
+    }
+
+    await model.FlushAsync(cancellationToken);
+}
+```
+
+For custom Godot UI rows, `SettingsRowFactory` disables mouse-wheel adjustment on sliders inside scroll containers by default (`SettingsRowFactoryOptions.SliderScrollable = false`), supports optional subtitles and custom card wrappers (`RowWrapper`), and `GodotRebindRow` exposes strongly typed child references (`Elements`), `ThemeTypeVariation` options, `StyleRow`, and `ResetCommitted` so game code never indexes child nodes by position. For first-boot ergonomics and Steam/OS locale detection, pure-C# rules live in `DisplayErgonomicsRules`, `LocaleDetectionRules`, `LocaleFontProfile`, and `LocalizedDataText` (`GFramework.Gameplay.Common`).
 
 ## Key APIs & Contracts
 

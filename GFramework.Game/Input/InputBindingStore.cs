@@ -61,6 +61,9 @@ public sealed class InputBindingStore : IInputBindingStore
     /// <inheritdoc />
     public event EventHandler? BindingsChanged;
 
+    /// <summary>获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 <see langword="null" />）。</summary>
+    public InputRebindOptions? RebindOptions => _options;
+
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
     {
@@ -130,7 +133,43 @@ public sealed class InputBindingStore : IInputBindingStore
         return result;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    ///     在指定绑定槽位（主绑定槽位 <c>0</c> 或次绑定槽位 <c>&gt;= 1</c>）上执行无重复冲突互换重绑：
+    ///     当目标键被其他互斥动作的主绑定或次绑定占用时，将该冲突槽位与当前槽位旧绑定精确互换，
+    ///     同时避免在源动作中遗留重复旧键，确保主/次键全局互斥清晰。
+    /// </summary>
+    /// <param name="actionName">目标动作名称。</param>
+    /// <param name="binding">新的输入绑定描述。</param>
+    /// <param name="slotIndex">目标槽位索引（<c>0</c> 表示主绑定，<c>1</c> 表示第一副绑定；默认 <c>0</c>）。</param>
+    /// <param name="swapIfTaken">存在冲突时是否自动互换；为 <see langword="false" /> 时仅探测冲突并拒绝修改。</param>
+    /// <returns>包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。</returns>
+    /// <exception cref="ArgumentException"><paramref name="actionName" /> 为空或空白时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="binding" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slotIndex" /> 小于 <c>0</c> 时抛出。</exception>
+    public InputRebindResult RebindWithConflictSwap(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex = 0,
+        bool swapIfTaken = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentOutOfRangeException.ThrowIfNegative(slotIndex);
+
+        var result = ApplySlotBindingWithConflictSwapCore(actionName, binding, slotIndex, swapIfTaken);
+        if (result.Changed)
+        {
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    ///     导出作用域内相对默认基线发生变更的主绑定差量覆盖表（仅覆盖主绑定槽位 <c>0</c>）。
+    ///     如需持久化副绑定或全槽位变更，请改用 <see cref="ExportAllSlotOverrides" /> 与 <see cref="ApplyAllSlotOverrides" />。
+    /// </summary>
+    /// <returns>动作名称到自定义主绑定描述的只读字典。</returns>
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
     {
         var overrides = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal);
@@ -158,6 +197,78 @@ public sealed class InputBindingStore : IInputBindingStore
         }
 
         return overrides;
+    }
+
+    /// <summary>
+    ///     导出作用域内相对默认基线发生任意槽位变化（包含主绑定、副绑定增删改与槽位顺序调整）的完整槽位覆盖表，
+    ///     避免仅导出主绑定时静默丢失副键重绑修改。
+    /// </summary>
+    /// <returns>动作名称到当前完整绑定序列的只读字典。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()
+    {
+        var overrides = new Dictionary<string, IReadOnlyList<InputBindingDescriptor>>(StringComparer.Ordinal);
+        foreach (var actionName in EnumerateScopedActionNames())
+        {
+            IReadOnlyList<InputBindingDescriptor> current = _currentBindings.TryGetValue(actionName, out var currentList)
+                ? currentList
+                : [];
+            IReadOnlyList<InputBindingDescriptor> defaults = _defaultBindings.TryGetValue(actionName, out var defaultList)
+                ? defaultList
+                : [];
+            if (!AreBindingListsEqual(current, defaults))
+            {
+                overrides[actionName] = [.. current];
+            }
+        }
+
+        return overrides;
+    }
+
+    /// <summary>
+    ///     应用由 <see cref="ExportAllSlotOverrides" /> 导出的完整多槽位覆盖表：
+    ///     先将作用域内动作恢复默认，再逐项恢复每个动作的完整主/副绑定列表，自动过滤非作用域动作、无效占位与保留键。
+    /// </summary>
+    /// <param name="slotOverrides">动作名称到完整绑定列表的映射。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="slotOverrides" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(slotOverrides);
+
+        var validEntries = new List<KeyValuePair<string, List<InputBindingDescriptor>>>();
+        HashSet<string>? preservedReservedActions = null;
+
+        foreach (var pair in slotOverrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
+            {
+                continue;
+            }
+
+            if (TrySanitizeSlotOverrideList(pair.Value, out var sanitized))
+            {
+                validEntries.Add(new KeyValuePair<string, List<InputBindingDescriptor>>(pair.Key, sanitized));
+            }
+            else
+            {
+                (preservedReservedActions ??= new HashSet<string>(StringComparer.Ordinal)).Add(pair.Key);
+            }
+        }
+
+        if (preservedReservedActions is not null && validEntries.Count == 0)
+        {
+            return;
+        }
+
+        var before = ExportSnapshot();
+        ResetScopedActionsToDefaults(preservedReservedActions);
+
+        for (var i = 0; i < validEntries.Count; i++)
+        {
+            var entry = validEntries[i];
+            _currentBindings[entry.Key] = entry.Value;
+        }
+
+        NotifyIfChanged(before);
     }
 
     /// <inheritdoc />
@@ -446,6 +557,176 @@ public sealed class InputBindingStore : IInputBindingStore
             swappedOwner,
             previousPrimary,
             binding);
+    }
+
+    private InputRebindResult ApplySlotBindingWithConflictSwapCore(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex,
+        bool swapIfTaken)
+    {
+        var effectiveSlot = _singleBinding ? 0 : slotIndex;
+        var currentList = _currentBindings.TryGetValue(actionName, out var existingList) ? existingList : null;
+        var previousSlotBinding = currentList is not null && effectiveSlot < currentList.Count
+            ? currentList[effectiveSlot]
+            : null;
+
+        if (!IsActionAllowed(actionName) || binding.BindingKind == InputBindingKind.Unbound || IsReservedBinding(binding))
+        {
+            return new InputRebindResult(Changed: false, actionName, SwappedActionName: null, previousSlotBinding, binding);
+        }
+
+        if (previousSlotBinding is not null && AreEquivalent(previousSlotBinding, binding))
+        {
+            var trim = _singleBinding && currentList is { Count: > 1 };
+            if (trim)
+            {
+                ReplaceSingle(currentList!, previousSlotBinding);
+            }
+
+            return new InputRebindResult(trim, actionName, SwappedActionName: null, previousSlotBinding, binding);
+        }
+
+        if (!TryResolveSlotConflict(actionName, binding, previousSlotBinding, swapIfTaken, out var swappedOwner, out var rejection))
+        {
+            return rejection!;
+        }
+
+        var targetBindings = GetOrCreateBindings(actionName);
+        if (_singleBinding)
+        {
+            ReplaceSingle(targetBindings, binding);
+        }
+        else
+        {
+            AssignSlotWithoutDuplicates(targetBindings, effectiveSlot, binding);
+        }
+
+        return new InputRebindResult(Changed: true, actionName, swappedOwner, previousSlotBinding, binding);
+    }
+
+    private bool TryResolveSlotConflict(
+        string actionName,
+        InputBindingDescriptor binding,
+        InputBindingDescriptor? previousSlotBinding,
+        bool swapIfTaken,
+        out string? swappedOwner,
+        out InputRebindResult? rejection)
+    {
+        swappedOwner = null;
+        rejection = null;
+
+        var conflictingOwners = FindConflictingOwners(actionName, binding);
+        if (conflictingOwners.Count == 0)
+        {
+            return true;
+        }
+
+        if (!swapIfTaken || (_areActionsMutuallyExclusive is not null && conflictingOwners.Count > 1))
+        {
+            rejection = new InputRebindResult(Changed: false, actionName, conflictingOwners[0], previousSlotBinding, binding);
+            return false;
+        }
+
+        swappedOwner = conflictingOwners[0];
+        var ownerBindings = GetOrCreateBindings(swappedOwner);
+        if (_singleBinding)
+        {
+            ReplaceSingle(ownerBindings, previousSlotBinding);
+        }
+        else
+        {
+            ReplaceBindingWithoutDuplicates(ownerBindings, binding, previousSlotBinding);
+        }
+
+        return true;
+    }
+
+    private static void AssignSlotWithoutDuplicates(
+        List<InputBindingDescriptor> targetBindings,
+        int slotIndex,
+        InputBindingDescriptor binding)
+    {
+        var existingDuplicateIndex = targetBindings.FindIndex(existing => AreEquivalent(existing, binding));
+        if (slotIndex < targetBindings.Count)
+        {
+            if (existingDuplicateIndex >= 0 && existingDuplicateIndex != slotIndex)
+            {
+                // 同动作内部主/次槽位互换，避免重复键。
+                targetBindings[existingDuplicateIndex] = targetBindings[slotIndex];
+            }
+
+            targetBindings[slotIndex] = binding;
+            return;
+        }
+
+        if (existingDuplicateIndex >= 0)
+        {
+            targetBindings.RemoveAt(existingDuplicateIndex);
+        }
+
+        targetBindings.Add(binding);
+    }
+
+    private static void ReplaceBindingWithoutDuplicates(
+        List<InputBindingDescriptor> ownerBindings,
+        InputBindingDescriptor bindingToReplace,
+        InputBindingDescriptor? replacement)
+    {
+        var conflictIndex = ownerBindings.FindIndex(existing => AreEquivalent(existing, bindingToReplace));
+        if (conflictIndex < 0)
+        {
+            return;
+        }
+
+        if (replacement is null)
+        {
+            ownerBindings.RemoveAt(conflictIndex);
+            return;
+        }
+
+        var alreadyHasReplacement = ownerBindings.FindIndex(existing => AreEquivalent(existing, replacement));
+        if (alreadyHasReplacement >= 0)
+        {
+            ownerBindings.RemoveAt(conflictIndex);
+            return;
+        }
+
+        ownerBindings[conflictIndex] = replacement;
+    }
+
+    private bool TrySanitizeSlotOverrideList(
+        IReadOnlyList<InputBindingDescriptor> rawBindings,
+        out List<InputBindingDescriptor> sanitized)
+    {
+        sanitized = new List<InputBindingDescriptor>(rawBindings.Count);
+        var sawReserved = false;
+        for (var i = 0; i < rawBindings.Count; i++)
+        {
+            var candidate = rawBindings[i];
+            if (candidate is null || candidate.BindingKind == InputBindingKind.Unbound)
+            {
+                continue;
+            }
+
+            if (IsReservedBinding(candidate))
+            {
+                sawReserved = true;
+                continue;
+            }
+
+            if (!sanitized.Exists(existing => AreEquivalent(existing, candidate)))
+            {
+                sanitized.Add(candidate);
+                if (_singleBinding)
+                {
+                    break;
+                }
+            }
+        }
+
+        // 若调用方传入的绑定全部被保留键策略拒绝，则保留原动作既有绑定而非意外清空。
+        return !sawReserved || sanitized.Count > 0;
     }
 
     private void SetTargetBinding(List<InputBindingDescriptor> targetBindings, InputBindingDescriptor binding)

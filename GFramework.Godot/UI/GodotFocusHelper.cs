@@ -10,7 +10,7 @@ namespace GFramework.Godot.UI;
 ///     支持在活动模态子树内循环 Tab / Shift+Tab 焦点、在打开前保存当前焦点控件，
 ///     并在关闭时按“先前焦点 -> 下层活动 UI -> <c>SceneMountRoot</c> 下 HUD 控件”顺序安全恢复焦点。
 /// </summary>
-public static class GodotFocusHelper
+public static partial class GodotFocusHelper
 {
     private static readonly StringName UiFocusNextAction = new("ui_focus_next");
     private static readonly StringName UiFocusPrevAction = new("ui_focus_prev");

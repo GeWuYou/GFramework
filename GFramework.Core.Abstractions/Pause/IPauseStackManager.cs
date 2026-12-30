@@ -64,6 +64,92 @@ public interface IPauseStackManager : IAsyncDisposable
     IReadOnlyList<string> GetPauseReasons(PauseGroup group = PauseGroup.Global);
 
     /// <summary>
+    /// 查询指定暂停组中是否存在给定暂停原因的活跃请求（标准实现为 O(1) 索引查询）。
+    /// </summary>
+    /// <param name="reason">要查询的暂停原因。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>存在匹配的活跃暂停原因返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    bool HasReason(string reason, PauseGroup group = PauseGroup.Global)
+    {
+        if (string.IsNullOrEmpty(reason))
+        {
+            return false;
+        }
+
+        var reasons = GetPauseReasons(group);
+        for (var i = 0; i < reasons.Count; i++)
+        {
+            if (string.Equals(reasons[i], reason, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 查询任意暂停组中是否存在给定暂停原因的活跃请求（标准实现为 O(1) 索引查询）。
+    /// </summary>
+    /// <param name="reason">要查询的暂停原因。</param>
+    /// <returns>任意暂停组存在匹配原因返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    bool HasReasonInAnyGroup(string reason)
+    {
+        if (string.IsNullOrEmpty(reason))
+        {
+            return false;
+        }
+
+        var groups = Enum.GetValues<PauseGroup>();
+        for (var i = 0; i < groups.Length; i++)
+        {
+            if (HasReason(reason, groups[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 以引用计数方式推入指定暂停组的共享暂停原因；多个调用方推入同一原因时仅递增引用计数，
+    /// 直到对应次数的 <see cref="PopShared" /> 将计数归零后才释放该暂停条目。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识（不能为空或空白）。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>本次递增后的最新引用计数值（从 <c>1</c> 起）。</returns>
+    int PushShared(string reason, PauseGroup group = PauseGroup.Global) =>
+        throw new NotSupportedException("Shared ref-counted pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
+    /// 递减指定暂停组共享暂停原因的引用计数；当计数归零时移除该暂停条目并在分组无其余暂停时恢复运行。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>成功递减活跃引用返回 <see langword="true" />；未找到活跃共享原因返回 <see langword="false" />。</returns>
+    bool PopShared(string reason, PauseGroup group = PauseGroup.Global) =>
+        throw new NotSupportedException("Shared ref-counted pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
+    /// 获取指定暂停组中给定共享暂停原因当前的活跃引用计数（O(1) 查询）。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>当前引用计数；未处于活跃状态时返回 <c>0</c>。</returns>
+    int GetSharedReasonCount(string reason, PauseGroup group = PauseGroup.Global) =>
+        throw new NotSupportedException("Shared ref-counted pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
+    /// 创建基于共享引用计数的暂停作用域（支持 <see langword="using" /> 语法），构造时调用 <see cref="PushShared" />，释放时调用 <see cref="PopShared" />。
+    /// </summary>
+    /// <param name="reason">共享暂停原因标识（不能为空或空白）。</param>
+    /// <param name="group">暂停组，默认为 <see cref="PauseGroup.Global" />。</param>
+    /// <returns>可幂等释放的作用域对象。</returns>
+    IDisposable AcquireSharedScope(string reason, PauseGroup group = PauseGroup.Global) =>
+        throw new NotSupportedException("Shared ref-counted pause operations are not supported by this IPauseStackManager implementation.");
+
+    /// <summary>
     /// 创建暂停作用域（支持 using 语法）
     /// </summary>
     /// <param name="reason">暂停原因</param>

@@ -343,25 +343,48 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
-        if (Visible && ShouldConsumeMouseInInput(@event))
-        {
-            GetViewport()?.SetInputAsHandled();
-            return;
-        }
-
-        if (@event is not InputEventKey { Pressed: true } keyEvent)
-        {
-            return;
-        }
-
-        if (IsToggleTriggered(@event, keyEvent))
+        if (IsActionToggleTriggered(@event) || IsGamepadToggleEventTriggered(@event))
         {
             Toggle();
             GetViewport()?.SetInputAsHandled();
             return;
         }
 
-        if (Visible && HandleOpenKeyInput(keyEvent))
+        if (@event is InputEventKey { Pressed: true } keyEvent)
+        {
+            if (IsKeyboardToggleTriggered(keyEvent))
+            {
+                Toggle();
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+
+            if (Visible && HandleOpenKeyInput(keyEvent))
+            {
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+        }
+
+        if (Visible && _options.BlockWorldInputWhenOpen && ShouldConsumeOpenInput(@event))
+        {
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _ShortcutInput(InputEvent @event)
+    {
+        if (Visible && _options.BlockWorldInputWhenOpen)
+        {
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (Visible && _options.BlockWorldInputWhenOpen)
         {
             GetViewport()?.SetInputAsHandled();
         }
@@ -370,19 +393,17 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     /// <inheritdoc />
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (Visible && @event is InputEventMouseButton or InputEventMouseMotion)
+        if (Visible && _options.BlockWorldInputWhenOpen)
         {
             GetViewport()?.SetInputAsHandled();
         }
     }
 
-    private bool ShouldConsumeMouseInInput(InputEvent @event)
+    private bool ShouldConsumeOpenInput(InputEvent @event)
     {
-        // 放行面板内部的鼠标事件以及鼠标抬起事件，确保按钮、输入框与日志拖选正常响应；
-        // 面板外部的鼠标按下、滚轮与移动在 _Input 阶段直接拦截，避免穿透到底层世界处理器。
         if (@event is InputEventMouseButton mouseButton)
         {
-            return mouseButton.Pressed && !IsPointInsideConsolePanel(mouseButton.Position);
+            return ShouldConsumeOpenMouseButton(mouseButton.Pressed, IsPointInsideConsolePanel(mouseButton.Position));
         }
 
         if (@event is InputEventMouseMotion mouseMotion)
@@ -390,7 +411,15 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return !IsPointInsideConsolePanel(mouseMotion.Position);
         }
 
-        return false;
+        if (@event is InputEventKey)
+        {
+            var isInputFocused = _inputEdit is not null &&
+                                 GodotObject.IsInstanceValid(_inputEdit) &&
+                                 _inputEdit.HasFocus();
+            return !isInputFocused;
+        }
+
+        return @event is InputEventJoypadButton or InputEventJoypadMotion or InputEventAction or InputEventPanGesture or InputEventMagnifyGesture;
     }
 
     private bool IsPointInsideConsolePanel(Vector2 viewportPosition)
@@ -402,6 +431,11 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
     private Task<SlashCommandResult> ExecuteCommandCoreAsync(string trimmed)
     {
+        if (_options.EnableBuiltInCommands && TryExecuteBuiltInCommand(trimmed, out var builtInResult))
+        {
+            return Task.FromResult(builtInResult);
+        }
+
         if (_options.AsyncCommandExecutor is not null)
         {
             return _options.AsyncCommandExecutor(trimmed);
@@ -415,16 +449,41 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         return Task.FromResult(SlashCommandResult.Fail("No command registry or executor is configured."));
     }
 
-    private bool IsToggleTriggered(InputEvent @event, InputEventKey keyEvent)
+    private bool IsActionToggleTriggered(InputEvent @event)
     {
-        if (keyEvent.Echo)
+        if (string.IsNullOrWhiteSpace(_options.ToggleActionName))
         {
             return false;
         }
 
-        if (!string.IsNullOrWhiteSpace(_options.ToggleActionName))
+        if (@event is InputEventKey { Echo: true })
         {
-            return @event.IsActionPressed(ResolveToggleActionName(_options.ToggleActionName));
+            return false;
+        }
+
+        var actionName = ResolveToggleActionName(_options.ToggleActionName);
+        return InputMap.HasAction(actionName) && @event.IsActionPressed(actionName, allowEcho: false);
+    }
+
+    private bool IsGamepadToggleEventTriggered(InputEvent @event)
+    {
+        if (!_options.EnableGamepadToggle || @event is not InputEventJoypadButton { Pressed: true } joyButton)
+        {
+            return false;
+        }
+
+        return IsGamepadToggleChordTriggered(
+            joyButton.ButtonIndex,
+            _options.GamepadTogglePrimaryButton,
+            _options.GamepadToggleSecondaryButton,
+            button => global::Godot.Input.IsJoyButtonPressed(joyButton.Device, button));
+    }
+
+    private bool IsKeyboardToggleTriggered(InputEventKey keyEvent)
+    {
+        if (keyEvent.Echo || !string.IsNullOrWhiteSpace(_options.ToggleActionName))
+        {
+            return false;
         }
 
         var isTextInputFocused = GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit;
@@ -763,19 +822,11 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return _options.CompletionProvider(rawInput);
         }
 
-        if (_options.Registry is null)
-        {
-            return [];
-        }
-
-        var matches = _options.Registry.Complete(rawInput, _options.CommandVisibilityFilter);
-        var list = new List<GodotDebugConsoleSuggestion>(matches.Count);
-        for (var i = 0; i < matches.Count; i++)
-        {
-            list.Add(new GodotDebugConsoleSuggestion(matches[i], AppendSpaceOnAccept: true));
-        }
-
-        return list;
+        return BuildDefaultSuggestions(
+            rawInput,
+            _options.Registry,
+            _options.CommandVisibilityFilter,
+            _options.EnableBuiltInCommands);
     }
 
     private void AcceptSelectedSuggestion()
@@ -821,7 +872,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return;
         }
 
-        var text = suggestion.AppendSpaceOnAccept ? suggestion.InsertText + " " : suggestion.InsertText;
+        var text = ApplySuggestionText(_inputEdit.Text, suggestion);
         _inputEdit.Text = text;
         _inputEdit.CaretColumn = text.Length;
         HideSuggestions();

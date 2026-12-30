@@ -20,7 +20,7 @@ namespace GFramework.Godot.Acceptance;
 ///     <see cref="Regex" /> 实例集合，超出上限的模式会直接按需编译且不写入缓存，避免长生命周期内存增长。
 /// </remarks>
 [ExcludeFromCodeCoverage(Justification = "Traverses live Godot SceneTree Controls and Viewport framebuffer Images.")]
-public static class GodotUiReadabilityProbe
+public static partial class GodotUiReadabilityProbe
 {
     private const int ImageSampleAxis = 32;
     private const int MaxCachedRegexCount = 128;
@@ -176,6 +176,7 @@ public static class GodotUiReadabilityProbe
         var contrast = EvaluateLabelContrast(labels, image, visibleRect, options, issues);
         var hudCoverage = ComputeHudCoverage(scopeRoot, visibleRect, options.HudRegionNames);
         EvaluateOptInReadabilityAssertions(labels, richTextLabels, buttons, hudCoverage, options, issues);
+        EvaluateOptInV2Assertions(controls, labels, richTextLabels, buttons, visibleRect, image, options, issues);
 
         return new UiAuditScreenEntry(
             ScreenId: screenId,
@@ -318,34 +319,34 @@ public static class GodotUiReadabilityProbe
         List<UiReadabilityIssue> issues)
     {
         var leafControls = CollectOverlapCandidates(controls, ignoredNames, ignoredSubtrees, options.OverlapCandidateFilter);
-        var count = 0;
+        var scopedCandidates = new List<UiOverlapCandidate<Control>>(leafControls.Count);
         for (var i = 0; i < leafControls.Count; i++)
         {
-            var a = leafControls[i];
-            var rectA = a.GetGlobalRect();
-            for (var j = i + 1; j < leafControls.Count; j++)
-            {
-                var b = leafControls[j];
-                if (IsAncestorOrDescendant(a, b) || (options.OverlapExemption?.Invoke(a, b) ?? false))
-                {
-                    continue;
-                }
-
-                var ratio = UiReadabilityAnalyzer.ComputeOverlapRatio(rectA, b.GetGlobalRect());
-                if (ratio > options.OverlapThreshold)
-                {
-                    count++;
-                    issues.Add(new UiReadabilityIssue(
-                        "error",
-                        "overlap",
-                        a.Name.ToString(),
-                        string.Create(CultureInfo.InvariantCulture,
-                            $"Control '{a.Name}' overlaps '{b.Name}' by {ratio * 100f:F1}%.")));
-                }
-            }
+            var control = leafControls[i];
+            var scopeKey = options.ScopeOverlapsByCanvasLayer
+                ? ResolveCanvasLayerScopeKey(control)
+                : "global";
+            scopedCandidates.Add(new UiOverlapCandidate<Control>(control, scopeKey, control.GetGlobalRect()));
         }
 
-        return count;
+        var pairs = UiReadabilityAnalyzer.FindOverlappingPairs(
+            scopedCandidates,
+            options.OverlapThreshold,
+            (a, b) => IsAncestorOrDescendant(a, b) || (options.OverlapExemption?.Invoke(a, b) ?? false));
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            var (first, second, ratio) = pairs[i];
+            var firstPath = GetControlNodePath(first);
+            var secondPath = GetControlNodePath(second);
+            issues.Add(new UiReadabilityIssue(
+                "error",
+                "overlap",
+                firstPath,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Control '{firstPath}' overlaps '{secondPath}' by {ratio * 100f:F1}%.")));
+        }
+
+        return pairs.Count;
     }
 
     private static List<Control> CollectOverlapCandidates(
@@ -394,12 +395,13 @@ public static class GodotUiReadabilityProbe
             if (UiReadabilityAnalyzer.IsOutsideViewport(rect, visibleRect, tolerancePx))
             {
                 count++;
+                var path = GetControlNodePath(control);
                 issues.Add(new UiReadabilityIssue(
                     "error",
                     "viewport_clip",
-                    control.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Control '{control.Name}' rect ({rect.Position.X:F0},{rect.Position.Y:F0},{rect.End.X:F0},{rect.End.Y:F0}) exceeds viewport ({visibleRect.Size.X:F0}x{visibleRect.Size.Y:F0}).")));
+                        $"Control '{path}' rect ({rect.Position.X:F0},{rect.Position.Y:F0},{rect.End.X:F0},{rect.End.Y:F0}) exceeds viewport ({visibleRect.Size.X:F0}x{visibleRect.Size.Y:F0}).")));
             }
         }
 
@@ -429,12 +431,13 @@ public static class GodotUiReadabilityProbe
             if (horizOverflow || vertOverflow)
             {
                 count++;
+                var path = GetControlNodePath(label);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "truncation",
-                    label.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Label '{label.Name}' minSize ({minSize.X:F0}x{minSize.Y:F0}) exceeds actual ({actual.X:F0}x{actual.Y:F0}).")));
+                        $"Label '{path}' minSize ({minSize.X:F0}x{minSize.Y:F0}) exceeds actual ({actual.X:F0}x{actual.Y:F0}).")));
             }
         }
 
@@ -470,11 +473,12 @@ public static class GodotUiReadabilityProbe
             if (token is not null)
             {
                 count++;
+                var path = GetControlNodePath(control);
                 issues.Add(new UiReadabilityIssue(
                     "error",
                     "unlocalized",
-                    control.Name.ToString(),
-                    $"Control '{control.Name}' contains raw/forbidden text token '{token}'."));
+                    path,
+                    $"Control '{path}' contains raw/forbidden text token '{token}'."));
             }
         }
 
@@ -499,12 +503,13 @@ public static class GodotUiReadabilityProbe
             if (size.X < minWidth || size.Y < minHeight)
             {
                 count++;
+                var path = GetControlNodePath(button);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "small_target",
-                    button.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Button '{button.Name}' target size ({size.X:F0}x{size.Y:F0}) is smaller than ({minWidth:F0}x{minHeight:F0}).")));
+                        $"Button '{path}' target size ({size.X:F0}x{size.Y:F0}) is smaller than ({minWidth:F0}x{minHeight:F0}).")));
             }
         }
 
@@ -551,12 +556,13 @@ public static class GodotUiReadabilityProbe
                     criticalCount++;
                 }
 
+                var path = GetControlNodePath(label);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "contrast",
-                    label.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Label '{label.Name}' contrast ratio {ratio:F2}:1 is below {options.MinWcagContrast:F1}:1.")));
+                        $"Label '{path}' contrast ratio {ratio:F2}:1 is below {options.MinWcagContrast:F1}:1.")));
             }
         }
 
@@ -711,24 +717,26 @@ public static class GodotUiReadabilityProbe
                 var minObserved = ResolveApplicableRichTextMinFontSize(rtl);
                 if (minObserved < int.MaxValue && UiReadabilityAnalyzer.IsFontSizeTooSmall(minObserved, options.MinFontSizePx))
                 {
+                    var path = GetControlNodePath(rtl);
                     issues.Add(new UiReadabilityIssue(
                         "warning",
                         "font_too_small",
-                        rtl.Name.ToString(),
+                        path,
                         string.Create(CultureInfo.InvariantCulture,
-                            $"RichTextLabel '{rtl.Name}' font size {minObserved}px is below minimum {options.MinFontSizePx}px.")));
+                            $"RichTextLabel '{path}' font size {minObserved}px is below minimum {options.MinFontSizePx}px.")));
                 }
             }
 
             if (rtl.AutowrapMode == TextServer.AutowrapMode.Off &&
                 UiReadabilityAnalyzer.IsLineLengthExceeded(parsed, options.MaxTextLineLengthChars))
             {
+                var path = GetControlNodePath(rtl);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "line_too_long",
-                    rtl.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"RichTextLabel '{rtl.Name}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
+                        $"RichTextLabel '{path}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
             }
         }
     }
@@ -807,24 +815,26 @@ public static class GodotUiReadabilityProbe
                 var fontSize = label.GetThemeFontSize("font_size");
                 if (UiReadabilityAnalyzer.IsFontSizeTooSmall(fontSize, options.MinFontSizePx))
                 {
+                    var path = GetControlNodePath(label);
                     issues.Add(new UiReadabilityIssue(
                         "warning",
                         "font_too_small",
-                        label.Name.ToString(),
+                        path,
                         string.Create(CultureInfo.InvariantCulture,
-                            $"Label '{label.Name}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
+                            $"Label '{path}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
                 }
             }
 
             if (label.AutowrapMode == TextServer.AutowrapMode.Off &&
                 UiReadabilityAnalyzer.IsLineLengthExceeded(label.Text, options.MaxTextLineLengthChars))
             {
+                var path = GetControlNodePath(label);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "line_too_long",
-                    label.Name.ToString(),
+                    path,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Label '{label.Name}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
+                        $"Label '{path}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
             }
         }
     }
@@ -844,11 +854,12 @@ public static class GodotUiReadabilityProbe
 
             if (options.RequireFocusVisibleOnInteractive && button.FocusMode == Control.FocusModeEnum.None)
             {
+                var path = GetControlNodePath(button);
                 issues.Add(new UiReadabilityIssue(
                     "warning",
                     "missing_focus_mode",
-                    button.Name.ToString(),
-                    $"Interactive button '{button.Name}' has FocusMode.None."));
+                    path,
+                    $"Interactive button '{path}' has FocusMode.None."));
             }
 
             if (button is Button stdButton)
@@ -857,11 +868,12 @@ public static class GodotUiReadabilityProbe
                     string.IsNullOrWhiteSpace(stdButton.Text) &&
                     stdButton.Icon is null)
                 {
+                    var path = GetControlNodePath(stdButton);
                     issues.Add(new UiReadabilityIssue(
                         "warning",
                         "empty_button_label",
-                        stdButton.Name.ToString(),
-                        $"Interactive button '{stdButton.Name}' has neither text nor icon."));
+                        path,
+                        $"Interactive button '{path}' has neither text nor icon."));
                 }
 
                 if (options.MinFontSizePx is not null && !string.IsNullOrWhiteSpace(stdButton.Text))
@@ -869,12 +881,13 @@ public static class GodotUiReadabilityProbe
                     var fontSize = stdButton.GetThemeFontSize("font_size");
                     if (UiReadabilityAnalyzer.IsFontSizeTooSmall(fontSize, options.MinFontSizePx))
                     {
+                        var path = GetControlNodePath(stdButton);
                         issues.Add(new UiReadabilityIssue(
                             "warning",
                             "font_too_small",
-                            stdButton.Name.ToString(),
+                            path,
                             string.Create(CultureInfo.InvariantCulture,
-                                $"Button '{stdButton.Name}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
+                                $"Button '{path}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
                     }
                 }
             }

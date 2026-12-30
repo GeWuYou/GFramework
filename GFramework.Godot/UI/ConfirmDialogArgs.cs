@@ -18,4 +18,27 @@ public sealed record ConfirmDialogArgs(
     string ConfirmText = "OK",
     string CancelText = "Cancel",
     bool IsDestructive = false,
-    string? SecondaryText = null);
+    string? SecondaryText = null)
+{
+    /// <summary>
+    ///     获取一个值，指示是否隐藏取消按钮以单按钮通知/警示模式（Notice / Alert）呈现对话框。
+    /// </summary>
+    public bool HideCancelButton
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     创建仅包含单个确认按钮的通知/警示对话框参数。
+    /// </summary>
+    /// <param name="title">对话框标题。</param>
+    /// <param name="message">对话框正文提示内容。</param>
+    /// <param name="confirmText">确认按钮文案（默认 <c>"OK"</c>）。</param>
+    /// <returns>配置为单按钮通知模式的 <see cref="ConfirmDialogArgs" />。</returns>
+    public static ConfirmDialogArgs Notice(string title, string message, string confirmText = "OK") =>
+        new(title, message, confirmText, CancelText: string.Empty)
+        {
+            HideCancelButton = true,
+        };
+}

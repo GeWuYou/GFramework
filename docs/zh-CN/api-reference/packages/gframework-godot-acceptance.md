@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Acceptance` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 27 |
+| 已记录类型数 | 35 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-acceptance)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 27 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 35 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -54,6 +54,37 @@ generated: true
 | 属性 | `bool IsValid { get; init; }` | 所有参数均符合已声明规格时为 `true`。 |
 | 属性 | `IReadOnlyList<string> Errors { get; init; }` | 诊断错误消息列表；校验通过时为空集合。 |
 
+### `FloatingPopoverGeometryOptions` {#type-gframework-godot-acceptance-floatingpopovergeometryoptions}
+
+`public sealed class FloatingPopoverGeometryOptions`
+
+配置浮动气泡/悬浮卡片（Tooltip、上下文菜单、检查卡）几何合理性校验阈值。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `FloatingPopoverGeometryOptions()` | — |
+| 属性 | `float MaxAspectRatio { get; set; }` | 获取或设置浮层允许的最大宽高比或高宽比上限（默认 `4.5f`，用于捕获窄栏重排拉长膨胀）。 |
+| 属性 | `float MaxBlankRatio { get; set; }` | 获取或设置浮层内部允许的最大留白面积占比（`[0, 1]`，默认 `0.60f`）。 |
+| 属性 | `float MaxReflowHeightRatio { get; set; }` | 获取或设置相对 `FloatingPopoverGeometryOptions.BaselineHeightPx` 允许的最大高度膨胀倍率（默认 `1.8f`）。 |
+| 属性 | `float MaxViewportHeightRatio { get; set; }` | 获取或设置浮层高度占视口高度的最大允许比例（默认 `0.80f`）。 |
+| 属性 | `float MaxViewportWidthRatio { get; set; }` | 获取或设置浮层宽度占视口宽度的最大允许比例（默认 `0.65f`）。 |
+| 属性 | `float ViewportClipTolerancePx { get; set; }` | 获取或设置浮层视口边界裁切容差（像素，默认 `2f`）。 |
+| 属性 | `float? BaselineHeightPx { get; set; }` | 获取或设置可选基准期望高度（像素）；提供时若实际高度超过 `BaselineHeightPx * MaxReflowHeightRatio` 则判定为重排膨胀。 |
+
+### `FloatingPopoverGeometryResult` {#type-gframework-godot-acceptance-floatingpopovergeometryresult}
+
+`public sealed class FloatingPopoverGeometryResult`
+
+浮动气泡/悬浮卡片几何合理性校验的结构化结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `FloatingPopoverGeometryResult(bool IsValid, float BlankRatio, float AspectRatio, IReadOnlyList<UiReadabilityIssue> Issues)` | 浮动气泡/悬浮卡片几何合理性校验的结构化结果。 |
+| 属性 | `bool IsValid { get; init; }` | 不存在任何错误或告警问题时为 `true`。 |
+| 属性 | `float AspectRatio { get; init; }` | 浮层宽高的较大边与较小边之比（`>= 1`；非法尺寸为 `0`）。 |
+| 属性 | `float BlankRatio { get; init; }` | 浮层内部未被内容矩形覆盖的留白面积占比（`[0, 1]`）。 |
+| 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | 检测到的几何异常问题列表。 |
+
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
 `public sealed class GodotAcceptance`
@@ -68,6 +99,7 @@ generated: true
 | 属性 | `IReadOnlyList<string> Arguments { get; }` | 继承自基类或接口文档。 |
 | 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | 继承自基类或接口文档。 |
 | 方法 | `bool Has(string flag)` | 是否提供指定参数。 返回：按大小写精确匹配的结果。 |
+| 方法 | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | 创建与当前验收模式匹配的诊断根目录作用域： 隔离模式下自动在系统临时目录下创建唯一隔离目录并于 `IDisposable.Dispose()` 时自动清理； 非隔离模式下复用指定目录（或 `user://` 全局路径）且默认不自动删除。 返回：受控生命周期的诊断根目录作用域。 |
 | 方法 | `IStorage CreateStorage()` | 创建当前模式的存储，调用者负责回收。 返回：仅处理原始快照的存储，类型化读写请使用序列化器重载。 |
 | 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或常规文件存储，调用方负责释放。 |
 | 方法 | `string? Value(string flag)` | 读取紧邻参数的值，缺少值返回空。 返回：首个匹配后的值，缺失时为空。 |
@@ -115,6 +147,9 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotDebugConsoleOptions()` | — |
+| 属性 | `bool BlockWorldInputWhenOpen { get; set; }` | 获取或设置控制台打开时是否拦截底层世界输入事件（默认 `true`）。 |
+| 属性 | `bool EnableBuiltInCommands { get; set; }` | 获取或设置是否启用内置 `/help` 与 `/clear` 命令（默认 `true`）。 |
+| 属性 | `bool EnableGamepadToggle { get; set; }` | 获取或设置是否启用手柄默认组合键呼出/关闭控制台（默认 `true`）。 |
 | 属性 | `Control? QuickDockSlot { get; set; }` | 获取或设置可选的快捷操作停靠插槽控件，挂载于控制台标题栏与日志输出区之间。 |
 | 属性 | `Func<SlashCommandDefinition, bool>? CommandVisibilityFilter { get; set; }` | 获取或设置可选的命令可见性过滤器，用于在控制台自动补全时按上下文动态过滤 `GodotDebugConsoleOptions.Registry` 中的命令。 |
 | 属性 | `Func<string, IReadOnlyList<GodotDebugConsoleSuggestion>>? CompletionProvider { get; set; }` | 获取或设置可选的自定义补全建议提供器；为空时自动从 `GodotDebugConsoleOptions.Registry` 生成前缀补全。 |
@@ -124,6 +159,8 @@ generated: true
 | 属性 | `int Layer { get; set; }` | 获取或设置 `CanvasLayer.Layer` 层级（默认 `110`）。 |
 | 属性 | `int MaxHistoryEntries { get; set; }` | 获取或设置保留的最大历史命令条数（默认 `64`）。 |
 | 属性 | `int MaxLogLines { get; set; }` | 获取或设置保留的最大纯文本日志行数（默认 `256`）。 |
+| 属性 | `JoyButton GamepadTogglePrimaryButton { get; set; }` | 获取或设置手柄呼出控制台的主按键（默认左摇杆按下 `JoyButton.LeftStick`）。 |
+| 属性 | `JoyButton GamepadToggleSecondaryButton { get; set; }` | 获取或设置手柄呼出控制台的辅助组合键（默认右摇杆按下 `JoyButton.RightStick`）； 设为 `JoyButton.Invalid` 时仅需单按 `GodotDebugConsoleOptions.GamepadTogglePrimaryButton` 即可切换。 |
 | 属性 | `SlashCommandRegistry? Registry { get; set; }` | 获取或设置可选的内置同步斜杠命令注册表。 |
 | 属性 | `string? ToggleActionName { get; set; }` | 获取或设置呼出/关闭控制台的 Godot 动作名称（为空时默认响应 `Key.Quoteleft`、`Key.Asciitilde` 与 `Key.F10`）。 |
 | 属性 | `StyleBox? PanelStyle { get; set; }` | 获取或设置可选的自定义面板背景样式；为空时使用内置深色调试面板样式。 |
@@ -132,7 +169,7 @@ generated: true
 
 `public class GodotDebugConsoleOverlay`
 
-通用下拉式斜杠命令调试控制台覆盖层（`CanvasLayer`）： 原生接入 `SlashCommandRegistry` 或异步命令执行器，支持历史记录上下翻阅、Tab 前缀补全、 日志复制/导出/清空与开关焦点恢复，且不绑定任何特定游戏美术风格。
+`GodotDebugConsoleOverlay` 的手柄切换、前缀补全与内置 `/help`、`/clear` 命令辅助实现。
 
 > 控制台打开时会通过全屏 `MouseFilterEnum.Stop` 透明遮罩拦截全部 GUI 与 `Node._UnhandledInput(InputEvent)` 鼠标事件，并在 `Node._Input(InputEvent)` 阶段直接消费面板区域外的鼠标按下与移动事件； 面板区域内的鼠标事件会保留进入 Godot GUI 阶段以维持按钮、输入框与日志选择交互。若游戏世界脚本在 `Node._Input(InputEvent)` 直接监听鼠标点击，应同时订阅 `GodotDebugConsoleOverlay.OpenStateChanged` 或检查 `GodotDebugConsoleOverlay.IsOpen` 暂停世界输入。
 
@@ -142,12 +179,17 @@ generated: true
 | 属性 | `bool IsOpen { get; }` | 获取控制台当前是否处于打开状态。 |
 | 属性 | `IReadOnlyList<string> CommandHistory { get; }` | 获取当前历史命令列表只读视图。 |
 | 属性 | `IReadOnlyList<string> LogLines { get; }` | 获取当前缓冲的纯文本日志行只读视图。 |
+| 方法 | `bool IsGamepadToggleChordTriggered(JoyButton pressedButton, JoyButton primaryButton, JoyButton secondaryButton, Func<JoyButton, bool> isButtonHeld)` | 判定手柄按键事件是否命中控制台切换单键或双键组合（纯托管可测试辅助）。 返回：命中切换组合时返回 `true`。 |
+| 方法 | `string ApplySuggestionText(string? currentInput, GodotDebugConsoleSuggestion suggestion)` | 在保留用户输入命令前缀（包括前导 `/` 与已输入的命令及前序参数）的前提下应用补全建议（纯托管可测试辅助）。 返回：应用补全后的完整命令行文本。 |
+| 方法 | `string FormatBuiltInHelpText(SlashCommandRegistry? registry, Func<SlashCommandDefinition, bool>? visibilityFilter, string? topic)` | 生成内置 `/help` 命令的帮助文本，自动合并内置命令与 `registry` 中可见命令（纯托管可测试辅助）。 返回：格式化后的帮助文本。 |
 | 方法 | `string GetPlainTextLog()` | 返回所有缓冲日志拼接而成的纯文本。 返回：按换行符拼接的日志文本。 |
 | 方法 | `Task<SlashCommandResult> SubmitCommandAsync(string rawInput)` | 提交并执行一行斜杠命令（可由 UI 回车或自动化验收脚本直接调用）。 返回：结构化命令执行结果。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void _ShortcutInput(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _UnhandledInput(InputEvent event)` | 继承自基类或接口文档。 |
+| 方法 | `void _UnhandledKeyInput(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void AppendLine(string message, string hexColor)` | 向控制台输出一行带十六进制颜色的文本并写入纯文本环形缓冲。 |
 | 方法 | `void ApplyLabels(GodotDebugConsoleLabels labels)` | 更新控制台的可本地化文案（例如在语言切换回调中调用）。 |
 | 方法 | `void ClearOutput()` | 清空控制台输出缓冲区与视图。 |
@@ -180,7 +222,9 @@ generated: true
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName _ShortcutInput` | — |
 | 字段 | `static readonly StringName _UnhandledInput` | — |
+| 字段 | `static readonly StringName _UnhandledKeyInput` | — |
 | 字段 | `static readonly StringName AcceptSelectedSuggestion` | — |
 | 字段 | `static readonly StringName AppendLine` | — |
 | 字段 | `static readonly StringName ApplyIncrementalOutputUpdate` | — |
@@ -193,16 +237,21 @@ generated: true
 | 字段 | `static readonly StringName BuildVisualTree` | — |
 | 字段 | `static readonly StringName ClearOutput` | — |
 | 字段 | `static readonly StringName Close` | — |
+| 字段 | `static readonly StringName ContainsInnerWhitespace` | — |
 | 字段 | `static readonly StringName CreateDefaultPanelStyle` | — |
+| 字段 | `static readonly StringName FindLastWhitespaceIndex` | — |
 | 字段 | `static readonly StringName FlushBufferedLinesToOutputView` | — |
 | 字段 | `static readonly StringName FocusInputLine` | — |
 | 字段 | `static readonly StringName GetPlainTextLog` | — |
 | 字段 | `static readonly StringName HandleOpenKeyInput` | — |
 | 字段 | `static readonly StringName HasActiveOutputSelection` | — |
 | 字段 | `static readonly StringName HideSuggestions` | — |
+| 字段 | `static readonly StringName IsActionToggleTriggered` | — |
 | 字段 | `static readonly StringName IsDefaultToggleKey` | — |
+| 字段 | `static readonly StringName IsFullLineReplacement` | — |
+| 字段 | `static readonly StringName IsGamepadToggleEventTriggered` | — |
+| 字段 | `static readonly StringName IsKeyboardToggleTriggered` | — |
 | 字段 | `static readonly StringName IsPointInsideConsolePanel` | — |
-| 字段 | `static readonly StringName IsToggleTriggered` | — |
 | 字段 | `static readonly StringName MoveSuggestionSelection` | — |
 | 字段 | `static readonly StringName NavigateHistory` | — |
 | 字段 | `static readonly StringName OnCopyPressed` | — |
@@ -214,7 +263,8 @@ generated: true
 | 字段 | `static readonly StringName RefreshSuggestions` | — |
 | 字段 | `static readonly StringName ResolveToggleActionName` | — |
 | 字段 | `static readonly StringName SetButtonText` | — |
-| 字段 | `static readonly StringName ShouldConsumeMouseInInput` | — |
+| 字段 | `static readonly StringName ShouldConsumeOpenInput` | — |
+| 字段 | `static readonly StringName ShouldConsumeOpenMouseButton` | — |
 | 字段 | `static readonly StringName Toggle` | — |
 
 ### `GodotDebugConsoleOverlay.PropertyName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-propertyname}
@@ -366,6 +416,22 @@ generated: true
 | 属性 | `string? ArtifactPath { get; init; }` | 可选产出物路径。 |
 | 属性 | `string? Message { get; init; }` | 可选输出或失败原因。 |
 
+### `GodotDiagnosticsRootScope` {#type-gframework-godot-acceptance-godotdiagnosticsrootscope}
+
+`public sealed class GodotDiagnosticsRootScope`
+
+验收或常规运行期间的诊断根目录作用域： 在隔离冒烟模式下自动分配唯一临时目录并于 `GodotDiagnosticsRootScope.Dispose()` 时自动清理， 在常规模式下保留宿主持久目录而不误删用户数据。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotDiagnosticsRootScope(string rootDirectory, bool isIsolated, bool autoCleanup)` | 初始化诊断根目录作用域。 |
+| 属性 | `bool AutoCleanup { get; }` | 获取释放作用域时是否自动清理临时目录。 |
+| 属性 | `bool IsDisposed { get; }` | 获取该作用域是否已完成释放。 |
+| 属性 | `bool IsIsolated { get; }` | 获取该作用域是否创建于隔离验收/冒烟模式下。 |
+| 属性 | `string RootDirectory { get; }` | 获取诊断根目录的规范物理路径。 |
+| 方法 | `GodotDiagnosticsCoordinator CreateCoordinator(string appVersion, bool? skipEngineLogCollection, string? sessionId)` | 使用当前作用域目录创建一个 `GodotDiagnosticsCoordinator`； 隔离模式下默认跳过默认 `user://logs` 引擎日志采集，避免污染或读取本机历史日志。 返回：新的诊断协调器实例（调用方负责释放）。 |
+| 方法 | `void Dispose()` | 幂等释放作用域；启用 `GodotDiagnosticsRootScope.AutoCleanup` 时尽力删除隔离临时目录并忽略文件占用异常。 |
+
 ### `GodotUiReadabilityProbe` {#type-gframework-godot-acceptance-godotuireadabilityprobe}
 
 `public static class GodotUiReadabilityProbe`
@@ -376,6 +442,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 方法 | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(Control popover, Viewport? viewport, FloatingPopoverGeometryOptions? options)` | 校验单个浮动气泡/悬浮卡片控件的几何健康度（重排膨胀、留白占比与视口边界）。 返回：包含留白占比、长宽比与全部异常条目的结构化校验结果。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> AssertButtonChromeFit(Node root, float marginParityTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有可见交互按钮不存在九宫格/内容边距坍塌，且 `normal`/`hover`/`pressed`/`disabled` 样式边距保持一致。 返回：发现的所有按钮外观/边距异常问题列表；通过时为空列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> AssertNoCollapsedWrappedLabels(Node root, float minWrappedWidthPx, float verticalClipTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有开启自动换行的可见 `Label` 与 `RichTextLabel` 均未发生宽度坍塌或垂直内容裁切。 返回：发现的所有坍塌或垂直裁切问题列表；通过时为空列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> AssertSubpixelSafeBorders(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有带边框的可见控件在当前缩放倍率下均满足整像素边框与边界对齐要求。 返回：发现的所有亚像素边框问题列表；通过时为空列表。 |
+| 方法 | `string GetControlNodePath(Node node)` | 获取节点的完整场景树路径；若节点尚未入树则回退拼接祖先链路径，避免仅上报裸节点名导致难以定位。 返回：规范化的完整层级路径字符串。 |
 | 方法 | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | 将多画面审计结果序列化并写入目标目录下的 `audit_manifest.json`。 返回：落盘后的 `audit_manifest.json` 完整路径。 |
 | 方法 | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | 对指定节点子树与当前视口图像执行完整可读性检查并返回结构化条目。 返回：包含所有检测指标与问题列表的审计条目。 |
 
@@ -412,6 +483,48 @@ generated: true
 | 属性 | `string GeneratedAtUtc { get; init; }` | 清单生成时间的 ISO-8601 UTC 字符串。 |
 | 属性 | `string Resolution { get; init; }` | 审计运行使用的分辨率标签（例如 `1920x1080`）。 |
 
+### `UiAuditMatrix` {#type-gframework-godot-acceptance-uiauditmatrix}
+
+`public static class UiAuditMatrix`
+
+多分辨率 × 全局文字缩放档位 UI 验收矩阵生成器与顺序执行辅助器（纯托管，便于单元测试与自动化验收脚本复用）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `IReadOnlyList<GodotTextScalePreset> DefaultTextScalePresets { get; }` | 获取默认覆盖的全部 `GodotTextScalePreset` 档位集合。 |
+| 属性 | `IReadOnlyList<Vector2I> DefaultResolutions { get; }` | 获取默认常用桌面 16:9 验收分辨率集合（720p / 1080p / 1440p）。 |
+| 方法 | `float ResolveDefaultScaleFactor(GodotTextScalePreset preset)` | 将内置 `GodotTextScalePreset` 映射为默认缩放倍率。 返回：对应的缩放系数。 |
+| 方法 | `GodotTextScalePreset MapScaleFactorToNearestPreset(float scaleFactor)` | 将连续缩放系数映射至最接近的内置 `GodotTextScalePreset` 档位。 返回：最接近的档位枚举值。 |
+| 方法 | `IReadOnlyList<UiAuditMatrixEntry> BuildMatrix(IEnumerable<Vector2I>? resolutions, IEnumerable<float> textScaleFactors)` | 使用显式浮点文字缩放倍率构造分辨率 × 缩放系数笛卡尔积矩阵。 返回：确定性顺序的矩阵条目只读列表。 |
+| 方法 | `IReadOnlyList<UiAuditMatrixEntry> BuildMatrix(IEnumerable<Vector2I>? resolutions, IEnumerable<GodotTextScalePreset>? textScalePresets, Func<GodotTextScalePreset, float>? scaleFactorResolver)` | 构造分辨率 × `GodotTextScalePreset` 笛卡尔积矩阵，自动去重并跳过非法分辨率。 返回：确定性顺序的矩阵条目只读列表。 |
+| 方法 | `Task<IReadOnlyList<UiAuditMatrixRunResult<TResult>>> RunMatrixAsync<TResult>(IReadOnlyList<UiAuditMatrixEntry> entries, Func<UiAuditMatrixEntry, CancellationToken, Task<TResult>> runner, CancellationToken cancellationToken)` | 顺序遍历矩阵中每个分辨率 × 文字缩放组合并执行验收回调（每次迭代前检查取消令牌）。 返回：按矩阵顺序返回的所有执行结果。 |
+
+### `UiAuditMatrixEntry` {#type-gframework-godot-acceptance-uiauditmatrixentry}
+
+`public sealed class UiAuditMatrixEntry`
+
+表示多分辨率 × 文字缩放矩阵中的单个验收测试组合。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiAuditMatrixEntry(Vector2I Resolution, GodotTextScalePreset TextScalePreset, float TextScaleFactor, string Label)` | 表示多分辨率 × 文字缩放矩阵中的单个验收测试组合。 |
+| 属性 | `float TextScaleFactor { get; init; }` | 对应的数值缩放系数（例如 `1.0f`、`1.15f`、`1.30f`）。 |
+| 属性 | `GodotTextScalePreset TextScalePreset { get; init; }` | 目标全局文字缩放档位。 |
+| 属性 | `string Label { get; init; }` | 便于写入报告目录与清单的规范化组合标识（如 `1920x1080_Large_1.15x`）。 |
+| 属性 | `Vector2I Resolution { get; init; }` | 目标逻辑或帧缓冲分辨率（像素）。 |
+
+### `UiAuditMatrixRunResult<TResult>` {#type-gframework-godot-acceptance-uiauditmatrixrunresult-1}
+
+`public sealed class UiAuditMatrixRunResult<TResult>`
+
+多分辨率 × 文字缩放矩阵单次执行的配对结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiAuditMatrixRunResult(UiAuditMatrixEntry Entry, TResult Result)` | 多分辨率 × 文字缩放矩阵单次执行的配对结果。 |
+| 属性 | `TResult Result { get; init; }` | 该单元执行得到的验收结果。 |
+| 属性 | `UiAuditMatrixEntry Entry { get; init; }` | 对应的分辨率与文字缩放矩阵单元。 |
+
 ### `UiAuditScreenEntry` {#type-gframework-godot-acceptance-uiauditscreenentry}
 
 `public sealed class UiAuditScreenEntry`
@@ -444,6 +557,22 @@ generated: true
 | 属性 | `string Title { get; init; }` | 用于人类审计报告的画面标题。 |
 | 属性 | `UiContrastSummary Contrast { get; init; }` | 画面前景与背景文字对比度汇总指标。 |
 
+### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
+
+`public readonly struct UiBoxMargins`
+
+表示控件样式盒或九宫格贴图的四边像素边距（左、上、右、下）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiBoxMargins(float Left, float Top, float Right, float Bottom)` | 表示控件样式盒或九宫格贴图的四边像素边距（左、上、右、下）。 |
+| 属性 | `float Bottom { get; init; }` | 下边距（像素）。 |
+| 属性 | `float HorizontalTotal { get; }` | 获取水平边距总和（`Left + Right`）。 |
+| 属性 | `float Left { get; init; }` | 左边距（像素）。 |
+| 属性 | `float Right { get; init; }` | 右边距（像素）。 |
+| 属性 | `float Top { get; init; }` | 上边距（像素）。 |
+| 属性 | `float VerticalTotal { get; }` | 获取垂直边距总和（`Top + Bottom`）。 |
+
 ### `UiContrastSummary` {#type-gframework-godot-acceptance-uicontrastsummary}
 
 `public sealed class UiContrastSummary`
@@ -458,6 +587,19 @@ generated: true
 | 属性 | `int CriticalContrastCount { get; init; }` | 低于严重低对比度阈值的标签数。 |
 | 属性 | `int EvaluatedLabels { get; init; }` | 参与对比度采样的可见文本标签数量。 |
 | 属性 | `int LowContrastCount { get; init; }` | 低于最低可读阈值的标签数。 |
+
+### `UiOverlapCandidate<TTag>` {#type-gframework-godot-acceptance-uioverlapcandidate-1}
+
+`public readonly struct UiOverlapCandidate<TTag>`
+
+表示按 `CanvasLayer` 或可见分组作用域划分的重叠检查候选控件条目。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiOverlapCandidate(TTag Tag, string ScopeKey, Rect2 Rect)` | 表示按 `CanvasLayer` 或可见分组作用域划分的重叠检查候选控件条目。 |
+| 属性 | `Rect2 Rect { get; init; }` | 控件的全局屏幕矩形。 |
+| 属性 | `string ScopeKey { get; init; }` | 所属渲染层或可见分组键；仅相同作用域键的控件之间才会判定重叠。 |
+| 属性 | `TTag Tag { get; init; }` | 候选控件标识载荷。 |
 
 ### `UiReadabilityAnalyzer` {#type-gframework-godot-acceptance-uireadabilityanalyzer}
 
@@ -475,6 +617,11 @@ generated: true
 | 方法 | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | 通过均匀网格并集采样估算一组 HUD 区域占据视口面积的百分比（避免重叠面板重复计数）。 返回：HUD 覆盖百分比（`0..100`）。 |
 | 方法 | `double ComputeRelativeLuminance(Color color)` | 按 WCAG 2.1 定义将 sRGB 颜色转换为线性相对亮度（范围 `[0, 1]`）。 返回：相对亮度值。 |
 | 方法 | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | 计算两个矩形的交集面积占较小矩形面积的比例（范围 `[0, 1]`）。 返回：重叠比例；任一矩形面积非正或无交集时返回 `0`。 |
+| 方法 | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(string nodePath, Rect2 popoverRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, FloatingPopoverGeometryOptions? options)` | 校验浮动气泡/悬浮卡片（Tooltip、右键菜单、检查卡）的几何质量，检测重排膨胀、过高留白占比与视口越界（纯托管可测试辅助）。 返回：包含留白占比、长宽比与全部异常条目的结构化结果。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> CheckCollapsedWrappedLabel(string nodePath, string? text, Vector2 actualSize, float requiredContentHeight, int fontSizePx, bool isAutowrapped, bool isScrollable, float minWrappedWidthPx, float verticalClipTolerancePx)` | 检查开启自动换行的文本控件是否发生宽度坍塌（零宽或单字竖排）或垂直方向内容裁切（纯托管可测试辅助）。 返回：发现的坍塌或垂直裁切问题列表；通过时为空列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> CheckSubpixelSafeBorder(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, float contentScaleFactor, float tolerancePx)` | 检查控件全局矩形与四边边框宽度在指定缩放因子下是否保持整像素安全（避免 1px 细线消失或亚像素模糊，纯托管可测试辅助）。 返回：发现的亚像素边框问题列表；通过时为空列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> ValidateButtonChromeFit(string nodePath, Vector2 buttonSize, UiBoxMargins normalContentMargins, UiBoxMargins? patchMargins, IReadOnlyDictionary<string, UiBoxMargins>? stateContentMargins, float marginParityTolerancePx)` | 检查按钮尺寸与九宫格贴图/内容边距是否发生坍塌，并校验 `normal` 与其它交互状态样式盒的边距一致性（纯托管可测试辅助）。 返回：发现的按钮边框/九宫格异常列表；通过时为空列表。 |
+| 方法 | `IReadOnlyList<ValueTuple<TTag, TTag, float>> FindOverlappingPairs<TTag>(IReadOnlyList<UiOverlapCandidate<TTag>> candidates, float overlapThreshold, Func<TTag, TTag, bool>? isExempt)` | 仅在同一渲染层/可见分组作用域键（`UiOverlapCandidate<T>.ScopeKey`）内部检测重叠超过阈值的控件对（纯托管可测试辅助）。 返回：命中的重叠对及其交集占比列表。 |
 | 方法 | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | 检查可见文本是否命中未本地化键名正则或禁用子串。 返回：命中的首个违规标记；未命中时返回 `null`。 |
 | 方法 | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | 统计抽样像素的亮度标准差、非黑像素占比与量化色数，用于判定渲染帧是否为空屏或纯黑屏。 返回：包含非空判定、亮度标准差、非黑比例与量化色数的元组。 |
 
@@ -501,17 +648,25 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `UiReadabilityOptions()` | — |
+| 属性 | `bool CheckButtonChromeFit { get; set; }` | 是否在 `GodotUiReadabilityProbe.InspectScreen(Node, Viewport, string, string, UiReadabilityOptions, string, Image, IReadOnlyDictionary<string, string>)` 中同时执行按钮九宫格贴合与多状态边距一致性断言，默认 `false`。 |
+| 属性 | `bool CheckCollapsedWrappedLabels { get; set; }` | 是否在 `GodotUiReadabilityProbe.InspectScreen(Node, Viewport, string, string, UiReadabilityOptions, string, Image, IReadOnlyDictionary<string, string>)` 中同时执行自动换行标签坍塌与垂直裁切断言，默认 `false`。 |
+| 属性 | `bool CheckSubpixelSafeBorders { get; set; }` | 是否在 `GodotUiReadabilityProbe.InspectScreen(Node, Viewport, string, string, UiReadabilityOptions, string, Image, IReadOnlyDictionary<string, string>)` 中同时执行亚像素安全边框断言，默认 `false`。 |
 | 属性 | `bool DisallowEmptyInteractiveLabels { get; set; }` | 是否禁止可见且未禁用的无图标按钮显示空白文案，默认 `false`。 |
 | 属性 | `bool RequireFocusVisibleOnInteractive { get; set; }` | 是否要求所有可见且未禁用的交互按钮开启焦点模式（非 `FocusModeEnum.None`），默认 `false`。 |
+| 属性 | `bool ScopeOverlapsByCanvasLayer { get; set; }` | 是否将非祖先重叠检查限定在同一个 `CanvasLayer` / 可见渲染层分组内（默认 `true`）， 避免不同层级浮层与底层 HUD 之间产生误报。 |
 | 属性 | `bool SkipScrollClippedControls { get; set; }` | 是否跳过位于 `ScrollContainer` 可视区之外的裁剪控件，默认 `true`。 |
 | 属性 | `double CriticalWcagContrast { get; set; }` | 文本 WCAG 2.1 严重低对比度阈值，默认 `2.0`。 |
 | 属性 | `double MinBlankLumaStdDev { get; set; }` | 判定渲染帧非纯色/非空屏的最低亮度标准差，默认 `0.008`。 |
 | 属性 | `double MinNonBlackRatio { get; set; }` | 判定渲染帧非黑屏的最低非黑像素比例，默认 `0.01`。 |
 | 属性 | `double MinWcagContrast { get; set; }` | 文本 WCAG 2.1 最低可读对比度告警阈值，默认 `3.0`。 |
 | 属性 | `double? MaxHudCoveragePercent { get; set; }` | 可选的 HUD 最大屏幕占比阈值（百分比，如 `35.0`）；启用后若 `HudCoveragePercent` 超出该阈值将上报 `hud_coverage_exceeded` 错误。 |
+| 属性 | `float ButtonChromeMarginParityTolerancePx { get; set; }` | 按钮 `normal`/`hover`/`pressed`/`disabled` 样式盒内容边距差异容差（像素，默认 `0.5f`）。 |
+| 属性 | `float CollapsedLabelVerticalClipTolerancePx { get; set; }` | 自动换行文本控件垂直裁切判定容差（像素，默认 `2f`）。 |
 | 属性 | `float MinButtonHeight { get; set; }` | 交互按钮最小建议高度（像素），默认 `22f`。 |
 | 属性 | `float MinButtonWidth { get; set; }` | 交互按钮最小建议宽度（像素），默认 `24f`。 |
+| 属性 | `float MinWrappedLabelWidthPx { get; set; }` | 自动换行文本控件允许的最小有效宽度（像素，默认 `24f`）。 |
 | 属性 | `float OverlapThreshold { get; set; }` | 非祖先控件交集面积占较小控件面积的告警阈值，默认 `0.15f`（15%）。 |
+| 属性 | `float SubpixelBorderTolerancePx { get; set; }` | 亚像素边框与整像素坐标对齐判定的容差（像素，默认 `0.01f`）。 |
 | 属性 | `float TruncationTolerancePx { get; set; }` | 标签最小尺寸超过实际尺寸的截断判定容差，默认 `2f`。 |
 | 属性 | `float ViewportClipTolerancePx { get; set; }` | 视口边界裁切检测的像素容差，默认 `2f`。 |
 | 属性 | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | 可选的重叠检查候选控件过滤器；非空时替代默认叶控件集合以决定参与重叠检查的可见控件。 |

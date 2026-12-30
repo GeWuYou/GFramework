@@ -23,6 +23,7 @@ public partial class GodotRebindRow : VBoxContainer
 
     private readonly RebindRowController _controller;
     private readonly GodotRebindRowOptions _options;
+    private readonly GodotRebindRowElements _elements;
     private readonly Button _bindingButton;
     private readonly Button _resetButton;
     private readonly HBoxContainer _conflictBar;
@@ -89,17 +90,39 @@ public partial class GodotRebindRow : VBoxContainer
 
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         AddThemeConstantOverride("separation", 6);
+        if (!string.IsNullOrWhiteSpace(_options.ThemeTypeVariation))
+        {
+            ThemeTypeVariation = _options.ThemeTypeVariation;
+        }
 
-        (_bindingButton, _resetButton) = BuildMainRow(displayLabel);
+        var (mainRow, actionLabel, bindingButton, resetButton) = BuildMainRow(displayLabel);
+        _bindingButton = bindingButton;
+        _resetButton = resetButton;
         (_conflictBar, _conflictLabel, _confirmButton, _cancelButton) = BuildConflictBar();
+        _elements = new GodotRebindRowElements(
+            this,
+            mainRow,
+            actionLabel,
+            _bindingButton,
+            _resetButton,
+            _conflictBar,
+            _conflictLabel,
+            _confirmButton,
+            _cancelButton);
+
+        _options.StyleRow?.Invoke(_elements);
 
         _controller.StateChanged += (_, _) => RefreshDisplay();
         _controller.RebindCommitted += (_, args) => RebindCommitted?.Invoke(this, args);
         _controller.ConflictDetected += (_, args) => ConflictDetected?.Invoke(this, args);
+        _controller.ResetCommitted += (_, args) => ResetCommitted?.Invoke(this, args);
         VisibilityChanged += OnVisibilityChanged;
 
         RefreshDisplay();
     }
+
+    /// <summary>获取强类型内部控件句柄集合，供外部安全定制主题与布局样式。</summary>
+    public GodotRebindRowElements Elements => _elements;
 
     /// <summary>获取内部纯逻辑改键控制器。</summary>
     public RebindRowController Controller => _controller;
@@ -138,6 +161,9 @@ public partial class GodotRebindRow : VBoxContainer
 
     /// <summary>当检测到需要确认的键位冲突时触发。</summary>
     public event EventHandler<RebindConflictEventArgs>? ConflictDetected;
+
+    /// <summary>当单项恢复默认按钮或 <see cref="ResetToDefault" /> 执行完成后触发。</summary>
+    public event EventHandler<RebindResetEventArgs>? ResetCommitted;
 
     /// <summary>进入监听状态等待下一次输入。</summary>
     public void BeginListening() => _controller.BeginListening();
@@ -368,7 +394,7 @@ public partial class GodotRebindRow : VBoxContainer
         _ => false,
     };
 
-    private (Button BindingButton, Button ResetButton) BuildMainRow(string displayLabel)
+    private (HBoxContainer MainRow, Label ActionLabel, Button BindingButton, Button ResetButton) BuildMainRow(string displayLabel)
     {
         var mainRow = new HBoxContainer
         {
@@ -382,24 +408,32 @@ public partial class GodotRebindRow : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        ApplyVariationAndName(actionLabel, _options.ActionLabelThemeTypeVariation, _options.ActionLabelName);
 
         var bindingButton = new Button
         {
-            CustomMinimumSize = new Vector2(160f, 0f),
+            CustomMinimumSize = _options.BindingButtonMinSize ?? new Vector2(160f, 0f),
         };
+        ApplyVariationAndName(bindingButton, _options.BindingButtonThemeTypeVariation, _options.BindingButtonName);
         bindingButton.Pressed += OnBindingButtonPressed;
 
         var resetButton = new Button
         {
             Text = _options.ResetButtonText,
         };
+        if (_options.ResetButtonMinSize is { } resetMinSize)
+        {
+            resetButton.CustomMinimumSize = resetMinSize;
+        }
+
+        ApplyVariationAndName(resetButton, _options.ResetButtonThemeTypeVariation, _options.ResetButtonName);
         resetButton.Pressed += ResetToDefault;
 
         mainRow.AddChild(actionLabel);
         mainRow.AddChild(bindingButton);
         mainRow.AddChild(resetButton);
         AddChild(mainRow);
-        return (bindingButton, resetButton);
+        return (mainRow, actionLabel, bindingButton, resetButton);
     }
 
     private (HBoxContainer Bar, Label PromptLabel, Button ConfirmButton, Button CancelButton) BuildConflictBar()
@@ -416,17 +450,20 @@ public partial class GodotRebindRow : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
+        ApplyVariationAndName(label, _options.ConflictLabelThemeTypeVariation, nodeName: null);
 
         var confirmButton = new Button
         {
             Text = _options.SwapConfirmText,
         };
+        ApplyVariationAndName(confirmButton, _options.ConfirmButtonThemeTypeVariation, nodeName: null);
         confirmButton.Pressed += ConfirmConflictSwap;
 
         var cancelButton = new Button
         {
             Text = _options.CancelText,
         };
+        ApplyVariationAndName(cancelButton, _options.CancelButtonThemeTypeVariation, nodeName: null);
         cancelButton.Pressed += CancelConflict;
 
         bar.AddChild(label);
@@ -434,6 +471,19 @@ public partial class GodotRebindRow : VBoxContainer
         bar.AddChild(cancelButton);
         AddChild(bar);
         return (bar, label, confirmButton, cancelButton);
+    }
+
+    private static void ApplyVariationAndName(Control control, string? variation, string? nodeName)
+    {
+        if (!string.IsNullOrWhiteSpace(variation))
+        {
+            control.ThemeTypeVariation = variation;
+        }
+
+        if (!string.IsNullOrWhiteSpace(nodeName))
+        {
+            control.Name = nodeName;
+        }
     }
 
     private void OnVisibilityChanged()

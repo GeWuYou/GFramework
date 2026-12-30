@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Core` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 29 |
-| Documented Types | 150 |
+| Documented Types | 151 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-core) or IDE IntelliSense for those XML notes.
@@ -46,7 +46,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Core.Logging.Appenders`](#ns-gframework-core-logging-appenders) | 5 |
 | [`GFramework.Core.Logging.Filters`](#ns-gframework-core-logging-filters) | 4 |
 | [`GFramework.Core.Logging.Formatters`](#ns-gframework-core-logging-formatters) | 2 |
-| [`GFramework.Core.Pause`](#ns-gframework-core-pause) | 2 |
+| [`GFramework.Core.Pause`](#ns-gframework-core-pause) | 3 |
 | [`GFramework.Core.Pool`](#ns-gframework-core-pool) | 7 |
 | [`GFramework.Core.Property`](#ns-gframework-core-property) | 2 |
 | [`GFramework.Core.Resource`](#ns-gframework-core-resource) | 3 |
@@ -1757,11 +1757,17 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | --- | --- | --- |
 | Constructor | `PauseStackManager(ILogger? logger)` | — |
 | Method | `bool Acquire(string key, PauseGroup group)` | — |
+| Method | `bool HasReason(string reason, PauseGroup group)` | — |
+| Method | `bool HasReasonInAnyGroup(string reason)` | — |
 | Method | `bool IsPaused(PauseGroup group)` | — |
 | Method | `bool Pop(PauseToken token)` | — |
+| Method | `bool PopShared(string reason, PauseGroup group)` | — |
 | Method | `bool Release(string key)` | — |
+| Method | `IDisposable AcquireSharedScope(string reason, PauseGroup group)` | — |
 | Method | `IDisposable PauseScope(string reason, PauseGroup group)` | — |
 | Method | `int GetPauseDepth(PauseGroup group)` | — |
+| Method | `int GetSharedReasonCount(string reason, PauseGroup group)` | — |
+| Method | `int PushShared(string reason, PauseGroup group)` | — |
 | Method | `IReadOnlyList<string> GetPauseReasons(PauseGroup group)` | — |
 | Method | `PauseToken Push(string reason, PauseGroup group)` | — |
 | Method | `ValueTask DestroyAsync()` | Stops this manager and releases its synchronization resources once. Returns: The completed shutdown operation. |
@@ -1771,6 +1777,15 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Method | `void RegisterHandler(IPauseHandler handler)` | — |
 | Method | `void UnregisterHandler(IPauseHandler handler)` | — |
 | Event | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | — |
+
+### `SharedPauseScope` {#type-gframework-core-pause-sharedpausescope}
+
+`public sealed class SharedPauseScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SharedPauseScope(IPauseStackManager manager, string reason, PauseGroup group)` | — |
+| Method | `void Dispose()` | — |
 
 ## `GFramework.Core.Pool` {#ns-gframework-core-pool}
 

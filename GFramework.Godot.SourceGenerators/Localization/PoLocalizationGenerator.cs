@@ -81,16 +81,21 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
         var primaryLocale = ResolvePrimaryLocale(options.DefaultLocale, projectFallbackLocale, localeCatalogs);
         var resolvedKeys = ReconcileLocales(context, localeCatalogs, localeFilePaths, primaryLocale);
-        if (resolvedKeys.Count == 0)
+        // ILocalizationService.Get(key, ...) 不携带 gettext msgctxt 上下文参数；
+        // 对含 msgctxt 的词条仍执行完整跨语言诊断（001/002/003/005），但不生成会静默丢弃上下文的查询方法与常量。
+        var contextlessKeys = resolvedKeys
+            .Where(static k => string.IsNullOrEmpty(k.Context))
+            .ToList();
+        if (contextlessKeys.Count == 0)
             return;
 
         var primaryFilePath = localeFilePaths.TryGetValue(primaryLocale, out var resolvedPath)
             ? resolvedPath
             : orderedFiles[0].FilePath;
-        var groups = BuildGeneratedGroups(context, resolvedKeys, primaryFilePath);
+        var groups = BuildGeneratedGroups(context, contextlessKeys, primaryFilePath);
         context.AddSource(
             "GFramework_Godot_Generated_LocalizationKeys.g.cs",
-            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, resolvedKeys), Encoding.UTF8));
+            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, contextlessKeys), Encoding.UTF8));
 
         if (hasLocalizationService)
         {
@@ -100,12 +105,12 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         }
     }
 
-    private static Dictionary<string, Dictionary<string, PoEntryInfo>> MergeLocaleCatalogs(
+    private static Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>> MergeLocaleCatalogs(
         SourceProductionContext context,
         PoFileParseResult[] orderedFiles,
         out Dictionary<string, string> localeFilePaths)
     {
-        var catalogs = new Dictionary<string, Dictionary<string, PoEntryInfo>>(StringComparer.OrdinalIgnoreCase);
+        var catalogs = new Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>>(StringComparer.OrdinalIgnoreCase);
         localeFilePaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in orderedFiles)
@@ -115,7 +120,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
             if (!catalogs.TryGetValue(file.Locale, out var localeMap))
             {
-                localeMap = new Dictionary<string, PoEntryInfo>(StringComparer.Ordinal);
+                localeMap = [];
                 catalogs.Add(file.Locale, localeMap);
                 localeFilePaths[file.Locale] = file.FilePath;
             }
@@ -125,17 +130,18 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
             foreach (var entry in file.Entries)
             {
-                if (localeMap.ContainsKey(entry.Key))
+                var entryKey = new PoEntryKey(entry.Context, entry.Key);
+                if (localeMap.ContainsKey(entryKey))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         LocalizationDiagnostics.DuplicateKeyInLocale,
                         CreateFileLocationInfo(file.FilePath).ToLocation(),
-                        entry.Key,
+                        entryKey.DisplayName,
                         file.Locale));
                     continue;
                 }
 
-                localeMap.Add(entry.Key, entry);
+                localeMap.Add(entryKey, entry);
             }
         }
 
@@ -145,7 +151,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     private static string ResolvePrimaryLocale(
         string? explicitDefaultLocale,
         string? projectFallbackLocale,
-        Dictionary<string, Dictionary<string, PoEntryInfo>> catalogs)
+        Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>> catalogs)
     {
         if (!string.IsNullOrWhiteSpace(explicitDefaultLocale) && catalogs.ContainsKey(explicitDefaultLocale!))
             return catalogs.Keys.First(k => string.Equals(k, explicitDefaultLocale, StringComparison.OrdinalIgnoreCase));
@@ -158,70 +164,109 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
     private static List<ResolvedLocalizationKey> ReconcileLocales(
         SourceProductionContext context,
-        Dictionary<string, Dictionary<string, PoEntryInfo>> catalogs,
+        Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>> catalogs,
         Dictionary<string, string> localeFilePaths,
         string primaryLocale)
     {
         var orderedLocales = catalogs.Keys
             .OrderBy(static k => k, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var allKeys = new SortedSet<string>(StringComparer.Ordinal);
+        var allKeys = new SortedSet<PoEntryKey>(PoEntryKeyComparer.Instance);
         foreach (var map in catalogs.Values)
         {
-            foreach (var key in map.Keys)
-                allKeys.Add(key);
+            foreach (var entryKey in map.Keys)
+                allKeys.Add(entryKey);
         }
 
         var primaryCatalog = catalogs[primaryLocale];
         var results = new List<ResolvedLocalizationKey>(allKeys.Count);
 
-        foreach (var key in allKeys)
+        foreach (var entryKey in allKeys)
         {
-            var hasPrimary = primaryCatalog.TryGetValue(key, out var primaryEntry);
-            var baselineLocale = hasPrimary ? primaryLocale : orderedLocales.First(l => catalogs[l].ContainsKey(key));
-            var baselineArity = hasPrimary ? primaryEntry.PlaceholderCount : catalogs[baselineLocale][key].PlaceholderCount;
+            var (baselineLocale, baselineArity, hasBaselineTranslation) = ResolveBaselineArity(
+                primaryLocale,
+                primaryCatalog,
+                orderedLocales,
+                catalogs,
+                entryKey);
 
             if (orderedLocales.Length > 1)
             {
-                ReportCrossLocaleDiagnostics(context, catalogs, localeFilePaths, orderedLocales, key, baselineLocale, baselineArity);
+                ReportCrossLocaleDiagnostics(
+                    context,
+                    catalogs,
+                    localeFilePaths,
+                    orderedLocales,
+                    entryKey,
+                    baselineLocale,
+                    baselineArity,
+                    hasBaselineTranslation);
             }
 
-            results.Add(new ResolvedLocalizationKey(key, baselineArity));
+            results.Add(new ResolvedLocalizationKey(entryKey.Context, entryKey.Key, baselineArity));
         }
 
         return results;
     }
 
+    private static (string BaselineLocale, int BaselineArity, bool HasTranslation) ResolveBaselineArity(
+        string primaryLocale,
+        Dictionary<PoEntryKey, PoEntryInfo> primaryCatalog,
+        string[] orderedLocales,
+        Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>> catalogs,
+        PoEntryKey entryKey)
+    {
+        if (primaryCatalog.TryGetValue(entryKey, out var primaryEntry) && primaryEntry.HasTranslation)
+        {
+            return (primaryLocale, primaryEntry.PlaceholderCount, true);
+        }
+
+        foreach (var locale in orderedLocales)
+        {
+            if (catalogs[locale].TryGetValue(entryKey, out var entry) && entry.HasTranslation)
+            {
+                return (locale, entry.PlaceholderCount, true);
+            }
+        }
+
+        var fallbackLocale = primaryCatalog.ContainsKey(entryKey)
+            ? primaryLocale
+            : orderedLocales.First(l => catalogs[l].ContainsKey(entryKey));
+        return (fallbackLocale, 0, false);
+    }
+
     private static void ReportCrossLocaleDiagnostics(
         SourceProductionContext context,
-        Dictionary<string, Dictionary<string, PoEntryInfo>> catalogs,
+        Dictionary<string, Dictionary<PoEntryKey, PoEntryInfo>> catalogs,
         Dictionary<string, string> localeFilePaths,
         string[] orderedLocales,
-        string key,
+        PoEntryKey entryKey,
         string baselineLocale,
-        int baselineArity)
+        int baselineArity,
+        bool hasBaselineTranslation)
     {
         foreach (var locale in orderedLocales)
         {
             var localeLocation = localeFilePaths.TryGetValue(locale, out var filePath)
                 ? CreateFileLocationInfo(filePath).ToLocation()
                 : Location.None;
-            if (!catalogs[locale].TryGetValue(key, out var entry))
+            if (!catalogs[locale].TryGetValue(entryKey, out var entry))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     LocalizationDiagnostics.MissingKeyInLocale,
                     localeLocation,
-                    key,
+                    entryKey.DisplayName,
                     locale));
                 continue;
             }
 
-            if (entry.PlaceholderCount != baselineArity)
+            // 未翻译的空 msgstr 条目（HasTranslation == false）不触发占位符数量不匹配误报。
+            if (hasBaselineTranslation && entry.HasTranslation && entry.PlaceholderCount != baselineArity)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     LocalizationDiagnostics.PlaceholderArityMismatch,
                     localeLocation,
-                    key,
+                    entryKey.DisplayName,
                     baselineArity,
                     baselineLocale,
                     entry.PlaceholderCount,
@@ -378,17 +423,50 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             : char.ToUpperInvariant(token[0]) + token.Substring(1));
     }
 
+    /// <summary>表示本地化源生成器的全局 MSBuild 配置项。</summary>
     private readonly record struct PoGeneratorOptions(string Namespace, string? DefaultLocale);
 
-    private readonly record struct PoEntryInfo(string Key, int PlaceholderCount);
+    /// <summary>表示由可选 <c>msgctxt</c> 上下文与 <c>msgid</c> 组成的唯一翻译条目键。</summary>
+    private readonly record struct PoEntryKey(string? Context, string Key)
+    {
+        /// <summary>获取用于诊断展示的条目键文本。</summary>
+        public string DisplayName => string.IsNullOrEmpty(Context) ? Key : $"{Context}|{Key}";
+    }
 
+    /// <summary>按 <c>Key</c> 与 <c>Context</c> 的 Ordinal 顺序排序 <see cref="PoEntryKey" /> 的比较器。</summary>
+    private sealed class PoEntryKeyComparer : IComparer<PoEntryKey>
+    {
+        /// <summary>获取共享单例比较器。</summary>
+        public static PoEntryKeyComparer Instance { get; } = new();
+
+        /// <inheritdoc />
+        public int Compare(PoEntryKey x, PoEntryKey y)
+        {
+            var keyCmp = StringComparer.Ordinal.Compare(x.Key, y.Key);
+            if (keyCmp != 0)
+                return keyCmp;
+
+            return StringComparer.Ordinal.Compare(x.Context ?? string.Empty, y.Context ?? string.Empty);
+        }
+    }
+
+    /// <summary>表示从单个 <c>.po</c> 文件解析出的单条翻译元数据。</summary>
+    private readonly record struct PoEntryInfo(
+        string? Context,
+        string Key,
+        int PlaceholderCount,
+        bool HasTranslation,
+        bool IsPlural);
+
+    /// <summary>表示单个 <c>.po</c> 文件的纯值相等解析结果。</summary>
     private readonly record struct PoFileParseResult(
         string FilePath,
         string Locale,
         EquatableArray<PoEntryInfo> Entries,
         EquatableArray<DiagnosticInfo> Diagnostics);
 
-    private readonly record struct ResolvedLocalizationKey(string Key, int PlaceholderCount);
+    /// <summary>表示跨语言对账后的本地化键及其基线占位符参数个数。</summary>
+    private readonly record struct ResolvedLocalizationKey(string? Context, string Key, int PlaceholderCount);
 
     /// <summary>
     ///     表示按一级前缀分组后的本地化代码生成组。

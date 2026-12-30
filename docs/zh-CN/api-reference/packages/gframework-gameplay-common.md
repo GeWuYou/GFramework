@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Gameplay.Common` |
 | 程序集 | `GFramework.Gameplay.Common` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 4 |
-| 已记录类型数 | 26 |
+| 命名空间数 | 7 |
+| 已记录类型数 | 36 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -27,7 +27,10 @@ generated: true
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
+| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
+| [`GFramework.Gameplay.Common.Input`](#ns-gframework-gameplay-common-input) | 3 |
+| [`GFramework.Gameplay.Common.Localization`](#ns-gframework-gameplay-common-localization) | 4 |
 | [`GFramework.Gameplay.Common.Persistence`](#ns-gframework-gameplay-common-persistence) | 2 |
 
 ## `GFramework.Gameplay.Common` {#ns-gframework-gameplay-common}
@@ -442,6 +445,52 @@ generated: true
 | 方法 | `SlashCommandResult Fail(string message)` | 创建失败结果。 返回：失败的命令结果。 |
 | 方法 | `SlashCommandResult Ok(string message)` | 创建成功结果。 返回：成功的命令结果。 |
 
+## `GFramework.Gameplay.Common.Display` {#ns-gframework-gameplay-common-display}
+
+### `DisplayErgonomicsRecommendation` {#type-gframework-gameplay-common-display-displayergonomicsrecommendation}
+
+`public sealed class DisplayErgonomicsRecommendation`
+
+封装首次启动显示器人机工学评估的推荐结果，供设置初始化或界面缩放协调器消费。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DisplayErgonomicsRecommendation(DisplayTextSizePreset TextSizePreset, int TextScaleIndex, float RecommendedUiScale, float DiagonalInches, bool IsHandheldFormFactor, string ReasonCode)` | 封装首次启动显示器人机工学评估的推荐结果，供设置初始化或界面缩放协调器消费。 |
+| 属性 | `bool IsHandheldFormFactor { get; init; }` | 是否识别为掌机形态（例如 Steam Deck 或 7 英寸级别高分小屏）。 |
+| 属性 | `DisplayTextSizePreset TextSizePreset { get; init; }` | 推荐的文字字号档位枚举。 |
+| 属性 | `float DiagonalInches { get; init; }` | 估算的屏幕物理对角线尺寸（英寸）；DPI 无效时为 `0`。 |
+| 属性 | `float RecommendedUiScale { get; init; }` | 推荐的全局界面缩放倍率（已夹取至 `[0.75, 1.5]`）。 |
+| 属性 | `int TextScaleIndex { get; init; }` | 与无障碍设置对齐的文字缩放档位索引（`0`=Standard，`1`=Large，`2`=ExtraLarge）。 |
+| 属性 | `string ReasonCode { get; init; }` | 便于诊断日志与遥测记录的稳定推荐原因码。 |
+
+### `DisplayErgonomicsRules` {#type-gframework-gameplay-common-display-displayergonomicsrules}
+
+`public static class DisplayErgonomicsRules`
+
+纯 C# 显示器人机工学推荐规则： 根据分辨率、屏幕 DPI、物理对角线英寸数与 Steam Deck / 掌机特征，计算首次启动时的默认字号档位与 UI 缩放倍率建议。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool IsLikelySteamDeckDisplay(int screenWidthPx, int screenHeightPx, int dpi, string? steamDeckEnvValue)` | 根据分辨率、DPI 与可选环境变量（如 `SteamDeck=1`）启发式判定当前显示输出是否属于 Steam Deck 或同规格掌机屏幕。 返回：命中 Steam Deck 环境变量或 1280×800 高密 7 英寸屏幕特征时返回 `true`。 |
+| 方法 | `DisplayErgonomicsRecommendation RecommendFirstBoot(int screenWidthPx, int screenHeightPx, int dpi, bool isSteamDeck, bool isHandheld)` | 基于屏幕分辨率、DPI 与设备形态计算首次启动的字号档位与 UI 缩放倍率推荐。 返回：包含字号档位、档位索引、UI 缩放倍率与诊断原因码的推荐结果。 |
+| 方法 | `float ComputeDiagonalInches(int screenWidthPx, int screenHeightPx, int dpi)` | 根据像素宽高与每英寸像素数（DPI）估算显示器物理对角线尺寸（英寸）。 返回：估算对角线英寸数；任一参数非正时返回 `0f`。 |
+| 字段 | `const float MaxUiScale` | 推荐 UI 缩放倍率的允许上限。 |
+| 字段 | `const float MinUiScale` | 推荐 UI 缩放倍率的允许下限。 |
+| 字段 | `const int SteamDeckNativeHeight` | Steam Deck 原生屏幕像素高度。 |
+| 字段 | `const int SteamDeckNativeWidth` | Steam Deck 原生屏幕像素宽度。 |
+
+### `DisplayTextSizePreset` {#type-gframework-gameplay-common-display-displaytextsizepreset}
+
+`public enum DisplayTextSizePreset`
+
+表示基于显示器人机工学规则推荐的文字缩放档位。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `ExtraLarge` | 超大字号模式，适合超紧凑掌机或远距客厅显示场景（档位索引 `2`）。 |
+| 字段 | `Large` | 大字号模式，适合小尺寸高分屏或近距掌机设备（档位索引 `1`）。 |
+| 字段 | `Standard` | 标准桌面可读字号（档位索引 `0`）。 |
+
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 
 ### `FeedbackDensityGovernor` {#type-gframework-gameplay-common-feedback-feedbackdensitygovernor}
@@ -481,6 +530,117 @@ generated: true
 | 属性 | `int SparseEntityThreshold { get; init; }` | 获取或设置稀疏实体数量下限；不高于该值时实体负载贡献为 `0`。默认 `6`。 |
 | 属性 | `int SparseEventsPerWindow { get; init; }` | 获取或设置稀疏事件速率下限（窗口内事件数）；不高于该值时事件负载贡献为 `0`。默认 `12`。 |
 | 方法 | `void Validate(string paramName)` | 校验配置参数的合法性；当任一阈值或时长非法时抛出异常。 |
+
+## `GFramework.Gameplay.Common.Input` {#ns-gframework-gameplay-common-input}
+
+### `ControllerGlyphFamily` {#type-gframework-gameplay-common-input-controllerglyphfamily}
+
+`public enum ControllerGlyphFamily`
+
+标识手柄按键提示（Glyph）的物理布局家族，用于在不同平台手柄间呈现一致的键位文案与图标。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Nintendo` | Nintendo Switch / Pro / Joy-Con 的 B / A / Y / X / L / R / ZL / ZR 布局。 |
+| 字段 | `PlayStation` | PlayStation DualShock / DualSense 的 Cross / Circle / Square / Triangle / L1 / R1 / L2 / R2 布局。 |
+| 字段 | `Xbox` | Xbox、XInput 与 Steam Deck 共用的 ABXY / LB / RB / LT / RT 布局。 |
+
+### `GamepadStickMath` {#type-gframework-gameplay-common-input-gamepadstickmath}
+
+`public static class GamepadStickMath`
+
+纯 C#、零分配的手柄摇杆与扳机数学工具集： 提供控制器键位布局家族识别、径向死区与幂曲线整形、45° 八方向扇区量化以及扳机双阈值迟滞边沿评估。
+
+> 本类型位于零引擎、零 DI 的 `GFramework.Gameplay.Common` 程序集中，可直接用于无头模拟、单元测试或任何引擎适配器。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `ControllerGlyphFamily DetectControllerFamily(string? joyName)` | 根据手柄设备名称推断所属的按键提示布局家族（Xbox/Steam Deck、PlayStation 或 Nintendo）。 返回：对应的 `ControllerGlyphFamily`；未命中时默认返回 `ControllerGlyphFamily.Xbox`。 |
+| 方法 | `ControllerGlyphFamily DetectControllerFamily(string? joyName, string? joyGuid)` | 根据手柄设备名称与可选 SDL GUID 推断所属的按键提示布局家族（Xbox/Steam Deck、PlayStation 或 Nintendo）。 返回：对应的 `ControllerGlyphFamily`；未命中时默认返回 `ControllerGlyphFamily.Xbox`。 |
+| 方法 | `TriggerHysteresisResult EvaluateTriggerHysteresis(float axisValue, bool wasPressed, float pressThreshold, float releaseThreshold)` | 基于双阈值施密特触发器评估模拟扳机轴的按压状态与上升/下降边沿，避免手指悬停在半程位置时产生高频误触。 返回：包含当前状态与边沿标志的 `TriggerHysteresisResult`。 |
+| 方法 | `ValueTuple<float, float> ShapeAnalogVector(float x, float y, float deadzone, float responseExponent)` | 对二维模拟摇杆输入应用径向死区裁剪、单位圆归一化与幂曲线响应整形，消除轴向十字吸附并保持斜向最大模长不超过 `1`。 返回：整形后的二维摇杆向量；非有限输入或落在死区内时返回 `(0, 0)`。 |
+| 方法 | `ValueTuple<int, int> QuantizeOctant(float x, float y, float deadzone)` | 将二维模拟摇杆向量按以 8 个主/对角方向为中心的 45° 等分扇区量化为整数方向网格向量（各分量取值 `-1`、`0` 或 `+1`）。 返回：量化后的八方向整数向量；非有限输入或模长低于死区时返回 `(0, 0)`。 |
+| 字段 | `const float DefaultDeadzone` | 默认径向死区半径（范围 `[0, 1)`）。 |
+| 字段 | `const float DefaultOctantDeadzone` | 八方向扇区量化默认的最小有效输入幅度阈值。 |
+| 字段 | `const float DefaultResponseExponent` | 默认摇杆响应幂指数（`> 1` 时微操区更平缓、极值区保持满幅度）。 |
+| 字段 | `const float DefaultTriggerPressThreshold` | 模拟扳机进入逻辑按压态的默认上升阈值。 |
+| 字段 | `const float DefaultTriggerReleaseThreshold` | 模拟扳机退出逻辑按压态的默认下降阈值（低于上升阈值以消除半按抖动）。 |
+
+### `TriggerHysteresisResult` {#type-gframework-gameplay-common-input-triggerhysteresisresult}
+
+`public readonly struct TriggerHysteresisResult`
+
+表示一次模拟扳机轴迟滞边沿评估的结果，包含当前按压状态及刚按下/刚松开边沿标志。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `TriggerHysteresisResult(bool IsPressed, bool JustPressed, bool JustReleased)` | 表示一次模拟扳机轴迟滞边沿评估的结果，包含当前按压状态及刚按下/刚松开边沿标志。 |
+| 属性 | `bool IsPressed { get; init; }` | 评估后扳机是否处于逻辑按压态。 |
+| 属性 | `bool JustPressed { get; init; }` | 本帧是否首次跨越按下阈值进入按压态。 |
+| 属性 | `bool JustReleased { get; init; }` | 本帧是否首次跌破释放阈值退出按压态。 |
+
+## `GFramework.Gameplay.Common.Localization` {#ns-gframework-gameplay-common-localization}
+
+### `LocaleDetectionRules` {#type-gframework-gameplay-common-localization-localedetectionrules}
+
+`public static class LocaleDetectionRules`
+
+纯 C# 区域语言检测与规范化规则： 支持 Steam 客户端语言名、OS 区域标识与常见显示别名规范化，以及基于最长前缀与书写体系亲和度的最佳语言匹配。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `string DetectBestLocale(IEnumerable<string?> candidates, IReadOnlyList<string> supportedLocales, string fallbackLocale)` | 按给定优先级依次评估多个候选语言，使用最长前缀与中文简繁书写体系亲和度从受支持列表中选出最佳匹配。 返回：受支持列表中最匹配的语言条目；无匹配时返回 `fallbackLocale`。 |
+| 方法 | `string DetectBestLocale(string? steamLanguage, string? osLocale, IReadOnlyList<string> supportedLocales, string fallbackLocale)` | 按“Steam 客户端语言优先、其次操作系统语言、最后回退语言”的顺序，使用最长前缀匹配从受支持语言列表中选择最佳语言。 返回：受支持列表中最匹配的语言条目；无匹配时返回 `fallbackLocale`。 |
+| 方法 | `string NormalizeLocaleTag(string? rawLocale)` | 将任意原始语言字符串（Steam 语言名、Godot locale、OS 区域字符串或本地化名称）规范化为连字符分隔的 BCP-47 风格标签。 返回：规范化后的语言标签；输入为空白时返回空字符串。 |
+
+### `LocaleFontProfile` {#type-gframework-gameplay-common-localization-localefontprofile}
+
+`public sealed class LocaleFontProfile`
+
+描述特定区域语言对应的字体优先级与排版参数配置，使纯 C# 规则层无需依赖引擎字体资源即可统一字体回退与行距策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LocaleFontProfile(LocaleScriptFamily ScriptFamily, string PrimaryFontTag, IReadOnlyList<string> FallbackFontTags, float LineHeightMultiplier, float BaseSizeScale, bool AllowWordBreakAnywhere)` | 描述特定区域语言对应的字体优先级与排版参数配置，使纯 C# 规则层无需依赖引擎字体资源即可统一字体回退与行距策略。 |
+| 属性 | `bool AllowWordBreakAnywhere { get; init; }` | 是否允许在无空格字符边界处换行（中日文为 `true`，拉丁/西里尔/韩文按词折行）。 |
+| 属性 | `float BaseSizeScale { get; init; }` | 基础字号微调系数。 |
+| 属性 | `float LineHeightMultiplier { get; init; }` | 建议行高倍率（CJK 通常略高于拉丁字母以提升可读性）。 |
+| 属性 | `IReadOnlyList<string> FallbackFontTags { get; init; }` | 按优先级排列的逻辑回退字体标签列表。 |
+| 属性 | `LocaleScriptFamily ScriptFamily { get; init; }` | 语言对应的书写体系分类。 |
+| 属性 | `string PrimaryFontTag { get; init; }` | 主字体槽位逻辑标签（例如 `"cjk-sc"`、`"latin"`）。 |
+| 方法 | `LocaleFontProfile ResolveForLocale(string? locale)` | 根据语言标识（BCP-47、Godot locale、Steam 语言码或显示别名）解析对应的字体与排版配置文件。 返回：匹配的 `LocaleFontProfile`；空值或未知语言回退至拉丁默认配置。 |
+
+### `LocaleScriptFamily` {#type-gframework-gameplay-common-localization-localescriptfamily}
+
+`public enum LocaleScriptFamily`
+
+标识语言对应的主要书写文字体系，用于驱动字体回退链、行距与断行排版策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Cyrillic` | 西里尔字母体系（`ru` / `uk` / `bg` 等）。 |
+| 字段 | `Japanese` | 日文体系（`ja` / `ja-JP`）。 |
+| 字段 | `Korean` | 韩文谚文体系（`ko` / `ko-KR`）。 |
+| 字段 | `Latin` | 拉丁字母体系（英语、法语、德语、西班牙语、葡萄牙语、意大利语、波兰语、土耳其语等）。 |
+| 字段 | `SimplifiedChinese` | 简体中文汉字体系（`zh-Hans` / `zh-CN` / `zh-SG`）。 |
+| 字段 | `TraditionalChinese` | 繁体中文汉字体系（`zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO`）。 |
+
+### `LocalizedDataText` {#type-gframework-gameplay-common-localization-localizeddatatext}
+
+`public sealed class LocalizedDataText`
+
+纯 C# 内联多语言数据文本容器，适用于配置表或内容包中直接携带多语言译文字典的条目， 按最长前缀匹配、默认语言回退、默认文本与首个有效译文的确定性链条解析文本。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LocalizedDataText(IReadOnlyDictionary<string, string>? translations, string? defaultText)` | 使用多语言映射与可选默认回退文本初始化内联多语言数据文本。 |
+| 属性 | `bool IsEmpty { get; }` | 获取当前是否未包含任何非空译文与默认文本。 |
+| 属性 | `IReadOnlyDictionary<string, string> Translations { get; }` | 获取所有已录入的语言键到译文的只读字典。 |
+| 属性 | `string DefaultText { get; }` | 获取显式配置的保底默认文本。 |
+| 方法 | `bool TryResolve(string? locale, string? fallbackLocale, out string text)` | 尝试解析指定语言或回退链路对应的有效文本。 返回：成功解析到非空文本返回 `true`；否则返回 `false`。 |
+| 方法 | `LocalizedDataText FromDictionary(IReadOnlyDictionary<string, string> translations, string? defaultText)` | 从多语言字典与可选保底文本创建 `LocalizedDataText`。 返回：新的 `LocalizedDataText` 实例。 |
+| 方法 | `LocalizedDataText FromText(string? text)` | 从单一固定文本创建不依赖语言键的 `LocalizedDataText`。 返回：新的 `LocalizedDataText` 实例。 |
+| 方法 | `string Resolve(string? locale, string? fallbackLocale)` | 解析指定语言对应的最佳文本；若未命中则依次回退至 `fallbackLocale`、 `LocalizedDataText.DefaultText` 与按字典序确定的首个非空译文。 返回：解析得到的本地化文本；无任何可用文本时返回空字符串。 |
 
 ## `GFramework.Gameplay.Common.Persistence` {#ns-gframework-gameplay-common-persistence}
 

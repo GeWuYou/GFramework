@@ -12,6 +12,34 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and SceneTree runtime.")]
 public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGodotUiInitialFocus
 {
+    private static readonly StringName UiCancelAction = new("ui_cancel");
+
+    /// <summary>
+    ///     获取或设置可复用的全局默认对话框样式与选项预设；
+    ///     当构造函数、<see cref="ShowStandaloneAsync" /> 或 <see cref="ShowNoticeAsync(Node, string, string, string, GodotConfirmDialogOptions?, CancellationToken)" />
+    ///     未显式传入 <c>options</c> 时自动采用该预设。
+    /// </summary>
+    public static GodotConfirmDialogOptions? DefaultOptions
+    {
+        get;
+        set;
+    }
+
+    /// <summary>标识当前持有焦点的对话框按钮槽位（纯托管可测试辅助枚举）。</summary>
+    internal enum FocusedDialogButton
+    {
+        /// <summary>无按钮聚焦或焦点不在本对话框按钮上。</summary>
+        None,
+
+        /// <summary>焦点位于主确认按钮。</summary>
+        Confirm,
+
+        /// <summary>焦点位于次级操作按钮。</summary>
+        Secondary,
+
+        /// <summary>焦点位于取消按钮。</summary>
+        Cancel,
+    }
     private readonly ConfirmDialogArgs _args;
     private readonly UiDialogContext<bool>? _boolContext;
     private readonly UiDialogContext<ConfirmDialogChoice>? _choiceContext;
@@ -65,7 +93,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         _boolContext = boolContext;
         _choiceContext = choiceContext;
         _standaloneCompletion = standaloneCompletion;
-        _options = options ?? new GodotConfirmDialogOptions();
+        _options = options ?? DefaultOptions ?? new GodotConfirmDialogOptions();
         Name = "GodotConfirmDialog";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
@@ -97,7 +125,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
 
         var previousFocus = GodotFocusHelper.CaptureFocusOwner(parent);
         var completion = new TaskCompletionSource<ConfirmDialogChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var (overlayLayer, dialog) = CreateStandaloneOverlay(args, options, completion);
+        var (overlayLayer, dialog) = CreateStandaloneOverlay(args, options ?? DefaultOptions, completion);
         void OnTreeExiting() => completion.TrySetResult(ConfirmDialogChoice.Cancelled);
         overlayLayer.TreeExiting += OnTreeExiting;
         dialog.TreeExiting += OnTreeExiting;
@@ -169,6 +197,101 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     }
 
     /// <summary>
+    ///     弹出仅含单个确认按钮的独立通知/警示对话框（Notice / Alert 模式），等待玩家确认、按取消键或取消令牌触发后自动清理并恢复焦点。
+    /// </summary>
+    /// <param name="parent">挂载独立对话框覆盖层的父节点。</param>
+    /// <param name="title">对话框标题。</param>
+    /// <param name="message">对话框正文内容。</param>
+    /// <param name="confirmText">单确认按钮文案（默认 <c>"OK"</c>）。</param>
+    /// <param name="options">可选外观、防抖、动效与音效选项；为空时回退至 <see cref="DefaultOptions" />。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>通知对话框关闭时完成的异步任务。</returns>
+    public static async Task ShowNoticeAsync(
+        Node parent,
+        string title,
+        string message,
+        string confirmText = "OK",
+        GodotConfirmDialogOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        var args = ConfirmDialogArgs.Notice(title, message, confirmText);
+        _ = await ShowStandaloneAsync(parent, args, options ?? DefaultOptions, cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    ///     使用指定参数弹出单按钮通知/警示对话框（强制启用 <see cref="ConfirmDialogArgs.HideCancelButton" />）。
+    /// </summary>
+    /// <param name="parent">挂载独立对话框覆盖层的父节点。</param>
+    /// <param name="args">对话框文案参数。</param>
+    /// <param name="options">可选外观、防抖、动效与音效选项；为空时回退至 <see cref="DefaultOptions" />。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>通知对话框关闭时完成的异步任务。</returns>
+    public static async Task ShowNoticeAsync(
+        Node parent,
+        ConfirmDialogArgs args,
+        GodotConfirmDialogOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(args);
+        var noticeArgs = args with
+        {
+            HideCancelButton = true,
+            IsDestructive = false,
+            SecondaryText = null,
+        };
+        _ = await ShowStandaloneAsync(parent, noticeArgs, options ?? DefaultOptions, cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    ///     根据语义输入动作、破坏性标记、单按钮通知模式与当前聚焦按钮，解析应提交的选择结果（纯托管可测试辅助）。
+    ///     当收到 <see cref="UiInputAction.Confirm" /> 且焦点落在取消或次级按钮上时，严格尊重当前聚焦按钮而非盲目确认。
+    /// </summary>
+    /// <param name="action">触发的 UI 语义动作。</param>
+    /// <param name="isDestructive">是否为破坏性确认框。</param>
+    /// <param name="hideCancelButton">是否为单按钮通知模式。</param>
+    /// <param name="focusedButton">当前持有焦点的按钮槽位。</param>
+    /// <returns>应提交的选择；无需处理时返回 <see langword="null" />。</returns>
+    internal static ConfirmDialogChoice? ResolveActionChoice(
+        UiInputAction action,
+        bool isDestructive,
+        bool hideCancelButton,
+        FocusedDialogButton focusedButton)
+    {
+        if (action == UiInputAction.Cancel)
+        {
+            return hideCancelButton ? ConfirmDialogChoice.Confirmed : ConfirmDialogChoice.Cancelled;
+        }
+
+        if (action != UiInputAction.Confirm)
+        {
+            return null;
+        }
+
+        return focusedButton switch
+        {
+            FocusedDialogButton.Cancel => hideCancelButton ? ConfirmDialogChoice.Confirmed : ConfirmDialogChoice.Cancelled,
+            FocusedDialogButton.Secondary => ConfirmDialogChoice.Secondary,
+            FocusedDialogButton.Confirm => ConfirmDialogChoice.Confirmed,
+            _ => isDestructive ? null : ConfirmDialogChoice.Confirmed,
+        };
+    }
+
+    /// <summary>
+    ///     判定独立模态输入框收到的按键/手柄按钮/动作标志是否代表取消输入（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="isEscapePressed">是否按下非回声 Escape 键。</param>
+    /// <param name="isUiCancelActionPressed">是否触发非回声 <c>ui_cancel</c> 动作。</param>
+    /// <param name="isGamepadCancelPressed">是否按下手柄 B（取消）键。</param>
+    /// <returns>属于取消输入时返回 <see langword="true" />。</returns>
+    internal static bool IsStandaloneCancelInput(
+        bool isEscapePressed,
+        bool isUiCancelActionPressed,
+        bool isGamepadCancelPressed) =>
+        isEscapePressed || isUiCancelActionPressed || isGamepadCancelPressed;
+
+    /// <summary>
     ///     判定当前时间戳是否仍处于打开后的确认防抖保护期内（纯托管可测试辅助）。
     /// </summary>
     /// <param name="openedAtMsec">对话框打开时的单调毫秒时间戳。</param>
@@ -191,7 +314,8 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     }
 
     /// <inheritdoc />
-    public Control? GetInitialFocusControl() => _args.IsDestructive ? _cancelButton : _confirmButton;
+    public Control? GetInitialFocusControl() =>
+        _args.IsDestructive && !_args.HideCancelButton ? _cancelButton : _confirmButton;
 
     /// <inheritdoc />
     public override void _Ready()
@@ -220,10 +344,16 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             return;
         }
 
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        var isEscapePressed = @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape };
+        var isGamepadCancelPressed = @event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B };
+        var isUiCancelPressed = @event.IsActionPressed(UiCancelAction) && !@event.IsEcho();
+        if (IsStandaloneCancelInput(isEscapePressed, isUiCancelPressed, isGamepadCancelPressed))
         {
             GetViewport()?.SetInputAsHandled();
-            _ = CompleteFromButtonAsync(ConfirmDialogChoice.Cancelled);
+            var cancelChoice = _args.HideCancelButton
+                ? ConfirmDialogChoice.Confirmed
+                : ConfirmDialogChoice.Cancelled;
+            _ = CompleteFromButtonAsync(cancelChoice);
         }
     }
 
@@ -240,19 +370,41 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     /// <inheritdoc />
     public async Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken = default)
     {
-        if (action == UiInputAction.Cancel)
+        var focused = ResolveFocusedButton();
+        var resolved = ResolveActionChoice(action, _args.IsDestructive, _args.HideCancelButton, focused);
+        if (resolved is null)
         {
-            await CompleteChoiceAsync(ConfirmDialogChoice.Cancelled, cancellationToken).ConfigureAwait(true);
-            return true;
+            return false;
         }
 
-        if (action == UiInputAction.Confirm && !_args.IsDestructive)
+        await CompleteChoiceAsync(resolved.Value, cancellationToken).ConfigureAwait(true);
+        return true;
+    }
+
+    private FocusedDialogButton ResolveFocusedButton()
+    {
+        var owner = IsInsideTree() ? GetViewport()?.GuiGetFocusOwner() : null;
+        if (owner is null || !GodotObject.IsInstanceValid(owner))
         {
-            await CompleteChoiceAsync(ConfirmDialogChoice.Confirmed, cancellationToken).ConfigureAwait(true);
-            return true;
+            return FocusedDialogButton.None;
         }
 
-        return false;
+        if (ReferenceEquals(owner, _cancelButton))
+        {
+            return FocusedDialogButton.Cancel;
+        }
+
+        if (ReferenceEquals(owner, _secondaryButton))
+        {
+            return FocusedDialogButton.Secondary;
+        }
+
+        if (ReferenceEquals(owner, _confirmButton))
+        {
+            return FocusedDialogButton.Confirm;
+        }
+
+        return FocusedDialogButton.None;
     }
 
     private void BuildVisualTree()
@@ -373,7 +525,14 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         row.AddThemeConstantOverride("separation", 10);
 
         cancelButton = CreateActionButton(_args.CancelText, "CancelButton", _options.CancelButtonThemeTypeVariation, ConfirmDialogChoice.Cancelled);
-        if (!string.IsNullOrWhiteSpace(_args.SecondaryText))
+        if (_args.HideCancelButton)
+        {
+            cancelButton.Visible = false;
+            cancelButton.Disabled = true;
+            cancelButton.FocusMode = FocusModeEnum.None;
+        }
+
+        if (!_args.HideCancelButton && !string.IsNullOrWhiteSpace(_args.SecondaryText))
         {
             _secondaryButton = CreateActionButton(
                 _args.SecondaryText,
