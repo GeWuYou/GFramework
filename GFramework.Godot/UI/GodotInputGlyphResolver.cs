@@ -1,6 +1,8 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Gameplay.Common.Input;
+
 namespace GFramework.Godot.UI;
 
 #pragma warning disable CS0618 // Legacy GodotControllerFamily glyph resolver; scheduled for removal in v6.0.0.
@@ -11,6 +13,16 @@ public sealed class GodotInputGlyphResolver
 {
     private readonly Dictionary<(string ActionName, GodotControllerFamily Family), string> _familyOverrides = [];
     private readonly Dictionary<string, string> _defaultOverrides = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     为指定动作和统一手柄布局家族（<see cref="ControllerGlyphFamily" />）注册显式图标键覆写。
+    /// </summary>
+    /// <param name="actionName">输入动作名称（例如 <c>"ui_accept"</c>）。</param>
+    /// <param name="family">目标手柄布局家族。</param>
+    /// <param name="glyphKey">要返回的图标资源键。</param>
+    /// <returns>当前解析器实例，便于链式配置。</returns>
+    public GodotInputGlyphResolver RegisterGlyph(string actionName, ControllerGlyphFamily family, string glyphKey) =>
+        RegisterGlyph(actionName, MapGlyphFamily(family), glyphKey);
 
     /// <summary>
     ///     为指定动作和控制器家族注册显式图标键覆写。
@@ -42,6 +54,22 @@ public sealed class GodotInputGlyphResolver
         _defaultOverrides[actionName.Trim()] = glyphKey.Trim();
         return this;
     }
+
+    /// <summary>
+    ///     解析指定输入动作在给定统一手柄布局家族（<see cref="ControllerGlyphFamily" />）下的图标键。
+    /// </summary>
+    /// <param name="actionName">输入动作名称。</param>
+    /// <param name="family">当前活跃手柄布局家族。</param>
+    /// <returns>解析得到的图标键。</returns>
+    public string ResolveGlyphKey(string actionName, ControllerGlyphFamily family) =>
+        ResolveGlyphKey(actionName, MapGlyphFamily(family));
+
+    private static GodotControllerFamily MapGlyphFamily(ControllerGlyphFamily family) => family switch
+    {
+        ControllerGlyphFamily.PlayStation => GodotControllerFamily.PlayStation,
+        ControllerGlyphFamily.Nintendo => GodotControllerFamily.Nintendo,
+        _ => GodotControllerFamily.Xbox,
+    };
 
     /// <summary>
     ///     解析指定输入动作在给定控制器家族下的图标键。

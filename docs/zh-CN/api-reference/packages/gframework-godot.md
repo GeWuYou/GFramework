@@ -4995,8 +4995,10 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | --- | --- | --- |
 | 构造函数 | `GodotInputGlyphResolver()` | — |
 | 方法 | `GodotInputGlyphResolver RegisterDefaultGlyph(string actionName, string glyphKey)` | 为指定动作注册跨家族通用回退图标键（当未配置具体家族覆写时使用）。 返回：当前解析器实例，便于链式配置。 |
+| 方法 | `GodotInputGlyphResolver RegisterGlyph(string actionName, ControllerGlyphFamily family, string glyphKey)` | 为指定动作和统一手柄布局家族（`ControllerGlyphFamily`）注册显式图标键覆写。 返回：当前解析器实例，便于链式配置。 |
 | 方法 | `GodotInputGlyphResolver RegisterGlyph(string actionName, GodotControllerFamily family, string glyphKey)` | 为指定动作和控制器家族注册显式图标键覆写。 返回：当前解析器实例，便于链式配置。 |
 | 方法 | `string GetFamilyPrefix(GodotControllerFamily family)` | 获取控制器家族对应的规范化图标键前缀。 返回：小写 ASCII 前缀标识。 |
+| 方法 | `string ResolveGlyphKey(string actionName, ControllerGlyphFamily family)` | 解析指定输入动作在给定统一手柄布局家族（`ControllerGlyphFamily`）下的图标键。 返回：解析得到的图标键。 |
 | 方法 | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | 解析指定输入动作在给定控制器家族下的图标键。 返回：优先返回精确的家族覆写键；其次返回通用默认覆写键；否则返回规范化格式 `"{familyPrefix}.{actionName}"`（例如 `"ps.ui_accept"`）。 |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}

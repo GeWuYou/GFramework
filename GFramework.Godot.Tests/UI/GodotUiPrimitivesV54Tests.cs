@@ -622,6 +622,38 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
+    /// <summary>验证手柄模式下 <see cref="GodotUiInputBridge.FocusPolicyModeTracker{TControl}.ApplyGamepad" /> 也会清理失效控件，防止纯手柄会话内存滞留。</summary>
+    [Test]
+    public void FocusPolicyModeTracker_ApplyGamepad_ShouldPruneDeadControls()
+    {
+        var tracker = new GodotUiInputBridge.FocusPolicyModeTracker<FakeFocusableControl>();
+        var staying = new FakeFocusableControl(Control.FocusModeEnum.All);
+        var closedViewButton = new FakeFocusableControl(Control.FocusModeEnum.All);
+
+        tracker.ApplyGamepad(
+            [staying, closedViewButton],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+
+        var countWhileAlive = tracker.TrackedCount;
+        closedViewButton.IsAlive = false;
+
+        tracker.ApplyGamepad(
+            [staying],
+            static c => c.IsAlive,
+            static c => c.IsInInactiveView,
+            static c => c.FocusMode,
+            static (c, mode) => c.FocusMode = mode);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(countWhileAlive, Is.EqualTo(2));
+            Assert.That(tracker.TrackedCount, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>验证 <see cref="GodotUiRoot.SelectActiveFocusRoot{TControl}" /> 锁定最顶层激活模态并排除被覆盖的非激活视图。</summary>
     [Test]
     public void GodotUiRoot_SelectActiveFocusRoot_ShouldPreferTopActiveModalAndIgnoreInactiveViews()
@@ -773,6 +805,105 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.CancelPendingClose" /> 允许宿主在确认框打开时
+    ///     立即通过 <see cref="IUiService.CloseByRouteKeyAsync" /> 关闭设置界面而不死锁，并丢弃后续过时确认决策。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellCloseCoordinator_CancelPendingClose_ShouldUnblockHostCloseAndIgnoreLateDecision()
+    {
+        using var shellController = new SettingsShellController();
+        var section = new StubSection("audio");
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var confirmGate = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeRequestedCount = 0;
+
+        var settingsRoute = new UiRoute<string>("settings", new UiRouteOptions { Kind = UiRouteKind.Window, Modal = true });
+        var registry = new UiRegistry().Register(settingsRoute, (_, _, _) =>
+            Task.FromResult<IUiView>(new StubCloseCallbackView(closeCoordinator.CancelPendingClose)));
+
+        await using var uiService = new UiService(registry, new StubUiHost(), new InlineGameDispatcher());
+        _ = await uiService.ShowAsync(settingsRoute, "open").ConfigureAwait(false);
+
+        var pendingClose = closeCoordinator.RequestCloseAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => confirmGate.Task,
+            () => closeRequestedCount++,
+            CancellationToken.None);
+
+        var hostClose = await uiService.CloseByRouteKeyAsync("settings").WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        confirmGate.TrySetResult(SettingsCloseDecision.SaveAndClose);
+        var lateResult = await pendingClose.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostClose.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(lateResult, Is.False);
+            Assert.That(section.ApplyCalls, Is.Zero);
+            Assert.That(closeRequestedCount, Is.Zero);
+            Assert.That(closeCoordinator.IsCloseConfirmationPending, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证脏状态下 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.HandleCancelActionAsync" />
+    ///     仅派发一次 <c>HandleCancelInput</c> 与 <c>CancelRequested</c>，不在延迟确认路径中二次触发。
+    /// </summary>
+    [Test]
+    public async Task SettingsShellCloseCoordinator_HandleCancelAction_ShouldInvokeCancelInputExactlyOnce()
+    {
+        using var shellController = new SettingsShellController();
+        var section = new StubSection("audio");
+        shellController.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        var cancelRequestedEvents = 0;
+        shellController.CancelRequested += (_, _) => cancelRequestedEvents++;
+
+        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        Func<CancellationToken, Task<bool>>? scheduled = null;
+        var closeRequestedCount = 0;
+
+        var consumed = await closeCoordinator.HandleCancelActionAsync(
+            shellController,
+            revertUnsavedChangesOnCancel: true,
+            () => Task.FromResult(SettingsCloseDecision.SaveAndClose),
+            () => closeRequestedCount++,
+            detached => scheduled = detached).ConfigureAwait(false);
+
+        var closeAllowed = await scheduled!(CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(consumed, Is.True);
+            Assert.That(closeAllowed, Is.True);
+            Assert.That(section.HandleCancelCalls, Is.EqualTo(1));
+            Assert.That(cancelRequestedEvents, Is.EqualTo(1));
+            Assert.That(closeRequestedCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotInputGlyphResolver" /> 支持统一 <see cref="ControllerGlyphFamily" /> 无弃用注册与解析重载。</summary>
+    [Test]
+    public void InputGlyphResolver_ControllerGlyphFamilyOverloads_ShouldResolveWithoutObsoleteTypes()
+    {
+        var resolver = new GodotInputGlyphResolver()
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.PlayStation, "ps.cross")
+            .RegisterGlyph("ui_accept", ControllerGlyphFamily.Nintendo, "nintendo.b")
+            .RegisterDefaultGlyph("ui_accept", "kbm.enter");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.PlayStation), Is.EqualTo("ps.cross"));
+            Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.Nintendo), Is.EqualTo("nintendo.b"));
+            Assert.That(resolver.ResolveGlyphKey("ui_accept", ControllerGlyphFamily.Xbox), Is.EqualTo("kbm.enter"));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="GodotUiRegistrationExtensions.MountExternalViewWithVisibilityGuardAsync" />
     ///     在挂载被拒绝或取消时不提前隐藏控件，在非托管挂载中途抛错时恢复原始可见状态。
     /// </summary>
@@ -899,6 +1030,29 @@ public sealed class GodotUiPrimitivesV54Tests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    private sealed class StubCloseCallbackView(Action onClose) : IUiView
+    {
+        public bool IsAlive => true;
+
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CloseAsync(CancellationToken cancellationToken = default)
+        {
+            onClose();
+            return Task.CompletedTask;
+        }
+
+        public void SetVisible(bool visible)
+        {
+        }
+
+        public void SetActive(bool active)
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class FakeTreeNode(FakeTreeNode? parent, string? tooltip)
     {
         public FakeTreeNode? Parent { get; } = parent;
@@ -939,6 +1093,11 @@ public sealed class GodotUiPrimitivesV54Tests
             get; private set;
         }
 
+        public int HandleCancelCalls
+        {
+            get; private set;
+        }
+
         public event EventHandler? DirtyStateChanged;
 
         public void MarkDirty(bool dirty)
@@ -957,7 +1116,11 @@ public sealed class GodotUiPrimitivesV54Tests
         {
         }
 
-        public bool HandleCancelInput() => ConsumeCancelInput;
+        public bool HandleCancelInput()
+        {
+            HandleCancelCalls++;
+            return ConsumeCancelInput;
+        }
 
         public Task ApplyAsync(CancellationToken cancellationToken = default)
         {

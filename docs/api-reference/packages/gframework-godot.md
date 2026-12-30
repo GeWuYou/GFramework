@@ -4745,8 +4745,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotInputGlyphResolver()` | — |
 | Method | `GodotInputGlyphResolver RegisterDefaultGlyph(string actionName, string glyphKey)` | — |
+| Method | `GodotInputGlyphResolver RegisterGlyph(string actionName, ControllerGlyphFamily family, string glyphKey)` | — |
 | Method | `GodotInputGlyphResolver RegisterGlyph(string actionName, GodotControllerFamily family, string glyphKey)` | — |
 | Method | `string GetFamilyPrefix(GodotControllerFamily family)` | — |
+| Method | `string ResolveGlyphKey(string actionName, ControllerGlyphFamily family)` | — |
 | Method | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | — |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}

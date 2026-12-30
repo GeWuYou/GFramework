@@ -509,6 +509,7 @@ public partial class GodotUiInputBridge
             Func<TControl, Control.FocusModeEnum> getMode,
             Action<TControl, Control.FocusModeEnum> setMode)
         {
+            PruneDead(isAlive);
             for (var i = 0; i < activeControls.Count; i++)
             {
                 var ctrl = activeControls[i];
@@ -519,6 +520,34 @@ public partial class GodotUiInputBridge
 
                 _ = _originalModes.TryAdd(ctrl, getMode(ctrl));
                 setMode(ctrl, Control.FocusModeEnum.All);
+            }
+        }
+
+        private void PruneDead(Func<TControl, bool> isAlive)
+        {
+            if (_originalModes.Count == 0)
+            {
+                return;
+            }
+
+            List<TControl>? dead = null;
+            foreach (var ctrl in _originalModes.Keys)
+            {
+                if (!isAlive(ctrl))
+                {
+                    dead ??= [];
+                    dead.Add(ctrl);
+                }
+            }
+
+            if (dead is null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < dead.Count; i++)
+            {
+                _originalModes.Remove(dead[i]);
             }
         }
 

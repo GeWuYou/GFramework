@@ -32,6 +32,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     private Button? _applyButton;
     private Button? _closeButton;
     private Task _pendingOperationTask = Task.CompletedTask;
+    private Task _pendingCloseObservedTask = Task.CompletedTask;
     private int _invokingCloseRequested;
 
     /// <summary>
@@ -166,6 +167,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     public async Task CloseAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        _closeCoordinator.CancelPendingClose();
         if (Volatile.Read(ref _invokingCloseRequested) != 0)
         {
             return;
@@ -219,29 +221,42 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     /// <param name="confirmUnsavedChangesAsync">可选三态未保存确认回调。</param>
     /// <param name="onCloseRequested">允许关闭时触发的通知回调。</param>
     /// <param name="cancellationToken">取消令牌。</param>
+    /// <param name="skipCancelInputCheck">为 <see langword="true" /> 时跳过再次派发 <c>controller.HandleCancelInput()</c>（避免单次 Cancel 被重复消费）。</param>
+    /// <param name="shouldCommitDecision">可选异步确认完成后的继续提交门控（视图已关闭/取消时返回 <see langword="false" /> 忽略过时决策）。</param>
     /// <returns>保持弹窗打开（已消费 Cancel）返回 <see langword="true" />；可关闭弹窗返回 <see langword="false" />。</returns>
     internal static async Task<bool> EvaluateCancelActionCoreAsync(
         SettingsShellController controller,
         bool revertUnsavedChangesOnCancel,
         Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
         Action? onCloseRequested,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool skipCancelInputCheck = false,
+        Func<bool>? shouldCommitDecision = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
-        if (controller.HandleCancelInput())
+        if (!skipCancelInputCheck && controller.HandleCancelInput())
         {
             return true;
         }
 
         if (!controller.HasUnsavedChanges)
         {
-            onCloseRequested?.Invoke();
+            if (shouldCommitDecision is null || shouldCommitDecision())
+            {
+                onCloseRequested?.Invoke();
+            }
+
             return false;
         }
 
         if (confirmUnsavedChangesAsync is not null)
         {
             var decision = await confirmUnsavedChangesAsync().ConfigureAwait(true);
+            if (cancellationToken.IsCancellationRequested || (shouldCommitDecision is not null && !shouldCommitDecision()))
+            {
+                return true;
+            }
+
             switch (decision)
             {
                 case SettingsCloseDecision.SaveAndClose:
@@ -292,30 +307,55 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     {
         if (IsInsideTree())
         {
-            Callable.From(() => StartObservedOperation(closeAction)).CallDeferred();
+            Callable.From(() => StartObservedCloseOperation(closeAction)).CallDeferred();
             return;
         }
 
-        StartObservedOperation(closeAction);
+        StartObservedCloseOperation(closeAction);
     }
 
     /// <summary>
     ///     纯托管设置外壳关闭确认协调器：
-    ///     1) 将 <see cref="IUiActionTarget.HandleActionAsync" /> 中的未保存确认调度至 UI 队列之外执行，避免确认回调调用 <c>IUiService.ShowDialogAsync</c> 触发重入异常；
-    ///     2) 去重并发的 <see cref="RequestCloseAsync" /> 调用，共享唯一在途确认任务直至决策完成。
+    ///     1) 将 <see cref="IUiActionTarget.HandleActionAsync" /> 中的未保存确认调度至 UI 队列之外执行且不重复派发 <c>HandleCancelInput()</c>；
+    ///     2) 去重并发的 <see cref="RequestCloseAsync" /> 调用，共享唯一在途确认任务直至决策完成；
+    ///     3) 支持宿主在退出/关闭视图时立即取消并作废在途确认决策，杜绝关闭死锁或过时回调误提交。
     /// </summary>
     internal sealed class SettingsShellCloseCoordinator
     {
         private Task<bool>? _pendingCloseTask;
+        private CancellationTokenSource? _pendingCloseCts;
+        private long _generation;
 
         /// <summary>获取当前是否正有未保存关闭确认任务在途。</summary>
         public bool IsCloseConfirmationPending => _pendingCloseTask is { IsCompleted: false };
 
         /// <summary>
+        ///     立即取消并作废当前在途关闭确认（用于视图退树或宿主主动调用 <see cref="IUiService.CloseAsync" /> 时），
+        ///     确保视图退出不阻塞在确认弹窗上且后续过时决策被安全丢弃。
+        /// </summary>
+        public void CancelPendingClose()
+        {
+            Interlocked.Increment(ref _generation);
+            var cts = Interlocked.Exchange(ref _pendingCloseCts, value: null);
+            _pendingCloseTask = null;
+            if (cts is not null)
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                finally
+                {
+                    cts.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
         ///     处理来自 <see cref="IUiActionTarget.HandleActionAsync" /> 的取消动作：
         ///     干净状态或允许直接关闭时立即触发 <paramref name="onCloseRequested" /> 并返回 <see langword="false" />；
         ///     需要未保存确认或回滚时立即消费本次 Cancel（返回 <see langword="true" />），并将去重后的关闭流程通过
-        ///     <paramref name="scheduleDetachedClose" /> 调度至 UI 动作队列外部执行。
+        ///     <paramref name="scheduleDetachedClose" /> 调度至 UI 动作队列外部执行，不再二次调用 <c>HandleCancelInput()</c>。
         /// </summary>
         public Task<bool> HandleCancelActionAsync(
             SettingsShellController controller,
@@ -327,7 +367,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
             ArgumentNullException.ThrowIfNull(controller);
             ArgumentNullException.ThrowIfNull(scheduleDetachedClose);
 
-            if (controller.HandleCancelInput() || IsCloseConfirmationPending)
+            if (IsCloseConfirmationPending || controller.HandleCancelInput())
             {
                 return Task.FromResult(true);
             }
@@ -340,11 +380,12 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
 
             if (confirmUnsavedChangesAsync is not null || revertUnsavedChangesOnCancel)
             {
-                scheduleDetachedClose(ct => RequestCloseAsync(
+                scheduleDetachedClose(ct => RequestCloseCoreAsync(
                     controller,
                     revertUnsavedChangesOnCancel,
                     confirmUnsavedChangesAsync,
                     onCloseRequested,
+                    skipCancelInputCheck: true,
                     ct));
                 return Task.FromResult(true);
             }
@@ -359,6 +400,21 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
             bool revertUnsavedChangesOnCancel,
             Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
             Action? onCloseRequested,
+            CancellationToken cancellationToken) =>
+            RequestCloseCoreAsync(
+                controller,
+                revertUnsavedChangesOnCancel,
+                confirmUnsavedChangesAsync,
+                onCloseRequested,
+                skipCancelInputCheck: false,
+                cancellationToken);
+
+        private Task<bool> RequestCloseCoreAsync(
+            SettingsShellController controller,
+            bool revertUnsavedChangesOnCancel,
+            Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
+            Action? onCloseRequested,
+            bool skipCancelInputCheck,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(controller);
@@ -367,12 +423,19 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
                 return existing;
             }
 
+            var generation = Interlocked.Increment(ref _generation);
+            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var previousCts = Interlocked.Exchange(ref _pendingCloseCts, linkedCts);
+            previousCts?.Dispose();
+
             var task = RunSingleCloseRequestAsync(
                 controller,
                 revertUnsavedChangesOnCancel,
                 confirmUnsavedChangesAsync,
                 onCloseRequested,
-                cancellationToken);
+                skipCancelInputCheck,
+                generation,
+                linkedCts);
             _pendingCloseTask = task;
             return task;
         }
@@ -382,7 +445,9 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
             bool revertUnsavedChangesOnCancel,
             Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync,
             Action? onCloseRequested,
-            CancellationToken cancellationToken)
+            bool skipCancelInputCheck,
+            long generation,
+            CancellationTokenSource linkedCts)
         {
             try
             {
@@ -391,12 +456,26 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
                     revertUnsavedChangesOnCancel,
                     confirmUnsavedChangesAsync,
                     onCloseRequested,
-                    cancellationToken).ConfigureAwait(true);
-                return !consumed;
+                    linkedCts.Token,
+                    skipCancelInputCheck,
+                    shouldCommitDecision: () => Volatile.Read(ref _generation) == generation).ConfigureAwait(true);
+                return !consumed && Volatile.Read(ref _generation) == generation;
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref _generation) != generation)
+            {
+                return false;
             }
             finally
             {
-                _pendingCloseTask = null;
+                if (Volatile.Read(ref _generation) == generation)
+                {
+                    _pendingCloseTask = null;
+                }
+
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _pendingCloseCts, value: null, comparand: linkedCts), linkedCts))
+                {
+                    linkedCts.Dispose();
+                }
             }
         }
     }
@@ -566,6 +645,7 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
 
     private void UnwireSignalsAndEvents()
     {
+        _closeCoordinator.CancelPendingClose();
         if (_tabBar is not null && GodotObject.IsInstanceValid(_tabBar))
         {
             _tabBar.TabSelected -= OnTabSelected;
@@ -821,6 +901,17 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
         }
     }
 
+    private void StartObservedCloseOperation(Func<CancellationToken, Task<bool>> closeOperation)
+    {
+        if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || !_pendingCloseObservedTask.IsCompleted)
+        {
+            return;
+        }
+
+        var token = _treeLifecycle.LifetimeToken;
+        _pendingCloseObservedTask = ObserveUiOperationAsync(closeOperation, token);
+    }
+
     private void StartObservedOperation(Func<CancellationToken, Task<bool>> operation)
     {
         if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || !_pendingOperationTask.IsCompleted)
@@ -885,5 +976,5 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
 
     private void OnResetPressed() => StartObservedOperation(_controller.TryResetActiveSectionAsync);
 
-    private void OnClosePressed() => StartObservedOperation(RequestCloseAsync);
+    private void OnClosePressed() => StartObservedCloseOperation(RequestCloseAsync);
 }

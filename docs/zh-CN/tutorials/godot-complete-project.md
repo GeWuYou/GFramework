@@ -191,13 +191,17 @@ var inputBridge = new GodotUiInputBridge
     StickResponseExponent = 1.5f,
 };
 
-// 为特定动作注册不同手柄家族的按键图标键（未注册时自动回退为 "{family}.{action}"，如 "ps.ui_accept"）
+// 为特定动作注册不同手柄布局家族的按键图标键（未注册时自动回退为 "{family}.{action}"，如 "ps.ui_accept"）
 inputBridge.GlyphResolver
-    .RegisterGlyph("ui_accept", GodotControllerFamily.KeyboardMouse, "kbm.enter")
-    .RegisterGlyph("ui_accept", GodotControllerFamily.Xbox, "xbox.a")
-    .RegisterGlyph("ui_accept", GodotControllerFamily.PlayStation, "ps.cross");
+    .RegisterDefaultGlyph("ui_accept", "kbm.enter")
+    .RegisterGlyph("ui_accept", ControllerGlyphFamily.Xbox, "xbox.a")
+    .RegisterGlyph("ui_accept", ControllerGlyphFamily.PlayStation, "ps.cross");
 
-inputBridge.ControllerFamilyChanged += (_, args) =>
+inputBridge.DeviceChanged += (_, _) =>
+{
+    confirmPromptIconKey = inputBridge.ResolveGlyphKey("ui_accept");
+};
+inputBridge.ActiveControllerFamilyChanged += (_, _) =>
 {
     confirmPromptIconKey = inputBridge.ResolveGlyphKey("ui_accept");
 };
