@@ -167,6 +167,61 @@ public sealed class GodotGamepadAndInputV53Tests
         });
     }
 
+    /// <summary>验证 <see cref="ScopedInputBindingsApplicator" /> 保留底层存储的保留键策略，并在 <see cref="ScopedInputBindingsApplicator.ResetScopedActions" /> 时清理运行期新增的作用域内动作。</summary>
+    [Test]
+    public void ScopedInputBindingsApplicator_ShouldEnforceReservedKeysAndClearRuntimeScopedActionsOnReset()
+    {
+        var enter = GodotInputBindingStore.LogicalKey(Key.Enter);
+        var esc = GodotInputBindingStore.LogicalKey(Key.Escape);
+        var keyE = GodotInputBindingStore.LogicalKey(Key.E);
+        var keyF = GodotInputBindingStore.LogicalKey(Key.F);
+        var keyG = GodotInputBindingStore.LogicalKey(Key.G);
+        var keySpace = GodotInputBindingStore.LogicalKey(Key.Space);
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("ui_accept", [enter]),
+                new InputActionBinding("interact", [keyE]),
+            ]),
+            new InputRebindOptions
+            {
+                ReservedBindings = [esc],
+            });
+        // 先自定义 ui_accept 与 interact，并添加运行期作用域内临时动作 runtime_emote。
+        store.MergeSnapshot(new InputBindingSnapshot(
+        [
+            new InputActionBinding("ui_accept", [keySpace]),
+            new InputActionBinding("interact", [keyF]),
+            new InputActionBinding("runtime_emote", [keyG]),
+        ]));
+
+        var applicator = new ScopedInputBindingsApplicator(
+            store,
+            new ScopedInputBindingsApplicatorOptions { AllowedActions = ["interact", "runtime_emote"] });
+
+        // 传入保留键 Escape 必须被底层存储的 ReservedBindings 策略拒绝，interact 保留原绑定 F，ui_accept 不受影响。
+        _ = applicator.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["interact"] = esc,
+        });
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("interact").Bindings[0].Code, Is.EqualTo(keyF.Code));
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo(keySpace.Code));
+        });
+
+        // ResetScopedActions 必须恢复 interact 默认值并移除运行期新增的 runtime_emote，同时完整保留 ui_accept。
+        var resetCount = applicator.ResetScopedActions();
+        Assert.Multiple(() =>
+        {
+            Assert.That(resetCount, Is.EqualTo(2));
+            Assert.That(store.GetBindings("interact").Bindings[0].Code, Is.EqualTo(keyE.Code));
+            Assert.That(store.GetBindings("runtime_emote").Bindings, Is.Empty);
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo(keySpace.Code));
+        });
+    }
+
     /// <summary>验证 4 槽位零分配手柄轮询辅助器能读取最强摇杆、八方向量化、按住状态与双阈值扳机迟滞边沿。</summary>
     [Test]
     public void GodotGamepadInputHelper_ShouldPollFourPadsAndEvaluateTriggerHysteresis()

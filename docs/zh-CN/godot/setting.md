@@ -271,7 +271,12 @@ model.DebounceInterval = TimeSpan.FromMilliseconds(250);
 
 var audioSection = new AudioSettingsSectionController(
     model,
-    applyRuntimeAsync: (_, ct) => audioApplicator.ApplyAsync(ct),
+    applyRuntimeAsync: (preview, ct) =>
+    {
+        // 先将实时预览或回滚快照写入模型数据，再应用音频总线
+        model.GetData<AudioSettings>().LoadFrom(preview);
+        return audioApplicator.ApplyAsync(ct);
+    },
     saveOnCommit: false);
 
 // 滑条拖动期间实时试听并按防抖窗口合并写盘，避免每秒 60 次磁盘写入
@@ -282,12 +287,22 @@ _ = model.RequestSaveDebouncedAsync();
 await audioSection.CommitAsync(cancellationToken);
 await model.FlushAsync(cancellationToken);
 
-// 判定显示设置是否仅修改了非几何参数（如 VSync / MaxFps），避免触发窗口重排
+// 先提交显示草稿使变更写入模型并入队保存，再根据是否涉及几何变更选择非几何或全量应用
 var displaySection = new DisplaySettingsSectionController(model);
 displaySection.SetVSync(false);
-if (!displaySection.HasGeometryChanges)
+var geometryChanged = displaySection.HasGeometryChanges;
+if (await displaySection.CommitAsync(cancellationToken))
 {
-    graphicsApplicator.ApplyNonGeometry();
+    if (geometryChanged)
+    {
+        await graphicsApplicator.ApplyAsync(cancellationToken);
+    }
+    else
+    {
+        graphicsApplicator.ApplyNonGeometry();
+    }
+
+    await model.FlushAsync(cancellationToken);
 }
 ```
 

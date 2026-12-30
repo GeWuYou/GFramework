@@ -10,8 +10,9 @@ namespace GFramework.Godot.Input;
 
 /// <summary>
 ///     受作用域保护的输入绑定应用器：
-///     在向 <see cref="IInputBindingStore" /> 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中构造并校验作用域内变更，
-///     再以单次非破坏性合并写回底层存储，确保受保护动作（默认保护全部 <c>ui_*</c> 动作，如 <c>ui_accept</c>、<c>ui_cancel</c>）
+///     在向 <see cref="IInputBindingStore" /> 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中结合目标存储的
+///     <see cref="InputRebindOptions" /> 构造并校验作用域内变更，再以非破坏性方式仅更新作用域内动作，
+///     确保受保护动作（默认保护全部 <c>ui_*</c> 动作，如 <c>ui_accept</c>、<c>ui_cancel</c>）
 ///     在任何成功或失败路径下都绝不会被临时重置、篡改或发出瞬态重置事件。
 /// </summary>
 public sealed class ScopedInputBindingsApplicator
@@ -102,8 +103,8 @@ public sealed class ScopedInputBindingsApplicator
     }
 
     /// <summary>
-    ///     在隔离沙箱中基于作用域内默认基线先校验并计算最终覆盖快照，再以单次 <see cref="IInputBindingStore.MergeSnapshot" />
-    ///     仅更新作用域内动作：受保护动作（如 <c>ui_accept</c>）全程不被触碰、不被重置、也不会触发瞬态变更事件；
+    ///     在隔离沙箱中继承底层存储的 <see cref="InputRebindOptions" />（保留键、单键模式与互斥规则）并先校验覆盖项，
+    ///     再仅将作用域内变更写回底层存储：受保护动作（如 <c>ui_accept</c>）全程不被触碰、不被重置、也不会触发瞬态变更事件；
     ///     若任一作用域内绑定无效，将在修改底层存储前抛出异常以保持原子性。
     /// </summary>
     /// <param name="overrides">待应用的差量覆盖字典。</param>
@@ -126,9 +127,12 @@ public sealed class ScopedInputBindingsApplicator
             filtered[pair.Key] = pair.Value;
         }
 
-        // 在隔离沙箱中针对作用域内动作计算最终快照，避免对底层存储调用无作用域重置而破坏 ui_accept。
+        // 在隔离沙箱中继承目标存储的保留键、单键模式与互斥配置，先从当前作用域状态起算再应用覆盖，
+        // 确保被保留键规则拒绝的条目能够保住该动作的既有自定义绑定且绝不触碰受保护动作。
+        var currentScoped = FilterToScopedActions(_store.ExportSnapshot());
         var scopedDefaults = CaptureScopedDefaultSnapshot();
-        var sandbox = new InputBindingStore(scopedDefaults);
+        var sandbox = new InputBindingStore(scopedDefaults, GetStoreRebindOptions());
+        sandbox.ImportSnapshot(currentScoped);
         sandbox.ApplyOverrides(filtered);
         var scopedResult = sandbox.ExportSnapshot();
 
@@ -137,15 +141,17 @@ public sealed class ScopedInputBindingsApplicator
             _store.MergeSnapshot(scopedResult);
         }
 
+        RemoveScopedActionsAbsentFrom(currentScoped, scopedResult);
         return filtered.Count;
     }
 
     /// <summary>
-    ///     仅重置作用域内的动作绑定，保持所有受保护动作（如 <c>ui_accept</c>）原样不变。
+    ///     仅重置作用域内的动作绑定（包含移除运行期新增的作用域内临时动作），同时保持所有受保护动作（如 <c>ui_accept</c>）原样不变。
     /// </summary>
-    /// <returns>已执行重置的作用域内动作数量。</returns>
+    /// <returns>已执行重置或清理的作用域内动作数量。</returns>
     public int ResetScopedActions()
     {
+        var currentScoped = FilterToScopedActions(_store.ExportSnapshot());
         if (TryCaptureDefaultSnapshotFromStore(out var defaultSnapshot))
         {
             var scopedDefaults = FilterToScopedActions(defaultSnapshot);
@@ -154,23 +160,55 @@ public sealed class ScopedInputBindingsApplicator
                 _store.MergeSnapshot(scopedDefaults);
             }
 
-            return scopedDefaults.Actions.Count;
+            var removedRuntimeCount = RemoveScopedActionsAbsentFrom(currentScoped, scopedDefaults);
+            return scopedDefaults.Actions.Count + removedRuntimeCount;
         }
 
-        var snapshot = _store.ExportSnapshot();
         var count = 0;
-        for (var i = 0; i < snapshot.Actions.Count; i++)
+        for (var i = 0; i < currentScoped.Actions.Count; i++)
         {
-            var actionName = snapshot.Actions[i].ActionName;
-            if (IsActionInScope(actionName))
-            {
-                _store.ResetAction(actionName);
-                count++;
-            }
+            _store.ResetAction(currentScoped.Actions[i].ActionName);
+            count++;
         }
 
         return count;
     }
+
+    private int RemoveScopedActionsAbsentFrom(
+        InputBindingSnapshot previousScoped,
+        InputBindingSnapshot targetScoped)
+    {
+        if (previousScoped.Actions.Count == 0)
+        {
+            return 0;
+        }
+
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < targetScoped.Actions.Count; i++)
+        {
+            retained.Add(targetScoped.Actions[i].ActionName);
+        }
+
+        var removed = 0;
+        for (var i = 0; i < previousScoped.Actions.Count; i++)
+        {
+            var actionName = previousScoped.Actions[i].ActionName;
+            if (!retained.Contains(actionName))
+            {
+                _store.ResetAction(actionName);
+                removed++;
+            }
+        }
+
+        return removed;
+    }
+
+    private InputRebindOptions? GetStoreRebindOptions() => _store switch
+    {
+        GodotInputBindingStore godotStore => godotStore.RebindOptions,
+        InputBindingStore memoryStore => memoryStore.RebindOptions,
+        _ => null,
+    };
 
     private InputBindingSnapshot CaptureScopedDefaultSnapshot()
     {

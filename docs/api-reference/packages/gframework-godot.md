@@ -1864,6 +1864,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `ControllerGlyphFamily ActiveControllerFamily { get; }` | — |
 | Property | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
+| Property | `InputRebindOptions? RebindOptions { get; }` | — |
 | Method | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | — |
 | Method | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | — |
 | Method | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | — |

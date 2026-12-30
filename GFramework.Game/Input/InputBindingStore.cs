@@ -61,6 +61,9 @@ public sealed class InputBindingStore : IInputBindingStore
     /// <inheritdoc />
     public event EventHandler? BindingsChanged;
 
+    /// <summary>获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 <see langword="null" />）。</summary>
+    public InputRebindOptions? RebindOptions => _options;
+
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
     {

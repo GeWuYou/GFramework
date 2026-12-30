@@ -623,6 +623,7 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | --- | --- | --- |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | — |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | — |
+| Property | `InputRebindOptions? RebindOptions { get; }` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |

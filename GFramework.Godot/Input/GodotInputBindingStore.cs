@@ -179,6 +179,9 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     /// <summary>获取内置的迟滞设备与热插拔手柄布局追踪器。</summary>
     public GodotInputDeviceHysteresisTracker DeviceHysteresisTracker => _hysteresisTracker;
 
+    /// <summary>获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 <see langword="null" />）。</summary>
+    public InputRebindOptions? RebindOptions => _options;
+
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
     {

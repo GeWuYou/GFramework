@@ -1991,6 +1991,7 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | 属性 | `ControllerGlyphFamily ActiveControllerFamily { get; }` | 获取当前活跃的手柄键位提示布局家族（Xbox/Steam Deck、PlayStation 或 Nintendo）。 |
 | 属性 | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | 获取内置的迟滞设备与热插拔手柄布局追踪器。 |
 | 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
+| 属性 | `InputRebindOptions? RebindOptions { get; }` | 获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 `null`）。 |
 | 方法 | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | 仅接受能无损写回单键字段的逻辑键，避免丢失物理键或修饰符。 返回：是否能写回单键字段。 |
 | 方法 | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | 尝试从输入绑定描述符无损提取 Godot 鼠标按键枚举。 返回：属于合法鼠标按键绑定时返回 `true`。 |
 | 方法 | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | 使用带迟滞滤波的规则（摇杆 `0.35f`、鼠标位移 `144px²`）从原生输入事件更新活跃设备与手柄布局家族， 有效避免摇杆轻微漂移或鼠标微颤导致 UI 图标闪烁。 返回：若触发设备切换或手柄家族变更返回 `true`。 |
@@ -2110,16 +2111,16 @@ Godot 键盘按键键帽标签格式化与常用保留/修饰键分类辅助工�
 
 `public sealed class ScopedInputBindingsApplicator`
 
-受作用域保护的输入绑定应用器： 在向 `IInputBindingStore` 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中构造并校验作用域内变更， 再以单次非破坏性合并写回底层存储，确保受保护动作（默认保护全部 `ui_*` 动作，如 `ui_accept`、`ui_cancel`） 在任何成功或失败路径下都绝不会被临时重置、篡改或发出瞬态重置事件。
+受作用域保护的输入绑定应用器： 在向 `IInputBindingStore` 合并快照、应用差量覆盖或批量重置时，先在隔离沙箱中结合目标存储的 `InputRebindOptions` 构造并校验作用域内变更，再以非破坏性方式仅更新作用域内动作， 确保受保护动作（默认保护全部 `ui_*` 动作，如 `ui_accept`、`ui_cancel`） 在任何成功或失败路径下都绝不会被临时重置、篡改或发出瞬态重置事件。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ScopedInputBindingsApplicator(IInputBindingStore store, ScopedInputBindingsApplicatorOptions? options)` | 使用目标输入绑定存储与可选作用域配置初始化受保护应用器。 |
 | 属性 | `IInputBindingStore Store { get; }` | 获取底层输入绑定存储实例。 |
 | 方法 | `bool IsActionInScope(string? actionName)` | 判断指定动作名称是否处于当前应用器允许修改的作用域内（非受保护且在白名单内）。 返回：允许修改返回 `true`；受保护或超出白名单返回 `false`。 |
-| 方法 | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 在隔离沙箱中基于作用域内默认基线先校验并计算最终覆盖快照，再以单次 `IInputBindingStore.MergeSnapshot(InputBindingSnapshot)` 仅更新作用域内动作：受保护动作（如 `ui_accept`）全程不被触碰、不被重置、也不会触发瞬态变更事件； 若任一作用域内绑定无效，将在修改底层存储前抛出异常以保持原子性。 返回：实际纳入作用域应用的合法覆盖数量。 |
+| 方法 | `int ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 在隔离沙箱中继承底层存储的 `InputRebindOptions`（保留键、单键模式与互斥规则）并先校验覆盖项， 再仅将作用域内变更写回底层存储：受保护动作（如 `ui_accept`）全程不被触碰、不被重置、也不会触发瞬态变更事件； 若任一作用域内绑定无效，将在修改底层存储前抛出异常以保持原子性。 返回：实际纳入作用域应用的合法覆盖数量。 |
 | 方法 | `int MergeSnapshot(InputBindingSnapshot snapshot)` | 先校验再合并快照中处于作用域内的动作绑定，跳过受保护动作（如 `ui_accept`）与作用域外动作。 返回：实际纳入合并的动作数量。 |
-| 方法 | `int ResetScopedActions()` | 仅重置作用域内的动作绑定，保持所有受保护动作（如 `ui_accept`）原样不变。 返回：已执行重置的作用域内动作数量。 |
+| 方法 | `int ResetScopedActions()` | 仅重置作用域内的动作绑定（包含移除运行期新增的作用域内临时动作），同时保持所有受保护动作（如 `ui_accept`）原样不变。 返回：已执行重置或清理的作用域内动作数量。 |
 
 ### `ScopedInputBindingsApplicatorOptions` {#type-gframework-godot-input-scopedinputbindingsapplicatoroptions}
 

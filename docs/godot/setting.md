@@ -271,7 +271,12 @@ model.DebounceInterval = TimeSpan.FromMilliseconds(250);
 
 var audioSection = new AudioSettingsSectionController(
     model,
-    applyRuntimeAsync: (_, ct) => audioApplicator.ApplyAsync(ct),
+    applyRuntimeAsync: (preview, ct) =>
+    {
+        // Write the preview/reverted snapshot onto the model data before applying audio buses
+        model.GetData<AudioSettings>().LoadFrom(preview);
+        return audioApplicator.ApplyAsync(ct);
+    },
     saveOnCommit: false);
 
 // Live preview during slider drag + debounced save without 60x/s disk writes
@@ -282,12 +287,22 @@ _ = model.RequestSaveDebouncedAsync();
 await audioSection.CommitAsync(cancellationToken);
 await model.FlushAsync(cancellationToken);
 
-// Check whether display edits only changed non-geometry options (VSync / MaxFps)
+// Commit display edits before choosing non-geometry vs full window apply
 var displaySection = new DisplaySettingsSectionController(model);
 displaySection.SetVSync(false);
-if (!displaySection.HasGeometryChanges)
+var geometryChanged = displaySection.HasGeometryChanges;
+if (await displaySection.CommitAsync(cancellationToken))
 {
-    graphicsApplicator.ApplyNonGeometry();
+    if (geometryChanged)
+    {
+        await graphicsApplicator.ApplyAsync(cancellationToken);
+    }
+    else
+    {
+        graphicsApplicator.ApplyNonGeometry();
+    }
+
+    await model.FlushAsync(cancellationToken);
 }
 ```
 
