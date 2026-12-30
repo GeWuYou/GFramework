@@ -550,46 +550,58 @@ public sealed class GodotUiPrimitivesV53Tests
     private sealed class FakeFocusScrollViewportAdapter(bool canAttachViewport)
         : GodotFocusHelper.IFocusScrollViewportAdapter
     {
+        /// <summary>获取或设置模拟容器实例是否仍有效（用于测试失效容器销毁分支）。</summary>
         public bool IsContainerValid { get; set; } = true;
 
+        /// <summary>获取 <c>TreeEntered</c> 信号的订阅调用次数。</summary>
         public int SubscribeTreeEnteredCount
         {
             get; private set;
         }
 
+        /// <summary>获取 <c>TreeEntered</c> 信号的解绑调用次数。</summary>
         public int UnsubscribeTreeEnteredCount
         {
             get; private set;
         }
 
+        /// <summary>获取 <c>TreeExiting</c> 信号的订阅调用次数。</summary>
         public int SubscribeTreeExitingCount
         {
             get; private set;
         }
 
+        /// <summary>获取 <c>TreeExiting</c> 信号的解绑调用次数。</summary>
         public int UnsubscribeTreeExitingCount
         {
             get; private set;
         }
 
+        /// <summary>获取视口成功挂载的调用次数。</summary>
         public int AttachViewportCount
         {
             get; private set;
         }
 
+        /// <summary>获取视口解绑的调用次数。</summary>
         public int DetachViewportCount
         {
             get; private set;
         }
 
+        /// <inheritdoc />
         public void SubscribeTreeEntered(Action handler) => SubscribeTreeEnteredCount++;
 
+        /// <inheritdoc />
         public void UnsubscribeTreeEntered(Action handler) => UnsubscribeTreeEnteredCount++;
 
+        /// <inheritdoc />
         public void SubscribeTreeExiting(Action handler) => SubscribeTreeExitingCount++;
 
+        /// <inheritdoc />
         public void UnsubscribeTreeExiting(Action handler) => UnsubscribeTreeExitingCount++;
 
+        /// <inheritdoc />
         public bool TryAttachViewport()
         {
             if (!canAttachViewport)
@@ -601,6 +613,7 @@ public sealed class GodotUiPrimitivesV53Tests
             return true;
         }
 
+        /// <inheritdoc />
         public void DetachViewport() => DetachViewportCount++;
     }
 

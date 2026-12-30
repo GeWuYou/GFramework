@@ -700,18 +700,26 @@ public static partial class GodotFocusHelper
             private Viewport? _viewport;
             private FocusScrollViewportTrackingSession? _session;
 
+            /// <summary>获取关联的 <see cref="ScrollContainer" /> 原生实例当前是否仍有效。</summary>
             public bool IsContainerValid => GodotObject.IsInstanceValid(_scrollContainer);
 
+            /// <summary>在构造完成后绑定所属会话，以便 <c>GuiFocusChanged</c> 回调在释放后立即短路退出。</summary>
+            /// <param name="session">管理本适配器生命周期的滚动跟踪会话。</param>
             public void BindSession(FocusScrollViewportTrackingSession session) => _session = session;
 
+            /// <inheritdoc />
             public void SubscribeTreeEntered(Action handler) => _scrollContainer.TreeEntered += handler;
 
+            /// <inheritdoc />
             public void UnsubscribeTreeEntered(Action handler) => _scrollContainer.TreeEntered -= handler;
 
+            /// <inheritdoc />
             public void SubscribeTreeExiting(Action handler) => _scrollContainer.TreeExiting += handler;
 
+            /// <inheritdoc />
             public void UnsubscribeTreeExiting(Action handler) => _scrollContainer.TreeExiting -= handler;
 
+            /// <inheritdoc />
             public bool TryAttachViewport()
             {
                 var candidate = _initialViewport;
@@ -731,6 +739,7 @@ public static partial class GodotFocusHelper
                 return true;
             }
 
+            /// <inheritdoc />
             public void DetachViewport()
             {
                 var viewport = _viewport;
