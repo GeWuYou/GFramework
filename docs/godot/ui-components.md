@@ -228,7 +228,7 @@ public static class ToastUsage
 
 ### Viewport-clamped anchored popover (`GodotAnchoredPopover`) {#anchored-popover}
 
-For skill tooltips, context menus, or item comparison cards, `GodotAnchoredPopover` extends `PanelContainer`. Calling `ShowAnchoredTo(anchorControl)` or `ShowAtAnchorRect(rect)` uses `GodotUiLayoutMeasure.ComputeClampedPopoverRect` to flip above/below automatically and clamp inside the viewport, dismissing on outside click or `Escape` (`DismissOnOutsideClick = true`).
+For skill tooltips, context menus, side-rail panels, or item comparison cards, `GodotAnchoredPopover` extends `PanelContainer`. Set `Placement` to `PopoverPlacement.BelowOrAbove` (default), `AboveOrBelow`, `LeftOrRight` (ideal for right-side rail overlays), or `RightOrLeft`. Calling `ShowAnchoredTo(anchorControl)` or `ShowAtAnchorRect(rect)` uses `GodotUiLayoutMeasure.ComputeClampedPopoverRect` to flip along the configured axis automatically and clamp inside the viewport, dismissing on outside click or `Escape` (`DismissOnOutsideClick = true`).
 
 ## Reduced-motion UI tweens & interaction feedback {#motion-and-feedback}
 

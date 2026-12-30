@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 347 |
+| 已记录类型数 | 348 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -47,7 +47,7 @@ generated: true
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 5 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 79 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 80 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 30 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -3881,7 +3881,7 @@ GFramework 提供的组合式富文本标签宿主。 该类型只负责桥接 G
 
 `public class GodotAnchoredPopover`
 
-锚定于目标控件矩形旁的自动防越界浮层容器（`PanelContainer`）： 使用 `GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, float, float)` 自动翻转上下位置并夹取在视口边界内， 支持点击外部区域或按 Escape 自动关闭。
+锚定于目标控件矩形旁的自动防越界浮层容器（`PanelContainer`）： 使用 `GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, PopoverPlacement, float, float)` 按 `GodotAnchoredPopover.Placement` 自动翻转上下或左右停靠位置并夹取在视口边界内， 支持点击外部区域或按 Escape 自动关闭。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -3889,6 +3889,7 @@ GFramework 提供的组合式富文本标签宿主。 该类型只负责桥接 G
 | 属性 | `bool DismissOnOutsideClick { get; set; }` | 获取或设置是否在点击浮层外部或按下 Escape 时自动关闭（默认 `true`）。 |
 | 属性 | `float AnchorGap { get; set; }` | 获取或设置浮层与锚点控件之间的间距（像素，默认 `6f`）。 |
 | 属性 | `float ViewportMargin { get; set; }` | 获取或设置浮层与视口边缘之间的安全留白（像素，默认 `8f`）。 |
+| 属性 | `PopoverPlacement Placement { get; set; }` | 获取或设置浮层相对于锚点的首选停靠方向与空间不足时的翻转策略（默认 `PopoverPlacement.BelowOrAbove`）。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Dismiss()` | 隐藏浮层并触发 `GodotAnchoredPopover.Dismissed` 事件。 |
@@ -3931,6 +3932,7 @@ GFramework 提供的组合式富文本标签宿主。 该类型只负责桥接 G
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName AnchorGap` | — |
 | 字段 | `static readonly StringName DismissOnOutsideClick` | — |
+| 字段 | `static readonly StringName Placement` | — |
 | 字段 | `static readonly StringName ViewportMargin` | — |
 
 ### `GodotAnchoredPopover.SignalName` {#type-gframework-godot-ui-godotanchoredpopover-signalname}
@@ -4847,6 +4849,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, float margin)` | 计算在视口内居中且受安全留白约束的模态弹窗矩形（纯托管数学函数）。 返回：居中并夹取后的模态弹窗矩形。 |
 | 方法 | `Rect2 ComputeClampedModalRect(Vector2 viewportSize, Vector2 preferredSize, Vector2 currentPosition, float margin, bool center)` | 计算受逻辑视口安全区约束的模态矩形（支持居中或保持当前位置夹取，纯托管数学函数）。 返回：夹取后的模态矩形。 |
 | 方法 | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, float margin, float gap)` | 计算锚定在目标控件矩形旁的浮层矩形，优先置于下方（空间不足时自动翻转至上方），并夹取在视口安全边距内（纯托管数学函数）。 返回：位于视口安全区内的浮层矩形。 |
+| 方法 | `Rect2 ComputeClampedPopoverRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, PopoverPlacement placement, float margin, float gap)` | 按指定停靠方向计算锚定在目标控件矩形旁的浮层矩形，空间不足时沿对应轴自动翻转，并夹取在视口安全边距内（纯托管数学函数）。 返回：位于视口安全区内的浮层矩形。 |
 | 方法 | `Vector2 ComputeLogicalViewportSize(Vector2 visibleRectSize, Vector2I windowSize, float contentScaleFactor)` | 根据视口可见矩形、窗口物理尺寸与内容缩放因子计算逻辑 UI 视口尺寸（纯托管数学函数）。 返回：逻辑 UI 视口尺寸。 |
 | 方法 | `Vector2 ResolveLogicalViewportSize(Control control)` | 解析控件所在视口的逻辑 UI 尺寸（自动考虑 `Window.ContentScaleFactor`，避免物理像素与逻辑像素混用）。 返回：逻辑视口尺寸；未入树或不可用时返回 `Vector2.Zero`。 |
 | 方法 | `void SyncWrappedLabelWidth(Label label, float targetWidth)` | 将单个启用自动换行的 `Label` 同步重排至目标宽度，同时保留有效高度且不清空文本， 避免首帧 Y 轴坍缩与抖动；更新后调用 `Control.UpdateMinimumSize()` 并向上游祖先容器传播 `Container.QueueSort()`。 |
@@ -5077,6 +5080,19 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 方法 | `Task CloseAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task OpenAsync(CancellationToken cancellationToken)` | — |
+
+### `PopoverPlacement` {#type-gframework-godot-ui-popoverplacement}
+
+`public enum PopoverPlacement`
+
+锚定浮层相对于锚点矩形的首选停靠方向与空间不足时的自动翻转策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `AboveOrBelow` | 优先置于锚点上方，上方空间不足时自动翻转至下方。 |
+| 字段 | `BelowOrAbove` | 优先置于锚点下方，下方空间不足时自动翻转至上方（默认策略）。 |
+| 字段 | `LeftOrRight` | 优先置于锚点左侧，左侧空间不足时自动翻转至右侧（适用于右侧工具栏或态势栏触发的浮层）。 |
+| 字段 | `RightOrLeft` | 优先置于锚点右侧，右侧空间不足时自动翻转至左侧（适用于左侧栏触发的浮层）。 |
 
 ### `SafeAreaInsets` {#type-gframework-godot-ui-safeareainsets}
 

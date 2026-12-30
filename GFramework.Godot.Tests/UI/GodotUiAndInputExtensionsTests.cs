@@ -58,6 +58,57 @@ public sealed class GodotUiAndInputExtensionsTests
         });
     }
 
+    /// <summary>验证锚定浮层矩形在上下及左右四种 <see cref="PopoverPlacement" /> 模式下的首选停靠、自动翻转与越界夹取。</summary>
+    [Test]
+    public void GodotUiLayoutMeasure_PopoverPlacement_Should_SupportHorizontalAndVerticalModes()
+    {
+        var viewport = new Rect2(0f, 0f, 1280f, 720f);
+        var content = new Vector2(240f, 120f);
+
+        // LeftOrRight: right-rail anchor places popover to the left of the anchor
+        var rightRailAnchor = new Rect2(1060f, 120f, 200f, 180f);
+        var leftPlaced = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            rightRailAnchor, content, viewport, PopoverPlacement.LeftOrRight, margin: 12f, gap: 8f);
+
+        // LeftOrRight near left edge flips to the right side of the anchor
+        var leftEdgeAnchor = new Rect2(20f, 120f, 100f, 180f);
+        var flippedRight = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            leftEdgeAnchor, content, viewport, PopoverPlacement.LeftOrRight, margin: 12f, gap: 8f);
+
+        // RightOrLeft: left-rail anchor places popover to the right; near right edge flips to left
+        var rightPlaced = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            leftEdgeAnchor, content, viewport, PopoverPlacement.RightOrLeft, margin: 12f, gap: 8f);
+        var flippedLeft = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            rightRailAnchor, content, viewport, PopoverPlacement.RightOrLeft, margin: 12f, gap: 8f);
+
+        // AboveOrBelow: places above when space exists, flips below near top edge
+        var midAnchor = new Rect2(400f, 300f, 120f, 40f);
+        var abovePlaced = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            midAnchor, content, viewport, PopoverPlacement.AboveOrBelow, margin: 8f, gap: 6f);
+        var topEdgeAnchor = new Rect2(400f, 20f, 120f, 40f);
+        var flippedBelow = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            topEdgeAnchor, content, viewport, PopoverPlacement.AboveOrBelow, margin: 8f, gap: 6f);
+
+        // Tight viewport where neither left nor right fits still clamps strictly within safe margin
+        var narrowViewport = new Rect2(0f, 0f, 300f, 200f);
+        var centerAnchor = new Rect2(100f, 40f, 100f, 40f);
+        var clampedHorizontal = GodotUiLayoutMeasure.ComputeClampedPopoverRect(
+            centerAnchor, content, narrowViewport, PopoverPlacement.LeftOrRight, margin: 10f, gap: 6f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(leftPlaced.Position.X, Is.EqualTo(1060f - 8f - 240f));
+            Assert.That(leftPlaced.Position.Y, Is.EqualTo(120f));
+            Assert.That(flippedRight.Position.X, Is.EqualTo(leftEdgeAnchor.End.X + 8f));
+            Assert.That(rightPlaced.Position.X, Is.EqualTo(leftEdgeAnchor.End.X + 8f));
+            Assert.That(flippedLeft.Position.X, Is.EqualTo(1060f - 8f - 240f));
+            Assert.That(abovePlaced.Position.Y, Is.EqualTo(300f - 6f - 120f));
+            Assert.That(flippedBelow.Position.Y, Is.EqualTo(topEdgeAnchor.End.Y + 6f));
+            Assert.That(clampedHorizontal.Position.X, Is.GreaterThanOrEqualTo(10f));
+            Assert.That(clampedHorizontal.End.X, Is.LessThanOrEqualTo(290f));
+        });
+    }
+
     /// <summary>验证轻提示队列控制器的去重刷新、容量淘汰、倒计时过期与主动关闭。</summary>
     [Test]
     public void ToastQueueController_Should_DeduplicateEvictExpireAndDismiss()

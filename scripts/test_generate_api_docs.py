@@ -1292,6 +1292,109 @@ class GenerateApiDocsTests(unittest.TestCase):
             self.assertNotEqual(chk_skill.returncode, 0)
             self.assertIn("does not match directory", chk_skill.stderr)
 
+    def test_validate_ai_assets_validates_generated_symbols(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _add_repo_project(
+                root,
+                "GFramework.Core",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework><GenerateDocumentationFile>true</GenerateDocumentationFile>",
+                built_tfms=["net10.0"],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Godot.All",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><IncludeBuildOutput>false</IncludeBuildOutput>",
+                built_tfms=[],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Godot.SourceGenerators",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><IncludeBuildOutput>false</IncludeBuildOutput>",
+                built_tfms=["netstandard2.0"],
+            )
+            skill_md = root / "ai" / "skills" / "gframework-sourcegen" / "SKILL.md"
+            skill_md.parent.mkdir(parents=True)
+            skill_md.write_text(
+                "---\nname: gframework-sourcegen\ndescription: Source generator guidance.\n---\n\n# SourceGen\n",
+                encoding="utf-8",
+            )
+            cap_path = root / "ai" / "capability-map.json"
+            base_capabilities = [
+                {
+                    "id": "sourcegen",
+                    "domain": "SourceGen",
+                    "intent": "Source generators",
+                    "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+                    "entryTypes": [],
+                    "skill": "gframework-sourcegen",
+                }
+            ]
+            valid_cap = {
+                "schemaVersion": 1,
+                "capabilities": base_capabilities,
+                "generatedSymbols": [
+                    {
+                        "name": "GFramework.Godot.Generated.AudioBuses",
+                        "kind": "static class",
+                        "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+                        "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+                        "skill": "gframework-sourcegen",
+                        "summary": "Generated audio bus constants.",
+                    }
+                ],
+            }
+            cap_path.write_text(json.dumps(valid_cap), encoding="utf-8")
+
+            packages = GEN.discover_from_repo(root)
+            meta = {"assemblies": []}
+            self.assertEqual(GEN.validate_ai_assets(root, packages, meta, targeted_mode=False), [])
+
+            # Duplicate name, missing name, unknown packageId, unknown bundledIn, unknown skill, non-list bundledIn
+            invalid_cap = {
+                "schemaVersion": 1,
+                "capabilities": base_capabilities,
+                "generatedSymbols": [
+                    {
+                        "name": "GFramework.Godot.Generated.AudioBuses",
+                        "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+                        "bundledIn": ["GeWuYou.GFramework.Godot.All"],
+                        "skill": "gframework-sourcegen",
+                    },
+                    {
+                        "name": "GFramework.Godot.Generated.AudioBuses",
+                        "packageId": "GeWuYou.GFramework.UnknownGenerator",
+                        "bundledIn": ["GeWuYou.GFramework.UnknownBundle"],
+                        "skill": "gframework-unknown-skill",
+                    },
+                    {
+                        "name": "GFramework.Godot.Generated.BadBundle",
+                        "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+                        "bundledIn": "not-a-list",
+                    },
+                    {
+                        "name": "",
+                        "packageId": "GeWuYou.GFramework.Godot.SourceGenerators",
+                    },
+                ],
+            }
+            cap_path.write_text(json.dumps(invalid_cap), encoding="utf-8")
+            issues = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
+            self.assertTrue(any("duplicate generatedSymbols name" in i for i in issues), issues)
+            self.assertTrue(any("GeWuYou.GFramework.UnknownGenerator" in i for i in issues), issues)
+            self.assertTrue(any("GeWuYou.GFramework.UnknownBundle" in i for i in issues), issues)
+            self.assertTrue(any("gframework-unknown-skill" in i for i in issues), issues)
+            self.assertTrue(any("'bundledIn' must be a list" in i for i in issues), issues)
+            self.assertTrue(any("missing non-empty 'name'" in i for i in issues), issues)
+
+            # Non-list generatedSymbols root field fails cleanly
+            cap_path.write_text(
+                json.dumps({"schemaVersion": 1, "capabilities": base_capabilities, "generatedSymbols": {}}),
+                encoding="utf-8",
+            )
+            issues_type = GEN.validate_ai_assets(root, packages, meta, targeted_mode=False)
+            self.assertTrue(any("'generatedSymbols' must be a list" in i for i in issues_type), issues_type)
+
 
 if __name__ == "__main__":
     unittest.main()

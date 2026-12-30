@@ -451,6 +451,7 @@ def sync_ai_context(
             pkg_id: {ver: list(projs) for ver, projs in ver_map.items()}
             for pkg_id, ver_map in graph.version_conflicts.items()
         },
+        "warnings": list(graph.warnings),
         "blockBytes": block_bytes,
         "maxBytes": AI_INDEX_MAX_BYTES,
         "agentsFile": str(resolved_agents),
@@ -531,6 +532,8 @@ def run_ai_sync(
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
+        for warning in graph.warnings:
+            print(f"WARNING: {warning}", file=sys.stderr)
         if check_only:
             if result["inSync"]:
                 print(

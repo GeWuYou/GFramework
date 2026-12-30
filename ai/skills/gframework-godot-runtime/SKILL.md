@@ -29,7 +29,7 @@ Install the unified meta-package in consumer Godot 4.8 (`net10.0`) game projects
 
 2. **Built-in Godot UI Components (Do Not Hand-Roll)**
    - **Toasts / ephemeral notices**: Use `GFramework.Godot.UI.GodotToastStack` instead of building a custom floating notification stack.
-   - **Tooltips / context popovers**: Use `GFramework.Godot.UI.GodotAnchoredPopover` for viewport-clamped anchored popovers instead of custom position clamping.
+   - **Tooltips / context popovers**: Use `GFramework.Godot.UI.GodotAnchoredPopover` for viewport-clamped anchored popovers instead of custom position clamping; configure `Placement` (`PopoverPlacement.BelowOrAbove`, `AboveOrBelow`, `LeftOrRight`, or `RightOrLeft`) for vertical or side-rail horizontal docking.
    - **Button hover/press feel**: Attach `GFramework.Godot.UI.GodotButtonFeedback` (with `reducedMotion`) instead of ad-hoc per-button scale tweens.
    - **Mobile / display cutouts**: Wrap HUD margins in `GFramework.Godot.UI.GodotSafeAreaContainer`.
    - **UI SFX**: Wire hover/click cues through `GFramework.Godot.Audio.GodotUiAudioBinder`.

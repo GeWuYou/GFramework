@@ -166,6 +166,249 @@ public sealed class SceneTreeAndGetNodeValidationTests
         });
     }
 
+    private const string InstancedHudSubScene = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="Script" path="res://ui/BattleHud.cs" id="1"]
+
+        [node name="BattleHud" type="Control"]
+        script = ExtResource("1")
+        """;
+
+    private const string UnscriptedPanelSubScene = """
+        [gd_scene format=3]
+
+        [node name="StatusCard" type="PanelContainer"]
+        """;
+
+    private const string BaseDialogSubScene = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="Script" path="res://ui/DialogRoot.cs" id="1"]
+
+        [node name="DialogRoot" type="PanelContainer"]
+        script = ExtResource("1")
+        """;
+
+    private const string DerivedDialogSubScene = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="PackedScene" path="res://ui/base_dialog.tscn" id="1"]
+
+        [node name="DerivedDialog" instance=ExtResource("1")]
+        """;
+
+    private const string CyclicSubSceneA = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="PackedScene" path="res://ui/cyclic_b.tscn" id="1"]
+
+        [node name="CyclicA" instance=ExtResource("1")]
+        """;
+
+    private const string CyclicSubSceneB = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="PackedScene" path="res://ui/cyclic_a.tscn" id="1"]
+
+        [node name="CyclicB" instance=ExtResource("1")]
+        """;
+
+    private const string InstancedHostScene = """
+        [gd_scene load_steps=7 format=3]
+        [ext_resource type="Script" path="res://ui/GameplayHost.cs" id="1"]
+        [ext_resource type="PackedScene" path="res://ui/battle_hud.tscn" id="2"]
+        [ext_resource type="PackedScene" path="res://ui/status_card.tscn" id="3"]
+        [ext_resource type="PackedScene" path="res://ui/derived_dialog.tscn" id="4"]
+        [ext_resource type="Script" path="res://ui/OverrideHud.cs" id="5"]
+        [ext_resource type="PackedScene" path="res://ui/cyclic_a.tscn" id="6"]
+        [ext_resource type="PackedScene" path="res://ui/missing_panel.tscn" id="7"]
+
+        [node name="GameplayHost" type="Control"]
+        script = ExtResource("1")
+
+        [node name="BattleHud" parent="." instance=ExtResource("2")]
+        unique_name_in_owner = true
+
+        [node name="StatusCard" parent="." instance=ExtResource("3")]
+        unique_name_in_owner = true
+
+        [node name="DerivedDialog" parent="." instance=ExtResource("4")]
+        unique_name_in_owner = true
+
+        [node name="OverriddenHud" parent="." instance=ExtResource("2")]
+        unique_name_in_owner = true
+        script = ExtResource("5")
+
+        [node name="CyclicPanel" parent="." instance=ExtResource("6")]
+        unique_name_in_owner = true
+
+        [node name="MissingPanel" parent="." instance=ExtResource("7")]
+        unique_name_in_owner = true
+        """;
+
+    /// <summary>
+    ///     验证 <c>[SceneTree]</c> 对 <c>instance=ExtResource(...)</c> 外部子场景节点跟随目标 <c>.tscn</c> 推导强类型：
+    ///     支持子场景根脚本、无脚本子场景内置 Godot 类型、父场景显式脚本覆盖、链式继承场景，以及循环/缺失场景安全回退至 <c>Godot.Node</c>。
+    /// </summary>
+    [Test]
+    public void SceneTree_InstancedSubScenes_ShouldResolveScriptGodotTypeOverridesInheritanceAndCycles()
+    {
+        const string battleHudSource = "namespace SampleUi { using Godot; public partial class BattleHud : Control { } }";
+        const string overrideHudSource = "namespace SampleUi { public partial class OverrideHud : BattleHud { } }";
+        const string dialogRootSource = "namespace SampleUi { using Godot; public partial class DialogRoot : PanelContainer { } }";
+        const string hostSource = """
+            #nullable enable
+            namespace SampleUi
+            {
+                using GFramework.Godot.SourceGenerators.Abstractions;
+                using Godot;
+
+                [SceneTree]
+                public sealed partial class GameplayHost : Control
+                {
+                    public BattleHud GetHud() => Nodes.BattleHud;
+                    public PanelContainer GetStatusCard() => Nodes.StatusCard;
+                    public DialogRoot GetDerivedDialog() => Nodes.DerivedDialog;
+                    public OverrideHud GetOverriddenHud() => Nodes.OverriddenHud;
+                    public Node GetCyclicPanel() => Nodes.CyclicPanel;
+                    public Node GetMissingPanel() => Nodes.MissingPanel;
+                }
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [
+                ("ui/BattleHud.cs", battleHudSource),
+                ("ui/OverrideHud.cs", overrideHudSource),
+                ("ui/DialogRoot.cs", dialogRootSource),
+                ("ui/GameplayHost.cs", hostSource),
+            ],
+            [
+                ("ui/gameplay_host.tscn", InstancedHostScene),
+                ("ui/battle_hud.tscn", InstancedHudSubScene),
+                ("ui/status_card.tscn", UnscriptedPanelSubScene),
+                ("ui/base_dialog.tscn", BaseDialogSubScene),
+                ("ui/derived_dialog.tscn", DerivedDialogSubScene),
+                ("ui/cyclic_a.tscn", CyclicSubSceneA),
+                ("ui/cyclic_b.tscn", CyclicSubSceneB),
+            ],
+            out var outputCompilation);
+
+        Assert.That(result.Diagnostics, Is.Empty);
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Single(static kvp => !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal))
+            .Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(compileIssues, Is.Empty);
+            Assert.That(generated, Does.Contain("public global::SampleUi.BattleHud BattleHud"));
+            Assert.That(generated, Does.Contain("public global::Godot.PanelContainer StatusCard"));
+            Assert.That(generated, Does.Contain("public global::SampleUi.DialogRoot DerivedDialog"));
+            Assert.That(generated, Does.Contain("public global::SampleUi.OverrideHud OverriddenHud"));
+            Assert.That(generated, Does.Contain("public global::Godot.Node CyclicPanel"));
+            Assert.That(generated, Does.Contain("public global::Godot.Node MissingPanel"));
+        });
+    }
+
+    private const string ClearedInheritedDialogSubScene = """
+        [gd_scene load_steps=2 format=3]
+        [ext_resource type="PackedScene" path="res://ui/base_dialog.tscn" id="1"]
+
+        [node name="ClearedDialog" instance=ExtResource("1")]
+        script = null
+        """;
+
+    private const string GpuParticlesSubScene = """
+        [gd_scene format=3]
+
+        [node name="HitFx" type="GPUParticles2D"]
+        """;
+
+    private const string ScriptOverrideAndGodotClassNameHostScene = """
+        [gd_scene load_steps=6 format=3]
+        [ext_resource type="Script" path="res://ui/OverrideHost.cs" id="1"]
+        [ext_resource type="PackedScene" path="res://ui/battle_hud.tscn" id="2"]
+        [ext_resource type="Script" path="res://ui/legacy_hud.gd" id="3"]
+        [ext_resource type="PackedScene" path="res://ui/cleared_dialog.tscn" id="4"]
+        [ext_resource type="PackedScene" path="res://ui/hit_fx.tscn" id="5"]
+
+        [node name="OverrideHost" type="Control"]
+        script = ExtResource("1")
+
+        [node name="ClearedHud" parent="." instance=ExtResource("2")]
+        unique_name_in_owner = true
+        script = null
+
+        [node name="GdScriptHud" parent="." instance=ExtResource("2")]
+        unique_name_in_owner = true
+        script = ExtResource("3")
+
+        [node name="ClearedDialog" parent="." instance=ExtResource("4")]
+        unique_name_in_owner = true
+
+        [node name="HitFx" parent="." instance=ExtResource("5")]
+        unique_name_in_owner = true
+        """;
+
+    /// <summary>
+    ///     验证子场景节点显式设置 <c>script = null</c>、替换为 <c>.gd</c> 脚本或继承场景清除基脚本时，
+    ///     不会错误沿用原 C# 脚本类型，而是安全回退到底层 Godot 节点类型；同时验证 <c>[GodotClassName]</c> 映射（如 <c>GPUParticles2D</c> → <c>GpuParticles2D</c>）。
+    /// </summary>
+    [Test]
+    public void SceneTree_ClearedOrNonCSharpScriptOverridesAndGodotClassName_ShouldResolveSafeTypes()
+    {
+        const string battleHudSource = "namespace SampleUi { using Godot; public partial class BattleHud : Control { } }";
+        const string dialogRootSource = "namespace SampleUi { using Godot; public partial class DialogRoot : PanelContainer { } }";
+        const string hostSource = """
+            #nullable enable
+            namespace SampleUi
+            {
+                using GFramework.Godot.SourceGenerators.Abstractions;
+                using Godot;
+
+                [SceneTree]
+                public sealed partial class OverrideHost : Control
+                {
+                    public Control GetClearedHud() => Nodes.ClearedHud;
+                    public Control GetGdScriptHud() => Nodes.GdScriptHud;
+                    public PanelContainer GetClearedDialog() => Nodes.ClearedDialog;
+                    public GpuParticles2D GetHitFx() => Nodes.HitFx;
+                }
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [
+                ("ui/BattleHud.cs", battleHudSource),
+                ("ui/DialogRoot.cs", dialogRootSource),
+                ("ui/OverrideHost.cs", hostSource),
+            ],
+            [
+                ("ui/override_host.tscn", ScriptOverrideAndGodotClassNameHostScene),
+                ("ui/battle_hud.tscn", InstancedHudSubScene),
+                ("ui/base_dialog.tscn", BaseDialogSubScene),
+                ("ui/cleared_dialog.tscn", ClearedInheritedDialogSubScene),
+                ("ui/hit_fx.tscn", GpuParticlesSubScene),
+            ],
+            out var outputCompilation);
+
+        Assert.That(result.Diagnostics, Is.Empty);
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)
+            .Single(static kvp => !kvp.Key.EndsWith("Attribute.g.cs", StringComparison.Ordinal))
+            .Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(compileIssues, Is.Empty);
+            Assert.That(generated, Does.Contain("public global::Godot.Control ClearedHud"));
+            Assert.That(generated, Does.Contain("public global::Godot.Control GdScriptHud"));
+            Assert.That(generated, Does.Contain("public global::Godot.PanelContainer ClearedDialog"));
+            Assert.That(generated, Does.Contain("public global::Godot.GpuParticles2D HitFx"));
+            Assert.That(generated, Does.Not.Contain("BattleHud ClearedHud"));
+            Assert.That(generated, Does.Not.Contain("BattleHud GdScriptHud"));
+            Assert.That(generated, Does.Not.Contain("DialogRoot ClearedDialog"));
+        });
+    }
+
     /// <summary>
     ///     验证未找到匹配场景时报告 <c>GF_GodotSceneTree_003</c>。
     /// </summary>

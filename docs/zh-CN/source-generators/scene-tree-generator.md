@@ -54,8 +54,9 @@ public sealed partial class MainMenu : Control
 
 ### 类型推导与可见性 {#type-resolution}
 
-- 当节点挂载了项目内的 C# 脚本时，生成器自动将其属性解析为该 C# 脚本类型。
-- 否则映射为对应的 `Godot.<Type>` 内置节点类型（实例化子场景或未知类型回退为 `Godot.Node`）。
+- 当节点挂载了项目内的 C# 脚本时，生成器自动将其属性解析为该 C# 脚本类型（父场景对实例化子场景节点的脚本覆盖优先生效）。
+- 外部实例化子场景（`instance=ExtResource(...)`）会自动跟随 `AdditionalFiles` 中的目标 `.tscn`（支持链式继承场景并内置环路保护），推导其根节点 C# 脚本或内置 Godot 节点类型，无需手写强转；仅在目标子场景缺失或存在歧义时回退为 `global::Godot.Node`。
+- 普通内置节点映射为对应的 `global::Godot.<Type>`。
 - 在 `sealed` 类上生成的 `Nodes` 与 `SceneTreeNodes` 自动使用 `private` 可见性，避免触发 `CS0628`；在非密封类上使用 `protected` 供派生类访问。
 
 ## 特性参数 {#options}

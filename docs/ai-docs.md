@@ -13,17 +13,19 @@ Every build of the GFramework documentation site compiles clean, locale-isolated
 
 ## Offline NuGet AI Discovery (`gft api` & `gft ai sync`) {#offline-ai-discovery}
 
-Starting in `v5.1.0`, `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively pack two version-pinned AI assets inside the `.nupkg` (zero `buildTransitive` writes to your repository):
+Starting in `v5.1.0` (and expanded in `v5.2.0` with zero-DLL source-generated symbol metadata), `GeWuYou.GFramework.Analyzers`, `GeWuYou.GFramework.Godot.All`, and `GeWuYou.GFramework` passively pack two version-pinned AI assets inside the `.nupkg` (zero `buildTransitive` writes to your repository):
 
-- `ai/capability-map.json`: machine-readable capability map validated by CI against compiled Release API metadata, listing exact `packageId`, `entryTypes`, headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
+- `ai/capability-map.json`: machine-readable capability map (whose `capabilities` `entryTypes` are validated by CI against compiled Release API metadata, and whose `generatedSymbols` package/skill references are validated alongside it), listing exact `packageId`, `entryTypes`, source-generated types/attributes (`AudioBuses`, `InputActions`, `LocalizationKeys.RawKeyPattern`, `[SceneTree]`, `[GetNode]`, `[BindNodeSignal]`), headless escape hatches, `neverHandRoll` guardrails, and opt-in `whenNotToUse` guidance.
 - `skills/gframework-*/SKILL.md`: focused `agentskills.io`-compliant consumer skills for Godot runtime/UI, persistence/saves, engine-free gameplay determinism, and source generators/analyzers.
 
-Pair these NuGet-bundled assets with `gframework-game-tools 2.1.1` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:
+Pair these NuGet-bundled assets with `gframework-game-tools 2.2.0` (`gft` CLI) so coding agents inspect the exact installed package version offline instead of guessing APIs or hand-rolling existing subsystems:
 
 ```bash
-# 1. Discover installed capabilities and XML docs offline (reads Godot .godot/mono/temp/obj/project.assets.json and lockfiles)
+# 1. Discover installed capabilities, source-generated symbols, and XML docs offline
 gft api search "storage"
-gft api show GodotFileStorage --signatures   # Uses optional `dnx dotnet-inspect` on PATH when available
+gft api search "SceneTree"
+gft api show GodotFileStorage --signatures   # Shorthand: gft api GodotFileStorage --signatures
+gft api show LocalizationKeys.RawKeyPattern
 
 # 2. Sync a bounded <= 4 KB index into AGENTS.md and copy skills into .agents/skills/gframework-*
 gft ai sync

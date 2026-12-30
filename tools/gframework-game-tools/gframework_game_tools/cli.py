@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     at.add_argument("--summary-file", type=Path, default=None)
     at.add_argument("--json", action="store_true")
 
-    api_cmd = sub.add_parser("api", help="offline GFramework NuGet capability and XML-doc discovery")
+    api_cmd = sub.add_parser("api", help="offline GFramework NuGet capability and XML-doc discovery (shorthand: gft api <Symbol>)")
     api_sub = api_cmd.add_subparsers(dest="api_command", required=True)
 
     api_search = api_sub.add_parser("search", help="search capability map and installed GFramework XML docs")
@@ -467,9 +467,49 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     raise ToolError(f"Unknown command: {cmd}")
 
 
+def _normalize_argv(argv: list[str] | None) -> list[str] | None:
+    """Allow ``gft api <Symbol> [options]`` as shorthand for ``gft api show <Symbol> [options]``."""
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in ("--config", "--root"):
+            idx += 2
+            continue
+        if tok.startswith(("--config=", "--root=")):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            return tokens
+        break
+
+    if idx >= len(tokens) or tokens[idx] != "api":
+        return tokens
+
+    scan = idx + 1
+    while scan < len(tokens):
+        tok = tokens[scan]
+        if tok in ("-h", "--help"):
+            return tokens
+        if tok in ("--capability-map", "--limit"):
+            scan += 2
+            continue
+        if tok.startswith(("--capability-map=", "--limit=")) or tok in ("--signatures", "--json", "--installed-only"):
+            scan += 1
+            continue
+        if tok.startswith("-"):
+            scan += 1
+            continue
+        if tok in ("search", "show"):
+            return tokens
+        tokens.insert(idx + 1, "show")
+        return tokens
+    return tokens
+
+
 def main(argv: list[str] | None = None) -> int:
     """Primary console-script entrypoint for ``gft``."""
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(_normalize_argv(argv))
     try:
         cfg = _maybe_load_config(args)
         return _dispatch(args, cfg)

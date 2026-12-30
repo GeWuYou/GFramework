@@ -7,7 +7,8 @@ namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     锚定于目标控件矩形旁的自动防越界浮层容器（<see cref="PanelContainer" />）：
-///     使用 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect" /> 自动翻转上下位置并夹取在视口边界内，
+///     使用 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, PopoverPlacement, float, float)" />
+///     按 <see cref="Placement" /> 自动翻转上下或左右停靠位置并夹取在视口边界内，
 ///     支持点击外部区域或按 Escape 自动关闭。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, Control, and Input runtime.")]
@@ -18,6 +19,9 @@ public partial class GodotAnchoredPopover : PanelContainer
 
     /// <summary>获取或设置浮层与锚点控件之间的间距（像素，默认 <c>6f</c>）。</summary>
     public float AnchorGap { get; set; } = 6f;
+
+    /// <summary>获取或设置浮层相对于锚点的首选停靠方向与空间不足时的翻转策略（默认 <see cref="PopoverPlacement.BelowOrAbove" />）。</summary>
+    public PopoverPlacement Placement { get; set; } = PopoverPlacement.BelowOrAbove;
 
     /// <summary>获取或设置是否在点击浮层外部或按下 Escape 时自动关闭（默认 <see langword="true" />）。</summary>
     public bool DismissOnOutsideClick { get; set; } = true;
@@ -65,6 +69,7 @@ public partial class GodotAnchoredPopover : PanelContainer
             anchorRect,
             contentSize,
             viewportRect,
+            Placement,
             ViewportMargin,
             AnchorGap);
         Position = placed.Position;

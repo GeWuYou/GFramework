@@ -208,7 +208,7 @@ public sealed class TooltipHoverStateMachine
     }
 
     /// <summary>
-    ///     基于 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect" /> 计算整像素对齐且防越界的提示框矩形（纯托管数学函数）。
+    ///     基于 <see cref="GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, float, float)" /> 计算整像素对齐且防越界的提示框矩形（纯托管数学函数）。
     /// </summary>
     /// <param name="anchorRect">锚点控件全局矩形。</param>
     /// <param name="contentSize">提示框内容尺寸。</param>

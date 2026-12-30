@@ -7,7 +7,7 @@
 在编译期消除 Godot 项目中的字符串硬编码节点路径、输入动作名、音频总线名与 `.po` 本地化键，将原本要运行到对应场景才暴露的拼写错误前移到编译期报错。
 
 - **项目元数据与本地化**：从 `project.godot`、`.tres` 与 `.po` 生成强类型 `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses` 与本地化访问器。
-- **场景与节点辅助**：提供 `[SceneTree]` 强类型场景树、带 `.tscn` 校验的 `[GetNode]`、`[BindNodeSignal]` 信号绑定、`[AutoScene]` 与导出集合注册。
+- **场景与节点辅助**：提供 `[SceneTree]` 强类型场景树（支持跟随 `instance=ExtResource(...)` 实例化子场景自动推导根脚本或内置 Godot 类型）、带 `.tscn` 校验的 `[GetNode]`、`[BindNodeSignal]` 信号绑定、`[AutoScene]` 与导出集合注册。
 - **按需 `AdditionalFiles` 收集**：默认仅自动收集 `project.godot`（`GFrameworkAutoIncludeGodotProjectFile=true`）；`.tscn`、`.tres` 与 `.po` 通过下方 MSBuild 开关按需启用以避免多余构建 I/O。
 
 本包为纯编译期增量生成器（零运行时 DLL），通过 `RegisterPostInitializationOutput` 自动注入 `internal` 编译期特性定义；可单独安装或随 `GeWuYou.GFramework.Godot.All` 引入，与 `GeWuYou.GFramework.Godot` 配合使用。
@@ -19,7 +19,7 @@
 Eliminate brittle stringly-typed Godot node paths, input action names, audio buses, and `.po` localization keys by turning typos into compile-time errors.
 
 - **Project metadata & localization**: generates strongly typed `AutoLoads`, `InputActions`, `LayerNames`, `AudioBuses`, and `.po` localization accessors.
-- **Scene & node helpers**: `[SceneTree]` accessors, `.tscn`-validated `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, and exported collection registration.
+- **Scene & node helpers**: `[SceneTree]` accessors (resolving `instance=ExtResource(...)` instanced sub-scenes to their concrete C# root script or built-in Godot node type automatically), `.tscn`-validated `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, and exported collection registration.
 - **Opt-in `AdditionalFiles` discovery**: only `project.godot` is auto-included by default; opt into `.tscn`, `.tres`, and `.po` globs via MSBuild properties to avoid unnecessary build I/O.
 
 Pure build-time incremental generator package with zero runtime DLLs; its `internal` compile-time attributes are emitted automatically via `RegisterPostInitializationOutput`. Install standalone alongside `GeWuYou.GFramework.Godot` or via `GeWuYou.GFramework.Godot.All`.

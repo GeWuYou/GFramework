@@ -363,7 +363,16 @@ def run_restore(
     exec_cb = _make_execute_callback(cfg)
 
     if configuration == "ExportRelease" and runtime_id in platforms and not game_only:
-        for extra_proj in cfg.resolve_extra_projects():
+        extra_projects = list(cfg.resolve_extra_projects())
+        seen_projects = {proj.resolve() for proj in extra_projects}
+        for test_proj in cfg.resolve_test_projects():
+            test_resolved = test_proj.resolve()
+            if test_resolved in seen_projects:
+                continue
+            if (test_proj.parent / f"packages.{configuration}.{runtime_id}.lock.json").is_file():
+                extra_projects.append(test_proj)
+                seen_projects.add(test_resolved)
+        for extra_proj in extra_projects:
             lockfile = extra_proj.parent / f"packages.{configuration}.{runtime_id}.lock.json"
             if not update_locks and not lockfile.is_file():
                 raise ToolError(

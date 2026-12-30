@@ -48,6 +48,25 @@ public static class GodotUiLayoutMeasure
         Vector2 contentSize,
         Rect2 viewportRect,
         float margin = 8f,
+        float gap = 6f) =>
+        ComputeClampedPopoverRect(anchorRect, contentSize, viewportRect, PopoverPlacement.BelowOrAbove, margin, gap);
+
+    /// <summary>
+    ///     按指定停靠方向计算锚定在目标控件矩形旁的浮层矩形，空间不足时沿对应轴自动翻转，并夹取在视口安全边距内（纯托管数学函数）。
+    /// </summary>
+    /// <param name="anchorRect">锚点控件全局矩形。</param>
+    /// <param name="contentSize">浮层内容尺寸。</param>
+    /// <param name="viewportRect">可视视口矩形。</param>
+    /// <param name="placement">首选停靠方向与自动翻转策略。</param>
+    /// <param name="margin">距视口边缘的最小留白（像素，默认 <c>8f</c>）。</param>
+    /// <param name="gap">浮层与锚点之间的间距（像素，默认 <c>6f</c>）。</param>
+    /// <returns>位于视口安全区内的浮层矩形。</returns>
+    public static Rect2 ComputeClampedPopoverRect(
+        Rect2 anchorRect,
+        Vector2 contentSize,
+        Rect2 viewportRect,
+        PopoverPlacement placement,
+        float margin = 8f,
         float gap = 6f)
     {
         var safeMargin = MathF.Max(0f, margin);
@@ -58,29 +77,70 @@ public static class GodotUiLayoutMeasure
         var height = Math.Clamp(MathF.Max(1f, contentSize.Y), 1f, maxHeight);
 
         var minX = viewportRect.Position.X + safeMargin;
-        var maxX = viewportRect.End.X - safeMargin - width;
-        var preferredX = anchorRect.Position.X;
-        var x = Math.Clamp(preferredX, minX, MathF.Max(minX, maxX));
-
+        var maxX = MathF.Max(minX, viewportRect.End.X - safeMargin - width);
         var minY = viewportRect.Position.Y + safeMargin;
-        var maxY = viewportRect.End.Y - safeMargin - height;
+        var maxY = MathF.Max(minY, viewportRect.End.Y - safeMargin - height);
+
+        if (placement is PopoverPlacement.LeftOrRight or PopoverPlacement.RightOrLeft)
+        {
+            var leftX = anchorRect.Position.X - safeGap - width;
+            var rightX = anchorRect.End.X + safeGap;
+            var x = ResolveAxisWithFlip(
+                preferPrimary: placement == PopoverPlacement.LeftOrRight,
+                primaryCoord: leftX,
+                secondaryCoord: rightX,
+                primaryFits: leftX >= minX,
+                secondaryFits: rightX <= maxX,
+                minCoord: minX,
+                maxCoord: maxX);
+            var y = Math.Clamp(anchorRect.Position.Y, minY, maxY);
+            return new Rect2(x, y, width, height);
+        }
+
+        var clampedX = Math.Clamp(anchorRect.Position.X, minX, maxX);
         var belowY = anchorRect.End.Y + safeGap;
         var aboveY = anchorRect.Position.Y - safeGap - height;
-        float y;
-        if (belowY <= maxY)
+        var resolvedY = ResolveAxisWithFlip(
+            preferPrimary: placement != PopoverPlacement.AboveOrBelow,
+            primaryCoord: belowY,
+            secondaryCoord: aboveY,
+            primaryFits: belowY <= maxY,
+            secondaryFits: aboveY >= minY,
+            minCoord: minY,
+            maxCoord: maxY);
+        return new Rect2(clampedX, resolvedY, width, height);
+    }
+
+    /// <summary>
+    ///     沿单一布局轴在首选方向与翻转方向间选择可完整落入安全区内的坐标：
+    ///     若首选侧满足边界则采纳首选侧；否则若对侧满足边界则翻转至对侧；若两侧均超出安全区，则保守保留首选侧并将其钳制在
+    ///     <c>[minCoord, maxCoord]</c> 内，保证浮层始终可见且不溢出视口留白。
+    /// </summary>
+    private static float ResolveAxisWithFlip(
+        bool preferPrimary,
+        float primaryCoord,
+        float secondaryCoord,
+        bool primaryFits,
+        bool secondaryFits,
+        float minCoord,
+        float maxCoord)
+    {
+        var first = preferPrimary ? primaryCoord : secondaryCoord;
+        var second = preferPrimary ? secondaryCoord : primaryCoord;
+        var firstFits = preferPrimary ? primaryFits : secondaryFits;
+        var secondFits = preferPrimary ? secondaryFits : primaryFits;
+
+        if (firstFits)
         {
-            y = MathF.Max(minY, belowY);
-        }
-        else if (aboveY >= minY)
-        {
-            y = MathF.Min(maxY, aboveY);
-        }
-        else
-        {
-            y = Math.Clamp(belowY, minY, MathF.Max(minY, maxY));
+            return Math.Clamp(first, minCoord, maxCoord);
         }
 
-        return new Rect2(x, y, width, height);
+        if (secondFits)
+        {
+            return Math.Clamp(second, minCoord, maxCoord);
+        }
+
+        return Math.Clamp(first, minCoord, maxCoord);
     }
 
     /// <summary>

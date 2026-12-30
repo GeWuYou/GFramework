@@ -13,17 +13,19 @@ GFramework 文档站在每次构建时，直接从 Markdown 源码与可编译�
 
 ## 离线 NuGet AI 发现与技能同步（`gft api` 与 `gft ai sync`） {#offline-ai-discovery}
 
-从 `v5.1.0` 起，`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 在 `.nupkg` 内被动随包附带两类与依赖版本严格绑定的 AI 资产（不会通过 `buildTransitive` 静默改写消费仓库）：
+从 `v5.1.0` 起（并在 `v5.2.0` 补充零运行时 DLL 源生成符号索引），`GeWuYou.GFramework.Analyzers`、`GeWuYou.GFramework.Godot.All` 与 `GeWuYou.GFramework` 在 `.nupkg` 内被动随包附带两类与依赖版本严格绑定的 AI 资产（不会通过 `buildTransitive` 静默改写消费仓库）：
 
-- `ai/capability-map.json`：经 CI 对照编译期 Release 元数据校验的机器可读能力地图，记录精确的 `packageId`、`entryTypes`、无头单测逃生舱、`neverHandRoll` 禁止手搓清单与可选包 `whenNotToUse` 边界。
+- `ai/capability-map.json`：机器可读能力地图与 `generatedSymbols` 源生成符号索引（CI 自动对照编译期 Release 元数据校验 `capabilities` 的 `entryTypes`，并校验 `generatedSymbols` 的包名与技能引用），记录精确的 `packageId`、`entryTypes`、源生成符号/特性（`AudioBuses`、`InputActions`、`LocalizationKeys.RawKeyPattern`、`[SceneTree]`、`[GetNode]`、`[BindNodeSignal]`）、无头单测逃生舱、`neverHandRoll` 禁止手搓清单与可选包 `whenNotToUse` 边界。
 - `skills/gframework-*/SKILL.md`：符合 `agentskills.io` 规范的消费端技能包，覆盖 Godot 运行时与 UI、存档与持久化、无引擎玩法确定性以及源码生成器与静态分析器。
 
-搭配 `gframework-game-tools 2.1.1`（`gft` CLI），AI 助手可完全离线查询当前项目锁定的精确 API 签名，而不再凭记忆手搓框架已有能力：
+搭配 `gframework-game-tools 2.2.0`（`gft` CLI），AI 助手可完全离线查询当前项目锁定的精确 API 签名，而不再凭记忆手搓框架已有能力：
 
 ```bash
-# 1. 离线检索已安装包能力与 XML 文档（自动识别 Godot .godot/mono/temp/obj/project.assets.json 与锁文件）
+# 1. 离线检索已安装包能力、源生成符号与 XML 文档（自动处理 git pull 后过期的 project.assets.json）
 gft api search "storage"
-gft api show GodotFileStorage --signatures   # 若 PATH 存在 `dnx`，可额外拉取完整类型签名
+gft api search "SceneTree"
+gft api show GodotFileStorage --signatures   # 快捷写法：gft api GodotFileStorage --signatures
+gft api show LocalizationKeys.RawKeyPattern
 
 # 2. 向 AGENTS.md 同步 <= 4 KB 有界索引块，并将技能同步至 .agents/skills/gframework-*
 gft ai sync

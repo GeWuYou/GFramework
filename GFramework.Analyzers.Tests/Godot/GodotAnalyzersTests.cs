@@ -239,7 +239,7 @@ public sealed class GodotAnalyzersTests
             Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.HardcodedLocalizationKey));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("LocalizationKeys.L10n.MenuPlay"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("LocalizationKeys.FlatKey"));
-            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.All.Contains("gft api ILocalizationService"));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.All.Contains("gft api show ILocalizationService"));
             Assert.That(diagnostics[0].Properties["LocalizationNamespace"], Is.EqualTo("GFramework.Godot.Generated"));
             Assert.That(diagnostics[0].Properties["LocalizationMemberAccess"], Is.EqualTo("L10n.MenuPlay"));
         });

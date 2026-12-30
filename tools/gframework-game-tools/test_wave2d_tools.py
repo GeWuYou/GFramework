@@ -52,8 +52,8 @@ def _make_indexed_png(width: int, height: int) -> bytes:
 
 
 class Wave2DGameToolsTests(unittest.TestCase):
-    def test_version_is_2_1_0(self):
-        self.assertEqual(__version__, "2.1.1")
+    def test_version_is_2_2_0(self):
+        self.assertEqual(__version__, "2.2.0")
 
     def test_png_io_roundtrip_rgba_rgb_and_indexed(self):
         with tempfile.TemporaryDirectory() as work:
