@@ -2817,6 +2817,410 @@ public class SchemaConfigGeneratorTests
     }
 
     /// <summary>
+    ///     验证 XML 文档注释中的 <c>\r</c> 与 <c>\n</c> 会被安全转义，避免截断单行 <c>///</c> 注释导致编译错误。
+    /// </summary>
+    [Test]
+    public void Run_Should_Escape_Newlines_In_Xml_Documentation_And_Compile_Cleanly()
+    {
+        const string schema = """
+                              {
+                                "title": "Monster\nTitle",
+                                "description": "Line1\r\nLine2\rLine3",
+                                "type": "object",
+                                "required": ["id", "name"],
+                                "properties": {
+                                  "id": { "type": "integer" },
+                                  "name": {
+                                    "type": "string",
+                                    "title": "Name\r\nTitle",
+                                    "description": "First line\nSecond line"
+                                  }
+                                }
+                              }
+                              """;
+
+        var (compilation, runResult) = SchemaGeneratorTestDriver.RunWithCompilation(
+            ConfigRuntimeSource + """
+
+            namespace GFramework.Game.Yaml.Config
+            {
+                public static class YamlConfigTextSerializer
+                {
+                    public static string Serialize<T>(T value) => string.Empty;
+                }
+
+                public static class YamlConfigTextValidator
+                {
+                    public static void Validate(string tableName, string schemaPath, string yamlPath, string yamlText) {}
+                    public static global::System.Threading.Tasks.Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, global::System.Threading.CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;
+                }
+            }
+            """,
+            additionalTexts: [new InMemorySchemaAdditionalText("monster.schema.json", schema)]);
+
+        Assert.That(runResult.Results.Single().Diagnostics, Is.Empty);
+        var compileErrors = compilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.That(compileErrors, Is.Empty);
+
+        var configSource = runResult.Results.Single().GeneratedSources
+            .Single(static s => string.Equals(s.HintName, "MonsterConfig.g.cs", StringComparison.Ordinal))
+            .SourceText.ToString();
+        Assert.That(configSource, Does.Contain("Line1&#13;&#10;Line2&#13;Line3"));
+        Assert.That(configSource, Does.Contain("First line&#10;Second line"));
+        Assert.That(configSource, Does.Contain("Name&#13;&#10;Title"));
+    }
+
+    /// <summary>
+    ///     验证不同相对子目录下的同名 schema 会按相对目录路径消歧 HintName 与 C# 类型名，且合并编译零错误。
+    /// </summary>
+    [Test]
+    public void Run_Should_Disambiguate_HintNames_By_Relative_Directory_Path()
+    {
+        const string schema = """
+                              {
+                                "type": "object",
+                                "required": ["id"],
+                                "properties": {
+                                  "id": { "type": "integer" }
+                                }
+                              }
+                              """;
+
+        var (compilation, runResult) = SchemaGeneratorTestDriver.RunWithCompilation(
+            ConfigRuntimeSource + """
+
+            namespace GFramework.Game.Yaml.Config
+            {
+                public static class YamlConfigTextSerializer
+                {
+                    public static string Serialize<T>(T value) => string.Empty;
+                }
+
+                public static class YamlConfigTextValidator
+                {
+                    public static void Validate(string tableName, string schemaPath, string yamlPath, string yamlText) {}
+                    public static global::System.Threading.Tasks.Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, global::System.Threading.CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;
+                }
+            }
+            """,
+            additionalTexts:
+            [
+                new InMemorySchemaAdditionalText("schemas/a/monster.schema.json", schema),
+                new InMemorySchemaAdditionalText("schemas/b/monster.schema.json", schema),
+            ]);
+
+        var generatorResult = runResult.Results.Single();
+        Assert.That(generatorResult.Diagnostics, Is.Empty);
+
+        var compileErrors = compilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.That(compileErrors, Is.Empty, string.Join(Environment.NewLine, compileErrors));
+
+        var hintNames = generatorResult.GeneratedSources.Select(static s => s.HintName).ToHashSet(StringComparer.Ordinal);
+        Assert.Multiple(() =>
+        {
+            Assert.That(hintNames, Does.Contain("a.AMonsterConfig.g.cs"));
+            Assert.That(hintNames, Does.Contain("a.AMonsterTable.g.cs"));
+            Assert.That(hintNames, Does.Contain("a.AMonsterConfigBindings.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterConfig.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterTable.g.cs"));
+            Assert.That(hintNames, Does.Contain("b.BMonsterConfigBindings.g.cs"));
+            Assert.That(hintNames, Does.Contain("GeneratedConfigCatalog.g.cs"));
+        });
+    }
+
+    /// <summary>
+    ///     验证子目录同名 schema 消歧时会保留显式声明的 <c>x-gframework-config-path</c>（即使其值与原始表名相同），
+    ///     而未显式声明该元数据的冲突 schema 仍按子目录消歧配置路径。
+    /// </summary>
+    [Test]
+    public void Run_Should_Preserve_Explicit_Config_Relative_Path_During_Subdirectory_Disambiguation()
+    {
+        const string explicitPathSchema = """
+                                          {
+                                            "type": "object",
+                                            "x-gframework-config-path": "monster",
+                                            "required": ["id"],
+                                            "properties": {
+                                              "id": { "type": "integer" }
+                                            }
+                                          }
+                                          """;
+
+        const string defaultPathSchema = """
+                                         {
+                                           "type": "object",
+                                           "required": ["id"],
+                                           "properties": {
+                                             "id": { "type": "integer" }
+                                           }
+                                         }
+                                         """;
+
+        var generatedSources = RunAndCollectGeneratedSources(
+            ConfigRuntimeSource,
+            ("schemas/a/monster.schema.json", explicitPathSchema),
+            ("schemas/b/monster.schema.json", defaultPathSchema));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                generatedSources["a.AMonsterConfigBindings.g.cs"],
+                Does.Contain("public const string ConfigRelativePath = \"monster\";"));
+            Assert.That(
+                generatedSources["b.BMonsterConfigBindings.g.cs"],
+                Does.Contain("public const string ConfigRelativePath = \"b/monster\";"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 integer 默认值使用 <c>TryGetInt32</c> 解析，避免超出 <see cref="int" /> 范围的默认值生成非法 C# 初始化表达式。
+    /// </summary>
+    [Test]
+    public void Run_Should_Parse_Integer_Defaults_With_Int32_Range_Check()
+    {
+        const string schema = """
+                              {
+                                "type": "object",
+                                "required": ["id", "validHp", "overflowHp", "validArray", "overflowArray"],
+                                "properties": {
+                                  "id": { "type": "integer" },
+                                  "validHp": { "type": "integer", "default": 42 },
+                                  "overflowHp": { "type": "integer", "default": 3000000000 },
+                                  "validArray": {
+                                    "type": "array",
+                                    "items": { "type": "integer" },
+                                    "default": [1, 2, 3]
+                                  },
+                                  "overflowArray": {
+                                    "type": "array",
+                                    "items": { "type": "integer" },
+                                    "default": [1, 3000000000]
+                                  }
+                                }
+                              }
+                              """;
+
+        var generatedSources = RunAndCollectGeneratedSources(
+            ConfigRuntimeSource,
+            ("monster.schema.json", schema));
+        var configSource = generatedSources["MonsterConfig.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(configSource, Does.Contain("public int ValidHp { get; set; } = 42;"));
+            Assert.That(configSource, Does.Contain("public int OverflowHp { get; set; }\n").Or.Contain("public int OverflowHp { get; set; }\r\n"));
+            Assert.That(configSource, Does.Not.Contain("3000000000"));
+            Assert.That(configSource, Does.Contain("public global::System.Collections.Generic.IReadOnlyList<int> ValidArray { get; set; } = new int[] { 1, 2, 3 };"));
+            Assert.That(configSource, Does.Contain("public global::System.Collections.Generic.IReadOnlyList<int> OverflowArray { get; set; } = global::System.Array.Empty<int>();"));
+        });
+    }
+
+    /// <summary>
+    ///     验证自定义 MSBuild <c>GFrameworkConfigSchemaDirectory</c> 属性会被正确透传到生成的 <c>SchemaRelativePath</c> 与 HintName。
+    /// </summary>
+    [Test]
+    public void Run_Should_Honor_GFrameworkConfigSchemaDirectory_BuildProperty()
+    {
+        const string schema = """
+                              {
+                                "type": "object",
+                                "required": ["id"],
+                                "properties": {
+                                  "id": { "type": "integer" }
+                                }
+                              }
+                              """;
+
+        var globalOptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["build_property.GFrameworkConfigSchemaDirectory"] = "data/schema-defs",
+        };
+
+        var result = SchemaGeneratorTestDriver.RunWithOptions(
+            ConfigRuntimeSource,
+            globalOptions,
+            ("/workspace/game/data/schema-defs/combat/monster.schema.json", schema));
+
+        var runResult = result.Results.Single();
+        Assert.That(runResult.Diagnostics, Is.Empty);
+
+        var generatedSources = runResult.GeneratedSources.ToDictionary(
+            static s => s.HintName,
+            static s => s.SourceText.ToString(),
+            StringComparer.Ordinal);
+
+        Assert.That(generatedSources.ContainsKey("combat.MonsterConfigBindings.g.cs"), Is.True);
+        Assert.That(
+            generatedSources["combat.MonsterConfigBindings.g.cs"],
+            Does.Contain("public const string SchemaRelativePath = \"data/schema-defs/combat/monster.schema.json\";"));
+    }
+
+    private const string ReloadRuntimeHarness = """
+                                                #nullable enable
+                                                using System;
+                                                using System.Collections.Generic;
+                                                using GFramework.Game.Abstractions.Config;
+                                                using GFramework.Game.Config.Generated;
+
+                                                namespace GFramework.Game.Yaml.Config
+                                                {
+                                                    public static class YamlConfigTextSerializer
+                                                    {
+                                                        public static string Serialize<T>(T value) => string.Empty;
+                                                    }
+
+                                                    public static class YamlConfigTextValidator
+                                                    {
+                                                        public static void Validate(string tableName, string schemaPath, string yamlPath, string yamlText) {}
+                                                        public static global::System.Threading.Tasks.Task ValidateAsync(string tableName, string schemaPath, string yamlPath, string yamlText, global::System.Threading.CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;
+                                                    }
+                                                }
+
+                                                namespace TestApp
+                                                {
+                                                    public sealed class FakeTable<TKey, TValue> : IConfigTable<TKey, TValue>
+                                                        where TKey : notnull
+                                                    {
+                                                        private readonly Dictionary<TKey, TValue> _items;
+                                                        public FakeTable(Dictionary<TKey, TValue> items) => _items = items;
+                                                        public Type KeyType => typeof(TKey);
+                                                        public Type ValueType => typeof(TValue);
+                                                        public int Count => _items.Count;
+                                                        public TValue Get(TKey key) => _items[key];
+                                                        public bool TryGet(TKey key, out TValue? value) => _items.TryGetValue(key, out value);
+                                                        public bool ContainsKey(TKey key) => _items.ContainsKey(key);
+                                                        public bool ContainsKey(object? key) => key is TKey k && _items.ContainsKey(k);
+                                                        public IReadOnlyCollection<TValue> All() => _items.Values;
+                                                    }
+
+                                                    public sealed class FakeRegistry : IConfigRegistry
+                                                    {
+                                                        private readonly Dictionary<string, IConfigTable> _tables = new(StringComparer.Ordinal);
+                                                        public void Set<TKey, TValue>(string name, IConfigTable<TKey, TValue> table) where TKey : notnull => _tables[name] = table;
+                                                        public IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name) where TKey : notnull => (IConfigTable<TKey, TValue>)_tables[name];
+                                                        public bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue>? table) where TKey : notnull
+                                                        {
+                                                            if (_tables.TryGetValue(name, out var raw) && raw is IConfigTable<TKey, TValue> typed)
+                                                            {
+                                                                table = typed;
+                                                                return true;
+                                                            }
+                                                            table = null;
+                                                            return false;
+                                                        }
+                                                    }
+
+                                                    public static class ReloadVerifier
+                                                    {
+                                                        public static string Run()
+                                                        {
+                                                            var registry = new FakeRegistry();
+                                                            var firstInner = new FakeTable<int, MonsterConfig>(new Dictionary<int, MonsterConfig>
+                                                            {
+                                                                [1] = new MonsterConfig { Id = 1, Name = "Slime" },
+                                                            });
+                                                            registry.Set(MonsterConfigBindings.TableName, firstInner);
+
+                                                            var firstA = registry.GetMonsterTable();
+                                                            var firstB = registry.GetMonsterTable();
+                                                            var tryFirstOk = registry.TryGetMonsterTable(out var firstC);
+                                                            if (!ReferenceEquals(firstA, firstB) || !tryFirstOk || !ReferenceEquals(firstA, firstC))
+                                                            {
+                                                                return "cache-miss";
+                                                            }
+
+                                                            if (firstA.FindByName("Slime").Count != 1)
+                                                            {
+                                                                return "first-index-wrong";
+                                                            }
+
+                                                            // Simulate hot reload replacing the underlying table instance in the registry.
+                                                            var secondInner = new FakeTable<int, MonsterConfig>(new Dictionary<int, MonsterConfig>
+                                                            {
+                                                                [1] = new MonsterConfig { Id = 1, Name = "Goblin" },
+                                                            });
+                                                            registry.Set(MonsterConfigBindings.TableName, secondInner);
+
+                                                            var reloaded = registry.GetMonsterTable();
+                                                            var tryReloadedOk = registry.TryGetMonsterTable(out var reloadedTry);
+                                                            if (ReferenceEquals(firstA, reloaded) || !tryReloadedOk || !ReferenceEquals(reloaded, reloadedTry))
+                                                            {
+                                                                return "reload-not-refreshed";
+                                                            }
+
+                                                            if (reloaded.FindByName("Slime").Count != 0 || reloaded.FindByName("Goblin").Count != 1)
+                                                            {
+                                                                return "reloaded-index-stale";
+                                                            }
+
+                                                            return "ok";
+                                                        }
+                                                    }
+                                                }
+                                                """;
+
+    /// <summary>
+    ///     验证生成的 <c>Get*Table()</c> / <c>TryGet*Table()</c> 会按底层表实例缓存包装对象并在热重载替换表实例后自动刷新。
+    /// </summary>
+    [Test]
+    public void Run_Should_Cache_TableWrapper_Per_Instance_And_Refresh_On_Reload()
+    {
+        const string schema = """
+                              {
+                                "type": "object",
+                                "required": ["id", "name"],
+                                "properties": {
+                                  "id": { "type": "integer" },
+                                  "name": { "type": "string", "x-gframework-index": true }
+                                }
+                              }
+                              """;
+
+        var baseTree = CSharpSyntaxTree.ParseText(ConfigRuntimeSource);
+        var harnessTree = CSharpSyntaxTree.ParseText(ReloadRuntimeHarness);
+        var compilation = CSharpCompilation.Create(
+            "SchemaConfigReloadTests",
+            [baseTree, harnessTree],
+            Core.MetadataReferenceTestBuilder.GetRuntimeMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new global::GFramework.Game.SourceGenerators.Config.SchemaConfigGenerator().AsSourceGenerator()],
+            additionalTexts: [new InMemorySchemaAdditionalText("monster.schema.json", schema)],
+            parseOptions: (CSharpParseOptions)baseTree.Options);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
+        Assert.That(driver.GetRunResult().Results.Single().Diagnostics, Is.Empty);
+
+        using var peStream = new global::System.IO.MemoryStream();
+        var emitResult = outputCompilation.Emit(peStream);
+        Assert.That(emitResult.Success, Is.True, string.Join(Environment.NewLine, emitResult.Diagnostics));
+
+        var assembly = global::System.Reflection.Assembly.Load(peStream.ToArray());
+        var verifier = assembly.GetType("TestApp.ReloadVerifier")!;
+        var outcome = (string)verifier.GetMethod("Run")!.Invoke(null, parameters: null)!;
+        Assert.That(outcome, Is.EqualTo("ok"));
+    }
+
+    /// <summary>
+    ///     用于测试源码编译与执行路径的内存 <see cref="AdditionalText" /> 桩实现。
+    /// </summary>
+    private sealed class InMemorySchemaAdditionalText(string path, string content) : AdditionalText
+    {
+        private readonly SourceText _text = SourceText.From(content);
+
+        /// <inheritdoc />
+        public override string Path { get; } = path;
+
+        /// <inheritdoc />
+        public override SourceText GetText(CancellationToken cancellationToken = default) => _text;
+    }
+
+    /// <summary>
     ///     运行 schema 生成器并收集生成输出，同时断言本次场景不产生诊断。
     /// </summary>
     /// <param name="source">测试输入源码。</param>

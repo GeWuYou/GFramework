@@ -10,15 +10,17 @@ namespace GFramework.Game.SourceGenerators.Config;
 /// </summary>
 public sealed partial class SchemaConfigGenerator
 {
-    private static void AppendBindingsTypeHeader(StringBuilder builder, string bindingsClassName, string fileName)
+    private static void AppendBindingsTypeHeader(StringBuilder builder, SchemaFileSpec schema, string bindingsClassName)
     {
         builder.AppendLine("/// <summary>");
-        builder.Append("///     Auto-generated registration and lookup helpers for schema file '").Append(fileName).Append("'.").AppendLine();
+        builder.Append("///     Auto-generated registration and lookup helpers for schema file '").Append(EscapeXmlDocumentation(schema.FileName)).Append("'.").AppendLine();
         builder.AppendLine(
             "///     The helper centralizes table naming, config directory, schema path, and strongly-typed registry access so consumer projects do not need to duplicate the same conventions.");
         builder.AppendLine("/// </summary>");
         builder.Append("public static class ").Append(bindingsClassName).AppendLine();
         builder.AppendLine("{");
+        builder.Append("    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<global::GFramework.Game.Abstractions.Config.IConfigTable<").Append(schema.KeyClrType).Append(", ").Append(schema.ClassName).Append(">, ").Append(schema.TableName).Append("> TableWrapperCache = new();").AppendLine();
+        builder.AppendLine();
     }
 
     private static void AppendBindingsReferenceMetadataType(StringBuilder builder)
@@ -294,6 +296,12 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("    /// <summary>");
         builder.AppendLine("    ///     Gets the generated config table wrapper from the registry.");
         builder.AppendLine("    /// </summary>");
+        builder.AppendLine("    /// <remarks>");
+        builder.AppendLine(
+            "    ///     Wrappers are cached per underlying <see cref=\"global::GFramework.Game.Abstractions.Config.IConfigTable{TKey, TValue}\" /> instance via <see cref=\"global::System.Runtime.CompilerServices.ConditionalWeakTable{TKey, TValue}\" /> so repeated calls safely share lazily built lookup indexes without retaining old snapshots.");
+        builder.AppendLine(
+            "    ///     Reloading must register a new table instance in <paramref name=\"registry\" /> to invalidate the cached wrapper and rebuild indexes; in-place table mutations will not refresh cached indexes.");
+        builder.AppendLine("    /// </remarks>");
         builder.AppendLine("    /// <param name=\"registry\">The source config registry.</param>");
         builder.AppendLine("    /// <returns>The generated strongly-typed table wrapper.</returns>");
         builder.AppendLine(
@@ -305,7 +313,8 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("            throw new global::System.ArgumentNullException(nameof(registry));");
         builder.AppendLine("        }");
         builder.AppendLine();
-        builder.Append("        return new ").Append(schema.TableName).Append("(registry.GetTable<").Append(schema.KeyClrType).Append(", ").Append(schema.ClassName).Append(">(Metadata.TableName));").AppendLine();
+        builder.Append("        var innerTable = registry.GetTable<").Append(schema.KeyClrType).Append(", ").Append(schema.ClassName).Append(">(Metadata.TableName);").AppendLine();
+        builder.Append("        return TableWrapperCache.GetValue(innerTable, static inner => new ").Append(schema.TableName).Append("(inner));").AppendLine();
         builder.AppendLine("    }");
     }
 
@@ -318,6 +327,12 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine("    /// <summary>");
         builder.AppendLine("    ///     Tries to get the generated config table wrapper from the registry.");
         builder.AppendLine("    /// </summary>");
+        builder.AppendLine("    /// <remarks>");
+        builder.AppendLine(
+            "    ///     Wrappers are cached per underlying <see cref=\"global::GFramework.Game.Abstractions.Config.IConfigTable{TKey, TValue}\" /> instance via <see cref=\"global::System.Runtime.CompilerServices.ConditionalWeakTable{TKey, TValue}\" /> so repeated calls safely share lazily built lookup indexes without retaining old snapshots.");
+        builder.AppendLine(
+            "    ///     Reloading must register a new table instance in <paramref name=\"registry\" /> to invalidate the cached wrapper and rebuild indexes; in-place table mutations will not refresh cached indexes.");
+        builder.AppendLine("    /// </remarks>");
         builder.AppendLine("    /// <param name=\"registry\">The source config registry.</param>");
         builder.AppendLine(
             "    /// <param name=\"table\">The generated strongly-typed table wrapper when lookup succeeds; otherwise null.</param>");
@@ -334,7 +349,7 @@ public sealed partial class SchemaConfigGenerator
         builder.AppendLine();
         builder.Append("        if (registry.TryGetTable<").Append(schema.KeyClrType).Append(", ").Append(schema.ClassName).Append(">(Metadata.TableName, out var innerTable) && innerTable is not null)").AppendLine();
         builder.AppendLine("        {");
-        builder.Append("            table = new ").Append(schema.TableName).Append("(innerTable);").AppendLine();
+        builder.Append("            table = TableWrapperCache.GetValue(innerTable, static inner => new ").Append(schema.TableName).Append("(inner));").AppendLine();
         builder.AppendLine("            return true;");
         builder.AppendLine("        }");
         builder.AppendLine();

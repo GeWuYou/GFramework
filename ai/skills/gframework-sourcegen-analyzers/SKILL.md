@@ -23,7 +23,7 @@ All `GeWuYou.GFramework.*.SourceGenerators` packages target `netstandard2.0` and
 - **`GeWuYou.GFramework.Core.SourceGenerators`**: `[Priority]`, `[GenerateEnumExtensions]`.
 - **`GeWuYou.GFramework.Cqrs.SourceGenerators`**: generates zero-reflection `CqrsRegistration.CreateRegistry()` for `services.AddCqrsHandlers(...)` (inaccessible handlers fail at compile time with `GF_Cqrs_001`).
 - **`GeWuYou.GFramework.Game.SourceGenerators`**: `SchemaConfigGenerator` (JSON Schema -> typed YAML config tables & catalogs) and `SettingsDataGenerator` (`[GenerateSettingsData]`).
-- **`GeWuYou.GFramework.Godot.SourceGenerators`**: `[SceneTree]` (resolves child scripts and `instance=ExtResource(...)` instanced sub-scene root scripts/types without manual casts), `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `InputActions`, `AudioBuses`, `LayerNames`, and `PoLocalizationGenerator` (`LocalizationKeys` + `TypedLocalizationAccessor`).
+- **`GeWuYou.GFramework.Godot.SourceGenerators`**: `[SceneTree]` (resolves child scripts and `instance=ExtResource(...)` instanced sub-scene root scripts/types without manual casts), `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `AutoLoads`, `InputActions`, `AudioBuses`, `LayerNames`, and `PoLocalizationGenerator` (`LocalizationKeys` + `TypedLocalizationAccessor`). Note: `GFrameworkAutoIncludeGodotProjectFile` defaults to `true`, while `GFrameworkAutoIncludeGodotScenes`, `GFrameworkAutoIncludeGodotResources`, and `GFrameworkAutoIncludeGodotLocalization` default to `false` (opt-in via MSBuild properties or explicit `<AdditionalFiles>`).
 
 ### Edition-Stripped / Demo Builds with `partial LocalizationKeys`
 
@@ -56,7 +56,7 @@ Opt into a preset via MSBuild property (in `Directory.Build.props` or `.csproj`)
 | Preset | Intended Target | Highlights |
 | --- | --- | --- |
 | `GodotGameStrict` | Full Godot 4.8 + NativeAOT games | Promotes `GF_Det_001`, `GF_Godot_001`–`006`, reflection guards, and lifecycle rules to `error` |
-| `GodotStrict` | Godot presentation projects | Warns on anchor presets (`GF_Godot_001`), raw input (`GF_Godot_002`), inline themes (`GF_Godot_003`), hot-path allocations/loads (`GF_Godot_004`), hardcoded l10n keys (`GF_Godot_005`), and raw `File` writes (`GF_Godot_006`) |
+| `GodotStrict` | Godot presentation projects | Enforces anchor presets (`GF_Godot_001`) as `error` and warns on raw input (`GF_Godot_002`), inline themes (`GF_Godot_003`), hot-path allocations/loads (`GF_Godot_004`), hardcoded l10n keys (`GF_Godot_005`), and raw `File` writes (`GF_Godot_006`) |
 | `CoreAot` | Pure C# / NativeAOT libraries | Enforces zero-reflection boundaries and `GF_Det_001` determinism |
 
 ### Built-in CodeFixes (8)

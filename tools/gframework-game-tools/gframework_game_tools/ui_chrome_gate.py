@@ -294,6 +294,112 @@ def check_ui_chrome_gate(
     return diags, stats
 
 
+_CONFIG_ALLOWED_KEYS = frozenset({
+    "schemaVersion",
+    "resource_dirs",
+    "required_assets",
+    "alpha_bleed_threshold",
+    "nine_slice_assets",
+    "assets",
+})
+_ASSET_SPEC_ALLOWED_KEYS = frozenset({
+    "rel_path",
+    "file",
+    "name",
+    "width",
+    "height",
+    "supersample",
+    "margin_left",
+    "margin_top",
+    "margin_right",
+    "margin_bottom",
+    "require_transparent_outer_border",
+})
+
+
+def parse_nine_slice_asset_spec(
+    item: object,
+    *,
+    root: Path | None = None,
+    config_dir: Path | None = None,
+) -> NineSliceAssetSpec:
+    """Parse one 9-slice manifest entry, supporting canonical ``rel_path`` and legacy ``file`` keys."""
+    if not isinstance(item, Mapping):
+        raise ValueError("Each nine_slice_assets entry must be a JSON object.")
+    unknown = set(item) - _ASSET_SPEC_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"Unsupported NineSliceAssetSpec field(s): {', '.join(sorted(unknown))}.")
+    raw_rel = item.get("rel_path") if "rel_path" in item else item.get("file")
+    if not isinstance(raw_rel, str) or not raw_rel.strip():
+        raise ValueError("NineSliceAssetSpec entry requires a non-empty 'rel_path' (or legacy 'file') string.")
+    rel_path = raw_rel.strip().replace("\\", "/")
+    if root is not None and config_dir is not None and not (root / rel_path).is_file():
+        candidate = (config_dir / rel_path).resolve()
+        resolved_root = root.resolve()
+        if candidate.is_file() and candidate.is_relative_to(resolved_root):
+            rel_path = candidate.relative_to(resolved_root).as_posix()
+
+    margins: dict[str, int] = {}
+    for key in ("margin_left", "margin_top", "margin_right", "margin_bottom"):
+        if key not in item:
+            raise ValueError(f"NineSliceAssetSpec '{rel_path}' is missing required field '{key}'.")
+        val = item[key]
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError(f"NineSliceAssetSpec '{rel_path}' field '{key}' must be an integer.")
+        margins[key] = val
+
+    req_border = item.get("require_transparent_outer_border", False)
+    if not isinstance(req_border, bool):
+        raise ValueError(f"NineSliceAssetSpec '{rel_path}' field 'require_transparent_outer_border' must be a boolean.")
+
+    return NineSliceAssetSpec(
+        rel_path=rel_path,
+        margin_left=margins["margin_left"],
+        margin_top=margins["margin_top"],
+        margin_right=margins["margin_right"],
+        margin_bottom=margins["margin_bottom"],
+        require_transparent_outer_border=req_border,
+    )
+
+
+def load_chrome_gate_config(config_path: Path, *, root: Path) -> dict[str, object]:
+    """Load a UI chrome gate JSON config or baked manifest, preserving backward compat for ``assets``/``file``."""
+    resolved_cfg = config_path if config_path.is_absolute() else root / config_path
+    raw = json.loads(resolved_cfg.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("UiChromeGateConfig JSON root must be an object.")
+    unknown = set(raw) - _CONFIG_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"Unsupported UiChromeGateConfig field(s): {', '.join(sorted(unknown))}.")
+    if "nine_slice_assets" in raw and "assets" in raw:
+        raise ValueError("UiChromeGateConfig cannot specify both 'nine_slice_assets' and legacy 'assets'.")
+
+    cfg_kwargs: dict[str, object] = {}
+    if "resource_dirs" in raw:
+        if not isinstance(raw["resource_dirs"], list):
+            raise ValueError("UiChromeGateConfig field 'resource_dirs' must be a list.")
+        cfg_kwargs["resource_dirs"] = tuple(raw["resource_dirs"])
+    if "required_assets" in raw:
+        if not isinstance(raw["required_assets"], list):
+            raise ValueError("UiChromeGateConfig field 'required_assets' must be a list.")
+        cfg_kwargs["required_assets"] = tuple(raw["required_assets"])
+    if "alpha_bleed_threshold" in raw:
+        val = raw["alpha_bleed_threshold"]
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError("UiChromeGateConfig field 'alpha_bleed_threshold' must be an integer.")
+        cfg_kwargs["alpha_bleed_threshold"] = val
+
+    raw_assets = raw.get("nine_slice_assets") if "nine_slice_assets" in raw else raw.get("assets")
+    if raw_assets is not None:
+        if not isinstance(raw_assets, list):
+            raise ValueError("UiChromeGateConfig 'nine_slice_assets' must be a list.")
+        cfg_kwargs["nine_slice_assets"] = tuple(
+            parse_nine_slice_asset_spec(item, root=root, config_dir=resolved_cfg.resolve().parent)
+            for item in raw_assets
+        )
+    return cfg_kwargs
+
+
 def cli_main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for UIB001..UIB005 UI chrome safety checks."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -304,25 +410,10 @@ def cli_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
-    allowed_keys = {"resource_dirs", "required_assets", "alpha_bleed_threshold", "nine_slice_assets"}
     try:
         cfg_kwargs: dict[str, object] = {}
         if args.config is not None:
-            cfg_path = args.config if args.config.is_absolute() else root / args.config
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict):
-                raise ValueError("UiChromeGateConfig JSON root must be an object.")
-            unknown = set(raw) - allowed_keys
-            if unknown:
-                raise ValueError(f"Unsupported UiChromeGateConfig field(s): {', '.join(sorted(unknown))}.")
-            if "resource_dirs" in raw:
-                cfg_kwargs["resource_dirs"] = tuple(raw["resource_dirs"])
-            if "required_assets" in raw:
-                cfg_kwargs["required_assets"] = tuple(raw["required_assets"])
-            if "alpha_bleed_threshold" in raw:
-                cfg_kwargs["alpha_bleed_threshold"] = int(raw["alpha_bleed_threshold"])
-            if "nine_slice_assets" in raw:
-                cfg_kwargs["nine_slice_assets"] = tuple(NineSliceAssetSpec(**item) for item in raw["nine_slice_assets"])
+            cfg_kwargs.update(load_chrome_gate_config(args.config, root=root))
         if args.resource_dirs:
             cfg_kwargs["resource_dirs"] = tuple(args.resource_dirs)
 

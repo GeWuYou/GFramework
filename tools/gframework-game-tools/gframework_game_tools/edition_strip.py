@@ -446,40 +446,100 @@ def apply_edition_strip(
     }
 
 
+_CONFIG_ROOT_ALLOWED_KEYS = frozenset({"json_rules", "po_rules", "pck_rules"})
+_JSON_RULE_ALLOWED_KEYS = frozenset({
+    "rel_path",
+    "allowed_keys",
+    "denied_keys",
+    "list_field",
+    "id_field",
+    "allowed_ids",
+    "denied_ids",
+})
+_PO_RULE_ALLOWED_KEYS = frozenset({
+    "rel_path",
+    "allowed_keys",
+    "allowed_prefixes",
+    "denied_prefixes",
+})
+_PCK_RULE_ALLOWED_KEYS = frozenset({
+    "rel_path",
+    "allowed_patterns",
+    "denied_patterns",
+})
+
+
+def _validate_rule_mapping(item: object, allowed_keys: frozenset[str], label: str) -> Mapping[str, object]:
+    if not isinstance(item, Mapping):
+        raise ValueError(f"{label} must be a JSON object.")
+    unknown = sorted(set(item) - allowed_keys)
+    if unknown:
+        raise ValueError(f"Unsupported key(s) in {label}: {', '.join(unknown)}.")
+    if "rel_path" not in item or not isinstance(item["rel_path"], str) or not item["rel_path"].strip():
+        raise ValueError(f"{label} requires a non-empty string 'rel_path'.")
+    return item
+
+
 def _load_config(config_path: Path) -> EditionStripConfig:
     raw = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("EditionStripConfig JSON root must be an object.")
-    json_rules = tuple(
-        JsonStripRule(
-            rel_path=str(item["rel_path"]),
-            allowed_keys=tuple(item.get("allowed_keys", ())),
-            denied_keys=tuple(item.get("denied_keys", ())),
-            list_field=item.get("list_field"),
-            id_field=str(item.get("id_field", "id")),
-            allowed_ids=tuple(item.get("allowed_ids", ())),
-            denied_ids=tuple(item.get("denied_ids", ())),
+    unknown_root = sorted(set(raw) - _CONFIG_ROOT_ALLOWED_KEYS)
+    if unknown_root:
+        raise ValueError(f"Unsupported key(s) in EditionStripConfig root: {', '.join(unknown_root)}.")
+
+    raw_json_rules = raw.get("json_rules", ())
+    if not isinstance(raw_json_rules, (list, tuple)):
+        raise ValueError("EditionStripConfig field 'json_rules' must be a list.")
+    json_rules_list: list[JsonStripRule] = []
+    for idx, item in enumerate(raw_json_rules):
+        rule = _validate_rule_mapping(item, _JSON_RULE_ALLOWED_KEYS, f"json_rules[{idx}]")
+        json_rules_list.append(
+            JsonStripRule(
+                rel_path=str(rule["rel_path"]),
+                allowed_keys=tuple(rule.get("allowed_keys", ())),  # type: ignore[arg-type]
+                denied_keys=tuple(rule.get("denied_keys", ())),  # type: ignore[arg-type]
+                list_field=rule.get("list_field"),  # type: ignore[arg-type]
+                id_field=str(rule.get("id_field", "id")),
+                allowed_ids=tuple(rule.get("allowed_ids", ())),  # type: ignore[arg-type]
+                denied_ids=tuple(rule.get("denied_ids", ())),  # type: ignore[arg-type]
+            )
         )
-        for item in raw.get("json_rules", ())
-    )
-    po_rules = tuple(
-        PoStripRule(
-            rel_path=str(item["rel_path"]),
-            allowed_keys=tuple(item.get("allowed_keys", ())),
-            allowed_prefixes=tuple(item.get("allowed_prefixes", ())),
-            denied_prefixes=tuple(item.get("denied_prefixes", ())),
+
+    raw_po_rules = raw.get("po_rules", ())
+    if not isinstance(raw_po_rules, (list, tuple)):
+        raise ValueError("EditionStripConfig field 'po_rules' must be a list.")
+    po_rules_list: list[PoStripRule] = []
+    for idx, item in enumerate(raw_po_rules):
+        rule = _validate_rule_mapping(item, _PO_RULE_ALLOWED_KEYS, f"po_rules[{idx}]")
+        po_rules_list.append(
+            PoStripRule(
+                rel_path=str(rule["rel_path"]),
+                allowed_keys=tuple(rule.get("allowed_keys", ())),  # type: ignore[arg-type]
+                allowed_prefixes=tuple(rule.get("allowed_prefixes", ())),  # type: ignore[arg-type]
+                denied_prefixes=tuple(rule.get("denied_prefixes", ())),  # type: ignore[arg-type]
+            )
         )
-        for item in raw.get("po_rules", ())
-    )
-    pck_rules = tuple(
-        PckStripRule(
-            rel_path=str(item["rel_path"]),
-            allowed_patterns=tuple(item.get("allowed_patterns", ())),
-            denied_patterns=tuple(item.get("denied_patterns", ())),
+
+    raw_pck_rules = raw.get("pck_rules", ())
+    if not isinstance(raw_pck_rules, (list, tuple)):
+        raise ValueError("EditionStripConfig field 'pck_rules' must be a list.")
+    pck_rules_list: list[PckStripRule] = []
+    for idx, item in enumerate(raw_pck_rules):
+        rule = _validate_rule_mapping(item, _PCK_RULE_ALLOWED_KEYS, f"pck_rules[{idx}]")
+        pck_rules_list.append(
+            PckStripRule(
+                rel_path=str(rule["rel_path"]),
+                allowed_patterns=tuple(rule.get("allowed_patterns", ())),  # type: ignore[arg-type]
+                denied_patterns=tuple(rule.get("denied_patterns", ())),  # type: ignore[arg-type]
+            )
         )
-        for item in raw.get("pck_rules", ())
+
+    return EditionStripConfig(
+        json_rules=tuple(json_rules_list),
+        po_rules=tuple(po_rules_list),
+        pck_rules=tuple(pck_rules_list),
     )
-    return EditionStripConfig(json_rules=json_rules, po_rules=po_rules, pck_rules=pck_rules)
 
 
 def cli_main(argv: list[str] | None = None) -> int:

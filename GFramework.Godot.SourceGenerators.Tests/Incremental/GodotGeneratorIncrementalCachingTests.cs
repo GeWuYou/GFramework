@@ -201,6 +201,9 @@ public sealed class GodotGeneratorIncrementalCachingTests
 
                     [BindNodeSignal(nameof(_confirmButton), nameof(Button.Pressed))]
                     private void OnConfirmPressed() { }
+
+                    public override void _Ready() => __BindNodeSignals_Generated();
+                    public override void _ExitTree() => __UnbindNodeSignals_Generated();
                 }
             }
             """,
@@ -389,6 +392,17 @@ public sealed class GodotGeneratorIncrementalCachingTests
 
                     [BindNodeSignal(nameof(_applyButton), nameof(Button.Pressed))]
                     private void OnApply() { }
+
+                    public override void _Ready()
+                    {
+                        __InjectGetNodes_Generated();
+                        __BindNodeSignals_Generated();
+                    }
+
+                    public override void _ExitTree()
+                    {
+                        __UnbindNodeSignals_Generated();
+                    }
                 }
             }
             """,

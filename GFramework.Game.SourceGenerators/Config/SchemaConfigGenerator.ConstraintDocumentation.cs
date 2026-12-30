@@ -672,7 +672,7 @@ public sealed partial class SchemaConfigGenerator
     }
 
     /// <summary>
-    ///     转义 XML 文档文本。
+    ///     转义 XML 文档文本，防止特殊符号或换行符破坏单行 <c>///</c> 文档注释结构。
     /// </summary>
     /// <param name="value">原始字符串。</param>
     /// <returns>已转义的字符串。</returns>
@@ -681,6 +681,8 @@ public sealed partial class SchemaConfigGenerator
         return value
             .Replace("&", "&amp;")
             .Replace("<", "&lt;")
-            .Replace(">", "&gt;");
+            .Replace(">", "&gt;")
+            .Replace("\r", "&#13;")
+            .Replace("\n", "&#10;");
     }
 }

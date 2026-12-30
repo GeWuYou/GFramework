@@ -909,6 +909,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
                 .AppendLine()
                 .AppendLine("    public override void _Ready()")
                 .AppendLine("    {")
+                .AppendLine("        base._Ready();")
                 .AppendLine($"        {InjectionMethodName}();")
                 .AppendLine($"        {ReadyHookMethodName}();")
                 .AppendLine("    }");
