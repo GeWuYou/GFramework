@@ -652,10 +652,11 @@ public static class GodotUiRegistrationExtensions
             ownsControl,
             mountWithRelease: releaseClaim =>
             {
-                var view = new GodotUiView(control, effectiveOptions, ownsControl, routeKey, hideImmediately: false, onDisposed: releaseClaim);
-                var task = string.IsNullOrWhiteSpace(routeKey)
+                var normalizedRouteKey = string.IsNullOrWhiteSpace(routeKey) ? null : routeKey.Trim();
+                var view = new GodotUiView(control, effectiveOptions, ownsControl, normalizedRouteKey, hideImmediately: false, onDisposed: releaseClaim);
+                var task = normalizedRouteKey is null
                     ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
-                    : service.MountExternalViewAsync(view, routeKey, effectiveOptions, cancellationToken);
+                    : service.MountExternalViewAsync(view, normalizedRouteKey, effectiveOptions, cancellationToken);
                 return (task, () => view.HasOpened);
             });
     }

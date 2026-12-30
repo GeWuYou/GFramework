@@ -827,7 +827,7 @@ public partial class GodotTooltipOverlay : CanvasLayer
         GodotObject.IsInstanceValid(popup) &&
         !popup.IsQueuedForDeletion() &&
         popup.Visible &&
-        string.Equals(popup.ThemeTypeVariation.ToString(), "TooltipPanel", StringComparison.Ordinal);
+        string.Equals(popup.ThemeTypeVariation?.ToString(), "TooltipPanel", StringComparison.Ordinal);
 
     /// <summary>
     ///     纯托管原生提示弹窗抑制器：在 <see cref="WatchGlobalTooltipText" /> 启用期间监听视口内新增的引擎内部

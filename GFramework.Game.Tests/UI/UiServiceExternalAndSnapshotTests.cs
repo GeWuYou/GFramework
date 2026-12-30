@@ -263,6 +263,58 @@ public sealed class UiServiceExternalAndSnapshotTests
     }
 
     /// <summary>
+    ///     Verifies that <see cref="IUiService.MountExternalViewAsync(IUiView, string, UiRouteOptions?, CancellationToken)" />,
+    ///     <see cref="IUiService.IsOpen(string)" />, and <see cref="IUiService.CloseByRouteKeyAsync(string, CancellationToken)" />
+    ///     apply consistent trimmed route-key normalization without silent mismatches on padded keys.
+    /// </summary>
+    [Test]
+    public async Task RouteKeyNormalization_MountIsOpenAndCloseByRouteKey_ShouldMatchTrimmedKeysConsistently()
+    {
+        await using var service = new UiService(new UiRegistry(), new StubUiHost(), new InlineGameDispatcher());
+        var externalView = new StubUiView();
+
+        var mountHandle = await service.MountExternalViewAsync(
+            externalView,
+            " panel ",
+            new UiRouteOptions { CapturedActions = UiInputActionMask.Cancel }).ConfigureAwait(false);
+
+        var openWithPadded = service.IsOpen(" panel ");
+        var openWithTrimmed = service.IsOpen("panel");
+        var storedKey = service.Snapshot.Views.Single().RouteKey;
+
+        externalView.Action = async (action, ct) =>
+        {
+            if (action != UiInputAction.Cancel)
+            {
+                return false;
+            }
+
+            var result = await service.CloseByRouteKeyAsync(" panel ", ct).ConfigureAwait(false);
+            return result.Status == UiOperationStatus.Applied;
+        };
+
+        var selfClosedWithPadded = await service.DispatchActionAsync(UiInputAction.Cancel)
+            .WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await mountHandle.DisposeAsync().ConfigureAwait(false);
+
+        var secondView = new StubUiView();
+        var secondHandle = await service.MountExternalViewAsync(secondView, "  modal  ").ConfigureAwait(false);
+        var closedWithPadded = await service.CloseByRouteKeyAsync("  modal  ").ConfigureAwait(false);
+        await secondHandle.DisposeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(storedKey, Is.EqualTo("panel"));
+            Assert.That(openWithPadded, Is.True);
+            Assert.That(openWithTrimmed, Is.True);
+            Assert.That(selfClosedWithPadded, Is.True);
+            Assert.That(service.IsOpen(" panel "), Is.False);
+            Assert.That(closedWithPadded.Status, Is.EqualTo(UiOperationStatus.Applied));
+            Assert.That(service.IsOpen("modal"), Is.False);
+        });
+    }
+
+    /// <summary>
     ///     Verifies <see cref="IUiService.SnapshotChanged" /> publishes accurate immutable
     ///     <see cref="UiStackSnapshot" /> instances and isolates subscriber exceptions.
     /// </summary>

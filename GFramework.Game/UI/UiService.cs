@@ -76,10 +76,11 @@ public sealed partial class UiService : IUiService
             return false;
         }
 
+        var normalizedKey = routeKey.Trim();
         var views = Snapshot.Views;
         for (var i = 0; i < views.Count; i++)
         {
-            if (string.Equals(views[i].RouteKey, routeKey, StringComparison.Ordinal))
+            if (RouteKeyMatches(views[i].RouteKey, routeKey, normalizedKey))
             {
                 return true;
             }
@@ -155,9 +156,10 @@ public sealed partial class UiService : IUiService
             return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp));
         }
 
+        var normalizedKey = routeKey.Trim();
         if (TryGetOwnActionHandle(out var ownHandle) &&
             Find(ownHandle) is { } ownEntry &&
-            string.Equals(ownEntry.Route.Key, routeKey, StringComparison.Ordinal))
+            RouteKeyMatches(ownEntry.Route.Key, routeKey, normalizedKey))
         {
             return RunOwnActionCloseAsync(
                 () => CloseGuardedAsync(ownEntry, accepted: false, value: null, cancellationToken),
@@ -168,7 +170,7 @@ public sealed partial class UiService : IUiService
             ct =>
             {
                 var target = InFrontOrder().FirstOrDefault(
-                    entry => string.Equals(entry.Route.Key, routeKey, StringComparison.Ordinal));
+                    entry => RouteKeyMatches(entry.Route.Key, routeKey, normalizedKey));
                 return CloseGuardedAsync(target, accepted: false, value: null, ct);
             },
             cancellationToken);
@@ -368,6 +370,11 @@ public sealed partial class UiService : IUiService
     /// <summary>Orders visible interaction candidates using the same visual ordering passed to the host.</summary>
     private IEnumerable<Entry> InFrontOrder() =>
         _entries.OrderByDescending(static entry => entry.Options.Layer).ThenByDescending(static entry => entry.Order);
+
+    /// <summary>Matches a stored route key against either the raw or trimmed lookup key using ordinal comparison.</summary>
+    private static bool RouteKeyMatches(string storedKey, string rawKey, string normalizedKey) =>
+        string.Equals(storedKey, rawKey, StringComparison.Ordinal) ||
+        string.Equals(storedKey, normalizedKey, StringComparison.Ordinal);
 
     /// <summary>Maps semantic actions without depending on any engine event type.</summary>
     private static bool Captures(UiRouteOptions options, UiInputAction action) => action switch
