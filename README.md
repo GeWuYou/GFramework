@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.3.0`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.4.0`).**
 
 Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, 8 Roslyn CodeFixes, and offline NuGet-bundled AI skills.
 
@@ -36,12 +36,12 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 
 ---
 
-## What's New in v5.3.0
+## What's New in v5.4.0
 
-- **`gframework-game-tools 2.3.2` (`gft` CLI), parallel DAG check & `gft check-docs`**: Exposes `gft audit`, `gft dev-probe`, `gft check-font-glyphs`, `gft test --category`, `gft net-smoke`, `gft snapshot`, `gft editor --ai`, `gft check-export-hygiene` (with pure-Python GDPC v2/v3/v4 `.pck` forensic parsing), and pure-stdlib `gft check-docs` (`DOC001`–`DOC006`, plus `gft ai sync --check --offline` lockfile fallback); adds cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative TOML `extra_rules` hooks, and promoted static UI/localization hygiene gates.
-- **Gamepad, Settings Controllers & Ergonomics**: Pure-C# `GamepadStickMath`, `DisplayErgonomicsRules`, `LocaleDetectionRules`, and `LocalizedDataText` pair with `Audio/Display/Controls/Accessibility/LocalizationSettingsSectionController` (`LocalizationSettingsOptions`) and Godot `GodotGamepadInputHelper`, `GodotInputDeviceHysteresisTracker`, `GodotGamepadGlyphFormatting`, `GodotInputActionLabelCache`, and `ScopedInputBindingsApplicator`.
-- **Godot Runtime, Persistence, Typography, VFX & Acceptance v2**: `CoalescingDocumentWriter<T>`, `VersionedDocumentStore<T>` `.corrupt`/`.bak` sidecars, `SaveCatalogStoreCodec<TEntry, TPayload>` / `SaveCatalogHeader`, ref-counted `SharedPauseScope`, `GodotStyleBoxTextureSpec`/`GodotStyleBoxEmptySpec`, `GodotCjkFontAtlasManager`, `GodotFailureOverlay`, `GodotWorldTextControlLayer`, `GodotSprite2DPool`, `ProceduralVfxMeshBuilder`, `DualLayerBurstOverlay`, `UiAuditMatrix`, and `GodotDiagnosticsRootScope`.
-- **Scoped Analyzer Allowlists, SourceGen Hardening & AI Freshness**: `.editorconfig` scoped allowlists for `GF_Det_001` / `GF_Godot_003` / `GF_Godot_004` / `GF_Godot_006` (covering `FileStream` and writable `Godot.FileAccess`), inherited `.tscn` `[SceneTree]`/`[GetNode]` merging with on-demand symbol resolution, `.po` `msgctxt`/plural/named-placeholder support, updated NuGet AI capability map/skills, and `AGENTS.md` freshness validation in `docs/scripts/validate-docs.mjs`.
+- **`gframework-game-tools 2.4.0` (`gft` CLI) & Unified QA Gates**: Adds declarative `[suites.<name>]` + `gft run-suite` (NUnit `category`/`filter` or custom command suites with TRX/report verification) and pure-stdlib opt-in QA rules: `AUD007`–`AUD009` (Radix-2 FFT spectral metrics, SHA-256 ledger, opt-in `ffmpeg` EBU R128 LUFS), `UIT007`–`UIT012` (theme/font determinism & BBCode/Canvas font floors), `UIB009`–`UIB011` (9-slice pixel craft, border floor, `.png.import` mipmaps), `UIL005`–`UIL006` (scroll margin & tween facade guards), `L10N204` (banned `.po` patterns), and `EXP004` (Windows `.ico` multi-frame & `project.godot` brand icons).
+- **Godot UI, Settings Shell, Input & Typography**: Adds `IUiService.MountExternalViewAsync` / `MountExternalControlAsync` (`UiStackSnapshot`, `IsOpen`, `CloseByRouteKeyAsync`), zero-poll `UiFocusPolicy.GamepadOnly`, `GodotSettingsShell` (`SettingsCloseDecision`), `GodotTooltipOverlay`, `GodotConfirmDialog`, `ModalWidthTier`, `GodotUiThemeExtensions`, `GodotTextScaleCoordinator`, and `TechStackSplashCanvas`.
+- **Persistence, Settings Lifecycle, Direct `res://` YAML & Gameplay**: Adds `GuardedDocumentSlot<T>` coalescing & explicit `GuardedDocumentRecoveryDecision<T>`, multi-slot coalesced `GuardedSaveWorkflow`, `SettingsSystem` + `SettingsDiagnosticSnapshot` + `SettingsShutdownFlushResult`, `InputBindingStore.MergeDefaultSnapshot`, `IReadOnlyFileProvider` / `GodotReadOnlyFileProvider` (direct exported `res://` YAML reads without `user://` disk cache copies), `StatTraceBuilder` / `StatTraceBuffer16`/`32`, and metadata-bearing `TimedEffectTracker<TKey, TMetadata>`.
+- **Core Diagnostics, Godot Audio, Rendering, Camera & VFX**: Adds zero-alloc `ExclusiveScopeTracker` & `EmaHitchDetector`, `AudioAmbientChannelManager` / `AudioCueFrameDeduplicator` / `AudioPlaybackHistoryBuffer` / `Spatial2DPoolMode`, `SubViewportBakeGate`, `CameraInputModifiers` / `TopDownCameraProbeSnapshot`, `EngineGaugePeakTracker`, `DirectionalKickSpring`, `ProceduralVfxTextureFactory`, `GodotSprite2DPoolOptions`, `FloatingTextStyleOverride`, and updated NuGet AI skills.
 
 Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
@@ -60,7 +60,7 @@ Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou
 | **Core & Testing (NativeAOT)** | `GeWuYou.GFramework.Core` (composition root, events, HFSM state machines, coroutines, localization, object pools, resource leases) · `GeWuYou.GFramework.Cqrs` (requests, notifications, streams, observability) · `GeWuYou.GFramework.Testing` (test harness & deterministic doubles) · `.Abstractions` contract packages |
 | **Game systems & standalone rules** | `GeWuYou.GFramework.Game` (versioned saves, `SaveCatalogStore`, `GuardedSaveWorkflow`, `SettingsModel<UnifiedSettingsDataRepository>`, content packs, scoped storage, scene & UI routing) · `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8, ECS & networking** | **`GeWuYou.GFramework.Godot.All`** (all-in-one Godot 4.8 / `net10.0` meta-package) · `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 8 CodeFixes, 99 `GF_*` rules, `GodotGameStrict` / `GodotStrict` / `CoreAot` presets & NuGet AI skills) · `gframework-game-tools 2.3.2` (`gft` CLI) |
+| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 8 CodeFixes, 99 `GF_*` rules, `GodotGameStrict` / `GodotStrict` / `CoreAot` presets & NuGet AI skills) · `gframework-game-tools 2.4.0` (`gft` CLI) |
 
 All runtime and `.Abstractions` packages target `net10.0` (Godot packages target Godot 4.8 `.NET` / `net10.0`); Roslyn source generators and analyzers target `netstandard2.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
 

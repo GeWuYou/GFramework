@@ -24,9 +24,9 @@ gft api show TestArchitectureHarness --signatures
 
 2. **Reuse Built-in `Gameplay.*` & Core Packages**
    - **Tags, input math, display & locale rules** (`GeWuYou.GFramework.Gameplay.Common`): `GameplayTag`, `GameplayTagSet`, `GameplayTagQuery`, `DirtyFlushDebouncePolicy`, `GamepadStickMath`, `DisplayErgonomicsRules`, `LocaleDetectionRules`, `LocalizedDataText`.
-   - **Shared ref-counted pause scopes** (`GeWuYou.GFramework.Core`): `PauseStackManager` + `SharedPauseScope` (`PushShared`/`PopShared`/`AcquireSharedScope`/`HasReason`) for O(1) multi-caller pause coordination.
-   - **Stats & modifiers** (`GeWuYou.GFramework.Gameplay.Stats`): `StatContainer` and `StatContainerSnapshot` for zero-allocation modifier stacking.
-   - **Action timing** (`GeWuYou.GFramework.Gameplay.Timing`): `InputBuffer`, `InputBuffer<TAction>`, and `CoyoteTime`.
+   - **Shared ref-counted pause scopes & zero-alloc diagnostics** (`GeWuYou.GFramework.Core`): `PauseStackManager` + `SharedPauseScope` (`PushShared`/`PopShared`/`AcquireSharedScope`/`HasReason`), `RuntimePerformanceMonitor`, `ExclusiveScopeTracker` (`ExclusiveScopeToken`), and `EmaHitchDetector` (`EmaHitchDetectorOptions`).
+   - **Stats & modifiers** (`GeWuYou.GFramework.Gameplay.Stats`): `StatContainer`, `StatContainerSnapshot`, `StatEvaluator`, and zero-allocation inline trace builders (`StatTraceBuilder`, `StatTraceBuffer16`, `StatTraceBuffer32`).
+   - **Action timing & timed effects** (`GeWuYou.GFramework.Gameplay.Timing`): `InputBuffer`, `InputBuffer<TAction>`, `CoyoteTime`, `TimedEffectTracker<TKey>`, and metadata-bearing `TimedEffectTracker<TKey, TMetadata>` (`TimedEffectSnapshot<TKey, TMetadata>`).
    - **2D grids & pathfinding** (`GeWuYou.GFramework.Gameplay.Grid`): `UniformSpatialHashGrid<TItem>`, `FlatAStarWorkspace`, `FlowFieldWorkspace`, `HierarchicalGridPathfinder`, `GridLineOfSight`, `GridVisibilityMask`.
 
 3. **Strict Determinism (`GF_Det_001`)**

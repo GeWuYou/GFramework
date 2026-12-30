@@ -39,6 +39,27 @@
       "skill": "gframework-gameplay-determinism"
     },
     {
+      "id": "core-diagnostics",
+      "domain": "Core",
+      "intent": "Zero-alloc performance monitoring, exclusive scope attribution, EMA hitch detection, session journals, and ZIP diagnostic bundles",
+      "packageId": "GeWuYou.GFramework.Core",
+      "entryTypes": [
+        "GFramework.Core.Diagnostics.RuntimePerformanceMonitor",
+        "GFramework.Core.Diagnostics.ExclusiveScopeTracker",
+        "GFramework.Core.Diagnostics.ExclusiveScopeToken",
+        "GFramework.Core.Diagnostics.EmaHitchDetector",
+        "GFramework.Core.Diagnostics.EmaHitchDetectorOptions",
+        "GFramework.Core.Diagnostics.HitchRingBuffer<TSample>",
+        "GFramework.Core.Diagnostics.DiagnosticSessionJournal",
+        "GFramework.Core.Diagnostics.ZipDiagnosticBundleWriter"
+      ],
+      "headlessEscapeHatch": "Benchmark and unit-test ExclusiveScopeTracker, EmaHitchDetector, and RuntimePerformanceMonitor directly in net10.0 with zero allocations.",
+      "neverHandRoll": [
+        "Ad-hoc Stopwatch nested-scope subtractors or custom moving-average hitch counters"
+      ],
+      "skill": "gframework-gameplay-determinism"
+    },
+    {
       "id": "testing-doubles",
       "domain": "Testing",
       "intent": "Deterministic unit-test harness, manual clock, and in-memory storage doubles",
@@ -58,18 +79,21 @@
     {
       "id": "game-versioned-saves",
       "domain": "Persistence",
-      "intent": "Atomic versioned saves, corrupt/backup sidecars, coalesced writes, save catalogs, and guarded workflows",
+      "intent": "Atomic versioned saves, corrupt/backup sidecars, coalesced guarded slots, recovery decisions, save catalogs, and multi-slot workflows",
       "packageId": "GeWuYou.GFramework.Game",
       "entryTypes": [
         "GFramework.Game.Data.VersionedDocumentStore<T>",
         "GFramework.Game.Data.CoalescingDocumentWriter<T>",
+        "GFramework.Game.Data.GuardedDocumentSlot<T>",
+        "GFramework.Game.Data.GuardedDocumentRecoveryDecision<T>",
+        "GFramework.Game.Data.GuardedDocumentRecoveryAction",
         "GFramework.Game.Data.SaveCatalogStore<TEntry, TPayload>",
         "GFramework.Game.Data.SaveCatalogStoreCodec<TEntry, TPayload>",
         "GFramework.Game.Data.SaveCatalogHeader",
         "GFramework.Game.Data.GuardedSaveWorkflow<TProfile, TCheckpoint>",
         "GFramework.Game.Storage.ScopedStorage"
       ],
-      "headlessEscapeHatch": "Pair VersionedDocumentStore<T>, CoalescingDocumentWriter<T>, SaveCatalogStore, and GuardedSaveWorkflow with InMemoryStorage in plain C# tests.",
+      "headlessEscapeHatch": "Pair VersionedDocumentStore<T>, CoalescingDocumentWriter<T>, GuardedDocumentSlot<T>, SaveCatalogStore, and GuardedSaveWorkflow with InMemoryStorage in plain C# tests.",
       "neverHandRoll": [
         "Direct System.IO.File.WriteAllText/WriteAllBytes save writes",
         "Unversioned JSON save files without migration and backup guards",
@@ -80,18 +104,21 @@
     {
       "id": "game-settings-persistence",
       "domain": "Persistence",
-      "intent": "Single-layer UTF-8 settings persistence, section controllers (audio/display/controls/accessibility/localization), and coalesced async flush",
+      "intent": "Single-layer UTF-8 settings persistence, section controllers, shutdown flush diagnostics, and input binding default merging",
       "packageId": "GeWuYou.GFramework.Game",
       "entryTypes": [
         "GFramework.Game.Data.UnifiedSettingsDataRepository",
         "GFramework.Game.Setting.SettingsModel<TRepository>",
+        "GFramework.Game.Setting.SettingsSystem",
+        "GFramework.Game.Setting.SettingsDiagnosticSnapshot",
         "GFramework.Game.Setting.AudioSettingsSectionController",
         "GFramework.Game.Setting.DisplaySettingsSectionController",
         "GFramework.Game.Setting.ControlsSettingsSectionController",
         "GFramework.Game.Setting.AccessibilitySettingsSectionController",
-        "GFramework.Game.Setting.LocalizationSettingsSectionController"
+        "GFramework.Game.Setting.LocalizationSettingsSectionController",
+        "GFramework.Game.Input.InputBindingStore"
       ],
-      "headlessEscapeHatch": "Back UnifiedSettingsDataRepository and section controllers with InMemoryStorage and source-generated JsonTypeInfo in unit tests.",
+      "headlessEscapeHatch": "Back UnifiedSettingsDataRepository, SettingsSystem, and section controllers with InMemoryStorage and source-generated JsonTypeInfo in unit tests.",
       "neverHandRoll": [
         "Custom ConfigFile or raw JSON settings writers without flush coalescing",
         "Manual draft/commit/rollback boilerplate for settings UI tabs"
@@ -101,14 +128,17 @@
     {
       "id": "game-settings-contracts",
       "domain": "Persistence",
-      "intent": "Engine-free settings data contracts and localization option policies",
+      "intent": "Engine-free settings contracts, shutdown flush results, and UI stack routing snapshots",
       "packageId": "GeWuYou.GFramework.Game.Abstractions",
       "entryTypes": [
-        "GFramework.Game.Abstractions.Setting.Data.LocalizationSettingsOptions"
+        "GFramework.Game.Abstractions.Setting.Data.LocalizationSettingsOptions",
+        "GFramework.Game.Abstractions.Setting.SettingsShutdownFlushResult",
+        "GFramework.Game.Abstractions.UI.IUiService",
+        "GFramework.Game.Abstractions.UI.UiStackSnapshot"
       ],
-      "headlessEscapeHatch": "Share LocalizationSettingsOptions and settings contracts across pure C# cores and Godot hosts.",
+      "headlessEscapeHatch": "Share settings contracts, shutdown flush results, and IUiService external view/snapshot contracts across pure C# cores and Godot hosts.",
       "neverHandRoll": [
-        "Hardcoded locale fallback tables duplicated between core and shell projects"
+        "Hardcoded locale fallback tables or ad-hoc UI stack query dictionaries duplicated across core and shell"
       ],
       "skill": "gframework-persistence-saves"
     },
@@ -130,13 +160,15 @@
     {
       "id": "game-content-yaml-config",
       "domain": "Content",
-      "intent": "Schema-validated YAML data tables and layered content pack resolution",
+      "intent": "Schema-validated YAML data tables, pluggable read-only file providers, and layered content pack resolution",
       "packageId": "GeWuYou.GFramework.Game.Yaml",
       "entryTypes": [
         "GFramework.Game.Yaml.Config.YamlConfigLoader",
-        "GFramework.Game.Yaml.Config.YamlConfigTextValidator"
+        "GFramework.Game.Yaml.Config.YamlConfigTextValidator",
+        "GFramework.Game.Yaml.Config.IReadOnlyFileProvider",
+        "GFramework.Game.Yaml.Config.PhysicalFileProvider"
       ],
-      "headlessEscapeHatch": "Load and validate YAML tables in pure C# tests alongside Game.SourceGenerators schemas.",
+      "headlessEscapeHatch": "Load and validate YAML tables in pure C# tests with PhysicalFileProvider or custom IReadOnlyFileProvider alongside Game.SourceGenerators schemas.",
       "neverHandRoll": [
         "Untyped Dictionary<string, object> YAML/JSON balance table parsers"
       ],
@@ -165,13 +197,17 @@
     {
       "id": "gameplay-stats",
       "domain": "Gameplay",
-      "intent": "Zero-allocation stat modifier evaluation and immutable stat snapshots",
+      "intent": "Zero-allocation stat modifier evaluation, inline trace buffers, and immutable stat snapshots",
       "packageId": "GeWuYou.GFramework.Gameplay.Stats",
       "entryTypes": [
         "GFramework.Gameplay.Stats.StatContainer",
-        "GFramework.Gameplay.Stats.StatContainerSnapshot"
+        "GFramework.Gameplay.Stats.StatContainerSnapshot",
+        "GFramework.Gameplay.Stats.StatEvaluator",
+        "GFramework.Gameplay.Stats.StatTraceBuilder",
+        "GFramework.Gameplay.Stats.StatTraceBuffer16",
+        "GFramework.Gameplay.Stats.StatTraceBuffer32"
       ],
-      "headlessEscapeHatch": "Pure C# deterministic stat evaluation with no engine runtime required.",
+      "headlessEscapeHatch": "Pure C# deterministic stat evaluation and zero-alloc trace building with no engine runtime required.",
       "neverHandRoll": [
         "Mutable stacked buff multipliers recalculated with LINQ every frame"
       ],
@@ -180,16 +216,19 @@
     {
       "id": "gameplay-timing",
       "domain": "Gameplay",
-      "intent": "Action-feel input buffering and coyote-time forgiveness windows",
+      "intent": "Action-feel input buffering, coyote-time forgiveness, and metadata-bearing timed effects",
       "packageId": "GeWuYou.GFramework.Gameplay.Timing",
       "entryTypes": [
         "GFramework.Gameplay.Timing.InputBuffer",
         "GFramework.Gameplay.Timing.InputBuffer<TAction>",
-        "GFramework.Gameplay.Timing.CoyoteTime"
+        "GFramework.Gameplay.Timing.CoyoteTime",
+        "GFramework.Gameplay.Timing.TimedEffectTracker<TKey>",
+        "GFramework.Gameplay.Timing.TimedEffectTracker<TKey, TMetadata>",
+        "GFramework.Gameplay.Timing.TimedEffectSnapshot<TKey, TMetadata>"
       ],
-      "headlessEscapeHatch": "Advance timers deterministically via fixed delta steps in unit tests.",
+      "headlessEscapeHatch": "Advance timers and metadata-bearing buff/debuff trackers deterministically via fixed delta steps in unit tests.",
       "neverHandRoll": [
-        "Scattered float countdown timers for buffered jump/attack inputs"
+        "Scattered float countdown timers for buffered inputs or timed status effects"
       ],
       "skill": "gframework-gameplay-determinism"
     },
@@ -213,12 +252,17 @@
     {
       "id": "godot-host-storage-l10n",
       "domain": "Godot",
-      "intent": "Godot 4.8 architecture host, main-thread dispatcher, user:// storage, and localization service",
+      "intent": "Godot 4.8 architecture host, storage/settings options, tech-stack splash, and localization service",
       "packageId": "GeWuYou.GFramework.Godot",
       "entryTypes": [
         "GFramework.Godot.Host.GodotGameHost",
         "GFramework.Godot.Host.GodotRuntimeOptions",
         "GFramework.Godot.Storage.GodotFileStorage",
+        "GFramework.Godot.Storage.GodotFileStorageOptions",
+        "GFramework.Godot.Storage.GodotRelativeKeyRoot",
+        "GFramework.Godot.Setting.GodotSettingsOptions",
+        "GFramework.Godot.Scene.TechStackSplashCanvas",
+        "GFramework.Godot.Scene.TechStackSplashOptions",
         "GFramework.Godot.Localization.GodotLocalizationService"
       ],
       "headlessEscapeHatch": "Keep domain logic behind IStorage, IGameDispatcher, and pure C# models; mount GodotGameHost only in the shell.",
@@ -231,22 +275,31 @@
     {
       "id": "godot-ui-components",
       "domain": "Godot UI",
-      "intent": "Toasts, anchored popovers, button feedback, safe-area containers, StyleBox specs, CJK font atlas, failure overlay, and UI audio",
+      "intent": "Settings shell, tooltips, confirm dialogs, toasts, popovers, theme/text-scale extensions, CJK atlas, and failure overlay",
       "packageId": "GeWuYou.GFramework.Godot",
       "entryTypes": [
+        "GFramework.Godot.UI.Settings.GodotSettingsShell",
+        "GFramework.Godot.UI.Settings.GodotSettingsShellOptions",
+        "GFramework.Godot.UI.Settings.SettingsCloseDecision",
+        "GFramework.Godot.UI.GodotTooltipOverlay",
+        "GFramework.Godot.UI.GodotConfirmDialog",
+        "GFramework.Godot.UI.GodotConfirmDialogOptions",
         "GFramework.Godot.UI.GodotToastStack",
         "GFramework.Godot.UI.GodotAnchoredPopover",
         "GFramework.Godot.UI.GodotButtonFeedback",
         "GFramework.Godot.UI.GodotSafeAreaContainer",
+        "GFramework.Godot.UI.GodotUiThemeExtensions",
+        "GFramework.Godot.UI.ModalWidthTier",
         "GFramework.Godot.UI.GodotStyleBoxTextureSpec",
         "GFramework.Godot.UI.GodotStyleBoxEmptySpec",
+        "GFramework.Godot.Typography.GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset>",
         "GFramework.Godot.Typography.GodotCjkFontAtlasManager",
         "GFramework.Godot.Diagnostics.GodotFailureOverlay",
         "GFramework.Godot.Audio.GodotUiAudioBinder"
       ],
-      "headlessEscapeHatch": "Test presentation state transitions in pure C# models and verify layout with Godot.Acceptance UI probes.",
+      "headlessEscapeHatch": "Test presentation state transitions, text scaling, and external view mounting in pure C# models and verify layout with Godot.Acceptance UI probes.",
       "neverHandRoll": [
-        "Custom floating toast stacks or viewport-clamped tooltip popovers",
+        "Custom floating toast stacks, tooltip overlays, confirm dialogs, or settings shells",
         "Manual hover/press scale tweens, inline StyleBox builders, or unguarded fatal-error dialogs"
       ],
       "skill": "gframework-godot-runtime"
@@ -254,18 +307,47 @@
     {
       "id": "godot-input-gamepad",
       "domain": "Godot Input",
-      "intent": "Gamepad input helpers, device-switch hysteresis, controller glyph formatting, action label cache, and scoped rebind application",
+      "intent": "UI input bridge, zero-poll GamepadOnly focus policy, device hysteresis, glyph resolution, and scoped rebinding",
       "packageId": "GeWuYou.GFramework.Godot",
       "entryTypes": [
+        "GFramework.Godot.UI.GodotUiInputBridge",
+        "GFramework.Godot.UI.GodotUiInputBridgeOptions",
+        "GFramework.Godot.UI.UiFocusPolicy",
+        "GFramework.Godot.UI.GodotInputGlyphResolver",
         "GFramework.Godot.Input.GodotGamepadInputHelper",
         "GFramework.Godot.Input.GodotInputDeviceHysteresisTracker",
         "GFramework.Godot.Input.GodotGamepadGlyphFormatting",
         "GFramework.Godot.Input.GodotInputActionLabelCache",
         "GFramework.Godot.Input.ScopedInputBindingsApplicator"
       ],
-      "headlessEscapeHatch": "Unit-test stick deadzones with GamepadStickMath and device switching / glyph formatting without a live gamepad.",
+      "headlessEscapeHatch": "Unit-test stick deadzones with GamepadStickMath and device switching, focus policies, and glyph formatting without a live gamepad.",
       "neverHandRoll": [
         "Ad-hoc JoypadMotion deadzone polling, flickering input-prompt switches, or global InputMap mutations"
+      ],
+      "skill": "gframework-godot-runtime"
+    },
+    {
+      "id": "godot-audio-rendering-diagnostics",
+      "domain": "Godot",
+      "intent": "Grouped audio service, frame deduplication, ambient channels, camera probes, SubViewport bake gates, and engine gauge peaks",
+      "packageId": "GeWuYou.GFramework.Godot",
+      "entryTypes": [
+        "GFramework.Godot.Audio.GodotAudioService",
+        "GFramework.Godot.Audio.AudioAmbientChannelManager",
+        "GFramework.Godot.Audio.AudioCueFrameDeduplicator",
+        "GFramework.Godot.Audio.AudioPlaybackHistoryBuffer",
+        "GFramework.Godot.Audio.Spatial2DPoolMode",
+        "GFramework.Godot.Camera.GodotTopDownCamera2D",
+        "GFramework.Godot.Camera.CameraInputModifiers",
+        "GFramework.Godot.Camera.TopDownCameraProbeSnapshot",
+        "GFramework.Godot.Rendering.SubViewportBakeGate",
+        "GFramework.Godot.Diagnostics.GodotDiagnosticsCoordinator",
+        "GFramework.Godot.Diagnostics.EngineGaugePeakTracker",
+        "GFramework.Godot.Diagnostics.DiagnosticSummaryOptions"
+      ],
+      "headlessEscapeHatch": "Unit-test AudioCueFrameDeduplicator, AudioPlaybackHistoryBuffer, SubViewportBakeGate, and EngineGaugePeakTracker in pure C# without launching Godot.",
+      "neverHandRoll": [
+        "Per-frame duplicate SFX triggers, unguarded SubViewport bake ticks, or ad-hoc engine gauge trackers"
       ],
       "skill": "gframework-godot-runtime"
     },
@@ -294,7 +376,7 @@
       "intent": "Roslyn analyzers, presets (GodotGameStrict/GodotStrict/CoreAot), 8 CodeFixes, and zero-DLL source generators",
       "packageId": "GeWuYou.GFramework.Analyzers",
       "entryTypes": [],
-      "headlessEscapeHatch": "Runs automatically during `dotnet build` with zero runtime payload; pair with `gft check --parallel`, `gft check-docs`, `gft check-export-hygiene`, and `gft ai sync --check --offline`.",
+      "headlessEscapeHatch": "Runs automatically during `dotnet build` with zero runtime payload; pair with `gft check --parallel`, `gft run-suite`, `gft check-docs`, `gft check-export-hygiene`, `gft check-audio`, `gft check-ui-theme/chrome/layout`, and `gft ai sync --check --offline`.",
       "neverHandRoll": [
         "Manual GetNode string lookups, raw Input action strings, or raw localization keys"
       ],
@@ -321,19 +403,25 @@
     {
       "id": "godot-vfx",
       "domain": "Godot VFX",
-      "intent": "Pooled VFX/Sprite2D budgets, procedural hollow-ring/burst meshes, world-text control layers, hitstop, and camera trauma",
+      "intent": "Pooled VFX/Sprite2D budgets, directional kick springs, procedural meshes/textures, world-text overrides, hitstop, and trauma",
       "packageId": "GeWuYou.GFramework.Godot.Vfx",
       "entryTypes": [
         "GFramework.Godot.Vfx.Choreography.CombatFeelCoordinator",
         "GFramework.Godot.Vfx.Choreography.HitstopController",
         "GFramework.Godot.Vfx.Choreography.CameraTraumaController",
+        "GFramework.Godot.Vfx.Choreography.DirectionalKickSpring",
         "GFramework.Godot.Vfx.Pooling.GodotVfxService",
         "GFramework.Godot.Vfx.Pooling.GodotSprite2DPool",
+        "GFramework.Godot.Vfx.Pooling.GodotSprite2DPoolOptions",
+        "GFramework.Godot.Vfx.Pooling.VfxCoordinateSpace",
         "GFramework.Godot.Vfx.Rendering.ProceduralVfxMeshBuilder",
+        "GFramework.Godot.Vfx.Rendering.ProceduralVfxTextureFactory",
         "GFramework.Godot.Vfx.Rendering.DualLayerBurstOverlay",
-        "GFramework.Godot.Vfx.Text.GodotWorldTextControlLayer"
+        "GFramework.Godot.Vfx.Shaders.GodotVisualShaders",
+        "GFramework.Godot.Vfx.Text.GodotWorldTextControlLayer",
+        "GFramework.Godot.Vfx.Text.FloatingTextStyleOverride"
       ],
-      "headlessEscapeHatch": "Unit-test HitstopController, CameraTraumaController, CombatFeelCoordinator, ProceduralVfxMeshBuilder, and DualLayerBurstOverlay sampling without Godot nodes.",
+      "headlessEscapeHatch": "Unit-test HitstopController, CameraTraumaController, DirectionalKickSpring, CombatFeelCoordinator, ProceduralVfxMeshBuilder, and DualLayerBurstOverlay sampling without Godot nodes.",
       "neverHandRoll": [
         "Unbounded per-hit Instantiate() particle/Sprite2D bursts or global Engine.TimeScale leaks"
       ],
@@ -451,12 +539,13 @@
     {
       "id": "godot-yaml-config",
       "domain": "Content",
-      "intent": "Godot res:// and user:// YAML config loading adapter with packed-resource support",
+      "intent": "Direct Godot res:// and user:// YAML config loading adapter without user:// disk cache copies",
       "packageId": "GeWuYou.GFramework.Godot.Yaml",
       "entryTypes": [
         "GFramework.Godot.Yaml.Config.GodotYamlConfigLoader",
         "GFramework.Godot.Yaml.Config.GodotYamlConfigLoaderOptions",
-        "GFramework.Godot.Yaml.Config.GodotYamlConfigTableSource"
+        "GFramework.Godot.Yaml.Config.GodotYamlConfigTableSource",
+        "GFramework.Godot.Yaml.Config.GodotReadOnlyFileProvider"
       ],
       "headlessEscapeHatch": "Test core schema validation and table queries with YamlConfigLoader in pure C# before wiring GodotYamlConfigLoader.",
       "neverHandRoll": [

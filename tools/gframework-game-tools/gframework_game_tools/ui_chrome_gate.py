@@ -30,6 +30,10 @@ _BUTTON_STATE_ARG_RE = re.compile(r'^"(normal|hover|pressed|disabled|hover_press
 _FLAT_STYLEBOX_EXPR_RE = re.compile(
     r"\bnew\s+StyleBoxFlat\b|\b(?:CreateFlatBox|CreateFlatCard|CreateBadgePill|CreateFloatingIsland)\s*\("
 )
+_CS_BORDER_WIDTH_ASSIGN_RE = re.compile(
+    r"\bBorderWidth(?:Left|Top|Right|Bottom)\s*=\s*(\d(?:_?\d)*(?:\.\d(?:_?\d)*)?)(?=\s*(?:[,;}\)]|$))"
+)
+_CS_SET_BORDER_ALL_RE = re.compile(r"\bSetBorderWidthAll\s*\(\s*(\d(?:_?\d)*(?:\.\d(?:_?\d)*)?)\s*\)")
 _MARGIN_EDGES = ("left", "top", "right", "bottom")
 _BUTTON_STATES = ("normal", "hover", "pressed", "disabled")
 _CHROME_IGNORE_MARKER = "ui-chrome:ignore"
@@ -73,6 +77,14 @@ class UiChromeGateConfig:
     forbid_flat_button_overrides: bool = False
     source_dirs: tuple[str, ...] = ()
     flat_button_allowlist: tuple[str, ...] = ()
+    # Optional additive UIB009..UIB011 craft & import hygiene checks (all disabled by default)
+    min_edge_visibility_delta: float | None = None
+    max_symmetry_diff: float | None = None
+    min_ornament_clearance_px: int | None = None
+    ornament_luma_delta_threshold: float = 24.0
+    min_stylebox_border_width: float | None = None
+    check_png_import_no_mipmaps: bool = False
+    png_import_dirs: tuple[str, ...] = ()
 
 
 UiChromeRuleFn = Callable[[Path, UiChromeGateConfig], Iterable[UiChromeDiagnostic]]
@@ -127,6 +139,128 @@ def _has_opaque_outer_edge(image_pixels: bytes, width: int, height: int, thresho
     return False
 
 
+def _pixel_luma(pixels: bytes, width: int, x: int, y: int) -> tuple[float, int]:
+    off = ((y * width) + x) * 4
+    r, g, b, a = pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b, a
+
+
+def _check_nine_slice_pixel_craft(
+    spec: NineSliceAssetSpec,
+    img,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    w, h, px = img.width, img.height, img.pixels
+    ml, mt, mr, mb = spec.margin_left, spec.margin_top, spec.margin_right, spec.margin_bottom
+    if ml < 0 or mt < 0 or mr < 0 or mb < 0 or ml + mr >= w or mt + mb >= h:
+        return
+
+    # 1. Edge visibility delta (4-edge border contrast vs center fill)
+    if cfg.min_edge_visibility_delta is not None or cfg.min_ornament_clearance_px is not None:
+        center_lumas: list[float] = []
+        for y in range(mt, h - mb):
+            for x in range(ml, w - mr):
+                luma, alpha = _pixel_luma(px, w, x, y)
+                if alpha > cfg.alpha_bleed_threshold:
+                    center_lumas.append(luma)
+        center_mean = sum(center_lumas) / len(center_lumas) if center_lumas else 0.0
+
+        if cfg.min_edge_visibility_delta is not None:
+            pad = 1 if spec.require_transparent_outer_border else 0
+            edge_regions = {
+                "left": (range(pad, min(w, max(pad + 1, ml))), range(mt, h - mb)),
+                "right": (range(max(0, min(w - pad - 1, w - mr)), max(0, w - pad)), range(mt, h - mb)),
+                "top": (range(ml, w - mr), range(pad, min(h, max(pad + 1, mt)))),
+                "bottom": (range(ml, w - mr), range(max(0, min(h - pad - 1, h - mb)), max(0, h - pad))),
+            }
+            for edge_name, (xs, ys) in edge_regions.items():
+                max_delta = 0.0
+                for y in ys:
+                    for x in xs:
+                        luma, alpha = _pixel_luma(px, w, x, y)
+                        if alpha > cfg.alpha_bleed_threshold:
+                            delta = abs(luma - center_mean)
+                            if delta > max_delta:
+                                max_delta = delta
+                if max_delta < cfg.min_edge_visibility_delta:
+                    diags.append(UiChromeDiagnostic(
+                        spec.rel_path,
+                        1,
+                        "UIB009",
+                        f"9-slice {edge_name} border visibility delta {max_delta:.1f} is below minimum {cfg.min_edge_visibility_delta:.1f}.",
+                    ))
+
+        # 3. Ornament clearance inside center stretch box
+        if cfg.min_ornament_clearance_px is not None and cfg.min_ornament_clearance_px > 0:
+            clr = cfg.min_ornament_clearance_px
+            inner_w = (w - mr) - ml
+            inner_h = (h - mb) - mt
+            if inner_w > 0 and inner_h > 0:
+                band = min(clr, inner_w, inner_h)
+                intruding = 0
+                for y in range(mt, h - mb):
+                    for x in range(ml, w - mr):
+                        in_ring = (
+                            (x - ml) < band
+                            or (w - mr - 1 - x) < band
+                            or (y - mt) < band
+                            or (h - mb - 1 - y) < band
+                        )
+                        if not in_ring:
+                            continue
+                        luma, alpha = _pixel_luma(px, w, x, y)
+                        if alpha > cfg.alpha_bleed_threshold and abs(luma - center_mean) > cfg.ornament_luma_delta_threshold:
+                            intruding += 1
+                if intruding > 0:
+                    diags.append(UiChromeDiagnostic(
+                        spec.rel_path,
+                        1,
+                        "UIB009",
+                        f"9-slice interior clearance band ({clr}px) has {intruding} high-contrast ornament pixel(s) bleeding into stretchable center.",
+                    ))
+
+    # 2. Horizontal & vertical symmetry diff across the 9-slice frame (O(1) accumulator memory)
+    if cfg.max_symmetry_diff is not None:
+        h_sum = 0.0
+        h_count = 0
+        for y in range(h):
+            for x in range(w // 2):
+                mx = w - 1 - x
+                o1 = (y * w + x) * 4
+                o2 = (y * w + mx) * 4
+                h_sum += (
+                    abs(px[o1] - px[o2])
+                    + abs(px[o1 + 1] - px[o2 + 1])
+                    + abs(px[o1 + 2] - px[o2 + 2])
+                    + abs(px[o1 + 3] - px[o2 + 3])
+                ) / 4.0
+                h_count += 1
+        v_sum = 0.0
+        v_count = 0
+        for y in range(h // 2):
+            my = h - 1 - y
+            for x in range(w):
+                o1 = (y * w + x) * 4
+                o2 = (my * w + x) * 4
+                v_sum += (
+                    abs(px[o1] - px[o2])
+                    + abs(px[o1 + 1] - px[o2 + 1])
+                    + abs(px[o1 + 2] - px[o2 + 2])
+                    + abs(px[o1 + 3] - px[o2 + 3])
+                ) / 4.0
+                v_count += 1
+        mean_h = h_sum / h_count if h_count else 0.0
+        mean_v = v_sum / v_count if v_count else 0.0
+        if mean_h > cfg.max_symmetry_diff or mean_v > cfg.max_symmetry_diff:
+            diags.append(UiChromeDiagnostic(
+                spec.rel_path,
+                1,
+                "UIB009",
+                f"9-slice symmetry diff (H={mean_h:.1f}, V={mean_v:.1f}) exceeds maximum {cfg.max_symmetry_diff:.1f}.",
+            ))
+
+
 def _check_nine_slice_assets(
     root: Path,
     cfg: UiChromeGateConfig,
@@ -149,14 +283,15 @@ def _check_nine_slice_assets(
         except ValueError as exc:
             diags.append(UiChromeDiagnostic(spec.rel_path, 1, "UIB001", f"Invalid PNG asset: {exc}"))
             continue
-        if (
+        margins_invalid = (
             spec.margin_left < 0
             or spec.margin_top < 0
             or spec.margin_right < 0
             or spec.margin_bottom < 0
             or spec.margin_left + spec.margin_right >= img.width
             or spec.margin_top + spec.margin_bottom >= img.height
-        ):
+        )
+        if margins_invalid:
             diags.append(UiChromeDiagnostic(
                 spec.rel_path,
                 1,
@@ -170,6 +305,8 @@ def _check_nine_slice_assets(
                 "UIB002",
                 f"Outer 1px border contains opaque pixels (alpha > {cfg.alpha_bleed_threshold}); add 1px transparent padding to avoid edge clipping.",
             ))
+        if not margins_invalid:
+            _check_nine_slice_pixel_craft(spec, img, cfg, diags)
     return checked
 
 
@@ -179,6 +316,7 @@ def _flush_stylebox(
     style_type: str,
     props: dict[str, float],
     diags: list[UiChromeDiagnostic],
+    min_border_width: float | None = None,
 ) -> None:
     if style_type == "StyleBoxFlat":
         sides = (
@@ -196,6 +334,13 @@ def _flush_stylebox(
                     header_line,
                     "UIB003",
                     f"StyleBoxFlat {content_key} ({content:g}) is smaller than {border_key} ({border:g}); content may overlap border on {side} edge.",
+                ))
+            if min_border_width is not None and 0.0 < border < min_border_width:
+                diags.append(UiChromeDiagnostic(
+                    rel,
+                    header_line,
+                    "UIB010",
+                    f"StyleBoxFlat {border_key} ({border:g}px) is below minimum visible border floor {min_border_width:g}px.",
                 ))
     elif style_type == "StyleBoxTexture":
         sides = (
@@ -216,7 +361,12 @@ def _flush_stylebox(
                 ))
 
 
-def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) -> None:
+def _scan_resource_file(
+    rel: str,
+    text: str,
+    diags: list[UiChromeDiagnostic],
+    min_border_width: float | None = None,
+) -> None:
     root_resource_type: str | None = None
     current_style: tuple[int, str] | None = None
     style_props: dict[str, float] = {}
@@ -226,7 +376,7 @@ def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) ->
     def flush_all() -> None:
         nonlocal current_style, style_props, current_scroll, scroll_bools
         if current_style is not None:
-            _flush_stylebox(rel, current_style[0], current_style[1], style_props, diags)
+            _flush_stylebox(rel, current_style[0], current_style[1], style_props, diags, min_border_width=min_border_width)
             current_style = None
             style_props = {}
         if current_scroll is not None:
@@ -442,13 +592,80 @@ def _check_flat_button_overrides(
                     )
 
 
+def _check_cs_border_floor(
+    root: Path,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    if cfg.min_stylebox_border_width is None:
+        return
+    scan_dirs = cfg.source_dirs or cfg.resource_dirs
+    for base in scan_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for cs_path in sorted(base_dir.rglob("*.cs")):
+            rel = cs_path.relative_to(root).as_posix()
+            rel_slash = "/" + rel
+            if any(seg in rel_slash for seg in cfg.skip_dir_segments):
+                continue
+            raw = cs_path.read_text(encoding="utf-8", errors="replace")
+            raw_lines = raw.splitlines()
+            clean = strip_cs_comments(raw)
+            for rx in (_CS_BORDER_WIDTH_ASSIGN_RE, _CS_SET_BORDER_ALL_RE):
+                for m in rx.finditer(clean):
+                    val = float(m.group(1).replace("_", ""))
+                    if 0.0 < val < cfg.min_stylebox_border_width:
+                        ln = clean.count("\n", 0, m.start()) + 1
+                        if 1 <= ln <= len(raw_lines) and _CHROME_IGNORE_MARKER in raw_lines[ln - 1]:
+                            continue
+                        diags.append(UiChromeDiagnostic(
+                            rel,
+                            ln,
+                            "UIB010",
+                            f"StyleBoxFlat border width {val:g}px is below minimum visible border floor {cfg.min_stylebox_border_width:g}px.",
+                        ))
+
+
+def _check_png_import_mipmaps(
+    root: Path,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    if not cfg.check_png_import_no_mipmaps:
+        return
+    scan_dirs = cfg.png_import_dirs or cfg.resource_dirs
+    for base in scan_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for imp_path in sorted(base_dir.rglob("*.png.import")):
+            rel = imp_path.relative_to(root).as_posix()
+            rel_slash = "/" + rel
+            if any(seg in rel_slash for seg in cfg.skip_dir_segments):
+                continue
+            in_params = False
+            for line_no, raw in enumerate(imp_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+                s = raw.strip()
+                if s.startswith("["):
+                    in_params = s == "[params]"
+                    continue
+                if in_params and re.match(r"^mipmaps/generate\s*=\s*true\b", s, re.IGNORECASE):
+                    diags.append(UiChromeDiagnostic(
+                        rel,
+                        line_no,
+                        "UIB011",
+                        f"UI texture import '{rel}' enables mipmaps/generate=true; set mipmaps/generate=false for crisp UI chrome.",
+                    ))
+
+
 def check_ui_chrome_gate(
     root: Path,
     config: UiChromeGateConfig | None = None,
     *,
     extra_rules: Mapping[str, UiChromeRuleFn] | Sequence[UiChromeRuleFn] | None = None,
 ) -> tuple[list[UiChromeDiagnostic], dict[str, int]]:
-    """Run UIB001..UIB008 checks plus any registered or per-call custom rules."""
+    """Run UIB001..UIB011 checks plus any registered or per-call custom rules."""
     cfg = config or UiChromeGateConfig()
     diags: list[UiChromeDiagnostic] = []
     assets_checked = _check_nine_slice_assets(root, cfg, diags)
@@ -472,7 +689,7 @@ def check_ui_chrome_gate(
                 resources_scanned += 1
                 rel = path.relative_to(root).as_posix()
                 text = path.read_text(encoding="utf-8", errors="replace")
-                _scan_resource_file(rel, text, diags)
+                _scan_resource_file(rel, text, diags, min_border_width=cfg.min_stylebox_border_width)
                 if path.suffix == ".tres" and (
                     (cfg.check_button_state_parity and (not parity_targets or rel in parity_targets))
                     or cfg.min_scroll_right_padding is not None
@@ -488,6 +705,8 @@ def check_ui_chrome_gate(
             _check_theme_button_parity_and_scroll_padding(rel, p.read_text(encoding="utf-8", errors="replace"), cfg, diags)
 
     _check_flat_button_overrides(root, cfg, diags)
+    _check_cs_border_floor(root, cfg, diags)
+    _check_png_import_mipmaps(root, cfg, diags)
 
     custom_rules = _iter_custom_rules(extra_rules)
     for rule_fn in custom_rules:

@@ -28,6 +28,7 @@ from .config_models import (
     PathsConfig,
     ProjectConfig,
     ReleaseConfig,
+    SuiteConfig,
     UiChromeConfig,
     UiLayoutConfig,
     UiThemeConfig,
@@ -39,11 +40,13 @@ from .docs_gate import (
     DocsSsotRule,
     _normalize_skip_dir_segments,
 )
+from .localization_hygiene import BannedPatternRule
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
 from .ui_chrome_gate import NineSliceAssetSpec
 
 __all__ = [
     "AudioConfig",
+    "BannedPatternRule",
     "CONFIG_FILENAME",
     "CheckConfig",
     "ConfigError",
@@ -61,6 +64,7 @@ __all__ = [
     "PathsConfig",
     "ProjectConfig",
     "ReleaseConfig",
+    "SuiteConfig",
     "UiChromeConfig",
     "UiLayoutConfig",
     "UiThemeConfig",
@@ -381,6 +385,79 @@ def _parse_docs_ssot_rules(raw: Any) -> tuple[DocsSsotRule, ...]:
     return tuple(rules)
 
 
+def _expect_raw_str(value: Any, label: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"'{label}' must be a string.")
+    if not allow_empty and not value:
+        raise ConfigError(f"'{label}' must be a non-empty string.")
+    return value
+
+
+def _parse_banned_patterns(raw: Any) -> tuple[BannedPatternRule, ...]:
+    rules: list[BannedPatternRule] = []
+    allowed = {"name", "pattern", "locales", "domains", "ignore_case", "message"}
+    if isinstance(raw, list):
+        for idx, item in enumerate(raw):
+            label = f"gates.l10n_hygiene.banned_patterns[{idx}]"
+            tbl = _expect_table(item, label)
+            _reject_unknown_keys(tbl, allowed, label)
+            if "pattern" not in tbl:
+                raise ConfigError(f"{label} requires 'pattern'.")
+            name = _expect_str(tbl.get("name", f"rule-{idx + 1}"), f"{label}.name")
+            pattern = _expect_raw_str(tbl["pattern"], f"{label}.pattern")
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ConfigError(f"{label}.pattern is invalid regex: {exc}") from exc
+            rules.append(BannedPatternRule(
+                name=name,
+                pattern=pattern,
+                locales=_expect_str_tuple(tbl["locales"], f"{label}.locales", allow_single_str=True) if "locales" in tbl else (),
+                domains=_expect_str_tuple(tbl["domains"], f"{label}.domains", allow_single_str=True) if "domains" in tbl else (),
+                ignore_case=_expect_bool(tbl.get("ignore_case", False), f"{label}.ignore_case"),
+                message=_expect_str(tbl.get("message", ""), f"{label}.message", allow_empty=True),
+            ))
+        return tuple(rules)
+    if isinstance(raw, Mapping):
+        for rule_key, val in raw.items():
+            name = _expect_str(rule_key, "gates.l10n_hygiene.banned_patterns key")
+            label = f"gates.l10n_hygiene.banned_patterns.{name}"
+            if isinstance(val, str):
+                pattern = _expect_raw_str(val, label)
+                try:
+                    re.compile(pattern)
+                except re.error as exc:
+                    raise ConfigError(f"{label} is invalid regex: {exc}") from exc
+                rules.append(BannedPatternRule(name=name, pattern=pattern))
+            elif isinstance(val, Mapping):
+                _reject_unknown_keys(val, allowed - {"name"}, label)
+                if "pattern" not in val:
+                    raise ConfigError(f"{label} requires 'pattern'.")
+                pattern = _expect_raw_str(val["pattern"], f"{label}.pattern")
+                try:
+                    re.compile(pattern)
+                except re.error as exc:
+                    raise ConfigError(f"{label}.pattern is invalid regex: {exc}") from exc
+                rules.append(BannedPatternRule(
+                    name=name,
+                    pattern=pattern,
+                    locales=_expect_str_tuple(val["locales"], f"{label}.locales", allow_single_str=True) if "locales" in val else (),
+                    domains=_expect_str_tuple(val["domains"], f"{label}.domains", allow_single_str=True) if "domains" in val else (),
+                    ignore_case=_expect_bool(val.get("ignore_case", False), f"{label}.ignore_case"),
+                    message=_expect_str(val.get("message", ""), f"{label}.message", allow_empty=True),
+                ))
+            else:
+                raise ConfigError(f"{label} must be a regex string or table.")
+        return tuple(rules)
+    raise ConfigError("'gates.l10n_hygiene.banned_patterns' must be a list of tables or a table.")
+
+
+def _parse_int_tuple(value: Any, label: str, *, min_value: int = 1) -> tuple[int, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"'{label}' must be a list of integers.")
+    return tuple(_expect_int(item, f"{label}[{idx}]", min_value=min_value) for idx, item in enumerate(value))
+
+
 def _parse_font_stacks(raw: Any) -> tuple[tuple[str, ...], ...]:
     if not isinstance(raw, list):
         raise ConfigError("'gates.font_glyphs.font_stacks' must be a list of lists of font paths.")
@@ -415,7 +492,7 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "enabled", "source_dirs", "manifest", "han_only", "allow_key_prefixes",
             "extra_rules", "check_orphan_po_keys", "dynamic_key_patterns",
             "check_hardcoded_cjk", "allowed_cjk_literals", "excluded_cjk_prefixes",
-            "cjk_bridge_files", "scan_scene_and_yaml_for_orphans",
+            "cjk_bridge_files", "scan_scene_and_yaml_for_orphans", "banned_patterns",
         },
         "gates.l10n_hygiene",
     )
@@ -426,11 +503,23 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
         {
             "enabled", "scene_dirs", "theme_files", "max_inline_overrides", "min_font_size",
             "allowlist", "disabled_rules", "extra_rules", "source_dirs", "tokens_file",
-            "theme_facade_files", "style_facade_files", "forbid_inline_colors",
-            "color_allowlist", "check_cs_variations", "forbid_reduced_motion_false",
+            "tokens_files", "theme_facade_files", "style_facade_files", "forbid_inline_colors",
+            "color_allowlist", "color_allowlist_prefixes", "color_denylist",
+            "check_cs_variations", "forbid_reduced_motion_false",
+            "require_empty_panel_variation", "required_variations",
+            "forbid_system_font", "forbid_nested_font_variation",
+            "check_cjk_ttf_import_determinism", "font_import_dirs",
+            "required_font_import_params", "min_bbcode_font_size_px",
+            "min_canvas_draw_string_font_size_px",
         },
         "gates.ui_theme",
     )
+    required_font_import_params: dict[str, str] = {}
+    if "required_font_import_params" in th_tbl:
+        for k, v in _expect_table(th_tbl["required_font_import_params"], "gates.ui_theme.required_font_import_params").items():
+            required_font_import_params[_expect_str(k, "gates.ui_theme.required_font_import_params key")] = _expect_str(
+                v, f"gates.ui_theme.required_font_import_params.{k}"
+            )
 
     ch_en, ch_tbl = _unpack_gate_section(raw, "ui_chrome", default_enabled=False)
     _reject_unknown_keys(
@@ -453,6 +542,13 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "forbid_flat_button_overrides",
             "source_dirs",
             "flat_button_allowlist",
+            "min_edge_visibility_delta",
+            "max_symmetry_diff",
+            "min_ornament_clearance_px",
+            "ornament_luma_delta_threshold",
+            "min_stylebox_border_width",
+            "check_png_import_no_mipmaps",
+            "png_import_dirs",
         },
         "gates.ui_chrome",
     )
@@ -465,7 +561,8 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "max_unwrapped_chars", "extra_rules", "check_modal_input_guards",
             "modal_show_methods", "modal_signature_files", "modal_ticking_tokens",
             "escape_handler_excluded_prefixes", "escape_handler_allowlist",
-            "escape_consumed_patterns",
+            "escape_consumed_patterns", "min_cs_scroll_inner_right_padding",
+            "forbid_raw_create_tween", "tween_facade_files",
         },
         "gates.ui_layout",
     )
@@ -473,9 +570,24 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
     aud_en, aud_tbl = _unpack_gate_section(raw, "audio", default_enabled=False)
     _reject_unknown_keys(
         aud_tbl,
-        {"enabled", "audio_dirs", "manifest_path", "flag_orphans", "max_file_size_bytes", "extra_rules"},
+        {
+            "enabled", "audio_dirs", "manifest_path", "flag_orphans", "max_file_size_bytes", "extra_rules",
+            "check_spectral_quality", "min_spectral_centroid_hz", "max_spectral_centroid_hz",
+            "max_narrowband_ratio", "max_tail_click_delta", "max_loop_seam_rms_diff",
+            "loop_path_patterns", "sha256_ledger_path", "require_all_in_ledger",
+            "check_ffmpeg_lufs", "ffmpeg_bin", "lufs_target_extensions",
+            "min_integrated_lufs", "max_integrated_lufs", "max_true_peak_dbtp",
+            "ffmpeg_missing_behavior",
+        },
         "gates.audio",
     )
+    ffmpeg_missing_behavior = _expect_str(
+        aud_tbl.get("ffmpeg_missing_behavior", "skip"), "gates.audio.ffmpeg_missing_behavior"
+    )
+    if ffmpeg_missing_behavior not in ("skip", "error"):
+        raise ConfigError(
+            f"'gates.audio.ffmpeg_missing_behavior' must be 'skip' or 'error' (got {ffmpeg_missing_behavior!r})."
+        )
 
     fg_en, fg_tbl = _unpack_gate_section(raw, "font_glyphs", default_enabled=False)
     _reject_unknown_keys(fg_tbl, {"enabled", "font_stacks", "locale_dir", "reject_emoji"}, "gates.font_glyphs")
@@ -487,7 +599,8 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "enabled", "presets_path", "required_presets", "required_exclude_tokens",
             "forbid_console_wrapper", "require_company_and_copyright", "artifact_dirs",
             "pck_paths", "forbidden_pck_markers", "forbidden_pck_path_patterns",
-            "scan_artifact_pcks",
+            "scan_artifact_pcks", "check_brand_icons", "ico_paths",
+            "required_ico_sizes", "require_project_godot_icons", "forbid_default_icon_svg",
         },
         "gates.export_hygiene",
     )
@@ -547,6 +660,7 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             excluded_cjk_prefixes=_expect_str_tuple(hyg_tbl["excluded_cjk_prefixes"], "gates.l10n_hygiene.excluded_cjk_prefixes") if "excluded_cjk_prefixes" in hyg_tbl else (),
             cjk_bridge_files=_expect_str_tuple(hyg_tbl["cjk_bridge_files"], "gates.l10n_hygiene.cjk_bridge_files") if "cjk_bridge_files" in hyg_tbl else (),
             scan_scene_and_yaml_for_orphans=_expect_bool(hyg_tbl.get("scan_scene_and_yaml_for_orphans", True), "gates.l10n_hygiene.scan_scene_and_yaml_for_orphans"),
+            banned_patterns=_parse_banned_patterns(hyg_tbl["banned_patterns"]) if "banned_patterns" in hyg_tbl else (),
         ),
         ui_theme=UiThemeConfig(
             enabled=th_en,
@@ -559,12 +673,24 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             extra_rules=_expect_str_tuple(th_tbl["extra_rules"], "gates.ui_theme.extra_rules", allow_single_str=True) if "extra_rules" in th_tbl else (),
             source_dirs=_expect_str_tuple(th_tbl["source_dirs"], "gates.ui_theme.source_dirs", allow_single_str=True) if "source_dirs" in th_tbl else (),
             tokens_file=_expect_optional_str(th_tbl.get("tokens_file"), "gates.ui_theme.tokens_file"),
+            tokens_files=_expect_str_tuple(th_tbl["tokens_files"], "gates.ui_theme.tokens_files", allow_single_str=True) if "tokens_files" in th_tbl else (),
             theme_facade_files=_expect_str_tuple(th_tbl["theme_facade_files"], "gates.ui_theme.theme_facade_files", allow_single_str=True) if "theme_facade_files" in th_tbl else (),
             style_facade_files=_expect_str_tuple(th_tbl["style_facade_files"], "gates.ui_theme.style_facade_files", allow_single_str=True) if "style_facade_files" in th_tbl else (),
             forbid_inline_colors=_expect_bool(th_tbl.get("forbid_inline_colors", False), "gates.ui_theme.forbid_inline_colors"),
             color_allowlist=_expect_str_tuple(th_tbl["color_allowlist"], "gates.ui_theme.color_allowlist") if "color_allowlist" in th_tbl else (),
+            color_allowlist_prefixes=_expect_str_tuple(th_tbl["color_allowlist_prefixes"], "gates.ui_theme.color_allowlist_prefixes") if "color_allowlist_prefixes" in th_tbl else (),
+            color_denylist=_expect_str_tuple(th_tbl["color_denylist"], "gates.ui_theme.color_denylist") if "color_denylist" in th_tbl else (),
             check_cs_variations=_expect_bool(th_tbl.get("check_cs_variations", False), "gates.ui_theme.check_cs_variations"),
             forbid_reduced_motion_false=_expect_bool(th_tbl.get("forbid_reduced_motion_false", False), "gates.ui_theme.forbid_reduced_motion_false"),
+            require_empty_panel_variation=_expect_bool(th_tbl.get("require_empty_panel_variation", False), "gates.ui_theme.require_empty_panel_variation"),
+            required_variations=_expect_str_tuple(th_tbl["required_variations"], "gates.ui_theme.required_variations") if "required_variations" in th_tbl else (),
+            forbid_system_font=_expect_bool(th_tbl.get("forbid_system_font", False), "gates.ui_theme.forbid_system_font"),
+            forbid_nested_font_variation=_expect_bool(th_tbl.get("forbid_nested_font_variation", False), "gates.ui_theme.forbid_nested_font_variation"),
+            check_cjk_ttf_import_determinism=_expect_bool(th_tbl.get("check_cjk_ttf_import_determinism", False), "gates.ui_theme.check_cjk_ttf_import_determinism"),
+            font_import_dirs=_expect_str_tuple(th_tbl["font_import_dirs"], "gates.ui_theme.font_import_dirs", allow_single_str=True) if "font_import_dirs" in th_tbl else (),
+            required_font_import_params=required_font_import_params,
+            min_bbcode_font_size_px=_expect_int(th_tbl["min_bbcode_font_size_px"], "gates.ui_theme.min_bbcode_font_size_px", min_value=1) if "min_bbcode_font_size_px" in th_tbl else None,
+            min_canvas_draw_string_font_size_px=_expect_int(th_tbl["min_canvas_draw_string_font_size_px"], "gates.ui_theme.min_canvas_draw_string_font_size_px", min_value=1) if "min_canvas_draw_string_font_size_px" in th_tbl else None,
         ),
         ui_chrome=UiChromeConfig(
             enabled=ch_en,
@@ -585,6 +711,13 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             forbid_flat_button_overrides=_expect_bool(ch_tbl.get("forbid_flat_button_overrides", False), "gates.ui_chrome.forbid_flat_button_overrides"),
             source_dirs=_expect_str_tuple(ch_tbl["source_dirs"], "gates.ui_chrome.source_dirs", allow_single_str=True) if "source_dirs" in ch_tbl else (),
             flat_button_allowlist=_expect_str_tuple(ch_tbl["flat_button_allowlist"], "gates.ui_chrome.flat_button_allowlist") if "flat_button_allowlist" in ch_tbl else (),
+            min_edge_visibility_delta=_expect_float(ch_tbl["min_edge_visibility_delta"], "gates.ui_chrome.min_edge_visibility_delta", min_value=0.0) if "min_edge_visibility_delta" in ch_tbl else None,
+            max_symmetry_diff=_expect_float(ch_tbl["max_symmetry_diff"], "gates.ui_chrome.max_symmetry_diff", min_value=0.0) if "max_symmetry_diff" in ch_tbl else None,
+            min_ornament_clearance_px=_expect_int(ch_tbl["min_ornament_clearance_px"], "gates.ui_chrome.min_ornament_clearance_px", min_value=0) if "min_ornament_clearance_px" in ch_tbl else None,
+            ornament_luma_delta_threshold=_expect_float(ch_tbl.get("ornament_luma_delta_threshold", 24.0), "gates.ui_chrome.ornament_luma_delta_threshold", min_value=0.0),
+            min_stylebox_border_width=_expect_float(ch_tbl["min_stylebox_border_width"], "gates.ui_chrome.min_stylebox_border_width", min_value=0.0) if "min_stylebox_border_width" in ch_tbl else None,
+            check_png_import_no_mipmaps=_expect_bool(ch_tbl.get("check_png_import_no_mipmaps", False), "gates.ui_chrome.check_png_import_no_mipmaps"),
+            png_import_dirs=_expect_str_tuple(ch_tbl["png_import_dirs"], "gates.ui_chrome.png_import_dirs", allow_single_str=True) if "png_import_dirs" in ch_tbl else (),
         ),
         ui_layout=UiLayoutConfig(
             enabled=lay_en,
@@ -601,6 +734,9 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             escape_handler_excluded_prefixes=_expect_str_tuple(lay_tbl["escape_handler_excluded_prefixes"], "gates.ui_layout.escape_handler_excluded_prefixes") if "escape_handler_excluded_prefixes" in lay_tbl else (),
             escape_handler_allowlist=_expect_str_tuple(lay_tbl["escape_handler_allowlist"], "gates.ui_layout.escape_handler_allowlist") if "escape_handler_allowlist" in lay_tbl else (),
             escape_consumed_patterns=_expect_str_tuple(lay_tbl["escape_consumed_patterns"], "gates.ui_layout.escape_consumed_patterns") if "escape_consumed_patterns" in lay_tbl else ("SetInputAsHandled", "AcceptEvent"),
+            min_cs_scroll_inner_right_padding=_expect_int(lay_tbl["min_cs_scroll_inner_right_padding"], "gates.ui_layout.min_cs_scroll_inner_right_padding", min_value=0) if "min_cs_scroll_inner_right_padding" in lay_tbl else None,
+            forbid_raw_create_tween=_expect_bool(lay_tbl.get("forbid_raw_create_tween", False), "gates.ui_layout.forbid_raw_create_tween"),
+            tween_facade_files=_expect_str_tuple(lay_tbl["tween_facade_files"], "gates.ui_layout.tween_facade_files", allow_single_str=True) if "tween_facade_files" in lay_tbl else (),
         ),
         audio=AudioConfig(
             enabled=aud_en,
@@ -609,6 +745,22 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             flag_orphans=_expect_bool(aud_tbl.get("flag_orphans", False), "gates.audio.flag_orphans"),
             max_file_size_bytes=_expect_int(aud_tbl["max_file_size_bytes"], "gates.audio.max_file_size_bytes", min_value=1) if "max_file_size_bytes" in aud_tbl else None,
             extra_rules=_expect_str_tuple(aud_tbl["extra_rules"], "gates.audio.extra_rules", allow_single_str=True) if "extra_rules" in aud_tbl else (),
+            check_spectral_quality=_expect_bool(aud_tbl.get("check_spectral_quality", False), "gates.audio.check_spectral_quality"),
+            min_spectral_centroid_hz=_expect_float(aud_tbl["min_spectral_centroid_hz"], "gates.audio.min_spectral_centroid_hz", min_value=0.0) if "min_spectral_centroid_hz" in aud_tbl else None,
+            max_spectral_centroid_hz=_expect_float(aud_tbl["max_spectral_centroid_hz"], "gates.audio.max_spectral_centroid_hz", min_value=0.0) if "max_spectral_centroid_hz" in aud_tbl else None,
+            max_narrowband_ratio=_expect_float(aud_tbl["max_narrowband_ratio"], "gates.audio.max_narrowband_ratio", min_value=0.0) if "max_narrowband_ratio" in aud_tbl else None,
+            max_tail_click_delta=_expect_float(aud_tbl["max_tail_click_delta"], "gates.audio.max_tail_click_delta", min_value=0.0) if "max_tail_click_delta" in aud_tbl else None,
+            max_loop_seam_rms_diff=_expect_float(aud_tbl["max_loop_seam_rms_diff"], "gates.audio.max_loop_seam_rms_diff", min_value=0.0) if "max_loop_seam_rms_diff" in aud_tbl else None,
+            loop_path_patterns=_expect_str_tuple(aud_tbl["loop_path_patterns"], "gates.audio.loop_path_patterns") if "loop_path_patterns" in aud_tbl else (),
+            sha256_ledger_path=_expect_optional_str(aud_tbl.get("sha256_ledger_path"), "gates.audio.sha256_ledger_path"),
+            require_all_in_ledger=_expect_bool(aud_tbl.get("require_all_in_ledger", False), "gates.audio.require_all_in_ledger"),
+            check_ffmpeg_lufs=_expect_bool(aud_tbl.get("check_ffmpeg_lufs", False), "gates.audio.check_ffmpeg_lufs"),
+            ffmpeg_bin=_expect_str(aud_tbl.get("ffmpeg_bin", "ffmpeg"), "gates.audio.ffmpeg_bin"),
+            lufs_target_extensions=_expect_str_tuple(aud_tbl["lufs_target_extensions"], "gates.audio.lufs_target_extensions") if "lufs_target_extensions" in aud_tbl else (".ogg", ".wav", ".mp3"),
+            min_integrated_lufs=_expect_float(aud_tbl["min_integrated_lufs"], "gates.audio.min_integrated_lufs") if "min_integrated_lufs" in aud_tbl else None,
+            max_integrated_lufs=_expect_float(aud_tbl["max_integrated_lufs"], "gates.audio.max_integrated_lufs") if "max_integrated_lufs" in aud_tbl else None,
+            max_true_peak_dbtp=_expect_float(aud_tbl["max_true_peak_dbtp"], "gates.audio.max_true_peak_dbtp") if "max_true_peak_dbtp" in aud_tbl else None,
+            ffmpeg_missing_behavior=ffmpeg_missing_behavior,
         ),
         python_tests=_expect_bool(raw.get("python_tests", True), "gates.python_tests"),
         extra=_parse_extra_gates(raw),
@@ -630,6 +782,11 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             forbidden_pck_markers=_expect_str_tuple(eh_tbl["forbidden_pck_markers"], "gates.export_hygiene.forbidden_pck_markers") if "forbidden_pck_markers" in eh_tbl else (),
             forbidden_pck_path_patterns=_expect_str_tuple(eh_tbl["forbidden_pck_path_patterns"], "gates.export_hygiene.forbidden_pck_path_patterns") if "forbidden_pck_path_patterns" in eh_tbl else (),
             scan_artifact_pcks=_expect_bool(eh_tbl.get("scan_artifact_pcks", True), "gates.export_hygiene.scan_artifact_pcks"),
+            check_brand_icons=_expect_bool(eh_tbl.get("check_brand_icons", False), "gates.export_hygiene.check_brand_icons"),
+            ico_paths=_expect_str_tuple(eh_tbl["ico_paths"], "gates.export_hygiene.ico_paths", allow_single_str=True) if "ico_paths" in eh_tbl else (),
+            required_ico_sizes=_parse_int_tuple(eh_tbl["required_ico_sizes"], "gates.export_hygiene.required_ico_sizes", min_value=1) if "required_ico_sizes" in eh_tbl else (16, 32, 48, 256),
+            require_project_godot_icons=_expect_bool(eh_tbl.get("require_project_godot_icons", False), "gates.export_hygiene.require_project_godot_icons"),
+            forbid_default_icon_svg=_expect_bool(eh_tbl.get("forbid_default_icon_svg", True), "gates.export_hygiene.forbid_default_icon_svg"),
         ),
         docs=DocsGateSectionConfig(
             enabled=doc_en,
@@ -737,6 +894,60 @@ def _parse_release(raw: Mapping[str, Any]) -> ReleaseConfig:
     )
 
 
+def _parse_suites(raw: Mapping[str, Any]) -> dict[str, SuiteConfig]:
+    suites: dict[str, SuiteConfig] = {}
+    allowed = {
+        "category", "filter", "project", "command", "configuration", "no_build",
+        "env", "out_dir", "report_dir_env", "expected_files", "timeout",
+        "verify_trx", "description",
+    }
+    for suite_key, suite_raw in raw.items():
+        name = _expect_str(suite_key, "suites key")
+        label = f"suites.{name}"
+        tbl = _expect_table(suite_raw, label)
+        _reject_unknown_keys(tbl, allowed, label)
+        category = _expect_str(tbl.get("category", ""), f"{label}.category", allow_empty=True)
+        filter_expr = _expect_str(tbl.get("filter", ""), f"{label}.filter", allow_empty=True)
+        command = _expect_command_argv(tbl["command"], f"{label}.command") if "command" in tbl else ()
+        if not (category or filter_expr or command):
+            raise ConfigError(f"[{label}] requires at least one of 'category', 'filter', or 'command'.")
+        if command and (category or filter_expr):
+            raise ConfigError(f"[{label}] cannot combine 'command' with 'category' or 'filter'.")
+        env_map: dict[str, str] = {}
+        if "env" in tbl:
+            for ek, ev in _expect_table(tbl["env"], f"{label}.env").items():
+                env_map[_expect_str(ek, f"{label}.env key")] = _expect_raw_str(ev, f"{label}.env.{ek}", allow_empty=True)
+        expected_files = (
+            _expect_str_tuple(tbl["expected_files"], f"{label}.expected_files", allow_single_str=True)
+            if "expected_files" in tbl
+            else ()
+        )
+        for ef_idx, ef_raw in enumerate(expected_files):
+            ef_norm = ef_raw.replace("\\", "/")
+            ef_path = Path(ef_norm)
+            if ef_path.is_absolute() or ef_norm.startswith("/") or ".." in ef_path.parts or not ef_norm.strip():
+                raise ConfigError(
+                    f"[{label}.expected_files[{ef_idx}]] must be a contained relative path inside out_dir (got {ef_raw!r})."
+                )
+        suites[name] = SuiteConfig(
+            name=name,
+            category=category,
+            filter=filter_expr,
+            project=_expect_optional_str(tbl.get("project"), f"{label}.project"),
+            command=command,
+            configuration=_expect_str(tbl.get("configuration", "Release"), f"{label}.configuration"),
+            no_build=_expect_bool(tbl.get("no_build", False), f"{label}.no_build"),
+            env=env_map,
+            out_dir=_expect_optional_str(tbl.get("out_dir"), f"{label}.out_dir"),
+            report_dir_env=_expect_optional_str(tbl.get("report_dir_env"), f"{label}.report_dir_env"),
+            expected_files=expected_files,
+            timeout=_expect_int(tbl.get("timeout", 300), f"{label}.timeout", min_value=1),
+            verify_trx=_expect_bool(tbl.get("verify_trx", True), f"{label}.verify_trx"),
+            description=_expect_str(tbl.get("description", ""), f"{label}.description", allow_empty=True),
+        )
+    return suites
+
+
 def parse_config_dict(
     data: Mapping[str, Any],
     *,
@@ -744,7 +955,7 @@ def parse_config_dict(
     config_path: Path | None = None,
 ) -> GameToolsConfig:
     """Validate a parsed ``game_tools.toml`` mapping and construct a typed ``GameToolsConfig``."""
-    _reject_unknown_keys(data, {"project", "paths", "gates", "export", "release", "check"}, "root")
+    _reject_unknown_keys(data, {"project", "paths", "gates", "export", "release", "check", "suites"}, "root")
     if "project" not in data:
         raise ConfigError("game_tools.toml requires a [project] section.")
     project = _parse_project(_expect_table(data["project"], "project"))
@@ -753,6 +964,7 @@ def parse_config_dict(
     export_cfg = _parse_export(_expect_table(data.get("export", {}), "export"))
     release_cfg = _parse_release(_expect_table(data.get("release", {}), "release"))
     check_cfg = _parse_check(_expect_table(data.get("check", {}), "check"))
+    suites = _parse_suites(_expect_table(data.get("suites", {}), "suites"))
     return GameToolsConfig(
         root=root.resolve(),
         config_path=config_path.resolve() if config_path is not None else None,
@@ -762,6 +974,7 @@ def parse_config_dict(
         export=export_cfg,
         release=release_cfg,
         check=check_cfg,
+        suites=suites,
     )
 
 

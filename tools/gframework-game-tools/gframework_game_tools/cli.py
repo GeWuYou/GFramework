@@ -73,6 +73,17 @@ def build_parser() -> argparse.ArgumentParser:
     tst.add_argument("--parallel", action="store_true", help="run Python tool test modules concurrently")
     tst.add_argument("--timeout", type=int, default=300)
 
+    rs = sub.add_parser("run-suite", help="run or list declarative test/simulation suites configured under [suites.<name>]")
+    rs.add_argument("suite_name", nargs="?", default=None, help="configured suite name under [suites.<name>]")
+    rs.add_argument("--list", dest="list_suites", action="store_true", help="list configured suites")
+    rs.add_argument("--out-dir", type=Path, default=None, help="override suite report output directory")
+    rs_build_grp = rs.add_mutually_exclusive_group()
+    rs_build_grp.add_argument("--no-build", dest="no_build", action="store_true", default=None, help="skip building before running NUnit suite")
+    rs_build_grp.add_argument("--build", dest="no_build", action="store_false", help="force building before running NUnit suite (overrides suite no_build = true)")
+    rs.add_argument("--env", action="append", dest="env_pairs", default=None, help="extra KEY=VALUE env override (repeatable)")
+    rs.add_argument("--timeout", type=int, default=None)
+    rs.add_argument("--json", action="store_true")
+
     sm = sub.add_parser("smoke", help="run headless smoke or isolated Xvfb capture")
     sm.add_argument("--capture", type=Path, default=None)
     sm.add_argument("--capture-dir", type=Path, default=None)
@@ -557,6 +568,26 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             report_dir_env=args.report_dir_env,
             no_build=args.no_build,
             parallel=args.parallel,
+        )
+    if cmd == "run-suite":
+        env_overrides: dict[str, str] = {}
+        for pair in args.env_pairs or ():
+            if "=" not in pair:
+                raise ToolError(f"Invalid --env entry {pair!r}; expected KEY=VALUE.")
+            k, v = pair.split("=", 1)
+            k = k.strip()
+            if not k:
+                raise ToolError(f"Invalid --env entry {pair!r}; key must not be empty.")
+            env_overrides[k] = v
+        return dev_cli.run_suite(
+            cfg,
+            args.suite_name,
+            list_only=args.list_suites,
+            as_json=args.json,
+            out_dir=args.out_dir,
+            timeout=args.timeout,
+            no_build=args.no_build,
+            env_overrides=env_overrides or None,
         )
     if cmd == "import":
         return dev_cli.run_import(cfg, args.timeout)

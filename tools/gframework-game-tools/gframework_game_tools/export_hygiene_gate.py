@@ -1,7 +1,7 @@
 # Copyright (c) 2025-2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pure-stdlib export presets, artifact leak, and GDPC v2/v3/v4 .pck forensic hygiene gate (EXP001..EXP003)."""
+"""Pure-stdlib export presets, artifact leak, GDPC .pck forensic, and Windows .ico/brand-icon gate (EXP001..EXP004)."""
 from __future__ import annotations
 
 import argparse
@@ -24,6 +24,8 @@ _MAX_REPORTED_CULPRITS = 4
 _PRESET_HEADER_RE = re.compile(r"^\[preset\.(\d+)\]\s*$")
 _PRESET_OPTIONS_RE = re.compile(r"^\[preset\.(\d+)\.options\]\s*$")
 _QUOTED_VALUE_RE = re.compile(r'^"([^"]*)"$')
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+_DEFAULT_ICO_SIZES: tuple[int, ...] = (16, 32, 48, 256)
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,12 @@ class ExportHygieneConfig:
     forbidden_pck_markers: tuple[str, ...] = ()
     forbidden_pck_path_patterns: tuple[str, ...] = ()
     scan_artifact_pcks: bool = True
+    # Optional EXP004 Windows .ico multi-frame resolution & project.godot brand-icon checks
+    check_brand_icons: bool = False
+    ico_paths: tuple[str, ...] = ()
+    required_ico_sizes: tuple[int, ...] = _DEFAULT_ICO_SIZES
+    require_project_godot_icons: bool = False
+    forbid_default_icon_svg: bool = True
 
 
 def _iter_gdpc_entry_spans(pck_bytes: bytes) -> list[tuple[str, int, int, bool]] | None:
@@ -375,11 +383,233 @@ def _check_pck_file(
     return len(spans)
 
 
+_VALID_BMP_HEADER_SIZES: frozenset[int] = frozenset({40, 52, 56, 108, 124})
+_VALID_BMP_BPPS: frozenset[int] = frozenset({1, 4, 8, 16, 24, 32})
+_VALID_PNG_BIT_DEPTHS: frozenset[int] = frozenset({1, 2, 4, 8, 16})
+_VALID_PNG_COLOR_TYPES: frozenset[int] = frozenset({0, 2, 3, 4, 6})
+
+
+def _parse_ico_png_frame(payload: bytes) -> tuple[int, int] | None:
+    if len(payload) < 33 or payload[:8] != _PNG_SIG:
+        return None
+    pos = 8
+    png_w = png_h = 0
+    seen_ihdr = seen_idat = seen_iend = False
+    while pos + 12 <= len(payload):
+        chunk_len = struct.unpack_from(">I", payload, pos)[0]
+        chunk_type = payload[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + chunk_len
+        if data_end + 4 > len(payload):
+            return None
+        if chunk_type == b"IHDR":
+            if seen_ihdr or chunk_len != 13:
+                return None
+            png_w, png_h, bit_depth, color_type = struct.unpack_from(">IIBB", payload, data_start)
+            if png_w <= 0 or png_h <= 0 or bit_depth not in _VALID_PNG_BIT_DEPTHS or color_type not in _VALID_PNG_COLOR_TYPES:
+                return None
+            seen_ihdr = True
+        elif chunk_type == b"IDAT":
+            if not seen_ihdr:
+                return None
+            seen_idat = True
+        elif chunk_type == b"IEND":
+            if chunk_len != 0 or not seen_ihdr:
+                return None
+            seen_iend = True
+            break
+        pos = data_end + 4
+    if not (seen_ihdr and seen_idat and seen_iend):
+        return None
+    return int(png_w), int(png_h)
+
+
+def _parse_ico_bmp_frame(payload: bytes) -> tuple[int, int] | None:
+    if len(payload) < 40:
+        return None
+    bi_size, bi_width, bi_height, bi_planes, bi_bpp, bi_compression = struct.unpack_from("<IiiHHI", payload, 0)
+    if bi_size not in _VALID_BMP_HEADER_SIZES or bi_size > len(payload):
+        return None
+    if bi_width <= 0 or bi_height == 0 or (abs(bi_height) % 2) != 0:
+        return None
+    if bi_planes != 1 or bi_bpp not in _VALID_BMP_BPPS:
+        return None
+    frame_h = abs(bi_height) // 2
+    if frame_h <= 0:
+        return None
+    if bi_compression == 0:
+        # Uncompressed BI_RGB frame must hold at least the XOR pixel bitmap bytes
+        xor_row_bytes = ((bi_width * bi_bpp + 31) // 32) * 4
+        if len(payload) < bi_size + (xor_row_bytes * frame_h):
+            return None
+    return int(bi_width), int(frame_h)
+
+
+def parse_ico_resolutions(ico_bytes: bytes) -> list[tuple[int, int]] | None:
+    """Parse a Windows .ico binary container into ``[(width, height), ...]`` frame dimensions.
+
+    Validates each embedded PNG or BMP/DIB frame structure and returns ``None`` when the header,
+    directory span, or any frame payload is malformed, unknown, or truncated.
+    """
+    if len(ico_bytes) < 6:
+        return None
+    reserved, img_type, count = struct.unpack_from("<HHH", ico_bytes, 0)
+    if reserved != 0 or img_type != 1 or count == 0:
+        return None
+    dir_end = 6 + count * 16
+    if dir_end > len(ico_bytes):
+        return None
+    frames: list[tuple[int, int]] = []
+    for idx in range(count):
+        off = 6 + idx * 16
+        _w_byte, _h_byte, _colors, _res, _planes, _bpp, size_bytes, img_offset = struct.unpack_from(
+            "<BBBBHHII", ico_bytes, off
+        )
+        if size_bytes == 0 or img_offset < dir_end or img_offset + size_bytes > len(ico_bytes):
+            return None
+        payload = ico_bytes[img_offset : img_offset + size_bytes]
+        dims = _parse_ico_png_frame(payload) if payload[:8] == _PNG_SIG else _parse_ico_bmp_frame(payload)
+        if dims is None:
+            return None
+        frames.append(dims)
+    return frames
+
+
+def _resolve_res_path(root: Path, godot_project_dir: str, raw_val: str) -> tuple[str, Path]:
+    cleaned = raw_val.strip().replace("\\", "/")
+    if cleaned.startswith("res://"):
+        sub = cleaned[len("res://") :].lstrip("/")
+        gdir = godot_project_dir.strip().replace("\\", "/").strip("/")
+        rel = f"{gdir}/{sub}" if (gdir and gdir != ".") else sub
+        return rel, root / rel
+    raw_path = Path(cleaned)
+    if raw_path.is_absolute():
+        resolved_root = root.resolve()
+        resolved_target = raw_path.resolve()
+        display = (
+            resolved_target.relative_to(resolved_root).as_posix()
+            if resolved_target.is_relative_to(resolved_root)
+            else str(raw_path)
+        )
+        return display, raw_path
+    rel = cleaned.lstrip("/")
+    return rel, root / rel
+
+
+def _parse_project_godot_application(project_file: Path) -> dict[str, tuple[int, str]]:
+    out: dict[str, tuple[int, str]] = {}
+    in_app = False
+    for line_no, raw in enumerate(project_file.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+        s = raw.strip()
+        if not s or s.startswith(";"):
+            continue
+        if s.startswith("["):
+            in_app = s == "[application]"
+            continue
+        if in_app and "=" in s:
+            k, v = s.split("=", 1)
+            out[k.strip()] = (line_no, _unquote(v.strip()))
+    return out
+
+
+def _check_brand_icons(
+    root: Path,
+    cfg: ExportHygieneConfig,
+    diags: list[ExportHygieneDiagnostic],
+) -> int:
+    should_run = bool(cfg.check_brand_icons or cfg.ico_paths or cfg.require_project_godot_icons)
+    if not should_run:
+        return 0
+
+    ico_candidates: list[tuple[str, Path]] = []
+    seen_icos: set[Path] = set()
+
+    def add_ico(rel: str, path: Path) -> None:
+        resolved = path.resolve()
+        if resolved not in seen_icos:
+            seen_icos.add(resolved)
+            ico_candidates.append((rel, resolved))
+
+    for raw_ico in cfg.ico_paths:
+        rel, p = _resolve_res_path(root, cfg.godot_project_dir, raw_ico)
+        add_ico(rel, p)
+
+    # Check project.godot [application] icons when requested or when discovering brand icons
+    proj_rel = f"{cfg.godot_project_dir.rstrip('/')}/project.godot"
+    proj_file = root / proj_rel
+    if cfg.require_project_godot_icons or cfg.check_brand_icons:
+        if not proj_file.is_file():
+            if cfg.require_project_godot_icons:
+                diags.append(ExportHygieneDiagnostic(proj_rel, 1, "EXP004", f"Missing project.godot for brand icon check: '{proj_rel}'."))
+        else:
+            app_props = _parse_project_godot_application(proj_file)
+            for key in ("config/icon", "config/windows_native_icon"):
+                entry = app_props.get(key)
+                if entry is None or not entry[1]:
+                    if cfg.require_project_godot_icons:
+                        diags.append(ExportHygieneDiagnostic(proj_rel, 1, "EXP004", f"project.godot [application] must define non-empty '{key}'."))
+                    continue
+                ln, val = entry
+                if cfg.forbid_default_icon_svg and val.strip().lower() in ("res://icon.svg", "icon.svg"):
+                    diags.append(ExportHygieneDiagnostic(
+                        proj_rel,
+                        ln,
+                        "EXP004",
+                        f"project.godot '{key}' still references default placeholder '{val}'; configure a custom brand icon.",
+                    ))
+                asset_rel, asset_path = _resolve_res_path(root, cfg.godot_project_dir, val)
+                if not asset_path.is_file():
+                    diags.append(ExportHygieneDiagnostic(
+                        proj_rel,
+                        ln,
+                        "EXP004",
+                        f"project.godot '{key}' references missing icon file '{asset_rel}'.",
+                    ))
+                elif key == "config/windows_native_icon" or asset_path.suffix.lower() == ".ico":
+                    add_ico(asset_rel, asset_path)
+
+    # Also discover application/icon from export_presets.cfg Windows presets when check_brand_icons is active
+    if cfg.check_brand_icons and not cfg.ico_paths:
+        rel_presets = cfg.presets_path or f"{cfg.godot_project_dir.rstrip('/')}/export_presets.cfg"
+        presets_file = Path(rel_presets) if Path(rel_presets).is_absolute() else (root / rel_presets)
+        if presets_file.is_file():
+            presets = _parse_export_presets(presets_file.read_text(encoding="utf-8", errors="replace"))
+            for info in presets.values():
+                opts = info.get("options")
+                if isinstance(opts, dict) and "application/icon" in opts:
+                    raw_val = _unquote(str(opts["application/icon"]))
+                    if raw_val.lower().endswith(".ico"):
+                        asset_rel, asset_path = _resolve_res_path(root, cfg.godot_project_dir, raw_val)
+                        add_ico(asset_rel, asset_path)
+
+    checked_icos = 0
+    for rel, ico_path in ico_candidates:
+        if not ico_path.is_file():
+            diags.append(ExportHygieneDiagnostic(rel, 1, "EXP004", f"Configured Windows .ico file not found: '{rel}'."))
+            continue
+        checked_icos += 1
+        frames = parse_ico_resolutions(ico_path.read_bytes())
+        if frames is None:
+            diags.append(ExportHygieneDiagnostic(rel, 1, "EXP004", f"Invalid or truncated Windows .ico binary header: '{rel}'."))
+            continue
+        found_square = {w for w, h in frames if w == h}
+        missing = [s for s in cfg.required_ico_sizes if s not in found_square]
+        if missing:
+            dims_str = ", ".join(f"{w}x{h}" for w, h in frames)
+            diags.append(ExportHygieneDiagnostic(
+                rel,
+                1,
+                "EXP004",
+                f"Windows .ico '{rel}' is missing required frame resolution(s) {missing} (found: {dims_str}).",
+            ))
+    return checked_icos
+
+
 def check_export_hygiene(
     root: Path,
     config: ExportHygieneConfig | None = None,
 ) -> tuple[list[ExportHygieneDiagnostic], dict[str, int]]:
-    """Run EXP001 (export_presets.cfg), EXP002 (forbidden export artifacts), and EXP003 (GDPC .pck leak) checks."""
+    """Run EXP001 (export_presets.cfg), EXP002 (artifacts), EXP003 (GDPC .pck), and optional EXP004 (.ico/brand icons)."""
     cfg = config or ExportHygieneConfig()
     resolved_root = root.resolve()
     diags: list[ExportHygieneDiagnostic] = []
@@ -448,12 +678,15 @@ def check_export_hygiene(
     for pck in discovered_pcks:
         pck_entries_scanned += _check_pck_file(resolved_root, pck, cfg, diags)
 
+    icos_checked = _check_brand_icons(resolved_root, cfg, diags)
+
     diags = sorted(set(diags), key=lambda d: (d.path, d.line, d.code, d.message))
     stats = {
         "presetsChecked": presets_checked,
         "artifactDirsScanned": artifact_dirs_scanned,
         "pckArchivesScanned": len(discovered_pcks),
         "pckEntriesScanned": pck_entries_scanned,
+        "icoFilesChecked": icos_checked,
     }
     return diags, stats
 

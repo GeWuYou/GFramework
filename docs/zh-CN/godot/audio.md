@@ -3,7 +3,7 @@ title: "Godot 音频服务与程序化音效"
 description: "用 GodotAudioService 管理分组声道池、多变体清单、程序化 SFX 与 2D 空间衰减，配合 GodotUiAudioBinder 自动绑定按钮悬停/焦点/点击音效并与 GodotAudioSettings 联动。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
+key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
 difficulty: "intermediate"
 ---
 
@@ -111,6 +111,7 @@ public partial class GameAudioHost : GodotAudioService
 - 播放时直接调用 `PlayCue("WeaponFire")`（或通过引擎无关接口 `IAudioCuePlayer.PlaySfx("WeaponFire", options)`），系统会自动执行无连续重复洗牌、音高/音量抖动与限流。
 - 切场或跳过过场时，可调用 `FadeOutVoiceGroup(AudioVoiceGroups.Combat, fadeSeconds: 0.25f)` 平滑淡出仍在响的声道组（含匹配的 2D 空间声道），避免突然截断产生爆音。
 - 切换 BGM 支持 `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` 默认等功率交叉淡入淡出，也支持 `BgmTransitionMode.FadeOutGapFadeIn` 三拍式“淡出 → 留白 → 淡入”过渡。
+- **同帧去重、多声道环境音与播放遥测**：通过 `AudioCueFrameDeduplicator` 合并同一帧内重复触发的同类音效，通过 `AudioAmbientChannelManager`（`AudioTrackGainMode`）独立混音多轨环境音，通过 `Spatial2DPoolMode` 控制 2D 空间声道策略，并借助 `AudioPlaybackHistoryBuffer`（`AudioPlaybackRecord`、`AudioVoiceDispatchedEventArgs`）在无头测试中断言播放历史。
 
 ## 程序化合成与资源回退 {#procedural-sfx}
 

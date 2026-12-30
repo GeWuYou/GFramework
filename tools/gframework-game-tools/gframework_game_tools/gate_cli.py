@@ -304,6 +304,8 @@ def run_check_l10n_hygiene(
         or bool(hyg.manifest)
         or bool(cfg.gates.localization.manifest)
         or cfg.paths.localization_manifest_explicit
+        or hyg.check_orphan_po_keys
+        or bool(hyg.banned_patterns)
     )
     manifest_path = (
         (manifest if manifest.is_absolute() else cfg.root / manifest).resolve()
@@ -326,6 +328,7 @@ def run_check_l10n_hygiene(
         "excluded_cjk_prefixes": hyg.excluded_cjk_prefixes,
         "cjk_bridge_files": hyg.cjk_bridge_files,
         "scan_scene_and_yaml_for_orphans": hyg.scan_scene_and_yaml_for_orphans,
+        "banned_patterns": hyg.banned_patterns,
     }
     if hyg.allow_key_prefixes:
         kwargs["allow_key_prefixes"] = hyg.allow_key_prefixes
@@ -364,12 +367,24 @@ def run_check_ui_theme(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         min_font_size_px=th.min_font_size,
         source_dirs=th.source_dirs,
         tokens_file=th.tokens_file,
+        tokens_files=th.tokens_files,
         theme_facade_files=th.theme_facade_files,
         style_facade_files=th.style_facade_files,
         forbid_inline_colors=th.forbid_inline_colors,
         color_allowlist=th.color_allowlist,
+        color_allowlist_prefixes=th.color_allowlist_prefixes,
+        color_denylist=th.color_denylist,
         check_cs_variations=th.check_cs_variations,
         forbid_reduced_motion_false=th.forbid_reduced_motion_false,
+        require_empty_panel_variation=th.require_empty_panel_variation,
+        required_variations=th.required_variations,
+        forbid_system_font=th.forbid_system_font,
+        forbid_nested_font_variation=th.forbid_nested_font_variation,
+        check_cjk_ttf_import_determinism=th.check_cjk_ttf_import_determinism,
+        font_import_dirs=th.font_import_dirs,
+        required_font_import_params=th.required_font_import_params,
+        min_bbcode_font_size_px=th.min_bbcode_font_size_px,
+        min_canvas_draw_string_font_size_px=th.min_canvas_draw_string_font_size_px,
     )
     extra_rule_fns = load_extra_rules(cfg.root, th.extra_rules)
     diags, stats = ui_theme_gate.check_ui_theme_gate(cfg.root, theme_cfg, extra_rules=extra_rule_fns or None)
@@ -438,6 +453,13 @@ def run_check_ui_chrome(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
             forbid_flat_button_overrides=ch.forbid_flat_button_overrides,
             source_dirs=ch.source_dirs,
             flat_button_allowlist=ch.flat_button_allowlist,
+            min_edge_visibility_delta=ch.min_edge_visibility_delta,
+            max_symmetry_diff=ch.max_symmetry_diff,
+            min_ornament_clearance_px=ch.min_ornament_clearance_px,
+            ornament_luma_delta_threshold=ch.ornament_luma_delta_threshold,
+            min_stylebox_border_width=ch.min_stylebox_border_width,
+            check_png_import_no_mipmaps=ch.check_png_import_no_mipmaps,
+            png_import_dirs=ch.png_import_dirs,
         )
         extra_rule_fns = load_extra_rules(cfg.root, ch.extra_rules)
         diags, stats = ui_chrome_gate.check_ui_chrome_gate(cfg.root, gate_cfg, extra_rules=extra_rule_fns or None)
@@ -482,6 +504,9 @@ def run_check_ui_layout(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         escape_handler_excluded_prefixes=lay.escape_handler_excluded_prefixes,
         escape_handler_allowlist=lay.escape_handler_allowlist,
         escape_consumed_patterns=lay.escape_consumed_patterns,
+        min_cs_scroll_inner_right_padding=lay.min_cs_scroll_inner_right_padding,
+        forbid_raw_create_tween=lay.forbid_raw_create_tween,
+        tween_facade_files=lay.tween_facade_files,
     )
     extra_rule_fns = load_extra_rules(cfg.root, lay.extra_rules)
     diags, stats = ui_layout_guards.check_ui_layout_guards(cfg.root, layout_cfg, extra_rules=extra_rule_fns or None)
@@ -513,6 +538,22 @@ def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         "godot_project_dir": cfg.project.godot_project_dir,
         "manifest_path": aud.manifest_path,
         "flag_orphan_files": aud.flag_orphans,
+        "check_spectral_quality": aud.check_spectral_quality,
+        "min_spectral_centroid_hz": aud.min_spectral_centroid_hz,
+        "max_spectral_centroid_hz": aud.max_spectral_centroid_hz,
+        "max_narrowband_ratio": aud.max_narrowband_ratio,
+        "max_tail_click_delta": aud.max_tail_click_delta,
+        "max_loop_seam_rms_diff": aud.max_loop_seam_rms_diff,
+        "loop_path_patterns": aud.loop_path_patterns,
+        "sha256_ledger_path": aud.sha256_ledger_path,
+        "require_all_in_ledger": aud.require_all_in_ledger,
+        "check_ffmpeg_lufs": aud.check_ffmpeg_lufs,
+        "ffmpeg_bin": aud.ffmpeg_bin,
+        "lufs_target_extensions": aud.lufs_target_extensions,
+        "min_integrated_lufs": aud.min_integrated_lufs,
+        "max_integrated_lufs": aud.max_integrated_lufs,
+        "max_true_peak_dbtp": aud.max_true_peak_dbtp,
+        "ffmpeg_missing_behavior": aud.ffmpeg_missing_behavior,
     }
     if aud.max_file_size_bytes is not None:
         kwargs["max_file_size_bytes"] = aud.max_file_size_bytes
@@ -632,6 +673,11 @@ def run_check_export_hygiene(
             forbidden_pck_path_patterns or (eh.forbidden_pck_path_patterns if eh is not None else ())
         ),
         scan_artifact_pcks=eh.scan_artifact_pcks if eh is not None else True,
+        check_brand_icons=eh.check_brand_icons if eh is not None else False,
+        ico_paths=eh.ico_paths if eh is not None else (),
+        required_ico_sizes=eh.required_ico_sizes if eh is not None else (16, 32, 48, 256),
+        require_project_godot_icons=eh.require_project_godot_icons if eh is not None else False,
+        forbid_default_icon_svg=eh.forbid_default_icon_svg if eh is not None else True,
     )
     diags, stats = export_hygiene_gate.check_export_hygiene(effective_root, gate_cfg)
     if as_json:

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Static Godot .tscn and C# UI layout safety guards (UIL001..UIL004, stdlib-only)."""
+"""Static Godot .tscn and C# UI layout safety guards (UIL001..UIL006, UIM001..UIM003, stdlib-only)."""
 from __future__ import annotations
 
 import argparse
@@ -42,6 +42,22 @@ _METHOD_HEADER_RE = re.compile(
     r"[A-Za-z_][\w<>,.\[\]?]*\s+([A-Za-z_]\w*)\s*\("
 )
 _CONTROL_KEYWORDS = frozenset({"if", "for", "foreach", "while", "switch", "catch", "using", "lock"})
+_SCROLL_CLASS_RE = re.compile(r"\bScrollContainer\b")
+_MARGIN_CLASS_RE = re.compile(r"\bMarginContainer\b")
+_SCROLL_INHERIT_RE = re.compile(r"\bclass\s+[A-Za-z_]\w*\s*:\s*ScrollContainer\b")
+_SCROLL_DECL_RE = re.compile(
+    r"(?:\bScrollContainer\??\s+([A-Za-z_]\w*)\b|\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+ScrollContainer\b)"
+)
+_MARGIN_DECL_RE = re.compile(
+    r"(?:\bMarginContainer\??\s+([A-Za-z_]\w*)\b|\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+MarginContainer\b)"
+)
+_ADD_CHILD_CALL_RE = re.compile(
+    r"(?:(?P<parent>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*)?AddChild\s*\(\s*(?P<child>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*[,)]"
+)
+_MARGIN_RIGHT_RECV_CALL_RE = re.compile(
+    r'\b(?P<recv>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
+)
+_RAW_CREATE_TWEEN_RE = re.compile(r"\bCreateTween\s*\(")
 
 
 @dataclass(frozen=True)
@@ -56,7 +72,7 @@ class UiLayoutDiagnostic:
 
 @dataclass(frozen=True)
 class UiLayoutGuardConfig:
-    """Configuration for UIL001..UIL004 layout and optional UIM001..UIM003 modal/input guards."""
+    """Configuration for UIL001..UIL006 layout and optional UIM001..UIM003 modal/input guards."""
 
     scene_dirs: tuple[str, ...] = ("game",)
     source_dirs: tuple[str, ...] = ("game",)
@@ -71,6 +87,10 @@ class UiLayoutGuardConfig:
     escape_handler_excluded_prefixes: tuple[str, ...] = ()
     escape_handler_allowlist: tuple[str, ...] = ()
     escape_consumed_patterns: tuple[str, ...] = ("SetInputAsHandled", "AcceptEvent")
+    # Optional additive UIL005..UIL006 guards (all disabled by default)
+    min_cs_scroll_inner_right_padding: int | None = None
+    forbid_raw_create_tween: bool = False
+    tween_facade_files: tuple[str, ...] = ()
 
 
 UiLayoutRuleFn = Callable[[Path, UiLayoutGuardConfig], Iterable[UiLayoutDiagnostic]]
@@ -409,6 +429,61 @@ def _scan_cs_file(
     if cfg is not None and cfg.check_modal_input_guards:
         _scan_cs_modal_input_guards(rel, raw, clean, cfg, diags)
 
+    # UIL005: C# ScrollContainer inner MarginContainer right-padding scanner (receiver-scoped)
+    if cfg is not None and cfg.min_cs_scroll_inner_right_padding is not None:
+        if _SCROLL_CLASS_RE.search(clean) and _MARGIN_CLASS_RE.search(clean):
+            scroll_vars = {
+                m.group(1) or m.group(2)
+                for m in _SCROLL_DECL_RE.finditer(clean)
+                if (m.group(1) or m.group(2))
+            }
+            margin_vars = {
+                m.group(1) or m.group(2)
+                for m in _MARGIN_DECL_RE.finditer(clean)
+                if (m.group(1) or m.group(2))
+            }
+            inherits_scroll = bool(_SCROLL_INHERIT_RE.search(clean))
+            inner_margin_vars: set[str] = set()
+            for am in _ADD_CHILD_CALL_RE.finditer(clean):
+                raw_parent, raw_child = am.group("parent"), am.group("child")
+                parent_leaf = raw_parent.rsplit(".", 1)[-1] if raw_parent else None
+                child_leaf = raw_child.rsplit(".", 1)[-1]
+                if child_leaf not in margin_vars:
+                    continue
+                if parent_leaf in scroll_vars or (inherits_scroll and raw_parent in (None, "this")):
+                    inner_margin_vars.add(child_leaf)
+            if inner_margin_vars:
+                for match in _MARGIN_RIGHT_RECV_CALL_RE.finditer(clean):
+                    recv = match.group("recv").rsplit(".", 1)[-1]
+                    if recv not in inner_margin_vars:
+                        continue
+                    pad = int(match.group(2))
+                    if pad < cfg.min_cs_scroll_inner_right_padding:
+                        line_no = clean.count("\n", 0, match.start()) + 1
+                        if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+                            continue
+                        diags.append(UiLayoutDiagnostic(
+                            rel,
+                            line_no,
+                            "UIL005",
+                            f"ScrollContainer inner MarginContainer '{recv}' margin_right ({pad}px) is below minimum {cfg.min_cs_scroll_inner_right_padding}px (scrollbar clearance).",
+                        ))
+
+    # UIL006: Raw CreateTween() guard outside configured UI motion facade files (ignoring string literals)
+    if cfg is not None and cfg.forbid_raw_create_tween:
+        if rel not in set(cfg.tween_facade_files):
+            code_no_strings = _strip_cs_string_literals(clean)
+            for match in _RAW_CREATE_TWEEN_RE.finditer(code_no_strings):
+                line_no = code_no_strings.count("\n", 0, match.start()) + 1
+                if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+                    continue
+                diags.append(UiLayoutDiagnostic(
+                    rel,
+                    line_no,
+                    "UIL006",
+                    "Raw CreateTween() forbidden outside configured UI motion facade; route through pause/reduced-motion facade.",
+                ))
+
 
 def check_ui_layout_guards(
     root: Path,
@@ -416,7 +491,7 @@ def check_ui_layout_guards(
     *,
     extra_rules: Mapping[str, UiLayoutRuleFn] | Sequence[UiLayoutRuleFn] | None = None,
 ) -> tuple[list[UiLayoutDiagnostic], dict[str, int]]:
-    """Run UIL001..UIL004 static Godot scene and C# UI layout safety guards plus custom rules."""
+    """Run UIL001..UIL006 static Godot scene and C# UI layout safety guards, optional UIM001..UIM003, plus custom rules."""
     cfg = config or UiLayoutGuardConfig()
     diags: list[UiLayoutDiagnostic] = []
     scenes_scanned = 0

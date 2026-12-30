@@ -3,7 +3,7 @@ title: "运行时性能监控与诊断包导出"
 description: "面向生产环境与玩家反馈排查的低消耗运行时帧性能监控、看门狗告警与自包含 ZIP 诊断包导出。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
 host: "any-dotnet"
-key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "DiagnosticBundleBudgetOptions", "DiagnosticEventRingBuffer", "HitchRingBuffer<TSample>", "FrameTimeHistogram", "NamedLatencyTracker", "DiagnosticExportWatermark", "GodotPerformanceMonitorNode", "GodotDiagnosticsCoordinator", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "ExclusiveScopeTracker", "EmaHitchDetector", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "DiagnosticBundleBudgetOptions", "DiagnosticEventRingBuffer", "HitchRingBuffer<TSample>", "FrameTimeHistogram", "NamedLatencyTracker", "DiagnosticExportWatermark", "GodotPerformanceMonitorNode", "GodotDiagnosticsCoordinator", "EngineGaugePeakTracker", "DiagnosticSummaryOptions", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
 difficulty: "intermediate"
 ---
 
@@ -17,6 +17,7 @@ difficulty: "intermediate"
 - **可选详细追踪**：通过 `RuntimePerformanceOptions.DetailedScopesEnabled` 与 `GcTrackingEnabled` 按需开启分阶段计时拆解（`BeginScope`）和 GC/托管分配追踪。
 - **冷却限流与抑制源**：对单帧尖峰、严重卡顿、持续劣化、阶段预算超标和 GC 突增进行冷却限流，并支持 `Suppress("focus_loss")` / `Suppress("scene_transition")` 抑制切换期误报。`GcSpike` 告警消息与 `FormatAlertLine` 同步携带当帧 GC 代际增量与托管分配字节数（`alloc=...KB`）；快照指标与 `FormatSummary` 额外保留会话累计 GC 次数（`gc.total_gen0/1/2`）、峰值单帧分配（`gc.peak_alloc_bytes`）与分类告警计数（`alerts.*`）。
 - **跨会话诊断留痕与文本脱敏**：通过 `DiagnosticSessionJournal` 在 `<rootDir>/sessions/<SessionId>/` 下原子持久化会话元数据（`meta.json`）、崩溃报告（`crash_report.json`）与自定义产物，支持按保留上限滚动清理历史会话及启动时检测上次异常退出（`PreviousUncleanSession`）；配合 `DiagnosticTextSanitizer` 剥离 UTF-8 BOM、脱敏多平台用户主目录前缀并安全读取尾部日志。
+- **独占阶段归因、EMA 卡顿检测与引擎峰值统计**：使用 `ExclusiveScopeTracker`（`ExclusiveScopeToken`、`ExclusiveScopeFrameSample`）在嵌套阶段中扣除子阶段耗时精准归因（阶段名称首次注册后稳态调用保持 0 字节分配）；用 `EmaHitchDetector`（`EmaHitchDetectorOptions`、`EmaHitchEvaluation`）搭配 `HitchRingBuffer<TSample>` 实现自适应卡顿判定，并在 `GodotDiagnosticsCoordinator` 中借助 `EngineGaugePeakTracker` 与 `DiagnosticSummaryOptions` 汇总引擎指标峰值。
 - **一键诊断包导出**：通过 `IDiagnosticBundleWriter`（默认实现 `ZipDiagnosticBundleWriter`）将性能快照、告警日志、脱敏运行环境、引擎日志与历史会话产物安全原子打包为 `.zip`。
 
 ## 快速接入（Core）

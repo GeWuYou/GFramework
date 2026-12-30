@@ -15,6 +15,7 @@ from .docs_gate import (
     DocsSsotRule,
 )
 from .export import EXPORT_PROFILES
+from .localization_hygiene import BannedPatternRule
 from .quality import DEFAULT_LIMITS, EXCLUDED_PREFIXES
 from .ui_chrome_gate import NineSliceAssetSpec
 from . import toolchain
@@ -102,6 +103,7 @@ class L10nHygieneGateConfig:
     excluded_cjk_prefixes: tuple[str, ...] = ()
     cjk_bridge_files: tuple[str, ...] = ()
     scan_scene_and_yaml_for_orphans: bool = True
+    banned_patterns: tuple[BannedPatternRule, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,19 @@ class UiThemeConfig:
     color_allowlist: tuple[str, ...] = ()
     check_cs_variations: bool = False
     forbid_reduced_motion_false: bool = False
+    # v2.4.0 additive fields appended after v2.3.x positional fields
+    tokens_files: tuple[str, ...] = ()
+    color_allowlist_prefixes: tuple[str, ...] = ()
+    color_denylist: tuple[str, ...] = ()
+    require_empty_panel_variation: bool = False
+    required_variations: tuple[str, ...] = ()
+    forbid_system_font: bool = False
+    forbid_nested_font_variation: bool = False
+    check_cjk_ttf_import_determinism: bool = False
+    font_import_dirs: tuple[str, ...] = ()
+    required_font_import_params: Mapping[str, str] = field(default_factory=dict)
+    min_bbcode_font_size_px: int | None = None
+    min_canvas_draw_string_font_size_px: int | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +163,13 @@ class UiChromeConfig:
     forbid_flat_button_overrides: bool = False
     source_dirs: tuple[str, ...] = ()
     flat_button_allowlist: tuple[str, ...] = ()
+    min_edge_visibility_delta: float | None = None
+    max_symmetry_diff: float | None = None
+    min_ornament_clearance_px: int | None = None
+    ornament_luma_delta_threshold: float = 24.0
+    min_stylebox_border_width: float | None = None
+    check_png_import_no_mipmaps: bool = False
+    png_import_dirs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -168,6 +190,9 @@ class UiLayoutConfig:
     escape_handler_excluded_prefixes: tuple[str, ...] = ()
     escape_handler_allowlist: tuple[str, ...] = ()
     escape_consumed_patterns: tuple[str, ...] = ("SetInputAsHandled", "AcceptEvent")
+    min_cs_scroll_inner_right_padding: int | None = None
+    forbid_raw_create_tween: bool = False
+    tween_facade_files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -180,6 +205,22 @@ class AudioConfig:
     flag_orphans: bool = False
     max_file_size_bytes: int | None = None
     extra_rules: tuple[str, ...] = ()
+    check_spectral_quality: bool = False
+    min_spectral_centroid_hz: float | None = None
+    max_spectral_centroid_hz: float | None = None
+    max_narrowband_ratio: float | None = None
+    max_tail_click_delta: float | None = None
+    max_loop_seam_rms_diff: float | None = None
+    loop_path_patterns: tuple[str, ...] = ()
+    sha256_ledger_path: str | None = None
+    require_all_in_ledger: bool = False
+    check_ffmpeg_lufs: bool = False
+    ffmpeg_bin: str = "ffmpeg"
+    lufs_target_extensions: tuple[str, ...] = (".ogg", ".wav", ".mp3")
+    min_integrated_lufs: float | None = None
+    max_integrated_lufs: float | None = None
+    max_true_peak_dbtp: float | None = None
+    ffmpeg_missing_behavior: str = "skip"
 
 
 @dataclass(frozen=True)
@@ -207,6 +248,11 @@ class ExportHygieneGateConfig:
     forbidden_pck_markers: tuple[str, ...] = ()
     forbidden_pck_path_patterns: tuple[str, ...] = ()
     scan_artifact_pcks: bool = True
+    check_brand_icons: bool = False
+    ico_paths: tuple[str, ...] = ()
+    required_ico_sizes: tuple[int, ...] = (16, 32, 48, 256)
+    require_project_godot_icons: bool = False
+    forbid_default_icon_svg: bool = True
 
 
 @dataclass(frozen=True)
@@ -329,6 +375,26 @@ class ReleaseConfig:
 
 
 @dataclass(frozen=True)
+class SuiteConfig:
+    """Declarative test or simulation suite invoked via ``gft run-suite <name>``."""
+
+    name: str
+    category: str = ""
+    filter: str = ""
+    project: str | None = None
+    command: tuple[str, ...] = ()
+    configuration: str = "Release"
+    no_build: bool = False
+    env: Mapping[str, str] = field(default_factory=dict)
+    out_dir: str | None = None
+    report_dir_env: str | None = None
+    expected_files: tuple[str, ...] = ()
+    timeout: int = 300
+    verify_trx: bool = True
+    description: str = ""
+
+
+@dataclass(frozen=True)
 class GameToolsConfig:
     """Complete validated configuration loaded from ``game_tools.toml``."""
 
@@ -340,6 +406,7 @@ class GameToolsConfig:
     export: ExportConfig = field(default_factory=ExportConfig)
     release: ReleaseConfig = field(default_factory=ReleaseConfig)
     check: CheckConfig = field(default_factory=CheckConfig)
+    suites: Mapping[str, SuiteConfig] = field(default_factory=dict)
 
     def resolve_path(self, rel_or_abs: str | Path) -> Path:
         """Resolve a repository-relative path against ``self.root``."""
