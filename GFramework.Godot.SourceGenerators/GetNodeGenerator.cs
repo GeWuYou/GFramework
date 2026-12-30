@@ -148,8 +148,17 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => new EquatableArray<TscnSceneModel>(items));
 
+        var hasModels = models.Select(static (items, _) => !items.IsDefaultOrEmpty);
+        var referencedGodotTypeNames = scenes
+            .Select(static (parsedScenes, _) => GodotNodeTypeResolver.CollectReferencedGodotTypeNames(parsedScenes));
+
         var godotTypeMap = context.CompilationProvider
-            .Select(static (compilation, _) => ExtractGodotTypeHierarchy(compilation));
+            .Combine(referencedGodotTypeNames)
+            .Combine(hasModels)
+            .Select(static (state, _) =>
+                state.Right
+                    ? GodotNodeTypeResolver.ResolveGodotTypeHierarchy(state.Left.Left, state.Left.Right)
+                    : EquatableArray<GodotTypeHierarchyEntry>.Empty);
 
         context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
 
@@ -484,7 +493,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         var nonNullableFieldType = fieldSymbol.Type.WithNullableAnnotation(NullableAnnotation.None);
         var fieldTypeDisplayName = nonNullableFieldType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var fieldTypeSimpleName = nonNullableFieldType.Name;
-        var fieldTypeBaseNames = ExtractBaseTypeSimpleNames(nonNullableFieldType as INamedTypeSymbol);
+        var fieldTypeBaseNames = GodotNodeTypeResolver.ExtractBaseTypeSimpleNames(nonNullableFieldType as INamedTypeSymbol);
 
         binding = new NodeBindingModel(
             fieldSymbol.Name,
@@ -535,41 +544,6 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
 
         // 未显式指定 Required 时，可空字段（如 Button?）默认视为可选节点（GetNodeOrNull）。
         return fieldSymbol.NullableAnnotation != NullableAnnotation.Annotated;
-    }
-
-    private static EquatableArray<string> ExtractBaseTypeSimpleNames(INamedTypeSymbol? symbol)
-    {
-        var builder = ImmutableArray.CreateBuilder<string>();
-        var current = symbol;
-        while (current is not null)
-        {
-            builder.Add(current.Name);
-            current = current.BaseType;
-        }
-
-        return new EquatableArray<string>(builder.ToImmutable());
-    }
-
-    private static EquatableArray<GodotTypeHierarchyEntry> ExtractGodotTypeHierarchy(Compilation compilation)
-    {
-        var godotNs = compilation.GlobalNamespace
-            .GetNamespaceMembers()
-            .FirstOrDefault(static ns => string.Equals(ns.Name, "Godot", StringComparison.Ordinal));
-        var nodeType = compilation.GetTypeByMetadataName("Godot.Node");
-        if (godotNs is null || nodeType is null)
-            return EquatableArray<GodotTypeHierarchyEntry>.Empty;
-
-        var entries = ImmutableArray.CreateBuilder<GodotTypeHierarchyEntry>();
-        foreach (var type in godotNs.GetTypeMembers())
-        {
-            if (type.TypeKind == TypeKind.Class && type.IsAssignableTo(nodeType))
-            {
-                entries.Add(new GodotTypeHierarchyEntry(type.Name, ExtractBaseTypeSimpleNames(type)));
-            }
-        }
-
-        entries.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.TypeName, b.TypeName));
-        return new EquatableArray<GodotTypeHierarchyEntry>(entries.ToImmutable());
     }
 
     private static ImmutableArray<SceneValidationDiagnostic> CollectSceneValidationDiagnostics(
@@ -633,19 +607,27 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             return;
 
         var scene = matches[0];
+        var effectiveNodes = TscnSceneParser.ResolveEffectiveNodes(scene, scenes);
         foreach (var item in group)
         {
             if (!item.Binding.HasValue)
                 continue;
 
-            ValidateSingleBindingAgainstScene(typeInfo.TypeMetadataName, item.Binding.Value, scene, hierarchyLookup, ref builder);
+            ValidateSingleBindingAgainstScene(
+                typeInfo.TypeMetadataName,
+                item.Binding.Value,
+                scene.FileName,
+                effectiveNodes,
+                hierarchyLookup,
+                ref builder);
         }
     }
 
     private static void ValidateSingleBindingAgainstScene(
         string typeMetadataName,
         NodeBindingModel binding,
-        TscnSceneModel scene,
+        string sceneFileName,
+        ImmutableArray<TscnNodeModel> effectiveNodes,
         Dictionary<string, EquatableArray<string>> hierarchyLookup,
         ref ImmutableArray<SceneValidationDiagnostic>.Builder? builder)
     {
@@ -655,31 +637,31 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             return;
         }
 
-        var matchedNode = FindSceneNode(scene, binding.Path);
+        var matchedNode = FindSceneNode(effectiveNodes, binding.Path);
         if (!matchedNode.HasValue)
         {
-            if (binding.Required && !TraversesInstancedSubScene(scene, binding.Path))
+            if (binding.Required && !TraversesInstancedSubScene(effectiveNodes, binding.Path))
             {
                 builder ??= ImmutableArray.CreateBuilder<SceneValidationDiagnostic>();
                 builder.Add(new SceneValidationDiagnostic(
                     GetNodeDiagnostics.SceneNodeNotFound,
                     typeMetadataName,
                     binding.FieldName,
-                    new EquatableArray<string>([binding.FieldName, binding.Path, scene.FileName])));
+                    new EquatableArray<string>([binding.FieldName, binding.Path, sceneFileName])));
             }
 
             return;
         }
 
-        ValidateBindingNodeType(typeMetadataName, binding, matchedNode.Value, scene.FileName, hierarchyLookup, ref builder);
+        ValidateBindingNodeType(typeMetadataName, binding, matchedNode.Value, sceneFileName, hierarchyLookup, ref builder);
     }
 
-    private static bool TraversesInstancedSubScene(TscnSceneModel scene, string path)
+    private static bool TraversesInstancedSubScene(ImmutableArray<TscnNodeModel> effectiveNodes, string path)
     {
         if (path.StartsWith(GodotUniqueNamePrefix, StringComparison.Ordinal))
             return false;
 
-        foreach (var node in scene.Nodes)
+        foreach (var node in effectiveNodes)
         {
             if (node.IsInstancedScene &&
                 path.StartsWith(node.RelativePath + "/", StringComparison.Ordinal))
@@ -691,12 +673,12 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static TscnNodeModel? FindSceneNode(TscnSceneModel scene, string path)
+    private static TscnNodeModel? FindSceneNode(ImmutableArray<TscnNodeModel> effectiveNodes, string path)
     {
         if (path.StartsWith(GodotUniqueNamePrefix, StringComparison.Ordinal))
         {
             var uniqueName = path.Substring(GodotUniqueNamePrefix.Length);
-            foreach (var node in scene.Nodes)
+            foreach (var node in effectiveNodes)
             {
                 if (node.IsUniqueName && string.Equals(node.Name, uniqueName, StringComparison.Ordinal))
                     return node;
@@ -705,7 +687,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             return null;
         }
 
-        foreach (var node in scene.Nodes)
+        foreach (var node in effectiveNodes)
         {
             if (string.Equals(node.RelativePath, path, StringComparison.Ordinal))
                 return node;
@@ -971,10 +953,6 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         EquatableArray<string> FieldTypeBaseNames,
         string Path,
         bool Required);
-
-    private readonly record struct GodotTypeHierarchyEntry(
-        string TypeName,
-        EquatableArray<string> BaseTypeNames);
 
     private readonly record struct FieldAnalysisModel(
         TypeAnalysisInfo Type,

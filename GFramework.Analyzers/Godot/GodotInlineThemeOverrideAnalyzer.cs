@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -15,6 +16,8 @@ namespace GFramework.Analyzers.Godot;
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Godot_003</c>, disabled by default) flagging inline <c>Godot.Control.AddTheme*Override</c>
 ///     calls so teams can enforce centralized theme tokens and <c>theme_type_variation</c> usage.
+///     Centralized theme facade types and paths can be exempted via <c>gframework_theme_facade_types</c> and
+///     <c>gframework_theme_facade_paths</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
@@ -56,15 +59,19 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
         }
 
         var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+        var policyCache = new ConcurrentDictionary<string, ThemeFacadePolicy>(StringComparer.Ordinal);
+        var treePolicyCache = new ConcurrentDictionary<SyntaxTree, ThemeFacadePolicy>();
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, controlSymbol, generatedTreeCache),
+            ctx => AnalyzeInvocation(ctx, controlSymbol, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.Invocation);
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol controlSymbol,
-        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, ThemeFacadePolicy> treePolicyCache,
+        ConcurrentDictionary<string, ThemeFacadePolicy> policyCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -83,11 +90,20 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
         }
 
         var tree = invocation.Syntax.SyntaxTree;
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
         if (GeneratedCodeHelper.IsGeneratedCode(
                 tree,
-                context.Options.AnalyzerConfigOptionsProvider,
+                optionsProvider,
                 generatedTreeCache,
                 context.CancellationToken))
+        {
+            return;
+        }
+
+        var policy = GetThemeFacadePolicy(tree, optionsProvider, treePolicyCache, policyCache);
+        var enclosingType = context.ContainingSymbol as INamedTypeSymbol
+                            ?? context.ContainingSymbol?.ContainingType;
+        if (policy.IsExempt(tree.FilePath, enclosingType))
         {
             return;
         }
@@ -96,5 +112,71 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
             AnalyzerDiagnostics.InlineThemeOverride,
             invocation.Syntax.GetLocation(),
             method.Name));
+    }
+
+    private static ThemeFacadePolicy GetThemeFacadePolicy(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ThemeFacadePolicy> treePolicyCache,
+        ConcurrentDictionary<string, ThemeFacadePolicy> policyCache)
+    {
+        if (treePolicyCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        options.TryGetValue(AnalyzerOptionKeys.ThemeFacadeTypes, out var rawTypes);
+        options.TryGetValue(AnalyzerOptionKeys.ThemeFacadePaths, out var rawPaths);
+
+        ThemeFacadePolicy resolved;
+        if (string.IsNullOrWhiteSpace(rawTypes) && string.IsNullOrWhiteSpace(rawPaths))
+        {
+            resolved = ThemeFacadePolicy.Empty;
+        }
+        else
+        {
+            var cacheKey = string.Concat(rawTypes ?? string.Empty, "\n", rawPaths ?? string.Empty);
+            resolved = policyCache.GetOrAdd(cacheKey, _ => ThemeFacadePolicy.Parse(rawTypes, rawPaths));
+        }
+
+        treePolicyCache.TryAdd(tree, resolved);
+        return resolved;
+    }
+
+    private sealed class ThemeFacadePolicy
+    {
+        public static ThemeFacadePolicy Empty
+        {
+            get;
+        } = new(TypeNamePatternMatcher.Empty, PathPatternMatcher.Empty);
+
+        private ThemeFacadePolicy(TypeNamePatternMatcher facadeTypes, PathPatternMatcher facadePaths)
+        {
+            FacadeTypes = facadeTypes;
+            FacadePaths = facadePaths;
+        }
+
+        public TypeNamePatternMatcher FacadeTypes
+        {
+            get;
+        }
+
+        public PathPatternMatcher FacadePaths
+        {
+            get;
+        }
+
+        public static ThemeFacadePolicy Parse(string? rawTypes, string? rawPaths)
+        {
+            var types = TypeNamePatternMatcher.Parse(rawTypes);
+            var paths = PathPatternMatcher.Parse(rawPaths);
+            return types.IsEmpty && paths.IsEmpty ? Empty : new ThemeFacadePolicy(types, paths);
+        }
+
+        public bool IsExempt(string? filePath, INamedTypeSymbol? enclosingType)
+        {
+            return FacadePaths.IsMatch(filePath) || FacadeTypes.IsMatch(enclosingType);
+        }
     }
 }

@@ -32,41 +32,23 @@ internal static class TscnSceneParser
 
         var extResources = new Dictionary<string, string>(StringComparer.Ordinal);
         var nodes = ImmutableArray.CreateBuilder<TscnNodeModel>();
-        MutableNodeState? currentNode = null;
-        string? rootScriptPath = null;
-        var rootGodotType = string.Empty;
-        string? rootInstanceScenePath = null;
-        var rootHasExplicitScript = false;
+        var state = new SceneParseAccumulator(extResources, nodes);
 
         foreach (var line in text.Lines)
         {
-            var trimmed = line.ToString().Trim();
-            if (string.IsNullOrEmpty(trimmed) || trimmed[0] == ';')
-                continue;
-
-            if (trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
-            {
-                FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, ref rootHasExplicitScript, nodes);
-                HandleSectionHeader(trimmed, extResources, out currentNode);
-                continue;
-            }
-
-            if (currentNode is not null)
-            {
-                ApplyNodeProperty(trimmed, extResources, currentNode);
-            }
+            state.ProcessLine(line.ToString());
         }
 
-        FlushNode(ref currentNode, ref rootScriptPath, ref rootGodotType, ref rootInstanceScenePath, ref rootHasExplicitScript, nodes);
+        state.FlushCurrentNode();
 
         return new TscnSceneModel(
             normalizedFilePath,
             Path.GetFileName(file.Path),
-            rootScriptPath,
+            state.RootScriptPath,
             new EquatableArray<TscnNodeModel>(nodes.ToImmutable()),
-            rootGodotType,
-            rootInstanceScenePath,
-            rootHasExplicitScript);
+            state.RootGodotType,
+            state.RootInstanceScenePath,
+            state.RootHasExplicitScript);
     }
 
     /// <summary>
@@ -115,6 +97,150 @@ internal static class TscnSceneParser
     /// <param name="path">原始路径字符串。</param>
     /// <returns>统一使用正斜杠分隔的路径字符串。</returns>
     public static string NormalizePath(string path) => path.Replace('\\', '/');
+
+    /// <summary>
+    ///     按规范化后的 <c>res://</c> 后缀在已解析场景列表中查找唯一匹配项；
+    ///     若存在多个同后缀候选则返回 <see langword="null" /> 以保守回退，避免静默选错同名子场景。
+    /// </summary>
+    /// <param name="scenes">已解析的场景集合。</param>
+    /// <param name="normalizedSuffix">规范化后的相对资源路径后缀。</param>
+    /// <returns>唯一匹配的场景模型，或 <see langword="null" />。</returns>
+    public static TscnSceneModel? FindSingleSceneByResourceSuffix(
+        EquatableArray<TscnSceneModel> scenes,
+        string normalizedSuffix)
+    {
+        var withSlash = "/" + normalizedSuffix;
+        TscnSceneModel? matched = null;
+
+        foreach (var scene in scenes)
+        {
+            if (!string.Equals(scene.FilePath, normalizedSuffix, StringComparison.OrdinalIgnoreCase) &&
+                !scene.FilePath.EndsWith(withSlash, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matched.HasValue)
+                return null;
+
+            matched = scene;
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    ///     解析场景的有效节点列表；当场景为继承场景（根节点包含 <c>instance=ExtResource(...)</c>）时，
+    ///     沿继承链自基场景向派生场景合并节点定义与属性覆盖，避免重复碰撞并保留基场景类型与唯一名声明。
+    /// </summary>
+    /// <param name="scene">目标场景模型。</param>
+    /// <param name="scenes">当前编译中所有已解析的场景集合。</param>
+    /// <returns>合并后的有效节点不可变列表。</returns>
+    public static ImmutableArray<TscnNodeModel> ResolveEffectiveNodes(
+        TscnSceneModel scene,
+        EquatableArray<TscnSceneModel> scenes)
+    {
+        if (string.IsNullOrWhiteSpace(scene.RootInstanceSceneResourcePath))
+        {
+            return scene.Nodes.AsImmutableArray();
+        }
+
+        var chain = BuildInheritanceChain(scene, scenes);
+        if (chain.Count == 1)
+        {
+            return scene.Nodes.AsImmutableArray();
+        }
+
+        // 自最顶层基场景向当前派生场景合并，相同 RelativePath 的派生声明原地覆写而非追加重复节点。
+        var merged = new List<TscnNodeModel>();
+        var indexByPath = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            foreach (var node in chain[i].Nodes)
+            {
+                if (indexByPath.TryGetValue(node.RelativePath, out var existingIndex))
+                {
+                    merged[existingIndex] = MergeInheritedNode(merged[existingIndex], node);
+                }
+                else
+                {
+                    indexByPath.Add(node.RelativePath, merged.Count);
+                    merged.Add(node);
+                }
+            }
+        }
+
+        return [.. merged];
+    }
+
+    private static List<TscnSceneModel> BuildInheritanceChain(
+        TscnSceneModel scene,
+        EquatableArray<TscnSceneModel> scenes)
+    {
+        const int maxDepth = 16;
+        var chain = new List<TscnSceneModel> { scene };
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            NormalizeResourceSuffix(scene.FilePath),
+        };
+        var current = scene;
+
+        for (var depth = 0; depth < maxDepth; depth++)
+        {
+            if (string.IsNullOrWhiteSpace(current.RootInstanceSceneResourcePath))
+            {
+                break;
+            }
+
+            var baseSuffix = NormalizeResourceSuffix(current.RootInstanceSceneResourcePath!);
+            if (string.IsNullOrEmpty(baseSuffix) || !visited.Add(baseSuffix))
+            {
+                break;
+            }
+
+            var baseScene = FindSingleSceneByResourceSuffix(scenes, baseSuffix);
+            if (!baseScene.HasValue)
+            {
+                break;
+            }
+
+            chain.Add(baseScene.Value);
+            current = baseScene.Value;
+        }
+
+        return chain;
+    }
+
+    private static TscnNodeModel MergeInheritedNode(TscnNodeModel baseNode, TscnNodeModel overrideNode)
+    {
+        var godotType = !string.IsNullOrEmpty(overrideNode.GodotType)
+            ? overrideNode.GodotType
+            : baseNode.GodotType;
+        var isUniqueName = overrideNode.HasExplicitUniqueNameAssignment
+            ? overrideNode.IsUniqueName
+            : baseNode.IsUniqueName;
+        var hasExplicitUnique = baseNode.HasExplicitUniqueNameAssignment || overrideNode.HasExplicitUniqueNameAssignment;
+        var isInstanced = overrideNode.IsInstancedScene || baseNode.IsInstancedScene;
+        var instancePath = !string.IsNullOrWhiteSpace(overrideNode.InstanceSceneResourcePath)
+            ? overrideNode.InstanceSceneResourcePath
+            : baseNode.InstanceSceneResourcePath;
+        var hasExplicitScript = overrideNode.HasExplicitScriptAssignment || baseNode.HasExplicitScriptAssignment;
+        var scriptPath = overrideNode.HasExplicitScriptAssignment
+            ? overrideNode.ScriptResourcePath
+            : baseNode.ScriptResourcePath;
+
+        return new TscnNodeModel(
+            baseNode.Name,
+            baseNode.RelativePath,
+            godotType,
+            isUniqueName,
+            isInstanced,
+            scriptPath,
+            instancePath,
+            hasExplicitScript,
+            hasExplicitUnique);
+    }
 
     private static List<TscnSceneModel> MatchByExplicitPath(
         EquatableArray<TscnSceneModel> scenes,
@@ -258,17 +384,20 @@ internal static class TscnSceneParser
     private static void ApplyNodeProperty(
         string trimmed,
         Dictionary<string, string> extResources,
-        MutableNodeState node)
+        MutableNodeState node,
+        ref MultilineValueTracker valueTracker)
     {
-        var eq = trimmed.IndexOf('=');
+        var eq = FindAssignmentOperatorIndex(trimmed);
         if (eq <= 0)
             return;
 
         var key = trimmed.Substring(0, eq).Trim();
         var value = trimmed.Substring(eq + 1).Trim();
+        valueTracker.ConsumeLine(value);
 
         if (string.Equals(key, "unique_name_in_owner", StringComparison.Ordinal))
         {
+            node.HasExplicitUniqueNameAssignment = true;
             node.IsUniqueName = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
             return;
         }
@@ -288,6 +417,58 @@ internal static class TscnSceneParser
                 node.ScriptResourcePath = null;
             }
         }
+    }
+
+    private static void TrackAssignmentMultilineValue(string trimmed, ref MultilineValueTracker valueTracker)
+    {
+        var eq = FindAssignmentOperatorIndex(trimmed);
+        if (eq > 0)
+        {
+            valueTracker.ConsumeLine(trimmed.Substring(eq + 1));
+        }
+    }
+
+    private static bool IsSectionHeader(string trimmed)
+    {
+        if (trimmed.Length < 3 || trimmed[0] != '[' || trimmed[trimmed.Length - 1] != ']')
+            return false;
+
+        var index = 1;
+        while (index < trimmed.Length - 1 && char.IsWhiteSpace(trimmed[index]))
+            index++;
+
+        if (index >= trimmed.Length - 1)
+            return false;
+
+        var first = trimmed[index];
+        return char.IsLetter(first) || first == '_';
+    }
+
+    private static int FindAssignmentOperatorIndex(string line)
+    {
+        var inQuote = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '\\' && inQuote && i + 1 < line.Length)
+            {
+                i++;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inQuote = !inQuote;
+                continue;
+            }
+
+            if (ch == '=' && !inQuote)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private static void FlushNode(
@@ -318,7 +499,8 @@ internal static class TscnSceneParser
                 currentNode.IsInstancedScene,
                 currentNode.ScriptResourcePath,
                 currentNode.InstanceSceneResourcePath,
-                currentNode.HasExplicitScriptAssignment));
+                currentNode.HasExplicitScriptAssignment,
+                currentNode.HasExplicitUniqueNameAssignment));
         }
 
         currentNode = null;
@@ -374,14 +556,35 @@ internal static class TscnSceneParser
 
         var start = i;
         var parenDepth = 0;
+        var bracketDepth = 0;
+        var inQuote = false;
         while (i < input.Length)
         {
-            if (input[i] == '(')
-                parenDepth++;
-            else if (input[i] == ')' && parenDepth > 0)
-                parenDepth--;
-            else if (char.IsWhiteSpace(input[i]) && parenDepth == 0)
-                break;
+            var ch = input[i];
+            if (ch == '\\' && inQuote && i + 1 < input.Length)
+            {
+                i += 2;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inQuote = !inQuote;
+            }
+            else if (!inQuote)
+            {
+                if (ch == '(')
+                    parenDepth++;
+                else if (ch == ')' && parenDepth > 0)
+                    parenDepth--;
+                else if (ch == '[')
+                    bracketDepth++;
+                else if (ch == ']' && bracketDepth > 0)
+                    bracketDepth--;
+                else if (char.IsWhiteSpace(ch) && parenDepth == 0 && bracketDepth == 0)
+                    break;
+            }
+
             i++;
         }
 
@@ -471,6 +674,148 @@ internal static class TscnSceneParser
         {
             get;
             set;
+        }
+
+        /// <summary>获取或设置该节点是否在场景文本中显式声明了 <c>unique_name_in_owner = ...</c>。</summary>
+        public bool HasExplicitUniqueNameAssignment
+        {
+            get;
+            set;
+        }
+    }
+
+    private sealed class SceneParseAccumulator(
+        Dictionary<string, string> extResources,
+        ImmutableArray<TscnNodeModel>.Builder nodes)
+    {
+        private MutableNodeState? _currentNode;
+        private MultilineValueTracker _valueTracker;
+
+        public string? RootScriptPath
+        {
+            get; private set;
+        }
+
+        public string RootGodotType { get; private set; } = string.Empty;
+
+        public string? RootInstanceScenePath
+        {
+            get; private set;
+        }
+
+        public bool RootHasExplicitScript
+        {
+            get; private set;
+        }
+
+        public void ProcessLine(string rawLine)
+        {
+            if (_valueTracker.IsInsideMultilineValue)
+            {
+                _valueTracker.ConsumeLine(rawLine);
+                return;
+            }
+
+            var trimmed = rawLine.TrimStart('\uFEFF').Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed[0] == ';')
+                return;
+
+            if (IsSectionHeader(trimmed))
+            {
+                FlushCurrentNode();
+                HandleSectionHeader(trimmed, extResources, out _currentNode);
+                return;
+            }
+
+            if (_currentNode is not null)
+            {
+                ApplyNodeProperty(trimmed, extResources, _currentNode, ref _valueTracker);
+            }
+            else
+            {
+                TrackAssignmentMultilineValue(trimmed, ref _valueTracker);
+            }
+        }
+
+        public void FlushCurrentNode()
+        {
+            var rootScript = RootScriptPath;
+            var rootType = RootGodotType;
+            var rootInstance = RootInstanceScenePath;
+            var rootExplicitScript = RootHasExplicitScript;
+            FlushNode(ref _currentNode, ref rootScript, ref rootType, ref rootInstance, ref rootExplicitScript, nodes);
+            RootScriptPath = rootScript;
+            RootGodotType = rootType;
+            RootInstanceScenePath = rootInstance;
+            RootHasExplicitScript = rootExplicitScript;
+        }
+    }
+
+    private struct MultilineValueTracker
+    {
+        private int _bracketDepth;
+        private int _braceDepth;
+        private int _parenDepth;
+        private bool _inString;
+
+        public readonly bool IsInsideMultilineValue =>
+            _bracketDepth > 0 || _braceDepth > 0 || _parenDepth > 0 || _inString;
+
+        public void ConsumeLine(string segment)
+        {
+            for (var i = 0; i < segment.Length; i++)
+            {
+                var ch = segment[i];
+                if (_inString)
+                {
+                    if (ch == '\\' && i + 1 < segment.Length)
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    if (ch == '"')
+                    {
+                        _inString = false;
+                    }
+
+                    continue;
+                }
+
+                if (ch == ';')
+                {
+                    break;
+                }
+
+                if (ch == '"')
+                {
+                    _inString = true;
+                }
+                else if (ch == '[')
+                {
+                    _bracketDepth++;
+                }
+                else if (ch == ']' && _bracketDepth > 0)
+                {
+                    _bracketDepth--;
+                }
+                else if (ch == '{')
+                {
+                    _braceDepth++;
+                }
+                else if (ch == '}' && _braceDepth > 0)
+                {
+                    _braceDepth--;
+                }
+                else if (ch == '(')
+                {
+                    _parenDepth++;
+                }
+                else if (ch == ')' && _parenDepth > 0)
+                {
+                    _parenDepth--;
+                }
+            }
         }
     }
 }

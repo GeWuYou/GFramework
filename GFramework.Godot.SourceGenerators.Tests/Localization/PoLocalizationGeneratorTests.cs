@@ -254,6 +254,156 @@ public sealed class PoLocalizationGeneratorTests
         });
     }
 
+    private const string MsgCtxtEnPo = """
+        msgid ""
+        msgstr ""
+        "Language: en\n"
+
+        msgctxt "menu"
+        msgid "open"
+        msgstr "Open Menu"
+
+        msgctxt "chest"
+        msgid "open"
+        msgstr "Open Chest"
+
+        msgctxt "combat"
+        msgid "ui.confirm"
+        msgstr "Attack"
+
+        msgctxt "shop"
+        msgid "ui.confirm"
+        msgstr "Buy"
+        """;
+
+    private const string MsgCtxtZhPo = """
+        msgid ""
+        msgstr ""
+        "Language: zh_CN\n"
+
+        msgctxt "menu"
+        msgid "open"
+        msgstr "打开菜单"
+
+        msgctxt "chest"
+        msgid "open"
+        msgstr "打开宝箱"
+
+        msgctxt "combat"
+        msgid "ui.confirm"
+        msgstr "攻击"
+
+        msgctxt "shop"
+        msgid "ui.confirm"
+        msgstr "购买"
+        """;
+
+    private const string DuplicateContextPo = """
+        msgid ""
+        msgstr ""
+        "Language: en\n"
+
+        msgctxt "menu"
+        msgid "open"
+        msgstr "Open A"
+
+        msgctxt "menu"
+        msgid "open"
+        msgstr "Open B"
+        """;
+
+    /// <summary>
+    ///     验证 <c>msgctxt</c> 上下文键不会产生重复键误报（<c>GF_GodotL10n_001</c>）或标识符冲突（<c>GF_GodotL10n_004</c>），
+    ///     同时相同上下文内的真实重复键仍会被正常拦截。
+    /// </summary>
+    [Test]
+    public void Generator_ShouldSupportMsgCtxtWithoutFalseDuplicateDiagnostics()
+    {
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<PoLocalizationGenerator>(
+            [("Stubs.cs", LocalizationServiceStub)],
+            [("localization/en/ui.po", MsgCtxtEnPo), ("localization/zh_CN/ui.po", MsgCtxtZhPo)],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        var keysSource = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_LocalizationKeys.g.cs"];
+
+        var dupResult = AdditionalTextGeneratorTestDriver.Run<PoLocalizationGenerator>(
+            "namespace SampleConsumer { public sealed class Dummy { } }",
+            ("localization/en/dup.po", DuplicateContextPo));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(keysSource, Does.Contain("public static partial class Menu"));
+            Assert.That(keysSource, Does.Contain("public static partial class Chest"));
+            Assert.That(keysSource, Does.Contain("public const string CombatConfirm = \"ui.confirm\";"));
+            Assert.That(keysSource, Does.Contain("public const string ShopConfirm = \"ui.confirm\";"));
+            Assert.That(dupResult.Diagnostics.Select(static d => d.Id), Is.EqualTo(["GF_GodotL10n_001"]));
+        });
+    }
+
+    /// <summary>
+    ///     验证复数条目（<c>msgid_plural</c> / <c>msgstr[0..N]</c>）、空译文占位条目、BOM 头部与命名占位符（<c>{name}</c>）
+    ///     均不会产生 <c>GF_GodotL10n_003</c> 或 <c>GF_GodotL10n_005</c> 误报。
+    /// </summary>
+    [Test]
+    public void Generator_ShouldHandlePluralsEmptyTranslationsAndNamedPlaceholdersWithoutFalseDiagnostics()
+    {
+        const string enPo = "\uFEFF" + """
+            msgid ""
+            msgstr ""
+            "Language: en\n"
+            "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+            msgid "inv.item_count"
+            msgid_plural "inv.item_count_plural"
+            msgstr[0] "One item"
+            msgstr[1] "{0} items"
+            " in bag"
+
+            msgid "combat.hit_log"
+            msgstr "{attacker_name} dealt {damage:0} damage to {target.name}"
+
+            msgid "hud.pending"
+            msgstr "Wave {0}/{1}"
+            """;
+
+        const string zhPo = """
+            msgid ""
+            msgstr ""
+            "Language: zh_CN\n"
+            "Plural-Forms: nplurals=1; plural=0;\n"
+
+            msgid "inv.item_count"
+            msgid_plural "inv.item_count_plural"
+            msgstr[0] "{0} 件物品"
+
+            msgid "combat.hit_log"
+            msgstr "{attacker_name} 对 {target.name} 造成了 {damage:0} 点伤害"
+
+            msgid "hud.pending"
+            msgstr ""
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<PoLocalizationGenerator>(
+            [("Stubs.cs", LocalizationServiceStub)],
+            [("localization/en/game.po", enPo), ("localization/zh_CN/game.po", zhPo)],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        var accessorSource = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_LocalizationAccessor.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(accessorSource, Does.Contain("public string ItemCount(object? arg0)"));
+            Assert.That(accessorSource, Does.Contain("public string HitLog()"));
+            Assert.That(accessorSource, Does.Contain("public string Pending(object? arg0, object? arg1)"));
+        });
+    }
+
     private static ImmutableArray<Diagnostic> CompileWithGenerated(
         IEnumerable<string> userSources,
         IEnumerable<string> generatedSources)

@@ -81,7 +81,7 @@
             Condition="'$(GFrameworkAutoIncludeGodotScenes)' == 'true'">
         <ItemGroup>
             <_GFrameworkCandidateGodotScenes Include="$(GFrameworkGodotScenesGlob)"
-                                             Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+                                             Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
             <AdditionalFiles Include="@(_GFrameworkCandidateGodotScenes)"/>
         </ItemGroup>
     </Target>
@@ -92,7 +92,7 @@
             Condition="'$(GFrameworkAutoIncludeGodotResources)' == 'true'">
         <ItemGroup>
             <_GFrameworkCandidateGodotResources Include="$(GFrameworkGodotResourcesGlob)"
-                                                Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+                                                Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
             <AdditionalFiles Include="@(_GFrameworkCandidateGodotResources)"/>
         </ItemGroup>
     </Target>
@@ -103,7 +103,7 @@
             Condition="'$(GFrameworkAutoIncludeGodotLocalization)' == 'true'">
         <ItemGroup>
             <_GFrameworkCandidateGodotLocalization Include="$(GFrameworkGodotLocalizationGlob)"
-                                                   Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+                                                   Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
             <AdditionalFiles Include="@(_GFrameworkCandidateGodotLocalization)"/>
         </ItemGroup>
     </Target>

@@ -608,6 +608,117 @@ public class GodotProjectMetadataGeneratorTests
         });
     }
 
+    /// <summary>
+    ///     验证 <c>project.godot</c> 中带双引号的 <c>[input]</c> / <c>[autoload]</c> 键会剥离外层引号，
+    ///     且包含嵌套 <c>[...]</c> 行内容的多行值不会破坏当前节状态（<c>currentSection</c>）。
+    /// </summary>
+    [Test]
+    public void Run_Should_Strip_Quoted_Keys_And_Preserve_Section_Across_Multiline_Bracket_Values()
+    {
+        const string projectFile = """
+            [application]
+            config/tags=[
+            ["alpha", "beta"],
+            ["gamma"]
+            ]
+
+            [autoload]
+            "Game Services"="*res://autoload/game_services.tscn"
+            "Audio/Bus"="*res://autoload/audio_bus.tscn"
+
+            [input]
+            "move/left"={
+            "deadzone": 0.5,
+            "events": [
+            ["nested_bracket_line"]
+            ]
+            }
+            "ui_accept"={
+            "deadzone": 0.5
+            }
+            confirm_after_multiline={
+            "deadzone": 0.2
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotProjectMetadataGenerator>(
+            [("Stubs.cs", CreateSource(string.Empty))],
+            [("project.godot", projectFile)],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var generatedSources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var autoLoadsSource = generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"];
+        var inputActionsSource = generatedSources["GFramework_Godot_Generated_InputActions.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(autoLoadsSource, Does.Contain("GetRequiredNode<global::Godot.Node>(\"Game Services\")"));
+            Assert.That(autoLoadsSource, Does.Contain("GetRequiredNode<global::Godot.Node>(\"Audio/Bus\")"));
+            Assert.That(autoLoadsSource, Does.Not.Contain("\\\"Game Services\\\""));
+            Assert.That(inputActionsSource, Does.Contain("public const string MoveLeft = \"move/left\";"));
+            Assert.That(inputActionsSource, Does.Contain("public const string UiAccept = \"ui_accept\";"));
+            Assert.That(inputActionsSource, Does.Contain("public const string ConfirmAfterMultiline = \"confirm_after_multiline\";"));
+            Assert.That(inputActionsSource, Does.Not.Contain("\\\"ui_accept\\\""));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <c>AudioBuses</c> 优先依据 <c>project.godot</c> 中 <c>[audio]</c> 的 <c>buses/default_bus_layout</c> 解析目标
+    ///     <c>.tres</c>，而非盲目选取按字母序排列的第一个音频总线布局文件。
+    /// </summary>
+    [Test]
+    public void Run_Should_Resolve_AudioBuses_From_Project_DefaultBusLayout()
+    {
+        const string projectFile = """
+            [audio]
+            buses/default_bus_layout="res://audio/z_game_bus_layout.tres"
+            """;
+
+        const string decoyBusLayout = """
+            [gd_resource type="AudioBusLayout" format=3]
+
+            [resource]
+            bus/1/name = &"DecoyAddonBus"
+            """;
+
+        const string configuredBusLayout = """
+            [gd_resource type="AudioBusLayout" format=3]
+
+            [resource]
+            bus/1/name = &"Bgm"
+            bus/2/name = &"Voice"
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotProjectMetadataGenerator>(
+            [("Stubs.cs", CreateSource(string.Empty))],
+            [
+                ("project.godot", projectFile),
+                ("audio/a_decoy_bus_layout.tres", decoyBusLayout),
+                ("audio/z_game_bus_layout.tres", configuredBusLayout),
+            ],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var audioBusesSource = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_AudioBuses.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(audioBusesSource, Does.Contain("public const string Master = \"Master\";"));
+            Assert.That(audioBusesSource, Does.Contain("public const string Bgm = \"Bgm\";"));
+            Assert.That(audioBusesSource, Does.Contain("public const string Voice = \"Voice\";"));
+            Assert.That(audioBusesSource, Does.Not.Contain("DecoyAddonBus"));
+        });
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string source,
         string projectFile)
