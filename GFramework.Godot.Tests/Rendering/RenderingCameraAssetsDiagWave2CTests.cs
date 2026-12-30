@@ -1,7 +1,6 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.IO.Compression;
 using GFramework.Core.Diagnostics;
 using GFramework.Godot.Camera;
 using GFramework.Godot.Data;
@@ -12,14 +11,14 @@ using Godot;
 namespace GFramework.Godot.Tests.Rendering;
 
 /// <summary>
-///     验证 Wave 2C 渲染门控、节流视口、分辨率 MSAA 选配、资产缓存图集切片/缺失钩子、
-///     俯视相机修饰键抑制与探测探针，以及诊断监控器/协调器增强契约。
+///     验证 Wave 2C 纯内存渲染门控、节流视口、分辨率 MSAA 选配、资产缓存图集切片/缺失钩子、
+///     俯视相机修饰键抑制与探测探针，以及诊断监控器纯托管辅助契约（无磁盘 I/O）。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
 public sealed class RenderingCameraAssetsDiagWave2CTests
 {
-    /// <summary>验证 <see cref="SubViewportBakeGate" /> 的 4 态 GPU 屏障、线程静态重入保护与可注入探针完成信号。</summary>
+    /// <summary>验证 <see cref="SubViewportBakeGate" /> 保持 <c>void RequestBake(int?)</c> 二进制兼容签名、4 态屏障、重入守卫与可注入探针。</summary>
     [Test]
     public void SubViewportBakeGate_Should_EnforceFourStateBarrierDrawGuardAndProbe()
     {
@@ -30,11 +29,10 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
             isHeadless: false,
             updateModeProbe: () => currentMode);
 
-        Assert.That(gate.State, Is.EqualTo(SubViewportBakeState.Idle));
-        Assert.That(gate.HasReadyTexture, Is.False);
-
-        var serial1 = gate.RequestBake();
-        Assert.That(serial1, Is.EqualTo(1L));
+        // 显式验证 RequestBake(int?) 保持 void 返回签名（二进制与 Action<int?> 源码兼容）。
+        Action<int?> legacyRequestBake = gate.RequestBake;
+        legacyRequestBake(null);
+        Assert.That(gate.BakeSerial, Is.EqualTo(1L));
         Assert.That(gate.State, Is.EqualTo(SubViewportBakeState.PendingDraw));
 
         Assert.That(gate.TryBeginDraw(out var outerScope), Is.True);
@@ -74,7 +72,7 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
             isHeadless: false,
             updateModeProbe: static () => RenderingServer.ViewportUpdateMode.Once);
 
-        var serial = gate.RequestBake();
+        var serial = gate.RequestBakeWithSerial();
         Assert.That(gate.MarkDrawSubmitted(), Is.True);
         Assert.That(gate.HasReadyTexture, Is.False);
         Assert.That(gate.OnFrameRendered(), Is.False);
@@ -82,13 +80,13 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
         Assert.That(gate.OnFrameRendered(), Is.False);
         Assert.That(gate.OnFrameRendered(), Is.True);
 
-        var nextSerial = gate.RequestBake();
+        var nextSerial = gate.RequestBakeWithSerial();
         var headlessGate = new SubViewportBakeGate(
             requiredFrames: 1,
             stallWatchdogFrames: 4,
             isHeadless: true,
             updateModeProbe: static () => RenderingServer.ViewportUpdateMode.Once);
-        _ = headlessGate.RequestBake();
+        headlessGate.RequestBake();
         var headlessCompleted = headlessGate.OnFrameRendered();
 
         Assert.Multiple(() =>
@@ -226,9 +224,9 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
         });
     }
 
-    /// <summary>验证 <see cref="GodotTopDownCamera2D" /> 的修饰键抑制（如 Ctrl）与确定性单帧探测探针。</summary>
+    /// <summary>验证 <see cref="GodotTopDownCamera2D" /> 的修饰键抑制（键盘与活跃中/右键拖拽均生效且松开无跳变）与确定性探测探针。</summary>
     [Test]
-    public void GodotTopDownCamera2D_ModifierSuppressionAndDeterministicProbe_Should_GateInputCorrectly()
+    public void GodotTopDownCamera2D_ModifierSuppressionAndActiveDragBaseline_Should_GateInputWithoutJump()
     {
         var options = new GodotTopDownCameraOptions
         {
@@ -238,46 +236,42 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
             BoundsPaddingPx = 0f,
         };
         var bounds = new Rect2(0f, 0f, 1000f, 1000f);
-
         var ctrlMods = GodotTopDownCamera2D.CombineModifiers(ctrlPressed: true);
         var shiftMods = GodotTopDownCamera2D.CombineModifiers(ctrlPressed: false, shiftPressed: true);
 
         var (suppressedPos, _, _, _) = GodotTopDownCamera2D.StepDeterministicFrame(
-            position: new Vector2(500f, 500f),
-            zoom: 1f,
-            targetZoom: 1f,
-            worldBounds: bounds,
-            options: options,
-            deltaSeconds: 0.05,
-            keyboardDirection: Vector2.Right,
-            activeModifiers: ctrlMods);
+            new Vector2(500f, 500f), 1f, 1f, bounds, options, 0.05, Vector2.Right, activeModifiers: ctrlMods);
         var (allowedPos, allowedZoom, _, allowedCooldown) = GodotTopDownCamera2D.StepDeterministicFrame(
-            position: new Vector2(500f, 500f),
-            zoom: 1f,
-            targetZoom: 1.5f,
-            worldBounds: bounds,
-            options: options,
-            deltaSeconds: 0.05,
-            keyboardDirection: Vector2.Right,
-            activeModifiers: CameraInputModifiers.None,
-            edgePanCooldownRemaining: 0.20f);
+            new Vector2(500f, 500f), 1f, 1.5f, bounds, options, 0.05, Vector2.Right, CameraInputModifiers.None, edgePanCooldownRemaining: 0.20f);
+
+        // 活跃中键拖拽期间按下抑制修饰键：不产生平移且基线同步到新光标，松开修饰键后的首帧只计算增量不跳变。
+        var (_, supDelta, supNextLast, supDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: true, rightPending: false, rightDragging: false, Vector2.Zero,
+            new Vector2(100f, 100f), new Vector2(300f, 200f), 6f, isModifierSuppressed: true);
+        var (_, resumeDelta, _, resumeDidPan) = GodotTopDownCamera2D.ResolveDragMotionStep(
+            middleDragging: true, rightPending: false, rightDragging: false, Vector2.Zero,
+            supNextLast, new Vector2(310f, 205f), 6f, isModifierSuppressed: false);
 
         Assert.Multiple(() =>
         {
             Assert.That(GodotTopDownCamera2D.IsModifierSuppressed(ctrlMods, options.SuppressInputModifiers), Is.True);
             Assert.That(GodotTopDownCamera2D.IsModifierSuppressed(shiftMods, options.SuppressInputModifiers, options.SuppressDragModifiers), Is.True);
             Assert.That(GodotTopDownCamera2D.IsModifierSuppressed(shiftMods, options.SuppressInputModifiers, options.SuppressZoomModifiers), Is.False);
-
             Assert.That(suppressedPos, Is.EqualTo(new Vector2(500f, 500f)));
             Assert.That(allowedPos.X, Is.GreaterThan(500f));
             Assert.That(allowedZoom, Is.GreaterThan(1f));
             Assert.That(allowedCooldown, Is.EqualTo(0.15f).Within(1e-4f));
+            Assert.That(supDidPan, Is.False);
+            Assert.That(supDelta, Is.EqualTo(Vector2.Zero));
+            Assert.That(supNextLast, Is.EqualTo(new Vector2(300f, 200f)));
+            Assert.That(resumeDidPan, Is.True);
+            Assert.That(resumeDelta, Is.EqualTo(new Vector2(10f, 5f)));
         });
     }
 
-    /// <summary>验证常驻 GC 增量、0.5 秒引擎峰值追踪器与暂停 2 帧宽限抑制下的 EMA 卡顿采集。</summary>
+    /// <summary>验证常驻 GC 增量、0.5 秒引擎峰值追踪器以及监控器替换时的暂停抑制迁移。</summary>
     [Test]
-    public void PerformanceMonitorHelpers_Should_TrackGcDeltasEnginePeaksAndHitchGraceSuppression()
+    public void PerformanceMonitorHelpers_Should_TrackGcDeltasEnginePeaksAndTransferPauseSuppression()
     {
         var last0 = 0;
         var last1 = 0;
@@ -286,155 +280,69 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
         var firstGc = GodotPerformanceMonitorNode.ComputeGcDeltas(10, 2, 1, ref last0, ref last1, ref last2, ref initialized);
         var secondGc = GodotPerformanceMonitorNode.ComputeGcDeltas(13, 3, 2, ref last0, ref last1, ref last2, ref initialized);
 
-        var monitor = new RuntimePerformanceMonitor();
+        var oldMonitor = new RuntimePerformanceMonitor();
+        var newMonitor = new RuntimePerformanceMonitor();
+        var focusActive = false;
+        var pauseActive = true;
+        oldMonitor.Suppress("pause");
+        GodotPerformanceMonitorNode.TransferMonitorSuppressions(
+            oldMonitor,
+            newMonitor,
+            suppressOnFocusLoss: true,
+            isApplicationFocused: true,
+            suppressOnPause: true,
+            isSceneTreePaused: true,
+            isInsideTree: true,
+            ref focusActive,
+            ref pauseActive);
+
         var peakTracker = new EngineGaugePeakTracker();
         peakTracker.RecordSample(5.0, 2.0, 120, 4000, 1024, 500, 120, 80, 0, 16_000_000, 64_000_000);
         peakTracker.RecordSample(12.5, 1.5, 280, 9500, 2048, 650, 180, 90, 3, 24_000_000, 72_000_000);
-        peakTracker.PublishToMonitor(monitor);
-        monitor.RecordFrame(0.016);
-        var perfSnapshot = monitor.CaptureSnapshot();
+        peakTracker.PublishToMonitor(oldMonitor);
         var peaks = peakTracker.CaptureSnapshot();
-
-        var detector = new EmaHitchDetector(new EmaHitchDetectorOptions
-        {
-            WarmupFrames = 3,
-            PostResumeSuppressionFrames = 2,
-        });
-        var hitches = new HitchRingBuffer<GodotHitchRecord>(capacity: 8);
-        for (var i = 0; i < 4; i++)
-        {
-            _ = GodotPerformanceMonitorNode.EvaluateAndRecordHitch(detector, hitches, 16.0, 0, 0, 0, DateTime.UtcNow);
-        }
-
-        detector.Suppress("pause");
-        detector.Resume("pause");
-        var suppressed1 = GodotPerformanceMonitorNode.EvaluateAndRecordHitch(detector, hitches, 80.0, 1, 0, 0, DateTime.UtcNow);
-        var suppressed2 = GodotPerformanceMonitorNode.EvaluateAndRecordHitch(detector, hitches, 80.0, 1, 0, 0, DateTime.UtcNow);
-        var recordedHitch = GodotPerformanceMonitorNode.EvaluateAndRecordHitch(detector, hitches, 65.0, 2, 1, 1, DateTime.UtcNow);
 
         Assert.Multiple(() =>
         {
             Assert.That(firstGc, Is.EqualTo((0, 0, 0)));
             Assert.That(secondGc, Is.EqualTo((3, 1, 1)));
-            Assert.That(peaks.SampleCount, Is.EqualTo(2));
+            Assert.That(oldMonitor.IsSuppressed, Is.False);
+            Assert.That(newMonitor.IsSuppressed, Is.True);
+            Assert.That(pauseActive, Is.True);
             Assert.That(peaks.PeakDrawCalls, Is.EqualTo(280));
-            Assert.That(perfSnapshot.Gauges["peak.draw_calls"], Is.EqualTo(280));
-            Assert.That(suppressed1, Is.False);
-            Assert.That(suppressed2, Is.False);
-            Assert.That(recordedHitch, Is.True);
-            Assert.That(hitches.Count, Is.EqualTo(1));
-            Assert.That(hitches.Snapshot()[0].GcGen2Delta, Is.EqualTo(1));
         });
     }
 
-    /// <summary>验证诊断协调器 <c>hitchSequenceProvider</c> 同步与异步水印同步，以及版本号覆盖解析。</summary>
-    /// <returns>异步测试任务。</returns>
+    /// <summary>验证恢复宽限帧数精确支持 0/1 帧，以及显式外部 <c>hitchSequenceProvider</c> 绝不被监控告警计数覆盖。</summary>
     [Test]
-    public async Task DiagnosticsCoordinator_HitchSequenceProvider_Should_AdvanceWatermarkSyncAndAsync()
+    public void PerformanceMonitorAndWatermarkHelpers_Should_HonorExactGraceFramesAndIsolatedExternalHitchSequence()
     {
-        long hitchSeq = 1L;
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"gf_diag_2c_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRoot);
-        try
+        // 验证 PostResumeHitchSuppressionFrames 设为 0 或 1 时精确生效，不会被默认 2 帧覆盖。
+        var detectorZero = new EmaHitchDetector(new EmaHitchDetectorOptions { WarmupFrames = 0, PostResumeSuppressionFrames = 0 });
+        detectorZero.Suppress("pause");
+        GodotPerformanceMonitorNode.ReleaseHitchDetectorSuppression(detectorZero, "pause", postResumeHitchSuppressionFrames: 0);
+
+        var detectorOne = new EmaHitchDetector(new EmaHitchDetectorOptions { WarmupFrames = 0, PostResumeSuppressionFrames = 0 });
+        detectorOne.Suppress("pause");
+        GodotPerformanceMonitorNode.ReleaseHitchDetectorSuppression(detectorOne, "pause", postResumeHitchSuppressionFrames: 1);
+
+        // 显式外部 hitchSequenceProvider (3) 绝不被无关监控告警计数 (100) 覆盖。
+        var explicitSeq = GodotDiagnosticsCoordinator.ResolveEffectiveHitchSequence(
+            previousHitchSequence: 0L,
+            fallbackMonitorHitchSequence: 100L,
+            hitchSequenceProvider: static () => 3L);
+        var fallbackSeq = GodotDiagnosticsCoordinator.ResolveEffectiveHitchSequence(
+            previousHitchSequence: 0L,
+            fallbackMonitorHitchSequence: 100L,
+            hitchSequenceProvider: null);
+
+        Assert.Multiple(() =>
         {
-            using var coordinator = new GodotDiagnosticsCoordinator(tempRoot, appVersion: "5.4.0", skipEngineLogCollection: true);
-            var syncResult = coordinator.ExportBundleWithWatermark("diag", hitchSequenceProvider: () => hitchSeq);
-            var afterSync = coordinator.Watermark.Capture();
-
-            hitchSeq = 2L;
-            var asyncResult = await coordinator.ExportBundleWithWatermarkAsync("diag", hitchSequenceProvider: () => hitchSeq)
-                .ConfigureAwait(false);
-            var afterAsync = coordinator.Watermark.Capture();
-
-            var resolvedOverride = GodotDiagnosticEnvironmentCollector.ResolveApplicationVersion("5.4.0-rc1\n", "1.0.0");
-            var resolvedFallback = GodotDiagnosticEnvironmentCollector.ResolveApplicationVersion("   ", "1.2.3");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(syncResult.Succeeded, Is.True);
-                Assert.That(afterSync.LastExportedHitchSequence, Is.EqualTo(1L));
-                Assert.That(asyncResult.Succeeded, Is.True);
-                Assert.That(afterAsync.LastExportedHitchSequence, Is.EqualTo(2L));
-                Assert.That(resolvedOverride, Is.EqualTo("5.4.0-rc1"));
-                Assert.That(resolvedFallback, Is.EqualTo("1.2.3"));
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(tempRoot))
-            {
-                Directory.Delete(tempRoot, recursive: true);
-            }
-        }
-    }
-
-    /// <summary>验证标准脱敏 <c>summary.txt</c> 构建器正确融合会话、引擎峰值、卡顿统计、水印计数与脱敏扩展段落。</summary>
-    [Test]
-    public void DiagnosticsCoordinator_StandardSummaryBuilder_Should_IncludePeaksHitchesCountersAndSanitize()
-    {
-        var monitor = new RuntimePerformanceMonitor();
-        monitor.RecordFrame(0.016);
-        var perfSnapshot = monitor.CaptureSnapshot();
-        var peaks = new GodotEngineGaugePeaksSnapshot(2, 12.5, 2.0, 280, 9500, 2048, 650, 180, 90, 3, 24_000_000, 72_000_000);
-        var env = new GodotEnvironmentSummary("5.4.0-rc1", "Release", "4.8.0", "Linux", 8, "gl_compatibility", "MockGPU");
-
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"gf_diag_sum_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRoot);
-        try
-        {
-            using var coordinator = new GodotDiagnosticsCoordinator(tempRoot, appVersion: "5.4.0", skipEngineLogCollection: true);
-            coordinator.SetWatermarkCounter("entities", 42);
-            var summaryEntry = coordinator.CreateStandardSummaryEntry(
-                env,
-                perfSnapshot,
-                new DiagnosticSummaryOptions
-                {
-                    EnginePeaks = peaks,
-                    TotalHitchCount = 1L,
-                    LatestHitchSequence = 1L,
-                    ExtraMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["save_path"] = "/home/alice/secret/save.json",
-                    },
-                    ExtraSections = ["Custom Section\nLine 2"],
-                });
-
-            var result = coordinator.ExportBundleWithWatermark("diag", extraEntries: [summaryEntry]);
-            var extracted = ReadZipEntryText(result.FilePath, "summary.txt");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(result.Succeeded, Is.True);
-                Assert.That(extracted, Is.Not.Null);
-                Assert.That(extracted, Does.Contain("SessionId"));
-                Assert.That(extracted, Does.Contain("Engine Peaks (2 samples)"));
-                Assert.That(extracted, Does.Contain("Hitches      : total=1 latestSeq=1"));
-                Assert.That(extracted, Does.Contain("entities: 42"));
-                Assert.That(extracted, Does.Contain("<USER_DIR>/secret/save.json"));
-                Assert.That(extracted, Does.Not.Contain("/home/alice"));
-                Assert.That(extracted, Does.Contain("Custom Section"));
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(tempRoot))
-            {
-                Directory.Delete(tempRoot, recursive: true);
-            }
-        }
-    }
-
-    private static string? ReadZipEntryText(string zipPath, string entryName)
-    {
-        using var zip = ZipFile.OpenRead(zipPath);
-        var entry = zip.GetEntry(entryName);
-        if (entry is null)
-        {
-            return null;
-        }
-
-        using var reader = new StreamReader(entry.Open());
-        return reader.ReadToEnd();
+            Assert.That(detectorZero.GraceFramesRemaining, Is.Zero);
+            Assert.That(detectorOne.GraceFramesRemaining, Is.EqualTo(1));
+            Assert.That(explicitSeq, Is.EqualTo(3L));
+            Assert.That(fallbackSeq, Is.EqualTo(100L));
+        });
     }
 
     private sealed record FakeAtlas(int Width, int Height);

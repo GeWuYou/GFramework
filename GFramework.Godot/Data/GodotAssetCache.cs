@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 
 namespace GFramework.Godot.Data;
 
@@ -30,8 +31,10 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     private readonly Lock _sync = new();
     private readonly Dictionary<ResourceCacheKey, object?> _resources = [];
     private readonly Dictionary<VariantCacheKey, object?> _variants = [];
+    private readonly Dictionary<AtlasCellCacheKey, object?> _atlasCells = [];
     // 仅未完成的加载持有票据，按键失效不会影响其它资源或长驻已失效的键。
     private readonly Dictionary<object, LoadTicket> _pending = [];
+    private readonly Dictionary<AtlasCellCacheKey, LoadTicket> _pendingAtlasCells = [];
     private long _missingAssetCount;
 
     /// <summary>
@@ -108,7 +111,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     }
 
     /// <summary>
-    ///     获取当前派生变体缓存表中的条目数量（含负缓存条目）。
+    ///     获取当前派生变体缓存表中的条目数量（含图集单元格切片与负缓存条目）。
     /// </summary>
     public int CachedVariantCount
     {
@@ -116,7 +119,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         {
             lock (_sync)
             {
-                return _variants.Count;
+                return _variants.Count + _atlasCells.Count;
             }
         }
     }
@@ -355,32 +358,104 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
             return false;
         }
 
-        var key = new AtlasCellCacheKey(resPath, index, columns, cellWidth, cellHeight);
-        return TryGetOrAddVariant(
-            key,
-            atlasKey =>
+        // 使用强类型值类型键直查专用字典，缓存命中时零闭包分配、零装箱。
+        var key = new AtlasCellCacheKey(typeof(TCell), resPath, index, columns, cellWidth, cellHeight);
+        LoadTicket ticket;
+        lock (_sync)
+        {
+            if (_atlasCells.TryGetValue(key, out var cached))
             {
-                if (!TryGet<TAtlas>(atlasKey.Path, out var atlas))
-                {
-                    return null;
-                }
+                cell = cached as TCell;
+                return cell is not null;
+            }
 
-                var (width, height) = dimensionsSelector(atlas);
-                if (!TryComputeAtlasCellRect(
-                        atlasKey.Index,
-                        atlasKey.Columns,
-                        atlasKey.CellWidth,
-                        atlasKey.CellHeight,
-                        out var region,
-                        width,
-                        height))
-                {
-                    return null;
-                }
+            ticket = BeginAtlasLoadLocked(key);
+        }
 
-                return cellFactory(atlas, region);
-            },
-            out cell);
+        var created = CreateAtlasCellOutsideLock(key, dimensionsSelector, cellFactory, ticket);
+        lock (_sync)
+        {
+            if (!FinishAtlasLoadLocked(key, ticket))
+            {
+                cell = created;
+                return created is not null;
+            }
+
+            if (_atlasCells.TryGetValue(key, out var existing))
+            {
+                cell = existing as TCell;
+                return cell is not null;
+            }
+
+            if (created is not null || _cacheMissing)
+            {
+                _atlasCells[key] = created;
+            }
+        }
+
+        cell = created;
+        return created is not null;
+    }
+
+    private TCell? CreateAtlasCellOutsideLock<TAtlas, TCell>(
+        AtlasCellCacheKey key,
+        Func<TAtlas, (int Width, int Height)> dimensionsSelector,
+        Func<TAtlas, Rect2, TCell> cellFactory,
+        LoadTicket ticket)
+        where TAtlas : class
+        where TCell : class
+    {
+        try
+        {
+            if (!TryGet<TAtlas>(key.Path, out var atlas))
+            {
+                return null;
+            }
+
+            var (width, height) = dimensionsSelector(atlas);
+            if (!TryComputeAtlasCellRect(key.Index, key.Columns, key.CellWidth, key.CellHeight, out var region, width, height))
+            {
+                return null;
+            }
+
+            return cellFactory(atlas, region);
+        }
+        catch
+        {
+            lock (_sync)
+            {
+                FinishAtlasLoadLocked(key, ticket);
+            }
+
+            throw;
+        }
+    }
+
+    private LoadTicket BeginAtlasLoadLocked(AtlasCellCacheKey key)
+    {
+        if (!_pendingAtlasCells.TryGetValue(key, out var ticket))
+        {
+            ticket = new LoadTicket();
+            _pendingAtlasCells.Add(key, ticket);
+        }
+
+        ticket.Readers++;
+        return ticket;
+    }
+
+    private bool FinishAtlasLoadLocked(AtlasCellCacheKey key, LoadTicket ticket)
+    {
+        if (!_pendingAtlasCells.TryGetValue(key, out var current) || current != ticket)
+        {
+            return false;
+        }
+
+        if (--ticket.Readers == 0)
+        {
+            _pendingAtlasCells.Remove(key);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -545,32 +620,30 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     private bool InvalidateAtlasVariantsLocked(string resourcePath)
     {
         var removed = false;
-        List<VariantCacheKey>? atlasVariantsToRemove = null;
-        foreach (var variantKey in _variants.Keys)
+        List<AtlasCellCacheKey>? atlasCellsToRemove = null;
+        foreach (var atlasKey in _atlasCells.Keys)
         {
-            if (variantKey.Key is AtlasCellCacheKey atlasKey &&
-                string.Equals(atlasKey.Path, resourcePath, StringComparison.Ordinal))
+            if (string.Equals(atlasKey.Path, resourcePath, StringComparison.Ordinal))
             {
-                (atlasVariantsToRemove ??= []).Add(variantKey);
+                (atlasCellsToRemove ??= []).Add(atlasKey);
             }
         }
 
-        if (atlasVariantsToRemove is not null)
+        if (atlasCellsToRemove is not null)
         {
-            foreach (var variantKey in atlasVariantsToRemove)
+            foreach (var atlasKey in atlasCellsToRemove)
             {
-                _variants.Remove(variantKey);
-                _pending.Remove(variantKey);
+                _atlasCells.Remove(atlasKey);
+                _pendingAtlasCells.Remove(atlasKey);
             }
 
             removed = true;
         }
 
-        List<object>? pendingAtlasToRemove = null;
-        foreach (var pendingKey in _pending.Keys)
+        List<AtlasCellCacheKey>? pendingAtlasToRemove = null;
+        foreach (var pendingKey in _pendingAtlasCells.Keys)
         {
-            if (pendingKey is VariantCacheKey { Key: AtlasCellCacheKey atlasKey } &&
-                string.Equals(atlasKey.Path, resourcePath, StringComparison.Ordinal))
+            if (string.Equals(pendingKey.Path, resourcePath, StringComparison.Ordinal))
             {
                 (pendingAtlasToRemove ??= []).Add(pendingKey);
             }
@@ -580,7 +653,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         {
             foreach (var pendingKey in pendingAtlasToRemove)
             {
-                _pending.Remove(pendingKey);
+                _pendingAtlasCells.Remove(pendingKey);
             }
         }
 
@@ -616,8 +689,10 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         lock (_sync)
         {
             _pending.Clear();
+            _pendingAtlasCells.Clear();
             _resources.Clear();
             _variants.Clear();
+            _atlasCells.Clear();
         }
     }
 
@@ -631,5 +706,6 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
     private readonly record struct VariantCacheKey(Type KeyType, Type ValueType, object Key);
 
-    private readonly record struct AtlasCellCacheKey(string Path, int Index, int Columns, int CellWidth, int CellHeight);
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct AtlasCellCacheKey(Type CellType, string Path, int Index, int Columns, int CellWidth, int CellHeight);
 }

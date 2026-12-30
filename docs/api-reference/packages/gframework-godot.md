@@ -222,11 +222,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsFrameActive { get; }` | — |
 | Property | `int PendingCount { get; }` | — |
 | Property | `long DeduplicatedCount { get; }` | — |
+| Method | `bool CanAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | — |
 | Method | `bool EnqueueSpatial(AudioCuePlayRequest request, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialResult spatialResult, float gainDbOffset, AudioCueOptions? cueOptions, AudioSpatialOptions? spatialOptions)` | — |
 | Method | `bool EnqueueStandard(AudioCuePlayRequest request)` | — |
 | Method | `bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | — |
 | Method | `int EndFrame(Action<AudioCuePlayRequest> dispatchStandard, Action<AudioCueFrameDeduplicator.PendingFrameCue>? dispatchSpatial)` | — |
 | Method | `void BeginFrame()` | — |
+| Method | `void CommitWindowAdmission(string cueId, int priority, ulong nowMsec)` | — |
 | Method | `void Reset()` | — |
 
 ### `AudioCueFrameDeduplicator.PendingFrameCue` {#type-gframework-godot-audio-audiocueframededuplicator-pendingframecue}
@@ -2960,9 +2962,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | — |
 | Method | `bool PollViewportReadiness(SubViewport viewport)` | — |
 | Method | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | — |
-| Method | `long RequestBake(int? framesOverride)` | — |
+| Method | `long RequestBakeWithSerial(int? framesOverride)` | — |
 | Method | `SubViewportBakeGate.DrawScope EnterDrawScope()` | — |
 | Method | `void ApplyTo(SubViewport viewport)` | — |
+| Method | `void RequestBake(int? framesOverride)` | — |
 | Method | `void Reset()` | — |
 | Field | `const int DefaultStallWatchdogFrames` | — |
 

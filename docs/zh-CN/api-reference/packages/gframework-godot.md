@@ -242,11 +242,13 @@ generated: true
 | 属性 | `bool IsFrameActive { get; }` | 获取当前是否处于显式 `AudioCueFrameDeduplicator.BeginFrame()`..`AudioCueFrameDeduplicator.EndFrame(Action<AudioCuePlayRequest>, Action<PendingFrameCue>)` 去重帧批处理中。 |
 | 属性 | `int PendingCount { get; }` | 获取当前活跃帧批中等待冲刷的去重后音效条目数。 |
 | 属性 | `long DeduplicatedCount { get; }` | 获取最近一次去重过程中被折叠/丢弃的重复请求累计次数。 |
+| 方法 | `bool CanAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | 检查当前音效请求在给定毫秒去重窗口内是否允许放行（不提前提交窗口记录，避免后续声道分配失败阻塞重试）。 返回：允许继续尝试分配声道返回 `true`；被窗口去重拦截返回 `false`。 |
 | 方法 | `bool EnqueueSpatial(AudioCuePlayRequest request, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialResult spatialResult, float gainDbOffset, AudioCueOptions? cueOptions, AudioSpatialOptions? spatialOptions)` | 将一条 2D 空间音效请求提交到当前活跃帧批中并按最大优先级合并去重。 返回：本次请求成为胜出者返回 `true`；被折叠返回 `false`。 |
 | 方法 | `bool EnqueueStandard(AudioCuePlayRequest request)` | 将一条标准音效请求提交到当前活跃帧批中；若同一 `AudioCuePlayRequest.CueId` 已存在， 仅保留更高优先级（其次更高分贝增益）的胜出请求。 返回：本次请求替换或成为当前胜出者返回 `true`；被更高/同级既有请求折叠返回 `false`。 |
-| 方法 | `bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | 在未启用显式帧批时按给定毫秒去重窗口判定当前音效请求是否应放行； 窗口期内仅放行严格高于上次准入优先级的同标识请求。 返回：允许播放返回 `true`；被窗口去重拦截返回 `false`。 |
+| 方法 | `bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)` | 在未启用显式帧批时按给定毫秒去重窗口判定当前音效请求是否应放行并立即提交窗口记录； 窗口期内仅放行严格高于上次准入优先级的同标识请求。 返回：允许播放返回 `true`；被窗口去重拦截返回 `false`。 |
 | 方法 | `int EndFrame(Action<AudioCuePlayRequest> dispatchStandard, Action<AudioCueFrameDeduplicator.PendingFrameCue>? dispatchSpatial)` | 结束当前帧批并在最外层作用域关闭时按优先级降序（同优先级按到达序）依次派发所有去重后的胜出音效。 返回：本次冲刷实际派发的去重胜出条目数量。 |
 | 方法 | `void BeginFrame()` | 开启一个单帧去重批处理作用域（支持可重入嵌套计数，仅在最外层 `AudioCueFrameDeduplicator.EndFrame(Action<AudioCuePlayRequest>, Action<PendingFrameCue>)` 时冲刷）。 |
+| 方法 | `void CommitWindowAdmission(string cueId, int priority, ulong nowMsec)` | 在音效成功通过声道准入与资源解析后提交本次去重窗口记录。 |
 | 方法 | `void Reset()` | 清空全部待冲刷条目、窗口状态与统计计数。 |
 
 ### `AudioCueFrameDeduplicator.PendingFrameCue` {#type-gframework-godot-audio-audiocueframededuplicator-pendingframecue}
@@ -1607,7 +1609,7 @@ Godot 时间源实现，用于为协程调度器提供缩放时间或真实时�
 | 属性 | `Action<string, Type>? OnMissingAsset { get; set; }` | 获取或设置可选缺失资产遥测回调（当后端未命中资源时在缓存锁外触发，参数为资源路径与请求类型）。 |
 | 属性 | `Func<string, Type, object?>? MissingAssetPlaceholderFactory { get; set; }` | 获取或设置可选缺失资产占位资源工厂（当后端未命中资源时在缓存锁外触发；若返回兼容目标类型的实例则作为回退资源返回并按负缓存策略缓存）。 |
 | 属性 | `int CachedResourceCount { get; }` | 获取当前资源缓存表中的条目数量（含负缓存条目）。 |
-| 属性 | `int CachedVariantCount { get; }` | 获取当前派生变体缓存表中的条目数量（含负缓存条目）。 |
+| 属性 | `int CachedVariantCount { get; }` | 获取当前派生变体缓存表中的条目数量（含图集单元格切片与负缓存条目）。 |
 | 属性 | `long MissingAssetCount { get; }` | 获取自创建以来通过后端探测到的缺失资源累计次数（包含触发占位回退的缺失请求）。 |
 | 方法 | `bool Invalidate(string resourcePath)` | 失效指定资源路径对应的全部已缓存资源条目（不限于单一资源类型）。 返回：移除了至少一条缓存记录时返回 `true`。 |
 | 方法 | `bool InvalidateMetadata<TKey, TValue>(TKey key)` | 使指定的值类型元数据及未完成的创建操作失效。 返回：是否移除了既有条目。 |
@@ -3158,9 +3160,10 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 方法 | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | 使用可选探针覆写推进一帧并检测离屏烘焙是否完成 GPU 同步屏障（纯托管可测试核心）。 返回：若本次轮询刚好将门控推进至 `SubViewportBakeState.Ready` 返回 `true`。 |
 | 方法 | `bool PollViewportReadiness(SubViewport viewport)` | 使用实时 `RenderingServer.ViewportGetUpdateMode(Rid)` 探针与自动无头检测轮询目标 `SubViewport` 的烘焙就绪状态。 返回：若本次轮询刚好进入 `SubViewportBakeState.Ready` 返回 `true`。 |
 | 方法 | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | 尝试为当前烘焙门控进入 `_Draw()` 重入保护作用域；若已发生重入则返回 `false`。 返回：未发生重入并成功进入返回 `true`。 |
-| 方法 | `long RequestBake(int? framesOverride)` | 请求重新烘焙子视口：递增序列号使旧纹理失效、清除就绪态并进入 `SubViewportBakeState.PendingDraw`。 返回：为本次烘焙分配的新单调递增序列号。 |
+| 方法 | `long RequestBakeWithSerial(int? framesOverride)` | 请求重新烘焙子视口并返回为本次请求分配的单调递增序列号（`SubViewportBakeGate.BakeSerial`）。 返回：为本次烘焙分配的新单调递增序列号。 |
 | 方法 | `SubViewportBakeGate.DrawScope EnterDrawScope()` | 进入当前线程的 `_Draw()` 重入保护作用域；若当前线程已在绘制中，返回的 `DrawScope.Entered` 为 `false`。 返回：退出时自动解除保护的零分配作用域令牌。 |
 | 方法 | `void ApplyTo(SubViewport viewport)` | 将门控状态直接同步到指定 `SubViewport` 的更新模式（在 `_Draw()` 重入期内自动跳过以防止递归重绘）。 |
+| 方法 | `void RequestBake(int? framesOverride)` | 请求重新烘焙子视口：递增序列号使旧纹理失效、清除就绪态并进入 `SubViewportBakeState.PendingDraw`。 |
 | 方法 | `void Reset()` | 重置门控回 `SubViewportBakeState.Idle` 状态并清除就绪序列号（保留单调递增的 `SubViewportBakeGate.BakeSerial`）。 |
 | 字段 | `const int DefaultStallWatchdogFrames` | 默认卡死看门狗最大等待帧数（`4` 帧）。 |
 

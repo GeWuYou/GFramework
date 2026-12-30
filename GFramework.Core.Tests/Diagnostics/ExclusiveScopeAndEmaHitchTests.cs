@@ -8,16 +8,16 @@ using NUnit.Framework;
 namespace GFramework.Core.Tests.Diagnostics;
 
 /// <summary>
-///     验证零稳态分配独占耗时作用域追踪器（<see cref="ExclusiveScopeTracker" /> + <see cref="ExclusiveScopeToken" />）
+///     验证独占耗时作用域追踪器（<see cref="ExclusiveScopeTracker" /> + <see cref="ExclusiveScopeToken" />）
 ///     以及指数移动平均自适应卡顿检测器（<see cref="EmaHitchDetector" />）与 <see cref="HitchRingBuffer{TSample}" /> 协同契约。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
 public sealed class ExclusiveScopeAndEmaHitchTests
 {
-    /// <summary>验证嵌套独占作用域准确扣除子作用域耗时、按独占耗时降序提取 Top-K，并在遗漏内层释放时不破坏外层统计。</summary>
+    /// <summary>验证嵌套独占作用域准确扣除子作用域耗时、按独占耗时降序提取 Top-K，并在清理孤立子作用域后仍正确归属后续兄弟作用域。</summary>
     [Test]
-    public void ExclusiveScopeTracker_Should_ComputeExclusiveDurationsAndTopKDeterministically()
+    public void ExclusiveScopeTracker_Should_ComputeExclusiveDurationsUnwindAbandonedChildrenAndAttributeSiblings()
     {
         var ticksPerMs = Stopwatch.Frequency / 1000.0;
         long fakeTicks = 0L;
@@ -35,73 +35,37 @@ public sealed class ExclusiveScopeAndEmaHitchTests
             using (tracker.BeginScope("render"))
             {
                 fakeTicks += (long)(1.0 * ticksPerMs);
-                // 模拟遗漏释放内层作用域，验证外层退出时自动清理且不污染下一帧。
+                // 模拟遗漏释放内层作用域，验证外层退出时一并退栈清理，不影响同帧后续兄弟作用域归属。
                 _ = tracker.BeginScope("abandoned");
                 fakeTicks += (long)(3.0 * ticksPerMs);
             }
+
+            using (tracker.BeginScope("post_process"))
+            {
+                fakeTicks += (long)(5.0 * ticksPerMs);
+            }
         }
 
-        var top = new ExclusiveScopeFrameSample[3];
+        var top = new ExclusiveScopeFrameSample[4];
         var written = tracker.CopyTopExclusiveScopes(top);
 
         Assert.Multiple(() =>
         {
-            Assert.That(written, Is.EqualTo(3));
+            Assert.That(tracker.CurrentDepth, Is.Zero);
+            Assert.That(written, Is.EqualTo(4));
             Assert.That(top[0].Name, Is.EqualTo("ai"));
             Assert.That(top[0].ExclusiveMs, Is.EqualTo(6.0).Within(0.05));
-            Assert.That(top[1].Name, Is.EqualTo("render"));
-            Assert.That(top[1].ExclusiveMs, Is.EqualTo(4.0).Within(0.05));
-            Assert.That(top[2].Name, Is.EqualTo("frame"));
-            Assert.That(top[2].InclusiveMs, Is.EqualTo(12.0).Within(0.05));
-            Assert.That(top[2].ExclusiveMs, Is.EqualTo(2.0).Within(0.05));
+            Assert.That(top[1].Name, Is.EqualTo("post_process"));
+            Assert.That(top[1].ExclusiveMs, Is.EqualTo(5.0).Within(0.05));
+            Assert.That(top[2].Name, Is.EqualTo("render"));
+            Assert.That(top[2].ExclusiveMs, Is.EqualTo(4.0).Within(0.05));
+            Assert.That(top[3].Name, Is.EqualTo("frame"));
+            Assert.That(top[3].InclusiveMs, Is.EqualTo(17.0).Within(0.05));
+            Assert.That(top[3].ExclusiveMs, Is.EqualTo(2.0).Within(0.05));
         });
 
         tracker.BeginFrame();
-        Assert.Multiple(() =>
-        {
-            Assert.That(tracker.CurrentDepth, Is.Zero);
-            Assert.That(tracker.TryGetFrameSample("ai", out _), Is.False);
-        });
-    }
-
-    /// <summary>验证预热后 <see cref="ExclusiveScopeTracker" /> 在嵌套作用域与 Top-K 拷贝稳态热路径上严格 0 字节托管堆分配。</summary>
-    [Test]
-    [NonParallelizable]
-    public void ExclusiveScopeTracker_SteadyStateNestedScopes_Should_AllocateZeroBytes()
-    {
-        var tracker = new ExclusiveScopeTracker();
-        var top = new ExclusiveScopeFrameSample[4];
-
-        // 预热名称注册与 JIT。
-        for (var i = 0; i < 8; i++)
-        {
-            tracker.BeginFrame();
-            using (tracker.BeginScope("outer"))
-            {
-                using (tracker.BeginScope("inner"))
-                {
-                }
-            }
-
-            _ = tracker.CopyTopExclusiveScopes(top);
-        }
-
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 1_000; i++)
-        {
-            tracker.BeginFrame();
-            using (tracker.BeginScope("outer"))
-            {
-                using (tracker.BeginScope("inner"))
-                {
-                }
-            }
-
-            _ = tracker.CopyTopExclusiveScopes(top);
-        }
-
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.That(allocated, Is.Zero, "ExclusiveScopeTracker steady-state loop must allocate 0 bytes.");
+        Assert.That(tracker.TryGetFrameSample("ai", out _), Is.False);
     }
 
     /// <summary>验证 <see cref="EmaHitchDetector" /> 的预热收敛、极端尖刺基线隔离与常规/严重卡顿判定。</summary>

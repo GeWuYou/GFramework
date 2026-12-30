@@ -138,7 +138,50 @@ public sealed class AudioCueFrameDeduplicator
     }
 
     /// <summary>
-    ///     在未启用显式帧批时按给定毫秒去重窗口判定当前音效请求是否应放行；
+    ///     检查当前音效请求在给定毫秒去重窗口内是否允许放行（不提前提交窗口记录，避免后续声道分配失败阻塞重试）。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="priority">当前请求优先级。</param>
+    /// <param name="nowMsec">当前单调毫秒时间戳。</param>
+    /// <param name="windowMsec">去重时间窗（毫秒；为 <c>0</c> 时始终放行）。</param>
+    /// <returns>允许继续尝试分配声道返回 <see langword="true" />；被窗口去重拦截返回 <see langword="false" />。</returns>
+    public bool CanAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)
+    {
+        if (windowMsec == 0UL || string.IsNullOrWhiteSpace(cueId))
+        {
+            return true;
+        }
+
+        if (_windowRecords.TryGetValue(cueId, out var existing) &&
+            nowMsec >= existing.TimestampMsec &&
+            nowMsec - existing.TimestampMsec < windowMsec &&
+            priority <= existing.HighestPriority)
+        {
+            DeduplicatedCount++;
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     在音效成功通过声道准入与资源解析后提交本次去重窗口记录。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="priority">本次准入的请求优先级。</param>
+    /// <param name="nowMsec">准入时刻的单调毫秒时间戳。</param>
+    public void CommitWindowAdmission(string cueId, int priority, ulong nowMsec)
+    {
+        if (string.IsNullOrWhiteSpace(cueId))
+        {
+            return;
+        }
+
+        _windowRecords[cueId] = new WindowRecord(nowMsec, priority);
+    }
+
+    /// <summary>
+    ///     在未启用显式帧批时按给定毫秒去重窗口判定当前音效请求是否应放行并立即提交窗口记录；
     ///     窗口期内仅放行严格高于上次准入优先级的同标识请求。
     /// </summary>
     /// <param name="cueId">音效标识键。</param>
@@ -148,23 +191,16 @@ public sealed class AudioCueFrameDeduplicator
     /// <returns>允许播放返回 <see langword="true" />；被窗口去重拦截返回 <see langword="false" />。</returns>
     public bool TryAdmitInWindow(string cueId, int priority, ulong nowMsec, ulong windowMsec)
     {
-        if (windowMsec == 0UL || string.IsNullOrWhiteSpace(cueId))
+        if (!CanAdmitInWindow(cueId, priority, nowMsec, windowMsec))
         {
-            return true;
+            return false;
         }
 
-        if (_windowRecords.TryGetValue(cueId, out var existing) &&
-            nowMsec >= existing.TimestampMsec &&
-            nowMsec - existing.TimestampMsec < windowMsec)
+        if (windowMsec > 0UL)
         {
-            if (priority <= existing.HighestPriority)
-            {
-                DeduplicatedCount++;
-                return false;
-            }
+            CommitWindowAdmission(cueId, priority, nowMsec);
         }
 
-        _windowRecords[cueId] = new WindowRecord(nowMsec, priority);
         return true;
     }
 

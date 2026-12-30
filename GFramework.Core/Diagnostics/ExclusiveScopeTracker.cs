@@ -162,15 +162,9 @@ public sealed class ExclusiveScopeTracker
         var childTicks = _stack[matchIndex].ChildTicks;
         var exclusive = Math.Max(0L, elapsed - childTicks);
 
-        // 仅弹除匹配帧并前移上方活跃帧，确保乱序或遗漏释放内层作用域时不破坏父级统计。
-        var tail = _depth - 1 - matchIndex;
-        if (tail > 0)
-        {
-            Array.Copy(_stack, matchIndex + 1, _stack, matchIndex, tail);
-        }
-
-        _depth--;
-        _stack[_depth] = default;
+        // 退栈并清空该作用域及其所有未释放的孤立子作用域，防止残留子帧截留后续兄弟作用域的耗时归属。
+        Array.Clear(_stack, matchIndex, _depth - matchIndex);
+        _depth = matchIndex;
 
         if (matchIndex > 0)
         {

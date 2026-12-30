@@ -52,10 +52,8 @@ public partial class GodotAudioService
             return false;
         }
 
-        if (_options.PerFrameCueDedupWindowMsec > 0UL &&
-            !_frameDeduplicator.TryAdmitInWindow(request.CueId, request.Priority, Time.GetTicksMsec(), _options.PerFrameCueDedupWindowMsec))
+        if (!TryPassPerFrameDedupWindow(in request, request.Pan, isSpatial2D: false, out var dedupNowMsec))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "frame_deduplicated");
             return false;
         }
 
@@ -71,6 +69,8 @@ public partial class GodotAudioService
             return false;
         }
 
+        CommitPerFrameDedupWindow(in request, dedupNowMsec);
+
         var baseGainDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
         var effectiveGainDb = baseGainDb + gainDbOffset;
         var pan = float.IsFinite(request.Pan) ? Math.Clamp(request.Pan, -1f, 1f) : 0f;
@@ -84,6 +84,32 @@ public partial class GodotAudioService
         CancelVoiceFadeForChannel(channel);
         RecordAdmittedPlay(request.CueId, request.VoiceGroup, channel, effectiveGainDb, pitchScale, pan, useSpatialPan, suppressed);
         return true;
+    }
+
+    private bool TryPassPerFrameDedupWindow(in AudioCuePlayRequest request, float pan, bool isSpatial2D, out ulong nowMsec)
+    {
+        if (_options.PerFrameCueDedupWindowMsec == 0UL)
+        {
+            nowMsec = 0UL;
+            return true;
+        }
+
+        nowMsec = Time.GetTicksMsec();
+        if (_frameDeduplicator.CanAdmitInWindow(request.CueId, request.Priority, nowMsec, _options.PerFrameCueDedupWindowMsec))
+        {
+            return true;
+        }
+
+        RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, pan, isSpatial2D, "frame_deduplicated");
+        return false;
+    }
+
+    private void CommitPerFrameDedupWindow(in AudioCuePlayRequest request, ulong nowMsec)
+    {
+        if (_options.PerFrameCueDedupWindowMsec > 0UL)
+        {
+            _frameDeduplicator.CommitWindowAdmission(request.CueId, request.Priority, nowMsec);
+        }
     }
 
     private void RecordAdmittedPlay(

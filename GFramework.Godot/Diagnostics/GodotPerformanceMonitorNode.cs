@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using GFramework.Core.Abstractions.Diagnostics;
@@ -32,7 +33,11 @@ public partial class GodotPerformanceMonitorNode : Node
     private readonly AsyncSessionLogWriter _asyncLogWriter;
     private readonly EngineGaugePeakTracker _enginePeaks = new();
     private readonly HitchRingBuffer<GodotHitchRecord> _hitches = new(DefaultHitchBufferCapacity);
-    private readonly EmaHitchDetector _hitchDetector = new();
+    // 由 GodotPerformanceMonitorNode 统一管理恢复后的宽限帧数，禁用检测器内置自动 2 帧以支持 0/1 等精确配置。
+    private readonly EmaHitchDetector _hitchDetector = new(new EmaHitchDetectorOptions
+    {
+        PostResumeSuppressionFrames = 0,
+    });
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
     private string _sessionId;
     private int _startupWarmupFrames;
@@ -153,19 +158,24 @@ public partial class GodotPerformanceMonitorNode : Node
                 return;
             }
 
-            ReleaseFocusSuppression();
+            var previousMonitor = _monitor;
             DetachAlertSubscription();
             _monitor = value;
+            TransferMonitorSuppressions(
+                previousMonitor,
+                _monitor,
+                _suppressOnFocusLoss,
+                _applicationFocused,
+                _suppressOnPause,
+                _sceneTreePaused,
+                IsInsideTree(),
+                ref _focusSuppressionActive,
+                ref _pauseSuppressionActive);
             ApplyStartupWarmupFramesIfConfigured();
             _lastProcessTimestamp = 0;
             if (IsInsideTree())
             {
                 AttachAlertSubscription();
-                if (_suppressOnFocusLoss && !_applicationFocused)
-                {
-                    ApplyFocusSuppression();
-                }
-
                 SetProcess(_monitor.IsEnabled);
             }
         }
@@ -297,6 +307,11 @@ public partial class GodotPerformanceMonitorNode : Node
             ApplyFocusSuppression();
         }
 
+        if (_suppressOnPause && _sceneTreePaused)
+        {
+            ApplyPauseSuppression();
+        }
+
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         SetProcess(_monitor.IsEnabled);
     }
@@ -310,6 +325,11 @@ public partial class GodotPerformanceMonitorNode : Node
         if (_suppressOnFocusLoss && !_applicationFocused)
         {
             ApplyFocusSuppression();
+        }
+
+        if (_suppressOnPause && _sceneTreePaused)
+        {
+            ApplyPauseSuppression();
         }
 
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
@@ -560,8 +580,7 @@ public partial class GodotPerformanceMonitorNode : Node
         }
 
         _monitor.Resume("focus_loss");
-        _hitchDetector.Resume("focus_loss");
-        _hitchDetector.TriggerGraceFrames(_postResumeHitchSuppressionFrames);
+        ReleaseHitchDetectorSuppression(_hitchDetector, "focus_loss", _postResumeHitchSuppressionFrames);
         _focusSuppressionActive = false;
     }
 
@@ -585,9 +604,84 @@ public partial class GodotPerformanceMonitorNode : Node
         }
 
         _monitor.Resume("pause");
-        _hitchDetector.Resume("pause");
-        _hitchDetector.TriggerGraceFrames(_postResumeHitchSuppressionFrames);
+        ReleaseHitchDetectorSuppression(_hitchDetector, "pause", _postResumeHitchSuppressionFrames);
         _pauseSuppressionActive = false;
+    }
+
+    /// <summary>
+    ///     在替换底层 <see cref="IRuntimePerformanceMonitor" /> 时同步迁移活跃的失焦与暂停抑制状态（纯托管可测试辅助），
+    ///     防止旧监控器永久保留抑制原因或新监控器在暂停/失焦期间产生误告警。
+    /// </summary>
+    /// <param name="previousMonitor">被替换的旧监控器。</param>
+    /// <param name="nextMonitor">新绑定的监控器。</param>
+    /// <param name="suppressOnFocusLoss">是否启用失焦抑制。</param>
+    /// <param name="isApplicationFocused">应用窗口当前是否持有焦点。</param>
+    /// <param name="suppressOnPause">是否启用暂停抑制。</param>
+    /// <param name="isSceneTreePaused">场景树当前是否处于暂停状态。</param>
+    /// <param name="isInsideTree">节点当前是否位于场景树中。</param>
+    /// <param name="focusSuppressionActive">失焦抑制激活状态标志引用。</param>
+    /// <param name="pauseSuppressionActive">暂停抑制激活状态标志引用。</param>
+    internal static void TransferMonitorSuppressions(
+        IRuntimePerformanceMonitor previousMonitor,
+        IRuntimePerformanceMonitor nextMonitor,
+        bool suppressOnFocusLoss,
+        bool isApplicationFocused,
+        bool suppressOnPause,
+        bool isSceneTreePaused,
+        bool isInsideTree,
+        ref bool focusSuppressionActive,
+        ref bool pauseSuppressionActive)
+    {
+        ArgumentNullException.ThrowIfNull(previousMonitor);
+        ArgumentNullException.ThrowIfNull(nextMonitor);
+
+        if (focusSuppressionActive)
+        {
+            previousMonitor.Resume("focus_loss");
+            focusSuppressionActive = false;
+        }
+
+        if (pauseSuppressionActive)
+        {
+            previousMonitor.Resume("pause");
+            pauseSuppressionActive = false;
+        }
+
+        if (!isInsideTree)
+        {
+            return;
+        }
+
+        if (suppressOnFocusLoss && !isApplicationFocused)
+        {
+            nextMonitor.Suppress("focus_loss");
+            focusSuppressionActive = true;
+        }
+
+        if (suppressOnPause && isSceneTreePaused)
+        {
+            nextMonitor.Suppress("pause");
+            pauseSuppressionActive = true;
+        }
+    }
+
+    /// <summary>
+    ///     从 <see cref="EmaHitchDetector" /> 解除指定抑制原因并在全部抑制清除后按精确帧数挂接恢复宽限（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="detector">目标 EMA 卡顿检测器（应配置 <c>PostResumeSuppressionFrames = 0</c> 由节点统一控制）。</param>
+    /// <param name="reason">抑制来源标识。</param>
+    /// <param name="postResumeHitchSuppressionFrames">节点配置的精确宽限帧数（支持 0、1 或更大值）。</param>
+    internal static void ReleaseHitchDetectorSuppression(
+        EmaHitchDetector detector,
+        string reason,
+        int postResumeHitchSuppressionFrames)
+    {
+        ArgumentNullException.ThrowIfNull(detector);
+        detector.Resume(reason);
+        if (!detector.IsSuppressed && postResumeHitchSuppressionFrames > 0)
+        {
+            detector.TriggerGraceFrames(postResumeHitchSuppressionFrames);
+        }
     }
 
     private (int Gen0, int Gen1, int Gen2) SampleAlwaysOnGcDeltas()
@@ -614,7 +708,7 @@ public partial class GodotPerformanceMonitorNode : Node
 
     private void EvaluateFrameHitch(double frameMs, int gc0Delta, int gc1Delta, int gc2Delta)
     {
-        _ = EvaluateAndRecordHitch(_hitchDetector, _hitches, frameMs, gc0Delta, gc1Delta, gc2Delta, DateTime.UtcNow);
+        _ = EvaluateAndRecordHitch(_hitchDetector, _hitches, frameMs, gc0Delta, gc1Delta, gc2Delta);
     }
 
     /// <summary>
@@ -656,7 +750,7 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     评估单帧是否命中 EMA 卡顿并在命中时写入 <see cref="HitchRingBuffer{TSample}" />（纯托管可测试辅助）。
+    ///     评估单帧是否命中 EMA 卡顿并在命中时写入 <see cref="HitchRingBuffer{TSample}" />（非卡顿热路径严格零托管堆分配）。
     /// </summary>
     /// <param name="detector">EMA 卡顿检测器。</param>
     /// <param name="hitches">目标卡顿环形缓冲区。</param>
@@ -664,7 +758,7 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <param name="gc0Delta">本帧 Gen0 增量。</param>
     /// <param name="gc1Delta">本帧 Gen1 增量。</param>
     /// <param name="gc2Delta">本帧 Gen2 增量。</param>
-    /// <param name="timestampUtc">记录 UTC 时间。</param>
+    /// <param name="timestampUtc">可选记录 UTC 时间；为空时仅在真正检测到卡顿时读取 <see cref="DateTime.UtcNow" />。</param>
     /// <returns>记录到新卡顿样本时返回 <see langword="true" />。</returns>
     internal static bool EvaluateAndRecordHitch(
         EmaHitchDetector detector,
@@ -673,7 +767,7 @@ public partial class GodotPerformanceMonitorNode : Node
         int gc0Delta,
         int gc1Delta,
         int gc2Delta,
-        DateTime timestampUtc)
+        DateTime? timestampUtc = null)
     {
         ArgumentNullException.ThrowIfNull(detector);
         ArgumentNullException.ThrowIfNull(hitches);
@@ -682,17 +776,33 @@ public partial class GodotPerformanceMonitorNode : Node
             return false;
         }
 
+        RecordDetectedHitch(hitches, in evaluation, gc0Delta, gc1Delta, gc2Delta, timestampUtc ?? DateTime.UtcNow);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RecordDetectedHitch(
+        HitchRingBuffer<GodotHitchRecord> hitches,
+        in EmaHitchEvaluation evaluation,
+        int gc0Delta,
+        int gc1Delta,
+        int gc2Delta,
+        DateTime timestampUtc)
+    {
+        var frameMs = evaluation.FrameMs;
+        var baselineMs = evaluation.EmaBaselineMs;
+        var thresholdMs = evaluation.EffectiveThresholdMs;
+        var isSevere = evaluation.IsSevere;
         _ = hitches.Record(seq => new GodotHitchRecord(
             seq,
             timestampUtc,
-            evaluation.FrameMs,
-            evaluation.EmaBaselineMs,
-            evaluation.EffectiveThresholdMs,
-            evaluation.IsSevere,
+            frameMs,
+            baselineMs,
+            thresholdMs,
+            isSevere,
             gc0Delta,
             gc1Delta,
             gc2Delta));
-        return true;
     }
 
     /// <summary>

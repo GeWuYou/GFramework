@@ -792,37 +792,63 @@ public sealed partial class GodotDiagnosticsCoordinator : IDisposable
         return result;
     }
 
-    private static (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
+    internal static (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
         DiagnosticExportWatermarkSnapshot previousWatermark,
         GodotPerformanceMonitorNode? monitorNode,
         DiagnosticEventEntry[] deltaEvents,
         Func<long>? hitchSequenceProvider = null)
     {
         var alertSequence = previousWatermark.LastExportedAlertSequence;
-        var hitchSequence = previousWatermark.LastExportedHitchSequence;
+        var monitorHitchSequence = 0L;
         if (monitorNode is not null)
         {
             var snapshot = monitorNode.Monitor.CaptureSnapshot();
             alertSequence = Math.Max(alertSequence, snapshot.TotalAlertCount);
-            hitchSequence = Math.Max(hitchSequence, Math.Max(ComputeHitchSequence(snapshot), monitorNode.LatestHitchSequence));
+            if (hitchSequenceProvider is null)
+            {
+                monitorHitchSequence = Math.Max(ComputeHitchSequence(snapshot), monitorNode.LatestHitchSequence);
+            }
         }
 
-        if (hitchSequenceProvider is not null)
-        {
-            try
-            {
-                hitchSequence = Math.Max(hitchSequence, hitchSequenceProvider());
-            }
-            catch (Exception)
-            {
-                // 隔离外部卡顿序列号回调异常，避免中断诊断包导出。
-            }
-        }
+        var hitchSequence = ResolveEffectiveHitchSequence(
+            previousWatermark.LastExportedHitchSequence,
+            monitorHitchSequence,
+            hitchSequenceProvider);
 
         var eventSequence = deltaEvents.Length > 0
             ? Math.Max(previousWatermark.LastExportedEventSequence, deltaEvents[^1].Sequence)
             : previousWatermark.LastExportedEventSequence;
         return (alertSequence, hitchSequence, eventSequence);
+    }
+
+    /// <summary>
+    ///     解析最终提交到导出水位的卡顿序列号（纯托管可测试辅助）：
+    ///     当显式提供 <paramref name="hitchSequenceProvider" /> 时仅采用其返回的序列号（并与历史水位取较大值保持单调），
+    ///     绝不与无关的监控告警计数混合，防止跳过外部卡顿环形缓冲区的增量记录。
+    /// </summary>
+    /// <param name="previousHitchSequence">上次已提交的卡顿序列号水位。</param>
+    /// <param name="fallbackMonitorHitchSequence">未提供外部回调时由监控节点推导的卡顿序列号。</param>
+    /// <param name="hitchSequenceProvider">可选外部卡顿序列号提供器。</param>
+    /// <returns>单调非减的有效卡顿序列号。</returns>
+    internal static long ResolveEffectiveHitchSequence(
+        long previousHitchSequence,
+        long fallbackMonitorHitchSequence,
+        Func<long>? hitchSequenceProvider)
+    {
+        if (hitchSequenceProvider is null)
+        {
+            return Math.Max(previousHitchSequence, fallbackMonitorHitchSequence);
+        }
+
+        try
+        {
+            return Math.Max(previousHitchSequence, hitchSequenceProvider());
+        }
+        catch (Exception)
+        {
+            // 隔离外部卡顿序列号回调异常，避免中断诊断包导出。
+            return previousHitchSequence;
+        }
     }
 
     /// <summary>

@@ -249,10 +249,8 @@ public partial class GodotAudioService
             return false;
         }
 
-        if (_options.PerFrameCueDedupWindowMsec > 0UL &&
-            !_frameDeduplicator.TryAdmitInWindow(request.CueId, request.Priority, Time.GetTicksMsec(), _options.PerFrameCueDedupWindowMsec))
+        if (!TryPassPerFrameDedupWindow(in request, spatial.Pan, isSpatial2D: true, out var dedupNowMsec))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, spatial.Pan, isSpatial2D: true, "frame_deduplicated");
             return false;
         }
 
@@ -262,6 +260,8 @@ public partial class GodotAudioService
             RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, spatial.Pan, isSpatial2D: true, "voice_pool_rejected");
             return false;
         }
+
+        CommitPerFrameDedupWindow(in request, dedupNowMsec);
 
         var effectiveGainDb = (float.IsFinite(request.GainDb) ? request.GainDb : 0f) + gainDbJitter;
         var suppressed = IsPlaybackSuppressed || IsMuted;

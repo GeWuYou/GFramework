@@ -247,9 +247,16 @@ public sealed class AudioWave2CExtensionsTests
             Assert.That(flushed[1].Priority, Is.EqualTo(5));
         });
 
-        // 滑动时间窗模式：窗口内同/低优先级拒绝，更高优先级放行，窗口期过后重新放行。
+        // 滑动时间窗模式：仅在提交准入后才记录窗口，避免分配失败阻塞同优先级重试。
         Assert.Multiple(() =>
         {
+            Assert.That(dedup.CanAdmitInWindow("retry_cue", priority: 2, nowMsec: 50UL, windowMsec: 20UL), Is.True);
+            // 模拟声道池拒绝（未调用 CommitWindowAdmission），窗口内同优先级重试仍须放行。
+            Assert.That(dedup.CanAdmitInWindow("retry_cue", priority: 2, nowMsec: 55UL, windowMsec: 20UL), Is.True);
+            dedup.CommitWindowAdmission("retry_cue", priority: 2, nowMsec: 55UL);
+            Assert.That(dedup.CanAdmitInWindow("retry_cue", priority: 2, nowMsec: 60UL, windowMsec: 20UL), Is.False);
+            Assert.That(dedup.CanAdmitInWindow("retry_cue", priority: 3, nowMsec: 62UL, windowMsec: 20UL), Is.True);
+
             Assert.That(dedup.TryAdmitInWindow("step", priority: 2, nowMsec: 100UL, windowMsec: 20UL), Is.True);
             Assert.That(dedup.TryAdmitInWindow("step", priority: 2, nowMsec: 110UL, windowMsec: 20UL), Is.False);
             Assert.That(dedup.TryAdmitInWindow("step", priority: 4, nowMsec: 115UL, windowMsec: 20UL), Is.True);

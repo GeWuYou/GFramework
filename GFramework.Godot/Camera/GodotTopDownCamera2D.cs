@@ -969,8 +969,46 @@ public partial class GodotTopDownCamera2D : Camera2D
         Vector2 rightDownScreen,
         Vector2 lastMouseScreen,
         Vector2 currentMouseScreen,
-        float rightDragThresholdPx)
+        float rightDragThresholdPx) =>
+        ResolveDragMotionStep(
+            middleDragging,
+            rightPending,
+            rightDragging,
+            rightDownScreen,
+            lastMouseScreen,
+            currentMouseScreen,
+            rightDragThresholdPx,
+            isModifierSuppressed: false);
+
+    /// <summary>
+    ///     推进单帧鼠标拖拽移动状态并支持修饰键抑制（纯托管可测试辅助）：
+    ///     当拖拽期间按下配置的抑制修饰键时暂停平移并持续更新 <c>NextLastMouseScreen</c> 基线，
+    ///     确保松开修饰键后相机不会因累积位移而瞬间跳变。
+    /// </summary>
+    /// <param name="middleDragging">中键是否正在拖拽。</param>
+    /// <param name="rightPending">右键是否已按下。</param>
+    /// <param name="rightDragging">右键是否已进入拖拽态。</param>
+    /// <param name="rightDownScreen">右键按下时的屏幕坐标。</param>
+    /// <param name="lastMouseScreen">上一帧记录的屏幕坐标。</param>
+    /// <param name="currentMouseScreen">当前帧鼠标屏幕坐标。</param>
+    /// <param name="rightDragThresholdPx">右键判定为拖拽的最小像素距离阈值。</param>
+    /// <param name="isModifierSuppressed">当前是否按下了抑制拖拽平移的键盘修饰键。</param>
+    /// <returns>更新后的右键拖拽标志、屏幕位移增量、下一帧参考坐标以及本帧是否发生了平移。</returns>
+    internal static (bool RightDragging, Vector2 ScreenDelta, Vector2 NextLastMouseScreen, bool DidPan) ResolveDragMotionStep(
+        bool middleDragging,
+        bool rightPending,
+        bool rightDragging,
+        Vector2 rightDownScreen,
+        Vector2 lastMouseScreen,
+        Vector2 currentMouseScreen,
+        float rightDragThresholdPx,
+        bool isModifierSuppressed)
     {
+        if (isModifierSuppressed)
+        {
+            return (rightDragging, Vector2.Zero, currentMouseScreen, DidPan: false);
+        }
+
         var nextRightDragging = rightDragging;
         if (rightPending && !rightDragging)
         {
@@ -1320,6 +1358,10 @@ public partial class GodotTopDownCamera2D : Camera2D
     private void HandleMouseMotion(InputEventMouseMotion mm)
     {
         ReconcileStickyDragState();
+        var dragModifierSuppressed = IsModifierSuppressed(
+            ReadEventModifiers(mm),
+            _options.SuppressInputModifiers,
+            _options.SuppressDragModifiers);
         var (nextRightDragging, screenDelta, nextLastMouseScreen, didPan) = ResolveDragMotionStep(
             _middleDragging,
             _rightPending,
@@ -1327,7 +1369,8 @@ public partial class GodotTopDownCamera2D : Camera2D
             _rightDownScreen,
             _lastMouseScreen,
             mm.Position,
-            _options.RightDragThresholdPx);
+            _options.RightDragThresholdPx,
+            dragModifierSuppressed);
         _rightDragging = nextRightDragging;
         _lastMouseScreen = nextLastMouseScreen;
 

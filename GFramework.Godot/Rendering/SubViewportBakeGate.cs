@@ -150,8 +150,17 @@ public sealed class SubViewportBakeGate
 
     /// <summary>请求重新烘焙子视口：递增序列号使旧纹理失效、清除就绪态并进入 <see cref="SubViewportBakeState.PendingDraw" />。</summary>
     /// <param name="framesOverride">可选覆写本次烘焙所需帧数。</param>
+    public void RequestBake(int? framesOverride = null)
+    {
+        _ = RequestBakeWithSerial(framesOverride);
+    }
+
+    /// <summary>
+    ///     请求重新烘焙子视口并返回为本次请求分配的单调递增序列号（<see cref="BakeSerial" />）。
+    /// </summary>
+    /// <param name="framesOverride">可选覆写本次烘焙所需帧数。</param>
     /// <returns>为本次烘焙分配的新单调递增序列号。</returns>
-    public long RequestBake(int? framesOverride = null)
+    public long RequestBakeWithSerial(int? framesOverride = null)
     {
         var frames = framesOverride ?? _requiredFrames;
         ArgumentOutOfRangeException.ThrowIfLessThan(frames, 1, nameof(framesOverride));
