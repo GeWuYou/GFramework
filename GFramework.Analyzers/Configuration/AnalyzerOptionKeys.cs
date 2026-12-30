@@ -93,4 +93,46 @@ public static class AnalyzerOptionKeys
     ///     <see cref="ForbidReflection" /> is enabled (default <see langword="true" />).
     /// </summary>
     public const string ForbidDynamic = "gframework_reflection.forbid_dynamic";
+
+    /// <summary>
+    ///     Optional comma-separated list of namespace patterns restricting <c>GF_Det_001</c> to matching
+    ///     simulation namespaces (for example <c>*.Core, *.Core.*</c>). When unset, all namespaces are checked.
+    /// </summary>
+    public const string DeterminismIncludeNamespaces = "gframework_determinism_include_namespaces";
+
+    /// <summary>
+    ///     Optional comma-separated list of namespace patterns exempted from <c>GF_Det_001</c>
+    ///     (for example <c>*.Diagnostics.*, *.Storage.*</c>). Overrides <see cref="DeterminismIncludeNamespaces" />.
+    /// </summary>
+    public const string DeterminismExcludeNamespaces = "gframework_determinism_exclude_namespaces";
+
+    /// <summary>
+    ///     Optional comma-separated list of file path globs or prefixes exempted from <c>GF_Det_001</c>
+    ///     (for example <c>game/Host/**, tools/**</c>).
+    /// </summary>
+    public const string DeterminismExcludePaths = "gframework_determinism_exclude_paths";
+
+    /// <summary>
+    ///     Optional comma-separated list of centralized theme facade type names or wildcard patterns exempted from
+    ///     <c>GF_Godot_003</c> (for example <c>UiTheme, UiStyle, *.UI.ThemeFacade</c>).
+    /// </summary>
+    public const string ThemeFacadeTypes = "gframework_theme_facade_types";
+
+    /// <summary>
+    ///     Optional comma-separated list of file path globs or prefixes exempted from <c>GF_Godot_003</c>
+    ///     (for example <c>game/UI/Theme/**, UiTheme.cs</c>).
+    /// </summary>
+    public const string ThemeFacadePaths = "gframework_theme_facade_paths";
+
+    /// <summary>
+    ///     Optional comma-separated list of file path globs or prefixes exempted from <c>GF_Godot_006</c>
+    ///     (for example <c>game/Storage/**, tests/Acceptance/**, tools/**</c>).
+    /// </summary>
+    public const string RawFileWriteAllowedPaths = "gframework_raw_file_write_allowed_paths";
+
+    /// <summary>
+    ///     Controls whether <c>GF_Godot_004</c> also checks <c>_Input</c> and <c>_UnhandledInput</c> overrides
+    ///     in addition to <c>_Process</c>, <c>_PhysicsProcess</c>, and <c>_Draw</c> (default <see langword="true" />).
+    /// </summary>
+    public const string HotPathCheckInputMethods = "gframework_hotpath_check_input_methods";
 }

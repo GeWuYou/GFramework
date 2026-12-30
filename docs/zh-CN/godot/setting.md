@@ -18,13 +18,13 @@ difficulty: "intermediate"
 - **`GodotAudioSettings`**：支持注入可选 `ILogger<GodotAudioSettings>`，并通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`、`UiBaseDb`、`AmbientBaseDb`）、声明式多总线目标列表（`SfxTargets` / `BgmTargets` / `UiTargets` / `AmbientTargets`，使用 `AudioBusTarget(Name, BaseDb)`）、运行期可变的 `ManageAmbientBus`、与 `GodotAudioServiceOptions` 统一对齐的静音底噪阈值（`SilentDb = -72f`、`SilenceLinearThreshold`、`MuteBusWhenSilent`）、完整 `Reset()` 与 `ToAudioServiceOptions()` / `GodotAudioServiceOptions.FromBusMap(busMap)` 同步，以及主总线手动/失焦静音（`MasterMuted`、`MuteWhenUnfocused` 与 `SetWindowFocused(bool)`）。
 - **`GodotGraphicsSettings`**：
   - 支持 `WindowDisplayMode` 三态切换：`Windowed`、`BorderlessFullscreen`（直接映射为 Godot 4 原生 `Fullscreen`）与 `ExclusiveFullscreen`。
-  - 退出全屏且目标分辨率未变时自动恢复原窗口几何（分辨率变更时按新尺寸居中），幂等更新窗口几何，仅在无边框标志开启时清除 `Borderless`，支持可选 `VSync` / `MaxFps` 以及通过 `ClampWindowSizeToUsableRect` 按安全屏幕可用区夹取尺寸与居中。
+  - 退出全屏且目标分辨率未变时自动恢复原窗口几何（分辨率变更时按新尺寸居中），仅修改 `VSync` 或 `MaxFps` 等非几何参数时保持最大化/最小化窗口不被还原，幂等更新窗口几何，仅在无边框标志开启时清除 `Borderless`，并可通过 `ClampWindowSizeToUsableRect` 按安全屏幕可用区夹取尺寸与居中。
   - 在无头（headless）环境、嵌入式窗口（嵌入式窗口可通过 `ApplyScaleInEmbeddedWindow` 选择仍应用 `ContentScaleFactor` 与 `OnApplied`）或可用屏幕数 `<= 0` 时自动跳过窗口模式与几何修改，避免平台显示服务越界。
   - 启用 `SkipWindowGeometry = true`（适用于隔离冒烟测试或固定分辨率截图）时跳过原生窗口几何、`VSync`、缩放钩子与 `OnApplied`（若配置了 `MaxFps` 仍应用帧率上限）。
   - 通过 `GodotGraphicsSettingsOptions` 绑定 `TargetWindow`（仅控制嵌入式检测、`ContentScaleFactor` 缩放读写与 `OnApplied` 回调尺寸；窗口模式、尺寸与位置始终作用于主窗口）。
   - 已有独立可变显示配置时，可使用 `GodotGraphicsSettings.ForData(data, options)`，在主窗口生命周期内复用同一个应用器，修改数据后在主线程调用 `Apply()`。
-- **`GodotInputBindingsSettings`**：将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖，并在玩家重绑后通过 `SyncFromStore()` 回写模型。
-- **`GodotLocalizationSettings` 与 `LocalizationMap`**：默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
+- **`GodotInputBindingsSettings`**：将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖，并在玩家重绑后通过 `SyncFromStore()` 回写模型；传入可选 `ScopedInputBindingsApplicatorOptions` 可将游戏键位与 `ui_accept` 等内置 `ui_*` 动作严格隔离。
+- **`GodotLocalizationSettings` 与 `LocalizationMap`**：默认 `LocalizationMap` 同时支持显示名（`简体中文`、`English`）以及多语种标准 locale 别名规范化（`zh_CN`/`zh-Hans`、`zh_TW`/`zh-Hant`、`en`、`ja`、`ko`、`fr`、`de`、`es`、`pt`、`ru`、`it`、`pl`、`tr`，提供 `LocalizationMap.NormalizeLocaleAlias`）。需要自定义默认语言而不影响既有默认行为时，使用 `GodotLocalizationSettings.CreateWithOptions(...)` 传入 `LocalizationSettingsOptions`。
 - **`GodotAccessibilitySettings`**：将 `AccessibilitySettings` 应用到 Godot 运行时，同步更新 `GodotUiMotion.GlobalReducedMotion`，并可通过可选 `onApplied` 回调联动界面缩放、字号、高对比度、闪光减弱与镜头震动强度。
 
 ## 持久化与同步输入重绑设置 {#input-rebind-persistence}
@@ -254,6 +254,63 @@ var sanitizedJson = inputStore.ExportSanitizedJson();
 
 - **Godot 生命周期与零 `async void`**：`GodotSettingsShell` 将全部 Godot 节点构建推迟到 `_Ready()`（构造函数不实例化任何节点），通过 `PendingOperationTask` 追踪所有 UI 触发的异步事务（零 `async void` 信号处理器），在 `_ExitTree()` 自动解绑全部信号与控制器事件，并通过 `HandleCancelInput()` 协调取消/返回输入。
 - **主线程上下文与事务串行化**：`SettingsShellController` 在异步 `ApplyAllAsync` / `RevertAllAsync` / `ResetActiveSectionAsync` / `ResetAllSectionsAsync` 期间保留调用方同步上下文（Godot 主线程），禁用底部操作按钮与页签防止重叠触发，并在底层写入异常时通过 `OperationFailed` 上报且保留脏草稿以便重试。
+
+## 无头设置分组控制器与滑条防抖保存 {#headless-sections-and-debounce}
+
+当游戏需要完全自定义视觉皮肤而不绑定固定弹窗外壳时，可以直接组合 `GFramework.Game.Setting` 中的五个纯 C# 无头分组控制器：`AudioSettingsSectionController`、`DisplaySettingsSectionController`、`ControlsSettingsSectionController`、`AccessibilitySettingsSectionController` 与 `LocalizationSettingsSectionController`。它们统一管理草稿编辑、实时预览、参数校验、恢复默认、原子提交与取消回滚，不强绑任何 Godot 节点结构。
+
+面对音量、灵敏度等连续拖动滑条时，可使用 `model.RequestSaveDebouncedAsync()`（通过 `model.DebounceInterval` 配置静默窗，默认 `250ms`）将高频拖动合并为单次落盘，并在关闭设置页时调用 `await model.FlushAsync()` 立即抢占落盘，确保最后一次修改绝不丢失：
+
+```csharp
+using System;
+using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Setting;
+using GFramework.Godot.Setting;
+
+model.DebounceInterval = TimeSpan.FromMilliseconds(250);
+
+var audioSection = new AudioSettingsSectionController(
+    model,
+    applyRuntimeAsync: (preview, ct) =>
+    {
+        // 仅同步实时试听或取消回滚状态到音频总线，不落盘未确认草稿
+        model.GetData<AudioSettings>().LoadFrom(preview);
+        return audioApplicator.ApplyAsync(ct);
+    },
+    saveOnCommit: false);
+
+// 1) 事务型设置弹窗：先实时试听，取消时调用 RevertAsync()，确认后再提交并落盘
+await audioSection.PreviewAsync(settings => settings.MasterVolume = 0.65f);
+if (await audioSection.CommitAsync(cancellationToken))
+{
+    await model.RequestSaveAsync(cancellationToken);
+}
+
+// 2) 即时生效滑条（无“取消”回滚）：防抖合并高频拖动为单次落盘，关闭弹窗时调用 FlushAsync
+model.GetData<AudioSettings>().SfxVolume = 0.50f;
+await audioApplicator.ApplyAsync(cancellationToken);
+_ = model.RequestSaveDebouncedAsync(); // 关闭页面时调用 await model.FlushAsync(cancellationToken)
+
+// 先提交显示草稿使变更写入模型并入队保存，再根据是否涉及几何变更选择非几何或全量应用
+var displaySection = new DisplaySettingsSectionController(model);
+displaySection.SetVSync(false);
+var geometryChanged = displaySection.HasGeometryChanges;
+if (await displaySection.CommitAsync(cancellationToken))
+{
+    if (geometryChanged)
+    {
+        await graphicsApplicator.ApplyAsync(cancellationToken);
+    }
+    else
+    {
+        graphicsApplicator.ApplyNonGeometry();
+    }
+
+    await model.FlushAsync(cancellationToken);
+}
+```
+
+在构建自定义 Godot 设置行时，`SettingsRowFactory` 默认关闭滑条滚轮调值（`SettingsRowFactoryOptions.SliderScrollable = false`）以防滚动页面误改数值，并支持副标题说明与卡片外层包装委托（`RowWrapper`）；`GodotRebindRow` 暴露强类型内部控件句柄（`Elements`）、`ThemeTypeVariation`、按钮尺寸/命名、`StyleRow` 样式委托与 `ResetCommitted` 事件，彻底消除按子节点下标访问的脆弱代码。首次启动屏幕人机工学与 Steam/OS 语种检测规则则由 `GFramework.Gameplay.Common` 中的 `DisplayErgonomicsRules`、`LocaleDetectionRules`、`LocaleFontProfile` 与 `LocalizedDataText` 提供。
 
 ## 核心 API 与契约
 

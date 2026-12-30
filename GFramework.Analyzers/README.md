@@ -11,7 +11,8 @@
 - **规模与清单守卫**：`GF_Size_001`–`GF_Size_004` 控制单文件行数、多文件 `partial` 汇总预算、禁止无语义机械编号拆分，并支持按类型冻结源文件清单。
 - **架构与组合根边界**：`GF_Arch_001`–`GF_Arch_002` 拦截跨层命名空间引用与组合根外的 `IArchitecture.Services` 访问。
 - **生命周期与同步上下文**：`GF_Life_001`–`GF_Life_003` 守卫资源租约（`IResourceManager.Acquire*`）、事件/属性/暂停句柄丢弃与 Godot 主线程 `ConfigureAwait(false)`。
-- **Godot 4、AOT 与确定性**：`GF_Godot_001`–`GF_Godot_006`（锚点预设、硬编码 `InputActions`、内联主题、帧循环热路径分配与同步资源加载、硬编码 `LocalizationKeys`、原始 `System.IO.File` 写入）、`GF_Reflect_001` 与 `GF_Det_001`。
+- **Godot 4、AOT 与确定性**：`GF_Godot_001`–`GF_Godot_006`（锚点预设、硬编码 `InputActions`、内联主题、帧循环热路径分配与同步资源加载、硬编码 `LocalizationKeys`、原始 `System.IO.File` / `FileStream` / `Godot.FileAccess` 写入）、`GF_Reflect_001` 与 `GF_Det_001`。
+- **精细化 `.editorconfig` 作用域与白名单**：支持 `gframework_determinism_{include_namespaces,exclude_namespaces,exclude_paths}`、`gframework_theme_facade_{types,paths}`、`gframework_raw_file_write_allowed_paths` 与 `gframework_hotpath_check_input_methods`，无需全局关闭规则或批量 `#pragma`。
 - **8 个内置 Roslyn CodeFix**：一键修复 `GF_Godot_001`、`GF_Godot_002`、`GF_Godot_005`、`GF_Life_001`、`GF_Life_002`、`GF_Life_003`、`GF_Det_001` 与 `GF_Common_001`（补齐 `partial`）。
 - **三套按需 `.globalconfig` 预设**：通过 `<GFrameworkAnalyzerPreset>` 按需开启 `GodotStrict`、`CoreAot` 或 `GodotGameStrict`，未配置时零侵入。
 
@@ -26,7 +27,8 @@ Catch architectural drift and subtle runtime bugs at compile time across C# and 
 - **Size & partial-list guards**: `GF_Size_001`–`GF_Size_004` enforce file/partial budgets, ban mechanical numbered splits, and support per-type partial file freezes.
 - **Layer & composition-root boundaries**: `GF_Arch_001`–`GF_Arch_002` block forbidden namespaces and `IArchitecture.Services` access outside composition roots.
 - **Lifecycle & sync-context safety**: `GF_Life_001`–`GF_Life_003` guard `IResourceManager.Acquire*` leases, dropped subscription/pause handles, and Godot main-thread `ConfigureAwait(false)`.
-- **Godot 4, AOT & determinism**: `GF_Godot_001`–`GF_Godot_006` (anchors, hardcoded `InputActions`, inline theme overrides, frame-loop allocations & sync asset loads, hardcoded `LocalizationKeys`, raw `System.IO.File` writes), `GF_Reflect_001`, and `GF_Det_001`.
+- **Godot 4, AOT & determinism**: `GF_Godot_001`–`GF_Godot_006` (anchors, hardcoded `InputActions`, inline theme overrides, frame-loop allocations & sync asset loads, hardcoded `LocalizationKeys`, raw `System.IO.File` / `FileStream` / `Godot.FileAccess` writes), `GF_Reflect_001`, and `GF_Det_001`.
+- **Scoped `.editorconfig` allowlists**: configure `gframework_determinism_{include_namespaces,exclude_namespaces,exclude_paths}`, `gframework_theme_facade_{types,paths}`, `gframework_raw_file_write_allowed_paths`, and `gframework_hotpath_check_input_methods` without disabling rules globally or sprinkling `#pragma` suppressions.
 - **8 built-in Roslyn CodeFixes**: one-click fixes for `GF_Godot_001`, `GF_Godot_002`, `GF_Godot_005`, `GF_Life_001`, `GF_Life_002`, `GF_Life_003`, `GF_Det_001`, and `GF_Common_001` (missing `partial`).
 - **Opt-in `.globalconfig` presets**: enable `GodotStrict`, `CoreAot`, or `GodotGameStrict` via `<GFrameworkAnalyzerPreset>` with zero impact on default builds.
 

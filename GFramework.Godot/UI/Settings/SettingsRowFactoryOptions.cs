@@ -34,4 +34,28 @@ public sealed record SettingsRowFactoryOptions
     {
         get; init;
     }
+
+    /// <summary>获取或设置行副标题/说明文案标签使用的可选 <c>ThemeTypeVariation</c> 名称。</summary>
+    public string? SubtitleLabelVariation
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的自定义卡片/行外层包装委托（例如包入 <c>PanelContainer</c> 或带内边距的 <c>MarginContainer</c>）；
+    ///     为空时直接返回原始行容器。
+    /// </summary>
+    public Func<Control, Control>? RowWrapper
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或设置由 <see cref="SettingsRowFactory" /> 创建的 <see cref="HSlider" /> 是否响应鼠标滚轮直接调值。
+    ///     默认为 <see langword="false" />，防止玩家在可滚动设置页中滚动滚轮时误改音量或灵敏度滑条。
+    /// </summary>
+    public bool SliderScrollable
+    {
+        get; init;
+    }
 }

@@ -58,6 +58,19 @@ public sealed class InputBindingDraft
         bool swapIfTaken = true) =>
         _working.TrySetPrimaryBinding(actionName, binding, swapIfTaken);
 
+    /// <summary>在草稿内按指定绑定槽位（主/次键）执行无重复冲突互换重绑。</summary>
+    /// <param name="actionName">目标动作名称。</param>
+    /// <param name="binding">新输入绑定。</param>
+    /// <param name="slotIndex">目标槽位索引（<c>0</c> 为主键，<c>1</c> 为第一副键）。</param>
+    /// <param name="swapIfTaken">冲突时是否自动互换。</param>
+    /// <returns>重绑结果。</returns>
+    public InputRebindResult RebindWithConflictSwap(
+        string actionName,
+        InputBindingDescriptor binding,
+        int slotIndex = 0,
+        bool swapIfTaken = true) =>
+        _working.RebindWithConflictSwap(actionName, binding, slotIndex, swapIfTaken);
+
     /// <summary>将草稿中指定动作恢复为默认绑定。</summary>
     /// <param name="actionName">动作名称。</param>
     public void ResetAction(string actionName) => _working.ResetAction(actionName);
@@ -69,9 +82,14 @@ public sealed class InputBindingDraft
     /// <returns>当前草稿快照。</returns>
     public InputBindingSnapshot ExportSnapshot() => _working.ExportSnapshot();
 
-    /// <summary>导出草稿相对默认基线的差量覆盖表。</summary>
+    /// <summary>导出草稿相对默认基线的差量覆盖表（仅包含主绑定槽位差异）。</summary>
     /// <returns>仅包含与默认基线不同的动作主绑定。</returns>
     public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides() => _working.ExportOverrides();
+
+    /// <summary>导出草稿相对默认基线的所有槽位（含主绑定与副绑定）差量覆盖表。</summary>
+    /// <returns>发生任意槽位变更的动作名称到完整绑定列表映射。</returns>
+    public IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides() =>
+        _working.ExportAllSlotOverrides();
 
     /// <summary>
     ///     将草稿当前状态提交到关联的父存储，并推进基线快照使 <see cref="HasPendingChanges" /> 归零。

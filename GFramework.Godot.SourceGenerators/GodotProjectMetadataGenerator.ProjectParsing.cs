@@ -28,44 +28,111 @@ public sealed partial class GodotProjectMetadataGenerator
                 EquatableArray<ProjectAutoLoadEntry>.Empty,
                 EquatableArray<string>.Empty,
                 EquatableArray<ProjectLayerNameEntry>.Empty,
-                EquatableArray<DiagnosticInfo>.Empty);
+                EquatableArray<DiagnosticInfo>.Empty,
+                DefaultAudioBusLayoutPath: null);
         }
 
-        var currentSection = string.Empty;
-        var autoLoads = ImmutableArray.CreateBuilder<ProjectAutoLoadEntry>();
-        var inputActions = ImmutableArray.CreateBuilder<string>();
-        var layerNames = ImmutableArray.CreateBuilder<ProjectLayerNameEntry>();
-        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
-        var seenAutoLoads = new HashSet<string>(StringComparer.Ordinal);
-        var seenInputActions = new HashSet<string>(StringComparer.Ordinal);
-
+        var state = new ProjectParseState(file.Path);
         foreach (var line in text.Lines)
         {
-            var content = line.ToString().Trim();
-            if (string.IsNullOrWhiteSpace(content) || content.StartsWith(";", StringComparison.Ordinal))
-                continue;
-
-            if (TryUpdateSection(content, ref currentSection))
-                continue;
-
-            if (!TryParseAssignment(content, out var key, out var value))
-                continue;
-
-            if (TryCollectAutoLoadEntry(file.Path, currentSection, key, value, seenAutoLoads, autoLoads, diagnostics))
-                continue;
-
-            if (TryCollectLayerNameEntry(currentSection, key, value, layerNames))
-                continue;
-
-            TryCollectInputAction(currentSection, key, seenInputActions, inputActions, diagnostics, file.Path);
+            state.ProcessLine(line.ToString());
         }
 
-        return new ProjectMetadataParseResult(
-            file.Path,
-            new EquatableArray<ProjectAutoLoadEntry>(autoLoads.ToImmutable()),
-            new EquatableArray<string>(inputActions.ToImmutable()),
-            new EquatableArray<ProjectLayerNameEntry>(layerNames.ToImmutable()),
-            new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
+        return state.BuildResult();
+    }
+
+    /// <summary>
+    ///     逐行解析 <c>project.godot</c> 并累积各节元数据与诊断的状态对象。
+    /// </summary>
+    /// <param name="filePath"><c>project.godot</c> 文件路径。</param>
+    private sealed class ProjectParseState(string filePath)
+    {
+        private readonly ImmutableArray<ProjectAutoLoadEntry>.Builder _autoLoads =
+            ImmutableArray.CreateBuilder<ProjectAutoLoadEntry>();
+
+        private readonly ImmutableArray<string>.Builder _inputActions = ImmutableArray.CreateBuilder<string>();
+
+        private readonly ImmutableArray<ProjectLayerNameEntry>.Builder _layerNames =
+            ImmutableArray.CreateBuilder<ProjectLayerNameEntry>();
+
+        private readonly ImmutableArray<DiagnosticInfo>.Builder _diagnostics =
+            ImmutableArray.CreateBuilder<DiagnosticInfo>();
+
+        private readonly HashSet<string> _seenAutoLoads = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenInputActions = new(StringComparer.Ordinal);
+        private string _currentSection = string.Empty;
+        private string? _defaultAudioBusLayoutPath;
+        private ProjectMultilineValueTracker _valueTracker;
+
+        /// <summary>处理单行原始文本，跟踪多行值状态并提取节与键值条目。</summary>
+        /// <param name="rawLine">原始行文本。</param>
+        public void ProcessLine(string rawLine)
+        {
+            if (_valueTracker.IsInsideMultilineValue)
+            {
+                _valueTracker.ConsumeLine(rawLine);
+                return;
+            }
+
+            var content = rawLine.TrimStart('\uFEFF').Trim();
+            if (string.IsNullOrWhiteSpace(content) || content.StartsWith(";", StringComparison.Ordinal))
+                return;
+
+            if (TryUpdateSection(content, ref _currentSection))
+                return;
+
+            if (!TryParseAssignment(content, out var key, out var value))
+                return;
+
+            _valueTracker.ConsumeLine(value);
+
+            if (TryCollectAudioBusLayoutPath(_currentSection, key, value, ref _defaultAudioBusLayoutPath))
+                return;
+
+            if (TryCollectAutoLoadEntry(filePath, _currentSection, key, value, _seenAutoLoads, _autoLoads, _diagnostics))
+                return;
+
+            if (TryCollectLayerNameEntry(_currentSection, key, value, _layerNames))
+                return;
+
+            TryCollectInputAction(_currentSection, key, _seenInputActions, _inputActions, _diagnostics, filePath);
+        }
+
+        /// <summary>构建不可变的纯值相等解析结果。</summary>
+        /// <returns>聚合后的项目元数据模型。</returns>
+        public ProjectMetadataParseResult BuildResult()
+        {
+            return new ProjectMetadataParseResult(
+                filePath,
+                new EquatableArray<ProjectAutoLoadEntry>(_autoLoads.ToImmutable()),
+                new EquatableArray<string>(_inputActions.ToImmutable()),
+                new EquatableArray<ProjectLayerNameEntry>(_layerNames.ToImmutable()),
+                new EquatableArray<DiagnosticInfo>(_diagnostics.ToImmutable()),
+                _defaultAudioBusLayoutPath);
+        }
+    }
+
+    private static bool TryCollectAudioBusLayoutPath(
+        string currentSection,
+        string key,
+        string value,
+        ref string? defaultAudioBusLayoutPath)
+    {
+        var isAudioSectionKey =
+            (string.Equals(currentSection, "audio", StringComparison.OrdinalIgnoreCase)
+             && string.Equals(key, "buses/default_bus_layout", StringComparison.OrdinalIgnoreCase))
+            || (string.Equals(currentSection, "audio/buses", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(key, "default_bus_layout", StringComparison.OrdinalIgnoreCase));
+        if (!isAudioSectionKey)
+            return false;
+
+        var unquoted = UnquoteGodotString(value);
+        if (!string.IsNullOrWhiteSpace(unquoted))
+        {
+            defaultAudioBusLayoutPath = unquoted;
+        }
+
+        return true;
     }
 
     private static bool TryCollectLayerNameEntry(
@@ -134,7 +201,7 @@ public sealed partial class GodotProjectMetadataGenerator
 
         foreach (var line in text.Lines)
         {
-            var trimmed = line.ToString().Trim();
+            var trimmed = line.ToString().TrimStart('\uFEFF').Trim();
             if (string.IsNullOrEmpty(trimmed) || trimmed[0] == ';')
                 continue;
 
@@ -195,20 +262,128 @@ public sealed partial class GodotProjectMetadataGenerator
             trimmed = trimmed.Substring(1);
 
         if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
-            return trimmed.Substring(1, trimmed.Length - 2);
+            return UnescapeQuotedInner(trimmed.Substring(1, trimmed.Length - 2));
 
         return trimmed;
     }
 
+    private static string UnquoteProjectKey(string rawKey)
+    {
+        var trimmed = rawKey.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
+        {
+            return UnescapeQuotedInner(trimmed.Substring(1, trimmed.Length - 2));
+        }
+
+        return trimmed;
+    }
+
+    private static string UnescapeQuotedInner(string inner)
+    {
+        if (inner.IndexOf('\\') < 0)
+            return inner;
+
+        var sb = new StringBuilder(inner.Length);
+        for (var i = 0; i < inner.Length; i++)
+        {
+            if (inner[i] != '\\' || i + 1 >= inner.Length)
+            {
+                sb.Append(inner[i]);
+                continue;
+            }
+
+            i++;
+            AppendGodotEscape(sb, inner, ref i);
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendGodotEscape(StringBuilder sb, string text, ref int index)
+    {
+        var escaped = text[index];
+        switch (escaped)
+        {
+            case 'a':
+                sb.Append('\a');
+                return;
+            case 'b':
+                sb.Append('\b');
+                return;
+            case 'f':
+                sb.Append('\f');
+                return;
+            case 'n':
+                sb.Append('\n');
+                return;
+            case 'r':
+                sb.Append('\r');
+                return;
+            case 't':
+                sb.Append('\t');
+                return;
+            case 'v':
+                sb.Append('\v');
+                return;
+            case '"':
+            case '\'':
+            case '\\':
+                sb.Append(escaped);
+                return;
+            case 'u':
+                if (TryConsumeHexEscape(text, ref index, 4, out var utf16Unit))
+                {
+                    sb.Append((char)utf16Unit);
+                    return;
+                }
+
+                break;
+            case 'U':
+                if ((TryConsumeHexEscape(text, ref index, 8, out var utf32CodePoint)
+                     || TryConsumeHexEscape(text, ref index, 6, out utf32CodePoint))
+                    && utf32CodePoint is >= 0 and <= 0x10FFFF
+                    && (utf32CodePoint < 0xD800 || utf32CodePoint > 0xDFFF))
+                {
+                    sb.Append(char.ConvertFromUtf32(utf32CodePoint));
+                    return;
+                }
+
+                break;
+        }
+
+        sb.Append(escaped);
+    }
+
+    private static bool TryConsumeHexEscape(string text, ref int index, int hexLength, out int codePoint)
+    {
+        codePoint = 0;
+        if (index + hexLength >= text.Length)
+            return false;
+
+        var hex = text.Substring(index + 1, hexLength);
+        if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
+            return false;
+
+        index += hexLength;
+        return true;
+    }
+
     private static bool TryUpdateSection(string content, ref string currentSection)
     {
-        if (!content.StartsWith("[", StringComparison.Ordinal) ||
+        if (content.Length < 3 ||
+            !content.StartsWith("[", StringComparison.Ordinal) ||
             !content.EndsWith("]", StringComparison.Ordinal))
         {
             return false;
         }
 
-        currentSection = content.Substring(1, content.Length - 2).Trim();
+        var inner = content.Substring(1, content.Length - 2).Trim();
+        if (inner.Length == 0 || (!char.IsLetter(inner[0]) && inner[0] != '_'))
+        {
+            return false;
+        }
+
+        currentSection = inner;
         return true;
     }
 
@@ -224,17 +399,21 @@ public sealed partial class GodotProjectMetadataGenerator
         if (!string.Equals(currentSection, "autoload", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        if (!seenAutoLoads.Add(key))
+        var normalizedKey = UnquoteProjectKey(key);
+        if (string.IsNullOrWhiteSpace(normalizedKey))
+            return true;
+
+        if (!seenAutoLoads.Add(normalizedKey))
         {
             diagnostics.Add(DiagnosticInfo.Create(
                 GodotProjectDiagnostics.DuplicateAutoLoadEntry,
                 CreateFileLocationInfo(filePath),
-                key));
+                normalizedKey));
             return true;
         }
 
         autoLoads.Add(new ProjectAutoLoadEntry(
-            key,
+            normalizedKey,
             NormalizeProjectPath(value)));
         return true;
     }
@@ -250,16 +429,20 @@ public sealed partial class GodotProjectMetadataGenerator
         if (!string.Equals(currentSection, "input", StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!seenInputActions.Add(key))
+        var normalizedKey = UnquoteProjectKey(key);
+        if (string.IsNullOrWhiteSpace(normalizedKey))
+            return;
+
+        if (!seenInputActions.Add(normalizedKey))
         {
             diagnostics.Add(DiagnosticInfo.Create(
                 GodotProjectDiagnostics.DuplicateInputActionEntry,
                 CreateFileLocationInfo(filePath),
-                key));
+                normalizedKey));
             return;
         }
 
-        inputActions.Add(key);
+        inputActions.Add(normalizedKey);
     }
 
     private static string NormalizeProjectPath(string rawValue)
@@ -276,6 +459,14 @@ public sealed partial class GodotProjectMetadataGenerator
         return trimmed.TrimStart('*');
     }
 
+    private static string NormalizeResourceSuffix(string path)
+    {
+        var normalized = path.Replace('\\', '/').Trim();
+        if (normalized.StartsWith("res://", StringComparison.OrdinalIgnoreCase))
+            normalized = normalized.Substring("res://".Length);
+        return normalized.TrimStart('/');
+    }
+
     private static bool TryParseAssignment(
         string line,
         out string key,
@@ -284,7 +475,7 @@ public sealed partial class GodotProjectMetadataGenerator
         key = string.Empty;
         value = string.Empty;
 
-        var separatorIndex = line.IndexOf('=');
+        var separatorIndex = FindAssignmentSeparator(line);
         if (separatorIndex <= 0)
             return false;
 
@@ -294,5 +485,106 @@ public sealed partial class GodotProjectMetadataGenerator
 
         value = line.Substring(separatorIndex + 1).Trim();
         return true;
+    }
+
+    private static int FindAssignmentSeparator(string line)
+    {
+        var inQuote = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '\\' && inQuote && i + 1 < line.Length)
+            {
+                i++;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inQuote = !inQuote;
+                continue;
+            }
+
+            if (ch == '=' && !inQuote)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     跟踪 <c>project.godot</c> 多行集合与字符串定界符嵌套深度，防止值内部以 <c>[...]</c> 起止的行误改当前节。
+    /// </summary>
+    private struct ProjectMultilineValueTracker
+    {
+        private int _bracketDepth;
+        private int _braceDepth;
+        private int _parenDepth;
+        private bool _inString;
+
+        /// <summary>获取当前是否正处于未闭合的多行值内部。</summary>
+        public readonly bool IsInsideMultilineValue =>
+            _bracketDepth > 0 || _braceDepth > 0 || _parenDepth > 0 || _inString;
+
+        /// <summary>扫描文本片段并更新字符串、方括号、花括号与圆括号嵌套状态。</summary>
+        /// <param name="segment">待扫描的文本片段。</param>
+        public void ConsumeLine(string segment)
+        {
+            for (var i = 0; i < segment.Length; i++)
+            {
+                var ch = segment[i];
+                if (_inString)
+                {
+                    if (ch == '\\' && i + 1 < segment.Length)
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    if (ch == '"')
+                    {
+                        _inString = false;
+                    }
+
+                    continue;
+                }
+
+                if (ch == ';')
+                {
+                    break;
+                }
+
+                if (ch == '"')
+                {
+                    _inString = true;
+                }
+                else if (ch == '[')
+                {
+                    _bracketDepth++;
+                }
+                else if (ch == ']' && _bracketDepth > 0)
+                {
+                    _bracketDepth--;
+                }
+                else if (ch == '{')
+                {
+                    _braceDepth++;
+                }
+                else if (ch == '}' && _braceDepth > 0)
+                {
+                    _braceDepth--;
+                }
+                else if (ch == '(')
+                {
+                    _parenDepth++;
+                }
+                else if (ch == ')' && _parenDepth > 0)
+                {
+                    _parenDepth--;
+                }
+            }
+        }
     }
 }

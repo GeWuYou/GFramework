@@ -67,6 +67,31 @@ if (result.Changed)
 - **设置页预览与放弃修改**：设置界面需要先预览并支持取消时，可用 `bindings.ExportSnapshot()` 构造临时 `InputBindingStore` 进行编辑，玩家确认后再用 `MergeSnapshot(...)` 仅更新受管动作。
 - **无损写回单键格式**：写回单键字段前先调用 `GodotInputBindingStore.TryGetLogicalKey(descriptor, out var key)` 检查能否无损转换；物理键、键位位置、键面标签或带修饰符的组合会返回 `false`，需要保留完整的 `InputBindingDescriptor`。
 
+## 手柄轮询、设备切换迟滞与动态按键占位符 {#gamepad-hysteresis-and-scoped-bindings}
+
+- **零分配 4 手柄槽位轮询**：使用 `GodotGamepadInputHelper`（`ReadStrongestStick`、`ReadStrongestStickOctant`、`IsJoyButtonHeld`、`PollLeftTrigger` / `PollRightTrigger`）直接轮询固定槽位 `0..3`，避免每帧调用 `Input.GetConnectedJoypads()` 产生托管分配；纯 C# 径向死区/幂曲线整形、45° 八方向量化与 `0.55f`/`0.30f` 扳机迟滞边沿评估位于 `GFramework.Gameplay.Common.Input.GamepadStickMath`。
+- **设备切换迟滞与热插拔布局追踪**：将输入事件交给 `GodotInputDeviceHysteresisTracker`（或 `GodotInputBindingStore.UpdateDeviceFromInputWithHysteresis`）并调用 `AttachJoyConnectionChanged()` 订阅热插拔信号，过滤 `< 144px²` 的鼠标微颤与 `< 0.35f` 的摇杆漂移，并在热插拔 Xbox/Steam Deck、PlayStation 与 Nintendo 手柄时同步更新 `ActiveControllerFamily` 与 `CurrentDevice`。
+- **次键冲突互换与内置动作隔离**：使用 `RebindWithConflictSwap(actionName, binding, slotIndex)` 无重复互换主/次绑定，使用 `ExportAllSlotOverrides()` / `ApplyAllSlotOverrides(...)` 完整持久化多槽位变更，并通过 `ScopedInputBindingsApplicator` 保护 `ui_accept` 等 `ui_*` 内置动作在合并或异常回退期间绝不被触碰。
+- **动态 `%ACTION%` 本地化文案替换**：结合 `GodotGamepadGlyphFormatting`、紧凑键帽/鼠标格式化（`FormatKeyCompact`、`FormatMouseButtonCompact`）与 `GodotInputActionLabelCache.SubstituteActionTokens(...)`，按当前活跃设备与手柄布局实时渲染提示文案：
+
+```csharp
+using GFramework.Game.Abstractions.Input;
+using GFramework.Godot.Input;
+
+using var trackerSub = inputStore.AttachJoyConnectionChanged();
+using var labelCache = new GodotInputActionLabelCache(inputStore, localization);
+
+// 在 _Input(InputEvent @event) 中更新带迟滞滤波的活跃设备：
+inputStore.UpdateDeviceFromInputWithHysteresis(@event);
+
+// 按当前活跃设备与手柄家族渲染本地化提示：
+var prompt = labelCache.SubstituteActionTokens(
+    localization.Get("hud.prompt.interact"), // 例如 "按 %interact% 交互"
+    inputStore.CurrentDevice.DeviceKind,
+    inputStore.ActiveControllerFamily,
+    compact: true);
+```
+
 ## 核心 API 与契约
 
 | 类型 | 命名空间 | 线程要求 | 职责 |

@@ -22,4 +22,12 @@ public sealed record SettingsSliderRowSpec(
     double InitialValue,
     Action<double> OnChanged,
     Func<double, string>? ValueFormatter = null,
-    string? Tooltip = null);
+    string? Tooltip = null)
+{
+    /// <summary>获取或设置显示在主标签下方的可选副标题/提示说明文本。</summary>
+    public string? Subtitle
+    {
+        get;
+        init;
+    }
+}

@@ -75,7 +75,7 @@ public sealed partial class PoLocalizationGenerator
         sb.AppendLine("    ///     获取翻译目录中声明的全部本地化键（按 Ordinal 排序）。");
         sb.AppendLine("    /// </summary>");
         sb.Append("    public static readonly global::System.Collections.Immutable.ImmutableArray<string> AllKeys = ");
-        AppendImmutableStringArray(sb, resolvedKeys.Select(static k => k.Key));
+        AppendImmutableStringArray(sb, resolvedKeys.Select(static k => k.Key).Distinct(StringComparer.Ordinal));
         sb.AppendLine(";");
         sb.AppendLine();
         sb.AppendLine("    /// <summary>");

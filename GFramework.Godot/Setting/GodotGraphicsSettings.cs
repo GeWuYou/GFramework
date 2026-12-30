@@ -376,31 +376,8 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         var currentMode = _backend.GetWindowMode();
         var leavingFullscreen = IsFullscreenMode(currentMode);
 
-        if (currentMode != DisplayServer.WindowMode.Windowed)
+        if (TryHandleSavedWindowedGeometryRestore(currentMode, leavingFullscreen, requestedSize, screenCount))
         {
-            _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
-        }
-
-        if (_backend.GetWindowBorderless())
-        {
-            _backend.SetWindowBorderless(borderless: false);
-        }
-
-        var shouldRestoreSavedGeometry =
-            (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
-            || (!leavingFullscreen && _hasPendingRestoredWindowedGeometry && requestedSize == _savedFullscreenTargetSize);
-        if (shouldRestoreSavedGeometry)
-        {
-            var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
-            GeometryApplyCount++;
-
-            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸；
-            // 若因可用区暂时为空未能完成夹取适配，则保留为待重试恢复目标，直至适配成功或设置变更。
-            _hasSavedWindowedGeometry = false;
-            _hasPendingRestoredWindowedGeometry = !restoredCleanly;
-            _hasAppliedWindowGeometry = restoredCleanly;
-            _lastAppliedMode = WindowDisplayMode.Windowed;
-            _lastAppliedResolution = requestedSize;
             return;
         }
 
@@ -408,25 +385,90 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         _hasPendingRestoredWindowedGeometry = false;
         if (requestedSize.X <= 0 || requestedSize.Y <= 0)
         {
-            _hasAppliedWindowGeometry = true;
-            _lastAppliedMode = WindowDisplayMode.Windowed;
-            _lastAppliedResolution = requestedSize;
+            if (leavingFullscreen)
+            {
+                _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
+            }
+
+            ClearBorderlessIfNeeded();
+            RecordWindowedApplyState(applied: true, requestedSize);
             return;
         }
 
-        var geometryCommitted = true;
-        if (leavingFullscreen
+        var needsGeometryUpdate = leavingFullscreen
             || !_hasAppliedWindowGeometry
             || _lastAppliedMode != WindowDisplayMode.Windowed
-            || _lastAppliedResolution != requestedSize)
+            || _lastAppliedResolution != requestedSize;
+
+        // 窗口已处于最大化或最小化状态且本次未离开全屏、也未修改目标分辨率（例如仅切换 VSync/MaxFps）时，
+        // 不得调用 SetWindowMode(Windowed) 破坏用户的最大化状态。
+        if (!needsGeometryUpdate &&
+            currentMode is DisplayServer.WindowMode.Maximized or DisplayServer.WindowMode.Minimized)
+        {
+            ClearBorderlessIfNeeded();
+            return;
+        }
+
+        if (currentMode != DisplayServer.WindowMode.Windowed)
+        {
+            _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
+        }
+
+        ClearBorderlessIfNeeded();
+        var geometryCommitted = true;
+        if (needsGeometryUpdate)
         {
             geometryCommitted = ApplyCenteredWindowedGeometry(requestedSize, screenCount);
             GeometryApplyCount++;
         }
 
-        _hasAppliedWindowGeometry = geometryCommitted;
+        RecordWindowedApplyState(geometryCommitted, requestedSize);
+    }
+
+    private bool TryHandleSavedWindowedGeometryRestore(
+        DisplayServer.WindowMode currentMode,
+        bool leavingFullscreen,
+        Vector2I requestedSize,
+        int screenCount)
+    {
+        var shouldRestoreSavedGeometry =
+            (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
+            || (!leavingFullscreen && _hasPendingRestoredWindowedGeometry && requestedSize == _savedFullscreenTargetSize);
+        if (!shouldRestoreSavedGeometry)
+        {
+            return false;
+        }
+
+        if (currentMode != DisplayServer.WindowMode.Windowed)
+        {
+            _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
+        }
+
+        ClearBorderlessIfNeeded();
+        var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
+        GeometryApplyCount++;
+
+        // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸；
+        // 若因可用区暂时为空未能完成夹取适配，则保留为待重试恢复目标，直至适配成功或设置变更。
+        _hasSavedWindowedGeometry = false;
+        _hasPendingRestoredWindowedGeometry = !restoredCleanly;
+        RecordWindowedApplyState(restoredCleanly, requestedSize);
+        return true;
+    }
+
+    private void RecordWindowedApplyState(bool applied, Vector2I requestedSize)
+    {
+        _hasAppliedWindowGeometry = applied;
         _lastAppliedMode = WindowDisplayMode.Windowed;
         _lastAppliedResolution = requestedSize;
+    }
+
+    private void ClearBorderlessIfNeeded()
+    {
+        if (_backend.GetWindowBorderless())
+        {
+            _backend.SetWindowBorderless(borderless: false);
+        }
     }
 
     private bool RestoreSavedWindowedGeometry(int screenCount)
