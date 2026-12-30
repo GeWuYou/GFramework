@@ -59,7 +59,26 @@ class ImpactTests(unittest.TestCase):
 
     def test_governance_skips_heavy_jobs(self):
         plan = self.change("engineering/README.md")
-        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "docs", "lint", "codeql")))
+        self.assertTrue(plan["docs"])
+        self.assertFalse(any(plan[k] for k in ("full", "dotnet", "lint", "codeql")))
+
+    def test_instruction_and_root_readme_changes_trigger_docs_validation(self):
+        for name, expect_dotnet in (
+            ("AGENTS.md", False),
+            ("CLAUDE.md", False),
+            ("README.zh-CN.md", False),
+            ("docs/AGENTS.md", False),
+            ("tools/gframework-game-tools/AGENTS.md", False),
+            ("Samples/AGENTS.md", False),
+            ("GFramework.Analyzers/AGENTS.md", False),
+            ("README.md", True),
+        ):
+            with self.subTest(name=name):
+                plan = self.change(name)
+                self.assertTrue(plan["docs"])
+                self.assertEqual(plan["dotnet"], expect_dotnet)
+                self.assertFalse(plan["full"] or plan["codeql"] or plan["lint"])
+                self.git("reset", "--hard", self.base)
 
     def test_personal_skill_configuration_is_governance(self):
         plan = self.change(".agents/skills/example/config.yaml")
@@ -191,7 +210,7 @@ class ImpactTests(unittest.TestCase):
 
     def test_package_readme_is_not_treated_as_plain_documentation(self):
         plan = self.change("README.md")
-        self.assertTrue(plan["dotnet"])
+        self.assertTrue(plan["dotnet"] and plan["docs"])
         self.assertEqual(plan["pack_projects"], ["GFramework.csproj"])
         self.assertEqual(plan["test_projects"], [])
         self.assertFalse(plan["codeql"])

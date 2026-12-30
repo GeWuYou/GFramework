@@ -35,10 +35,22 @@ CI、CodeQL、Benchmark 和发布打包从 `global.json` 安装 SDK。MegaLinter
 | 运行时/生成器边界 | `python3 scripts/validate-runtime-generator-boundaries.py` |
 | 公开文档定向检查 | `bash .agents/skills/gframework-doc-refresh/scripts/validate-all.sh docs/zh-CN/core/index.md` |
 | 文档站构建 | `cd docs && bun install --frozen-lockfile && bun run build` |
+| 仓库文档与预算门禁 | `python3 scripts/validate-repo-docs.py` |
 | 查看累计提交的 CI 影响范围 | `python3 scripts/ci_impact.py --base origin/main --head HEAD --json` |
 | 验证 CI 与治理脚本回归 | `python3 -m unittest discover -s scripts -p 'test_*.py'` |
+| 验证 `gft` 工具链测试 | `python3 -m unittest discover -s tools/gframework-game-tools -p 'test_*.py'` |
 
 选择能证明本次改动的最小命令，不把全量门禁变成每次文案迭代的前提。提交前 review 完整 diff、受影响使用方及有意义的现有覆盖；改变运行时行为需补对应回归，纯文档不新增机械复述正文的测试。
+
+## WSL Git 绑定与提交规范
+
+- **WSL 工作树 Git 绑定**：在 WSL 访问 Windows 宿主的 Git worktree 时，优先使用 Linux `git` 显式传入 `--git-dir=<repo>/.git/worktrees/<name>` 与 `--work-tree=<worktree-root>`（避免 WSL 路径转换失误或会话无法执行 Windows `.exe`）。普通 Linux `git` 报 worktree 路径错误时先改用显式绑定；仅在显式绑定不可用/失败且 `git.exe` 可解析可执行时才回退 `git.exe`（若遇 `Exec format error` 则全程固定使用显式 Linux `git` 绑定）。
+- **分支与自动提交**：从最新 `main` 切出 `<type>/<topic-or-scope>` 分支；若必需构建通过且存在任务相关改动，默认自动创建提交（显式禁止提交除外）。多行提交体使用多个 `-m` 或 ANSI-C `$'...'`，勿使用 Bash `$"..."` 以免写入字面 `\n`。
+- **Conventional Commits 发布语义**：格式为 `<type>(<scope>): <简体中文摘要>`，正文使用无序列表并以动词开头（`新增`、`修复`、`优化`、`更新`、`补充`、`重构`），保留既定英文技术术语（`API`、`Model`、`System`、`CQRS`）：
+  - `feat`（提升 `minor`）：仅用于消费端/用户可见新能力；纯文档、指南、示例或导航改动严禁使用 `feat`（避免歧义作用域 `feat(docs)`，纯文档用 `docs(<area>)`，文档工具链新能力用实际子系统作用域）。
+  - `fix` / `perf` / `refactor` / `deps` / `security`（提升 `patch`）：缺陷修复、可观测性能优化、无行为重构、依赖更新与安全修复。
+  - `docs` / `test` / `chore` / `build` / `ci` / `style`（不触发发版）：按字面分类使用。
+  - `BREAKING CHANGE` 页脚或 `<type>!:`（提升 `major`）：破坏性兼容变更。
 
 ## 按需 CI
 
@@ -46,10 +58,12 @@ PR 先分析从共同祖先到源分支 head 的累计差异，再验证 GitHub 
 
 | 输入 | PR 验证范围 |
 | --- | --- |
-| 工程文档、贡献说明、个人技能 | 轻量仓库约束、脚本回归与差异秘密扫描 |
-| 文档站内容、配置和依赖 | 文档构建；支持的源码或配置还执行 MegaLinter |
+| 个人技能、许可证与普通配置文件 | 轻量仓库约束（含 `validate-repo-docs.py`）、脚本回归与差异秘密扫描 |
+| `AGENTS.md`、`**/AGENTS.md`、`CLAUDE.md`、根 `README*.md`、`engineering/**/*.md`、文档站内容与配置 | 轻量治理 + 文档站构建与新鲜度门禁；支持的源码/配置同时执行 MegaLinter（根 `README.md` 同步触发根包校验） |
 | .NET 源码、测试、生成器与模块构建配置 | 受影响项目及实际使用方的 Release 构建、测试和包校验 |
-| 根级构建配置、解决方案、共享 CI 路由 | 完整验证 |
+| 根级构建配置、解决方案、共享 CI 路由（`scripts/ci_impact.py` `GLOBAL_INPUTS`） | 完整验证 |
+
+维护 `scripts/**` 时保持纯 Python 3.11+ 标准库或 macOS Bash 3.2 兼容，改动 `GLOBAL_INPUTS` 中的共享脚本会触发全量 CI 回退，须补充并运行 `python3 -m unittest discover -s scripts -p 'test_*.py'`。
 
 模块关系来自项目引用，包括 private/analyzer 引用、共享源码和导入的 targets；比较前、源分支和实际合并修订的关系共同决定范围，删除或移除引用不会隐藏原使用方。包内 README 属于打包输入，AnalyzerReleases 属于编译输入；普通模块说明不触发 .NET。未知输入、不能可靠解析的引用或缺失基线回退完整验证。
 
@@ -94,7 +108,7 @@ GitHub 自动管理的 NuGet 依赖提交独立于主 CI。默认分支规则集
 
 有效且属于授权范围的问题在本任务内修复，并按贡献规则补充或复用回归验证。对于已修复、重复或不适用的意见，说明具体依据。涉及扩大范围的意见遵守当前任务边界。每项意见的处理结果、修复提交和验证证据写入现有 PR 描述或交付回复。
 
-交付或交接前核对最新可用意见。复审进行中、服务跳过或暂不可读取时，报告其状态和最近已审查提交，并遵循适用的等待与交接约定。后续获准继续任务时，重新读取新出现的意见并处理。仓库的具体要求见[PR AI review 规则](../../AGENTS.md#pr-ai-review)。
+交付或交接前核对最新可用意见。复审进行中、服务跳过或暂不可读取时，报告其状态和最近已审查提交，并遵循适用的等待与交接约定。后续获准继续任务时，重新读取新出现的意见并处理。仓库通用不变量见[贡献规则](../../AGENTS.md)。
 
 ## 证据与边界
 

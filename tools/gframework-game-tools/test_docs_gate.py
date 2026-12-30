@@ -277,6 +277,93 @@ class DocsGateTests(unittest.TestCase):
             self.assertEqual(len(doc001), 1, doc001)
             self.assertIn("src/Core/Missing.cs", doc001[0]["message"])
 
+    def test_doc002_max_lines_nested_agents_and_companion_budgets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "AGENTS.md", "\n".join(f"- rule {i}" for i in range(12)) + "\n")
+            _write(root / "CLAUDE.md", "# CLAUDE\n\n" + ("y" * 260) + "\n")
+            _write(
+                root / "docs/AGENTS.md",
+                "# Docs\n\n- [Broken](missing.md)\n" + "\n".join(f"- d{i}" for i in range(8)) + "\n" + ("z" * 250) + "\n",
+            )
+            _write(root / "sub/AGENTS.md", "# Sub\n\nShort.\n")
+            # Skipped directories must never be scanned as nested AGENTS.md
+            _write(root / ".local/AGENTS.md", "x" * 5000 + "\n")
+
+            cfg = docs_gate.DocsGateConfig(
+                max_total_bytes=4096,
+                max_handwritten_bytes=4096,
+                max_lines=10,
+                max_nested_agents_bytes=200,
+                max_nested_agents_lines=5,
+                companion_files={"CLAUDE.md": 200},
+                check_orphan_docs=True,
+                check_ai_index_offline=False,
+            )
+            diags, _ = docs_gate.check_docs_gate(root, cfg)
+            doc001 = [d for d in diags if d.code == "DOC001"]
+            doc002 = [d for d in diags if d.code == "DOC002"]
+            doc005 = [d for d in diags if d.code == "DOC005"]
+
+            # Nested docs/AGENTS.md is scanned by DOC001 but never flagged as a DOC005 orphan user doc
+            self.assertEqual(doc005, [], doc005)
+            self.assertTrue(any(d.path == "docs/AGENTS.md" and "missing.md" in d.message for d in doc001), doc001)
+            self.assertTrue(any(d.path == "AGENTS.md" and "max_lines=10" in d.message for d in doc002), doc002)
+            self.assertTrue(any(d.path == "CLAUDE.md" and "companion budget 200 B" in d.message for d in doc002), doc002)
+            self.assertTrue(any(d.path == "docs/AGENTS.md" and "nested AGENTS.md budget 200 B" in d.message for d in doc002), doc002)
+            self.assertTrue(any(d.path == "docs/AGENTS.md" and "max_nested_agents_lines=5" in d.message for d in doc002), doc002)
+            self.assertFalse(any(".local/" in d.path for d in diags), diags)
+            self.assertFalse(any(d.path == "sub/AGENTS.md" for d in doc002), doc002)
+
+    def test_doc002_extended_budgets_via_toml_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "AGENTS.md", "# Root\n\n- ok\n")
+            _write(root / "CLAUDE.md", "# Claude\n\n" + ("a" * 180) + "\n")
+            _write(root / "game/AGENTS.md", "# Game\n\n" + ("b" * 180) + "\n")
+            _write(
+                root / "game_tools.toml",
+                '[project]\nname = "Sample"\n\n'
+                '[gates.docs]\n'
+                'enabled = true\n'
+                'check_orphan_docs = false\n'
+                'check_ai_index_offline = false\n'
+                'max_lines = 50\n'
+                'max_nested_agents_bytes = 120\n'
+                'max_nested_agents_lines = 20\n'
+                'companion_files = { "CLAUDE.md" = 120 }\n',
+            )
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                rc = cli.main(["--config", str(root / "game_tools.toml"), "check-docs", "--json"])
+            self.assertEqual(rc, 1)
+            payload = json.loads(out.getvalue())
+            doc002 = [d for d in payload["diagnostics"] if d["code"] == "DOC002"]
+            self.assertEqual(len(doc002), 2, doc002)
+            self.assertTrue(any(d["path"] == "CLAUDE.md" for d in doc002))
+            self.assertTrue(any(d["path"] == "game/AGENTS.md" for d in doc002))
+
+    def test_doc001_preserves_dot_directory_prefixes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / ".agents/skills/demo/SKILL.md", "# Demo\n")
+            _write(
+                root / "README.md",
+                "# Dot dirs\n\n"
+                "- Exists: `.agents/skills/demo/SKILL.md`\n"
+                "- Ignored dot dir: `.ai/environment/tools.ai.yaml`\n"
+                "- Missing: `.agents/skills/missing/SKILL.md`\n",
+            )
+            cfg = docs_gate.DocsGateConfig(
+                repo_path_prefixes=("ai/", ".agents/"),
+                check_orphan_docs=False,
+                check_ai_index_offline=False,
+            )
+            diags, _ = docs_gate.check_docs_gate(root, cfg)
+            doc001 = [d for d in diags if d.code == "DOC001"]
+            self.assertEqual(len(doc001), 1, doc001)
+            self.assertIn(".agents/skills/missing/SKILL.md", doc001[0].message)
+
 
 if __name__ == "__main__":
     unittest.main()

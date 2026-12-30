@@ -4,7 +4,7 @@
 
 ## 配置系统
 
-状态：deferred。启动条件：出现具体且可复用的 Schema 约束扩展需求，且收益超过 Runtime 与 Generator 双端语义维护成本。独立 VS Code 扩展 `gframework-config-tool` 已移除，后续不再维护三端重复校验实现。
+状态：deferred。启动条件：出现具体且可复用的 Schema 约束扩展需求，且收益超过 Runtime 与 Generator 双端语义维护成本。独立 VS Code 扩展 `gframework-config-tool` 已移除，后续不再维护三端重复校验实现。 <!-- freshness:ignore -->
 
 - 保留 Runtime 与 Generator 的闭合对象和单一 items 形状边界；oneOf/anyOf、开放对象和 tuple 形状不能单端静默接受。
 - 当前已有 `GameConfigBootstrap`、`GameConfigModule`、`GeneratedConfigCatalog` 和只读索引支持。
@@ -16,7 +16,7 @@
 
 状态：done。采用范围：引擎无关的千级协程流程与 Godot 桌面宿主。
 
-协程采用统一多阶段内核、可复用身份槽位及显式父子所有权，流程默认 FailFast，节点容器默认 Supervisor。阶段切换后保持目标阶段，场景暂停与真实时间分别管理；任务结果保留异常，终结路径负责枚举器、等待指令和订阅清理。同步子任务、失败／取消／清理重入、深层任务树、固定峰值长期创建销毁及原生生命周期均有行为覆盖。千级空业务推进达到本机时间预算且稳定阶段零分配，Windows/Linux 源工程、导出程序与独立进程续测通过；实际游戏业务和目标设备仍按采用项目测量。采用边界见[当前架构](../architecture/current-architecture.md#协程调度与流程所有权)和[性能样例](../../Samples/CoroutinePerformance/README.md)。
+协程采用统一多阶段内核、可复用身份槽位及显式父子所有权，流程默认 FailFast，节点容器默认 Supervisor。阶段切换后保持目标阶段，场景暂停与真实时间分别管理；任务结果保留异常，终结路径负责枚举器、等待指令和订阅清理。同步子任务、失败／取消／清理重入、深层任务树、固定峰值长期创建销毁及原生生命周期均有行为覆盖。千级空业务推进达到本机时间预算且稳定阶段零分配，Windows/Linux 源工程、导出程序与独立进程续测通过；实际游戏业务和目标设备仍按采用项目测量。采用边界见[当前架构](../architecture/current-architecture.md#运行能力)和[性能样例](../../Samples/CoroutinePerformance/README.md)。
 
 原生样例已验证配置加载、InputEvent/InputMap 重绑定和快照重载、嵌套暂停、节点退出与 QueueFree、归属协程停止、异步关闭。Windows 与 Linux 导出程序分别完成相同集成检查，并通过独立进程恢复设置与存档。
 
@@ -60,3 +60,13 @@
 Godot 精简入口、编辑器普通节点/页面模板与手写生命周期诊断形成同一采用路径。诊断识别当前实例及可追踪辅助调用，模板按实际 Godot/框架类型编译验证；资源显式登记与目录扫描的错误语义分别说明。
 
 最终可视操作与游戏体验由用户验收，后续采用反馈继续在相应能力内维护。
+
+## Wave 4 / v6.0.0 Deferred Breaking Cleanups
+
+状态：planned（延后至下一主版本 `v6.0.0`，不在 `v5.x` 破坏二进制或行为兼容）。
+
+- **存储默认根路径**：将 `GodotFileStorage` 的默认相对键根（`RelativeKeyRoot`）统一切换至 Godot 用户数据根（`user://`），消除未显式前缀时落入进程工作目录的风险。
+- **空间音频池默认模式**：将 `GodotAudioService` 的 `Spatial2DPoolMode` 默认值调整为 `Spatial2DPoolMode.LazyOnDemand`，并修正相关音量增益参数命名（`targetGainDb` -> `gainOffsetDb`）。
+- **存档目录强类型结果**：将 `SaveCatalogStore.SaveSlotAsync` 返回值由 `Task<bool>` 升级为 `Task<DocumentSaveResult>`，不再吞掉冲突/写盘失败状态。
+- **旧兼容层与空目录清理**：移除已弃用的重复输入/UI 兼容垫片，以及历史上残留的空 `GFramework.Core.SourceGenerators.Abstractions` / `GFramework.Godot.SourceGenerators.Abstractions` 目录。 <!-- freshness:ignore -->
+- **验收包与正式发行解耦**：将 `GFramework.Godot.Acceptance` 从消费端默认 Release 打包依赖中解耦（提供独立开发/验收接入或条件引用，避免调试控制台与探针进入正式发行包）。

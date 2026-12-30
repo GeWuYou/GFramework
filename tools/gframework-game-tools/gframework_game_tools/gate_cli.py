@@ -680,6 +680,10 @@ def run_check_docs(
             if max_handwritten_bytes is not None
             else (dc.max_handwritten_bytes if dc is not None else 8192)
         ),
+        max_lines=dc.max_lines if dc is not None else 0,
+        max_nested_agents_bytes=dc.max_nested_agents_bytes if dc is not None else 0,
+        max_nested_agents_lines=dc.max_nested_agents_lines if dc is not None else 0,
+        companion_files=dc.companion_files if dc is not None else {},
         max_line_chars=max_line_chars if max_line_chars is not None else (dc.max_line_chars if dc is not None else 350),
         max_paragraph_chars=(
             max_paragraph_chars

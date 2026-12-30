@@ -26,6 +26,7 @@ GLOBAL_INPUTS = {
     "scripts/check_packaged_generators.py", "scripts/benchmark_matrix.py",
     "scripts/stability.py", "scripts/test_stability.py", "scripts/benchmark_pairs.py",
     "scripts/benchmark_compare.py", "scripts/coverage_report.py", "scripts/validate-test-categories.py",
+    "scripts/validate-repo-docs.py", "scripts/test_validate_repo_docs.py",
     "scripts/test_benchmark_compare.py", "scripts/test_ci_impact.py", "scripts/test_ci_run.py",
     "scripts/test_ci_workflows.py", "scripts/test_coverage_report.py", "scripts/test_validate_test_categories.py",
     "ai/capability-map.json",
@@ -210,6 +211,8 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if name.startswith((".agents/", ".ai/", "ai-libs/", "third-party-licenses/")):
                 continue
             if name.startswith("engineering/") and PurePosixPath(name).suffix.lower() in {".md", ".svg", ".png", ".jpg"}:
+                if PurePosixPath(name).suffix.lower() == ".md":
+                    report["docs"] = True
                 continue
             report["lint"] |= PurePosixPath(name).suffix in LINT_SUFFIXES
             if name == ".github/workflows/codeql.yml":
@@ -221,6 +224,13 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if name.startswith("docs/"):
                 report["docs"] = True
                 continue
+            # Repo-level instruction/README files are checked by docs freshness & AGENTS budget gates.
+            if (
+                PurePosixPath(name).name == "AGENTS.md"
+                or name == "CLAUDE.md"
+                or fnmatch.fnmatchcase(name, "README*.md")
+            ):
+                report["docs"] = True
             compiled, packages = set(), set()
             for snapshot in (old, current, tested):
                 c, p = owners(snapshot, name)
