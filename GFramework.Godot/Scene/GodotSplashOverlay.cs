@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using GFramework.Godot.Coroutine;
 
@@ -353,10 +354,16 @@ public partial class GodotSplashOverlay : CanvasLayer
             var progress = controller.Start();
             ApplyProgressToActiveSlide(progress);
 
+            var lastTicks = Stopwatch.GetTimestamp();
             while (!controller.IsCompleted)
             {
                 await WaitForNextFrameAsync(cancellationToken).ConfigureAwait(true);
-                var delta = GetProcessDeltaTime();
+                var nowTicks = Stopwatch.GetTimestamp();
+                // 使用未受 Engine.TimeScale 影响的墙钟增量，确保 TimeScale == 0 时开屏序列仍按真实时间推进而不死锁。
+                var delta = Math.Min(
+                    GodotSceneTransitionCurtain.ComputeUnscaledDeltaSeconds(lastTicks, nowTicks, Stopwatch.Frequency),
+                    0.25d);
+                lastTicks = nowTicks;
                 progress = controller.Advance(delta);
                 ApplyProgressToActiveSlide(progress);
 
@@ -478,10 +485,15 @@ public partial class GodotSplashOverlay : CanvasLayer
     private async Task FadeBackdropOutAsync(double durationSeconds, CancellationToken cancellationToken)
     {
         var elapsed = 0d;
+        var lastTicks = Stopwatch.GetTimestamp();
         while (elapsed < durationSeconds)
         {
             await WaitForNextFrameAsync(cancellationToken).ConfigureAwait(true);
-            elapsed += Math.Min(GetProcessDeltaTime(), 0.10d);
+            var nowTicks = Stopwatch.GetTimestamp();
+            elapsed += Math.Min(
+                GodotSceneTransitionCurtain.ComputeUnscaledDeltaSeconds(lastTicks, nowTicks, Stopwatch.Frequency),
+                0.10d);
+            lastTicks = nowTicks;
             var t = (float)Math.Clamp(elapsed / durationSeconds, 0d, 1d);
             var alpha = 1f - (t * t * (3f - (2f * t)));
             if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))

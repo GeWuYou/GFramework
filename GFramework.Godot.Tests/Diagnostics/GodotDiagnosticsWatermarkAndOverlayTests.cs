@@ -194,4 +194,125 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     验证 <see cref="AsyncSessionLogWriter" /> 在写入回调抛出非取消异常后立即重置内部活动写入器，
+    ///     后续入队日志会重建后台写入器并正常落盘，而非永久黑洞且误报 <c>Flush() == true</c>。
+    /// </summary>
+    [Test]
+    public void AsyncSessionLogWriter_WhenWriteActionThrows_ShouldResetWriterAndRecoverSubsequentLogs()
+    {
+        var attempts = 0;
+        var written = new List<string>();
+        var writer = new AsyncSessionLogWriter((_, line) =>
+        {
+            var attempt = Interlocked.Increment(ref attempts);
+            if (attempt == 1)
+            {
+                throw new IOException("simulated transient disk failure");
+            }
+
+            lock (written)
+            {
+                written.Add(line);
+            }
+        });
+
+        try
+        {
+            writer.Enqueue("logs", "line-1-fails");
+            Assert.That(writer.Flush(2000), Is.True);
+
+            // 等待故障写入器完成收尾解绑后，再次入队应自动拉起新的后台写入器并成功落盘。
+            writer.Enqueue("logs", "line-2-recovers");
+            writer.Enqueue("logs", "line-3-recovers");
+            Assert.That(writer.Flush(2000), Is.True);
+
+            lock (written)
+            {
+                Assert.That(written, Is.EqualTo((string[])["line-2-recovers", "line-3-recovers"]));
+            }
+        }
+        finally
+        {
+            writer.FlushAndStop(1000);
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotDiagnosticsCoordinator.ComputeHitchSequence" /> 正确累计帧尖刺与严重卡顿告警序列。
+    /// </summary>
+    [Test]
+    public void GodotDiagnosticsCoordinator_ComputeHitchSequence_ShouldSumFrameSpikeCounters()
+    {
+        var snapshot = new RuntimePerformanceSnapshot(
+            DateTime.UtcNow,
+            SampledFrames: 60,
+            TotalFrames: 60,
+            LastFrameMs: 16.6,
+            AverageFrameMs: 16.6,
+            P95FrameMs: 20.0,
+            MaxFrameMs: 65.0,
+            EstimatedFps: 60.0,
+            GcGen0Delta: 0,
+            GcGen1Delta: 0,
+            GcGen2Delta: 0,
+            AllocatedBytesLastFrame: 0,
+            TotalAlertCount: 5,
+            Scopes: [],
+            Gauges: new Dictionary<string, double>(StringComparer.Ordinal)
+            {
+                ["alerts.frame_spike"] = 3.0,
+                ["alerts.severe_frame_spike"] = 2.0,
+            },
+            RecentAlerts: []);
+
+        Assert.That(GodotDiagnosticsCoordinator.ComputeHitchSequence(snapshot), Is.EqualTo(5L));
+    }
+
+    /// <summary>
+    ///     验证未显式传入 <c>budgetOptions</c>（使用默认 512 KiB 预算）导致 <c>godot_engine_delta.log</c> 被裁剪时同样回退水位。
+    /// </summary>
+    [Test]
+    public void GodotDiagnosticsCoordinator_Default512KiBBudgetTruncation_ShouldRollbackWatermark()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gf-diag-defbudget-" + Guid.NewGuid().ToString("N"));
+        var logsDir = Path.Combine(tempDir, "logs");
+        Directory.CreateDirectory(logsDir);
+        try
+        {
+            var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            var rng = new Random(1234);
+            var randomLogBytes = new byte[48 * 1024];
+            rng.NextBytes(randomLogBytes);
+            File.WriteAllText(Path.Combine(logsDir, "godot.log"), Convert.ToHexString(randomLogBytes) + "\n", utf8NoBom);
+
+            // 构造不可压缩大载荷使默认 512 KiB 预算触发裁剪/丢弃 godot_engine_delta.log。
+            var fillerBytes = new byte[460 * 1024];
+            rng.NextBytes(fillerBytes);
+            var fillerEntry = new DiagnosticBundleEntry("keep_large.bin.txt", Convert.ToBase64String(fillerBytes));
+
+            using var coordinator = new GodotDiagnosticsCoordinator(
+                tempDir,
+                "1.0.0",
+                skipEngineLogCollection: true,
+                sessionId: "20260401_100000_0099");
+
+            var exportResult = coordinator.ExportBundleWithWatermark(
+                "diag_default_budget",
+                extraEntries: [fillerEntry],
+                logsDirectoryOverride: logsDir,
+                budgetOptions: null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exportResult.Succeeded, Is.True);
+                Assert.That(coordinator.Watermark.Capture().LastEngineLogByteOffset, Is.Zero);
+            });
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

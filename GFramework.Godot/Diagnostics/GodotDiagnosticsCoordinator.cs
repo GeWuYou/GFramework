@@ -250,23 +250,26 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         ArgumentNullException.ThrowIfNull(entries);
         ObjectDisposedException.ThrowIf(IsDisposed, this);
 
+        // 在进入 ConfigureAwait(false) 之前于调用线程（Godot 主线程）完成 ProjectSettings 路径解析，避免后台线程访问引擎设置单例。
+        var resolvedLogsDir = ResolveLogsDirectory(logsDirectoryOverride, _skipEngineLogCollection);
+        var monitorLogDir = monitorNode?.LogDirectoryPath;
+
         if (monitorNode is not null)
         {
             _ = await monitorNode.FlushLogWriterAsync(flushTimeoutMs, cancellationToken).ConfigureAwait(false);
         }
 
         ObjectDisposedException.ThrowIf(IsDisposed, this);
-        AppendEngineLogs(
+        AppendEngineLogsResolved(
             entries,
-            logsDirectoryOverride,
-            _skipEngineLogCollection,
+            resolvedLogsDir,
             previousLogByteOffset,
             out var currentLogByteLength,
             out var logDeltaSlice,
             maxCurrentLogTailBytes,
             maxPreviousLogTailBytes,
             maxDeltaLogSliceBytes);
-        AppendRecentSessions(entries, maxPreviousLogTailBytes, monitorNode?.LogDirectoryPath);
+        AppendRecentSessions(entries, maxPreviousLogTailBytes, monitorLogDir);
         return (currentLogByteLength, logDeltaSlice);
     }
 
@@ -581,14 +584,42 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         GodotPerformanceMonitorNode? monitorNode,
         DiagnosticEventEntry[] deltaEvents)
     {
-        var alertSequence = monitorNode is not null
-            ? Math.Max(previousWatermark.LastExportedAlertSequence, monitorNode.Monitor.CaptureSnapshot().TotalAlertCount)
-            : previousWatermark.LastExportedAlertSequence;
+        var alertSequence = previousWatermark.LastExportedAlertSequence;
         var hitchSequence = previousWatermark.LastExportedHitchSequence;
+        if (monitorNode is not null)
+        {
+            var snapshot = monitorNode.Monitor.CaptureSnapshot();
+            alertSequence = Math.Max(alertSequence, snapshot.TotalAlertCount);
+            hitchSequence = Math.Max(hitchSequence, ComputeHitchSequence(snapshot));
+        }
+
         var eventSequence = deltaEvents.Length > 0
             ? Math.Max(previousWatermark.LastExportedEventSequence, deltaEvents[^1].Sequence)
             : previousWatermark.LastExportedEventSequence;
         return (alertSequence, hitchSequence, eventSequence);
+    }
+
+    /// <summary>
+    ///     从性能快照的帧尖刺与严重卡顿计数指标计算单调递增的卡顿序列号（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="snapshot">运行时性能监控快照。</param>
+    /// <returns>累计帧卡顿序列号。</returns>
+    internal static long ComputeHitchSequence(RuntimePerformanceSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var frameSpikes = ReadNonNegativeGaugeCount(snapshot.Gauges, "alerts.frame_spike");
+        var severeSpikes = ReadNonNegativeGaugeCount(snapshot.Gauges, "alerts.severe_frame_spike");
+        return frameSpikes + severeSpikes;
+    }
+
+    private static long ReadNonNegativeGaugeCount(IReadOnlyDictionary<string, double> gauges, string key)
+    {
+        if (gauges.TryGetValue(key, out var raw) && double.IsFinite(raw) && raw > 0.0)
+        {
+            return (long)raw;
+        }
+
+        return 0L;
     }
 
     private static void AppendLogDeltaEntryIfMissing(List<DiagnosticBundleEntry> entries, string logDeltaSlice)
@@ -651,14 +682,20 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         string archivePath)
     {
         var committedAlertSequence = alertSequence;
+        var committedHitchSequence = hitchSequence;
         var committedEventSequence = eventSequence;
         var committedLogOffset = currentLogByteLength;
 
-        if (budgetOptions is not null && !string.IsNullOrWhiteSpace(archivePath) && File.Exists(archivePath))
+        // 即使未显式传入 budgetOptions，ZipDiagnosticBundleWriter 仍会应用默认 512 KiB 体积预算，
+        // 因此始终校验最终归档中的条目长度，在条目被裁剪或丢弃时精确回退对应水位。
+        _ = budgetOptions;
+        if (!string.IsNullOrWhiteSpace(archivePath) && File.Exists(archivePath))
         {
             var exportedLengths = ReadArchiveEntryLengths(archivePath);
-            if (committedLogOffset > previousWatermark.LastEngineLogByteOffset &&
-                !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "godot_engine_delta.log"))
+            var engineLogPreserved =
+                WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "godot_engine_delta.log") &&
+                WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "godot_engine.log");
+            if (committedLogOffset > previousWatermark.LastEngineLogByteOffset && !engineLogPreserved)
             {
                 committedLogOffset = previousWatermark.LastEngineLogByteOffset;
             }
@@ -669,11 +706,13 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
                 committedEventSequence = previousWatermark.LastExportedEventSequence;
             }
 
-            if (committedAlertSequence > previousWatermark.LastExportedAlertSequence &&
+            if ((committedAlertSequence > previousWatermark.LastExportedAlertSequence ||
+                 committedHitchSequence > previousWatermark.LastExportedHitchSequence) &&
                 HasEntryPath(plannedEntries, "perf_warnings.log") &&
                 !WasEntryPreservedUntrimmed(plannedEntries, exportedLengths, "perf_warnings.log"))
             {
                 committedAlertSequence = previousWatermark.LastExportedAlertSequence;
+                committedHitchSequence = previousWatermark.LastExportedHitchSequence;
             }
         }
 
@@ -681,7 +720,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             exportIndex,
             stampUtc,
             committedAlertSequence,
-            hitchSequence,
+            committedHitchSequence,
             committedEventSequence,
             committedLogOffset);
     }
@@ -775,10 +814,31 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         int maxPreviousLogTailBytes,
         int maxDeltaLogSliceBytes)
     {
+        var resolvedLogsDir = ResolveLogsDirectory(logsDirectoryOverride, skipDefaultEngineLogs);
+        AppendEngineLogsResolved(
+            entries,
+            resolvedLogsDir,
+            previousByteOffset,
+            out currentByteLength,
+            out deltaSlice,
+            maxCurrentLogTailBytes,
+            maxPreviousLogTailBytes,
+            maxDeltaLogSliceBytes);
+    }
+
+    private static void AppendEngineLogsResolved(
+        ICollection<DiagnosticBundleEntry> entries,
+        string? resolvedLogsDir,
+        long previousByteOffset,
+        out long currentByteLength,
+        out string deltaSlice,
+        int maxCurrentLogTailBytes,
+        int maxPreviousLogTailBytes,
+        int maxDeltaLogSliceBytes)
+    {
         currentByteLength = Math.Max(0L, previousByteOffset);
         deltaSlice = string.Empty;
 
-        var resolvedLogsDir = ResolveLogsDirectory(logsDirectoryOverride, skipDefaultEngineLogs);
         if (string.IsNullOrWhiteSpace(resolvedLogsDir))
         {
             return;

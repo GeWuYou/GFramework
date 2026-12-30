@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 
 namespace GFramework.Godot.Data;
 
 /// <summary>
-///     封装 Godot <c>ResourceLoader.LoadThreaded*</c> 的异步资源加载器，支持进度报告、取消控制与叠加场景（Additive Scene）加载。
+///     封装 Godot <c>ResourceLoader.LoadThreaded*</c> 的异步资源加载器，支持按规范化路径单飞去重、进度报告、取消控制与叠加场景（Additive Scene）加载。
 /// </summary>
 /// <remarks>
 ///     轮询等待始终保留调用方同步上下文（不使用 <c>ConfigureAwait(false)</c>），
@@ -20,6 +21,8 @@ public sealed class GodotThreadedResourceLoader
     private readonly IGodotThreadedResourceLoaderBackend _backend;
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly TimeSpan _pollInterval;
+    private readonly Lock _inFlightLock = new();
+    private readonly Dictionary<string, InFlightLoad> _inFlight = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     创建线程化资源加载器实例。
@@ -45,7 +48,8 @@ public sealed class GodotThreadedResourceLoader
     }
 
     /// <summary>
-    ///     异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度。
+    ///     异步加载指定路径的 Godot 资源，并在加载过程中上报单调递增的归一化进度；
+    ///     对同一规范化路径的并发请求自动执行单飞去重，避免重复调用 <c>RequestLoad</c> 与竞争读取。
     /// </summary>
     /// <typeparam name="TResource">期望的资源类型。</typeparam>
     /// <param name="resourcePath">目标资源路径（例如 <c>res://scenes/level.tscn</c>）。</param>
@@ -70,46 +74,45 @@ public sealed class GodotThreadedResourceLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(resourcePath);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var requestError = _backend.RequestLoad(resourcePath, typeHint, useSubThreads, cacheMode);
-        if (requestError != Error.Ok)
+        var normalizedPath = NormalizeResourcePath(resourcePath);
+        var (inFlight, isOwner) = AcquireOrJoinInFlight(normalizedPath, progress);
+        var released = 0;
+        void ReleaseOnce()
         {
-            progress?.Report(new GodotThreadedLoadProgress(resourcePath, 0f, GodotThreadedLoadStatus.Failed));
-            throw new InvalidOperationException(
-                $"Failed to request threaded load for '{resourcePath}': {requestError}.");
+            if (Interlocked.Exchange(ref released, 1) == 0)
+            {
+                ReleaseWaiter(normalizedPath, inFlight, progress);
+            }
         }
 
-        var maxReportedProgress = -1f;
-        while (true)
+        // 在启动单飞任务前先登记取消回调：即使在首次同步轮询内立即取消，若已无其他等待者也能即时取消内部轮询令牌。
+        using var cancelRegistration = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(ReleaseOnce)
+            : default;
+
+        if (isOwner)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var status = _backend.GetStatus(resourcePath, out var rawProgress);
-            var clampedProgress = NormalizeProgress(rawProgress, maxReportedProgress);
-
-            if (status == GodotThreadedLoadStatus.Loaded)
-            {
-                return CompleteLoad<TResource>(resourcePath, progress);
-            }
-
-            if (status is GodotThreadedLoadStatus.Failed or GodotThreadedLoadStatus.InvalidResource)
-            {
-                progress?.Report(new GodotThreadedLoadProgress(resourcePath, clampedProgress, status));
-                throw new InvalidOperationException(
-                    $"Threaded resource load for '{resourcePath}' ended with status '{status}'.");
-            }
-
-            if (clampedProgress > maxReportedProgress)
-            {
-                maxReportedProgress = clampedProgress;
-                progress?.Report(new GodotThreadedLoadProgress(resourcePath, clampedProgress, status));
-            }
-
-            // 保留调用方同步上下文，避免 Godot 主线程资源读取切入线程池。
-            await _delayAsync(_pollInterval, cancellationToken).ConfigureAwait(true);
+            inFlight.Start(ExecuteSingleFlightLoadAsync(inFlight, normalizedPath, typeHint, useSubThreads, cacheMode));
         }
+
+        object? loaded;
+        try
+        {
+            loaded = await (cancellationToken.CanBeCanceled
+                ? inFlight.Task.WaitAsync(cancellationToken)
+                : inFlight.Task).ConfigureAwait(true);
+        }
+        finally
+        {
+            ReleaseOnce();
+        }
+
+        return ValidateLoadedResource<TResource>(normalizedPath, loaded, progress);
     }
 
     /// <summary>
-    ///     异步加载场景资源并在取消检查通过后实例化并挂载至父节点（叠加场景加载），不替换当前主场景。
+    ///     异步加载场景资源并在取消与父节点有效性检查通过后实例化并挂载至父节点（叠加场景加载），不替换当前主场景。
+    ///     若父节点在等待期间已被释放或 <see cref="Node.AddChild" /> 抛出异常，则自动释放已实例化节点防止泄漏。
     /// </summary>
     /// <param name="scenePath">目标 <see cref="PackedScene" /> 路径。</param>
     /// <param name="parent">用于接收新实例化节点的父节点。</param>
@@ -119,6 +122,7 @@ public sealed class GodotThreadedResourceLoader
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>已实例化并添加到 <paramref name="parent" /> 下的场景根节点。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parent" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="parent" /> 在加载完成后已失效或进入删除队列时抛出。</exception>
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot PackedScene instantiation and Node tree runtime.")]
     public Task<Node> LoadSceneAdditiveAsync(
         string scenePath,
@@ -131,9 +135,34 @@ public sealed class GodotThreadedResourceLoader
         ArgumentNullException.ThrowIfNull(parent);
         return LoadAdditiveAsync<PackedScene, Node>(
             scenePath,
-            packed => packed.Instantiate()
-                ?? throw new InvalidOperationException($"PackedScene '{scenePath}' returned null on Instantiate()."),
-            child => parent.AddChild(child),
+            packed =>
+            {
+                if (!GodotObject.IsInstanceValid(parent) || parent.IsQueuedForDeletion())
+                {
+                    throw new ObjectDisposedException(nameof(parent), "Target parent node is no longer valid.");
+                }
+
+                return packed.Instantiate()
+                    ?? throw new InvalidOperationException($"PackedScene '{scenePath}' returned null on Instantiate().");
+            },
+            child =>
+            {
+                if (!GodotObject.IsInstanceValid(parent) || parent.IsQueuedForDeletion())
+                {
+                    QueueFreeIfValid(child);
+                    throw new ObjectDisposedException(nameof(parent), "Target parent node is no longer valid.");
+                }
+
+                try
+                {
+                    parent.AddChild(child);
+                }
+                catch
+                {
+                    QueueFreeIfValid(child);
+                    throw;
+                }
+            },
             progress,
             useSubThreads,
             cacheMode,
@@ -185,12 +214,131 @@ public sealed class GodotThreadedResourceLoader
         return instance;
     }
 
-    private TResource CompleteLoad<TResource>(
+    /// <summary>规范化资源路径以便进行一致的单飞去重键比较。</summary>
+    /// <param name="resourcePath">原始资源路径。</param>
+    /// <returns>去除首尾空白并统一正斜杠后的路径。</returns>
+    internal static string NormalizeResourcePath(string resourcePath) =>
+        resourcePath.Trim().Replace('\\', '/');
+
+    private (InFlightLoad Entry, bool IsOwner) AcquireOrJoinInFlight(
+        string normalizedPath,
+        IProgress<GodotThreadedLoadProgress>? progress)
+    {
+        lock (_inFlightLock)
+        {
+            if (_inFlight.TryGetValue(normalizedPath, out var existing) && !existing.IsFinished)
+            {
+                existing.AddWaiter(progress);
+                return (existing, false);
+            }
+
+            var created = new InFlightLoad();
+            created.AddWaiter(progress);
+            _inFlight[normalizedPath] = created;
+            return (created, true);
+        }
+    }
+
+    private void ReleaseWaiter(
+        string normalizedPath,
+        InFlightLoad entry,
+        IProgress<GodotThreadedLoadProgress>? progress)
+    {
+        CancellationTokenSource? cancelSource = null;
+        lock (_inFlightLock)
+        {
+            var remaining = entry.RemoveWaiter(progress);
+            if (remaining == 0 && !entry.IsFinished)
+            {
+                cancelSource = entry.Cts;
+                if (_inFlight.TryGetValue(normalizedPath, out var current) && ReferenceEquals(current, entry))
+                {
+                    _inFlight.Remove(normalizedPath);
+                }
+            }
+        }
+
+        if (cancelSource is not null)
+        {
+            try
+            {
+                cancelSource.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 后台加载已完成并释放取消源。
+            }
+        }
+    }
+
+    private async Task<object?> ExecuteSingleFlightLoadAsync(
+        InFlightLoad inFlight,
+        string normalizedPath,
+        string typeHint,
+        bool useSubThreads,
+        ResourceLoader.CacheMode cacheMode)
+    {
+        var token = inFlight.Cts.Token;
+        try
+        {
+            var requestError = _backend.RequestLoad(normalizedPath, typeHint, useSubThreads, cacheMode);
+            if (requestError != Error.Ok)
+            {
+                inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, 0f, GodotThreadedLoadStatus.Failed));
+                throw new InvalidOperationException(
+                    $"Failed to request threaded load for '{normalizedPath}': {requestError}.");
+            }
+
+            var maxReportedProgress = -1f;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var status = _backend.GetStatus(normalizedPath, out var rawProgress);
+                var clampedProgress = NormalizeProgress(rawProgress, maxReportedProgress);
+
+                if (status == GodotThreadedLoadStatus.Loaded)
+                {
+                    return _backend.GetResource(normalizedPath);
+                }
+
+                if (status is GodotThreadedLoadStatus.Failed or GodotThreadedLoadStatus.InvalidResource)
+                {
+                    inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
+                    throw new InvalidOperationException(
+                        $"Threaded resource load for '{normalizedPath}' ended with status '{status}'.");
+                }
+
+                if (clampedProgress > maxReportedProgress)
+                {
+                    maxReportedProgress = clampedProgress;
+                    inFlight.ReportProgress(new GodotThreadedLoadProgress(normalizedPath, clampedProgress, status));
+                }
+
+                // 保留调用方同步上下文，避免 Godot 主线程资源读取切入线程池。
+                await _delayAsync(_pollInterval, token).ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            lock (_inFlightLock)
+            {
+                inFlight.MarkFinished();
+                if (_inFlight.TryGetValue(normalizedPath, out var current) && ReferenceEquals(current, inFlight))
+                {
+                    _inFlight.Remove(normalizedPath);
+                }
+            }
+
+            inFlight.Cts.Dispose();
+        }
+    }
+
+    private static TResource ValidateLoadedResource<TResource>(
         string resourcePath,
+        object? loaded,
         IProgress<GodotThreadedLoadProgress>? progress)
         where TResource : class
     {
-        var loaded = _backend.GetResource(resourcePath);
         if (loaded is not TResource typed)
         {
             progress?.Report(new GodotThreadedLoadProgress(resourcePath, 1f, GodotThreadedLoadStatus.Failed));
@@ -203,9 +351,92 @@ public sealed class GodotThreadedResourceLoader
         return typed;
     }
 
+    private static void QueueFreeIfValid(Node node)
+    {
+        if (GodotObject.IsInstanceValid(node) && !node.IsQueuedForDeletion())
+        {
+            node.QueueFree();
+        }
+    }
+
     private static float NormalizeProgress(float rawProgress, float previousMax)
     {
         var finite = float.IsFinite(rawProgress) ? Math.Clamp(rawProgress, 0f, 1f) : 0f;
         return previousMax > finite ? previousMax : finite;
+    }
+
+    private sealed class InFlightLoad
+    {
+        private readonly Lock _progressLock = new();
+        private readonly List<IProgress<GodotThreadedLoadProgress>> _subscribers = [];
+        private int _waiterCount;
+        private bool _finished;
+
+        /// <summary>获取本次单飞加载的内部取消令牌源。</summary>
+        public CancellationTokenSource Cts { get; } = new();
+
+        /// <summary>获取共享加载任务。</summary>
+        public Task<object?> Task { get; private set; } = System.Threading.Tasks.Task.FromResult<object?>(null);
+
+        /// <summary>获取本次单飞加载是否已终结。</summary>
+        public bool IsFinished => _finished;
+
+        /// <summary>绑定已启动的单飞加载任务。</summary>
+        /// <param name="task">执行轮询与资源获取的任务。</param>
+        public void Start(Task<object?> task) => Task = task;
+
+        /// <summary>登记一位等待者及可选进度报告器。</summary>
+        /// <param name="progress">可选进度报告器。</param>
+        public void AddWaiter(IProgress<GodotThreadedLoadProgress>? progress)
+        {
+            _waiterCount++;
+            if (progress is not null)
+            {
+                lock (_progressLock)
+                {
+                    _subscribers.Add(progress);
+                }
+            }
+        }
+
+        /// <summary>注销一位等待者并返回剩余活跃等待者数。</summary>
+        /// <param name="progress">可选进度报告器。</param>
+        /// <returns>剩余活跃等待者数量。</returns>
+        public int RemoveWaiter(IProgress<GodotThreadedLoadProgress>? progress)
+        {
+            if (progress is not null)
+            {
+                lock (_progressLock)
+                {
+                    _subscribers.Remove(progress);
+                }
+            }
+
+            return Math.Max(0, --_waiterCount);
+        }
+
+        /// <summary>标记本次单飞加载已结束。</summary>
+        public void MarkFinished() => _finished = true;
+
+        /// <summary>向全部当前订阅的进度接收器广播加载进度。</summary>
+        /// <param name="progress">最新加载进度快照。</param>
+        public void ReportProgress(GodotThreadedLoadProgress progress)
+        {
+            IProgress<GodotThreadedLoadProgress>[] snapshot;
+            lock (_progressLock)
+            {
+                if (_subscribers.Count == 0)
+                {
+                    return;
+                }
+
+                snapshot = [.. _subscribers];
+            }
+
+            for (var i = 0; i < snapshot.Length; i++)
+            {
+                snapshot[i].Report(progress);
+            }
+        }
     }
 }

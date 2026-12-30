@@ -114,6 +114,74 @@ public sealed class GodotThreadedResourceLoaderTests
         });
     }
 
+    /// <summary>
+    ///     验证对同一规范化路径的并发 <see cref="GodotThreadedResourceLoader.LoadAsync{TResource}" /> 自动执行单飞去重
+    ///     （仅触发一次 <c>RequestLoad</c>），且调用方 A 取消时不会中断调用方 B 的加载。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoadAsync_ConcurrentRequestsForSameNormalizedPath_ShouldDeduplicateAndIsolateCancellation()
+    {
+        var expected = new FakeSceneResource("shared-level");
+        var releasePoll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pollStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new CountingThreadedBackend(expected);
+        var loader = new GodotThreadedResourceLoader(
+            backend,
+            async (_, ct) =>
+            {
+                pollStarted.TrySetResult();
+                await releasePoll.Task.WaitAsync(ct).ConfigureAwait(false);
+            });
+
+        using var callerACts = new CancellationTokenSource();
+        var taskA = loader.LoadAsync<FakeSceneResource>("res://scenes/level1.tscn", cancellationToken: callerACts.Token);
+        await pollStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        var taskB = loader.LoadAsync<FakeSceneResource>(" res://scenes\\level1.tscn ");
+
+        await callerACts.CancelAsync().ConfigureAwait(false);
+        _ = await Assert.CatchAsync<OperationCanceledException>(() => taskA).ConfigureAwait(false);
+
+        releasePoll.TrySetResult();
+        var loadedByB = await taskB.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.RequestCount, Is.EqualTo(1));
+            Assert.That(loadedByB, Is.SameAs(expected));
+        });
+    }
+
+    private sealed class CountingThreadedBackend(object result) : IGodotThreadedResourceLoaderBackend
+    {
+        private int _statusCalls;
+        public int RequestCount { get; private set; }
+
+        public Error RequestLoad(
+            string resourcePath,
+            string typeHint = "",
+            bool useSubThreads = false,
+            ResourceLoader.CacheMode cacheMode = ResourceLoader.CacheMode.Reuse)
+        {
+            RequestCount++;
+            return Error.Ok;
+        }
+
+        public GodotThreadedLoadStatus GetStatus(string resourcePath, out float progress)
+        {
+            if (_statusCalls++ == 0)
+            {
+                progress = 0.5f;
+                return GodotThreadedLoadStatus.InProgress;
+            }
+
+            progress = 1.0f;
+            return GodotThreadedLoadStatus.Loaded;
+        }
+
+        public object? GetResource(string resourcePath) => result;
+    }
+
     /// <summary>同步执行回调的测试进度报告器，避免线程池竞态。</summary>
     private sealed class ImmediateProgress<T>(Action<T> callback) : IProgress<T>
     {
