@@ -10,6 +10,168 @@ namespace GFramework.Game.UI;
 /// <summary>Implements preparation, commit and best-effort cleanup on the service's host dispatcher.</summary>
 public sealed partial class UiService
 {
+    /// <summary>Mounts an externally created view into the unified stack as a non-retained window.</summary>
+    private async Task<IAsyncDisposable> MountExternalCoreAsync(
+        IUiView view,
+        string? explicitRouteKey,
+        UiRouteOptions? options,
+        CancellationToken cancellationToken)
+    {
+        if (_entries.Exists(entry => ReferenceEquals(entry.View, view)))
+        {
+            throw new InvalidOperationException("The external UI view is already mounted on this service.");
+        }
+
+        var effectiveOptions = BuildExternalRouteOptions(options);
+        if (effectiveOptions.PauseWhileVisible && _pause is null)
+        {
+            throw new InvalidOperationException("Mounting an external UI view with PauseWhileVisible requires a pause manager.");
+        }
+
+        var identity = new UiInstanceHandle(_serviceId, ++_nextId);
+        var routeKey = explicitRouteKey ?? string.Create(CultureInfo.InvariantCulture, $"external:{identity.InstanceId}");
+        foreach (var guard in _guards)
+        {
+            if (!await guard.CanOpenAsync(routeKey, cancellationToken).ConfigureAwait(true))
+            {
+                return NoOpAsyncDisposable.Instance;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var registration = new UiRegistration(
+            routeKey,
+            view,
+            effectiveOptions,
+            (_, _, _, _, _) => Task.FromResult(view));
+
+        if (view is IUiOptionsAwareView configurable)
+        {
+            configurable.ApplyEffectiveOptions(effectiveOptions);
+        }
+
+        var entry = new Entry(identity, registration, effectiveOptions, view, identity.InstanceId, dialog: null);
+        return await AttachAndOpenExternalEntryAsync(entry, routeKey, cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task<IAsyncDisposable> AttachAndOpenExternalEntryAsync(
+        Entry entry,
+        string routeKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            entry.View.SetVisible(visible: false);
+            entry.FocusBookmark = _host.CaptureFocus();
+            _host.Attach(entry.View, entry.Options.Layer, entry.Order);
+            await entry.View.OpenAsync(cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            entry.View.SetActive(active: false);
+
+            _entries.Add(entry);
+            RecomputePresentation();
+            if (entry.Active)
+            {
+                _host.Focus(entry.View);
+            }
+
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.LogDebug("Mounted external UI view {RouteKey}, instance {InstanceId}", routeKey, entry.Handle.InstanceId);
+            }
+
+            return new ExternalViewMountHandle(this, entry.Handle);
+        }
+        catch (Exception failure)
+        {
+            _entries.Remove(entry);
+            var errors = new List<Exception> { failure };
+            await CleanupEntryAsync(entry, errors).ConfigureAwait(true);
+            TryAction(RecomputePresentation, errors);
+            ThrowOperationFailure(failure, errors);
+            throw;
+        }
+    }
+
+    private static UiRouteOptions BuildExternalRouteOptions(UiRouteOptions? options)
+    {
+        var baseOptions = options ?? new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+            AllowBack = true,
+            BlocksWorldPointerInput = true,
+            BlocksWorldActionInput = true,
+            CapturedActions = UiInputActionMask.Cancel,
+        };
+        return baseOptions with
+        {
+            Kind = UiRouteKind.Window,
+            RetainInstance = false,
+        };
+    }
+
+    /// <summary>Unmounts an externally mounted view on handle disposal without failing if already closed or stopping.</summary>
+    private async ValueTask UnmountExternalViewAsync(UiInstanceHandle handle)
+    {
+        if (IsOwnAction(handle))
+        {
+            _ = await RunOwnActionCloseAsync(async () =>
+            {
+                if (Find(handle) is not { } ownEntry)
+                {
+                    return new UiOperationResult(UiOperationStatus.NoOp);
+                }
+
+                await CloseEntryAsync(ownEntry).ConfigureAwait(true);
+                return new UiOperationResult(UiOperationStatus.Applied, handle);
+            }, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await QueueAsync(async ct =>
+            {
+                if (Find(handle) is { } entry)
+                {
+                    await CloseEntryAsync(entry, cancelled: ct).ConfigureAwait(true);
+                }
+
+                return true;
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Service shutdown already detached and cleaned up all open entries.
+        }
+    }
+
+    private sealed class ExternalViewMountHandle(UiService service, UiInstanceHandle handle) : IAsyncDisposable
+    {
+        private int _disposed;
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            return service.UnmountExternalViewAsync(handle);
+        }
+    }
+
+    private sealed class NoOpAsyncDisposable : IAsyncDisposable
+    {
+        /// <summary>Gets the shared completed async disposable instance.</summary>
+        public static readonly NoOpAsyncDisposable Instance = new();
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     /// <summary>Prepares a target before changing page history or native interaction.</summary>
     private async Task<UiOperationResult> OpenCoreAsync(UiRegistration route, UiRouteOptions effectiveOptions, object? args, bool replace,
         CancellationToken cancellationToken)

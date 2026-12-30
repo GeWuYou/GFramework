@@ -9,6 +9,8 @@ namespace GFramework.Godot.UI;
 /// <summary>Registers ordinary Control factories and PackedScene resources without generated page-provider code.</summary>
 public static class GodotUiRegistrationExtensions
 {
+    private static readonly MountedControlRegistry<Control> ActiveExternalControls = new();
+
     /// <summary>Registers a native view factory with strongly typed route arguments and instance actions.</summary>
     /// <typeparam name="TArgs">Business argument type.</typeparam>
     /// <param name="registry">Service route registry.</param>
@@ -599,6 +601,199 @@ public static class GodotUiRegistrationExtensions
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(route);
         registry.RegisterGodotDialog(route, (args, context) => new GodotConfirmDialog(args, context, options));
+    }
+
+    /// <summary>
+    ///     将场景自持的原生 <see cref="Control" />（如局内玩法模态覆层）直接挂载到统一 <see cref="IUiService" /> 栈上，
+    ///     使其复用统一模态屏蔽、取消返回、暂停策略与焦点恢复而无需预先注册静态路由。
+    /// </summary>
+    /// <param name="service">目标 UI 服务。</param>
+    /// <param name="control">要挂载的 Godot <see cref="Control" />。</param>
+    /// <param name="options">可选路由策略；为空时默认作为支持返回关闭的模态窗口挂载。</param>
+    /// <param name="ownsControl">为 <see langword="true" /> 时由框架在卸载时释放控件；默认 <see langword="false" /> 保留调用方所有权并仅恢复输入与隐藏。</param>
+    /// <param name="routeKey">可选稳定路由键，便于通过 <see cref="IUiService.IsOpen(string)" /> 与 <see cref="IUiService.CloseByRouteKeyAsync(string, CancellationToken)" /> 管理。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>释放时幂等卸载该外部视图的异步句柄。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Wraps a live Godot Control into GodotUiView.")]
+    public static Task<IAsyncDisposable> MountExternalControlAsync(
+        this IUiService service,
+        Control control,
+        UiRouteOptions? options = null,
+        bool ownsControl = false,
+        string? routeKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(control);
+        var effectiveOptions = (options ?? new UiRouteOptions
+        {
+            Kind = UiRouteKind.Window,
+            Modal = true,
+            AllowBack = true,
+            BlocksWorldPointerInput = true,
+            BlocksWorldActionInput = true,
+            CapturedActions = UiInputActionMask.Cancel,
+        }) with
+        {
+            Kind = UiRouteKind.Window,
+            RetainInstance = false,
+        };
+        return MountExternalControlCoreAsync(
+            ActiveExternalControls,
+            control,
+            getVisible: () => GodotObject.IsInstanceValid(control) && control.Visible,
+            setVisible: visible =>
+            {
+                if (GodotObject.IsInstanceValid(control) && !control.IsQueuedForDeletion())
+                {
+                    control.Visible = visible;
+                }
+            },
+            ownsControl,
+            mountWithRelease: releaseClaim =>
+            {
+                var normalizedRouteKey = string.IsNullOrWhiteSpace(routeKey) ? null : routeKey.Trim();
+                var view = new GodotUiView(control, effectiveOptions, ownsControl, normalizedRouteKey, hideImmediately: false, onDisposed: releaseClaim);
+                var task = normalizedRouteKey is null
+                    ? service.MountExternalViewAsync(view, effectiveOptions, cancellationToken)
+                    : service.MountExternalViewAsync(view, normalizedRouteKey, effectiveOptions, cancellationToken);
+                return (task, () => view.HasOpened);
+            });
+    }
+
+    /// <summary>
+    ///     保护外部控件在重复挂载、被守卫拒绝、取消或异常中断时的所有权与可见性一致性（纯托管可测试辅助）：
+    ///     1) 在读取或修改控件可见性、父节点前校验并声明独占挂载权，阻止同一控件被重复包装挂载；
+    ///     2) 若挂载被守卫拒绝或抛错则立即释放占位并按所有权恢复原有可见性。
+    /// </summary>
+    internal static async Task<IAsyncDisposable> MountExternalControlCoreAsync<TControl>(
+        MountedControlRegistry<TControl> registry,
+        TControl control,
+        Func<bool> getVisible,
+        Action<bool> setVisible,
+        bool ownsControl,
+        Func<Action, (Task<IAsyncDisposable> MountTask, Func<bool> DidOpen)> mountWithRelease)
+        where TControl : class
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(getVisible);
+        ArgumentNullException.ThrowIfNull(setVisible);
+        ArgumentNullException.ThrowIfNull(mountWithRelease);
+
+        if (!registry.TryClaim(control))
+        {
+            throw new InvalidOperationException("The external UI control is already mounted.");
+        }
+
+        var released = 0;
+        void ReleaseClaim()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0)
+            {
+                registry.Release(control);
+            }
+        }
+
+        var wasVisible = getVisible();
+        try
+        {
+            var (mountTask, didOpen) = mountWithRelease(ReleaseClaim);
+            var handle = await mountTask.ConfigureAwait(true);
+            if (!didOpen())
+            {
+                ReleaseClaim();
+                return handle;
+            }
+
+            return new ReleasingExternalMountHandle(handle, ReleaseClaim);
+        }
+        catch
+        {
+            ReleaseClaim();
+            if (!ownsControl && getVisible() != wasVisible)
+            {
+                setVisible(wasVisible);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     保护外部控件在挂载被拒绝、取消或异常中断时不被意外隐藏（纯托管可测试辅助）：
+    ///     挂载前延迟修改可见性，若挂载失败且调用方保留控件所有权则恢复原有可见状态。
+    /// </summary>
+    /// <param name="getVisible">读取控件原始可见性的委托。</param>
+    /// <param name="setVisible">恢复控件可见性的委托。</param>
+    /// <param name="ownsControl">框架是否接管控件所有权。</param>
+    /// <param name="mountAsync">实际提交至 <see cref="IUiService" /> 的异步挂载委托。</param>
+    /// <returns>成功挂载后的卸载句柄。</returns>
+    internal static Task<IAsyncDisposable> MountExternalViewWithVisibilityGuardAsync(
+        Func<bool> getVisible,
+        Action<bool> setVisible,
+        bool ownsControl,
+        Func<Task<IAsyncDisposable>> mountAsync)
+    {
+        ArgumentNullException.ThrowIfNull(mountAsync);
+        return MountExternalControlCoreAsync(
+            new MountedControlRegistry<object>(),
+            new object(),
+            getVisible,
+            setVisible,
+            ownsControl,
+            _ => (mountAsync(), static () => true));
+    }
+
+    /// <summary>线程安全的已挂载外部控件独占登记表，防止同一原生控件被重复包装为多个视图句柄。</summary>
+    /// <typeparam name="TControl">控件引用类型。</typeparam>
+    internal sealed class MountedControlRegistry<TControl>
+        where TControl : class
+    {
+        private readonly Lock _gate = new();
+        private readonly HashSet<TControl> _mounted = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>尝试声明对 <paramref name="control" /> 的独占挂载权；已被挂载时返回 <see langword="false" />。</summary>
+        public bool TryClaim(TControl control)
+        {
+            lock (_gate)
+            {
+                return _mounted.Add(control);
+            }
+        }
+
+        /// <summary>释放对 <paramref name="control" /> 的独占挂载权。</summary>
+        public void Release(TControl control)
+        {
+            lock (_gate)
+            {
+                _ = _mounted.Remove(control);
+            }
+        }
+
+        /// <summary>检查 <paramref name="control" /> 当前是否已被登记为外部挂载控件。</summary>
+        public bool IsMounted(TControl control)
+        {
+            lock (_gate)
+            {
+                return _mounted.Contains(control);
+            }
+        }
+    }
+
+    private sealed class ReleasingExternalMountHandle(IAsyncDisposable inner, Action releaseClaim) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                releaseClaim();
+            }
+        }
     }
 
     private static void RegisterGodotSceneCore<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route,

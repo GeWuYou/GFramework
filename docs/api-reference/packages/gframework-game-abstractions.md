@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 123 |
+| Documented Types | 124 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -40,7 +40,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
-| [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
+| [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 26 |
 
 ## `GFramework.Game.Abstractions.Asset` {#ns-gframework-game-abstractions-asset}
 
@@ -1297,17 +1297,22 @@ Owns UI state, guarded navigation, window order and cleanup independently of an 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Property | `UiSnapshot Snapshot { get; }` | Gets an immutable copy of committed state and operation diagnostics. |
+| Method | `bool IsOpen(string routeKey)` | Gets whether at least one open instance with the specified `routeKey` exists on the stack. Returns: `true` when an open instance matches `routeKey`; otherwise `false`. |
 | Method | `Task StopAsync()` | Closes admission, joins accepted work, then cleans all instances without guards. Repeated calls share one result. Returns: Completion of cleanup. |
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Dispatches to the highest eligible capturing view, using normal back behavior for unhandled Cancel. Returns: Whether any view captured the action. |
 | Method | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | Shows a dialog and waits outside the mutation queue until it closes. Returns: Accepted business value or a dismissed result. |
+| Method | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, string routeKey, UiRouteOptions? options, CancellationToken cancellationToken)` | Mounts an externally created view directly onto the unified UI stack under an explicit `routeKey` so callers can query `IUiService.IsOpen(string)` or close it via `IUiService.CloseByRouteKeyAsync(string, CancellationToken)`. Returns: An async disposable mount handle whose disposal idempotently unmounts the view. |
+| Method | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, UiRouteOptions? options, CancellationToken cancellationToken)` | Mounts an externally created view (such as a scene-owned gameplay modal) directly onto the unified UI stack without pre-registering a static route, so it shares modality barriers, pause policies, cancel routing, and focus restoration. Returns: An async disposable mount handle whose disposal idempotently unmounts the view. |
 | Method | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | Closes the top back-enabled window, then the top back-enabled page when no window exists. Returns: Back outcome. |
 | Method | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | Closes open views after leave guards accept, optionally including routes marked with `UiRouteOptions.PersistentOverlay`. Returns: Clear outcome. |
 | Method | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | Closes every non-persistent view only if all leave guards accept; routes marked `UiRouteOptions.PersistentOverlay` survive unless explicitly cleared. Returns: Clear outcome. |
 | Method | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | Closes one owned instance after its leave guards accept. Returns: Close outcome after cleanup. |
+| Method | `Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken)` | Closes the frontmost open instance matching `routeKey` after its leave guards accept. Returns: Close outcome, or `UiOperationStatus.NoOp` when no matching instance is open. |
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Pushes a page, hiding the previous page while retaining its navigation history. Returns: Operation outcome and page identity. |
 | Method | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Prepares a page, then replaces page history; independent windows remain open. Returns: Operation outcome and page identity. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Shows an independent window, reusing the current instance unless multiple instances are enabled. Returns: Operation outcome and window identity. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | Shows an independent window with optional per-open presentation overrides (layer, modality, pause, back behavior). Returns: Operation outcome and window identity. |
+| Event | `event Action<UiStackSnapshot>? SnapshotChanged` | Occurs when the committed UI stack snapshot changes (including view mount/unmount, presentation recomputation, busy transitions, and shutdown). |
 
 ### `IUiView` {#type-gframework-game-abstractions-ui-iuiview}
 
@@ -1518,6 +1523,25 @@ A stable copy of committed UI state, safe to inspect without accessing native ob
 | Property | `bool IsBusy { get; init; }` | Whether a queued operation is currently executing. |
 | Property | `bool IsStopping { get; init; }` | Whether admission is closed. |
 | Property | `IReadOnlyList<UiViewSnapshot> Views { get; init; }` | Views in mounting order, copied when state changes. |
+
+### `UiStackSnapshot` {#type-gframework-game-abstractions-ui-uistacksnapshot}
+
+`public sealed class UiStackSnapshot`
+
+An immutable snapshot of the unified UI stack state published via `IUiService.SnapshotChanged`, safe to inspect from any thread without touching native UI nodes.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiStackSnapshot(IReadOnlyList<UiViewSnapshot> Views, bool IsBusy, bool IsStopping)` | An immutable snapshot of the unified UI stack state published via `IUiService.SnapshotChanged`, safe to inspect from any thread without touching native UI nodes. |
+| Property | `bool BlocksWorldActionInput { get; }` | Gets whether any visible view blocks gameplay action input. |
+| Property | `bool BlocksWorldPointerInput { get; }` | Gets whether any visible view blocks gameplay pointer input. |
+| Property | `bool HasModal { get; }` | Gets whether at least one visible modal view is currently open on the stack. |
+| Property | `bool IsBusy { get; init; }` | Whether a queued mutation operation is currently executing. |
+| Property | `bool IsStopping { get; init; }` | Whether service shutdown has closed admission. |
+| Property | `IReadOnlyList<UiViewSnapshot> Views { get; init; }` | Open views ordered ascending by `(Layer, Order)`. |
+| Property | `UiViewSnapshot? TopVisibleView { get; }` | Gets the frontmost visible view on the stack, or `null` when no view is visible. |
+| Method | `UiSnapshot ToUiSnapshot()` | Converts this stack snapshot into a `UiSnapshot`. Returns: Equivalent `UiSnapshot`. |
+| Method | `UiStackSnapshot FromSnapshot(UiSnapshot snapshot)` | Creates a `UiStackSnapshot` from an existing `UiSnapshot`. Returns: Equivalent immutable stack snapshot. |
 
 ### `UiViewContext` {#type-gframework-game-abstractions-ui-uiviewcontext}
 

@@ -98,6 +98,19 @@ public sealed class GodotConfirmDialogOptions
         set;
     }
 
+    /// <summary>获取或设置通过 <see cref="GodotConfirmDialog.ShowStandaloneAsync" /> 弹出时的独立 <see cref="CanvasLayer.Layer" />（默认 <c>100</c>）。</summary>
+    public int StandaloneLayer { get; set; } = 100;
+
+    /// <summary>获取或设置独立模态弹出时的背景遮罩颜色（默认半透明黑 <c>(0, 0, 0, 0.55)</c>）。</summary>
+    public Color StandaloneScrimColor { get; set; } = new(0f, 0f, 0f, 0.55f);
+
+    /// <summary>获取或设置独立模态弹出时点击背景遮罩是否自动取消/关闭对话框（默认 <see langword="false" />）。</summary>
+    public bool DismissOnScrimClick
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取或设置兼容旧版五参数签名的自定义控件装饰回调，在控件树构建完成后触发。</summary>
     public Action<PanelContainer, Label, Label, Button, Button>? CustomizeControls
     {
@@ -134,6 +147,9 @@ public sealed class GodotConfirmDialogOptions
         DestructiveButtonThemeTypeVariation = DestructiveButtonThemeTypeVariation,
         CancelButtonThemeTypeVariation = CancelButtonThemeTypeVariation,
         SecondaryButtonThemeTypeVariation = SecondaryButtonThemeTypeVariation,
+        StandaloneLayer = StandaloneLayer,
+        StandaloneScrimColor = StandaloneScrimColor,
+        DismissOnScrimClick = DismissOnScrimClick,
         CustomizeControls = CustomizeControls,
         CustomizeDialogControls = CustomizeDialogControls,
     };

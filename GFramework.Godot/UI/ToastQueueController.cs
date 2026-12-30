@@ -15,7 +15,7 @@ public sealed class ToastQueueController
     private readonly List<ToastMessage> _queued = [];
     private readonly List<ToastMessage> _exiting = [];
     private readonly Dictionary<long, float> _reportedHeights = [];
-    private readonly int _maxVisible;
+    private int _maxVisible;
     private readonly double _defaultDurationSeconds;
     private int _maxQueuedItems;
     private float _maxCorridorHeightPx;
@@ -57,6 +57,32 @@ public sealed class ToastQueueController
 
     /// <summary>获取当前占用的可见槽位总数（活跃条数 + 退出动画占位条数）。</summary>
     public int OccupiedSlotCount => _active.Count + _exiting.Count;
+
+    /// <summary>
+    ///     获取或设置同屏最多同时显示的轻提示条数（至少为 <c>1</c>）；
+    ///     运行期动态缩小时会自动按最低优先级最早条目裁剪或回退至等待队列，扩容时立即从等待队列晋升，无需销毁重建控制器。
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">设置值小于 <c>1</c> 时抛出。</exception>
+    public int MaxVisible
+    {
+        get => _maxVisible;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            if (_maxVisible == value)
+            {
+                return;
+            }
+
+            _maxVisible = value;
+            var changed = ReconcileActiveToMaxVisible();
+            changed |= PromoteQueuedMessages();
+            if (changed)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
 
     /// <summary>
     ///     获取或设置溢出等待队列最大容量（默认 <c>0</c>，即沿用满载直接按优先级淘汰旧条目的行为；
@@ -509,6 +535,32 @@ public sealed class ToastQueueController
 
         _queued.Add(message);
         return true;
+    }
+
+    private bool ReconcileActiveToMaxVisible()
+    {
+        var changed = false;
+        while (_active.Count > 0 && OccupiedSlotCount > _maxVisible)
+        {
+            var victimIndex = FindEvictionVictimIndex(_active, ToastPriority.Critical);
+            if (victimIndex < 0)
+            {
+                victimIndex = 0;
+            }
+
+            var evicted = _active[victimIndex];
+            _active.RemoveAt(victimIndex);
+            if (_maxQueuedItems > 0 && TryEnqueueWaiting(evicted))
+            {
+                changed = true;
+                continue;
+            }
+
+            _reportedHeights.Remove(evicted.Id);
+            changed = true;
+        }
+
+        return changed;
     }
 
     private void TrimWaitingQueueToCapacity()

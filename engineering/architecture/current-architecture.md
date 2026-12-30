@@ -32,6 +32,8 @@ Godot 保留其场景树和主循环，拥有者负责装配节点依赖。原�
 
 `GodotSceneFactory` 在拥有线程实例化并持有原生场景根。强类型入口在挂载前校验根类型并执行应用绑定，在成功返回行为时转交所有权。失败时回收新实例。游戏场景与 UI 页面分别沿用各自的路由和宿主。
 
+`IUiService.MountExternalViewAsync`（及 Godot 侧 `MountExternalControlAsync`）允许将外部预创建控件纳入统一模态栈、暂停与返回管理而不转移其释放所有权；`GodotUiInputBridge` 委托统一迟滞追踪器 `GodotInputDeviceHysteresisTracker`，并在 `UiFocusPolicy.GamepadOnly` 模式下按顶层激活模态边界自动切换手柄焦点与键鼠焦点抑制。
+
 资源加载器及其释放能力必须存活到最后租约归还。管理器关闭完成与全部外部租约归还是不同条件；应用停止应先收回任务、订阅和租约，再释放所属基础设施。
 
 ## 示例与维护

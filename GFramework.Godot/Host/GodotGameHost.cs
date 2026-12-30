@@ -69,6 +69,12 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
     /// </summary>
     protected Node SceneMountRoot { get; private set; } = null!;
 
+    /// <summary>获取当前有效的玩法场景挂载根节点，供运行时桥接组件按需绑定 <see cref="GFramework.Core.Abstractions.Pause.PauseGroup.Gameplay" />。</summary>
+    internal Node? TryGetSceneMountRoot() =>
+        SceneMountRoot is not null && GodotObject.IsInstanceValid(SceneMountRoot) && !SceneMountRoot.IsQueuedForDeletion()
+            ? SceneMountRoot
+            : null;
+
     /// <summary>
     ///     获取绑定到 Godot 主线程的框架调度器。
     /// </summary>

@@ -12,7 +12,9 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and SceneTree runtime.")]
 public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGodotUiInitialFocus
 {
-    private static readonly StringName UiCancelAction = new("ui_cancel");
+    // 延迟构造原生 StringName，避免纯托管静态辅助测试在无引擎宿主下触发 Godot 原生互操作。
+    private static StringName? _uiCancelAction;
+    private static StringName UiCancelAction => _uiCancelAction ??= new("ui_cancel");
 
     /// <summary>
     ///     获取或设置可复用的全局默认对话框样式与选项预设；
@@ -147,21 +149,50 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         }
     }
 
+    /// <summary>
+    ///     解析独立确认弹窗覆盖层的渲染层级、背景遮罩色与点击遮罩关闭策略（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="options">可选弹窗配置；为空时返回框架默认值。</param>
+    /// <returns>生效的层级、遮罩颜色与点击遮罩关闭开关。</returns>
+    internal static (int Layer, Color ScrimColor, bool DismissOnScrimClick) ResolveStandaloneOverlaySettings(
+        GodotConfirmDialogOptions? options)
+    {
+        var resolved = options ?? new GodotConfirmDialogOptions();
+        return (resolved.StandaloneLayer, resolved.StandaloneScrimColor, resolved.DismissOnScrimClick);
+    }
+
+    /// <summary>
+    ///     判定点击独立模态遮罩时是否应提交关闭选择及对应结果（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="dismissOnScrimClick">是否开启了点击遮罩关闭。</param>
+    /// <param name="hideCancelButton">当前是否为单按钮通知模式。</param>
+    /// <returns>应触发的选择；不允许遮罩关闭时返回 <see langword="null" />。</returns>
+    internal static ConfirmDialogChoice? ResolveScrimClickChoice(bool dismissOnScrimClick, bool hideCancelButton)
+    {
+        if (!dismissOnScrimClick)
+        {
+            return null;
+        }
+
+        return hideCancelButton ? ConfirmDialogChoice.Confirmed : ConfirmDialogChoice.Cancelled;
+    }
+
     private static (CanvasLayer OverlayLayer, GodotConfirmDialog Dialog) CreateStandaloneOverlay(
         ConfirmDialogArgs args,
         GodotConfirmDialogOptions? options,
         TaskCompletionSource<ConfirmDialogChoice> completion)
     {
+        var (layer, scrimColor, dismissOnScrimClick) = ResolveStandaloneOverlaySettings(options);
         var overlayLayer = new CanvasLayer
         {
             Name = "StandaloneConfirmDialogLayer",
-            Layer = 100,
+            Layer = layer,
             ProcessMode = ProcessModeEnum.Always,
         };
         var scrim = new ColorRect
         {
             Name = "StandaloneConfirmDialogScrim",
-            Color = new Color(0f, 0f, 0f, 0.55f),
+            Color = scrimColor,
             MouseFilter = MouseFilterEnum.Stop,
         };
         scrim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -171,8 +202,32 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         {
             ProcessMode = ProcessModeEnum.Always,
         };
+        if (dismissOnScrimClick)
+        {
+            scrim.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                {
+                    dialog.HandleStandaloneScrimClick();
+                }
+            };
+        }
+
         overlayLayer.AddChild(dialog);
         return (overlayLayer, dialog);
+    }
+
+    private void HandleStandaloneScrimClick()
+    {
+        if (_completed || _submitting)
+        {
+            return;
+        }
+
+        if (ResolveScrimClickChoice(_options.DismissOnScrimClick, _args.HideCancelButton) is { } choice)
+        {
+            _ = CompleteFromButtonAsync(choice);
+        }
     }
 
     private static void CleanupStandaloneOverlay(
@@ -456,7 +511,8 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             return;
         }
 
-        var viewportWidth = GetViewportRect().Size.X;
+        var logicalWidth = GodotUiLayoutMeasure.ResolveLogicalViewportSize(this).X;
+        var viewportWidth = logicalWidth > 1f ? logicalWidth : GetViewportRect().Size.X;
         var (minWidth, wrapWidth) = ComputeDialogWidths(viewportWidth);
         _panel.CustomMinimumSize = new Vector2(minWidth, _panel.CustomMinimumSize.Y);
         if (_messageLabel is not null && GodotObject.IsInstanceValid(_messageLabel))

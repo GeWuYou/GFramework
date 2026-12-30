@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 16 |
-| 已记录类型数 | 123 |
+| 已记录类型数 | 124 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game-abstractions)或 IDE IntelliSense。
@@ -40,7 +40,7 @@ generated: true
 | [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
-| [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
+| [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 26 |
 
 ## `GFramework.Game.Abstractions.Asset` {#ns-gframework-game-abstractions-asset}
 
@@ -1413,17 +1413,22 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 属性 | `UiSnapshot Snapshot { get; }` | — |
+| 方法 | `bool IsOpen(string routeKey)` | — |
 | 方法 | `Task StopAsync()` | — |
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, string routeKey, UiRouteOptions? options, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<IAsyncDisposable> MountExternalViewAsync(IUiView view, UiRouteOptions? options, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ClearAsync(bool includePersistentOverlays, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | — |
+| 事件 | `event Action<UiStackSnapshot>? SnapshotChanged` | — |
 
 ### `IUiView` {#type-gframework-game-abstractions-ui-iuiview}
 
@@ -1618,6 +1623,23 @@ generated: true
 | 属性 | `bool IsBusy { get; init; }` | — |
 | 属性 | `bool IsStopping { get; init; }` | — |
 | 属性 | `IReadOnlyList<UiViewSnapshot> Views { get; init; }` | — |
+
+### `UiStackSnapshot` {#type-gframework-game-abstractions-ui-uistacksnapshot}
+
+`public sealed class UiStackSnapshot`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiStackSnapshot(IReadOnlyList<UiViewSnapshot> Views, bool IsBusy, bool IsStopping)` | — |
+| 属性 | `bool BlocksWorldActionInput { get; }` | — |
+| 属性 | `bool BlocksWorldPointerInput { get; }` | — |
+| 属性 | `bool HasModal { get; }` | — |
+| 属性 | `bool IsBusy { get; init; }` | — |
+| 属性 | `bool IsStopping { get; init; }` | — |
+| 属性 | `IReadOnlyList<UiViewSnapshot> Views { get; init; }` | — |
+| 属性 | `UiViewSnapshot? TopVisibleView { get; }` | — |
+| 方法 | `UiSnapshot ToUiSnapshot()` | — |
+| 方法 | `UiStackSnapshot FromSnapshot(UiSnapshot snapshot)` | — |
 
 ### `UiViewContext` {#type-gframework-game-abstractions-ui-uiviewcontext}
 

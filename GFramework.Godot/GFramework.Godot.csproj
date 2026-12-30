@@ -11,10 +11,12 @@
         <Nullable>enable</Nullable>
         <TargetFramework>net10.0</TargetFramework>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <!-- Godot.SourceGenerators 4.8.0 emits undocumented public GodotInternal trampoline types,
-             and Roslyn does not apply per-file .editorconfig CS1591 suppression to source-generated trees.
-             Keep GenerateDocumentationFile enabled so authored XML docs are still emitted and packed. -->
-        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <!-- Godot.SourceGenerators 4.8.0 emits undocumented public GodotInternal trampoline types
+             and ScriptProperties getters for obsolete compatibility properties without #pragma warning disable,
+             and Roslyn does not apply per-file .editorconfig suppression to source-generated trees.
+             Keep GenerateDocumentationFile and standard CS0618 enabled; suppress only CS1591 and our
+             dedicated obsolete compatibility diagnostic GF_GODOT_0618 inside this assembly. -->
+        <NoWarn>$(NoWarn);CS1591;GF_GODOT_0618</NoWarn>
         <EnableGFrameworkPackageTransitiveGlobalUsings>true</EnableGFrameworkPackageTransitiveGlobalUsings>
         <!-- Godot.SourceGenerators expects this property from Godot.NET.Sdk.
              Provide a safe default so source generators can run in plain SDK-style builds as well. -->

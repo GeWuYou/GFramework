@@ -3,6 +3,7 @@
 
 namespace GFramework.Godot.UI;
 
+#pragma warning disable CS0618 // Legacy GodotControllerFamily compatibility helper; scheduled for removal in v6.0.0.
 /// <summary>
 ///     根据 Godot <c>Input.GetJoyName</c> 与 <c>Input.GetJoyGuid</c> 返回的设备信息识别控制器家族。
 /// </summary>
@@ -109,3 +110,4 @@ public static class GodotControllerFamilyDetector
         return false;
     }
 }
+#pragma warning restore CS0618

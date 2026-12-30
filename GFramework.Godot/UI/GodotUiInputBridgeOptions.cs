@@ -1,6 +1,7 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Godot.Input;
 using Godot;
 
 namespace GFramework.Godot.UI;
@@ -45,6 +46,32 @@ public sealed class GodotUiInputBridgeOptions
     ///     获取或设置在视口无活动焦点控件时是否启用自动焦点恢复，默认 <see langword="true" />。
     /// </summary>
     public bool EnableFocusRecovery { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置交互控件焦点策略（默认 <see cref="UiFocusPolicy.Always" />）；
+    ///     设为 <see cref="UiFocusPolicy.GamepadOnly" /> 时仅在手柄模式下启用交互控件焦点与 <see cref="ScrollContainer" /> 滚动跟随，
+    ///     切回键鼠时自动释放非文本焦点并将托管控件恢复为 <see cref="Control.FocusModeEnum.None" />。
+    /// </summary>
+    public UiFocusPolicy FocusPolicy { get; set; } = UiFocusPolicy.Always;
+
+    /// <summary>
+    ///     获取或设置在 <see cref="UiFocusPolicy.GamepadOnly" /> 模式下解析当前顶层活跃焦点根容器的可选回调；
+    ///     为空时自动回退至宿主 <see cref="GodotUiRoot" /> 下的最前可见节点或当前场景根。
+    /// </summary>
+    public Func<Control?>? FocusRootResolver
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置底层 <see cref="GodotInputDeviceHysteresisTracker" /> 的可选设备切换迟滞阈值配置。
+    /// </summary>
+    public GodotInputDeviceSwitchOptions? DeviceSwitchOptions
+    {
+        get;
+        set;
+    }
 
     /// <summary>
     ///     获取或设置最近聚焦控件失效时使用的可选回退焦点解析委托。
@@ -150,6 +177,15 @@ public sealed class GodotUiInputBridgeOptions
         DispatchInInputPhase = DispatchInInputPhase,
         GateWorldInput = GateWorldInput,
         EnableFocusRecovery = EnableFocusRecovery,
+        FocusPolicy = FocusPolicy,
+        FocusRootResolver = FocusRootResolver,
+        DeviceSwitchOptions = DeviceSwitchOptions is null
+            ? null
+            : new GodotInputDeviceSwitchOptions
+            {
+                GamepadAxisThreshold = DeviceSwitchOptions.GamepadAxisThreshold,
+                MouseMotionDistanceSquared = DeviceSwitchOptions.MouseMotionDistanceSquared,
+            },
         FocusRecoveryFallback = FocusRecoveryFallback,
         RunAction = RunAction,
         UnhandledCancelAsync = UnhandledCancelAsync,

@@ -62,6 +62,34 @@ public sealed partial class UiService : IUiService
     public UiSnapshot Snapshot => Volatile.Read(ref _snapshot);
 
     /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "MA0046:Use EventHandler<T> to declare events",
+        Justification = "Explicit immutable snapshot callback contract exposed for lightweight UI stack observers.")]
+    public event Action<UiStackSnapshot>? SnapshotChanged;
+
+    /// <inheritdoc />
+    public bool IsOpen(string routeKey)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return false;
+        }
+
+        var normalizedKey = routeKey.Trim();
+        var views = Snapshot.Views;
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (RouteKeyMatches(views[i].RouteKey, routeKey, normalizedKey))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
     public Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args,
         CancellationToken cancellationToken = default) =>
         QueueAsync(ct => OpenResolvedAsync(route, UiRouteKind.Page, args, replace: false, openOptions: null, ct), cancellationToken);
@@ -121,6 +149,60 @@ public sealed partial class UiService : IUiService
     }
 
     /// <inheritdoc />
+    public Task<UiOperationResult> CloseByRouteKeyAsync(string routeKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            return Task.FromResult(new UiOperationResult(UiOperationStatus.NoOp));
+        }
+
+        var normalizedKey = routeKey.Trim();
+        if (TryGetOwnActionHandle(out var ownHandle) &&
+            Find(ownHandle) is { } ownEntry &&
+            RouteKeyMatches(ownEntry.Route.Key, routeKey, normalizedKey))
+        {
+            return RunOwnActionCloseAsync(
+                () => CloseGuardedAsync(ownEntry, accepted: false, value: null, cancellationToken),
+                cancellationToken);
+        }
+
+        return QueueAsync(
+            ct =>
+            {
+                var target = InFrontOrder().FirstOrDefault(
+                    entry => RouteKeyMatches(entry.Route.Key, routeKey, normalizedKey));
+                return CloseGuardedAsync(target, accepted: false, value: null, ct);
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return QueueAsync(
+            ct => MountExternalCoreAsync(view, explicitRouteKey: null, options, ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IAsyncDisposable> MountExternalViewAsync(
+        IUiView view,
+        string routeKey,
+        UiRouteOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        return QueueAsync(
+            ct => MountExternalCoreAsync(view, routeKey.Trim(), options, ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<UiOperationResult> BackAsync(CancellationToken cancellationToken = default) =>
         QueueAsync(BackCoreAsync, cancellationToken);
 
@@ -174,11 +256,15 @@ public sealed partial class UiService : IUiService
         RejectReentrancy();
         lock (_queueLock)
         {
-            _stopping = true;
-            Volatile.Write(ref _snapshot, Snapshot with
+            if (!_stopping)
             {
-                IsStopping = true,
-            });
+                _stopping = true;
+                Volatile.Write(ref _snapshot, Snapshot with
+                {
+                    IsStopping = true,
+                });
+            }
+
             return _stopTask ??= AppendAsync(async _ =>
             {
                 var errors = new List<Exception>();
@@ -284,6 +370,11 @@ public sealed partial class UiService : IUiService
     /// <summary>Orders visible interaction candidates using the same visual ordering passed to the host.</summary>
     private IEnumerable<Entry> InFrontOrder() =>
         _entries.OrderByDescending(static entry => entry.Options.Layer).ThenByDescending(static entry => entry.Order);
+
+    /// <summary>Matches a stored route key against either the raw or trimmed lookup key using ordinal comparison.</summary>
+    private static bool RouteKeyMatches(string storedKey, string rawKey, string normalizedKey) =>
+        string.Equals(storedKey, rawKey, StringComparison.Ordinal) ||
+        string.Equals(storedKey, normalizedKey, StringComparison.Ordinal);
 
     /// <summary>Maps semantic actions without depending on any engine event type.</summary>
     private static bool Captures(UiRouteOptions options, UiInputAction action) => action switch
