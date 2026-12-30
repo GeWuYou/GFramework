@@ -28,4 +28,31 @@ public sealed record DualLayerBurstSpec(
     float EndScale = 1.6f,
     float DurationSeconds = 0.35f,
     float RotationRadians = 0f,
-    float AdditiveScaleMultiplier = 1.15f);
+    float AdditiveScaleMultiplier = 1.15f)
+{
+    /// <summary>
+    ///     获取或设置是否强制使用 <c>GodotVisualShaders.CreateDualLayerGlowMaterial()</c> 着色器爆发模式；
+    ///     为 <see langword="null" /> 时继承覆盖层的 <see cref="DualLayerBurstOverlay.UseDualLayerGlowShader" /> 默认配置。
+    /// </summary>
+    public bool? UseGlowShader
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置着色器爆发模式下的基础辉光强度倍率（默认 <c>1.2f</c>）。</summary>
+    public float GlowIntensity { get; init; } = 1.2f;
+
+    /// <summary>获取或设置着色器爆发模式下的中心白炽核心半径（默认 <c>0.22f</c>）。</summary>
+    public float GlowCoreRadius { get; init; } = 0.22f;
+
+    /// <summary>获取或设置着色器爆发模式下的外圈柔化衰减指数（默认 <c>1.8f</c>）。</summary>
+    public float GlowSoftness { get; init; } = 1.8f;
+
+    /// <summary>获取或设置着色器爆发模式下的可选中心核心颜色；为空时使用偏白加亮的 <see cref="AdditiveColor" />。</summary>
+    public Color? GlowCoreColor
+    {
+        get;
+        init;
+    }
+}

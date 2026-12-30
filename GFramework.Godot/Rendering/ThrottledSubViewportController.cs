@@ -15,7 +15,9 @@ public sealed class ThrottledSubViewportController : IDisposable
 
     private double _targetIntervalSeconds;
     private double _elapsedSeconds;
+    private int _warmupFramesRemaining;
     private bool _dirty;
+    private bool _oneShotRequested;
     private bool _isPaused;
     private bool _isCountedActive;
     private Node.ProcessModeEnum? _lastAppliedChildProcessMode;
@@ -23,10 +25,27 @@ public sealed class ThrottledSubViewportController : IDisposable
     /// <summary>以目标刷新率初始化节流子视口控制器。</summary>
     /// <param name="targetFps">目标每秒刷新帧率（默认 <c>20.0</c> Hz）。</param>
     public ThrottledSubViewportController(double targetFps = 20.0)
+        : this(targetFps, warmupFrames: 0)
     {
+    }
+
+    /// <summary>以目标刷新率与初始连续预热帧数初始化节流子视口控制器。</summary>
+    /// <param name="targetFps">目标每秒刷新帧率。</param>
+    /// <param name="warmupFrames">启动后在进入节流前连续允许全速渲染的预热帧数（至少为 0）。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="warmupFrames" /> 小于 0 时抛出。</exception>
+    public ThrottledSubViewportController(double targetFps, int warmupFrames)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(warmupFrames);
         SetTargetFps(targetFps);
+        _warmupFramesRemaining = warmupFrames;
         _dirty = true;
     }
+
+    /// <summary>获取当前剩余待执行的连续预热帧数。</summary>
+    public int WarmupFramesRemaining => _warmupFramesRemaining;
+
+    /// <summary>获取是否存在尚未消费的单次穿透暂停刷新请求。</summary>
+    public bool HasPendingOneShotRefresh => _oneShotRequested;
 
     /// <summary>获取当前进程中处于活跃（非暂停且未释放）状态的节流子视口总数。</summary>
     public static int ActiveViewportCount => Volatile.Read(ref _activeViewportCount);
@@ -80,6 +99,22 @@ public sealed class ThrottledSubViewportController : IDisposable
     public void MarkDirty() => _dirty = true;
 
     /// <summary>
+    ///     请求一次单帧刷新快照（即使控制器处于 <see cref="IsPaused" /> 暂停态也会在下一帧触发一次渲染，随后立即恢复暂停静默）。
+    /// </summary>
+    public void RequestOneShotRefresh() => _oneShotRequested = true;
+
+    /// <summary>
+    ///     追加或重置连续全速预热帧数（适用于尺寸变更或场景切换后确保前若干帧连续渲染稳定布局）。
+    /// </summary>
+    /// <param name="frames">期望连续渲染的预热帧数（非负）。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frames" /> 小于 0 时抛出。</exception>
+    public void RequestWarmup(int frames)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(frames);
+        _warmupFramesRemaining = Math.Max(_warmupFramesRemaining, frames);
+    }
+
+    /// <summary>
     ///     显式更新当前控制器的活跃子视口计数状态（幂等操作，供外部生命周期管理或无头单元测试调用）。
     /// </summary>
     /// <param name="active">是否处于活跃状态。</param>
@@ -129,9 +164,25 @@ public sealed class ThrottledSubViewportController : IDisposable
     /// <returns>需要刷新时返回 <see langword="true" />。</returns>
     public bool Step(double deltaSeconds)
     {
+        if (_oneShotRequested)
+        {
+            _oneShotRequested = false;
+            _dirty = false;
+            _elapsedSeconds = 0.0;
+            return true;
+        }
+
         if (_isPaused)
         {
             return false;
+        }
+
+        if (_warmupFramesRemaining > 0)
+        {
+            _warmupFramesRemaining--;
+            _dirty = false;
+            _elapsedSeconds = 0.0;
+            return true;
         }
 
         if (_dirty)

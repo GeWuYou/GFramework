@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Core` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 29 |
-| Documented Types | 151 |
+| Documented Types | 157 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-core) or IDE IntelliSense for those XML notes.
@@ -31,7 +31,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Core.Coroutine`](#ns-gframework-core-coroutine) | 9 |
 | [`GFramework.Core.Coroutine.Extensions`](#ns-gframework-core-coroutine-extensions) | 3 |
 | [`GFramework.Core.Coroutine.Instructions`](#ns-gframework-core-coroutine-instructions) | 25 |
-| [`GFramework.Core.Diagnostics`](#ns-gframework-core-diagnostics) | 15 |
+| [`GFramework.Core.Diagnostics`](#ns-gframework-core-diagnostics) | 21 |
 | [`GFramework.Core.Events`](#ns-gframework-core-events) | 14 |
 | [`GFramework.Core.Events.Filters`](#ns-gframework-core-events-filters) | 2 |
 | [`GFramework.Core.Extensions`](#ns-gframework-core-extensions) | 14 |
@@ -736,6 +736,92 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Method | `string SanitizePathAndSecrets(string? text)` | — |
 | Method | `string StripUtf8Bom(string? text)` | — |
 
+### `EmaHitchDetector` {#type-gframework-core-diagnostics-emahitchdetector}
+
+`public sealed class EmaHitchDetector`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `EmaHitchDetector(EmaHitchDetectorOptions? options)` | — |
+| Property | `bool IsSuppressed { get; }` | — |
+| Property | `double EmaFrameMs { get; }` | — |
+| Property | `int GraceFramesRemaining { get; }` | — |
+| Property | `int ObservedFrames { get; }` | — |
+| Property | `long SevereHitchCount { get; }` | — |
+| Property | `long TotalHitchCount { get; }` | — |
+| Method | `bool EvaluateFrame(double frameMs, out EmaHitchEvaluation evaluation)` | — |
+| Method | `void Reset()` | — |
+| Method | `void Resume(string reason)` | — |
+| Method | `void Suppress(string reason)` | — |
+| Method | `void TriggerGraceFrames(int frames)` | — |
+
+### `EmaHitchDetectorOptions` {#type-gframework-core-diagnostics-emahitchdetectoroptions}
+
+`public sealed class EmaHitchDetectorOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `EmaHitchDetectorOptions()` | — |
+| Property | `double AbsoluteThresholdMs { get; set; }` | — |
+| Property | `double EmaAlpha { get; set; }` | — |
+| Property | `double EmaUpdateClampMs { get; set; }` | — |
+| Property | `double RelativeMultiplier { get; set; }` | — |
+| Property | `double SevereThresholdMs { get; set; }` | — |
+| Property | `int PostResumeSuppressionFrames { get; set; }` | — |
+| Property | `int WarmupFrames { get; set; }` | — |
+
+### `EmaHitchEvaluation` {#type-gframework-core-diagnostics-emahitchevaluation}
+
+`public readonly struct EmaHitchEvaluation`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `EmaHitchEvaluation(bool IsHitch, bool IsSevere, bool WasSuppressed, double FrameMs, double EmaBaselineMs, double EffectiveThresholdMs, double RatioToEma)` | — |
+| Property | `bool IsHitch { get; init; }` | — |
+| Property | `bool IsSevere { get; init; }` | — |
+| Property | `bool WasSuppressed { get; init; }` | — |
+| Property | `double EffectiveThresholdMs { get; init; }` | — |
+| Property | `double EmaBaselineMs { get; init; }` | — |
+| Property | `double FrameMs { get; init; }` | — |
+| Property | `double RatioToEma { get; init; }` | — |
+
+### `ExclusiveScopeFrameSample` {#type-gframework-core-diagnostics-exclusivescopeframesample}
+
+`public readonly struct ExclusiveScopeFrameSample`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ExclusiveScopeFrameSample(string Name, double InclusiveMs, double ExclusiveMs, int HitCount)` | — |
+| Property | `double ExclusiveMs { get; init; }` | — |
+| Property | `double InclusiveMs { get; init; }` | — |
+| Property | `int HitCount { get; init; }` | — |
+| Property | `string Name { get; init; }` | — |
+
+### `ExclusiveScopeToken` {#type-gframework-core-diagnostics-exclusivescopetoken}
+
+`public readonly struct ExclusiveScopeToken`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsActive { get; }` | — |
+| Property | `ExclusiveScopeToken Empty { get; }` | — |
+| Method | `void Dispose()` | — |
+
+### `ExclusiveScopeTracker` {#type-gframework-core-diagnostics-exclusivescopetracker}
+
+`public sealed class ExclusiveScopeTracker`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ExclusiveScopeTracker(int initialSlotCapacity, int maxNestingDepth, Func<long>? timestampProvider)` | — |
+| Property | `bool IsEnabled { get; set; }` | — |
+| Property | `int CurrentDepth { get; }` | — |
+| Property | `int RegisteredScopeCount { get; }` | — |
+| Method | `bool TryGetFrameSample(string scopeName, out ExclusiveScopeFrameSample sample)` | — |
+| Method | `ExclusiveScopeToken BeginScope(string scopeName)` | — |
+| Method | `int CopyTopExclusiveScopes(Span<ExclusiveScopeFrameSample> destination)` | — |
+| Method | `void BeginFrame()` | — |
+
 ### `FrameTimeHistogram` {#type-gframework-core-diagnostics-frametimehistogram}
 
 `public sealed class FrameTimeHistogram`
@@ -757,6 +843,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | --- | --- | --- |
 | Constructor | `HitchRingBuffer(int capacity)` | — |
 | Property | `int Capacity { get; }` | — |
+| Property | `int Count { get; }` | — |
 | Property | `long LatestSequence { get; }` | — |
 | Property | `long TotalRecordedCount { get; }` | — |
 | Method | `long Record(TSample sample)` | — |

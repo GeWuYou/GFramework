@@ -98,6 +98,21 @@ public sealed class GodotTopDownCameraOptions
     public bool SuppressEdgePanOverGui { get; set; } = true;
 
     /// <summary>
+    ///     获取或设置全局抑制所有相机交互（键盘平移、拖拽与滚轮缩放）的修饰键组合（例如设为 <see cref="CameraInputModifiers.Ctrl" />
+    ///     以防止 <c>Ctrl+方向键</c> 或 <c>Ctrl+滚轮</c> 快捷键误移动相机；默认 <see cref="CameraInputModifiers.None" />）。
+    /// </summary>
+    public CameraInputModifiers SuppressInputModifiers { get; set; } = CameraInputModifiers.None;
+
+    /// <summary>获取或设置专门抑制键盘平移的修饰键组合（默认 <see cref="CameraInputModifiers.None" />）。</summary>
+    public CameraInputModifiers SuppressKeyboardPanModifiers { get; set; } = CameraInputModifiers.None;
+
+    /// <summary>获取或设置专门抑制鼠标拖拽平移的修饰键组合（默认 <see cref="CameraInputModifiers.None" />）。</summary>
+    public CameraInputModifiers SuppressDragModifiers { get; set; } = CameraInputModifiers.None;
+
+    /// <summary>获取或设置专门抑制滚轮缩放的修饰键组合（默认 <see cref="CameraInputModifiers.None" />）。</summary>
+    public CameraInputModifiers SuppressZoomModifiers { get; set; } = CameraInputModifiers.None;
+
+    /// <summary>
     ///     获取或设置可选的外部平移抑制闸门谓词；返回 <see langword="true" /> 时暂停键盘平移、边缘滚动、滚轮缩放与拖拽，
     ///     适合接入模态面板、控制台或剧情演出状态。
     /// </summary>
