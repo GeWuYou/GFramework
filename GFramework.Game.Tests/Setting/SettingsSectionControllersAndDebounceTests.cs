@@ -399,6 +399,59 @@ public sealed class SettingsSectionControllersAndDebounceTests
                 "English")).ConfigureAwait(false);
     }
 
+    /// <summary>验证共享同一 <see cref="SettingsModel{TRepository}" /> 的两个并发控制器在首个慢提交失败回滚时，绝不会擦除第二个控制器提交的新值。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task DataBackedSectionControllers_ConcurrentFailingCommit_ShouldSerializeAndNeverEraseNewerCommit()
+    {
+        var repository = new CountingSettingsRepository();
+        await using var model = new SettingsModel<CountingSettingsRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository);
+
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = false;
+
+        var controllerA = new AudioSettingsSectionController(
+            model,
+            applyRuntimeAsync: async (_, _) =>
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.ConfigureAwait(false);
+                throw new InvalidOperationException("Slow runtime apply failed.");
+            });
+        var controllerB = new AudioSettingsSectionController(
+            model,
+            applyRuntimeAsync: (_, _) =>
+            {
+                secondStarted = true;
+                return Task.CompletedTask;
+            });
+
+        controllerA.SetMasterVolume(0.2f);
+        var commitATask = controllerA.CommitAsync();
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 控制器 B 在控制器 A 尚在途时发起提交，必须等待 A 完成并回滚后再串行执行。
+        controllerB.SetMasterVolume(0.75f);
+        var commitBTask = controllerB.CommitAsync();
+        Assert.That(secondStarted, Is.False);
+
+        releaseFirst.TrySetResult();
+        _ = Assert.ThrowsAsync<InvalidOperationException>(() => commitATask);
+        var committedB = await commitBTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(secondStarted, Is.True);
+            Assert.That(committedB, Is.True);
+            Assert.That(model.GetData<AudioSettings>().MasterVolume, Is.EqualTo(0.75f).Within(1e-4f));
+            Assert.That(controllerA.IsDirty, Is.True);
+            Assert.That(controllerB.IsDirty, Is.False);
+        });
+    }
+
     private static async Task VerifyFailedCommitRollbackAndRetryAsync<TController, TValue>(
         SettingsModel<CountingSettingsRepository> model,
         CountingSettingsRepository repository,
