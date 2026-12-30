@@ -116,6 +116,45 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(row.GetCurrentPrimaryBinding()?.Code, Is.EqualTo(keyW.Code));
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotRebindRow" /> 监听态输入过滤与取消规则：
+    ///     忽略滚轮滚动与重置/取消按钮点击、点击行外区域取消监听并透传、支持 Escape/<c>ui_cancel</c>/手柄 B 取消，
+    ///     并按阈值接受手柄扳机轴（<see cref="InputEventJoypadMotion" />）输入。
+    /// </summary>
+    [Test]
+    public void GodotRebindRow_InputFilters_ShouldIgnoreWheelAndButtons_SupportCancelTriggers_AndAcceptJoypadAxes()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.WheelUp), Is.True);
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.WheelDown), Is.True);
+            Assert.That(GodotRebindRow.IsMouseWheelButton(MouseButton.Left), Is.False);
+
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.WheelUp, isInsideRow: true, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.IgnorePassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Left, isInsideRow: true, isOnControlActionButton: true),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.IgnorePassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Left, isInsideRow: false, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.CancelPassThrough));
+            Assert.That(
+                GodotRebindRow.ClassifyMouseInput(MouseButton.Right, isInsideRow: true, isOnControlActionButton: false),
+                Is.EqualTo(GodotRebindRow.MouseListeningDecision.CaptureBinding));
+
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.Escape, JoyButton.Invalid, isUiCancelActionPressed: false), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.None, JoyButton.B, isUiCancelActionPressed: false), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.None, JoyButton.Invalid, isUiCancelActionPressed: true), Is.True);
+            Assert.That(GodotRebindRow.IsCancelTrigger(Key.Space, JoyButton.A, isUiCancelActionPressed: false), Is.False);
+
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(0.15f), Is.False);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(float.NaN), Is.False);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(0.5f), Is.True);
+            Assert.That(GodotRebindRow.IsJoypadAxisAboveThreshold(-0.85f), Is.True);
+        });
+    }
+
     /// <summary>验证设置行工厂的纯格式化与滑条范围夹取辅助方法。</summary>
     [Test]
     public void SettingsRowFactoryHelpers_Should_FormatAndClampValuesDeterministically()

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using GFramework.Godot.Vfx.Choreography;
 using GFramework.Godot.Vfx.Rendering;
 using GFramework.Godot.Vfx.Text;
@@ -77,6 +78,35 @@ public sealed class VfxAndCameraEnhancementsTests
             Assert.That(GodotMultiMesh2DBuffer.ComputeNextShrinkCapacity(512, requiredCount: 100, shrinkFloor: 64), Is.EqualTo(128));
             Assert.That(GodotMultiMesh2DBuffer.ComputeNextShrinkCapacity(64, requiredCount: 0, shrinkFloor: 64), Is.EqualTo(64));
         });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotMultiMesh2DBuffer.ConfigureMultiMeshLayout" /> 严格先将 <c>InstanceCount</c> 清零，
+    ///     再依次设置 <c>TransformFormat</c>、<c>UseColors</c>、<c>UseCustomData</c>，最后分配目标容量并清零可见数。
+    /// </summary>
+    [Test]
+    public void GodotMultiMesh2DBuffer_ConfigureMultiMeshLayout_ShouldZeroInstanceCountBeforeFormatChanges()
+    {
+        var calls = new List<string>();
+        GodotMultiMesh2DBuffer.ConfigureMultiMeshLayout(
+            count => calls.Add($"InstanceCount={count}"),
+            format => calls.Add($"TransformFormat={format}"),
+            colors => calls.Add($"UseColors={colors}"),
+            customData => calls.Add($"UseCustomData={customData}"),
+            visible => calls.Add($"VisibleInstanceCount={visible}"),
+            initialCapacity: 64,
+            useColors: true,
+            useCustomData: true);
+
+        Assert.That(calls, Is.EqualTo((string[])
+        [
+            "InstanceCount=0",
+            "TransformFormat=Transform2D",
+            "UseColors=True",
+            "UseCustomData=True",
+            "InstanceCount=64",
+            "VisibleInstanceCount=0",
+        ]));
     }
 
     /// <summary>验证 FloatingNumberAggregator 的单目标上限、局部空间聚簇上限与确定性径向防重叠分离。</summary>

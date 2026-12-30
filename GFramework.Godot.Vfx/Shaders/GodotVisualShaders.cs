@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
 using Godot;
 
 namespace GFramework.Godot.Vfx.Shaders;
@@ -26,7 +27,8 @@ namespace GFramework.Godot.Vfx.Shaders;
 /// </remarks>
 public static class GodotVisualShaders
 {
-    private static readonly ConcurrentDictionary<string, Shader> _shaderCache = new(StringComparer.Ordinal);
+    private static readonly Lock _shaderCacheLock = new();
+    private static readonly Dictionary<string, Shader> _shaderCache = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     GPU 阵营染色 + 环境色调融合 + 1 像素轮廓边缘光 + 受击闪白着色器源码（兼容 <c>gl_compatibility</c>）。
@@ -105,10 +107,11 @@ public static class GodotVisualShaders
             float halo = radial > 0.0001 ? pow(radial, softness) : 0.0;
             float core = 1.0 - smoothstep(0.0, core_radius * 2.0, dist);
             float pulse = 1.0 + sin(TIME * pulse_speed) * pulse_amount;
-            float glow_alpha = clamp((halo * halo_color.a + core * core_color.a) * v_modulate.a, 0.0, 1.0);
             vec3 rgb = (halo_color.rgb * halo * halo_color.a + core_color.rgb * core * core_color.a) * intensity * pulse * v_modulate.rgb * v_modulate.a;
-            vec3 out_rgb = glow_alpha > 0.0001 ? (rgb / glow_alpha) : vec3(0.0);
-            COLOR = vec4(out_rgb, glow_alpha);
+            float peak = max(rgb.r, max(rgb.g, rgb.b));
+            float out_alpha = clamp(peak, 0.0, 1.0);
+            vec3 out_rgb = out_alpha > 0.0001 ? (rgb / out_alpha) : vec3(0.0);
+            COLOR = vec4(out_rgb, out_alpha);
         }
         """;
 
@@ -206,7 +209,7 @@ public static class GodotVisualShaders
     public const string DualBufferPaletteFxShaderCode = """
         shader_type canvas_item;
 
-        uniform sampler2D palette_ramp : filter_nearest;
+        uniform sampler2D palette_ramp : filter_nearest, repeat_disable;
         uniform bool use_palette_ramp = false;
         uniform vec4 glow_color : source_color = vec4(1.0, 0.85, 0.45, 1.0);
         uniform float glow_strength : hint_range(0.0, 3.0) = 0.0;
@@ -386,7 +389,10 @@ public static class GodotVisualShaders
     /// </remarks>
     public static void ClearShaderCache()
     {
-        _shaderCache.Clear();
+        lock (_shaderCacheLock)
+        {
+            _shaderCache.Clear();
+        }
     }
 
     private static ShaderMaterial CreateMaterialFromCode(string code)
@@ -400,16 +406,19 @@ public static class GodotVisualShaders
 
     private static Shader GetOrCreateShader(string code)
     {
-        if (_shaderCache.TryGetValue(code, out var cached) && GodotObject.IsInstanceValid(cached))
+        lock (_shaderCacheLock)
         {
-            return cached;
-        }
+            if (_shaderCache.TryGetValue(code, out var cached) && GodotObject.IsInstanceValid(cached))
+            {
+                return cached;
+            }
 
-        var created = new Shader
-        {
-            Code = code,
-        };
-        _shaderCache[code] = created;
-        return created;
+            var created = new Shader
+            {
+                Code = code,
+            };
+            _shaderCache[code] = created;
+            return created;
+        }
     }
 }

@@ -197,6 +197,16 @@ public sealed class PortraitStageControllerTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotLayeredPortrait2D.ValidateMainThreadAccess" /> 在所属主线程通过，并在跨线程调用时抛出 <see cref="System.InvalidOperationException" />。
+    /// </summary>
+    [Test]
+    public void GodotLayeredPortrait2D_ValidateMainThreadAccess_ShouldRejectOffThreadAccess()
+    {
+        Assert.DoesNotThrow(() => GodotLayeredPortrait2D.ValidateMainThreadAccess(ownerThreadId: 7, currentThreadId: 7));
+        Assert.Throws<System.InvalidOperationException>(() => GodotLayeredPortrait2D.ValidateMainThreadAccess(ownerThreadId: 7, currentThreadId: 8));
+    }
+
     private static PortraitRigSpec CreateRig(params string[] layerIds)
     {
         var layers = new PortraitLayerSpec[layerIds.Length];

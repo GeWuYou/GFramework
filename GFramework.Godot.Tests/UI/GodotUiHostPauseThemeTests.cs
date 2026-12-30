@@ -413,6 +413,58 @@ public sealed class GodotUiHostPauseThemeTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotFocusHelper" /> 的模态方向焦点陷阱（防止 <c>ui_up</c>/<c>ui_down</c>/<c>ui_left</c>/<c>ui_right</c> 逃逸到模态外）
+    ///     及祖先 <see cref="CanvasLayer" /> 隐藏检查。
+    /// </summary>
+    [Test]
+    public void GodotFocusHelper_DirectionalTrapAndAncestorCanvasLayerVisibility_ShouldPreventFocusEscape()
+    {
+        var modalA = new FakeControl(focusable: true);
+        var modalB = new FakeControl(focusable: true);
+        var modalC = new FakeControl(focusable: true);
+        var outsideHud = new FakeControl(focusable: true);
+        var focusables = new[] { modalA, modalB, modalC };
+
+        var inModalNeighbor = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, modalB, Side.Bottom);
+        var escapedDown = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalC, outsideHud, Side.Bottom);
+        var escapedUp = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, outsideHud, Side.Top);
+        var nullLeft = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalA, nativeNeighbor: null, Side.Left);
+        var nullRight = GodotFocusHelper.ResolveDirectionalFocusTarget(focusables, modalB, nativeNeighbor: null, Side.Right);
+
+        var hiddenLayer = new FakeTreeNode(parent: null, isHiddenCanvasLayer: true);
+        var visibleLayer = new FakeTreeNode(parent: null, isHiddenCanvasLayer: false);
+        var childUnderHidden = new FakeTreeNode(new FakeTreeNode(hiddenLayer, isHiddenCanvasLayer: false), isHiddenCanvasLayer: false);
+        var childUnderVisible = new FakeTreeNode(new FakeTreeNode(visibleLayer, isHiddenCanvasLayer: false), isHiddenCanvasLayer: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(inModalNeighbor, Is.SameAs(modalB));
+            Assert.That(escapedDown, Is.SameAs(modalA));
+            Assert.That(escapedUp, Is.SameAs(modalC));
+            Assert.That(nullLeft, Is.SameAs(modalC));
+            Assert.That(nullRight, Is.SameAs(modalC));
+            Assert.That(
+                GodotFocusHelper.AreAncestorCanvasLayersVisible(
+                    childUnderHidden,
+                    static n => n.Parent,
+                    static n => n.IsHiddenCanvasLayer),
+                Is.False);
+            Assert.That(
+                GodotFocusHelper.AreAncestorCanvasLayersVisible(
+                    childUnderVisible,
+                    static n => n.Parent,
+                    static n => n.IsHiddenCanvasLayer),
+                Is.True);
+        });
+    }
+
+    private sealed class FakeTreeNode(FakeTreeNode? parent, bool isHiddenCanvasLayer)
+    {
+        public FakeTreeNode? Parent { get; } = parent;
+        public bool IsHiddenCanvasLayer { get; } = isHiddenCanvasLayer;
+    }
+
     private sealed class FakeControl(bool focusable)
     {
         public bool Focusable { get; } = focusable;

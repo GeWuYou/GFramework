@@ -79,11 +79,14 @@ public sealed partial class GodotVisualShadersTests
             Assert.That(code, Does.Contain("ndoth > 0.0001"));
             Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("uniform vec4 region_uv_rect = vec4(0.0, 0.0, 1.0, 1.0);"));
             Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("radial > 0.0001 ? pow(radial, softness) : 0.0;"));
+            Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("float peak = max(rgb.r, max(rgb.g, rgb.b));"));
+            Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("float out_alpha = clamp(peak, 0.0, 1.0);"));
+            Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Not.Contain("glow_alpha"));
         });
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotVisualShaders.DualBufferPaletteFxShaderCode" /> 声明全部预期的渐变贴图、辉光与受击闪白 uniform。
+    ///     验证 <see cref="GodotVisualShaders.DualBufferPaletteFxShaderCode" /> 声明全部预期的渐变贴图（含 <c>repeat_disable</c>）、辉光与受击闪白 uniform。
     /// </summary>
     [Test]
     public void DualBufferPaletteFxShaderCode_Should_ExposeExpectedUniforms()
@@ -92,7 +95,7 @@ public sealed partial class GodotVisualShadersTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(code, Does.Contain("uniform sampler2D palette_ramp : filter_nearest;"));
+            Assert.That(code, Does.Contain("uniform sampler2D palette_ramp : filter_nearest, repeat_disable;"));
             Assert.That(code, Does.Contain("uniform bool use_palette_ramp = false;"));
             Assert.That(code, Does.Contain("uniform vec4 glow_color : source_color = vec4(1.0, 0.85, 0.45, 1.0);"));
             Assert.That(code, Does.Contain("uniform float glow_strength : hint_range(0.0, 3.0) = 0.0;"));

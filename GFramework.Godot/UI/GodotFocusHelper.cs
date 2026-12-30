@@ -14,6 +14,90 @@ public static class GodotFocusHelper
 {
     private static readonly StringName UiFocusNextAction = new("ui_focus_next");
     private static readonly StringName UiFocusPrevAction = new("ui_focus_prev");
+    private static readonly StringName UiUpAction = new("ui_up");
+    private static readonly StringName UiDownAction = new("ui_down");
+    private static readonly StringName UiLeftAction = new("ui_left");
+    private static readonly StringName UiRightAction = new("ui_right");
+
+    /// <summary>
+    ///     检查节点及其所有祖先节点链中是否存在隐藏的 <see cref="CanvasLayer" />（纯托管可测试辅助）。
+    ///     Godot <see cref="CanvasItem.IsVisibleInTree" /> 仅遍历 <see cref="CanvasItem" /> 链而忽略 <see cref="CanvasLayer.Visible" />。
+    /// </summary>
+    /// <typeparam name="TNode">节点抽象类型。</typeparam>
+    /// <param name="start">起始节点。</param>
+    /// <param name="getParent">获取父节点的委托。</param>
+    /// <param name="isHiddenCanvasLayer">判定节点是否为隐藏 <see cref="CanvasLayer" /> 的谓词。</param>
+    /// <returns>所有祖先画布层均可见时返回 <see langword="true" />。</returns>
+    internal static bool AreAncestorCanvasLayersVisible<TNode>(
+        TNode? start,
+        Func<TNode, TNode?> getParent,
+        Func<TNode, bool> isHiddenCanvasLayer)
+        where TNode : class
+    {
+        ArgumentNullException.ThrowIfNull(getParent);
+        ArgumentNullException.ThrowIfNull(isHiddenCanvasLayer);
+        for (var cursor = start; cursor is not null; cursor = getParent(cursor))
+        {
+            if (isHiddenCanvasLayer(cursor))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     在模态焦点陷阱内解析方向导航（<c>ui_up</c>/<c>ui_down</c>/<c>ui_left</c>/<c>ui_right</c>）的合法目标控件（纯托管可测试辅助）：
+    ///     优先使用位于模态子树内的有效原生邻居；若邻居缺失或落在模态外，则在模态可聚焦列表内循环移动，防止焦点逃逸到底层界面。
+    /// </summary>
+    /// <typeparam name="TControl">控件抽象类型。</typeparam>
+    /// <param name="focusables">模态子树内按前序收集的可聚焦控件列表。</param>
+    /// <param name="current">当前持有焦点的控件（可为空或位于模态外）。</param>
+    /// <param name="nativeNeighbor">引擎方向邻居探测结果（可为空或位于模态外）。</param>
+    /// <param name="side">触发导航的方向边。</param>
+    /// <returns>应接收焦点的模态内目标控件；列表为空时返回 <see langword="null" />。</returns>
+    internal static TControl? ResolveDirectionalFocusTarget<TControl>(
+        IReadOnlyList<TControl> focusables,
+        TControl? current,
+        TControl? nativeNeighbor,
+        Side side)
+        where TControl : class
+    {
+        ArgumentNullException.ThrowIfNull(focusables);
+        if (focusables.Count == 0)
+        {
+            return null;
+        }
+
+        if (nativeNeighbor is not null)
+        {
+            for (var i = 0; i < focusables.Count; i++)
+            {
+                if (ReferenceEquals(focusables[i], nativeNeighbor))
+                {
+                    return nativeNeighbor;
+                }
+            }
+        }
+
+        var currentIndex = -1;
+        if (current is not null)
+        {
+            for (var i = 0; i < focusables.Count; i++)
+            {
+                if (ReferenceEquals(focusables[i], current))
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+        }
+
+        var backwards = side is Side.Top or Side.Left;
+        var nextIndex = ComputeNextFocusIndex(currentIndex, focusables.Count, backwards);
+        return nextIndex >= 0 ? focusables[nextIndex] : null;
+    }
 
     /// <summary>
     ///     计算循环焦点列表中下一个焦点目标的索引（纯托管数学函数）。
@@ -85,7 +169,7 @@ public static class GodotFocusHelper
     }
 
     /// <summary>
-    ///     判断控件当前是否有效、在场景树内可见、未被禁用且允许接收焦点。
+    ///     判断控件当前是否有效、在场景树内可见（含全部祖先 <see cref="CanvasLayer.Visible" />）、未被禁用且允许接收焦点。
     /// </summary>
     /// <param name="control">待检查控件。</param>
     /// <returns>可安全调用 <see cref="Control.GrabFocus()" /> 时返回 <see langword="true" />。</returns>
@@ -95,6 +179,10 @@ public static class GodotFocusHelper
         GodotObject.IsInstanceValid(control) &&
         control.IsInsideTree() &&
         control.IsVisibleInTree() &&
+        AreAncestorCanvasLayersVisible<Node>(
+            control.GetParent(),
+            static node => node.GetParent(),
+            static node => node is CanvasLayer { Visible: false }) &&
         !control.IsQueuedForDeletion() &&
         control.GetFocusModeWithOverride() != Control.FocusModeEnum.None &&
         control is not BaseButton { Disabled: true };
@@ -183,11 +271,12 @@ public static class GodotFocusHelper
     }
 
     /// <summary>
-    ///     拦截模态子树内的 Tab / Shift+Tab（或 <c>ui_focus_next</c> / <c>ui_focus_prev</c>）输入事件并执行焦点陷阱循环。
+    ///     拦截模态子树内的 Tab / Shift+Tab（<c>ui_focus_next</c> / <c>ui_focus_prev</c>）以及方向焦点导航
+    ///     （<c>ui_up</c> / <c>ui_down</c> / <c>ui_left</c> / <c>ui_right</c>）输入事件并执行焦点陷阱约束。
     /// </summary>
     /// <param name="modalRoot">活动模态根节点。</param>
     /// <param name="inputEvent">原生输入事件。</param>
-    /// <returns>已消费该事件并在模态内循环焦点时返回 <see langword="true" />。</returns>
+    /// <returns>已消费该事件并在模态内保持焦点时返回 <see langword="true" />。</returns>
     [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot InputEvent and Viewport APIs.")]
     public static bool HandleFocusTrapInput(Node modalRoot, InputEvent inputEvent)
     {
@@ -212,18 +301,84 @@ public static class GodotFocusHelper
             backwards = false;
         }
 
-        if (backwards is null)
+        if (backwards is not null)
+        {
+            var cycled = TryCycleFocusInSubtree(modalRoot, backwards.Value);
+            if (cycled)
+            {
+                modalRoot.GetViewport()?.SetInputAsHandled();
+            }
+
+            return cycled;
+        }
+
+        var direction = TryResolveDirectionalAction(inputEvent);
+        if (direction is null)
         {
             return false;
         }
 
-        var cycled = TryCycleFocusInSubtree(modalRoot, backwards.Value);
-        if (cycled)
+        var moved = TryMoveDirectionalFocusInSubtree(modalRoot, direction.Value);
+        if (moved)
         {
             modalRoot.GetViewport()?.SetInputAsHandled();
         }
 
-        return cycled;
+        return moved;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot InputEvent action predicates.")]
+    private static Side? TryResolveDirectionalAction(InputEvent inputEvent)
+    {
+        if (inputEvent.IsActionPressed(UiUpAction))
+        {
+            return Side.Top;
+        }
+
+        if (inputEvent.IsActionPressed(UiDownAction))
+        {
+            return Side.Bottom;
+        }
+
+        if (inputEvent.IsActionPressed(UiLeftAction))
+        {
+            return Side.Left;
+        }
+
+        if (inputEvent.IsActionPressed(UiRightAction))
+        {
+            return Side.Right;
+        }
+
+        return null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Interacts with live Godot Viewport and Control focus APIs.")]
+    private static bool TryMoveDirectionalFocusInSubtree(Node modalRoot, Side side)
+    {
+        var focusables = CollectFocusableControls(modalRoot);
+        if (focusables.Count == 0)
+        {
+            focusables = CollectFocusableControls(modalRoot, includeClickOnly: true);
+        }
+
+        if (focusables.Count == 0)
+        {
+            return false;
+        }
+
+        var current = modalRoot.GetViewport()?.GuiGetFocusOwner();
+        var nativeNeighbor = current is not null && GodotObject.IsInstanceValid(current)
+            ? current.FindValidFocusNeighbor(side)
+            : null;
+        var target = ResolveDirectionalFocusTarget(focusables, current, nativeNeighbor, side);
+        if (target is null)
+        {
+            return false;
+        }
+
+        target.GrabFocus();
+        return true;
     }
 
     /// <summary>

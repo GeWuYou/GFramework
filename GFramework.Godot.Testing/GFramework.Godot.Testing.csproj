@@ -22,6 +22,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="GFramework.Godot.Testing.Tests"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="GodotSharp"/>
     </ItemGroup>
 

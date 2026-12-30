@@ -130,6 +130,38 @@ public sealed class HeadlessSceneHarnessTests
         }
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotNativeInputEventSink" /> 为 <see cref="SimulatedInputKind.ActionPress" /> /
+    ///     <see cref="SimulatedInputKind.ActionRelease" /> 生成合法 <c>InputEventAction</c> 规格，并为可打印按键正确计算 <c>Unicode</c> 码点。
+    /// </summary>
+    [Test]
+    public void GodotNativeInputEventSink_ShouldBuildActionEventSpecsAndResolvePrintableKeyUnicode()
+    {
+        var press = GodotNativeInputEventSink.BuildActionEventSpec(
+            new SimulatedInputRecord(SimulatedInputKind.ActionPress, ActionName: "ui_accept", Strength: 1.5f));
+        var release = GodotNativeInputEventSink.BuildActionEventSpec(
+            new SimulatedInputRecord(SimulatedInputKind.ActionRelease, ActionName: "ui_accept", Strength: 1.0f));
+        var blank = GodotNativeInputEventSink.BuildActionEventSpec(
+            new SimulatedInputRecord(SimulatedInputKind.ActionPress, ActionName: "   "));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(press, Is.EqualTo(new GodotNativeInputEventSink.ActionEventSpec("ui_accept", Pressed: true, Strength: 1f)));
+            Assert.That(release, Is.EqualTo(new GodotNativeInputEventSink.ActionEventSpec("ui_accept", Pressed: false, Strength: 0f)));
+            Assert.That(blank, Is.Null);
+
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.A, default, pressed: true), Is.EqualTo((long)'a'));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.A, KeyModifierMask.MaskShift, pressed: true), Is.EqualTo((long)'A'));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.A, KeyModifierMask.MaskCtrl, pressed: true), Is.Zero);
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.A, default, pressed: false), Is.Zero);
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.Key1, default, pressed: true), Is.EqualTo((long)'1'));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.Key1, KeyModifierMask.MaskShift, pressed: true), Is.EqualTo((long)'!'));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.Kp7, default, pressed: true), Is.EqualTo((long)'7'));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.Space, default, pressed: true), Is.EqualTo((long)' '));
+            Assert.That(GodotNativeInputEventSink.ResolveKeyUnicode(Key.Escape, default, pressed: true), Is.Zero);
+        });
+    }
+
     private sealed class AsyncYieldingSceneDriver : IHeadlessSceneDriver
     {
         public long ProcessFrameCount
