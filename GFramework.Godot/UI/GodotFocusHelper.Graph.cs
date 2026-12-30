@@ -545,7 +545,10 @@ public static partial class GodotFocusHelper
     internal interface IFocusScrollViewportAdapter
     {
         /// <summary>获取目标滚动容器实例当前是否仍有效。</summary>
-        bool IsContainerValid { get; }
+        bool IsContainerValid
+        {
+            get;
+        }
 
         /// <summary>订阅容器的 <c>TreeEntered</c> 信号。</summary>
         /// <param name="handler">入树回调。</param>

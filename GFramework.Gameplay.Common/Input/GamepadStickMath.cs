@@ -231,29 +231,32 @@ public static class GamepadStickMath
     private static bool TryDetectControllerFamilyFromGuid(string? joyGuid, out ControllerGlyphFamily family)
     {
         var guid = joyGuid?.Trim() ?? string.Empty;
-        if (guid.Length == 0)
+        // Standard SDL GUID layout encodes bus+CRC in hex chars 0..7 and little-endian USB VID in chars 8..11.
+        if (guid.Length < 12)
         {
             family = ControllerGlyphFamily.Xbox;
             return false;
         }
 
+        var vid = guid.AsSpan(8, 4);
+
         // Sony USB VID 0x054C ("4c05" in little-endian SDL GUID)
-        if (guid.Contains("4c05", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("4c05".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             family = ControllerGlyphFamily.PlayStation;
             return true;
         }
 
         // Nintendo USB VID 0x057E ("7e05" in little-endian SDL GUID)
-        if (guid.Contains("7e05", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("7e05".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             family = ControllerGlyphFamily.Nintendo;
             return true;
         }
 
         // Valve (0x28DE / "de28") and Microsoft (0x045E / "5e04") both use Xbox ABXY glyphs.
-        if (guid.Contains("de28", StringComparison.OrdinalIgnoreCase) ||
-            guid.Contains("5e04", StringComparison.OrdinalIgnoreCase))
+        if (vid.Equals("de28".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            vid.Equals("5e04".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             family = ControllerGlyphFamily.Xbox;
             return true;

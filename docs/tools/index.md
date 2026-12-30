@@ -113,6 +113,9 @@ extra_rules = ["scripts/custom_theme_rules.py:check_brand"]
 enabled = true
 max_total_bytes = 12288
 max_handwritten_bytes = 8192
+# Optional: setting skip_dir_segments replaces the default list (/.git/, /node_modules/,
+# /.vitepress/, /obj/, /bin/, /.godot/, /artifacts/, /.local/); retain needed defaults alongside custom segments.
+skip_dir_segments = ["/.git/", "/node_modules/", "/.vitepress/", "/obj/", "/bin/", "/.godot/", "/artifacts/", "/.local/", "/.generated/"]
 
 [[gates.extra]]
 name = "custom-audit"
@@ -225,7 +228,7 @@ Do not patch toolkit source files directly inside downstream game repositories; 
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
-| `docs_gate` | Pure-stdlib documentation hygiene gate (`DOC001`–`DOC006`) for links/anchors/repo paths (skipping configured ephemeral `skip_dir_segments` such as `/.godot/`, `/bin/`, `/obj/` for clean-checkout CI parity), `AGENTS.md` byte/line budgets, declarative `[[gates.docs.ssot]]` parity, dual-CI wheel & `.editorconfig` parity, orphan/archive/wall-of-text topology, and offline AI index verification | Runs in `<1s` via `gft check-docs`; pair with `gft ai sync --check --offline` in docs-only CI without needing NuGet restore. |
+| `docs_gate` | Pure-stdlib documentation hygiene gate (`DOC001`–`DOC006`) for Markdown relative links/anchors and inline backtick repo paths (`[gates.docs].skip_dir_segments` skips configured ephemeral directories such as `/.godot/`, `/bin/`, `/obj/` for inline backtick repo paths only; broken Markdown relative links pointing to missing files inside skipped directories still trigger `DOC001`), `AGENTS.md` byte/line budgets, declarative `[[gates.docs.ssot]]` parity, dual-CI wheel & `.editorconfig` parity, orphan/archive/wall-of-text topology, and offline AI index verification | Runs in `<1s` via `gft check-docs`; pair with `gft ai sync --check --offline` in docs-only CI without needing NuGet restore. |
 | `export_hygiene_gate` | Static `export_presets.cfg` validation (`EXP001`), forbidden export artifact leak checks (`EXP002`), and pure-Python GDPC v2/v3/v4 `.pck` forensic entry parser (`EXP003`, `parse_gdpc_entries`) | Exposed as `gft check-export-hygiene` and `[gates.export_hygiene]` to catch debug symbols, internal docs, or stripped-content leaks before shipping. |
 | `ai_discovery`, `ai_query`, `ai_sync` | Offline NuGet package graph discovery (including Godot `.godot/mono/temp/obj/project.assets.json`), `ai/capability-map.json` + XML-doc search/show (`gft api`), optional `dnx dotnet-inspect --signatures`, and bounded `<= 4 KB` `AGENTS.md` + `.agents/skills/gframework-*` sync (`gft ai sync [--check]`) | Rejects mixed-version conflicts and symlinks; add `gft ai sync --check` to `[[gates.extra]]` so AI guidance never drifts from pinned NuGet packages. |
 | `config`, `config_models` | Declarative `game_tools.toml` discovery, typed dataclasses, and strict schema validation | Walks upward to the Git root and rejects unknown keys, invalid types, or unpinned Godot versions at load time. |

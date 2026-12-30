@@ -552,17 +552,35 @@ public sealed class GodotUiPrimitivesV53Tests
     {
         public bool IsContainerValid { get; set; } = true;
 
-        public int SubscribeTreeEnteredCount { get; private set; }
+        public int SubscribeTreeEnteredCount
+        {
+            get; private set;
+        }
 
-        public int UnsubscribeTreeEnteredCount { get; private set; }
+        public int UnsubscribeTreeEnteredCount
+        {
+            get; private set;
+        }
 
-        public int SubscribeTreeExitingCount { get; private set; }
+        public int SubscribeTreeExitingCount
+        {
+            get; private set;
+        }
 
-        public int UnsubscribeTreeExitingCount { get; private set; }
+        public int UnsubscribeTreeExitingCount
+        {
+            get; private set;
+        }
 
-        public int AttachViewportCount { get; private set; }
+        public int AttachViewportCount
+        {
+            get; private set;
+        }
 
-        public int DetachViewportCount { get; private set; }
+        public int DetachViewportCount
+        {
+            get; private set;
+        }
 
         public void SubscribeTreeEntered(Action handler) => SubscribeTreeEnteredCount++;
 

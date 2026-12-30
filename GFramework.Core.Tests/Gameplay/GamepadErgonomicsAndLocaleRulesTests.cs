@@ -32,6 +32,8 @@ public sealed class GamepadErgonomicsAndLocaleRulesTests
             Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
             Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller", "030000005e040000fd020000"), Is.EqualTo(ControllerGlyphFamily.Xbox));
             Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller", "030000004c050000e60c0000"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
+            Assert.That(GamepadStickMath.DetectControllerFamily("Wireless Controller", "03000000341200005e04000000000000"), Is.EqualTo(ControllerGlyphFamily.PlayStation));
+            Assert.That(GamepadStickMath.DetectControllerFamily(string.Empty, "03000000341200004c05000000000000"), Is.EqualTo(ControllerGlyphFamily.Xbox));
             Assert.That(GamepadStickMath.DetectControllerFamily("Nintendo Switch Pro Controller"), Is.EqualTo(ControllerGlyphFamily.Nintendo));
             Assert.That(GamepadStickMath.DetectControllerFamily("Nintendo Switch Wireless Controller"), Is.EqualTo(ControllerGlyphFamily.Nintendo));
             Assert.That(GamepadStickMath.DetectControllerFamily("Joy-Con (L/R)"), Is.EqualTo(ControllerGlyphFamily.Nintendo));

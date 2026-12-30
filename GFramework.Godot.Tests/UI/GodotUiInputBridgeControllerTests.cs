@@ -27,6 +27,8 @@ public sealed class GodotUiInputBridgeControllerTests
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Wireless Controller"), Is.EqualTo(GodotControllerFamily.PlayStation));
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Wireless Controller", "030000005e040000fd020000"), Is.EqualTo(GodotControllerFamily.Xbox));
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Wireless Controller", "030000004c050000e60c0000"), Is.EqualTo(GodotControllerFamily.PlayStation));
+            Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Wireless Controller", "03000000341200005e04000000000000"), Is.EqualTo(GodotControllerFamily.PlayStation));
+            Assert.That(GodotControllerFamilyDetector.DetectFromJoyName(string.Empty, "03000000341200004c05000000000000"), Is.EqualTo(GodotControllerFamily.GenericGamepad));
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Nintendo Switch Pro Controller"), Is.EqualTo(GodotControllerFamily.Nintendo));
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Nintendo Switch Wireless Controller"), Is.EqualTo(GodotControllerFamily.Nintendo));
             Assert.That(GodotControllerFamilyDetector.DetectFromJoyName("Steam Deck Virtual Gamepad"), Is.EqualTo(GodotControllerFamily.SteamDeck));
