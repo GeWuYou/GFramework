@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 81 |
+| Documented Types | 84 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,14 +27,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 33 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 9 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -292,6 +292,31 @@ Discovers package descriptors without enabling them or loading native resources.
 | --- | --- | --- |
 | Method | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | — |
 
+### `GuardedDocumentRecoveryAction` {#type-gframework-game-data-guardeddocumentrecoveryaction}
+
+`public enum GuardedDocumentRecoveryAction`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `DeleteCorrupt` | — |
+| Field | `OverwriteWithReplacement` | — |
+| Field | `Preserve` | — |
+| Field | `Retry` | — |
+
+### `GuardedDocumentRecoveryDecision<T>` {#type-gframework-game-data-guardeddocumentrecoverydecision-1}
+
+`public readonly struct GuardedDocumentRecoveryDecision<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GuardedDocumentRecoveryDecision(GuardedDocumentRecoveryAction Action, T? Replacement)` | — |
+| Property | `GuardedDocumentRecoveryAction Action { get; init; }` | — |
+| Property | `T? Replacement { get; init; }` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt()` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Overwrite(T replacement)` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Preserve()` | — |
+| Method | `GuardedDocumentRecoveryDecision<T> Retry()` | — |
+
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
 `public sealed class GuardedDocumentSlot<T>`
@@ -301,13 +326,19 @@ Discovers package descriptors without enabling them or loading native resources.
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
+| Property | `AutoSaveDebounceOptions? CoalesceDebounceOptions { get; set; }` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
+| Property | `bool HasPendingCoalescedWrites { get; }` | — |
+| Property | `bool IsCoalescedDirty { get; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `bool PreserveBackupSnapshot { get; set; }` | — |
 | Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
 | Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
 | Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
+| Property | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | — |
+| Property | `Func<T, bool>? CanWritePredicate { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
+| Property | `long LastFlushedRevision { get; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
 | Property | `string BackupSidecarKey { get; }` | — |
 | Property | `string BackupSidecarSuffix { get; set; }` | — |
@@ -315,11 +346,21 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `string CorruptSidecarSuffix { get; set; }` | — |
 | Property | `string VersionPropertyName { get; set; }` | — |
 | Property | `T? Value { get; }` | Inherited documentation. |
+| Method | `bool ShouldFlushDirty(double deltaSeconds)` | — |
+| Method | `bool TryEnqueueCoalescedSave(T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
+| Method | `bool TryStepCoalescedSave(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
+| Method | `long MarkDirty(bool highPriority)` | — |
+| Method | `Task FlushCoalescedWritesAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `ValueTask DisposeAsync()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+| Method | `void EnqueueCoalescedSave(T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
+| Method | `void MarkDirty(long revision, bool highPriority)` | — |
+| Method | `void ResetDebounceState()` | — |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
 
@@ -340,24 +381,38 @@ Discovers package descriptors without enabling them or loading native resources.
 | Constructor | `GuardedSaveWorkflow()` | — |
 | Property | `bool AnyRequiresRecovery { get; }` | — |
 | Property | `bool HasPendingCleanups { get; }` | — |
+| Property | `Func<string, bool>? CanSaveSlotPredicate { get; set; }` | — |
+| Property | `Func<string, DocumentLoadStatus, CancellationToken, Task<GuardedDocumentRecoveryAction>>? RecoveryResolver { get; set; }` | — |
 | Property | `IReadOnlyList<string> PendingCleanupSlotIds { get; }` | — |
 | Property | `IReadOnlyList<string> SlotIds { get; }` | — |
 | Property | `IReadOnlyList<string> SlotsRequiringRecovery { get; }` | — |
 | Method | `bool ContainsSlot(string slotId)` | — |
+| Method | `bool IsSlotDirty(string slotId)` | — |
+| Method | `bool ShouldFlushSlot(string slotId, double deltaSeconds)` | — |
 | Method | `bool SlotRequiresRecovery(string slotId)` | — |
+| Method | `bool TryEnqueueCoalescedSave<T>(string slotId, T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
 | Method | `bool TryGetSlot<T>(string slotId, out IGuardedDocumentSlot<T>? slot)` | — |
+| Method | `bool TryStepCoalescedSave<T>(string slotId, double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
 | Method | `bool UnregisterSlot(string slotId, bool disposeIfOwned)` | — |
 | Method | `DocumentLoadStatus GetSlotStatus(string slotId)` | — |
+| Method | `GuardedSaveWorkflow ConfigureSlotDebounce(string slotId, AutoSaveDebounceOptions? options)` | — |
 | Method | `GuardedSaveWorkflow RegisterSlot<T>(string slotId, IGuardedDocumentSlot<T> slot, bool ownsSlot)` | — |
 | Method | `IGuardedDocumentSlot<T> GetSlot<T>(string slotId)` | — |
+| Method | `long MarkSlotDirty(string slotId, bool highPriority)` | — |
 | Method | `T? GetValue<T>(string slotId)` | — |
+| Method | `Task FlushAllCoalescedWritesAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task FlushSlotCoalescedWritesAsync(string slotId, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadSlotAsync<T>(string slotId, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveSlotAsync<T>(string slotId, T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<GuardedSlotSettlementResult> SettleAsync<TPrimary>(string primarySlotId, TPrimary primaryData, IReadOnlyList<string>? clearSlotIds, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllWithRecoveryAsync(Func<string, DocumentLoadStatus, CancellationToken, Task<GuardedDocumentRecoveryAction>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask DisposeAsync()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+| Method | `void EnqueueCoalescedSave<T>(string slotId, T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | — |
+| Method | `void MarkSlotDirty(string slotId, long revision, bool highPriority)` | — |
 
 ### `GuardedSaveWorkflow<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveworkflow-2}
 
@@ -553,6 +608,7 @@ Separates document storage encoding and plain DTO conversion from repository orc
 | Method | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveSlotWithResultAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | — |
@@ -1080,6 +1136,23 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `void BeginEdit()` | — |
 | Event | `event EventHandler? StateChanged` | — |
 
+### `SettingsDiagnosticSnapshot` {#type-gframework-game-setting-settingsdiagnosticsnapshot}
+
+`public sealed class SettingsDiagnosticSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsDiagnosticSnapshot(bool isInitialized, bool isAcceptingChanges, bool isWriteProtected, bool hasSessionOnlyChanges, bool hasPendingSave, string? lastLoadFailureType, string? lastLoadFailureMessage, IReadOnlyDictionary<string, ISettingsData> sections)` | — |
+| Property | `bool HasPendingSave { get; }` | — |
+| Property | `bool HasSessionOnlyChanges { get; }` | — |
+| Property | `bool IsAcceptingChanges { get; }` | — |
+| Property | `bool IsInitialized { get; }` | — |
+| Property | `bool IsWriteProtected { get; }` | — |
+| Property | `IReadOnlyDictionary<string, ISettingsData> Sections { get; }` | — |
+| Property | `string? LastLoadFailureMessage { get; }` | — |
+| Property | `string? LastLoadFailureType { get; }` | — |
+| Method | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | — |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -1107,14 +1180,22 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | — |
+| Property | `bool HasPendingSave { get; }` | — |
+| Property | `bool HasSessionOnlyChanges { get; }` | — |
 | Property | `bool IsAcceptingChanges { get; }` | Inherited documentation. |
 | Property | `bool IsInitialized { get; }` | Inherited documentation. |
+| Property | `bool IsWriteProtected { get; }` | — |
+| Property | `bool ProtectExistingFileOnLoadFailure { get; set; }` | — |
+| Property | `Exception? LastLoadFailure { get; }` | — |
 | Property | `TimeSpan DebounceInterval { get; set; }` | — |
 | Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | Inherited documentation. |
 | Method | `IEnumerable<ISettingsData> AllData()` | Inherited documentation. |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | Inherited documentation. |
+| Method | `SettingsDiagnosticSnapshot CaptureDiagnosticSnapshot()` | — |
+| Method | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | — |
 | Method | `T GetData<T>()` | Inherited documentation. |
 | Method | `T? GetApplicator<T>()` | Inherited documentation. |
+| Method | `Task ClearWriteProtectionAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | — |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task RequestSaveAsync(CancellationToken cancellationToken)` | Inherited documentation. |
@@ -1122,6 +1203,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Method | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SettingsShutdownFlushResult> FlushOnShutdownAsync(int maxAttempts, TimeSpan? retryDelay, bool discardPendingOnFailure, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
 | Method | `void DiscardPending()` | Inherited documentation. |
 | Method | `void Reset<T>()` | Inherited documentation. |
@@ -1144,6 +1226,7 @@ Applies and persists settings through an explicitly supplied model. Notification
 | Method | `Task ResetAsync<T>(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SettingsShutdownFlushResult> FlushOnShutdownAsync(int maxAttempts, TimeSpan? retryDelay, bool discardPendingOnFailure, CancellationToken cancellationToken)` | — |
 | Method | `void DiscardPending()` | Inherited documentation. |
 
 ## `GFramework.Game.Setting.Events` {#ns-gframework-game-setting-events}

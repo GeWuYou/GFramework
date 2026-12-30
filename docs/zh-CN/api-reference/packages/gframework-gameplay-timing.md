@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Timing` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 14 |
+| 已记录类型数 | 16 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-timing)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 14 |
+| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 16 |
 
 ## `GFramework.Gameplay.Timing` {#ns-gframework-gameplay-timing}
 
@@ -229,6 +229,25 @@ generated: true
 | 方法 | `void Buffer(TAction action, double durationSeconds)` | — |
 | 方法 | `void Clear()` | — |
 
+### `TimedEffectSnapshot<TKey, TMetadata>` {#type-gframework-gameplay-timing-timedeffectsnapshot-2}
+
+`public readonly struct TimedEffectSnapshot<TKey, TMetadata>`
+
+携带强类型元数据载荷的单个定时状态效果可序列化快照。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `TimedEffectSnapshot(TKey Key, int Stacks, int MaxStacks, double RemainingSeconds, double IntervalSeconds, double IntervalAccumulatorSeconds, TMetadata Metadata)` | 携带强类型元数据载荷的单个定时状态效果可序列化快照。 |
+| 属性 | `bool DecayStacksOnTick { get; init; }` | 获取或设置是否在每次周期触发后自动衰减 1 层叠加层数。 |
+| 属性 | `double IntervalAccumulatorSeconds { get; init; }` | 当前周期触发已累计秒数。 |
+| 属性 | `double IntervalSeconds { get; init; }` | 周期触发间隔秒数；0 表示无周期回调。 |
+| 属性 | `double RemainingSeconds { get; init; }` | 当前剩余持续秒数。 |
+| 属性 | `int MaxStacks { get; init; }` | 允许的最大层数。 |
+| 属性 | `int MinStacksAfterDecay { get; init; }` | 获取或设置启用 `TimedEffectSnapshot<T1, T2>.DecayStacksOnTick` 后允许衰减到的最低保留层数（默认 `0` 表示衰减至 0 时提前移除； 设为正整数时衰减至该下限后保持存活直至持续时间到期）。 |
+| 属性 | `int Stacks { get; init; }` | 当前叠加层数。 |
+| 属性 | `TKey Key { get; init; }` | 效果唯一键。 |
+| 属性 | `TMetadata Metadata { get; init; }` | 附着于该效果的元数据载荷。 |
+
 ### `TimedEffectSnapshot<TKey>` {#type-gframework-gameplay-timing-timedeffectsnapshot-1}
 
 `public readonly struct TimedEffectSnapshot<TKey>`
@@ -243,6 +262,7 @@ generated: true
 | 属性 | `double IntervalSeconds { get; init; }` | 周期触发间隔秒数；0 表示无周期回调。 |
 | 属性 | `double RemainingSeconds { get; init; }` | 当前剩余持续秒数。 |
 | 属性 | `int MaxStacks { get; init; }` | 允许的最大层数。 |
+| 属性 | `int MinStacksAfterDecay { get; init; }` | 获取或设置启用 `TimedEffectSnapshot<T>.DecayStacksOnTick` 后允许衰减到的最低保留层数（默认 `0` 表示衰减至 0 时提前移除； 设为正整数如 `1` 时衰减至该下限后停止继续扣减，仅在剩余持续时间归零或显式移除时结束）。 |
 | 属性 | `int Stacks { get; init; }` | 当前叠加层数。 |
 | 属性 | `TKey Key { get; init; }` | 效果唯一键。 |
 
@@ -260,6 +280,33 @@ generated: true
 | 字段 | `RefreshDuration` | 保留原有层数并将剩余持续时间刷新为新施加时长与剩余时长的较大值。 |
 | 字段 | `Replace` | 以新施加参数直接替换原有层数与持续时间。 |
 
+### `TimedEffectTracker<TKey, TMetadata>` {#type-gframework-gameplay-timing-timedeffecttracker-2}
+
+`public sealed class TimedEffectTracker<TKey, TMetadata>`
+
+携带强类型元数据载荷的纯 C# 确定性定时状态效果追踪器： 将来源实体、技能参数或效果载荷内联保存在连续条目结构中，支持叠加策略、周期衰减最低保留层数下限、 零分配稳态 `TimedEffectTracker<T1, T2>.Tick(double, Action<T, int, T2>, Action<T, T2>)` 派发与无损快照恢复。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `TimedEffectTracker(IEqualityComparer<TKey>? comparer)` | 携带强类型元数据载荷的纯 C# 确定性定时状态效果追踪器： 将来源实体、技能参数或效果载荷内联保存在连续条目结构中，支持叠加策略、周期衰减最低保留层数下限、 零分配稳态 `TimedEffectTracker<T1, T2>.Tick(double, Action<T, int, T2>, Action<T, T2>)` 派发与无损快照恢复。 |
+| 属性 | `int ActiveCount { get; }` | 获取当前生效中的状态效果数量。 |
+| 方法 | `bool HasEffect(TKey key)` | 判断指定状态效果当前是否处于激活状态。 返回：处于激活状态返回 `true`。 |
+| 方法 | `bool Remove(TKey key)` | 主动移除指定状态效果。 返回：原本存在并成功移除返回 `true`。 |
+| 方法 | `bool TryAdjustStacks(TKey key, int delta)` | 动态增减已激活状态效果的叠加层数；若扣减后层数不大于 `0` 则立即移除该状态效果。 返回：目标效果存在并完成调整返回 `true`。 |
+| 方法 | `bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)` | 动态增减已激活状态效果的叠加层数并输出调整后的剩余层数。 返回：目标效果存在并完成调整返回 `true`。 |
+| 方法 | `bool TryGetMetadata(TKey key, out TMetadata metadata)` | 尝试获取指定活动状态效果附着的元数据。 返回：效果处于激活状态返回 `true`。 |
+| 方法 | `bool TrySetMetadata(TKey key, TMetadata metadata)` | 就地更新指定活动状态效果的元数据而不重置其层数、持续时间或周期计时。 返回：目标效果存在并完成更新返回 `true`。 |
+| 方法 | `double GetRemaining(TKey key)` | 获取指定状态效果的剩余持续秒数；不存在时返回 `0`。 返回：剩余秒数。 |
+| 方法 | `int GetMinStacksAfterDecay(TKey key)` | 获取指定状态效果的周期衰减最低保留层数下限；不存在或未设置时返回 `0`。 返回：最低保留层数下限。 |
+| 方法 | `int GetStacks(TKey key)` | 获取指定状态效果的当前叠加层数；不存在时返回 `0`。 返回：当前层数。 |
+| 方法 | `int Tick(double deltaSeconds, Action<TKey, int, TMetadata>? onPeriodicTick, Action<TKey, TMetadata>? onExpired)` | 推进全部活动状态效果，并在适当时机派发携带元数据的周期触发与过期回调。 稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。 返回：本次步进中过期的效果数量。 |
+| 方法 | `TimedEffectSnapshot<TKey, TMetadata>[] CaptureState()` | 导出当前全部活动状态效果的可序列化快照（含元数据与衰减下限）。 返回：状态效果快照数组。 |
+| 方法 | `TMetadata? GetMetadataOrDefault(TKey key)` | 获取指定活动状态效果的元数据；不存在时返回 `TMetadata` 的默认值。 返回：元数据载荷或默认值。 |
+| 方法 | `void Apply(TKey key, double durationSeconds, TMetadata metadata, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds, int minStacksAfterDecay, bool updateMetadataOnRefresh)` | 施加或刷新指定状态效果并附着强类型元数据。 |
+| 方法 | `void Clear()` | 清空全部状态效果。 |
+| 方法 | `void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey, TMetadata>> snapshots)` | 从快照无损恢复全部活动状态效果与元数据载荷（重复键按末项覆盖去重）。 |
+| 字段 | `const double MinimumIntervalSeconds` | 周期触发效果允许的最小正间隔秒数（1 微秒），防止极小间隔在浮点容差下无限触发。 |
+
 ### `TimedEffectTracker<TKey>` {#type-gframework-gameplay-timing-timedeffecttracker-1}
 
 `public sealed class TimedEffectTracker<TKey>`
@@ -275,10 +322,12 @@ generated: true
 | 方法 | `bool TryAdjustStacks(TKey key, int delta)` | 动态增减已激活状态效果的叠加层数：正增量受 `MaxStacks` 上限约束； 若扣减后层数不大于 `0` 则立即移除该状态效果。 返回：目标效果存在并完成调整返回 `true`；效果不存在返回 `false`。 |
 | 方法 | `bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)` | 动态增减已激活状态效果的叠加层数并输出调整后的剩余层数；若扣减后层数不大于 `0` 则立即移除该效果并输出 `0`。 返回：目标效果存在并完成调整返回 `true`；效果不存在返回 `false`。 |
 | 方法 | `double GetRemaining(TKey key)` | 获取指定状态效果的剩余持续秒数；不存在时返回 `0`。 返回：剩余秒数。 |
+| 方法 | `int GetMinStacksAfterDecay(TKey key)` | 获取指定状态效果的周期衰减最低保留层数下限；不存在或未设置时返回 `0`。 返回：最低保留层数下限。 |
 | 方法 | `int GetStacks(TKey key)` | 获取指定状态效果的当前叠加层数；不存在时返回 `0`。 返回：当前层数。 |
 | 方法 | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | 推进全部活动状态效果，并在适当时机派发周期触发与过期回调。 稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。 返回：本次步进中过期的效果数量。 |
 | 方法 | `TimedEffectSnapshot<TKey>[] CaptureState()` | 导出当前全部活动状态效果的可序列化快照。 返回：状态效果快照数组。 |
 | 方法 | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds)` | 施加或刷新指定状态效果。 |
+| 方法 | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds, int minStacksAfterDecay)` | 施加或刷新指定状态效果，并支持配置周期衰减最低保留层数下限（如中毒衰减至 1 层后保持直至到期）。 |
 | 方法 | `void Clear()` | 清空全部状态效果。 |
 | 方法 | `void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey>> snapshots)` | 从快照恢复全部活动状态效果。 若快照中存在重复键，则按确定性末项覆盖规则去重，确保内部索引与列表始终保持一对一映射； 任何空键都会在修改当前状态前被拒绝。 |
 | 字段 | `const double MinimumIntervalSeconds` | 周期触发效果允许的最小正间隔秒数（1 微秒），防止极小间隔在浮点容差下无限触发。 |

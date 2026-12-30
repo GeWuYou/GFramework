@@ -18,10 +18,21 @@ public sealed class GodotYamlConfigLoaderOptions
 
     /// <summary>
     ///     获取或设置运行时缓存根目录。
-    ///     当 <see cref="SourceRootPath" /> 在当前环境下无法直接映射为普通文件系统目录时，
-    ///     加载器会先把所需文本资产复制到这里，再交给底层 <see cref="YamlConfigLoader" />。
+    ///     仅当显式启用 <see cref="UseRuntimeCache" /> 且 <see cref="SourceRootPath" /> 无法直接作为普通文件系统目录访问时，
+    ///     加载器才会将所需文本资产同步复制到此目录后再读取。
     /// </summary>
     public string RuntimeCacheRootPath { get; init; } = "user://config_cache";
+
+    /// <summary>
+    ///     获取或设置导出态（非编辑器 <c>res://</c>）是否回退到旧版运行时磁盘缓存复制模式（默认 <see langword="false" />）。
+    ///     为 <see langword="false" /> 时，加载器通过 <see cref="GodotReadOnlyFileProvider" /> 直接从 <c>res://</c>
+    ///     读取 YAML 与 JSON Schema，零 <c>user://</c> 磁盘拷贝开销；仅在需要兼容依赖物理磁盘副本的旧工具链时设为 <see langword="true" />。
+    /// </summary>
+    public bool UseRuntimeCache
+    {
+        get;
+        init;
+    }
 
     /// <summary>
     ///     获取或设置本次启动会访问到的配置表来源描述。

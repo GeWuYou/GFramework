@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GFramework.Gameplay.Common.Commands;
 
@@ -51,6 +53,84 @@ public sealed class SlashCommandRegistry
         }
 
         return visible;
+    }
+
+    /// <summary>按标签筛选已注册的主命令定义（大小写不敏感）。</summary>
+    /// <param name="tag">目标标签名。</param>
+    /// <param name="visibleOnly">为 <see langword="true" /> 时同时应用隐藏与默认可见性过滤。</param>
+    /// <returns>匹配该标签的命令定义列表。</returns>
+    public IReadOnlyList<SlashCommandDefinition> GetDefinitionsByTag(string tag, bool visibleOnly = false)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return [];
+        }
+
+        var matched = new List<SlashCommandDefinition>();
+        for (var i = 0; i < _definitions.Count; i++)
+        {
+            var definition = _definitions[i];
+            if (!definition.HasTag(tag))
+            {
+                continue;
+            }
+
+            if (visibleOnly && !IsDefinitionVisible(definition, visibilityFilter: null))
+            {
+                continue;
+            }
+
+            matched.Add(definition);
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    ///     注册一条异步斜杠命令及其可选别名、门控谓词与标签元数据。
+    /// </summary>
+    /// <param name="name">主命令名（不含前导斜杠，大小写不敏感）。</param>
+    /// <param name="usage">用法示例。</param>
+    /// <param name="description">简短说明文本。</param>
+    /// <param name="asyncHandler">异步命令处理委托。</param>
+    /// <param name="aliases">可选别名列表。</param>
+    /// <param name="minArguments">最少参数个数（默认 0）。</param>
+    /// <param name="maxArguments">最多参数个数（为空表示不限）。</param>
+    /// <param name="canExecute">可选的执行前置门控谓词。</param>
+    /// <param name="guardFailureMessage">门控拒绝时的自定义提示文本。</param>
+    /// <param name="tags">可选命令标签集合。</param>
+    /// <param name="isHidden">是否从默认补全与帮助中隐藏。</param>
+    /// <param name="argumentCompleter">可选参数自动补全委托。</param>
+    /// <returns>当前注册表实例（便于链式注册）。</returns>
+    public SlashCommandRegistry RegisterAsync(
+        string name,
+        string usage,
+        string description,
+        Func<IReadOnlyList<string>, CancellationToken, Task<SlashCommandResult>> asyncHandler,
+        IReadOnlyList<string>? aliases = null,
+        int minArguments = 0,
+        int? maxArguments = null,
+        Func<bool>? canExecute = null,
+        string? guardFailureMessage = null,
+        IEnumerable<string>? tags = null,
+        bool isHidden = false,
+        Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? argumentCompleter = null)
+    {
+        return Register(new SlashCommandDefinition(
+            name,
+            usage,
+            description,
+            asyncHandler,
+            aliases,
+            minArguments,
+            maxArguments)
+        {
+            CanExecute = canExecute,
+            GuardFailureMessage = guardFailureMessage,
+            Tags = SlashCommandDefinition.NormalizeTags(tags),
+            IsHidden = isHidden,
+            ArgumentCompleter = argumentCompleter,
+        });
     }
 
     /// <summary>
@@ -100,47 +180,109 @@ public sealed class SlashCommandRegistry
     }
 
     /// <summary>
-    ///     执行一行原始命令行输入（允许带或不带前导 <c>/</c>），完成引号分词、参数个数校验并调用已注册处理器。
+    ///     执行一行原始命令行输入（允许带或不带前导 <c>/</c>），完成引号分词、门控检查、参数个数校验并调用已注册同步处理器。
+    ///     若目标命令为异步命令，则返回明确提示改用 <see cref="ExecuteAsync" /> 的失败结果。
     /// </summary>
     /// <param name="input">原始输入行。</param>
     /// <returns>命令执行结果。</returns>
     public SlashCommandResult Execute(string? input)
     {
+        if (!TryPrepareExecution(input, out var definition, out var args, out var failure))
+        {
+            return failure;
+        }
+
+        if (definition.IsAsync)
+        {
+            return SlashCommandResult.Fail($"Command '/{definition.Name}' is asynchronous and must be executed via ExecuteAsync.");
+        }
+
+        return definition.Handler(args);
+    }
+
+    /// <summary>
+    ///     异步执行一行原始命令行输入（允许带或不带前导 <c>/</c>），同时支持异步命令与同步命令，
+    ///     并在调用处理器前统一完成引号分词、<see cref="SlashCommandDefinition.CanExecute" /> 门控检查与参数个数校验。
+    /// </summary>
+    /// <param name="input">原始输入行。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>命令执行结果。</returns>
+    public async Task<SlashCommandResult> ExecuteAsync(string? input, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!TryPrepareExecution(input, out var definition, out var args, out var failure))
+        {
+            return failure;
+        }
+
+        if (definition.AsyncHandler is not null)
+        {
+            return await definition.AsyncHandler(args, cancellationToken).ConfigureAwait(false);
+        }
+
+        return definition.Handler(args);
+    }
+
+    private bool TryPrepareExecution(
+        string? input,
+        out SlashCommandDefinition definition,
+        out string[] args,
+        out SlashCommandResult failure)
+    {
+        definition = null!;
+        args = [];
+        failure = default;
+
         if (!TryTokenize(input, out var tokens, out var tokenizeError))
         {
-            return SlashCommandResult.Fail(tokenizeError ?? "Invalid command syntax.");
+            failure = SlashCommandResult.Fail(tokenizeError ?? "Invalid command syntax.");
+            return false;
         }
 
         if (tokens.Count == 0)
         {
-            return SlashCommandResult.Fail("Empty command.");
+            failure = SlashCommandResult.Fail("Empty command.");
+            return false;
         }
 
         var commandName = tokens[0].TrimStart('/');
-        if (commandName.Length == 0 || !_lookup.TryGetValue(commandName, out var definition))
+        if (commandName.Length == 0 || !_lookup.TryGetValue(commandName, out var found))
         {
-            return SlashCommandResult.Fail($"Unknown command '/{commandName}'.");
+            failure = SlashCommandResult.Fail($"Unknown command '/{commandName}'.");
+            return false;
+        }
+
+        if (found.CanExecute is not null && !found.CanExecute())
+        {
+            var guardMessage = string.IsNullOrWhiteSpace(found.GuardFailureMessage)
+                ? $"Command '/{found.Name}' is not available in the current state."
+                : found.GuardFailureMessage;
+            failure = SlashCommandResult.Fail(guardMessage);
+            return false;
         }
 
         var argCount = tokens.Count - 1;
-        if (argCount < definition.MinArguments)
+        if (argCount < found.MinArguments)
         {
-            var hint = string.IsNullOrWhiteSpace(definition.Usage)
-                ? string.Create(CultureInfo.InvariantCulture, $"/{definition.Name} expects at least {definition.MinArguments} argument(s).")
-                : $"Usage: {definition.Usage}";
-            return SlashCommandResult.Fail(hint);
+            var hint = string.IsNullOrWhiteSpace(found.Usage)
+                ? string.Create(CultureInfo.InvariantCulture, $"/{found.Name} expects at least {found.MinArguments} argument(s).")
+                : $"Usage: {found.Usage}";
+            failure = SlashCommandResult.Fail(hint);
+            return false;
         }
 
-        if (definition.MaxArguments.HasValue && argCount > definition.MaxArguments.Value)
+        if (found.MaxArguments.HasValue && argCount > found.MaxArguments.Value)
         {
-            var hint = string.IsNullOrWhiteSpace(definition.Usage)
-                ? string.Create(CultureInfo.InvariantCulture, $"/{definition.Name} accepts at most {definition.MaxArguments.Value} argument(s).")
-                : $"Usage: {definition.Usage}";
-            return SlashCommandResult.Fail(hint);
+            var hint = string.IsNullOrWhiteSpace(found.Usage)
+                ? string.Create(CultureInfo.InvariantCulture, $"/{found.Name} accepts at most {found.MaxArguments.Value} argument(s).")
+                : $"Usage: {found.Usage}";
+            failure = SlashCommandResult.Fail(hint);
+            return false;
         }
 
-        var args = argCount == 0 ? [] : SliceArguments(tokens, argCount);
-        return definition.Handler(args);
+        definition = found;
+        args = argCount == 0 ? [] : SliceArguments(tokens, argCount);
+        return true;
     }
 
     private static string[] SliceArguments(IReadOnlyList<string> tokens, int argCount)

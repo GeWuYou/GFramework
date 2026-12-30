@@ -50,14 +50,45 @@ public sealed class GodotYamlConfigLoaderTests
     private string _userRoot = null!;
 
     /// <summary>
-    ///     验证导出态会把注册过的 YAML 与 schema 文本同步到运行时缓存，再交给底层加载器。
+    ///     验证导出态默认通过 <see cref="GodotReadOnlyFileProvider" /> 直接读取 <c>res://</c> YAML 与 JSON Schema，
+    ///     完全跳过向 <c>user://</c> 缓存目录复制文件。
+    /// </summary>
+    [Test]
+    public async Task LoadAsync_Should_Read_Res_Directly_Via_FileProvider_Without_Runtime_Cache_Copy_By_Default()
+    {
+        CreateMonsterFiles(_resourceRoot);
+
+        var loader = CreateLoader(isEditor: false, tableSources: []);
+        var registry = new ConfigRegistry();
+
+        await loader.LoadAsync(registry).ConfigureAwait(false);
+
+        var table = registry.GetTable<int, MonsterConfigStub>("monster");
+        var cacheRoot = Path.Combine(_userRoot, "config_cache");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(loader.CanEnableHotReload, Is.False);
+            Assert.That(loader.UsesDirectFileProvider, Is.True);
+            Assert.That(loader.LoaderRootPath, Is.EqualTo("res://"));
+            Assert.That(loader.Loader.FileProvider, Is.InstanceOf<GodotReadOnlyFileProvider>());
+            Assert.That(table.Count, Is.EqualTo(2));
+            Assert.That(table.Get(1).Name, Is.EqualTo("Slime"));
+            Assert.That(table.Get(2).Hp, Is.EqualTo(30));
+            Assert.That(Directory.Exists(cacheRoot), Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证导出态显式启用 <see cref="GodotYamlConfigLoaderOptions.UseRuntimeCache" /> 时，
+    ///     仍兼容将注册过的 YAML 与 schema 文本同步到运行时缓存再交给底层加载器。
     /// </summary>
     [Test]
     public async Task LoadAsync_Should_Copy_Registered_Text_Assets_Into_Runtime_Cache_When_Source_Is_Res_Path()
     {
         CreateMonsterFiles(_resourceRoot);
 
-        var loader = CreateLoader(isEditor: false);
+        var loader = CreateLoader(isEditor: false, useRuntimeCache: true);
         var registry = new ConfigRegistry();
 
         await loader.LoadAsync(registry);
@@ -172,7 +203,8 @@ public sealed class GodotYamlConfigLoaderTests
                     "monster",
                     "monster",
                     keySelector: static config => config.Id);
-            });
+            },
+            useRuntimeCache: true);
         var registry = new ConfigRegistry();
 
         await loader.LoadAsync(registry);
@@ -199,7 +231,7 @@ public sealed class GodotYamlConfigLoaderTests
         CreateMonsterFiles(_resourceRoot);
         WriteFile(_userRoot, "config_cache", "occupied");
 
-        var loader = CreateLoader(isEditor: false);
+        var loader = CreateLoader(isEditor: false, useRuntimeCache: true);
 
         var exception = await Assert.ThrowsAsync<ConfigLoadException>(async () =>
             await loader.LoadAsync(new ConfigRegistry()).ConfigureAwait(false));
@@ -274,13 +306,15 @@ public sealed class GodotYamlConfigLoaderTests
     private GodotYamlConfigLoader CreateLoader(
         bool isEditor,
         IReadOnlyCollection<GodotYamlConfigTableSource>? tableSources = null,
-        Action<YamlConfigLoader>? configureLoader = null)
+        Action<YamlConfigLoader>? configureLoader = null,
+        bool useRuntimeCache = false)
     {
         return new GodotYamlConfigLoader(
             new GodotYamlConfigLoaderOptions
             {
                 SourceRootPath = "res://",
                 RuntimeCacheRootPath = "user://config_cache",
+                UseRuntimeCache = useRuntimeCache,
                 TableSources = tableSources ??
                 [
                     new GodotYamlConfigTableSource(

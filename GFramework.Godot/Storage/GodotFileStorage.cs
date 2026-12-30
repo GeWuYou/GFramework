@@ -28,15 +28,20 @@ namespace GFramework.Godot.Storage;
 /// </remarks>
 public sealed class GodotFileStorage : IStorage, IDisposable
 {
+    private static readonly Func<string, string> DefaultGlobalizePath = ProjectSettings.GlobalizePath;
+
     private readonly IAsyncKeyLockManager _lockManager;
     private readonly bool _ownsLockManager;
     private readonly ISerializer? _serializer;
+    private readonly GodotFileStorageOptions _options;
     private readonly Func<string, string> _globalizePath;
     private readonly bool _cacheUserRoot;
     private readonly System.Threading.Lock _userRootLock = new();
     private readonly Func<string, bool> _resFileExists;
     private readonly Func<string, string?> _resReadText;
+    private readonly Action<string> _warningSink;
     private string? _cachedUserRoot;
+    private int _warnedProcessWorkingDirectoryWrite;
     private bool _disposed;
 
     /// <summary>
@@ -55,12 +60,59 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         : this(
             serializer,
             lockManager,
-            ProjectSettings.GlobalizePath,
+            DefaultGlobalizePath,
             resFileExists: null,
             resReadText: null,
-            cacheUserRoot: true)
+            cacheUserRoot: true,
+            options: null)
     {
     }
+
+    /// <summary>
+    ///     使用显式 <see cref="GodotFileStorageOptions" /> 初始化 Godot 文件存储，支持配置裸相对键归属策略
+    ///     （<see cref="GodotRelativeKeyRoot.UserData" /> / <see cref="GodotRelativeKeyRoot.Reject" /> /
+    ///     <see cref="GodotRelativeKeyRoot.ProcessWorkingDirectory" />）。
+    /// </summary>
+    /// <param name="options">相对键根目录与诊断告警选项。</param>
+    /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写接口时必需。</param>
+    /// <param name="lockManager">可选的外部共享锁管理器。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    public GodotFileStorage(
+        GodotFileStorageOptions options,
+        ISerializer? serializer = null,
+        IAsyncKeyLockManager? lockManager = null)
+        : this(
+            serializer,
+            lockManager,
+            DefaultGlobalizePath,
+            resFileExists: null,
+            resReadText: null,
+            cacheUserRoot: true,
+            options: options ?? throw new ArgumentNullException(nameof(options)))
+    {
+    }
+
+    /// <summary>
+    ///     创建默认将所有裸相对存储键自动归属到 Godot <c>user://</c> 用户数据目录的 <see cref="GodotFileStorage" /> 实例，
+    ///     消除遗漏 <c>user://</c> 前缀时误写入进程工作目录的风险。
+    /// </summary>
+    /// <param name="serializer">可选的对象序列化器实例。</param>
+    /// <param name="lockManager">可选的外部共享锁管理器。</param>
+    /// <returns>配置为 <see cref="GodotRelativeKeyRoot.UserData" /> 的文件存储实例。</returns>
+    public static GodotFileStorage ForUserData(
+        ISerializer? serializer = null,
+        IAsyncKeyLockManager? lockManager = null)
+    {
+        return new GodotFileStorage(
+            new GodotFileStorageOptions { RelativeKeyRoot = GodotRelativeKeyRoot.UserData },
+            serializer,
+            lockManager);
+    }
+
+    /// <summary>
+    ///     获取当前实例生效的裸相对存储键解析根目录策略。
+    /// </summary>
+    public GodotRelativeKeyRoot RelativeKeyRoot => _options.RelativeKeyRoot;
 
     /// <summary>
     ///     使用显式物理路径解析器与可选 <c>res://</c> 读取委托创建存储实例，支持在无 Godot 原生运行时环境下完成确定性单元测试。
@@ -74,19 +126,23 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     ///     为 <see langword="true" /> 时在构造阶段缓存 <c>user://</c> 物理根目录并通过托管路径拼接解析子路径，避免后台线程重复调用原生接口；
     ///     为 <see langword="false" /> 时保持逐键调用 <paramref name="globalizePath" /> 以兼容按完整键自定义映射的测试。
     /// </param>
+    /// <param name="options">可选的相对键根目录与告警配置选项。</param>
     internal GodotFileStorage(
         ISerializer? serializer,
         IAsyncKeyLockManager? lockManager,
         Func<string, string> globalizePath,
         Func<string, bool>? resFileExists = null,
         Func<string, string?>? resReadText = null,
-        bool cacheUserRoot = false)
+        bool cacheUserRoot = false,
+        GodotFileStorageOptions? options = null)
     {
         _serializer = serializer;
+        _options = options ?? new GodotFileStorageOptions();
         _globalizePath = globalizePath ?? throw new ArgumentNullException(nameof(globalizePath));
         _cacheUserRoot = cacheUserRoot;
         _resFileExists = resFileExists ?? DefaultResFileExists;
         _resReadText = resReadText ?? DefaultResReadText;
+        _warningSink = _options.WarningSink ?? DefaultPushWarning;
 
         if (lockManager == null)
         {
@@ -141,7 +197,7 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
-        var logicalPath = ToAbsolutePath(key);
+        var logicalPath = ToAbsolutePath(key, isWriteOperation: true);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
         var lockKey = ResolveLockKey(logicalPath, path);
         var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
@@ -160,7 +216,7 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
-        var logicalPath = ToAbsolutePath(key);
+        var logicalPath = ToAbsolutePath(key, isWriteOperation: true);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
         var lockKey = ResolveLockKey(logicalPath, path);
         var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
@@ -285,7 +341,7 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        var path = ToAbsolutePath(key);
+        var path = ToAbsolutePath(key, isWriteOperation: true);
         ThrowIfReadOnly(path);
         var activeSerializer = RequireSerializer();
         var physicalPath = ResolveFilePath(path);
@@ -353,7 +409,7 @@ public sealed class GodotFileStorage : IStorage, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        var fullPath = NormalizeDirectoryPath(path);
+        var fullPath = NormalizeDirectoryPath(path, isWriteOperation: true);
         ThrowIfReadOnly(fullPath);
         var physicalPath = ResolveFilePath(fullPath);
         await Task.Run(() => Directory.CreateDirectory(physicalPath), cancellationToken).ConfigureAwait(false);
@@ -387,6 +443,13 @@ public sealed class GodotFileStorage : IStorage, IDisposable
 
     private void TryPreCacheUserRoot()
     {
+        // 在纯托管测试环境中未加载 Godot 原生桥接时，调用 ProjectSettings.GlobalizePath 会触发原生空函数指针崩溃；
+        // 先检查 Godot 原生调度上下文是否已初始化，确保仅在 Godot 运行时已就绪或使用注入委托时预缓存。
+        if (ReferenceEquals(_globalizePath, DefaultGlobalizePath) && !IsGodotNativeRuntimeInitialized())
+        {
+            return;
+        }
+
         try
         {
             var resolved = _globalizePath("user://");
@@ -401,6 +464,21 @@ public sealed class GodotFileStorage : IStorage, IDisposable
             or EntryPointNotFoundException)
         {
             // 在未加载 Godot 原生运行时的托管测试中延迟到首次访问 user:// 时再解析，避免仅使用普通物理路径时构造失败。
+        }
+    }
+
+    private static bool IsGodotNativeRuntimeInitialized()
+    {
+        try
+        {
+            return global::Godot.Dispatcher.SynchronizationContext is not null;
+        }
+        catch (Exception ex) when (ex is NullReferenceException
+            or TypeInitializationException
+            or DllNotFoundException
+            or EntryPointNotFoundException)
+        {
+            return false;
         }
     }
 
@@ -524,13 +602,43 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         return Path.GetInvalidFileNameChars().Aggregate(segment, (current, c) => current.Replace(c, '_'));
     }
 
-    private static string ToAbsolutePath(string key)
+    private string ToAbsolutePath(string key, bool isWriteOperation = false)
     {
-        var path = NormalizePath(key);
-        return path.IsGodotPath() ? path : Path.GetFullPath(path);
+        var path = NormalizePath(key, out var isBareRelative);
+        if (path.IsGodotPath())
+        {
+            return path;
+        }
+
+        if (isBareRelative)
+        {
+            switch (_options.RelativeKeyRoot)
+            {
+                case GodotRelativeKeyRoot.UserData:
+                    return "user://" + path.Replace('\\', '/');
+                case GodotRelativeKeyRoot.Reject:
+                    throw new ArgumentException(
+                        $"Relative storage key '{key}' is rejected when RelativeKeyRoot is set to Reject. Prefix persistent keys with 'user://' or use a rooted path.",
+                        nameof(key));
+                case GodotRelativeKeyRoot.ProcessWorkingDirectory:
+                default:
+                    if (isWriteOperation &&
+                        _options.WarnOnProcessWorkingDirectoryWrite &&
+                        Interlocked.Exchange(ref _warnedProcessWorkingDirectoryWrite, 1) == 0)
+                    {
+                        _warningSink(
+                            $"GodotFileStorage resolved bare relative key '{key}' against the process working directory. " +
+                            "Prefix persistent keys with 'user://' or use GodotFileStorage.ForUserData() to avoid writing outside Godot user data.");
+                    }
+
+                    break;
+            }
+        }
+
+        return Path.GetFullPath(path);
     }
 
-    private static string NormalizePath(string key)
+    private static string NormalizePath(string key, out bool isBareRelative)
     {
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException("Storage key cannot be empty", nameof(key));
@@ -541,9 +649,13 @@ public sealed class GodotFileStorage : IStorage, IDisposable
             throw new ArgumentException("Storage key cannot contain '..'", nameof(key));
 
         if (key.IsGodotPath())
+        {
+            isBareRelative = false;
             return key;
+        }
 
         var root = Path.GetPathRoot(key) ?? string.Empty;
+        isBareRelative = root.Length == 0;
         var segments = key[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(SanitizeSegment)
             .ToArray();
@@ -551,12 +663,35 @@ public sealed class GodotFileStorage : IStorage, IDisposable
         if (segments.Length == 0)
             throw new ArgumentException("Invalid storage key", nameof(key));
 
-        return Path.Combine(root, Path.Combine(segments));
+        return isBareRelative
+            ? string.Join('/', segments)
+            : Path.Combine(root, Path.Combine(segments));
     }
 
-    private static string NormalizeDirectoryPath(string path)
+    private string NormalizeDirectoryPath(string path, bool isWriteOperation = false)
     {
-        return string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path);
+        return string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path, isWriteOperation);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Emits warning through live Godot GD.PushWarning when native runtime is loaded.")]
+    private static void DefaultPushWarning(string message)
+    {
+        if (!IsGodotNativeRuntimeInitialized())
+        {
+            return;
+        }
+
+        try
+        {
+            GD.PushWarning(message);
+        }
+        catch (Exception ex) when (ex is NullReferenceException
+            or TypeInitializationException
+            or DllNotFoundException
+            or EntryPointNotFoundException)
+        {
+            // 纯托管测试环境未加载 Godot 原生库时安全静默，不中断普通物理路径写入。
+        }
     }
 
     private static List<string> ListPhysicalDirectoryEntries(string physicalPath, bool directoriesOnly)

@@ -86,10 +86,14 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
         _options = options;
         _environment = environment;
         LoaderRootPath = ResolveLoaderRootPath();
+        IReadOnlyFileProvider? fileProvider = UsesDirectFileProvider
+            ? new GodotReadOnlyFileProvider(_environment)
+            : null;
         _loader = new YamlConfigLoader(
             LoaderRootPath,
             () => CanEnableHotReload,
-            HotReloadUnavailableMessage);
+            HotReloadUnavailableMessage,
+            fileProvider);
         options.ConfigureLoader?.Invoke(_loader);
     }
 
@@ -104,12 +108,17 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
     public string RuntimeCacheRootPath => _options.RuntimeCacheRootPath;
 
     /// <summary>
-    ///     获取底层 <see cref="YamlConfigLoader" /> 实际使用的普通文件系统根目录。
+    ///     获取底层 <see cref="YamlConfigLoader" /> 实际使用的根目录（编辑器/物理路径为绝对路径，导出直读模式为 <c>res://</c> 源路径，缓存模式为缓存目录路径）。
     /// </summary>
     public string LoaderRootPath
     {
         get;
     }
+
+    /// <summary>
+    ///     获取一个值，指示当前实例在导出态是否直接通过 <see cref="GodotReadOnlyFileProvider" /> 读取 <c>res://</c> 而跳过 <c>user://</c> 磁盘缓存拷贝。
+    /// </summary>
+    public bool UsesDirectFileProvider => !CanEnableHotReload && !_options.UseRuntimeCache;
 
     /// <summary>
     ///     获取底层 <see cref="YamlConfigLoader" /> 实例。
@@ -153,10 +162,17 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
 
         if (!CanEnableHotReload)
         {
-            // Runtime cache preparation must finish before the underlying loader starts enumerating files.
-            // This step intentionally stays synchronous because the default Godot environment exposes
-            // directory enumeration and file reads through synchronous engine/file-system APIs only.
-            SynchronizeRuntimeCache(cancellationToken);
+            if (_options.UseRuntimeCache)
+            {
+                // Runtime cache preparation must finish before the underlying loader starts enumerating files.
+                // This step intentionally stays synchronous because the default Godot environment exposes
+                // directory enumeration and file reads through synchronous engine/file-system APIs only.
+                SynchronizeRuntimeCache(cancellationToken);
+            }
+            else
+            {
+                ValidateDeclaredTableSources();
+            }
         }
 
         await _loader.LoadAsync(registry, cancellationToken).ConfigureAwait(false);
@@ -202,7 +218,21 @@ public sealed class GodotYamlConfigLoader : IConfigLoader
             return EnsureAbsolutePath(SourceRootPath, nameof(GodotYamlConfigLoaderOptions.SourceRootPath));
         }
 
-        return EnsureAbsolutePath(RuntimeCacheRootPath, nameof(GodotYamlConfigLoaderOptions.RuntimeCacheRootPath));
+        return _options.UseRuntimeCache
+            ? EnsureAbsolutePath(RuntimeCacheRootPath, nameof(GodotYamlConfigLoaderOptions.RuntimeCacheRootPath))
+            : SourceRootPath;
+    }
+
+    private void ValidateDeclaredTableSources()
+    {
+        foreach (var source in _options.TableSources)
+        {
+            _ = NormalizeRelativePath(source.ConfigRelativePath);
+            if (!string.IsNullOrEmpty(source.SchemaRelativePath))
+            {
+                _ = NormalizeRelativePath(source.SchemaRelativePath);
+            }
+        }
     }
 
     private bool UsesSourceDirectoryDirectly(string sourceRootPath)

@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 81 |
+| 已记录类型数 | 84 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,14 +27,14 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 31 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 33 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 8 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 9 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
 | [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
@@ -309,11 +309,40 @@ generated: true
 | --- | --- | --- |
 | 方法 | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | 登记唯一的 `IStorage` 单例；实例由调用者持有并在所有文档停止后释放。 返回：原服务集合。 |
 
+### `GuardedDocumentRecoveryAction` {#type-gframework-game-data-guardeddocumentrecoveryaction}
+
+`public enum GuardedDocumentRecoveryAction`
+
+定义守卫文档加载遇到损坏、不兼容版本或读取失败时的恢复处置动作。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `DeleteCorrupt` | 在确认恢复后删除损坏或不兼容主文档（配合 `PreserveCorruptSnapshot` 保留侧车）。 |
+| 字段 | `OverwriteWithReplacement` | 在确认恢复后，使用调用方提供的新默认值或重建对象覆写损坏/不兼容文档。 |
+| 字段 | `Preserve` | 保留原文件与当前观察结果，不覆盖也不删除磁盘内容。 |
+| 字段 | `Retry` | 重新执行一次加载尝试（适用于瞬态文件锁或外部恢复后的重试）。 |
+
+### `GuardedDocumentRecoveryDecision<T>` {#type-gframework-game-data-guardeddocumentrecoverydecision-1}
+
+`public readonly struct GuardedDocumentRecoveryDecision<T>`
+
+表示面向强类型守卫文档槽的恢复决策结果，可在选择覆写策略时携带替代文档实例。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GuardedDocumentRecoveryDecision(GuardedDocumentRecoveryAction Action, T? Replacement)` | 表示面向强类型守卫文档槽的恢复决策结果，可在选择覆写策略时携带替代文档实例。 |
+| 属性 | `GuardedDocumentRecoveryAction Action { get; init; }` | 要执行的恢复动作。 |
+| 属性 | `T? Replacement { get; init; }` | 当 `Action` 为 `GuardedDocumentRecoveryAction.OverwriteWithReplacement` 时使用的替代文档实例。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> DeleteCorrupt()` | 创建删除损坏/不兼容文档的恢复决策。 返回：删除决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Overwrite(T replacement)` | 创建使用指定替代文档覆写损坏/不兼容文档的恢复决策。 返回：覆写决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Preserve()` | 创建保留原文档不作写入/删除的恢复决策。 返回：保留决策。 |
+| 方法 | `GuardedDocumentRecoveryDecision<T> Retry()` | 创建重新尝试加载的恢复决策。 返回：重试决策。 |
+
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
 
 `public sealed class GuardedDocumentSlot<T>`
 
-面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。
+为 `GuardedDocumentSlot<T>` 提供内置的最新优先后台合并写入、确定性防抖节流、 写前门控谓词与交互式恢复决策回调能力，无需在业务侧额外堆叠包装类。
 
 > 适用于在宿主线程串行管理单个进度或断点文档的场景；保存或删除成功后自动刷新当前观察指纹， 拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。 调用方保留底层存储的所有权，本类 `GuardedDocumentSlot<T>.Dispose()` 仅释放内部 `VersionedDocumentStore<T>`。
 
@@ -322,13 +351,19 @@ generated: true
 | 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用 `IStorage` 与零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化单文件守卫槽。 |
 | 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用存储实例、文档键与显式文本序列化/解析委托初始化单文件守卫槽。 |
 | 构造函数 | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
+| 属性 | `AutoSaveDebounceOptions? CoalesceDebounceOptions { get; set; }` | 获取或设置可选的确定性防抖与节流参数（配合 `GuardedDocumentSlot<T>.MarkDirty(long, bool)` 与 `GuardedDocumentSlot<T>.TryStepCoalescedSave(double, Func<T>, bool, Action<DocumentSaveResult>, Action<Exception>)` 使用）； 为 `null` 时表示无延迟立即刷盘。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
+| 属性 | `bool HasPendingCoalescedWrites { get; }` | 获取后台最新优先合并写入器当前是否存在尚未完成的待写快照。 |
+| 属性 | `bool IsCoalescedDirty { get; }` | 获取当前是否存在尚未入队落盘的脏标记。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托（透传至底层 `VersionedDocumentStore<T>.OffloadSerialization`）。 |
 | 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在常规覆写前将上一份已知内容保留至备份侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveBackupSnapshot`）。 |
 | 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节时保留原始字节至损坏侧车文件（透传至底层 `VersionedDocumentStore<T>.PreserveCorruptSnapshot`）。 |
 | 属性 | `DocumentLoadResult<T>? Observed { get; }` | 继承自基类或接口文档。 |
 | 属性 | `DocumentLoadStatus Status { get; }` | 继承自基类或接口文档。 |
+| 属性 | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | 获取或设置可选的恢复决策回调，供 `GuardedDocumentSlot<T>.LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>, int, CancellationToken)` 在遇到损坏、不兼容或读盘失败时交互决定处置方式。 |
+| 属性 | `Func<T, bool>? CanWritePredicate { get; set; }` | 获取或设置可选的写前门控谓词；返回 `false` 时阻止 `GuardedDocumentSlot<T>.SaveAsync(T, bool, CancellationToken)` 与合并刷盘写入。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `GuardedDocumentSlot<T>.MigrationGraph` 使用的目标架构版本号。 |
+| 属性 | `long LastFlushedRevision { get; }` | 获取最近一次通过合并写盘通道成功提交的修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图（透传至底层 `VersionedDocumentStore<T>.MigrationGraph`）。 |
 | 属性 | `string BackupSidecarKey { get; }` | 获取当前槽位对应的备份侧车存储键。 |
 | 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
@@ -336,11 +371,21 @@ generated: true
 | 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
 | 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名。 |
 | 属性 | `T? Value { get; }` | 继承自基类或接口文档。 |
+| 方法 | `bool ShouldFlushDirty(double deltaSeconds)` | 按确定性时间步长推进防抖计时器并无副作用地判断是否满足合并刷盘条件。 返回：满足刷盘条件返回 `true`。 |
+| 方法 | `bool TryEnqueueCoalescedSave(T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 将不可变或独立文档快照非阻塞入队至内置最新优先合并写入器；若 `GuardedDocumentSlot<T>.CanWritePredicate` 拒绝则跳过不写入。 返回：成功入队返回 `true`；被 `GuardedDocumentSlot<T>.CanWritePredicate` 阻止时返回 `false`。 |
+| 方法 | `bool TryStepCoalescedSave(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 按确定性时间步长推进防抖策略并在满足条件时构造快照入队至最新优先合并写入器； 若落盘失败、冲突或被写前谓词拒绝，将自动恢复脏标记以便后续安全重试。 返回：成功入队返回 `true`；未触发或被门控阻止返回 `false`。 |
+| 方法 | `long MarkDirty(bool highPriority)` | 使用槽位内部递增修订号标记当前槽位已变脏并返回新分配的修订号。 返回：本次分配的新修订号。 |
+| 方法 | `Task FlushCoalescedWritesAsync(CancellationToken cancellationToken)` | 异步等待截至调用时刻全部已入队的合并写入操作完成落盘。 返回：在待写快照完成落盘后完成的异步任务。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析当前槽位对应的备份侧车文档（不修改当前主文档观察指纹）。 返回：备份侧车文档的完整加载结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | 异步加载文档并在遇到损坏、不兼容或读取失败时通过恢复决策回调驱动重试、保留、覆写替代文档或删除损坏文件。 返回：恢复处置完成后的最新文档加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `ValueTask DisposeAsync()` | 优雅排空后台合并写入队列的最后一份快照并释放底层版本化文档存储器。 返回：在队列排空且资源释放完成后完成的异步释放任务。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 方法 | `void EnqueueCoalescedSave(T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 将文档快照非阻塞入队至内置最新优先合并写入器（受 `GuardedDocumentSlot<T>.CanWritePredicate` 约束）。 |
+| 方法 | `void MarkDirty(long revision, bool highPriority)` | 使用显式单调修订号标记当前槽位已变脏；若修订号不高于已落盘修订号则短路跳过。 |
+| 方法 | `void ResetDebounceState()` | 重置防抖脏态与计时器（保留当前 `GuardedDocumentSlot<T>.CoalesceDebounceOptions` 配置）。 |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
 
@@ -358,7 +403,7 @@ generated: true
 
 `public sealed class GuardedSaveWorkflow`
 
-通用多槽位守卫存档工作流：支持按稳定槽位标识动态注册任意数量的异构 `IGuardedDocumentSlot<T>`（不限于固定双槽 Profile + Checkpoint）， 提供统一的批量加载、跨槽位恢复状态巡检、按键串行受保护保存/删除以及多槽位两阶段安全结算与失败清理重试。
+为非泛型多槽位 `GuardedSaveWorkflow` 提供按槽位维度的最新优先后台合并写入、 确定性防抖节流、写前门控谓词、批量加载恢复决策回调与优雅异步排空释放。
 
 > 所有类型擦除均通过静态泛型适配器在注册期完成，全程零反射且完全兼容 NativeAOT。 每个已注册槽位拥有独立异步串行闸门，并追踪槽位写入版本与观察指纹以防止跨会话误删新写入数据。
 
@@ -367,24 +412,38 @@ generated: true
 | 构造函数 | `GuardedSaveWorkflow()` | — |
 | 属性 | `bool AnyRequiresRecovery { get; }` | 获取任意已注册槽位是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
 | 属性 | `bool HasPendingCleanups { get; }` | 获取是否存在上一轮两阶段结算遗留的待重试槽位清理。 |
+| 属性 | `Func<string, bool>? CanSaveSlotPredicate { get; set; }` | 获取或设置可选的按槽位写前门控谓词；返回 `false` 时阻止对应槽位的保存与合并刷盘写入。 |
+| 属性 | `Func<string, DocumentLoadStatus, CancellationToken, Task<GuardedDocumentRecoveryAction>>? RecoveryResolver { get; set; }` | 获取或设置可选的按槽位恢复决策回调，供 `GuardedSaveWorkflow.LoadAllWithRecoveryAsync(Func<string, DocumentLoadStatus, CancellationToken, Task<GuardedDocumentRecoveryAction>>, int, CancellationToken)` 在遇到损坏、不兼容或读取失败时决定处置方式。 |
 | 属性 | `IReadOnlyList<string> PendingCleanupSlotIds { get; }` | 获取当前待重试清理的槽位标识只读列表。 |
 | 属性 | `IReadOnlyList<string> SlotIds { get; }` | 获取按注册顺序排列的只读槽位标识列表。 |
 | 属性 | `IReadOnlyList<string> SlotsRequiringRecovery { get; }` | 获取当前全部处于需要确认恢复状态的槽位标识列表。 |
 | 方法 | `bool ContainsSlot(string slotId)` | 检查指定标识的槽位是否已注册。 返回：已注册返回 `true`，否则返回 `false`。 |
+| 方法 | `bool IsSlotDirty(string slotId)` | 获取指定槽位当前是否存在尚未入队落盘的脏标记。 返回：处于脏态返回 `true`。 |
+| 方法 | `bool ShouldFlushSlot(string slotId, double deltaSeconds)` | 按确定性时间步长推进指定槽位的防抖计时器并无副作用地判断是否满足刷盘条件（含 `GuardedSaveWorkflow.CanSaveSlotPredicate` 门控）。 返回：满足刷盘条件返回 `true`。 |
 | 方法 | `bool SlotRequiresRecovery(string slotId)` | 检查指定槽位是否处于需要确认恢复的状态。 返回：处于损坏或不兼容版本状态时返回 `true`。 |
+| 方法 | `bool TryEnqueueCoalescedSave<T>(string slotId, T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 将指定命名槽位的文档快照非阻塞入队至最新优先后台合并写入通道（受 `GuardedSaveWorkflow.CanSaveSlotPredicate` 约束）。 返回：成功入队返回 `true`；被 `GuardedSaveWorkflow.CanSaveSlotPredicate` 拒绝返回 `false`。 |
 | 方法 | `bool TryGetSlot<T>(string slotId, out IGuardedDocumentSlot<T>? slot)` | 尝试按标识与期望文档类型获取已注册的守卫槽位。 返回：槽位存在且类型匹配时返回 `true`。 |
+| 方法 | `bool TryStepCoalescedSave<T>(string slotId, double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 按确定性时间步长推进指定槽位的防抖策略并在满足条件时构造快照入队至最新优先后台合并写入通道； 落盘失败或冲突时自动恢复该槽位脏态以便后续安全重试。 返回：成功入队返回 `true`；未触发或被门控阻止返回 `false`。 |
 | 方法 | `bool UnregisterSlot(string slotId, bool disposeIfOwned)` | 按标识移除已注册的守卫文档槽位。 返回：成功移除返回 `true`；未找到返回 `false`。 |
 | 方法 | `DocumentLoadStatus GetSlotStatus(string slotId)` | 获取指定槽位最近一次观察到的文档加载状态。 返回：槽位当前状态。 |
+| 方法 | `GuardedSaveWorkflow ConfigureSlotDebounce(string slotId, AutoSaveDebounceOptions? options)` | 为指定命名槽位配置自动合并刷盘防抖与节流窗口参数；传入 `null` 表示无延迟立即刷盘。 返回：当前工作流实例，支持链式调用。 |
 | 方法 | `GuardedSaveWorkflow RegisterSlot<T>(string slotId, IGuardedDocumentSlot<T> slot, bool ownsSlot)` | 注册一个命名守卫文档槽位，支持链式调用。 返回：当前工作流实例。 |
 | 方法 | `IGuardedDocumentSlot<T> GetSlot<T>(string slotId)` | 按标识与期望文档类型获取已注册的守卫槽位。 返回：对应的强类型 `IGuardedDocumentSlot<T>` 实例。 |
+| 方法 | `long MarkSlotDirty(string slotId, bool highPriority)` | 使用内部递增修订号标记指定槽位已变脏并返回新分配的修订号。 返回：新分配的单调修订号。 |
 | 方法 | `T? GetValue<T>(string slotId)` | 获取指定槽位最近一次有效加载或保存的文档实例。 返回：当前有效文档实例；缺失或无效时返回 `null`。 |
+| 方法 | `Task FlushAllCoalescedWritesAsync(CancellationToken cancellationToken)` | 异步等待全部已注册槽位当前已入队的后台合并写入完成落盘。 返回：所有槽位排空后完成的异步任务。 |
+| 方法 | `Task FlushSlotCoalescedWritesAsync(string slotId, CancellationToken cancellationToken)` | 异步等待指定槽位当前已入队的全部后台合并写入完成落盘。 返回：等待完成的异步任务。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 在确认槽位指纹未发生外部变更后安全删除指定命名槽位；若槽位已缺失则视为成功无操作。 返回：删除结果。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadSlotAsync<T>(string slotId, CancellationToken cancellationToken)` | 异步加载指定命名槽位并刷新其观察状态与指纹。 返回：完整的文档加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveSlotAsync<T>(string slotId, T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据指定命名槽位最近一次观察到的指纹执行受保护保存。 返回：保存结果。 |
 | 方法 | `Task<GuardedSlotSettlementResult> SettleAsync<TPrimary>(string primarySlotId, TPrimary primaryData, IReadOnlyList<string>? clearSlotIds, bool confirmRecovery, CancellationToken cancellationToken)` | 执行多槽位两阶段安全结算：先在写入主槽位前捕获待清理槽位的写入版本与观察指纹， 第一阶段受保护持久化主槽位；仅当主槽位保存成功后，第二阶段依次校验并清理 `clearSlotIds` 中版本与指纹仍未发生变化的临时/断点槽位。 若某槽位在主槽位写入期间已被更新，将返回冲突并保留较新进度； 若删除本身因 I/O 失败，将登记待重试清理记录供 `GuardedSaveWorkflow.RetryPendingCleanupsAsync(bool, CancellationToken)` 安全重试。 返回：包含主槽位保存结果与各清理槽位结果的两阶段结算结果。 |
 | 方法 | `Task<IReadOnlyDictionary<string, DocumentDeleteResult>> RetryPendingCleanupsAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当各待清理槽位的注册实例、写入版本与观察指纹仍与结算记录一致时，安全重试所有待清理槽位的删除； 若某槽位已被注销或替换，将自动剪除过期记录；若已被重新写入新进度，则返回冲突并保留新进度。 返回：各待清理槽位的重试删除结果映射。 |
 | 方法 | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllAsync(CancellationToken cancellationToken)` | 按注册顺序加载全部已注册槽位，并返回各槽位的加载状态快照。 返回：槽位标识到加载状态的只读字典。 |
+| 方法 | `Task<IReadOnlyDictionary<string, DocumentLoadStatus>> LoadAllWithRecoveryAsync(Func<string, DocumentLoadStatus, CancellationToken, Task<GuardedDocumentRecoveryAction>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | 按注册顺序加载全部已注册槽位，并对状态为损坏、不兼容版本或读取失败的槽位依次执行恢复决策回调 （支持保留、重试与确认删除损坏主文档）。 返回：各槽位完成恢复处置后的最终加载状态映射。 |
+| 方法 | `ValueTask DisposeAsync()` | 优雅排空全部槽位的后台合并写入队列，再关闭并按所有权释放所有已注册槽位。 返回：排空并释放完成后结束的异步释放任务。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 方法 | `void EnqueueCoalescedSave<T>(string slotId, T data, bool confirmRecovery, Action<DocumentSaveResult>? onCompleted, Action<Exception>? onError)` | 将指定命名槽位的文档快照非阻塞入队至最新优先后台合并写入通道。 |
+| 方法 | `void MarkSlotDirty(string slotId, long revision, bool highPriority)` | 使用显式单调修订号标记指定槽位已变脏；若不高于该槽位最近已落盘修订号则短路跳过。 |
 
 ### `GuardedSaveWorkflow<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveworkflow-2}
 
@@ -602,6 +661,7 @@ generated: true
 | 方法 | `Task<bool> UpdateCatalogHeaderAsync(Action<SaveCatalogHeader> updateHeader, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录头部元数据（`SaveCatalogHeader`）并持久化目录索引，不读取也不重写任何槽位载荷文件。 返回：目录头部更新并持久化成功返回 `true`。 |
 | 方法 | `Task<bool> UpdateEntryMetadataAsync(string slotId, Func<TEntry, TEntry> updateEntry, bool confirmRecovery, CancellationToken cancellationToken)` | 仅更新目录中指定槽位的条目元数据并持久化目录索引，不读取也不重写对应的底层载荷文件。 返回：成功更新并持久化目录返回 `true`；槽位不存在或目录写入失败返回 `false`。 |
 | 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引与头部元数据。 返回：目录文档加载状态。 |
+| 方法 | `Task<DocumentSaveResult> SaveSlotWithResultAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位并返回完整的 `DocumentSaveResult`（区分 `DocumentSaveStatus.Saved`、 `DocumentSaveStatus.Conflict` 与 `DocumentSaveStatus.WriteFailed` 及底层异常）， 便于上层向玩家展示精确的保存冲突或磁盘 I/O 失败原因。 返回：包含保存状态、指纹与可选异常详情的结构化结果。 |
 | 方法 | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
 | 方法 | `Task<IReadOnlyList<string>> ApplyRetentionAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 按当前 `SaveCatalogStore<T1, T2>.MaxEntries`、`SaveCatalogStore<T1, T2>.IsPinnedPredicate` 与 `SaveCatalogStore<T1, T2>.EvictionOrderComparer` 执行一次显式保留策略驱逐，仅移除未固定的较旧条目并清理其载荷文件。 返回：本次成功驱逐的槽位标识列表（按驱逐先后顺序）。 |
 | 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档（支持透明迁移），隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
@@ -1157,6 +1217,25 @@ generated: true
 | 方法 | `void BeginEdit()` | 从当前生效源重新载入基准快照并开始新的编辑会话。 |
 | 事件 | `event EventHandler? StateChanged` | 当语言设置草稿或脏状态发生变化时触发。 |
 
+### `SettingsDiagnosticSnapshot` {#type-gframework-game-setting-settingsdiagnosticsnapshot}
+
+`public sealed class SettingsDiagnosticSnapshot`
+
+表示统一设置模型在某一时刻的脱离运行态脱敏诊断快照（全托管、零反射、NativeAOT 兼容）， 便于诊断包导出或日志转储而不暴露宿主文件路径或破坏线程安全。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsDiagnosticSnapshot(bool isInitialized, bool isAcceptingChanges, bool isWriteProtected, bool hasSessionOnlyChanges, bool hasPendingSave, string? lastLoadFailureType, string? lastLoadFailureMessage, IReadOnlyDictionary<string, ISettingsData> sections)` | 初始化设置诊断快照。 |
+| 属性 | `bool HasPendingSave { get; }` | 获取是否存在尚未落盘的挂起保存或防抖请求。 |
+| 属性 | `bool HasSessionOnlyChanges { get; }` | 获取是否存在因写保护而仅保留于当前会话内存的修改。 |
+| 属性 | `bool IsAcceptingChanges { get; }` | 获取设置模型当前是否仍接收新的变更保存请求。 |
+| 属性 | `bool IsInitialized { get; }` | 获取设置模型是否已完成初始化。 |
+| 属性 | `bool IsWriteProtected { get; }` | 获取设置模型是否处于读取失败写保护锁存态。 |
+| 属性 | `IReadOnlyDictionary<string, ISettingsData> Sections { get; }` | 获取按位置键索引的脱离引用设置节快照映射。 |
+| 属性 | `string? LastLoadFailureMessage { get; }` | 获取最近一次触发写保护的异常摘要消息；无故障时为 `null`。 |
+| 属性 | `string? LastLoadFailureType { get; }` | 获取最近一次触发写保护的异常类型名；无故障时为 `null`。 |
+| 方法 | `string ToSanitizedJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | 以零反射、NativeAOT 兼容方式将当前设置诊断快照序列化为脱敏 JSON 文本： 内置支持所有框架标准设置节，并允许通过 `customSectionWriter` 扩展自定义设置节输出、 通过 `redactedSectionKeys` 将指定敏感节脱敏为 `"[REDACTED]"`。 返回：脱敏后的 UTF-8 JSON 字符串。 |
+
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
 
 `public sealed class SettingsDraftController<TDraft>`
@@ -1190,14 +1269,22 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher, IDisposable? ownedResource)` | 设置模型： - 管理 Settings Data 的生命周期（加载、合并写盘、冲刷、停止、放弃挂起变更与异步释放） - 注册并维护 Settings Applicator（由 `SettingsSystem` 统一编排应用） |
+| 属性 | `bool HasPendingSave { get; }` | 获取当前是否存在尚未完成落盘的合并保存或防抖保存请求。 |
+| 属性 | `bool HasSessionOnlyChanges { get; }` | 获取当前会话中是否存在因写保护锁存而尚未落盘、仅在内存生效的设置修改。 |
 | 属性 | `bool IsAcceptingChanges { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsInitialized { get; }` | 继承自基类或接口文档。 |
+| 属性 | `bool IsWriteProtected { get; }` | 获取当前设置模型是否处于读取失败写保护锁存态（含底层 `UnifiedSettingsDataRepository.IsReadOnlyLatched`）。 为 `true` 时所有持久化保存操作将安全跳过磁盘写入并标记 `SettingsModel<T>.HasSessionOnlyChanges`。 |
+| 属性 | `bool ProtectExistingFileOnLoadFailure { get; set; }` | 获取或设置在 `SettingsModel<T>.InitializeAsync(CancellationToken)` 加载设置失败时是否自动锁存只读写保护并保留默认内存设置继续运行 （默认 `false`，保持既有抛异常行为不变）。 |
+| 属性 | `Exception? LastLoadFailure { get; }` | 获取触发写保护锁存时的最近一次加载异常；未触发或已清除时返回 `null`。 |
 | 属性 | `TimeSpan DebounceInterval { get; set; }` | 获取或设置 `SettingsModel<T>.RequestSaveDebouncedAsync(CancellationToken)` 使用的默认防抖等待时间间隔（默认 `250ms`）。 设为 `TimeSpan.Zero` 时退化为立即合并写盘，上限为 `int.MaxValue` 毫秒。 |
 | 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 继承自基类或接口文档。 |
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 继承自基类或接口文档。 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 继承自基类或接口文档。 |
+| 方法 | `SettingsDiagnosticSnapshot CaptureDiagnosticSnapshot()` | 捕获当前所有已注册设置节与生命周期保护状态的脱离引用脱敏诊断快照（零反射、NativeAOT 兼容）。 返回：脱离当前可变设置对象的诊断快照。 |
+| 方法 | `string FormatSanitizedDiagnosticJson(Action<string, ISettingsData, Utf8JsonWriter>? customSectionWriter, IReadOnlySet<string>? redactedSectionKeys, bool indented)` | 直接格式化当前设置模型的脱敏诊断 JSON 文本（零反射、NativeAOT 兼容）。 返回：脱敏后的 UTF-8 JSON 字符串。 |
 | 方法 | `T GetData<T>()` | 继承自基类或接口文档。 |
 | 方法 | `T? GetApplicator<T>()` | 继承自基类或接口文档。 |
+| 方法 | `Task ClearWriteProtectionAsync(bool reloadFromStorage, CancellationToken cancellationToken)` | 显式解除读取失败写保护锁存，使后续保存操作重新允许写入磁盘； 若底层仓库为 `UnifiedSettingsDataRepository`，会同步解除仓库只读锁存。 返回：解除写保护完成的异步任务。 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -1205,6 +1292,7 @@ generated: true
 | 方法 | `Task RequestSaveDebouncedAsync(TimeSpan delay, CancellationToken cancellationToken)` | 使用指定静默时间窗口预约一次防抖合并写盘；窗口内到达的新请求将重置计时器并合并为单次快照写入。 返回：在覆盖本次请求的落盘完成后完成的任务。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SettingsShutdownFlushResult> FlushOnShutdownAsync(int maxAttempts, TimeSpan? retryDelay, bool discardPendingOnFailure, CancellationToken cancellationToken)` | 宿主退出阶段的健壮停止与重试落盘辅助： 当处于 `SettingsModel<T>.IsWriteProtected` 状态时停止接收变更并安全跳过磁盘覆盖； 否则执行 `SettingsModel<T>.StopAsync(CancellationToken)` 并在瞬态 I/O 失败时按 `maxAttempts` 重试 `SettingsModel<T>.FlushAsync(CancellationToken)`， 防止宿主退出阶段因单次文件锁抖动丢失设置或在最终失败时阻塞进程释放。 返回：结构化退出冲刷结果。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 | 方法 | `void DiscardPending()` | 继承自基类或接口文档。 |
 | 方法 | `void Reset<T>()` | 继承自基类或接口文档。 |
@@ -1225,6 +1313,7 @@ generated: true
 | 方法 | `Task ResetAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SettingsShutdownFlushResult> FlushOnShutdownAsync(int maxAttempts, TimeSpan? retryDelay, bool discardPendingOnFailure, CancellationToken cancellationToken)` | 宿主退出阶段的健壮停止与重试落盘辅助： 若底层模型支持写保护感知则直接委托执行；否则按 `maxAttempts` 重试 `ISettingsModel.StopAsync(CancellationToken)` / `ISettingsModel.FlushAsync(CancellationToken)`，并在需要时放弃失败挂起修订。 返回：结构化退出冲刷结果。 |
 | 方法 | `void DiscardPending()` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Setting.Events` {#ns-gframework-game-setting-events}

@@ -33,6 +33,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         public double Interval;
         public double IntervalAccumulator;
         public bool DecayStacksOnTick;
+        public int MinStacksAfterDecay;
     }
 
     /// <summary>周期触发效果允许的最小正间隔秒数（1 微秒），防止极小间隔在浮点容差下无限触发。</summary>
@@ -56,12 +57,37 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         int maxStacks = 1,
         double intervalSeconds = 0.0)
     {
+        Apply(key, durationSeconds, policy, stacks, maxStacks, intervalSeconds, minStacksAfterDecay: 0);
+    }
+
+    /// <summary>施加或刷新指定状态效果，并支持配置周期衰减最低保留层数下限（如中毒衰减至 1 层后保持直至到期）。</summary>
+    /// <param name="key">效果键。</param>
+    /// <param name="durationSeconds">持续秒数（必须大于 0）。</param>
+    /// <param name="policy">重复施加时的叠加/续期策略。</param>
+    /// <param name="stacks">本次施加层数（至少为 1）。</param>
+    /// <param name="maxStacks">允许的最大层数（至少为 1）。</param>
+    /// <param name="intervalSeconds">可选周期触发间隔秒数（0 表示非周期效果；正数必须大于等于 <see cref="MinimumIntervalSeconds" />）。</param>
+    /// <param name="minStacksAfterDecay">
+    ///     周期衰减允许的最低保留层数（非负整数；<c>0</c> 表示衰减至 0 层时提前过期移除，
+    ///     正整数如 <c>1</c> 表示衰减最多扣减到该下限并保持存活直至剩余持续时间归零）。
+    /// </param>
+    public void Apply(
+        TKey key,
+        double durationSeconds,
+        TimedEffectStackPolicy policy,
+        int stacks,
+        int maxStacks,
+        double intervalSeconds,
+        int minStacksAfterDecay)
+    {
         ValidatePositiveFinite(durationSeconds, nameof(durationSeconds));
         ValidateInterval(intervalSeconds, nameof(intervalSeconds));
         ArgumentOutOfRangeException.ThrowIfLessThan(stacks, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxStacks, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(minStacksAfterDecay);
 
         var clampedStacks = Math.Min(stacks, maxStacks);
+        var clampedMinDecay = Math.Min(minStacksAfterDecay, maxStacks);
         if (!_indexByKey.TryGetValue(key, out var idx))
         {
             _indexByKey[key] = _entries.Count;
@@ -75,12 +101,13 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 Interval = intervalSeconds,
                 IntervalAccumulator = 0.0,
                 DecayStacksOnTick = policy == TimedEffectStackPolicy.DecayStacksOnTick,
+                MinStacksAfterDecay = clampedMinDecay,
             });
             return;
         }
 
         var entry = _entries[idx];
-        UpdateExistingEntry(ref entry, durationSeconds, policy, stacks, maxStacks, clampedStacks, intervalSeconds);
+        UpdateExistingEntry(ref entry, durationSeconds, policy, stacks, maxStacks, clampedStacks, intervalSeconds, clampedMinDecay);
         _entries[idx] = entry;
     }
 
@@ -91,7 +118,8 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         int stacks,
         int maxStacks,
         int clampedStacks,
-        double intervalSeconds)
+        double intervalSeconds,
+        int clampedMinDecay)
     {
         entry.MaxStacks = Math.Max(entry.MaxStacks, maxStacks);
         switch (policy)
@@ -114,14 +142,21 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 entry.Interval = intervalSeconds;
                 entry.IntervalAccumulator = 0.0;
                 entry.DecayStacksOnTick = false;
+                entry.MinStacksAfterDecay = clampedMinDecay;
                 break;
             case TimedEffectStackPolicy.DecayStacksOnTick:
                 entry.Stacks = (int)Math.Min((long)entry.Stacks + stacks, entry.MaxStacks);
                 entry.Remaining = Math.Max(entry.Remaining, durationSeconds);
                 entry.DecayStacksOnTick = true;
+                entry.MinStacksAfterDecay = Math.Min(Math.Max(entry.MinStacksAfterDecay, clampedMinDecay), entry.MaxStacks);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown stack policy.");
+        }
+
+        if (policy != TimedEffectStackPolicy.Replace && clampedMinDecay > 0)
+        {
+            entry.MinStacksAfterDecay = Math.Min(Math.Max(entry.MinStacksAfterDecay, clampedMinDecay), entry.MaxStacks);
         }
 
         if (intervalSeconds > 0.0 && entry.Interval <= 0.0)
@@ -358,16 +393,24 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
 
         if (entry.DecayStacksOnTick)
         {
-            entry.Stacks--;
-            if (entry.Stacks <= 0)
+            if (entry.MinStacksAfterDecay > 0)
             {
-                RemoveAtSwapBack(index);
-                onExpired?.Invoke(key);
-                expiredByDecay = true;
-                return false;
+                entry.Stacks = Math.Max(entry.MinStacksAfterDecay, entry.Stacks - 1);
+                _entries[index] = entry;
             }
+            else
+            {
+                entry.Stacks--;
+                if (entry.Stacks <= 0)
+                {
+                    RemoveAtSwapBack(index);
+                    onExpired?.Invoke(key);
+                    expiredByDecay = true;
+                    return false;
+                }
 
-            _entries[index] = entry;
+                _entries[index] = entry;
+            }
         }
 
         return true;
@@ -387,6 +430,12 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
     /// <param name="key">效果键。</param>
     /// <returns>剩余秒数。</returns>
     public double GetRemaining(TKey key) => _indexByKey.TryGetValue(key, out var idx) ? _entries[idx].Remaining : 0.0;
+
+    /// <summary>获取指定状态效果的周期衰减最低保留层数下限；不存在或未设置时返回 <c>0</c>。</summary>
+    /// <param name="key">效果键。</param>
+    /// <returns>最低保留层数下限。</returns>
+    public int GetMinStacksAfterDecay(TKey key) =>
+        _indexByKey.TryGetValue(key, out var idx) ? _entries[idx].MinStacksAfterDecay : 0;
 
     /// <summary>导出当前全部活动状态效果的可序列化快照。</summary>
     /// <returns>状态效果快照数组。</returns>
@@ -410,6 +459,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 e.IntervalAccumulator)
             {
                 DecayStacksOnTick = e.DecayStacksOnTick,
+                MinStacksAfterDecay = e.MinStacksAfterDecay,
             };
         }
 
@@ -459,6 +509,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 Interval = interval,
                 IntervalAccumulator = acc,
                 DecayStacksOnTick = s.DecayStacksOnTick,
+                MinStacksAfterDecay = Math.Clamp(s.MinStacksAfterDecay, 0, maxStacks),
             };
 
             if (_indexByKey.TryGetValue(s.Key, out var existingIndex))

@@ -25,7 +25,7 @@ namespace GFramework.Game.Setting;
 /// <param name="publishEvent">可选的观察事件回调。</param>
 /// <param name="dispatcher">宿主主线程调度器，用于在保存前安全捕获设置快照。</param>
 /// <param name="ownedResource">可选的独占资源；在 <see cref="DisposeAsync" /> 成功停止并落盘后自动释放。</param>
-public class SettingsModel<TRepository>(
+public partial class SettingsModel<TRepository>(
     IDataLocationProvider locationProvider,
     TRepository repository,
     ILogger? logger = null,
@@ -189,8 +189,24 @@ public class SettingsModel<TRepository>(
         try
         {
             _initialized = false;
-            var allData = await LoadAllSettingsDataAsync(CancellationToken.None).ConfigureAwait(false);
-            var pending = StageLoadedSections(allData, CancellationToken.None);
+            List<(ISettingsData Target, ISettingsData Source)> pending;
+            try
+            {
+                var allData = await LoadAllSettingsDataAsync(CancellationToken.None).ConfigureAwait(false);
+                pending = StageLoadedSections(allData, CancellationToken.None);
+                SyncRepositoryWriteProtectionLatch();
+            }
+            catch (Exception exception) when (ProtectExistingFileOnLoadFailure && exception is not OperationCanceledException)
+            {
+                var rootFailure = exception is AggregateException { InnerExceptions.Count: 1 } aggregate
+                    ? aggregate.InnerExceptions[0]
+                    : exception;
+                LatchWriteProtection(rootFailure);
+                _logger.LogWarning(
+                    rootFailure,
+                    "Settings initialization latched write protection; retaining default in-memory settings to protect existing file.");
+                pending = [];
+            }
 
             // 将设置数据回写与初始化完成事件通知封送至宿主主线程调度器，避免后台线程池直接修改主线程观测的设置对象。
             await _dispatcher.InvokeAsync(() =>
@@ -350,10 +366,22 @@ public class SettingsModel<TRepository>(
 
     private async Task ExecuteSaveAllCoreAsync(CancellationToken cancellationToken)
     {
+        if (IsWriteProtected)
+        {
+            _hasSessionOnlyChanges = true;
+            return;
+        }
+
         await _saveExecutionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         _inSaveExecution.Value = true;
         try
         {
+            if (IsWriteProtected)
+            {
+                _hasSessionOnlyChanges = true;
+                return;
+            }
+
             (IDataLocation location, IData data)[] items = [];
             await _dispatcher.InvokeAsync(() =>
             {
@@ -362,6 +390,7 @@ public class SettingsModel<TRepository>(
             }, cancellationToken).ConfigureAwait(false);
 
             await _repository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+            _hasSessionOnlyChanges = false;
         }
         finally
         {
@@ -387,6 +416,12 @@ public class SettingsModel<TRepository>(
             if (_stopping)
             {
                 throw new InvalidOperationException("Settings are stopping.");
+            }
+
+            if (IsWriteProtected)
+            {
+                _hasSessionOnlyChanges = true;
+                return Task.CompletedTask;
             }
 
             if (_activeDebounceCycle is not null)
@@ -451,6 +486,12 @@ public class SettingsModel<TRepository>(
             if (_stopping)
             {
                 throw new InvalidOperationException("Settings are stopping.");
+            }
+
+            if (IsWriteProtected)
+            {
+                _hasSessionOnlyChanges = true;
+                return Task.CompletedTask;
             }
 
             _debounceGeneration++;

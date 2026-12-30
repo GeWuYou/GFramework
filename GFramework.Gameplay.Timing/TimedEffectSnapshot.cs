@@ -28,4 +28,14 @@ public readonly record struct TimedEffectSnapshot<TKey>(
         get;
         init;
     }
+
+    /// <summary>
+    ///     获取或设置启用 <see cref="DecayStacksOnTick" /> 后允许衰减到的最低保留层数（默认 <c>0</c> 表示衰减至 0 时提前移除；
+    ///     设为正整数如 <c>1</c> 时衰减至该下限后停止继续扣减，仅在剩余持续时间归零或显式移除时结束）。
+    /// </summary>
+    public int MinStacksAfterDecay
+    {
+        get;
+        init;
+    }
 }

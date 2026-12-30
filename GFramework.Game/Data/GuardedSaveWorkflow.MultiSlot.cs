@@ -15,7 +15,7 @@ namespace GFramework.Game.Data;
 ///     所有类型擦除均通过静态泛型适配器在注册期完成，全程零反射且完全兼容 NativeAOT。
 ///     每个已注册槽位拥有独立异步串行闸门，并追踪槽位写入版本与观察指纹以防止跨会话误删新写入数据。
 /// </remarks>
-public sealed class GuardedSaveWorkflow : IDisposable
+public sealed partial class GuardedSaveWorkflow : IDisposable, IAsyncDisposable
 {
     private readonly Lock _syncRoot = new();
     private readonly Dictionary<string, SlotRegistration> _slots = new(StringComparer.Ordinal);
@@ -148,6 +148,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
         }
 
         SlotRegistration? removed;
+        CoalescingSlotState? removedCoalescer;
         lock (_syncRoot)
         {
             if (!_slots.Remove(slotId, out removed))
@@ -157,8 +158,10 @@ public sealed class GuardedSaveWorkflow : IDisposable
 
             _slotOrder.Remove(slotId);
             _pendingCleanups.Remove(slotId);
+            _coalescers.Remove(slotId, out removedCoalescer);
         }
 
+        removedCoalescer?.DisposeSync();
         removed.Close(disposeAdapter: disposeIfOwned && removed.OwnsSlot);
 
         return true;
@@ -310,6 +313,14 @@ public sealed class GuardedSaveWorkflow : IDisposable
         ArgumentNullException.ThrowIfNull(data);
         var registration = GetRegistrationOrThrow(slotId);
         var typed = RequireTypedAdapter<T>(slotId, registration);
+        if (!CanSaveSlot(slotId))
+        {
+            return new DocumentSaveResult(
+                DocumentSaveStatus.WriteFailed,
+                Fingerprint: registration.Adapter.ObservedFingerprint,
+                Error: new InvalidOperationException($"Save for slot '{slotId}' was rejected by CanSaveSlotPredicate."));
+        }
+
         using var lease = await registration.AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         var result = await typed.Slot.SaveAsync(data, confirmRecovery, cancellationToken).ConfigureAwait(false);
         if (result.Status == DocumentSaveStatus.Saved)
@@ -563,6 +574,7 @@ public sealed class GuardedSaveWorkflow : IDisposable
     public void Dispose()
     {
         SlotRegistration[] registrations;
+        CoalescingSlotState[] coalescers;
         lock (_syncRoot)
         {
             if (_disposed)
@@ -572,9 +584,16 @@ public sealed class GuardedSaveWorkflow : IDisposable
 
             _disposed = true;
             registrations = [.. _slots.Values];
+            coalescers = [.. _coalescers.Values];
             _slots.Clear();
             _slotOrder.Clear();
             _pendingCleanups.Clear();
+            _coalescers.Clear();
+        }
+
+        for (var i = 0; i < coalescers.Length; i++)
+        {
+            coalescers[i].DisposeSync();
         }
 
         for (var i = 0; i < registrations.Length; i++)

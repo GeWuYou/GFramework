@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 375 |
+| 已记录类型数 | 378 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -41,9 +41,9 @@ generated: true
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
 | [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 11 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 29 |
-| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 7 |
+| [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
-| [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 1 |
+| [`GFramework.Godot.Storage`](#ns-gframework-godot-storage) | 3 |
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 9 |
@@ -3367,7 +3367,41 @@ Godot 输入绑定设置应用器，将 `InputBindingsSettings` 中的主绑定�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, GodotSettingsOptions? options)` | 使用可扩展的 `GodotSettingsOptions` 组合单文件统一设置仓库、模型写保护/迁移策略与选定的 Godot 原生应用器。 返回：尚未调用 `SettingsModel<T>.InitializeAsync(CancellationToken)` 的统一设置模型实例。 |
 | 方法 | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | 仅登记显式选择的应用器，允许调用者追加领域设置后再启动系统。 返回：未初始化的模型，注册领域应用器后再初始化。 |
+
+### `GodotSettingsOptions` {#type-gframework-godot-setting-godotsettingsoptions}
+
+`public sealed class GodotSettingsOptions`
+
+配置 `GodotSettings.CreateModel(IStorage, IRuntimeTypeSerializer, string, IGameDispatcher, GodotSettingsOptions)` 的可扩展选项对象，统一聚合单文件仓库备份/迁移/损坏写保护策略、各 Godot 原生应用器与自定义领域配置节注册回调。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsOptions()` | — |
+| 属性 | `Action<AccessibilitySettings>? AccessibilityCallback { get; init; }` | 获取或设置可选的无障碍设置宿主扩展回调；非空时自动注册 `GodotAccessibilitySettings`。 |
+| 属性 | `Action<object>? PublishEvent { get; init; }` | 获取或设置可选的设置生命周期观察事件回调。 |
+| 属性 | `Action<SettingsModel<UnifiedSettingsDataRepository>>? ConfigureModel { get; init; }` | 获取或设置可选的模型扩展注册回调，便于宿主在初始化前追加自定义设置节与领域应用器。 |
+| 属性 | `Action<string>? ApplyGodotLocale { get; init; }` | 获取或设置可选的 Godot 引擎 locale 应用回调（与 `GodotSettingsOptions.LocalizationMap` 配合使用）。 |
+| 属性 | `AudioBusMap? Audio { get; init; }` | 获取或设置可选的音频总线映射；非空时自动注册 `GodotAudioSettings`。 |
+| 属性 | `bool AutoBackup { get; init; }` | 获取或设置覆盖写入统一设置文件前是否自动保留上一份备份快照（默认 `false`）。 |
+| 属性 | `bool EnableEvents { get; init; }` | 获取或设置底层统一设置仓库是否发布加载/保存/删除观察事件（默认 `false`）。 |
+| 属性 | `bool LatchReadOnlyOnCorruptLoad { get; init; }` | 获取或设置在统一设置文件（含备份）损坏或读取失败时，仓库与模型是否自动进入只读保护锁存态， 以防止默认内存设置覆盖磁盘原文件（默认 `false`）。 |
+| 属性 | `bool ProtectExistingFileOnLoadFailure { get; init; }` | 获取或设置在设置模型初始化加载失败时是否自动启用写保护锁存并保留内存默认值继续运行（默认 `false`）。 当 `GodotSettingsOptions.LatchReadOnlyOnCorruptLoad` 为 `true` 时，模型也会自动启用写保护。 |
+| 属性 | `bool RegisterAccessibility { get; init; }` | 获取或设置是否显式注册 `GodotAccessibilitySettings`（当 `GodotSettingsOptions.AccessibilityCallback` 非空时自动为真）。 |
+| 属性 | `GodotGraphicsSettingsOptions? Graphics { get; init; }` | 获取或设置可选的显示与窗口设置选项；非空时自动注册 `GodotGraphicsSettings`。 |
+| 属性 | `IDataLocationProvider? Locations { get; init; }` | 获取或设置可选的设置节位置定位器；为空时默认使用 `DefaultSettingsLocationProvider`。 |
+| 属性 | `IInputBindingStore? Input { get; init; }` | 获取或设置可选的输入绑定存储；非空时自动注册 `GodotInputBindingsSettings`。 若本属性为空但提供了 `GodotSettingsOptions.DefaultBindingsSnapshot`，将自动创建基于默认快照的 `InputBindingStore`。 |
+| 属性 | `ILocalizationService? LocalizationService { get; init; }` | 获取或设置可选的统一本地化服务（与 `GodotSettingsOptions.LocalizationMap` 配合使用）。 |
+| 属性 | `ILogger? Logger { get; init; }` | 获取或设置可选的设置模型与仓库日志记录器。 |
+| 属性 | `InputBindingSnapshot? DefaultBindingsSnapshot { get; init; }` | 获取或设置可选的自定义默认输入绑定快照： 当 `GodotSettingsOptions.Input` 为空时用于构建默认 `InputBindingStore`； 当 `GodotSettingsOptions.Input` 非空时先通过 `IInputBindingStore.MergeSnapshot(InputBindingSnapshot)` 非破坏性合并基线动作。 |
+| 属性 | `InputRebindOptions? InputRebindOptions { get; init; }` | 获取或设置当由 `GodotSettingsOptions.DefaultBindingsSnapshot` 自动创建 `InputBindingStore` 时使用的可选重绑选项。 |
+| 属性 | `int TargetVersion { get; init; }` | 获取或设置统一设置文档的目标架构版本号（必须大于等于 `1`，默认 `1`）。 |
+| 属性 | `LocalizationMap? LocalizationMap { get; init; }` | 获取或设置可选的语言显示名与引擎 locale 映射表；非空时自动注册 `GodotLocalizationSettings`。 |
+| 属性 | `LocalizationSettingsOptions? LocalizationOptions { get; init; }` | 获取或设置可选的本地化默认语言与受支持语言列表配置；配置后通过 `GodotLocalizationSettings.CreateWithOptions(ISettingsModel, LocalizationMap, LocalizationSettingsOptions, ILocalizationService, Action<string>)` 注册应用器并同步 `LocalizationSettings` 默认语言。 |
+| 属性 | `SaveMigrationGraph? MigrationGraph { get; init; }` | 获取或设置可选的统一设置文档版本迁移有向图。 |
+| 属性 | `ScopedInputBindingsApplicatorOptions? ScopedInputOptions { get; init; }` | 获取或设置可选的作用域保护选项，用于保护内置 UI 动作不被输入覆盖或重置误改。 |
+| 属性 | `TimeSpan? DebounceInterval { get; init; }` | 获取或设置可选的默认防抖合并写盘间隔；为空时保留 `SettingsModel<T>` 默认值（250ms）。 |
 
 ## `GFramework.Godot.Setting.Data` {#ns-gframework-godot-setting-data}
 
@@ -3462,7 +3496,10 @@ Godot 特化的全异步文件存储实现，支持 `res://`、`user://` 与普�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 构造函数 | `GodotFileStorage(GodotFileStorageOptions options, ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 使用显式 `GodotFileStorageOptions` 初始化 Godot 文件存储，支持配置裸相对键归属策略 （`GodotRelativeKeyRoot.UserData` / `GodotRelativeKeyRoot.Reject` / `GodotRelativeKeyRoot.ProcessWorkingDirectory`）。 |
 | 构造函数 | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 初始化 Godot 文件存储，并在 Godot 原生运行时可用时立即缓存 `user://` 物理根目录。 |
+| 属性 | `GodotRelativeKeyRoot RelativeKeyRoot { get; }` | 获取当前实例生效的裸相对存储键解析根目录策略。 |
+| 方法 | `GodotFileStorage ForUserData(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | 创建默认将所有裸相对存储键自动归属到 Godot `user://` 用户数据目录的 `GodotFileStorage` 实例， 消除遗漏 `user://` 前缀时误写入进程工作目录的风险。 返回：配置为 `GodotRelativeKeyRoot.UserData` 的文件存储实例。 |
 | 方法 | `Task CreateDirectoryAsync(string path, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task DeleteAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task WriteAsync<T>(string key, T value, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -3475,6 +3512,30 @@ Godot 特化的全异步文件存储实现，支持 `res://`、`user://` 与普�
 | 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 释放内部创建的锁管理器资源。 |
+
+### `GodotFileStorageOptions` {#type-gframework-godot-storage-godotfilestorageoptions}
+
+`public sealed class GodotFileStorageOptions`
+
+配置 `GodotFileStorage` 的相对存储键根目录策略与诊断告警行为。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotFileStorageOptions()` | — |
+| 属性 | `bool WarnOnProcessWorkingDirectoryWrite { get; init; }` | 获取或设置在 `GodotFileStorageOptions.RelativeKeyRoot` 为 `GodotRelativeKeyRoot.ProcessWorkingDirectory` 且向裸相对键执行写入操作时，是否发出一次性告警提示迁移至 `user://` 或 `GodotFileStorage.ForUserData(ISerializer, IAsyncKeyLockManager)` （默认 `true`）。 |
+| 属性 | `GodotRelativeKeyRoot RelativeKeyRoot { get; init; }` | 获取或设置裸相对存储键（不含 `user://`、`res://` 或根路径前缀）的解析根目录策略； 默认保持 `GodotRelativeKeyRoot.ProcessWorkingDirectory` 以维持 5.x SemVer 向后兼容。 |
+
+### `GodotRelativeKeyRoot` {#type-gframework-godot-storage-godotrelativekeyroot}
+
+`public enum GodotRelativeKeyRoot`
+
+定义 `GodotFileStorage` 解析不带 `user://`、`res://` 或盘符/根前缀的相对存储键时的根目录策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `ProcessWorkingDirectory` | 沿用 5.x 历史行为，将裸相对键按进程当前工作目录（`Path.GetFullPath(string)`）解析。 写入操作默认发出一次性告警提示改用 `user://` 或 `GodotRelativeKeyRoot.UserData`。 |
+| 字段 | `Reject` | 拒绝任何缺少 `user://`、`res://` 或根路径前缀的裸相对键并抛出 `ArgumentException`， 适合严格校验持久化键规范的宿主环境。 |
+| 字段 | `UserData` | 自动将裸相对键归属到 Godot `user://` 用户数据目录下（例如 `"save.json"` 解析为 `"user://save.json"`）， 防止非隔离运行误写进程工作目录。 |
 
 ## `GFramework.Godot.Text` {#ns-gframework-godot-text}
 

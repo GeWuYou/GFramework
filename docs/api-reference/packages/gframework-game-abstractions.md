@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 16 |
-| Documented Types | 122 |
+| Documented Types | 123 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game-abstractions) or IDE IntelliSense for those XML notes.
@@ -37,7 +37,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Abstractions.Routing`](#ns-gframework-game-abstractions-routing) | 3 |
 | [`GFramework.Game.Abstractions.Runtime`](#ns-gframework-game-abstractions-runtime) | 1 |
 | [`GFramework.Game.Abstractions.Scene`](#ns-gframework-game-abstractions-scene) | 17 |
-| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 7 |
+| [`GFramework.Game.Abstractions.Setting`](#ns-gframework-game-abstractions-setting) | 8 |
 | [`GFramework.Game.Abstractions.Setting.Data`](#ns-gframework-game-abstractions-setting-data) | 7 |
 | [`GFramework.Game.Abstractions.Storage`](#ns-gframework-game-abstractions-storage) | 2 |
 | [`GFramework.Game.Abstractions.UI`](#ns-gframework-game-abstractions-ui) | 25 |
@@ -1094,6 +1094,18 @@ Describes the observable outcome of a completed scene operation.
 | Method | `Task SaveAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task StopAsync(CancellationToken cancellationToken)` | — |
 | Method | `void DiscardPending()` | — |
+
+### `SettingsShutdownFlushResult` {#type-gframework-game-abstractions-setting-settingsshutdownflushresult}
+
+`public readonly struct SettingsShutdownFlushResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsShutdownFlushResult(bool Succeeded, int Attempts, bool SkippedDueToWriteProtection, Exception? LastError)` | — |
+| Property | `bool SkippedDueToWriteProtection { get; init; }` | — |
+| Property | `bool Succeeded { get; init; }` | — |
+| Property | `Exception? LastError { get; init; }` | — |
+| Property | `int Attempts { get; init; }` | — |
 
 ## `GFramework.Game.Abstractions.Setting.Data` {#ns-gframework-game-abstractions-setting-data}
 

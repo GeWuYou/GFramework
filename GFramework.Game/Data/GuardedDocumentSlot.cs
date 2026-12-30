@@ -19,7 +19,7 @@ namespace GFramework.Game.Data;
 /// </remarks>
 /// <param name="store">底层版本化文档存储协调器。</param>
 /// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
-public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>
+public sealed partial class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>, IAsyncDisposable
     where T : class
 {
     private readonly VersionedDocumentStore<T> _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -191,6 +191,14 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(data);
+        if (!CanWriteDocument(data))
+        {
+            return new DocumentSaveResult(
+                DocumentSaveStatus.WriteFailed,
+                Fingerprint: _observed?.Fingerprint,
+                Error: new InvalidOperationException("Save operation was rejected by CanWritePredicate."));
+        }
+
         if (_observed is null || Status == DocumentLoadStatus.ReadFailed)
         {
             return new DocumentSaveResult(DocumentSaveStatus.WriteFailed);
@@ -234,6 +242,7 @@ public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IG
     /// <inheritdoc />
     public void Dispose()
     {
+        DisposeCoalescingSync();
         _store.Dispose();
     }
 }
