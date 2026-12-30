@@ -88,7 +88,8 @@ public partial class SettingsModel<TRepository> : ISettingsShutdownFlushProvider
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_repository is UnifiedSettingsDataRepository unified)
+            var wasProtected = IsWriteProtected;
+            if ((wasProtected || reloadFromStorage) && _repository is UnifiedSettingsDataRepository unified)
             {
                 await unified.ClearReadOnlyLatchAsync(reloadFromStorage, cancellationToken).ConfigureAwait(false);
             }

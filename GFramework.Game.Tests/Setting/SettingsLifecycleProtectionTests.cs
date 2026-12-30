@@ -377,6 +377,49 @@ public sealed class SettingsLifecycleProtectionTests
         }
     }
 
+    /// <summary>
+    ///     验证在未发生加载失败、未激活写保护的健康仓库上提前调用 <c>ClearWriteProtectionAsync(false)</c>
+    ///     或 <c>ClearReadOnlyLatchAsync(false)</c> 时，不会跳过健康磁盘文件读取或覆盖既有设置。
+    /// </summary>
+    [Test]
+    public async Task ClearWriteProtectionAsync_BeforeInitializeOnHealthyFile_ShouldPreserveDiskSettings()
+    {
+        var serializer = new ReflectionFreeTestSerializer();
+        var storage = new InMemoryStorage(serializer);
+        const string healthyJson = """
+            {
+              "format": "inline-json",
+              "version": 1,
+              "sections": {
+                "audio": { "masterVolume": 0.42, "version": 1 }
+              }
+            }
+            """;
+        await storage.WriteSnapshotAsync("user://healthy.json", new StorageSnapshot(Encoding.UTF8.GetBytes(healthyJson))).ConfigureAwait(false);
+
+        var repository = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { AutoBackup = false, EnableEvents = false, LatchReadOnlyOnCorruptLoad = false },
+            fileName: "user://healthy.json");
+
+        // 直接调用仓库解除未激活锁存，随后经由模型初始化，必须完整读出磁盘中的 0.42。
+        await repository.ClearReadOnlyLatchAsync(reloadFromStorage: false).ConfigureAwait(false);
+
+        var model = new SettingsModel<UnifiedSettingsDataRepository>(
+            new DefaultSettingsLocationProvider(),
+            repository,
+            dispatcher: new InlineGameDispatcher(),
+            ownedResource: repository);
+        await using (model.ConfigureAwait(false))
+        {
+            var audio = model.GetData<AudioSettings>();
+            await model.ClearWriteProtectionAsync(reloadFromStorage: false).ConfigureAwait(false);
+            await model.InitializeAsync().ConfigureAwait(false);
+            Assert.That(audio.MasterVolume, Is.EqualTo(0.42f).Within(0.001f));
+        }
+    }
+
     private sealed class GatedFirstInvokeDispatcher : IGameDispatcher
     {
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);

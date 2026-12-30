@@ -127,7 +127,6 @@ public sealed class InputBindingStore : IInputBindingStore
             _defaultBindings[action.ActionName] = [.. incoming];
 
             if (!_currentBindings.TryGetValue(action.ActionName, out var current) ||
-                current.Count == 0 ||
                 (hadPreviousDefault && AreBindingListsEquivalent(current, previousDefault!)))
             {
                 _currentBindings[action.ActionName] = incoming;
