@@ -225,10 +225,12 @@ class V241PerfAndHooksTests(unittest.TestCase):
 
             self.assertEqual(rc, 0)
             by_label = {lbl: (argv, env) for lbl, argv, env in exec_calls}
-            # 1. Disk-backed Phase 1 built-in gate runs via subprocess execute()
+            # 1. Disk-backed Phase 1 built-in gate runs via subprocess execute() with both --config and --root
             self.assertIn("check-file-size", by_label)
             gate_argv, _ = by_label["check-file-size"]
             self.assertIn("--config", gate_argv)
+            self.assertIn("--root", gate_argv)
+            self.assertEqual(gate_argv[gate_argv.index("--root") + 1], str(cfg.root))
             self.assertIn("check-file-size", gate_argv)
             # 2. test_filter forwarded to vstest
             self.assertIn("rule-tests", by_label)
@@ -271,6 +273,40 @@ class V241PerfAndHooksTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("--filter", seen_argv)
             self.assertIn("Category!=Long", seen_argv)
+
+    def test_parallel_gate_forwards_root_override_when_config_outside_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cfg_dir = base / "external-config"
+            checkout_root = base / "checkout"
+            checkout_root.mkdir(parents=True)
+            toml = cfg_dir / "game_tools.toml"
+            _write(
+                toml,
+                '[project]\nname = "Sample"\n\n'
+                '[gates]\npython_tests = false\n\n'
+                '[gates.file_size]\nenabled = true\nno_baseline = true\n\n'
+                '[gates.localization]\nenabled = false\n',
+            )
+            cfg = config.load_config(toml, root_override=checkout_root)
+            seen_argv: list[str] = []
+
+            def fake_exec(c, argv, env, label, timeout, **kw):
+                seen_argv.extend(argv)
+                return ""
+
+            with mock.patch.object(dev_cli, "execute", side_effect=fake_exec):
+                rc = dev_cli.run_check(cfg, parallel=True, gates_only=True, timeout=30)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(seen_argv[seen_argv.index("--config") + 1], str(toml.resolve()))
+            self.assertEqual(seen_argv[seen_argv.index("--root") + 1], str(checkout_root.resolve()))
+
+    def test_run_test_rejects_simultaneous_category_and_test_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=Path(tmp))
+            with self.assertRaisesRegex(toolchain.ToolError, "either category or test_filter"):
+                dev_cli.run_test(cfg, 30, category="Fast", test_filter="Name~Foo", dotnet_env=("dotnet", {}))
 
 
 if __name__ == "__main__":

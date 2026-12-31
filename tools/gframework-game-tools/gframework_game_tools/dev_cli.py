@@ -736,6 +736,8 @@ def run_test(
     check_trx = cfg.check.verify_trx_executed if verify_trx is None else verify_trx
 
     if category is not None:
+        if test_filter:
+            raise ToolError("Specify either category or test_filter in run_test(), not both.")
         if project is not None:
             resolved_proj = (project if project.is_absolute() else cfg.root / project).resolve()
             if not resolved_proj.is_file():
@@ -1343,6 +1345,8 @@ def _build_gate_step_runner(
             "import sys; from gframework_game_tools.cli import main; raise SystemExit(main(sys.argv[1:]))",
             "--config",
             str(config_file),
+            "--root",
+            str(cfg.root),
             gate_name,
         ]
         pkg_root = str(Path(__file__).resolve().parent.parent)

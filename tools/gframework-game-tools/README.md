@@ -85,7 +85,7 @@ provider = "github"
 
 - **Lifecycle & Native**: `gft doctor`, `gft bootstrap-tools`, `gft bootstrap-templates`, `gft restore`,
   `gft build`, `gft test [--category <Name>]`, `gft run-suite [<name> | --list]`, `gft import`, `gft smoke`, `gft audit`, `gft dev-probe`,
-  `gft net-smoke`, `gft check [--release] [--parallel] [--fast] [--only ...] [--skip ...] [--gates-only]`,
+  `gft net-smoke`, `gft check [--release] [--parallel] [--fast] [--only ...] [--skip ...] [--gates-only] [--test-filter <Expr>]`,
   `gft run`, `gft editor [--ai]`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
 - **Export & Release**: `gft export --preset <rid-or-name>`, `gft export-smoke --artifact <path>`,
   `gft check-export-hygiene`, `gft edition-strip`, `gft snapshot`, `gft auto-tag [--dry-run]`
@@ -99,8 +99,13 @@ provider = "github"
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
-- `config`, `cli`, `dev_cli`, `gate_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`: Declarative `game_tools.toml` schema (with `[check]` DAG config, `[suites.<name>]` suites, and `extra_rules` hooks), unified `gft` CLI (including `gft run-suite`),
-  cgroup-aware 3-phase parallel workflow orchestrator, reusable Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / lockfile-offline AGENTS.md sync.
+- `config`, `cli`, `dev_cli`, `gate_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`:
+  Declarative `game_tools.toml` schema (with `[check]` DAG config, `[suites.<name>]` suites, and `extra_rules` hooks),
+  unified `gft` CLI (`gft run-suite`, `gft check --test-filter`), cgroup-aware 3-phase parallel orchestrator
+  (preserves `.NET` compiler servers via `execute(..., preserve_build_servers=...)`, isolates disk-backed Phase 1 static gates
+  into subprocesses with `--config`/`--root`, and exposes `run_check(..., test_filter=..., smoke_variants=..., smoke_engine_args=..., post_import_tasks=...)`
+  where Phase 3 hooks share the session lock after `godot-import`, propagate exceptions as failures, and follow `--only`/`--skip`),
+  Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / lockfile-offline `AGENTS.md` sync.
 - `toolchain`, `development`, `runtime`, `export`, `export_hygiene_gate`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
   Pinned .NET/Godot resolution, cgroup CPU budgeting, locked restores, isolated Xvfb capture, task-scoped runtime supervision,
   export version stamping/layout/GDPC `.pck` forensics/Windows `.ico` & `project.godot` brand-icon hygiene (`EXP001`–`EXP004`), and NUnit/custom-command suite/probe/audit/net-smoke runners.
