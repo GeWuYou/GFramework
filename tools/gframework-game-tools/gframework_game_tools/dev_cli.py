@@ -176,6 +176,10 @@ class _StreamLineScanner:
             self._finish_line()
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _is_dotnet_invocation(argv: Sequence[str]) -> bool:
     """Return True when ``argv[0]`` invokes the .NET CLI (which may spawn persistent VBCSCompiler)."""
     return bool(argv) and Path(argv[0]).stem.lower() == "dotnet"
@@ -214,7 +218,9 @@ def execute(
         if preserve_build_servers is None
         else preserve_build_servers
     )
-    own_pgroup = (os.name != "nt") and not preserve_servers
+    ignore_servers = (not native) and (preserve_build_servers is not False)
+    is_win = _is_windows()
+    own_pgroup = not is_win
     proc = subprocess.Popen(
         argv,
         cwd=cfg.root,
@@ -226,7 +232,7 @@ def execute(
         errors="replace",
         start_new_session=own_pgroup,
     )
-    windows_job = None if preserve_servers else _WindowsProcessJob.attach(proc)
+    windows_job = None if (preserve_servers or not is_win) else _WindowsProcessJob.attach(proc)
     pseudo_receipt: dict[str, Any] | None = None
     try:
         proc_identity = runtime.process_identity(proc.pid, include_exited=True)
@@ -264,20 +270,20 @@ def execute(
                 time.sleep(0.05)
             if not timed_out:
                 reader.join(timeout=1.0)
-                if preserve_servers:
-                    if not reader.is_alive():
+                if not reader.is_alive():
+                    if is_win and preserve_servers:
                         proc.wait(timeout=10)
                         if proc.poll() is not None:
                             needs_tree_stop = False
-                elif not reader.is_alive() and not _has_surviving_owned_children(
-                    proc,
-                    pseudo_receipt,
-                    windows_job=windows_job,
-                    ignore_build_servers=(not native),
-                ):
-                    proc.wait(timeout=10)
-                    if proc.poll() is not None:
-                        needs_tree_stop = False
+                    elif not _has_surviving_owned_children(
+                        proc,
+                        pseudo_receipt,
+                        windows_job=windows_job,
+                        ignore_build_servers=ignore_servers,
+                    ):
+                        proc.wait(timeout=10)
+                        if proc.poll() is not None:
+                            needs_tree_stop = False
         finally:
             try:
                 if needs_tree_stop or proc.poll() is None:
@@ -286,6 +292,7 @@ def execute(
                         receipt=pseudo_receipt,
                         windows_job=windows_job,
                         own_process_group=own_pgroup,
+                        preserve_build_servers=preserve_servers,
                     )
                 if reader is not None:
                     try:
@@ -296,6 +303,7 @@ def execute(
                             receipt=pseudo_receipt,
                             windows_job=windows_job,
                             own_process_group=own_pgroup,
+                            preserve_build_servers=preserve_servers,
                         )
                         raise
             finally:
@@ -783,6 +791,7 @@ def run_test(
         raise ToolError(f"No C# test projects matched {cfg.project.tests_csproj!r}.")
     results_dir = cfg.resolve_path(cfg.paths.artifacts_dir) / "tests"
     results_dir.mkdir(parents=True, exist_ok=True)
+    total_executed = 0
     for proj in test_projects:
         trx_name = f"{proj.stem}.trx"
         trx_path = results_dir / trx_name
@@ -808,7 +817,13 @@ def run_test(
             timeout,
         )
         if check_trx:
-            test_runners.verify_trx_executed_tests(trx_path, f"test-{proj.stem}")
+            total_executed += test_runners.verify_trx_executed_tests(
+                trx_path,
+                f"test-{proj.stem}",
+                require_nonzero=(not bool(test_filter)),
+            )
+    if check_trx and test_filter and total_executed <= 0:
+        raise ToolError(f"test filter {test_filter!r} executed 0 tests across {len(test_projects)} test project(s).")
     return 0
 
 

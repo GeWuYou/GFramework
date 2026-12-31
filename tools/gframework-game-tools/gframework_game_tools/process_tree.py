@@ -268,6 +268,36 @@ def _is_build_server_process(pid: int) -> bool:
     return b"vbcscompiler" in cmdline.lower()
 
 
+def _list_posix_group_pids(leader_pid: int, *, ignore_build_servers: bool = False) -> list[int]:
+    """Return surviving non-leader PIDs belonging to ``leader_pid``'s POSIX session or process group."""
+    if os.name == "nt":
+        return []
+    try:
+        table = runtime.process_table()
+    except (runtime.OwnershipError, OSError):
+        return []
+    matched: list[int] = []
+    for pid in table:
+        if pid == leader_pid:
+            continue
+        if ignore_build_servers and _is_build_server_process(pid):
+            continue
+        try:
+            if os.getsid(pid) == leader_pid or os.getpgid(pid) == leader_pid:
+                matched.append(pid)
+        except (ProcessLookupError, PermissionError, OSError):
+            continue
+    return matched
+
+
+def _signal_posix_pids(pids: list[int], sig: int) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+
 def _has_surviving_owned_children(
     proc: subprocess.Popen[str],
     receipt: dict[str, Any] | None,
@@ -287,21 +317,7 @@ def _has_surviving_owned_children(
             return True
         return bool(_find_windows_descendants(proc.pid, receipt))
 
-    try:
-        table = runtime.process_table()
-    except (runtime.OwnershipError, OSError):
-        return False
-    for pid in table:
-        if pid == proc.pid:
-            continue
-        if ignore_build_servers and _is_build_server_process(pid):
-            continue
-        try:
-            if os.getsid(pid) == proc.pid or os.getpgid(pid) == proc.pid:
-                return True
-        except (ProcessLookupError, PermissionError, OSError):
-            continue
-    return False
+    return bool(_list_posix_group_pids(proc.pid, ignore_build_servers=ignore_build_servers))
 
 
 def _terminate_windows_descendants(root_pid: int, receipt: dict[str, Any] | None) -> None:
@@ -318,10 +334,18 @@ def _force_kill_owned(
     receipt: dict[str, Any] | None = None,
     windows_job: _WindowsProcessJob | None = None,
     own_process_group: bool = True,
+    preserve_build_servers: bool = False,
 ) -> None:
     """Forcefully terminate and reap the full owned process tree."""
     if os.name != "nt":
-        if own_process_group:
+        if preserve_build_servers and sys.platform.startswith("linux"):
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            _signal_posix_pids(_list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGKILL)
+        elif own_process_group:
             if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
                 try:
                     proc.kill()
@@ -357,11 +381,20 @@ def _stop_owned_process(
     receipt: dict[str, Any] | None = None,
     windows_job: _WindowsProcessJob | None = None,
     own_process_group: bool = True,
+    preserve_build_servers: bool = False,
 ) -> None:
     """Terminate and reap the full owned process tree safely, even under repeated interrupts."""
     end = time.monotonic() + max(0.0, grace_timeout)
     if os.name != "nt":
-        if own_process_group:
+        selective_linux = preserve_build_servers and sys.platform.startswith("linux")
+        if selective_linux:
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+            _signal_posix_pids(_list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGTERM)
+        elif own_process_group:
             signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
             if not signaled and proc.poll() is None:
                 try:
@@ -376,13 +409,34 @@ def _stop_owned_process(
         try:
             if proc.poll() is None:
                 proc.wait(timeout=max(0.0, end - time.monotonic()))
-            while own_process_group and _posix_group_alive(proc.pid) and time.monotonic() < end:
-                time.sleep(0.05)
+            if selective_linux:
+                while _list_posix_group_pids(proc.pid, ignore_build_servers=True) and time.monotonic() < end:
+                    time.sleep(0.05)
+            else:
+                while own_process_group and _posix_group_alive(proc.pid) and time.monotonic() < end:
+                    time.sleep(0.05)
         except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job, own_process_group=own_process_group)
+            _force_kill_owned(
+                proc,
+                receipt=receipt,
+                windows_job=windows_job,
+                own_process_group=own_process_group,
+                preserve_build_servers=preserve_build_servers,
+            )
             return
-        if proc.poll() is None or (own_process_group and _posix_group_alive(proc.pid)):
-            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job, own_process_group=own_process_group)
+        still_alive = (
+            bool(_list_posix_group_pids(proc.pid, ignore_build_servers=True))
+            if selective_linux
+            else (own_process_group and _posix_group_alive(proc.pid))
+        )
+        if proc.poll() is None or still_alive:
+            _force_kill_owned(
+                proc,
+                receipt=receipt,
+                windows_job=windows_job,
+                own_process_group=own_process_group,
+                preserve_build_servers=preserve_build_servers,
+            )
         return
 
     if proc.poll() is not None:

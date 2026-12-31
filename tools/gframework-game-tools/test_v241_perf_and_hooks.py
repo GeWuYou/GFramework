@@ -34,6 +34,16 @@ def _write_trx(path: Path, executed: int = 3) -> None:
     )
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 class V241PerfAndHooksTests(unittest.TestCase):
     def test_version_is_2_4_1_and_dotnet_detection(self) -> None:
         self.assertEqual(__version__, "2.4.1")
@@ -43,64 +53,128 @@ class V241PerfAndHooksTests(unittest.TestCase):
         self.assertFalse(dev_cli._is_dotnet_invocation([sys.executable, "-c", "pass"]))
         self.assertFalse(dev_cli._is_dotnet_invocation([]))
 
-    @unittest.skipIf(os.name == "nt", "POSIX process-group behavior test")
-    def test_execute_preserve_build_servers_skips_session_isolation_and_keeps_daemon_alive(self) -> None:
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux procfs compiler-server preservation test")
+    def test_execute_preserve_build_servers_keeps_vbcscompiler_alive_and_cleans_pipe_holder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
-            pid_file = root / "daemon.pid"
-            # Parent spawns a closed-stdio background process (simulating VBCSCompiler) and exits 0 immediately.
-            parent_script = (
+            daemon_pid_file = root / "vbcs.pid"
+            # 1. Normal exit with a closed-stdio compiler-server child -> preserved without _stop_owned_process.
+            daemon_script = (
                 "import pathlib, subprocess, sys\n"
-                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                f"pid_file = pathlib.Path({str(daemon_pid_file)!r})\n"
                 "child = subprocess.Popen(\n"
-                "    [sys.executable, '-c', 'import time; time.sleep(30)'],\n"
+                "    [sys.executable, '-c', 'import time; time.sleep(30)', 'VBCSCompiler.dll'],\n"
                 "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n"
                 ")\n"
                 "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
                 "print('build-ok', flush=True)\n"
             )
-            seen_popen_kwargs: list[dict[str, object]] = []
-            real_popen = subprocess.Popen
-
-            def tracking_popen(*args, **kwargs):
-                seen_popen_kwargs.append(dict(kwargs))
-                return real_popen(*args, **kwargs)
-
-            child_pid: int | None = None
+            daemon_pid: int | None = None
             try:
                 started = time.monotonic()
                 with (
-                    mock.patch.object(subprocess, "Popen", side_effect=tracking_popen),
                     mock.patch.object(dev_cli, "_stop_owned_process") as stop_mock,
                     mock.patch.object(dev_cli._WindowsProcessJob, "attach") as win_job_mock,
                 ):
                     out = dev_cli.execute(
                         cfg,
-                        [sys.executable, "-c", parent_script],
+                        [sys.executable, "-c", daemon_script],
                         {},
                         "preserve-server-test",
                         15,
                         preserve_build_servers=True,
                     )
-                elapsed = time.monotonic() - started
                 self.assertIn("build-ok", out)
-                self.assertLess(elapsed, 3.0)
-                self.assertEqual(seen_popen_kwargs[0].get("start_new_session"), False)
+                self.assertLess(time.monotonic() - started, 3.0)
                 stop_mock.assert_not_called()
                 win_job_mock.assert_not_called()
-
-                child_pid = int(pid_file.read_text(encoding="utf-8").strip())
-                self.assertIsNotNone(runtime.process_identity(child_pid), "Preserved daemon child should remain alive")
+                daemon_pid = int(daemon_pid_file.read_text(encoding="utf-8").strip())
+                self.assertTrue(_pid_alive(daemon_pid), "Preserved VBCSCompiler child should remain alive")
             finally:
-                if child_pid is not None:
+                if daemon_pid is not None:
                     try:
-                        os.kill(child_pid, signal.SIGKILL)
+                        os.kill(daemon_pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
 
-    @unittest.skipIf(os.name == "nt", "POSIX timeout test")
-    def test_execute_preserve_build_servers_timeout_terminates_proc_without_killpg(self) -> None:
+            # 2. Normal exit with BOTH a VBCSCompiler daemon AND a stdout pipe-holding child:
+            #    pipe-holder MUST be terminated and full stdout returned, while VBCSCompiler stays alive!
+            pipe_pid_file = root / "pipe.pid"
+            vbcs2_pid_file = root / "vbcs2.pid"
+            mixed_script = (
+                "import pathlib, subprocess, sys\n"
+                f"vbcs_file = pathlib.Path({str(vbcs2_pid_file)!r})\n"
+                f"pipe_file = pathlib.Path({str(pipe_pid_file)!r})\n"
+                "vbcs = subprocess.Popen(\n"
+                "    [sys.executable, '-c', 'import time; time.sleep(30)', 'VBCSCompiler.dll'],\n"
+                "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n"
+                ")\n"
+                "holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                "vbcs_file.write_text(str(vbcs.pid), encoding='utf-8')\n"
+                "pipe_file.write_text(str(holder.pid), encoding='utf-8')\n"
+                "print('mixed-parent-done', flush=True)\n"
+            )
+            vbcs2_pid: int | None = None
+            try:
+                started = time.monotonic()
+                out2 = dev_cli.execute(
+                    cfg,
+                    [sys.executable, "-c", mixed_script],
+                    {},
+                    "preserve-with-pipe-holder",
+                    15,
+                    preserve_build_servers=True,
+                )
+                self.assertIn("mixed-parent-done", out2)
+                self.assertLess(time.monotonic() - started, 8.0)
+                pipe_pid = int(pipe_pid_file.read_text(encoding="utf-8").strip())
+                vbcs2_pid = int(vbcs2_pid_file.read_text(encoding="utf-8").strip())
+                end = time.monotonic() + 2.0
+                while _pid_alive(pipe_pid) and time.monotonic() < end:
+                    time.sleep(0.05)
+                self.assertFalse(_pid_alive(pipe_pid), f"Pipe-holding child {pipe_pid} survived exit")
+                self.assertTrue(_pid_alive(vbcs2_pid), f"VBCSCompiler daemon {vbcs2_pid} was unexpectedly killed")
+            finally:
+                if vbcs2_pid is not None:
+                    try:
+                        os.kill(vbcs2_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux explicit preserve_build_servers=False test")
+    def test_execute_explicit_preserve_build_servers_false_stops_vbcscompiler(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            pid_file = root / "vbcs_stop.pid"
+            script = (
+                "import pathlib, subprocess, sys\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "child = subprocess.Popen(\n"
+                "    [sys.executable, '-c', 'import time; time.sleep(30)', 'VBCSCompiler.dll'],\n"
+                "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n"
+                ")\n"
+                "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
+                "print('stop-ok', flush=True)\n"
+            )
+            out = dev_cli.execute(
+                cfg,
+                [sys.executable, "-c", script],
+                {},
+                "no-preserve-server",
+                15,
+                preserve_build_servers=False,
+            )
+            self.assertIn("stop-ok", out)
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while _pid_alive(child_pid) and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertFalse(_pid_alive(child_pid), "Explicit preserve_build_servers=False must stop VBCSCompiler")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux timeout selective-kill test")
+    def test_execute_preserve_build_servers_timeout_stops_proc_without_killpg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
@@ -128,7 +202,7 @@ class V241PerfAndHooksTests(unittest.TestCase):
             fake_proc.stdout = io.StringIO("Build succeeded.\n")
 
             with (
-                mock.patch.object(dev_cli.os, "name", "nt"),
+                mock.patch.object(dev_cli, "_is_windows", return_value=True),
                 mock.patch.object(dev_cli.subprocess, "Popen", return_value=fake_proc) as popen_mock,
                 mock.patch.object(dev_cli._WindowsProcessJob, "attach") as attach_mock,
                 mock.patch.object(dev_cli, "_stop_owned_process") as stop_mock,
@@ -154,7 +228,6 @@ class V241PerfAndHooksTests(unittest.TestCase):
             mock.patch.object(process_tree.os, "getpgid", side_effect=lambda p: 1000),
             mock.patch.object(process_tree, "_is_build_server_process", side_effect=lambda p: p == 2001),
         ):
-            # Only PID 2001 (VBCSCompiler) and 2002 (normal child) -> still True because of 2002.
             self.assertTrue(process_tree._has_surviving_owned_children(fake_proc, None, ignore_build_servers=True))
 
         table_only_compiler = {1000: (1, "10"), 2001: (1000, "20")}
@@ -225,17 +298,14 @@ class V241PerfAndHooksTests(unittest.TestCase):
 
             self.assertEqual(rc, 0)
             by_label = {lbl: (argv, env) for lbl, argv, env in exec_calls}
-            # 1. Disk-backed Phase 1 built-in gate runs via subprocess execute() with both --config and --root
             self.assertIn("check-file-size", by_label)
             gate_argv, _ = by_label["check-file-size"]
             self.assertIn("--config", gate_argv)
             self.assertIn("--root", gate_argv)
             self.assertEqual(gate_argv[gate_argv.index("--root") + 1], str(cfg.root))
             self.assertIn("check-file-size", gate_argv)
-            # 2. test_filter forwarded to vstest
             self.assertIn("rule-tests", by_label)
             self.assertIn("--TestCaseFilter:TestCategory!=Slow", by_label["rule-tests"][0])
-            # 3. Smoke variants + engine args run with isolated XDG_DATA_HOME
             self.assertIn("godot-smoke-1", by_label)
             self.assertIn("godot-smoke-2", by_label)
             s1_argv, s1_env = by_label["godot-smoke-1"]
@@ -244,35 +314,52 @@ class V241PerfAndHooksTests(unittest.TestCase):
             self.assertIn("1/2", s1_argv)
             self.assertIn("2/2", s2_argv)
             self.assertNotEqual(s1_env["XDG_DATA_HOME"], s2_env["XDG_DATA_HOME"])
-            # 4. post_import_tasks received preflight binary
             self.assertEqual(post_tasks_called, ["/fake/godot"])
 
-    def test_sequential_run_check_forwards_test_filter(self) -> None:
+    def test_sequential_run_check_and_multi_project_test_filter_aggregates_trx_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            proj = root / "tests/Core.Tests/Core.Tests.csproj"
-            _write(proj, "<Project />")
+            _write(root / "tests/A.Tests/A.Tests.csproj", "<Project />")
+            _write(root / "tests/B.Tests/B.Tests.csproj", "<Project />")
             cfg = config.parse_config_dict(
                 {"project": {"name": "Sample"}, "gates": {"file_size": False, "localization": False, "python_tests": False}},
                 root=root,
             )
-            seen_argv: list[str] = []
+            seen_argvs: list[list[str]] = []
 
-            def fake_exec(c, argv, env, label, timeout, **kw):
-                seen_argv.extend(argv)
+            def fake_exec_split(c, argv, env, label, timeout, **kw):
+                seen_argvs.append(list(argv))
                 trx_dir = Path(argv[argv.index("--results-directory") + 1])
-                _write_trx(trx_dir / "Core.Tests.trx", executed=1)
+                trx_name = argv[argv.index("--logger") + 1].split("LogFileName=", 1)[1]
+                # Project A matches 0 tests, Project B matches 2 tests -> aggregate > 0 passes!
+                _write_trx(trx_dir / trx_name, executed=(0 if label == "test-A.Tests" else 2))
                 return ""
 
             with (
                 mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {})),
-                mock.patch.object(dev_cli, "execute", side_effect=fake_exec),
+                mock.patch.object(dev_cli, "execute", side_effect=fake_exec_split),
             ):
                 rc = dev_cli.run_check(cfg, parallel=False, only=("test",), test_filter="Category!=Long", timeout=30)
 
             self.assertEqual(rc, 0)
-            self.assertIn("--filter", seen_argv)
-            self.assertIn("Category!=Long", seen_argv)
+            self.assertEqual(len(seen_argvs), 2)
+            for argv in seen_argvs:
+                self.assertIn("--filter", argv)
+                self.assertIn("Category!=Long", argv)
+
+            # When all projects execute 0 tests under test_filter -> must fail!
+            def fake_exec_zero(c, argv, env, label, timeout, **kw):
+                trx_dir = Path(argv[argv.index("--results-directory") + 1])
+                trx_name = argv[argv.index("--logger") + 1].split("LogFileName=", 1)[1]
+                _write_trx(trx_dir / trx_name, executed=0)
+                return ""
+
+            with (
+                mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {})),
+                mock.patch.object(dev_cli, "execute", side_effect=fake_exec_zero),
+            ):
+                with self.assertRaisesRegex(toolchain.ToolError, "executed 0 tests across 2"):
+                    dev_cli.run_test(cfg, 30, test_filter="Category=DoesNotExist", skip_python_tests=True, dotnet_env=("dotnet", {}))
 
     def test_parallel_gate_forwards_root_override_when_config_outside_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
