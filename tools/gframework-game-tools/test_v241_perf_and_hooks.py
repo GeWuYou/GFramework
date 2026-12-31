@@ -395,6 +395,23 @@ class V241PerfAndHooksTests(unittest.TestCase):
             with self.assertRaisesRegex(toolchain.ToolError, "either category or test_filter"):
                 dev_cli.run_test(cfg, 30, category="Fast", test_filter="Name~Foo", dotnet_env=("dotnet", {}))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux pidfd identity verification test")
+    def test_signal_posix_pids_verifies_birth_identity_and_skips_recycled_pid(self) -> None:
+        sent: list[tuple[int, int]] = []
+        closed: list[int] = []
+        with (
+            mock.patch.object(process_tree.os, "pidfd_open", return_value=99, create=True),
+            mock.patch.object(process_tree.signal, "pidfd_send_signal", side_effect=lambda fd, s: sent.append((fd, s)), create=True),
+            mock.patch.object(process_tree.os, "close", side_effect=lambda fd: closed.append(fd)),
+            mock.patch.object(runtime, "process_identity", side_effect=lambda pid: "orig-birth" if pid == 2001 else "recycled-birth"),
+            mock.patch.object(process_tree.os, "getsid", return_value=1000),
+            mock.patch.object(process_tree.os, "getpgid", return_value=1000),
+        ):
+            process_tree._signal_posix_pids(1000, {2001: "orig-birth", 2002: "old-birth"}, signal.SIGTERM)
+
+        self.assertEqual(sent, [(99, signal.SIGTERM)])
+        self.assertEqual(closed, [99, 99])
+
 
 if __name__ == "__main__":
     unittest.main()

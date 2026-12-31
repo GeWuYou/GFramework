@@ -268,34 +268,60 @@ def _is_build_server_process(pid: int) -> bool:
     return b"vbcscompiler" in cmdline.lower()
 
 
-def _list_posix_group_pids(leader_pid: int, *, ignore_build_servers: bool = False) -> list[int]:
-    """Return surviving non-leader PIDs belonging to ``leader_pid``'s POSIX session or process group."""
+def _list_posix_group_pids(leader_pid: int, *, ignore_build_servers: bool = False) -> dict[int, str]:
+    """Return surviving non-leader ``{pid: birth_identity}`` in ``leader_pid``'s POSIX session or process group."""
     if os.name == "nt":
-        return []
+        return {}
     try:
         table = runtime.process_table()
     except (runtime.OwnershipError, OSError):
-        return []
-    matched: list[int] = []
-    for pid in table:
+        return {}
+    matched: dict[int, str] = {}
+    for pid, (_parent, birth_identity) in table.items():
         if pid == leader_pid:
             continue
         if ignore_build_servers and _is_build_server_process(pid):
             continue
         try:
             if os.getsid(pid) == leader_pid or os.getpgid(pid) == leader_pid:
-                matched.append(pid)
+                matched[pid] = birth_identity
         except (ProcessLookupError, PermissionError, OSError):
             continue
     return matched
 
 
-def _signal_posix_pids(pids: list[int], sig: int) -> None:
-    for pid in pids:
+def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> None:
+    """Signal verified POSIX child creations via race-free ``pidfd_open`` + ``pidfd_send_signal`` when available."""
+    pidfd_open = getattr(os, "pidfd_open", None)
+    pidfd_send = getattr(signal, "pidfd_send_signal", None)
+    for pid, expected_identity in targets.items():
+        if pidfd_open is not None and pidfd_send is not None:
+            fd: int | None = None
+            try:
+                fd = pidfd_open(pid)
+                current_identity = runtime.process_identity(pid)
+                if current_identity != expected_identity:
+                    continue
+                if os.getsid(pid) != leader_pid and os.getpgid(pid) != leader_pid:
+                    continue
+                pidfd_send(fd, sig)
+            except (ProcessLookupError, PermissionError, OSError, runtime.OwnershipError):
+                continue
+            finally:
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            continue
         try:
+            if runtime.process_identity(pid) != expected_identity:
+                continue
+            if os.getsid(pid) != leader_pid and os.getpgid(pid) != leader_pid:
+                continue
             os.kill(pid, sig)
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
+        except (ProcessLookupError, PermissionError, OSError, runtime.OwnershipError):
+            continue
 
 
 def _has_surviving_owned_children(
@@ -344,7 +370,7 @@ def _force_kill_owned(
                     proc.kill()
                 except OSError:
                     pass
-            _signal_posix_pids(_list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGKILL)
+            _signal_posix_pids(proc.pid, _list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGKILL)
         elif own_process_group:
             if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
                 try:
@@ -393,7 +419,7 @@ def _stop_owned_process(
                     proc.terminate()
                 except OSError:
                     pass
-            _signal_posix_pids(_list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGTERM)
+            _signal_posix_pids(proc.pid, _list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGTERM)
         elif own_process_group:
             signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
             if not signaled and proc.poll() is None:
