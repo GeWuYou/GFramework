@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import io
-import errno
 import os
 from pathlib import Path
 import signal
@@ -99,49 +98,32 @@ class V241PerfAndHooksTests(unittest.TestCase):
                     except ProcessLookupError:
                         pass
 
-            # 2. Normal exit with BOTH a VBCSCompiler daemon AND a stdout pipe-holding child:
-            #    pipe-holder MUST be terminated and full stdout returned, while VBCSCompiler stays alive!
+            # 2. Normal exit with a stdout pipe-holding child under preserve_build_servers=True:
+            #    process-group teardown MUST stop the pipe-holder and return complete stdout.
             pipe_pid_file = root / "pipe.pid"
-            vbcs2_pid_file = root / "vbcs2.pid"
-            mixed_script = (
+            pipe_script = (
                 "import pathlib, subprocess, sys\n"
-                f"vbcs_file = pathlib.Path({str(vbcs2_pid_file)!r})\n"
                 f"pipe_file = pathlib.Path({str(pipe_pid_file)!r})\n"
-                "vbcs = subprocess.Popen(\n"
-                "    [sys.executable, '-c', 'import time; time.sleep(30)', 'VBCSCompiler.dll'],\n"
-                "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n"
-                ")\n"
                 "holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
-                "vbcs_file.write_text(str(vbcs.pid), encoding='utf-8')\n"
                 "pipe_file.write_text(str(holder.pid), encoding='utf-8')\n"
                 "print('mixed-parent-done', flush=True)\n"
             )
-            vbcs2_pid: int | None = None
-            try:
-                started = time.monotonic()
-                out2 = dev_cli.execute(
-                    cfg,
-                    [sys.executable, "-c", mixed_script],
-                    {},
-                    "preserve-with-pipe-holder",
-                    15,
-                    preserve_build_servers=True,
-                )
-                self.assertIn("mixed-parent-done", out2)
-                self.assertLess(time.monotonic() - started, 8.0)
-                pipe_pid = int(pipe_pid_file.read_text(encoding="utf-8").strip())
-                vbcs2_pid = int(vbcs2_pid_file.read_text(encoding="utf-8").strip())
-                end = time.monotonic() + 2.0
-                while _pid_alive(pipe_pid) and time.monotonic() < end:
-                    time.sleep(0.05)
-                self.assertFalse(_pid_alive(pipe_pid), f"Pipe-holding child {pipe_pid} survived exit")
-                self.assertTrue(_pid_alive(vbcs2_pid), f"VBCSCompiler daemon {vbcs2_pid} was unexpectedly killed")
-            finally:
-                if vbcs2_pid is not None:
-                    try:
-                        os.kill(vbcs2_pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+            started = time.monotonic()
+            out2 = dev_cli.execute(
+                cfg,
+                [sys.executable, "-c", pipe_script],
+                {},
+                "preserve-with-pipe-holder",
+                15,
+                preserve_build_servers=True,
+            )
+            self.assertIn("mixed-parent-done", out2)
+            self.assertLess(time.monotonic() - started, 8.0)
+            pipe_pid = int(pipe_pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while _pid_alive(pipe_pid) and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertFalse(_pid_alive(pipe_pid), f"Pipe-holding child {pipe_pid} survived exit")
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux explicit preserve_build_servers=False test")
     def test_execute_explicit_preserve_build_servers_false_stops_vbcscompiler(self) -> None:
@@ -174,22 +156,33 @@ class V241PerfAndHooksTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertFalse(_pid_alive(child_pid), "Explicit preserve_build_servers=False must stop VBCSCompiler")
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux timeout selective-kill test")
-    def test_execute_preserve_build_servers_timeout_stops_proc_without_killpg(self) -> None:
+    @unittest.skipIf(os.name == "nt", "POSIX timeout process-group teardown test")
+    def test_execute_preserve_build_servers_timeout_stops_proc_and_children(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
-            with mock.patch.object(process_tree, "_signal_posix_group") as killpg_mock:
-                with self.assertRaisesRegex(toolchain.ToolError, "timed out"):
-                    dev_cli.execute(
-                        cfg,
-                        [sys.executable, "-c", "import time; time.sleep(30)"],
-                        {},
-                        "preserve-timeout",
-                        1,
-                        preserve_build_servers=True,
-                    )
-            killpg_mock.assert_not_called()
+            child_pid_file = root / "timeout_child.pid"
+            script = (
+                "import pathlib, subprocess, sys, time\n"
+                f"pid_file = pathlib.Path({str(child_pid_file)!r})\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                "pid_file.write_text(str(child.pid), encoding='utf-8')\n"
+                "time.sleep(30)\n"
+            )
+            with self.assertRaisesRegex(toolchain.ToolError, "timed out"):
+                dev_cli.execute(
+                    cfg,
+                    [sys.executable, "-c", script],
+                    {},
+                    "preserve-timeout",
+                    1,
+                    preserve_build_servers=True,
+                )
+            child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
+            end = time.monotonic() + 2.0
+            while _pid_alive(child_pid) and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertFalse(_pid_alive(child_pid), f"Timed-out child {child_pid} survived process-group teardown")
 
     def test_execute_auto_enables_preserve_build_servers_for_dotnet_on_windows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -395,39 +388,6 @@ class V241PerfAndHooksTests(unittest.TestCase):
             cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=Path(tmp))
             with self.assertRaisesRegex(toolchain.ToolError, "either category or test_filter"):
                 dev_cli.run_test(cfg, 30, category="Fast", test_filter="Name~Foo", dotnet_env=("dotnet", {}))
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux pidfd identity verification test")
-    def test_signal_posix_pids_verifies_birth_identity_and_skips_recycled_pid(self) -> None:
-        sent: list[tuple[int, int]] = []
-        closed: list[int] = []
-        with (
-            mock.patch.object(process_tree.os, "pidfd_open", return_value=99, create=True),
-            mock.patch.object(process_tree.signal, "pidfd_send_signal", side_effect=lambda fd, s: sent.append((fd, s)), create=True),
-            mock.patch.object(process_tree.os, "close", side_effect=lambda fd: closed.append(fd)),
-            mock.patch.object(runtime, "process_identity", side_effect=lambda pid: "orig-birth" if pid == 2001 else "recycled-birth"),
-            mock.patch.object(process_tree.os, "getsid", return_value=1000),
-            mock.patch.object(process_tree.os, "getpgid", return_value=1000),
-        ):
-            process_tree._signal_posix_pids(1000, {2001: "orig-birth", 2002: "old-birth"}, signal.SIGTERM)
-
-        self.assertEqual(sent, [(99, signal.SIGTERM)])
-        self.assertEqual(closed, [99, 99])
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux pidfd blocked fallback test")
-    def test_signal_posix_pids_falls_back_to_verified_kill_when_pidfd_blocked(self) -> None:
-        killed: list[tuple[int, int]] = []
-        with (
-            mock.patch.object(process_tree.os, "pidfd_open", side_effect=OSError(errno.ENOSYS, "Function not implemented"), create=True),
-            mock.patch.object(process_tree.signal, "pidfd_send_signal", mock.MagicMock(), create=True),
-            mock.patch.object(process_tree.os, "kill", side_effect=lambda pid, s: killed.append((pid, s))),
-            mock.patch.object(runtime, "process_identity", side_effect=lambda pid: "orig-birth" if pid == 2001 else "recycled-birth"),
-            mock.patch.object(process_tree.os, "getsid", return_value=1000),
-            mock.patch.object(process_tree.os, "getpgid", return_value=1000),
-        ):
-            pidfd_ok = process_tree._signal_posix_pids(1000, {2001: "orig-birth", 2002: "old-birth"}, signal.SIGTERM)
-
-        self.assertFalse(pidfd_ok)
-        self.assertEqual(killed, [(2001, signal.SIGTERM)])
 
 
 if __name__ == "__main__":

@@ -287,24 +287,12 @@ def execute(
         finally:
             try:
                 if needs_tree_stop or proc.poll() is None:
-                    _stop_owned_process(
-                        proc,
-                        receipt=pseudo_receipt,
-                        windows_job=windows_job,
-                        own_process_group=own_pgroup,
-                        preserve_build_servers=preserve_servers,
-                    )
+                    _stop_owned_process(proc, receipt=pseudo_receipt, windows_job=windows_job)
                 if reader is not None:
                     try:
                         reader.join(timeout=5)
                     except KeyboardInterrupt:
-                        _force_kill_owned(
-                            proc,
-                            receipt=pseudo_receipt,
-                            windows_job=windows_job,
-                            own_process_group=own_pgroup,
-                            preserve_build_servers=preserve_servers,
-                        )
+                        _force_kill_owned(proc, receipt=pseudo_receipt, windows_job=windows_job)
                         raise
             finally:
                 try:
