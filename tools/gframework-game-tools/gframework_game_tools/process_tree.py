@@ -319,8 +319,6 @@ def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> bo
             except OSError as exc:
                 if exc.errno in blocked_errnos:
                     pidfd_usable = False
-                else:
-                    continue
             except runtime.OwnershipError:
                 continue
             finally:
@@ -386,11 +384,7 @@ def _force_kill_owned(
                     proc.kill()
                 except OSError:
                     pass
-            remaining = _list_posix_group_pids(proc.pid, ignore_build_servers=True)
-            if remaining:
-                pidfd_ok = _signal_posix_pids(proc.pid, remaining, signal.SIGKILL)
-                if not pidfd_ok and own_process_group and _list_posix_group_pids(proc.pid, ignore_build_servers=True):
-                    _signal_posix_group(proc.pid, signal.SIGKILL)
+            _signal_posix_pids(proc.pid, _list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGKILL)
         elif own_process_group:
             if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
                 try:
