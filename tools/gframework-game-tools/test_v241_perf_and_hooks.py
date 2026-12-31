@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+import errno
 import os
 from pathlib import Path
 import signal
@@ -411,6 +412,22 @@ class V241PerfAndHooksTests(unittest.TestCase):
 
         self.assertEqual(sent, [(99, signal.SIGTERM)])
         self.assertEqual(closed, [99, 99])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux pidfd blocked fallback test")
+    def test_signal_posix_pids_falls_back_to_verified_kill_when_pidfd_blocked(self) -> None:
+        killed: list[tuple[int, int]] = []
+        with (
+            mock.patch.object(process_tree.os, "pidfd_open", side_effect=OSError(errno.ENOSYS, "Function not implemented"), create=True),
+            mock.patch.object(process_tree.signal, "pidfd_send_signal", mock.MagicMock(), create=True),
+            mock.patch.object(process_tree.os, "kill", side_effect=lambda pid, s: killed.append((pid, s))),
+            mock.patch.object(runtime, "process_identity", side_effect=lambda pid: "orig-birth" if pid == 2001 else "recycled-birth"),
+            mock.patch.object(process_tree.os, "getsid", return_value=1000),
+            mock.patch.object(process_tree.os, "getpgid", return_value=1000),
+        ):
+            pidfd_ok = process_tree._signal_posix_pids(1000, {2001: "orig-birth", 2002: "old-birth"}, signal.SIGTERM)
+
+        self.assertFalse(pidfd_ok)
+        self.assertEqual(killed, [(2001, signal.SIGTERM)])
 
 
 if __name__ == "__main__":

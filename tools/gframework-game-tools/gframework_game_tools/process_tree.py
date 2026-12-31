@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 from pathlib import Path
 import signal
@@ -290,22 +291,37 @@ def _list_posix_group_pids(leader_pid: int, *, ignore_build_servers: bool = Fals
     return matched
 
 
-def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> None:
-    """Signal verified POSIX child creations via race-free ``pidfd_open`` + ``pidfd_send_signal`` when available."""
+def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> bool:
+    """Signal verified POSIX child creations via ``pidfd_open`` + ``pidfd_send_signal`` with safe fallback.
+
+    Returns ``False`` if ``pidfd`` syscalls were unavailable or blocked by the kernel/container (causing
+    fallback to identity-checked ``os.kill``), otherwise ``True``.
+    """
     pidfd_open = getattr(os, "pidfd_open", None)
     pidfd_send = getattr(signal, "pidfd_send_signal", None)
+    pidfd_usable = pidfd_open is not None and pidfd_send is not None
+    blocked_errnos = {errno.ENOSYS, errno.EPERM, errno.EACCES, errno.EOPNOTSUPP}
+    if hasattr(errno, "ENOTSUP"):
+        blocked_errnos.add(errno.ENOTSUP)
     for pid, expected_identity in targets.items():
-        if pidfd_open is not None and pidfd_send is not None:
+        if pidfd_usable:
             fd: int | None = None
             try:
                 fd = pidfd_open(pid)
-                current_identity = runtime.process_identity(pid)
-                if current_identity != expected_identity:
+                if runtime.process_identity(pid) != expected_identity:
                     continue
                 if os.getsid(pid) != leader_pid and os.getpgid(pid) != leader_pid:
                     continue
                 pidfd_send(fd, sig)
-            except (ProcessLookupError, PermissionError, OSError, runtime.OwnershipError):
+                continue
+            except ProcessLookupError:
+                continue
+            except OSError as exc:
+                if exc.errno in blocked_errnos:
+                    pidfd_usable = False
+                else:
+                    continue
+            except runtime.OwnershipError:
                 continue
             finally:
                 if fd is not None:
@@ -313,7 +329,6 @@ def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> No
                         os.close(fd)
                     except OSError:
                         pass
-            continue
         try:
             if runtime.process_identity(pid) != expected_identity:
                 continue
@@ -322,6 +337,7 @@ def _signal_posix_pids(leader_pid: int, targets: dict[int, str], sig: int) -> No
             os.kill(pid, sig)
         except (ProcessLookupError, PermissionError, OSError, runtime.OwnershipError):
             continue
+    return pidfd_usable
 
 
 def _has_surviving_owned_children(
@@ -370,7 +386,11 @@ def _force_kill_owned(
                     proc.kill()
                 except OSError:
                     pass
-            _signal_posix_pids(proc.pid, _list_posix_group_pids(proc.pid, ignore_build_servers=True), signal.SIGKILL)
+            remaining = _list_posix_group_pids(proc.pid, ignore_build_servers=True)
+            if remaining:
+                pidfd_ok = _signal_posix_pids(proc.pid, remaining, signal.SIGKILL)
+                if not pidfd_ok and own_process_group and _list_posix_group_pids(proc.pid, ignore_build_servers=True):
+                    _signal_posix_group(proc.pid, signal.SIGKILL)
         elif own_process_group:
             if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
                 try:
