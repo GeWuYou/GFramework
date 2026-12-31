@@ -136,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="run only configured static and pre-restore extra gates (skips after_restore hooks)",
     )
+    chk.add_argument("--test-filter", default=None, help="optional NUnit/VSTest filter expression for C# tests")
     chk.add_argument("--timeout", type=int, default=300)
 
     ex = sub.add_parser("export", help="export a configured desktop preset")
@@ -636,6 +637,7 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             only=only_steps,
             skip=skip_steps,
             timeout=args.timeout,
+            test_filter=args.test_filter,
         )
     if cmd == "export":
         return dev_cli.run_export(cfg, args)

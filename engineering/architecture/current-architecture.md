@@ -64,4 +64,4 @@ YAML 保留泛型提交委托，配置表提供非泛型键存在能力；独立
 
 ## 独立规则包与工具
 
-Gameplay.Timing、Gameplay.Grid 和 Gameplay.Common 可单独引用，无引擎、容器或生成器依赖。Core 经类型转发兼容既有时钟。Godot 组合根仍由 GameRuntimeModule 协调停止，宿主承担原生线程与生命周期。独立 Python 工具从 tools/gframework-game-tools 分发，工程入口保留自身策略。
+Gameplay.Timing、Gameplay.Grid 和 Gameplay.Common 可单独引用，无引擎、容器或生成器依赖。Core 经类型转发兼容既有时钟。Godot 组合根仍由 GameRuntimeModule 协调停止，宿主承担原生线程与生命周期。独立 Python 工具从 tools/gframework-game-tools 分发，编排器保留 `.NET` 编译服务器、按子进程隔离阶段一静态门禁并开放阶段三过滤与后置钩子，工程入口保留自身策略。

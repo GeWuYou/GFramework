@@ -138,16 +138,16 @@ class ConfigSchemaAndDiscoveryTests(unittest.TestCase):
 
 class GftCliSubcommandTests(unittest.TestCase):
     def test_version_subcommand_text_and_json(self) -> None:
-        self.assertEqual(__version__, "2.4.0")
+        self.assertEqual(__version__, "2.4.1")
         rc, out, err = _run_cli(["version"])
         self.assertEqual(rc, 0, err)
-        self.assertIn("2.4.0", out)
+        self.assertIn("2.4.1", out)
 
         rc_json, out_json, err_json = _run_cli(["version", "--json"])
         self.assertEqual(rc_json, 0, err_json)
         payload = json.loads(out_json)
         self.assertEqual(payload["package"], "gframework-game-tools")
-        self.assertEqual(payload["version"], "2.4.0")
+        self.assertEqual(payload["version"], "2.4.1")
 
     def test_check_file_size_honors_config_limits_and_allowlist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.4.0 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, unified QA gates, declarative run-suite, parallel DAG check, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
+description: "Use gframework-game-tools 2.4.1 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, unified QA gates, declarative run-suite, parallel DAG check, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -31,17 +31,17 @@ difficulty: "intermediate"
 
 GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-- **`tools/gframework-game-tools` (`2.4.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative `[suites.<name>]` test/simulation runners (`gft run-suite`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` / Windows `.ico` brand-icon hygiene (`gft check-export-hygiene`, `EXP001`–`EXP004`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio unified gates (`AUD001`–`AUD009`, `UIT001`–`UIT012`, `UIB001`–`UIB011`, `UIL001`–`UIL006`, `UIM001`–`UIM003`, `L10N201`–`L10N204`), and Conventional Commits auto-tagging.
+- **`tools/gframework-game-tools` (`2.4.1`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative `[suites.<name>]` test/simulation runners (`gft run-suite`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` / Windows `.ico` brand-icon hygiene (`gft check-export-hygiene`, `EXP001`–`EXP004`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio unified gates (`AUD001`–`AUD009`, `UIT001`–`UIT012`, `UIB001`–`UIB011`, `UIL001`–`UIL006`, `UIM001`–`UIM003`, `L10N201`–`L10N204`), and Conventional Commits auto-tagging.
 
-## GFramework Game Tools (`2.4.0`) {#game-tools}
+## GFramework Game Tools (`2.4.1`) {#game-tools}
 
-`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded through `2.4.0` with cgroup-aware parallel DAG checks, declarative `[suites.<name>]` / `gft run-suite`, unified audio/UI/l10n/brand-icon QA gates, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.4.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded through `2.4.1` with cgroup-aware parallel DAG checks, declarative `[suites.<name>]` / `gft run-suite`, unified audio/UI/l10n/brand-icon QA gates, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.4.1-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
 ### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.4.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    REL["GitHub Release (gframework_game_tools-2.4.1-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
     TOML["Game Repo game_tools.toml"] --> CLI
     CLI --> WORKFLOW["api / ai sync / check --parallel / run-suite / check-docs / audit / export / auto-tag"]
 ```
@@ -51,7 +51,7 @@ Download the wheel and checksum file from a GFramework GitHub Release, or instal
 ```bash
 # Verify the wheel digest and install offline
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.4.0-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.4.1-py3-none-any.whl
 
 # Or install in editable mode from this repository
 python3 -m pip install -e tools/gframework-game-tools
@@ -134,7 +134,13 @@ after_restore = true
 timeout = 60
 ```
 
-> **Note:** Extra gates marked `after_restore = true` execute immediately after `gft restore` during `gft check` (ensuring cold-cache CI has restored NuGet assets first) and are intentionally skipped by `gft check --gates-only`. Run `gft ai sync --check` explicitly if you want to verify AI context sync outside a full `gft check`.
+> **Note:** Extra gates marked `after_restore = true` execute immediately after `gft restore` during `gft check`
+> (ensuring cold-cache CI has restored NuGet assets first) and are intentionally skipped by `gft check --gates-only`.
+> In parallel mode, disk-backed built-in static gates run in isolated Python subprocesses (forwarding `--config` and `--root`),
+> non-native `dotnet` commands preserve shared Roslyn compiler servers (`VBCSCompiler`), and Python callers can extend Phase 3
+> via `dev_cli.run_check(..., test_filter=..., smoke_variants=..., smoke_engine_args=..., post_import_tasks=...)`
+> (hooks share the Phase 3 session lock after `godot-import`, propagate exceptions as check failures, and honor `--only`/`--skip`).
+> Run `gft ai sync --check` explicitly if you want to verify AI context sync outside a full `gft check`.
 
 ```toml
 
@@ -156,9 +162,9 @@ tag_prefix = "v"
 provider = "github"
 ```
 
-#### Unified v2.4.0 QA gate rules & declarative suites {#v240-gates}
+#### Unified v2.4.1 QA gate rules & declarative suites {#v240-gates}
 
-All `2.4.0` additions remain opt-in and preserve existing rule IDs with zero mandatory external Python packages:
+All `2.4.1` additions remain opt-in and preserve existing rule IDs with zero mandatory external Python packages:
 
 | Surface | New Rule IDs / Subcommand | Highlights |
 | --- | --- | --- |
@@ -202,6 +208,7 @@ gft audit --resolution 1280x720
 gft dev-probe --script "wait 2; dump-state"
 gft net-smoke
 gft check --parallel
+gft check --parallel --test-filter "TestCategory!=Slow"
 gft check --fast --skip smoke
 gft check --release
 
@@ -238,18 +245,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### Migrating from `vendor.py` and legacy compatibility {#vendoring}
 
-To migrate a repository from `1.7.0` or earlier vendored copies to `2.4.0`:
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.4.1`:
 
-1. Install `gframework_game_tools-2.4.0-py3-none-any.whl` in local development and CI environments.
+1. Install `gframework_game_tools-2.4.1-py3-none-any.whl` in local development and CI environments.
 2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[check]`, `[gates]`, `[[gates.extra]]`, `[suites.<name>]`, and `[export]`.
 3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check --parallel`, `gft run-suite`, `gft export`, and `gft auto-tag`.
 
-For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.4.0`:
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.4.1`:
 
 ```bash
 # Legacy compatibility: sync or verify a vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 2.4.0
-python3 vendor.py /path/to/game/scripts --version 2.4.0 --check
+python3 vendor.py /path/to/game/scripts --version 2.4.1
+python3 vendor.py /path/to/game/scripts --version 2.4.1 --check
 ```
 
 When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
@@ -263,7 +270,7 @@ python3 -m unittest discover -p "test_*.py" -v
 Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`2.4.0`) {#modules}
+### Included modules (`2.4.1`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |

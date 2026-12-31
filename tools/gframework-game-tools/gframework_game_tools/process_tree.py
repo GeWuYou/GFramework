@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -256,11 +257,23 @@ def _has_exited_without_reap(proc: subprocess.Popen[str]) -> bool:
     return proc.poll() is not None
 
 
+def _is_build_server_process(pid: int) -> bool:
+    """Return True if ``pid`` is a persistent Roslyn compiler server (VBCSCompiler) on Linux."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    return b"vbcscompiler" in cmdline.lower()
+
+
 def _has_surviving_owned_children(
     proc: subprocess.Popen[str],
     receipt: dict[str, Any] | None,
     *,
     windows_job: _WindowsProcessJob | None = None,
+    ignore_build_servers: bool = False,
 ) -> bool:
     """Return True if any non-leader owned process remains alive in receipt, job object, or OS table."""
     if receipt is not None:
@@ -280,6 +293,8 @@ def _has_surviving_owned_children(
         return False
     for pid in table:
         if pid == proc.pid:
+            continue
+        if ignore_build_servers and _is_build_server_process(pid):
             continue
         try:
             if os.getsid(pid) == proc.pid or os.getpgid(pid) == proc.pid:
