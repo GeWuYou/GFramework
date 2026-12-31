@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -256,11 +257,23 @@ def _has_exited_without_reap(proc: subprocess.Popen[str]) -> bool:
     return proc.poll() is not None
 
 
+def _is_build_server_process(pid: int) -> bool:
+    """Return True if ``pid`` is a persistent Roslyn compiler server (VBCSCompiler) on Linux."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    return b"vbcscompiler" in cmdline.lower()
+
+
 def _has_surviving_owned_children(
     proc: subprocess.Popen[str],
     receipt: dict[str, Any] | None,
     *,
     windows_job: _WindowsProcessJob | None = None,
+    ignore_build_servers: bool = False,
 ) -> bool:
     """Return True if any non-leader owned process remains alive in receipt, job object, or OS table."""
     if receipt is not None:
@@ -280,6 +293,8 @@ def _has_surviving_owned_children(
         return False
     for pid in table:
         if pid == proc.pid:
+            continue
+        if ignore_build_servers and _is_build_server_process(pid):
             continue
         try:
             if os.getsid(pid) == proc.pid or os.getpgid(pid) == proc.pid:
@@ -302,10 +317,17 @@ def _force_kill_owned(
     *,
     receipt: dict[str, Any] | None = None,
     windows_job: _WindowsProcessJob | None = None,
+    own_process_group: bool = True,
 ) -> None:
     """Forcefully terminate and reap the full owned process tree."""
     if os.name != "nt":
-        if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
+        if own_process_group:
+            if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        elif proc.poll() is None:
             try:
                 proc.kill()
             except OSError:
@@ -334,12 +356,19 @@ def _stop_owned_process(
     grace_timeout: float = 5.0,
     receipt: dict[str, Any] | None = None,
     windows_job: _WindowsProcessJob | None = None,
+    own_process_group: bool = True,
 ) -> None:
     """Terminate and reap the full owned process tree safely, even under repeated interrupts."""
     end = time.monotonic() + max(0.0, grace_timeout)
     if os.name != "nt":
-        signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
-        if not signaled and proc.poll() is None:
+        if own_process_group:
+            signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
+            if not signaled and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+        elif proc.poll() is None:
             try:
                 proc.terminate()
             except OSError:
@@ -347,13 +376,13 @@ def _stop_owned_process(
         try:
             if proc.poll() is None:
                 proc.wait(timeout=max(0.0, end - time.monotonic()))
-            while _posix_group_alive(proc.pid) and time.monotonic() < end:
+            while own_process_group and _posix_group_alive(proc.pid) and time.monotonic() < end:
                 time.sleep(0.05)
         except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job)
+            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job, own_process_group=own_process_group)
             return
-        if proc.poll() is None or _posix_group_alive(proc.pid):
-            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job)
+        if proc.poll() is None or (own_process_group and _posix_group_alive(proc.pid)):
+            _force_kill_owned(proc, receipt=receipt, windows_job=windows_job, own_process_group=own_process_group)
         return
 
     if proc.poll() is not None:

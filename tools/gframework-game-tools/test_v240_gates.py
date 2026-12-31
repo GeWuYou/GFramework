@@ -179,7 +179,7 @@ def _write_minimal_po_manifest(root: Path, *, en_body: str, zh_body: str, domain
 
 class AudioGateV240Tests(unittest.TestCase):
     def test_version_is_2_4_0(self) -> None:
-        self.assertEqual(__version__, "2.4.0")
+        self.assertEqual(__version__, "2.4.1")
 
     def test_aud007_spectral_centroid_narrowband_tail_click_and_loop_seam(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

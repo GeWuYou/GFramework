@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 import functools
 import json
@@ -175,6 +176,11 @@ class _StreamLineScanner:
             self._finish_line()
 
 
+def _is_dotnet_invocation(argv: Sequence[str]) -> bool:
+    """Return True when ``argv[0]`` invokes the .NET CLI (which may spawn persistent VBCSCompiler)."""
+    return bool(argv) and Path(argv[0]).stem.lower() == "dotnet"
+
+
 def execute(
     cfg: GameToolsConfig,
     argv: list[str],
@@ -188,6 +194,7 @@ def execute(
     mode: str | None = None,
     ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
     max_buffer_chars: int = MAX_CAPTURED_OUTPUT_CHARS,
+    preserve_build_servers: bool | None = None,
 ) -> str:
     """Run a child command with process-tree cleanup, chunked log streaming, bounded RAM tail, and contract checks."""
     _ = mode
@@ -202,6 +209,12 @@ def execute(
         ignore_error_patterns=ignore_error_patterns,
         expected_marker=resolved_marker,
     )
+    preserve_servers = (
+        (not native and _is_dotnet_invocation(argv))
+        if preserve_build_servers is None
+        else preserve_build_servers
+    )
+    own_pgroup = (os.name != "nt") and not preserve_servers
     proc = subprocess.Popen(
         argv,
         cwd=cfg.root,
@@ -211,9 +224,9 @@ def execute(
         text=True,
         encoding="utf-8",
         errors="replace",
-        start_new_session=(os.name != "nt"),
+        start_new_session=own_pgroup,
     )
-    windows_job = _WindowsProcessJob.attach(proc)
+    windows_job = None if preserve_servers else _WindowsProcessJob.attach(proc)
     pseudo_receipt: dict[str, Any] | None = None
     try:
         proc_identity = runtime.process_identity(proc.pid, include_exited=True)
@@ -251,8 +264,16 @@ def execute(
                 time.sleep(0.05)
             if not timed_out:
                 reader.join(timeout=1.0)
-                if not reader.is_alive() and not _has_surviving_owned_children(
-                    proc, pseudo_receipt, windows_job=windows_job
+                if preserve_servers:
+                    if not reader.is_alive():
+                        proc.wait(timeout=10)
+                        if proc.poll() is not None:
+                            needs_tree_stop = False
+                elif not reader.is_alive() and not _has_surviving_owned_children(
+                    proc,
+                    pseudo_receipt,
+                    windows_job=windows_job,
+                    ignore_build_servers=(not native),
                 ):
                     proc.wait(timeout=10)
                     if proc.poll() is not None:
@@ -260,12 +281,22 @@ def execute(
         finally:
             try:
                 if needs_tree_stop or proc.poll() is None:
-                    _stop_owned_process(proc, receipt=pseudo_receipt, windows_job=windows_job)
+                    _stop_owned_process(
+                        proc,
+                        receipt=pseudo_receipt,
+                        windows_job=windows_job,
+                        own_process_group=own_pgroup,
+                    )
                 if reader is not None:
                     try:
                         reader.join(timeout=5)
                     except KeyboardInterrupt:
-                        _force_kill_owned(proc, receipt=pseudo_receipt, windows_job=windows_job)
+                        _force_kill_owned(
+                            proc,
+                            receipt=pseudo_receipt,
+                            windows_job=windows_job,
+                            own_process_group=own_pgroup,
+                        )
                         raise
             finally:
                 try:
@@ -690,6 +721,7 @@ def run_test(
     timeout: int,
     *,
     category: str | None = None,
+    test_filter: str | None = None,
     project: Path | None = None,
     out_dir: Path | None = None,
     report_dir_env: str | None = None,
@@ -758,14 +790,17 @@ def run_test(
             if no_build
             else [dotnet, "test", str(proj), "-c", "Release"]
         )
+        test_cmd = [
+            *base_cmd,
+            "--verbosity", "normal",
+            "--logger", f"trx;LogFileName={trx_name}",
+            "--results-directory", str(results_dir),
+        ]
+        if test_filter:
+            test_cmd.extend(["--filter", test_filter])
         execute(
             cfg,
-            [
-                *base_cmd,
-                "--verbosity", "normal",
-                "--logger", f"trx;LogFileName={trx_name}",
-                "--results-directory", str(results_dir),
-            ],
+            test_cmd,
             env,
             f"test-{proj.stem}",
             timeout,
@@ -1291,11 +1326,45 @@ def _resolve_release_test_dll(proj: Path) -> Path | None:
     return None
 
 
+def _build_gate_step_runner(
+    cfg: GameToolsConfig,
+    gate_name: str,
+    in_process_fn: Callable[[], int],
+    *,
+    use_subprocess: bool,
+    timeout: int,
+) -> Callable[[], None]:
+    config_file = cfg.config_path
+    if use_subprocess and config_file is not None and config_file.is_file():
+        argv = [
+            sys.executable,
+            "-B",
+            "-c",
+            "import sys; from gframework_game_tools.cli import main; raise SystemExit(main(sys.argv[1:]))",
+            "--config",
+            str(config_file),
+            gate_name,
+        ]
+        pkg_root = str(Path(__file__).resolve().parent.parent)
+
+        def _run_subprocess() -> None:
+            env = dict(os.environ)
+            existing_py = env.get("PYTHONPATH", "")
+            if pkg_root not in existing_py.split(os.pathsep):
+                env["PYTHONPATH"] = pkg_root + (os.pathsep + existing_py if existing_py else "")
+            execute(cfg, argv, env, gate_name, timeout)
+
+        return _run_subprocess
+    return lambda: _run_gate_step(gate_name, in_process_fn)
+
+
 def _run_release_tests_vstest(
     cfg: GameToolsConfig,
     dotnet: str,
     env: dict[str, str],
     timeout: int,
+    *,
+    test_filter: str | None = None,
 ) -> None:
     test_projects = cfg.resolve_test_projects()
     if not test_projects:
@@ -1305,7 +1374,7 @@ def _run_release_tests_vstest(
         dll = _resolve_release_test_dll(proj)
         if dll is None:
             # Fallback to per-project dotnet test when built Release DLLs are not under standard bin/Release/<tfm>/.
-            run_test(cfg, timeout, skip_python_tests=True, dotnet_env=(dotnet, env))
+            run_test(cfg, timeout, test_filter=test_filter, skip_python_tests=True, dotnet_env=(dotnet, env))
             return
         dlls.append(dll)
 
@@ -1322,9 +1391,13 @@ def _run_release_tests_vstest(
         f"--logger:trx;LogFileName={trx_name}",
         f"--ResultsDirectory:{results_dir}",
         "--logger:console;verbosity=minimal",
+    ]
+    if test_filter:
+        cmd.append(f"--TestCaseFilter:{test_filter}")
+    cmd.extend([
         "--",
         f"NUnit.NumberOfTestWorkers={workers}",
-    ]
+    ])
     execute(cfg, cmd, env, "rule-tests", timeout)
     if cfg.check.verify_trx_executed:
         test_runners.verify_trx_executed_tests(trx_path, "rule-tests")
@@ -1373,6 +1446,10 @@ def run_check(
     only: tuple[str, ...] = (),
     skip: tuple[str, ...] = (),
     timeout: int = 300,
+    test_filter: str | None = None,
+    smoke_variants: Sequence[tuple[str, Sequence[str]]] | None = None,
+    smoke_engine_args: Sequence[str] = (),
+    post_import_tasks: Sequence[tuple[str, Callable[[Path, dict[str, str]], Any]]] = (),
 ) -> int:
     """Run enabled gates, extra hooks, and build/test/import/smoke (sequential or cgroup-aware 3-phase DAG)."""
     use_parallel = cfg.check.parallel if parallel is None else parallel
@@ -1380,25 +1457,25 @@ def run_check(
 
     gate_steps: list[tuple[str, Any]] = []
     if cfg.gates.file_size.enabled and _step_selected("check-file-size", only_set, skip_set):
-        gate_steps.append(("check-file-size", lambda: _run_gate_step("check-file-size", lambda: gate_cli.run_check_file_size(cfg, root=cfg.root))))
+        gate_steps.append(("check-file-size", _build_gate_step_runner(cfg, "check-file-size", lambda: gate_cli.run_check_file_size(cfg, root=cfg.root), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.localization.enabled and _step_selected("check-localization", only_set, skip_set):
-        gate_steps.append(("check-localization", lambda: _run_gate_step("check-localization", lambda: gate_cli.run_check_localization(cfg))))
+        gate_steps.append(("check-localization", _build_gate_step_runner(cfg, "check-localization", lambda: gate_cli.run_check_localization(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.l10n_hygiene.enabled and _step_selected("check-l10n-hygiene", only_set, skip_set):
-        gate_steps.append(("check-l10n-hygiene", lambda: _run_gate_step("check-l10n-hygiene", lambda: gate_cli.run_check_l10n_hygiene(cfg))))
+        gate_steps.append(("check-l10n-hygiene", _build_gate_step_runner(cfg, "check-l10n-hygiene", lambda: gate_cli.run_check_l10n_hygiene(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.ui_theme.enabled and _step_selected("check-ui-theme", only_set, skip_set):
-        gate_steps.append(("check-ui-theme", lambda: _run_gate_step("check-ui-theme", lambda: gate_cli.run_check_ui_theme(cfg))))
+        gate_steps.append(("check-ui-theme", _build_gate_step_runner(cfg, "check-ui-theme", lambda: gate_cli.run_check_ui_theme(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.ui_chrome.enabled and _step_selected("check-ui-chrome", only_set, skip_set):
-        gate_steps.append(("check-ui-chrome", lambda: _run_gate_step("check-ui-chrome", lambda: gate_cli.run_check_ui_chrome(cfg))))
+        gate_steps.append(("check-ui-chrome", _build_gate_step_runner(cfg, "check-ui-chrome", lambda: gate_cli.run_check_ui_chrome(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.ui_layout.enabled and _step_selected("check-ui-layout", only_set, skip_set):
-        gate_steps.append(("check-ui-layout", lambda: _run_gate_step("check-ui-layout", lambda: gate_cli.run_check_ui_layout(cfg))))
+        gate_steps.append(("check-ui-layout", _build_gate_step_runner(cfg, "check-ui-layout", lambda: gate_cli.run_check_ui_layout(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.audio.enabled and _step_selected("check-audio", only_set, skip_set):
-        gate_steps.append(("check-audio", lambda: _run_gate_step("check-audio", lambda: gate_cli.run_check_audio(cfg))))
+        gate_steps.append(("check-audio", _build_gate_step_runner(cfg, "check-audio", lambda: gate_cli.run_check_audio(cfg), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.font_glyphs.enabled and _step_selected("check-font-glyphs", only_set, skip_set):
-        gate_steps.append(("check-font-glyphs", lambda: _run_gate_step("check-font-glyphs", lambda: gate_cli.run_check_font_glyphs(cfg, root=cfg.root))))
+        gate_steps.append(("check-font-glyphs", _build_gate_step_runner(cfg, "check-font-glyphs", lambda: gate_cli.run_check_font_glyphs(cfg, root=cfg.root), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.export_hygiene.enabled and _step_selected("check-export-hygiene", only_set, skip_set):
-        gate_steps.append(("check-export-hygiene", lambda: _run_gate_step("check-export-hygiene", lambda: gate_cli.run_check_export_hygiene(cfg, root=cfg.root))))
+        gate_steps.append(("check-export-hygiene", _build_gate_step_runner(cfg, "check-export-hygiene", lambda: gate_cli.run_check_export_hygiene(cfg, root=cfg.root), use_subprocess=use_parallel, timeout=timeout)))
     if cfg.gates.docs.enabled and _step_selected("check-docs", only_set, skip_set):
-        gate_steps.append(("check-docs", lambda: _run_gate_step("check-docs", lambda: gate_cli.run_check_docs(cfg, root=cfg.root))))
+        gate_steps.append(("check-docs", _build_gate_step_runner(cfg, "check-docs", lambda: gate_cli.run_check_docs(cfg, root=cfg.root), use_subprocess=use_parallel, timeout=timeout)))
 
     post_restore_steps: list[tuple[str, Any]] = []
     for extra in cfg.gates.extra:
@@ -1424,7 +1501,9 @@ def run_check(
     want_test = _step_selected("test", only_set, skip_set)
     want_import = _step_selected("import", only_set, skip_set)
     want_smoke = _step_selected("smoke", only_set, skip_set)
-    need_dotnet = any((want_doctor, want_restore, want_build, want_test, want_import, want_smoke))
+    has_post_import = bool(post_import_tasks)
+    need_native = want_import or want_smoke or has_post_import
+    need_dotnet = any((want_doctor, want_restore, want_build, want_test, need_native))
 
     if not use_parallel:
         development.execute_check_steps(gate_steps, parallel=False)
@@ -1449,15 +1528,51 @@ def run_check(
         if want_build:
             run_build(cfg, timeout, dotnet_env=dotnet_env)
         if want_test:
-            run_test(cfg, timeout, skip_python_tests=(not want_tool_tests), dotnet_env=dotnet_env)
+            run_test(cfg, timeout, test_filter=test_filter, skip_python_tests=(not want_tool_tests), dotnet_env=dotnet_env)
         elif want_tool_tests and cfg.gates.python_tests:
             py_dir = cfg.resolve_path(cfg.paths.python_tests_dir)
             if _discover_python_test_files(py_dir):
                 execute(cfg, [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(py_dir), "-v"], dotnet_env[1], "tool-tests", timeout)
         if want_import:
             run_import(cfg, timeout, dotnet_env=dotnet_env)
-        if want_smoke:
+        if want_smoke and smoke_variants is None and not smoke_engine_args:
             run_smoke(cfg, capture=None, capture_dir=None, resolution="1280x720", desktop=False, timeout=timeout, dotnet_env=dotnet_env)
+        elif want_smoke or has_post_import:
+            game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+            native_env = development.native_environment(dotnet_env[1], cfg.root)
+            with runtime.session_lock(cfg.root):
+                binary = _native_preflight(
+                    cfg,
+                    dotnet_env[0],
+                    dotnet_env[1],
+                    timeout,
+                    skip_restore=want_restore,
+                    skip_analyzers=(want_build and cfg.check.skip_analyzers_on_debug_preflight),
+                )
+                if want_smoke:
+                    variants = tuple(smoke_variants) if smoke_variants is not None else (("godot-smoke", ("--smoke",)),)
+                    for smoke_label, user_args in variants:
+                        cmd = [*development.native_args(binary, game_dir, headless=True), *smoke_engine_args, "--", *user_args]
+                        with tempfile.TemporaryDirectory(prefix=f"{cfg.project.cache_namespace}-smoke-") as scratch:
+                            isolated = dict(native_env, XDG_DATA_HOME=scratch, APPDATA=scratch)
+                            execute(cfg, cmd, isolated, smoke_label, timeout, native=True, require_marker=True)
+                for _task_name, task_fn in post_import_tasks:
+                    task_fn(binary, native_env)
+            return 0
+        if has_post_import:
+            game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
+            native_env = development.native_environment(dotnet_env[1], cfg.root)
+            with runtime.session_lock(cfg.root):
+                binary = _native_preflight(
+                    cfg,
+                    dotnet_env[0],
+                    dotnet_env[1],
+                    timeout,
+                    skip_restore=want_restore,
+                    skip_analyzers=(want_build and cfg.check.skip_analyzers_on_debug_preflight),
+                )
+                for _task_name, task_fn in post_import_tasks:
+                    task_fn(binary, native_env)
         return 0
 
     # Cgroup-aware 3-phase parallel DAG execution
@@ -1465,7 +1580,6 @@ def run_check(
     timings: dict[str, float] = {}
     tlock = threading.Lock()
     dotnet_env = _dotnet_env(cfg) if need_dotnet else None
-    need_native = want_import or want_smoke
 
     def _phase1_build_chain() -> None:
         if want_restore:
@@ -1502,7 +1616,7 @@ def run_check(
         phase1_tasks.append(("doctor", lambda: _record_timing(timings, tlock, "doctor", lambda: run_doctor(cfg))))
     if want_restore or post_restore_steps or want_build:
         phase1_tasks.append(("build-chain", _phase1_build_chain))
-    phase1_workers = min(max(2, development.effective_cpu_count()), max(1, len(phase1_tasks)), 8)
+    phase1_workers = min(max(2, development.effective_cpu_count()), max(1, len(phase1_tasks)), 6)
     if phase1_tasks:
         development.run_parallel_tasks(phase1_tasks, max_workers=phase1_workers)
 
@@ -1530,12 +1644,12 @@ def run_check(
     phase2_results = development.run_parallel_tasks(phase2_tasks, max_workers=max(1, len(phase2_tasks))) if phase2_tasks else {}
     binary: Path | None = phase2_results.get("native-debug-build")
 
-    # Phase 3: overlap Release vstest with godot-import -> godot-smoke (reusing single Debug preflight).
+    # Phase 3: overlap Release vstest with godot-import -> parallel smoke variants & post-import hooks.
     phase3_tasks: list[tuple[str, Any]] = []
     if want_test:
         assert dotnet_env is not None
         phase3_tasks.append(
-            ("rule-tests", lambda: _record_timing(timings, tlock, "rule-tests", lambda: _run_release_tests_vstest(cfg, dotnet_env[0], dotnet_env[1], timeout)))
+            ("rule-tests", lambda: _record_timing(timings, tlock, "rule-tests", lambda: _run_release_tests_vstest(cfg, dotnet_env[0], dotnet_env[1], timeout, test_filter=test_filter)))
         )
     if need_native:
         assert dotnet_env is not None and binary is not None
@@ -1557,14 +1671,34 @@ def run_check(
                             ignore_error_patterns=(export_mod.EXPORT_DUMMY_TEXTURE_LEAK,),
                         ),
                     )
+                post_import_list: list[tuple[str, Any]] = []
                 if want_smoke:
-                    def _run_headless_smoke() -> None:
-                        cmd = [*development.native_args(binary, game_dir, headless=True), "--", "--smoke"]
-                        with tempfile.TemporaryDirectory(prefix=f"{cfg.project.cache_namespace}-smoke-") as scratch:
-                            isolated = dict(native_env, XDG_DATA_HOME=scratch, APPDATA=scratch)
-                            execute(cfg, cmd, isolated, "godot-smoke", timeout, native=True, require_marker=True)
+                    variants = tuple(smoke_variants) if smoke_variants is not None else (("godot-smoke", ("--smoke",)),)
+                    for smoke_label, user_args in variants:
+                        def _make_smoke_runner(lbl: str, uargs: tuple[str, ...]) -> Callable[[], None]:
+                            def _run_headless_smoke() -> None:
+                                cmd = [
+                                    *development.native_args(binary, game_dir, headless=True),
+                                    *smoke_engine_args,
+                                    "--",
+                                    *uargs,
+                                ]
+                                with tempfile.TemporaryDirectory(prefix=f"{cfg.project.cache_namespace}-smoke-") as scratch:
+                                    isolated = dict(native_env, XDG_DATA_HOME=scratch, APPDATA=scratch)
+                                    execute(cfg, cmd, isolated, lbl, timeout, native=True, require_marker=True)
 
-                    _record_timing(timings, tlock, "godot-smoke", _run_headless_smoke)
+                            return lambda: _record_timing(timings, tlock, lbl, _run_headless_smoke)
+
+                        post_import_list.append((smoke_label, _make_smoke_runner(smoke_label, tuple(user_args))))
+                for task_name, task_fn in post_import_tasks:
+                    post_import_list.append(
+                        (task_name, lambda n=task_name, f=task_fn: _record_timing(timings, tlock, n, lambda: f(binary, native_env)))
+                    )
+                if len(post_import_list) == 1:
+                    post_import_list[0][1]()
+                elif len(post_import_list) > 1:
+                    post_workers = min(max(2, development.effective_cpu_count() - (1 if want_test else 0)), len(post_import_list))
+                    development.run_parallel_tasks(post_import_list, max_workers=post_workers)
 
         phase3_tasks.append(("native-suite", _native_suite))
 
