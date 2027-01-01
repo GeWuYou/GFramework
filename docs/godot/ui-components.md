@@ -369,6 +369,8 @@ public sealed partial class ExampleModal : Control
 
 - **Close & dispose ownership**: Pair `GodotModalShell.OnOpen()` and `OnClose()` to capture/restore focus and push/remove only the `UiModalStackCoordinator` entry owned by that shell. Call `_shell.Dispose()` on permanent teardown of one-shot views; retained modals only need `OnClose()` because `UiSubscriptionScope.BindToTreeLifecycle` detaches on `TreeExiting` and rebinds on `TreeEntered`.
 - **Zero-allocation HUD updates**: Keep pure C# deterministic simulation models free of `BindableProperty<T>`; push snapshot tuples into `UiDirtySlot<T>.Update(...)` and call `_dirty.InvalidateAll()` once on locale or text-scale changes.
+- **Composable settings & slow-state bindings**: Use `GodotSettingsModal` (backed by `GodotModalShell`, `SegmentedChoiceBar`, `InlineConfirmButtonController`, `SettingsShellCloseCoordinator`, and `SettingsShellOperationTracker`) for multi-tab settings screens without writing modal shell boilerplate. For slow meta/settings state, chain `scope.Bind(...)`, `scope.BindSelected(store, selector, ...)`, `scope.BindTwoWay(...)`, and `scope.BindLocalizedText(...)` on `UiSubscriptionScope`, or connect native Godot signals with `node.OnSignal(...).ToDisposable(...)`.
+- **Craft widgets & Acceptance audits**: Use `CollapsibleSectionDrawer.Create(...)`, `HoverCardHost` + `HudAvoidRectRegistry`, `GodotUiMotionTokens`, and `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` for responsive craft controls, and run `UiBorderAuditProbe`, `ModalTightnessAudit`, and `FormWidthAudit` from `GFramework.Godot.Acceptance` inside smoke checks.
 
 ## Common pitfalls {#pitfalls}
 

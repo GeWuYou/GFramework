@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 425 |
+| Documented Types | 450 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -47,8 +47,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 106 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 33 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 123 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 41 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -2157,6 +2157,7 @@ Explicitly attach a subscription lifetime to a Godot node's current tree members
 | --- | --- | --- |
 | Constructor | `SignalBuilder(GodotObject target, StringName signal)` | — |
 | Method | `GodotObject End()` | — |
+| Method | `IDisposable ToDisposable(Callable callable, GodotObject.ConnectFlags? flags)` | — |
 | Method | `SignalBuilder To(Callable callable, GodotObject.ConnectFlags? flags)` | — |
 | Method | `SignalBuilder ToAndCall(Callable callable, GodotObject.ConnectFlags? flags, params Variant[] args)` | — |
 | Method | `SignalBuilder WithFlags(GodotObject.ConnectFlags flags)` | — |
@@ -4743,6 +4744,71 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 ## `GFramework.Godot.UI` {#ns-gframework-godot-ui}
 
+### `CollapsibleSectionDrawer` {#type-gframework-godot-ui-collapsiblesectiondrawer}
+
+`public sealed class CollapsibleSectionDrawer`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CollapsibleSectionDrawer()` | — |
+| Property | `bool IsExpanded { get; }` | — |
+| Property | `Button HeaderButton { get; }` | — |
+| Property | `VBoxContainer Body { get; }` | — |
+| Method | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | — |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void SetExpanded(bool expanded, bool animate)` | — |
+| Method | `void SetTitle(string title)` | — |
+| Method | `void Toggle()` | — |
+| Event | `event EventHandler? ExpandedChanged` | — |
+
+### `CollapsibleSectionDrawer.MethodName` {#type-gframework-godot-ui-collapsiblesectiondrawer-methodname}
+
+`public class CollapsibleSectionDrawer.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName BuildNodes` | Cached name for the 'BuildNodes' method. |
+| Field | `static readonly StringName Create` | Cached name for the 'Create' method. |
+| Field | `static readonly StringName SetExpanded` | Cached name for the 'SetExpanded' method. |
+| Field | `static readonly StringName SetTitle` | Cached name for the 'SetTitle' method. |
+| Field | `static readonly StringName Toggle` | Cached name for the 'Toggle' method. |
+| Field | `static readonly StringName UpdateHeaderText` | Cached name for the 'UpdateHeaderText' method. |
+
+### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
+
+`public class CollapsibleSectionDrawer.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _activeTween` | Cached name for the '_activeTween' field. |
+| Field | `static readonly StringName _body` | Cached name for the '_body' field. |
+| Field | `static readonly StringName _clipHost` | Cached name for the '_clipHost' field. |
+| Field | `static readonly StringName _expanded` | Cached name for the '_expanded' field. |
+| Field | `static readonly StringName _headerButton` | Cached name for the '_headerButton' field. |
+| Field | `static readonly StringName _title` | Cached name for the '_title' field. |
+| Field | `static readonly StringName Body` | Cached name for the 'Body' property. |
+| Field | `static readonly StringName HeaderButton` | Cached name for the 'HeaderButton' property. |
+| Field | `static readonly StringName IsExpanded` | Cached name for the 'IsExpanded' property. |
+
+### `CollapsibleSectionDrawer.SignalName` {#type-gframework-godot-ui-collapsiblesectiondrawer-signalname}
+
+`public class CollapsibleSectionDrawer.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
 ### `ConfirmDialogArgs` {#type-gframework-godot-ui-confirmdialogargs}
 
 `public sealed class ConfirmDialogArgs`
@@ -5105,7 +5171,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `TControl? SelectRestorableFocusTarget<TControl>(TControl? previousOwner, IEnumerable<TControl>? fallbackControls, IEnumerable<TControl>? sceneHudControls, Func<TControl, bool> canFocus)` | — |
 | Method | `void EnableHorizontalFocusChain(IReadOnlyList<Control> controls, bool wrap)` | — |
 | Method | `void EnableVerticalFocusChain(IReadOnlyList<Control> controls, bool wrap)` | — |
+| Method | `void WireFocusColumn(IReadOnlyList<Control> controls, bool wrap)` | — |
+| Method | `void WireFocusRow(IReadOnlyList<Control> controls, bool wrap)` | — |
 | Method | `void WireHorizontalTabsAndFooter(IReadOnlyList<Control> tabs, IReadOnlyList<Control> footerButtons, IReadOnlyList<Control>? bodyControls, bool wrapHorizontal)` | — |
+| Method | `void WireTabPageBridge(IReadOnlyList<Control> tabs, IReadOnlyList<Control>? pageControls, IReadOnlyList<Control> footerButtons, bool wrapHorizontal)` | — |
 | Method | `void WireVerticalActionsAndFooter(IReadOnlyList<Control> actions, IReadOnlyList<Control> footerButtons, bool wrapVertical, bool wrapFooterHorizontal)` | — |
 
 ### `GodotFpsOverlay` {#type-gframework-godot-ui-godotfpsoverlay}
@@ -6079,6 +6148,27 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Tween.EaseType Ease { get; init; }` | — |
 | Property | `Tween.TransitionType Transition { get; init; }` | — |
 
+### `GodotUiMotionTokens` {#type-gframework-godot-ui-godotuimotiontokens}
+
+`public static class GodotUiMotionTokens`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `const double DrawerCollapseDurationSeconds` | — |
+| Field | `const double DrawerExpandDurationSeconds` | — |
+| Field | `const double EntranceDurationSeconds` | — |
+| Field | `const double HoverDurationSeconds` | — |
+| Field | `const double PopupDurationSeconds` | — |
+| Field | `const double PressDurationSeconds` | — |
+| Field | `const double PulseHighlightDurationSeconds` | — |
+| Field | `const double StaggerStepSeconds` | — |
+| Field | `const float HoverCardHideGraceSeconds` | — |
+| Field | `const float HoverCardShowDelaySeconds` | — |
+| Field | `const float PopupInitialScale` | — |
+| Field | `const Tween.EaseType StandardEase` | — |
+| Field | `const Tween.TransitionType PopupTransition` | — |
+| Field | `const Tween.TransitionType StandardTransition` | — |
+
 ### `GodotUiRegistrationExtensions` {#type-gframework-godot-ui-godotuiregistrationextensions}
 
 `public static class GodotUiRegistrationExtensions`
@@ -6282,6 +6372,93 @@ Owns a Godot Control instance and preserves its authored input settings across a
 | Method | `void SetActive(bool active)` | Inherited documentation. |
 | Method | `void SetVisible(bool visible)` | Inherited documentation. |
 
+### `HoverCardDelayController` {#type-gframework-godot-ui-hovercarddelaycontroller}
+
+`public sealed class HoverCardDelayController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `HoverCardDelayController(float showDelaySeconds, float hideGraceSeconds)` | — |
+| Property | `bool IsVisible { get; }` | — |
+| Property | `float HideGraceSeconds { get; }` | — |
+| Property | `float ShowDelaySeconds { get; }` | — |
+| Property | `string? ActiveKey { get; }` | — |
+| Property | `string? PendingKey { get; }` | — |
+| Method | `bool HideImmediately()` | — |
+| Method | `bool OnTriggerEnter(string key)` | — |
+| Method | `bool Step(float deltaSeconds)` | — |
+| Method | `void OnTriggerLeave(string key)` | — |
+| Method | `void SetPointerInsideCard(bool inside)` | — |
+
+### `HoverCardHost` {#type-gframework-godot-ui-hovercardhost}
+
+`public sealed class HoverCardHost`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `HoverCardHost()` | — |
+| Constructor | `HoverCardHost(float showDelaySeconds, float hideGraceSeconds)` | — |
+| Property | `HoverCardDelayController DelayController { get; }` | — |
+| Property | `HudAvoidRectRegistry? AvoidRegistry { get; set; }` | — |
+| Method | `IDisposable AttachTrigger(Control trigger, string cardKey, Action populateContent)` | — |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void HideCardNow()` | — |
+
+### `HoverCardHost.MethodName` {#type-gframework-godot-ui-hovercardhost-methodname}
+
+`public class HoverCardHost.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ApplyHudAvoidanceIfConfigured` | Cached name for the 'ApplyHudAvoidanceIfConfigured' method. |
+| Field | `static readonly StringName ApplyVisibilityFromController` | Cached name for the 'ApplyVisibilityFromController' method. |
+| Field | `static readonly StringName HideCardNow` | Cached name for the 'HideCardNow' method. |
+| Field | `static readonly StringName OnCardMouseEntered` | Cached name for the 'OnCardMouseEntered' method. |
+| Field | `static readonly StringName OnCardMouseExited` | Cached name for the 'OnCardMouseExited' method. |
+
+### `HoverCardHost.PropertyName` {#type-gframework-godot-ui-hovercardhost-propertyname}
+
+`public class HoverCardHost.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+
+### `HoverCardHost.SignalName` {#type-gframework-godot-ui-hovercardhost-signalname}
+
+`public class HoverCardHost.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `HudAvoidRectRegistry` {#type-gframework-godot-ui-hudavoidrectregistry}
+
+`public sealed class HudAvoidRectRegistry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `HudAvoidRectRegistry()` | — |
+| Property | `int Count { get; }` | — |
+| Method | `bool Unregister(string regionId)` | — |
+| Method | `IReadOnlyList<Rect2> CollectActiveRects()` | — |
+| Method | `Rect2 ResolveAvoidedRect(Rect2 candidate, Rect2 viewportRect, float margin)` | — |
+| Method | `void Clear()` | — |
+| Method | `void Register(string regionId, Func<Rect2?> rectProvider)` | — |
+| Method | `void SetRect(string regionId, Rect2 rect)` | — |
+
 ### `IGodotUiActivation` {#type-gframework-godot-ui-igodotuiactivation}
 
 `public interface IGodotUiActivation`
@@ -6311,6 +6488,22 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | --- | --- | --- |
 | Method | `Task CloseAsync(CancellationToken cancellationToken)` | Unsubscribes business events before the host detaches the scene. Returns: Cleanup completion. |
 | Method | `Task OpenAsync(CancellationToken cancellationToken)` | Prepares a mounted, hidden scene. Subscribe to business events here. Returns: Preparation completion. |
+
+### `InlineConfirmButtonController` {#type-gframework-godot-ui-inlineconfirmbuttoncontroller}
+
+`public sealed class InlineConfirmButtonController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InlineConfirmButtonController(float confirmWindowSeconds)` | — |
+| Property | `bool IsArmed { get; }` | — |
+| Property | `float ConfirmWindowSeconds { get; }` | — |
+| Property | `float RemainingSeconds { get; }` | — |
+| Method | `bool ConfirmOrArm()` | — |
+| Method | `bool Step(float deltaSeconds)` | — |
+| Method | `void Arm()` | — |
+| Method | `void Reset()` | — |
+| Event | `event EventHandler? StateChanged` | — |
 
 ### `ModalWidthTier` {#type-gframework-godot-ui-modalwidthtier}
 
@@ -6397,6 +6590,69 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `int ComputeMaxPopupHeight(float viewportHeight, float viewportRatio, float maxHeightPx)` | — |
 | Method | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | — |
 | Method | `void SyncSelectedItemTooltip(OptionButton option)` | — |
+
+### `SegmentedChoiceBar` {#type-gframework-godot-ui-segmentedchoicebar}
+
+`public sealed class SegmentedChoiceBar`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SegmentedChoiceBar()` | — |
+| Constructor | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment)` | — |
+| Property | `int ActiveIndex { get; }` | — |
+| Property | `int ChoiceCount { get; }` | — |
+| Property | `IReadOnlyList<Button> Buttons { get; }` | — |
+| Property | `StringName? ItemVariation { get; set; }` | — |
+| Property | `Vector2 MinButtonSize { get; set; }` | — |
+| Method | `Button AddChoice(string choiceId, string title, string? nodeName)` | — |
+| Method | `void ClearChoices()` | — |
+| Method | `void SetAllDisabled(bool disabled)` | — |
+| Method | `void SetChoiceDirty(string choiceId, bool isDirty)` | — |
+| Method | `void SetChoiceTitle(int index, string title)` | — |
+| Method | `void SetSelectedIndex(int index)` | — |
+| Event | `event EventHandler? ChoiceSelected` | — |
+
+### `SegmentedChoiceBar.MethodName` {#type-gframework-godot-ui-segmentedchoicebar-methodname}
+
+`public class SegmentedChoiceBar.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName AddChoice` | Cached name for the 'AddChoice' method. |
+| Field | `static readonly StringName ClearChoices` | Cached name for the 'ClearChoices' method. |
+| Field | `static readonly StringName OnButtonPressed` | Cached name for the 'OnButtonPressed' method. |
+| Field | `static readonly StringName SetAllDisabled` | Cached name for the 'SetAllDisabled' method. |
+| Field | `static readonly StringName SetChoiceDirty` | Cached name for the 'SetChoiceDirty' method. |
+| Field | `static readonly StringName SetChoiceTitle` | Cached name for the 'SetChoiceTitle' method. |
+| Field | `static readonly StringName SetSelectedIndex` | Cached name for the 'SetSelectedIndex' method. |
+
+### `SegmentedChoiceBar.PropertyName` {#type-gframework-godot-ui-segmentedchoicebar-propertyname}
+
+`public class SegmentedChoiceBar.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _activeIndex` | Cached name for the '_activeIndex' field. |
+| Field | `static readonly StringName ActiveIndex` | Cached name for the 'ActiveIndex' property. |
+| Field | `static readonly StringName ChoiceCount` | Cached name for the 'ChoiceCount' property. |
+| Field | `static readonly StringName ItemVariation` | Cached name for the 'ItemVariation' property. |
+| Field | `static readonly StringName MinButtonSize` | Cached name for the 'MinButtonSize' property. |
+
+### `SegmentedChoiceBar.SignalName` {#type-gframework-godot-ui-segmentedchoicebar-signalname}
+
+`public class SegmentedChoiceBar.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
 
 ### `ToastAlignment` {#type-gframework-godot-ui-toastalignment}
 
@@ -6609,6 +6865,23 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `void Dispose()` | Inherited documentation. |
 | Event | `event EventHandler? StackChanged` | — |
 
+### `UiReactiveBindingExtensions` {#type-gframework-godot-ui-uireactivebindingextensions}
+
+`public static class UiReactiveBindingExtensions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `UiSubscriptionScope Bind<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Action<T> onValue)` | — |
+| Method | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Button button, string key)` | — |
+| Method | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Label label, string key)` | — |
+| Method | `UiSubscriptionScope BindLocalizedTooltip(UiSubscriptionScope scope, ILocalizationService localization, Control control, string key)` | — |
+| Method | `UiSubscriptionScope BindSelected<TState, TSlice>(UiSubscriptionScope scope, IReadonlyStore<TState> store, Func<TState, TSlice> selector, Action<TSlice> onChanged, IEqualityComparer<TSlice>? comparer)` | — |
+| Method | `UiSubscriptionScope BindText<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Label label, Func<T, string>? formatter)` | — |
+| Method | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<bool> property, BaseButton toggle)` | — |
+| Method | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<double> property, Range range)` | — |
+| Method | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<float> property, Range range)` | — |
+| Method | `UiSubscriptionScope BindVisible(UiSubscriptionScope scope, IReadonlyBindableProperty<bool> property, CanvasItem item, bool invert)` | — |
+
 ### `UiSafeScroll` {#type-gframework-godot-ui-uisafescroll}
 
 `public sealed class UiSafeScroll`
@@ -6670,6 +6943,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `UiSubscriptionScope Add(IDisposable handle)` | — |
 | Method | `UiSubscriptionScope AddAction(Action unsubscribe)` | — |
 | Method | `UiSubscriptionScope AddRebindable(Func<IDisposable> subscribeFactory)` | — |
+| Method | `UiSubscriptionScope AddRebindableAction(Action subscribe, Action unsubscribe)` | — |
 | Method | `UiSubscriptionScope Attach(Node node)` | — |
 | Method | `UiSubscriptionScope BindToTreeLifecycle(Node node)` | — |
 | Method | `UiSubscriptionScope OnViewportResized(Control control, Action onResized)` | — |
@@ -6832,6 +7106,193 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string? ThemeTypeVariation { get; init; }` | — |
 | Property | `Vector2? BindingButtonMinSize { get; init; }` | — |
 | Property | `Vector2? ResetButtonMinSize { get; init; }` | — |
+
+### `GodotSettingsModal` {#type-gframework-godot-ui-settings-godotsettingsmodal}
+
+`public sealed class GodotSettingsModal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsModal()` | — |
+| Constructor | `GodotSettingsModal(GodotSettingsModalSpec? spec, GodotSettingsModalTexts? texts)` | — |
+| Property | `bool HasUnsavedChanges { get; }` | — |
+| Property | `bool IsOpen { get; }` | — |
+| Property | `Button? ApplyButton { get; }` | — |
+| Property | `Button? CloseButton { get; }` | — |
+| Property | `Button? ResetAllButton { get; }` | — |
+| Property | `Func<CancellationToken, Task<UiOperationResult>>? CloseRouteAsync { get; set; }` | — |
+| Property | `Func<CancellationToken, Task>? ResetAllOverrideAsync { get; set; }` | — |
+| Property | `Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync { get; set; }` | — |
+| Property | `GodotModalShell? Shell { get; }` | — |
+| Property | `int ActiveTabIndex { get; }` | — |
+| Property | `int TabCount { get; }` | — |
+| Property | `PanelContainer? Card { get; }` | — |
+| Property | `SegmentedChoiceBar? TabBar { get; }` | — |
+| Property | `SettingsRowFactory RowFactory { get; }` | — |
+| Property | `SettingsShellController Controller { get; }` | — |
+| Property | `Task PendingOperationTask { get; }` | — |
+| Method | `bool UnregisterSection(string sectionId)` | — |
+| Method | `Control? GetInitialFocusControl()` | Inherited documentation. |
+| Method | `Task CloseAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task OpenAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Notification(int what)` | Inherited documentation. |
+| Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | — |
+| Method | `void RefreshAll()` | — |
+| Method | `void RefreshLocalizedTexts()` | — |
+| Method | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | — |
+| Method | `void RegisterSection(IGameSettingsSection section)` | — |
+| Method | `void SelectTab(int index)` | — |
+| Method | `void SetNextCloseRevertDraft(bool revertDraft)` | — |
+| Method | `void SetTexts(GodotSettingsModalTexts texts)` | — |
+| Event | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | — |
+| Event | `event EventHandler? Closed` | — |
+| Event | `event EventHandler? CloseRequested` | — |
+| Event | `event EventHandler? Opened` | — |
+
+### `GodotSettingsModal.MethodName` {#type-gframework-godot-ui-settings-godotsettingsmodal-methodname}
+
+`public class GodotSettingsModal.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
+| Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName AttachAudioIfConfigured` | Cached name for the 'AttachAudioIfConfigured' method. |
+| Field | `static readonly StringName BuildFooter` | Cached name for the 'BuildFooter' method. |
+| Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
+| Field | `static readonly StringName CancelPendingCloseAndResetObservedTask` | Cached name for the 'CancelPendingCloseAndResetObservedTask' method. |
+| Field | `static readonly StringName CancelUnsavedDialog` | Cached name for the 'CancelUnsavedDialog' method. |
+| Field | `static readonly StringName ClampLayoutToViewport` | Cached name for the 'ClampLayoutToViewport' method. |
+| Field | `static readonly StringName Dispose` | Cached name for the 'Dispose' method. |
+| Field | `static readonly StringName EnsureSectionPagesBuiltIfEager` | Cached name for the 'EnsureSectionPagesBuiltIfEager' method. |
+| Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
+| Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
+| Field | `static readonly StringName OnClosePressed` | Cached name for the 'OnClosePressed' method. |
+| Field | `static readonly StringName OnResetAllPressed` | Cached name for the 'OnResetAllPressed' method. |
+| Field | `static readonly StringName OnRevertPressed` | Cached name for the 'OnRevertPressed' method. |
+| Field | `static readonly StringName PermanentCleanup` | Cached name for the 'PermanentCleanup' method. |
+| Field | `static readonly StringName PlayCue` | Cached name for the 'PlayCue' method. |
+| Field | `static readonly StringName RaiseCloseRequested` | Cached name for the 'RaiseCloseRequested' method. |
+| Field | `static readonly StringName RebuildTabs` | Cached name for the 'RebuildTabs' method. |
+| Field | `static readonly StringName RefreshAll` | Cached name for the 'RefreshAll' method. |
+| Field | `static readonly StringName RefreshChromeTexts` | Cached name for the 'RefreshChromeTexts' method. |
+| Field | `static readonly StringName RefreshLocalizedTexts` | Cached name for the 'RefreshLocalizedTexts' method. |
+| Field | `static readonly StringName RefreshResetButtonPresentation` | Cached name for the 'RefreshResetButtonPresentation' method. |
+| Field | `static readonly StringName SelectTab` | Cached name for the 'SelectTab' method. |
+| Field | `static readonly StringName SetNextCloseRevertDraft` | Cached name for the 'SetNextCloseRevertDraft' method. |
+| Field | `static readonly StringName SyncVisualState` | Cached name for the 'SyncVisualState' method. |
+| Field | `static readonly StringName UnregisterSection` | Cached name for the 'UnregisterSection' method. |
+| Field | `static readonly StringName UnwireSignalsAndEvents` | Cached name for the 'UnwireSignalsAndEvents' method. |
+| Field | `static readonly StringName UpdateControlStates` | Cached name for the 'UpdateControlStates' method. |
+| Field | `static readonly StringName WireSignalsAndEvents` | Cached name for the 'WireSignalsAndEvents' method. |
+| Field | `static readonly StringName WireTabAndFooterFocus` | Cached name for the 'WireTabAndFooterFocus' method. |
+
+### `GodotSettingsModal.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsmodal-propertyname}
+
+`public class GodotSettingsModal.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
+| Field | `static readonly StringName _bodyPanel` | Cached name for the '_bodyPanel' field. |
+| Field | `static readonly StringName _closeButton` | Cached name for the '_closeButton' field. |
+| Field | `static readonly StringName _inSyncCancelDispatch` | Cached name for the '_inSyncCancelDispatch' field. |
+| Field | `static readonly StringName _invokingCloseRequested` | Cached name for the '_invokingCloseRequested' field. |
+| Field | `static readonly StringName _resetAllButton` | Cached name for the '_resetAllButton' field. |
+| Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
+| Field | `static readonly StringName _revertDraftOnClose` | Cached name for the '_revertDraftOnClose' field. |
+| Field | `static readonly StringName _tabBar` | Cached name for the '_tabBar' field. |
+| Field | `static readonly StringName _titleLabel` | Cached name for the '_titleLabel' field. |
+| Field | `static readonly StringName ActiveTabIndex` | Cached name for the 'ActiveTabIndex' property. |
+| Field | `static readonly StringName ApplyButton` | Cached name for the 'ApplyButton' property. |
+| Field | `static readonly StringName Card` | Cached name for the 'Card' property. |
+| Field | `static readonly StringName CloseButton` | Cached name for the 'CloseButton' property. |
+| Field | `static readonly StringName HasUnsavedChanges` | Cached name for the 'HasUnsavedChanges' property. |
+| Field | `static readonly StringName IsOpen` | Cached name for the 'IsOpen' property. |
+| Field | `static readonly StringName ResetAllButton` | Cached name for the 'ResetAllButton' property. |
+| Field | `static readonly StringName TabBar` | Cached name for the 'TabBar' property. |
+| Field | `static readonly StringName TabCount` | Cached name for the 'TabCount' property. |
+
+### `GodotSettingsModal.SignalName` {#type-gframework-godot-ui-settings-godotsettingsmodal-signalname}
+
+`public class GodotSettingsModal.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `GodotSettingsModalSpec` {#type-gframework-godot-ui-settings-godotsettingsmodalspec}
+
+`public sealed class GodotSettingsModalSpec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder)` | — |
+| Property | `Action<HBoxContainer>? FooterExtraSlotBuilder { get; init; }` | — |
+| Property | `Action<VBoxContainer>? HeaderSlotBuilder { get; init; }` | — |
+| Property | `bool AnimateEntrance { get; init; }` | — |
+| Property | `bool CaptureAndRestoreFocus { get; init; }` | — |
+| Property | `bool EagerBuildSectionPages { get; init; }` | — |
+| Property | `bool RevertUnsavedChangesOnCancel { get; init; }` | — |
+| Property | `bool ShowBackdropScrim { get; init; }` | — |
+| Property | `bool ShowResetAllButton { get; init; }` | — |
+| Property | `bool ShowRevertButton { get; init; }` | — |
+| Property | `float BodyReservedHeight { get; init; }` | — |
+| Property | `float MinBodyHeight { get; init; }` | — |
+| Property | `float ResetConfirmWindowSeconds { get; init; }` | — |
+| Property | `float ViewportMargin { get; init; }` | — |
+| Property | `Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory { get; init; }` | — |
+| Property | `IAudioCuePlayer? AudioCuePlayer { get; init; }` | — |
+| Property | `PauseGroup? PauseGroup { get; init; }` | — |
+| Property | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | — |
+| Property | `string? BackCueId { get; init; }` | — |
+| Property | `string? ClickCueId { get; init; }` | — |
+| Property | `string? ModalId { get; init; }` | — |
+| Property | `StringName? BodyPanelVariation { get; init; }` | — |
+| Property | `StringName? DangerButtonVariation { get; init; }` | — |
+| Property | `StringName? FooterVariation { get; init; }` | — |
+| Property | `StringName? PageMarginVariation { get; init; }` | — |
+| Property | `StringName? PanelVariation { get; init; }` | — |
+| Property | `StringName? PrimaryButtonVariation { get; init; }` | — |
+| Property | `StringName? RootBoxVariation { get; init; }` | — |
+| Property | `StringName? SecondaryButtonVariation { get; init; }` | — |
+| Property | `StringName? TabBarVariation { get; init; }` | — |
+| Property | `StringName? TabButtonVariation { get; init; }` | — |
+| Property | `StringName? TitleVariation { get; init; }` | — |
+| Property | `Vector2? IdealCardSize { get; init; }` | — |
+| Property | `Vector2? MinCardSize { get; init; }` | — |
+
+### `GodotSettingsModalTexts` {#type-gframework-godot-ui-settings-godotsettingsmodaltexts}
+
+`public sealed class GodotSettingsModalTexts`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsModalTexts(Func<string>? Title, Func<string>? ResetAll, Func<string>? ResetAllConfirm, Func<string>? Revert, Func<string>? Apply, Func<string>? Close, Func<ConfirmDialogArgs>? UnsavedConfirmArgs)` | — |
+| Property | `Func<ConfirmDialogArgs>? UnsavedConfirmArgs { get; init; }` | — |
+| Property | `Func<string>? Apply { get; init; }` | — |
+| Property | `Func<string>? Close { get; init; }` | — |
+| Property | `Func<string>? ResetAll { get; init; }` | — |
+| Property | `Func<string>? ResetAllConfirm { get; init; }` | — |
+| Property | `Func<string>? Revert { get; init; }` | — |
+| Property | `Func<string>? Title { get; init; }` | — |
 
 ### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
 
@@ -7206,6 +7667,19 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `const int Network` | — |
 | Field | `const int Video` | — |
 
+### `SettingsShellCloseCoordinator` {#type-gframework-godot-ui-settings-settingsshellclosecoordinator}
+
+`public sealed class SettingsShellCloseCoordinator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsShellCloseCoordinator()` | — |
+| Property | `bool IsCloseConfirmationPending { get; }` | — |
+| Method | `Task<bool> EvaluateCancelActionCoreAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, CancellationToken cancellationToken, bool skipCancelInputCheck, Func<bool>? shouldCommitDecision, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | — |
+| Method | `Task<bool> HandleCancelActionAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, Action<Func<CancellationToken, Task<bool>>> scheduleDetachedClose, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | — |
+| Method | `Task<bool> RequestCloseAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, CancellationToken cancellationToken, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | — |
+| Method | `void CancelPendingClose()` | — |
+
 ### `SettingsShellController` {#type-gframework-godot-ui-settings-settingsshellcontroller}
 
 `public sealed class SettingsShellController`
@@ -7255,6 +7729,22 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `SettingsShellOperationFailedEventArgs(string operationName, Exception exception)` | — |
 | Property | `Exception Exception { get; }` | — |
 | Property | `string OperationName { get; }` | — |
+
+### `SettingsShellOperationTracker` {#type-gframework-godot-ui-settings-settingsshelloperationtracker}
+
+`public sealed class SettingsShellOperationTracker`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsShellOperationTracker()` | — |
+| Property | `bool IsClosing { get; }` | — |
+| Property | `bool IsOperationPending { get; }` | — |
+| Property | `Task PendingOperationTask { get; }` | — |
+| Method | `Task CancelAndDrainAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<TResult> TrackAsync<TResult>(Func<CancellationToken, Task<TResult>> work, CancellationToken externalToken)` | — |
+| Method | `void BeginSession()` | — |
+| Method | `void CancelSession()` | — |
+| Method | `void Dispose()` | Inherited documentation. |
 
 ### `SettingsSliderRowSpec` {#type-gframework-godot-ui-settings-settingssliderrowspec}
 

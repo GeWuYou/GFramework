@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Acceptance` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 35 |
+| 已记录类型数 | 38 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-acceptance)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 35 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 38 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -84,6 +84,17 @@ generated: true
 | 属性 | `float AspectRatio { get; init; }` | 浮层宽高的较大边与较小边之比（`>= 1`；非法尺寸为 `0`）。 |
 | 属性 | `float BlankRatio { get; init; }` | 浮层内部未被内容矩形覆盖的留白面积占比（`[0, 1]`）。 |
 | 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | 检测到的几何异常问题列表。 |
+
+### `FormWidthAudit` {#type-gframework-godot-acceptance-formwidthaudit}
+
+`public static class FormWidthAudit`
+
+表单行宽度预算审计探针：检测设置页或配置表单中的标签被压扁、下拉框/控件失控横向撑宽或行内容溢出父容器的问题。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | 纯托管校验单条两列表单行的标签宽度、右侧控件宽度占比与行宽溢出情况。 返回：发现的所有表单行宽度预算问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | 扫描场景子树内全部两列表单 `HBoxContainer` 行，校验标签与控件宽度预算。 返回：发现的所有表单宽度问题列表。 |
 
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
@@ -464,6 +475,17 @@ generated: true
 | 方法 | `bool Has(string flag)` | 检查命令行参数中是否精确包含指定标志。 返回：包含时返回 `true`。 |
 | 方法 | `string? Value(string flag)` | 读取紧跟在指定标志之后的非标志参数值；不存在或缺失值时返回 `null`。 返回：参数值或 `null`。 |
 
+### `ModalTightnessAudit` {#type-gframework-godot-acceptance-modaltightnessaudit}
+
+`public static class ModalTightnessAudit`
+
+模态卡片紧致度与视口安全边距审计探针： 检测弹窗在 `720p + ExtraLarge` / `1280×800` 等紧凑视口下是否溢出、贴边过紧或出现过大空白浪费。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | 纯托管评估单个模态卡片的视口边距、越界裁切与内容留白占比。 返回：发现的所有紧致度或越界问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
+
 ### `UiAuditManifest` {#type-gframework-godot-acceptance-uiauditmanifest}
 
 `public sealed class UiAuditManifest`
@@ -556,6 +578,17 @@ generated: true
 | 属性 | `string ScreenId { get; init; }` | 画面稳定标识符。 |
 | 属性 | `string Title { get; init; }` | 用于人类审计报告的画面标题。 |
 | 属性 | `UiContrastSummary Contrast { get; init; }` | 画面前景与背景文字对比度汇总指标。 |
+
+### `UiBorderAuditProbe` {#type-gframework-godot-acceptance-uiborderauditprobe}
+
+`public static class UiBorderAuditProbe`
+
+统一 UI 边框、九宫格与空心聚焦环（`UIB001`–`UIB006`）运行态审计探针： 纯托管核心规则支持 NUnit 离线单元测试，场景树遍历入口可在 Godot 冒烟与视觉验收中直接调用。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | 对单个控件的边框、九宫格切片与聚焦环样式执行纯托管规则校验（覆盖亚像素边宽、九宫格坍塌与实心聚焦遮挡 `UIB006`）。 返回：发现的所有边框与九宫格问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 扫描场景子树内全部可见面板与按钮，综合检测亚像素边框、九宫格坍塌与实心聚焦框（`UIB006`）。 返回：发现的所有边框合规问题列表。 |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 

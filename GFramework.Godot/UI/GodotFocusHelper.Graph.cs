@@ -769,6 +769,122 @@ public static partial class GodotFocusHelper
         }
     }
 
+    /// <summary>
+    ///     计算顺序焦点链（<c>FocusNext</c> / <c>FocusPrevious</c>）的相邻节点配对（纯托管可测试辅助），
+    ///     使键盘 <c>Tab</c> / <c>Shift+Tab</c> 导航顺序与手柄方向焦点链保持一致。
+    /// </summary>
+    /// <typeparam name="TNode">节点抽象类型。</typeparam>
+    /// <param name="nodes">按顺序排列的节点列表。</param>
+    /// <param name="wrap">是否首尾回环连接（默认 <see langword="true" />）。</param>
+    /// <returns>包含源节点、上一焦点节点与下一焦点节点的三元组列表。</returns>
+    internal static IReadOnlyList<(TNode Node, TNode? Previous, TNode? Next)> ComputeSequentialFocusLinks<TNode>(
+        IReadOnlyList<TNode> nodes,
+        bool wrap = true)
+        where TNode : class
+    {
+        ArgumentNullException.ThrowIfNull(nodes);
+        var links = new List<(TNode Node, TNode? Previous, TNode? Next)>(nodes.Count);
+        if (nodes.Count < 2)
+        {
+            return links;
+        }
+
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var prev = i > 0 ? nodes[i - 1] : (wrap ? nodes[^1] : null);
+            var next = i + 1 < nodes.Count ? nodes[i + 1] : (wrap ? nodes[0] : null);
+            links.Add((nodes[i], prev, next));
+        }
+
+        return links;
+    }
+
+    /// <summary>
+    ///     为一组横向控件同时连接左右方向焦点链与 <c>FocusNext</c>/<c>FocusPrevious</c> 顺序焦点链。
+    /// </summary>
+    /// <param name="controls">按从左到右排列的控件列表。</param>
+    /// <param name="wrap">是否首尾回环（默认 <see langword="true" />）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusNeighbor and FocusNext/Previous NodePaths.")]
+    public static void WireFocusRow(IReadOnlyList<Control> controls, bool wrap = true)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        var valid = FilterValidControls(controls);
+        ApplyFocusEdges(ComputeHorizontalFocusChainEdges(valid, wrap));
+        ApplySequentialFocusLinks(ComputeSequentialFocusLinks(valid, wrap));
+    }
+
+    /// <summary>
+    ///     为一组纵向控件同时连接上下方向焦点链与 <c>FocusNext</c>/<c>FocusPrevious</c> 顺序焦点链。
+    /// </summary>
+    /// <param name="controls">按从上到下排列的控件列表。</param>
+    /// <param name="wrap">是否首尾回环（默认 <see langword="true" />）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusNeighbor and FocusNext/Previous NodePaths.")]
+    public static void WireFocusColumn(IReadOnlyList<Control> controls, bool wrap = true)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        var valid = FilterValidControls(controls);
+        ApplyFocusEdges(ComputeVerticalFocusChainEdges(valid, wrap));
+        ApplySequentialFocusLinks(ComputeSequentialFocusLinks(valid, wrap));
+    }
+
+    /// <summary>
+    ///     将顶部页签栏、当前页正文控件与页脚按钮桥接为统一的方向+顺序焦点图（<c>Tab</c> 与方向键一致）。
+    /// </summary>
+    /// <param name="tabs">顶部横向页签列表。</param>
+    /// <param name="pageControls">当前页纵向主体交互控件列表。</param>
+    /// <param name="footerButtons">底部横向按钮列表。</param>
+    /// <param name="wrapHorizontal">页签栏与页脚左右是否回环（默认 <see langword="true" />）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusNeighbor and FocusNext/Previous NodePaths.")]
+    public static void WireTabPageBridge(
+        IReadOnlyList<Control> tabs,
+        IReadOnlyList<Control>? pageControls,
+        IReadOnlyList<Control> footerButtons,
+        bool wrapHorizontal = true)
+    {
+        ArgumentNullException.ThrowIfNull(tabs);
+        ArgumentNullException.ThrowIfNull(footerButtons);
+        var validTabs = FilterValidControls(tabs);
+        var validPage = pageControls is null ? null : FilterValidControls(pageControls);
+        var validFooter = FilterValidControls(footerButtons);
+
+        ApplyFocusEdges(ComputeHorizontalTabsAndFooterEdges(validTabs, validPage, validFooter, wrapHorizontal));
+        var sequence = new List<Control>(validTabs.Count + (validPage?.Count ?? 0) + validFooter.Count);
+        sequence.AddRange(validTabs);
+        if (validPage is not null)
+        {
+            sequence.AddRange(validPage);
+        }
+
+        sequence.AddRange(validFooter);
+        ApplySequentialFocusLinks(ComputeSequentialFocusLinks(sequence, wrap: true));
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control FocusNext and FocusPrevious NodePaths.")]
+    private static void ApplySequentialFocusLinks(
+        IReadOnlyList<(Control Node, Control? Previous, Control? Next)> links)
+    {
+        for (var i = 0; i < links.Count; i++)
+        {
+            var (node, previous, next) = links[i];
+            if (!GodotObject.IsInstanceValid(node))
+            {
+                continue;
+            }
+
+            if (previous is not null && GodotObject.IsInstanceValid(previous) &&
+                TryResolveFocusPath(node, previous, out var prevPath))
+            {
+                node.FocusPrevious = prevPath;
+            }
+
+            if (next is not null && GodotObject.IsInstanceValid(next) &&
+                TryResolveFocusPath(node, next, out var nextPath))
+            {
+                node.FocusNext = nextPath;
+            }
+        }
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Manages live Godot Control FocusEntered signal lifecycle.")]
     private sealed class FocusScrollControlTrackingHandle : IDisposable
     {

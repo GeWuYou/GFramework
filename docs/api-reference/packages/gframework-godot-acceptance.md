@@ -17,7 +17,7 @@ Runtime acceptance harness, dev script runner, UI readability probe, and debug c
 | Assembly | `GFramework.Godot.Acceptance` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 35 |
+| Documented Types | 38 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-acceptance) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 35 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 38 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -78,6 +78,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float AspectRatio { get; init; }` | — |
 | Property | `float BlankRatio { get; init; }` | — |
 | Property | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
+
+### `FormWidthAudit` {#type-gframework-godot-acceptance-formwidthaudit}
+
+`public static class FormWidthAudit`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | — |
 
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
@@ -428,6 +437,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool Has(string flag)` | — |
 | Method | `string? Value(string flag)` | — |
 
+### `ModalTightnessAudit` {#type-gframework-godot-acceptance-modaltightnessaudit}
+
+`public static class ModalTightnessAudit`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | — |
+
 ### `UiAuditManifest` {#type-gframework-godot-acceptance-uiauditmanifest}
 
 `public sealed class UiAuditManifest`
@@ -510,6 +528,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string ScreenId { get; init; }` | — |
 | Property | `string Title { get; init; }` | — |
 | Property | `UiContrastSummary Contrast { get; init; }` | — |
+
+### `UiBorderAuditProbe` {#type-gframework-godot-acceptance-uiborderauditprobe}
+
+`public static class UiBorderAuditProbe`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 
