@@ -138,9 +138,42 @@ public sealed class GodotThemeMetadataGeneratorTests
         Assert.Multiple(() =>
         {
             Assert.That(compileErrors, Is.Empty);
-            Assert.That(diagnostics.Any(static d => d.Id == "GF_GodotTheme_001"), Is.True);
+            Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_GodotTheme_001", StringComparison.Ordinal)), Is.True);
             Assert.That(generated, Does.Contain("PrimaryBtn"));
             Assert.That(generated, Does.Contain("PrimaryBtn_2"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <c>project.godot</c> 显式配置了不存在于 <c>AdditionalFiles</c> 的主题时报告 <c>GF_GodotTheme_003</c> 且不静默回退至无关主题。
+    /// </summary>
+    [Test]
+    public void Run_Should_Report_Diagnostic_When_Configured_Theme_Not_Found()
+    {
+        const string projectFile = """
+            [gui]
+            theme/custom="res://addons/custom/missing_theme.tres"
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotThemeMetadataGenerator>(
+            [("Stubs.cs", CreateGodotStubs(includeStringName: true))],
+            [
+                ("project.godot", projectFile),
+                ("presentation/unrelated_theme.tres", SampleThemeTres),
+            ],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var diagnostics = result.Results.Single().Diagnostics;
+        var generatedMap = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_GodotTheme_003", StringComparison.Ordinal)), Is.True);
+            Assert.That(generatedMap.ContainsKey("GFramework_Godot_Generated_ThemeMetadata.g.cs"), Is.False);
         });
     }
 

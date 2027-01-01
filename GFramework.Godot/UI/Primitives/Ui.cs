@@ -184,7 +184,21 @@ public static class Ui
 
         if (!string.IsNullOrEmpty(sampleTextForMinWidth))
         {
-            LockWidthToSample(label, sampleTextForMinWidth);
+            void RefreshSampleWidth()
+            {
+                if (GodotObject.IsInstanceValid(label))
+                {
+                    LockWidthToSample(label, sampleTextForMinWidth);
+                }
+            }
+
+            if (label.IsInsideTree())
+            {
+                RefreshSampleWidth();
+            }
+
+            label.TreeEntered += RefreshSampleWidth;
+            label.ThemeChanged += RefreshSampleWidth;
         }
 
         return label;

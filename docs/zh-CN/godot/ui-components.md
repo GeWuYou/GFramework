@@ -305,6 +305,63 @@ public static class TypographyAtlasSetup
 - **UI 音效绑定**：要给整棵 UI 树的按钮自动接上悬停、键盘/手柄焦点进入（`FocusEntered`）与点击音效，请搭配 [Godot 音频服务：自动绑定 UI 按钮与焦点音效](./audio.md#ui-audio) 中的 `GodotUiAudioBinder`。
 - **主题令牌、排布与自动化可读性探针**：如需代码构建暗色/高对比主题，可使用 `GodotThemeTokens` 与 `GodotStyleBoxFactory`；如需帧率角标、表面扫光或打字机逐字揭示，可使用 `GodotFpsOverlay`、`GodotSurfaceMotion`、`RichTextMarkup.EscapeBbcode` 与 `GodotTypewriterReveal`；在发布前可用 `GodotUiReadabilityProbe`（位于 `GeWuYou.GFramework.Godot.Acceptance` 的 `GFramework.Godot.Acceptance` 命名空间）对真实渲染帧做重叠、裁切、空屏与 WCAG 2.1 对比度自动化审计。
 
+## 构造即安全 UI 原语、脏值槽位与槽位弹窗壳 {#safe-ui-primitives}
+
+对于 90%+ 采用 C# 代码构建的 Godot 界面，直接使用 `Ui.*` 工厂、`UiDirtyGroup` / `UiDirtySlot<T>`、`UiSubscriptionScope` 与 `GodotModalShell` 可返回原生 Godot `Control`，并在构造期固化安全滚动边距（`UiSafeScroll`）、受控表单下拉框（`SafeOptionButton` / `UiFormField`）、单层 `FontFile` 字体变体（`FontRoleFactory`）与九宫格状态一致性（`NineSliceButtonChrome`）：
+
+```csharp
+using GFramework.Godot.UI;
+using Godot;
+
+public sealed partial class ExampleModal : Control
+{
+    private readonly UiDirtyGroup _dirty = new();
+    private UiDirtySlot<(int Day, int Hour)> _clockSlot;
+    private GodotModalShell? _shell;
+    private Label _clockLabel = null!;
+
+    public override void _Ready()
+    {
+        _clockSlot = _dirty.CreateSlot<(int, int)>();
+        _shell = GodotModalShell.Build(this, new GodotModalShellSpec(
+            CardVariation: new StringName("PanelElevated"),
+            PreferredSize: new Vector2(680f, 520f),
+            ShowBackdropScrim: true,
+            DismissOnCancel: true),
+            onDismissRequested: CloseModal);
+
+        var root = Ui.VBox(new StringName("VBoxStandard"), expandFill: true).AddTo(_shell.Card);
+        var scroll = Ui.SafeScroll(new StringName("SettingsPageMargin"), out var body).AddTo(root);
+        _clockLabel = Ui.TabularLabel(sampleTextForMinWidth: "99:59").AddTo(body);
+        _shell.Scope.AddAction(() => _dirty.InvalidateAll());
+        _ = scroll;
+    }
+
+    public void OpenModal() => _shell?.OnOpen();
+
+    public void CloseModal() => _shell?.OnClose();
+
+    public void RefreshClock(int day, int hour)
+    {
+        if (_clockSlot.Update((day, hour)))
+        {
+            _clockLabel.Text = $"{day:D2}:{hour:D2}";
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        // 若弹窗为一次性节点则在退树或永久销毁时调用 Dispose()；保留型弹窗在关闭时调用 OnClose() 即可，
+        // GodotModalShell.Scope 已通过 BindToTreeLifecycle 自动完成退树解绑与再入树重绑。
+        _shell?.OnClose();
+        base._ExitTree();
+    }
+}
+```
+
+- **关闭与释放所有权**：`GodotModalShell.OnOpen()` / `OnClose()` 成对维护焦点捕获/恢复与可选 `UiModalStackCoordinator` 栈条目（仅注销本外壳成功压栈的条目）；一次性视图在永久销毁时调用 `_shell.Dispose()`，保留型弹窗（`RegisterGodotRetained`）仅需在关闭时调用 `OnClose()`，其内部 `UiSubscriptionScope` 会在退树时解绑、重新入树时自动恢复可重绑订阅。
+- **零分配高频 HUD**：不要把 `BindableProperty<T>` 塞进纯 C# 确定性仿真核；将每帧快照推入 `UiDirtySlot<T>.Update(...)`，切语言或切字号时调用一次 `_dirty.InvalidateAll()` 即可。
+
 ## 常见踩坑 {#pitfalls}
 
 1. **只挂了 `GodotUiInputBridge`，却忘了赋值 `Service` 或 `RunAction`**：`GodotUiInputBridge._UnhandledInput` 在 `Service == null` 或 `RunAction == null` 时会直接跳过取消分发，导致按 Esc 没反应。挂载节点时务必同时绑定 `Service` 与捕获异常的宿主 `RunAction`。

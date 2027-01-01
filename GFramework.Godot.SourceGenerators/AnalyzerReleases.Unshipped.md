@@ -54,6 +54,7 @@
  GF_GodotL10n_005           | GFramework.Godot                               | Warning  | LocalizationDiagnostics
  GF_GodotTheme_001          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
  GF_GodotTheme_002          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
+ GF_GodotTheme_003          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
 
 ### Removed Rules
 

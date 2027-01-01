@@ -31,4 +31,15 @@ public static class GodotThemeDiagnostics
         PathContests.GodotNamespace,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    /// <summary>
+    ///     <c>project.godot</c> 中显式配置的 <c>[gui] theme/custom</c> 未匹配到任何传入 <c>AdditionalFiles</c> 的主题资源。
+    /// </summary>
+    public static readonly DiagnosticDescriptor ConfiguredThemeNotFound = new(
+        "GF_GodotTheme_003",
+        "Configured project custom theme was not found in AdditionalFiles",
+        "Configured project.godot [gui] theme/custom '{0}' did not match any Theme .tres resource in AdditionalFiles; ensure the theme file is included as an AdditionalFiles item",
+        PathContests.GodotNamespace,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

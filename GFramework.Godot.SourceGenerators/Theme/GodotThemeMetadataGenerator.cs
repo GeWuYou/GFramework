@@ -88,7 +88,17 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             return;
         }
 
-        var selected = SelectPrimaryTheme(themeResults, configuredThemePath);
+        var selectedResult = SelectPrimaryTheme(themeResults, configuredThemePath);
+        if (!selectedResult.HasValue)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                GodotThemeDiagnostics.ConfiguredThemeNotFound,
+                Location.None,
+                configuredThemePath ?? string.Empty));
+            return;
+        }
+
+        var selected = selectedResult.Value;
         if (selected.Variations.IsDefaultOrEmpty &&
             selected.Colors.IsDefaultOrEmpty &&
             selected.Constants.IsDefaultOrEmpty &&
@@ -97,6 +107,17 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             return;
         }
 
+        var source = BuildThemeMetadataSource(context, selected, capabilities.HasStringName);
+        context.AddSource(
+            "GFramework_Godot_Generated_ThemeMetadata.g.cs",
+            SourceText.From(source, Encoding.UTF8));
+    }
+
+    private static string BuildThemeMetadataSource(
+        SourceProductionContext context,
+        ThemeResourceParseResult selected,
+        bool hasStringName)
+    {
         var variationMembers = BuildMembers(
             context,
             selected.FilePath,
@@ -104,7 +125,6 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             selected.Variations.Select(static v => (v.Name, (string?)v.BaseType)),
             "Variation",
             GodotThemeDiagnostics.ThemeVariationIdentifierCollision);
-
         var colorMembers = BuildMembers(
             context,
             selected.FilePath,
@@ -112,7 +132,6 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             selected.Colors.Select(static c => (c, (string?)null)),
             "Color",
             GodotThemeDiagnostics.ThemeTokenIdentifierCollision);
-
         var constantMembers = BuildMembers(
             context,
             selected.FilePath,
@@ -120,7 +139,6 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             selected.Constants.Select(static c => (c, (string?)null)),
             "Constant",
             GodotThemeDiagnostics.ThemeTokenIdentifierCollision);
-
         var fontSizeMembers = BuildMembers(
             context,
             selected.FilePath,
@@ -129,19 +147,15 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             "FontSize",
             GodotThemeDiagnostics.ThemeTokenIdentifierCollision);
 
-        var source = GenerateThemeMetadataSource(
+        return GenerateThemeMetadataSource(
             variationMembers,
             colorMembers,
             constantMembers,
             fontSizeMembers,
-            capabilities.HasStringName);
-
-        context.AddSource(
-            "GFramework_Godot_Generated_ThemeMetadata.g.cs",
-            SourceText.From(source, Encoding.UTF8));
+            hasStringName);
     }
 
-    private static ThemeResourceParseResult SelectPrimaryTheme(
+    private static ThemeResourceParseResult? SelectPrimaryTheme(
         EquatableArray<ThemeResourceParseResult> results,
         string? configuredThemePath)
     {
@@ -165,6 +179,9 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
                     }
                 }
             }
+
+            // 显式配置了 project.godot [gui] theme/custom 但未匹配任何 AdditionalFiles 主题时，不静默回退到无关主题。
+            return null;
         }
 
         return ordered[0];

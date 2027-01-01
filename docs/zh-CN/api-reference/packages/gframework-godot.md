@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 405 |
+| 已记录类型数 | 425 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -47,7 +47,7 @@ generated: true
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 86 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 106 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 33 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -5067,6 +5067,30 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 属性 | `float OffsetRight { get; init; }` | 右偏移。 |
 | 属性 | `float OffsetTop { get; init; }` | 上偏移。 |
 
+### `FontRoleFactory` {#type-gframework-godot-ui-fontrolefactory}
+
+`public static class FontRoleFactory`
+
+三角色字体变体工厂：仅接受 `FontFile` 作为基础字体， 在编译期杜绝 Godot 4 中嵌套 `FontVariation` 导致 OpenType `wght` 轴重置为 `400` 的缺陷。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `FontVariation CreateBodyRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | 创建正文/说明/对话角色字体（默认字重 `400`）。 返回：正文角色 `FontVariation`。 |
+| 方法 | `FontVariation CreateDisplayRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | 创建标题/展示角色字体（默认字重 `700`）。 返回：标题角色 `FontVariation`。 |
+| 方法 | `FontVariation CreateRole(FontFile baseFont, float weight, bool tabularNumerals, IReadOnlyList<Font>? fallbacks)` | 基于单个 `FontFile` 创建单层 `FontVariation` 角色字体。 返回：配置完成的单层 `FontVariation`。 |
+| 方法 | `FontVariation CreateTabularRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | 创建 HUD 计数/计时器等宽数字角色字体（强制开启 `tnum=1` 防止数字跳动）。 返回：等宽数字角色 `FontVariation`。 |
+
+### `FormFieldRole` {#type-gframework-godot-ui-formfieldrole}
+
+`public enum FormFieldRole`
+
+标识表单行内右侧编辑控件的语义宽度角色，用于构造期约束是否允许横向 `ExpandFill` 拉伸。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `BoundedControl` | 受控固定宽度控件（如下拉框、数值微调、开关、色块选择器），禁止无限横向拉伸。 |
+| 字段 | `FluidControl` | 弹性文本或滑条控件（如输入框、滑条行），允许在行内横向展开填充。 |
+
 ### `GodotAnchoredPopover` {#type-gframework-godot-ui-godotanchoredpopover}
 
 `public class GodotAnchoredPopover`
@@ -5306,10 +5330,15 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `ControlAnchorLayout ComputeBottomRight(Vector2 size, float marginX, float marginY)` | 计算锚定到右下角所需的锚点与偏移量（纯托管数学函数）。 返回：完整锚点与偏移布局。 |
 | 方法 | `ControlAnchorLayout ComputeTopLeft(Vector2 size, float marginX, float marginY)` | 计算锚定到左上角所需的锚点与偏移量（纯托管数学函数）。 返回：完整锚点与偏移布局。 |
 | 方法 | `ControlAnchorLayout ComputeTopRight(Vector2 size, float marginX, float marginY)` | 计算锚定到右上角所需的锚点与偏移量（纯托管数学函数）。 返回：完整锚点与偏移布局。 |
+| 方法 | `Vector2 SanitizeSize(Vector2 size)` | 将控件尺寸规格化为非负有限像素尺寸（纯托管数学函数）。 返回：非负有限尺寸向量。 |
 | 方法 | `void PinBottomLeft(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器左下角并同步设置偏移量与增长方向。 |
+| 方法 | `void PinBottomLeftFixed(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器左下角，并同步写入 `CustomMinimumSize` 与 `Size` 以防止 `ClipContents` 父容器在首帧前发生裁切。 |
 | 方法 | `void PinBottomRight(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器右下角并同步设置偏移量与增长方向。 |
+| 方法 | `void PinBottomRightFixed(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器右下角，并同步写入 `CustomMinimumSize` 与 `Size` 以防止 `ClipContents` 父容器在首帧前发生裁切。 |
 | 方法 | `void PinTopLeft(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器左上角并同步设置偏移量与增长方向。 |
+| 方法 | `void PinTopLeftFixed(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器左上角，并同步写入 `CustomMinimumSize` 与 `Size` 以防止 `ClipContents` 父容器在首帧前发生裁切。 |
 | 方法 | `void PinTopRight(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器右上角并同步设置偏移量与增长方向。 |
+| 方法 | `void PinTopRightFixed(Control control, Vector2 size, float marginX, float marginY)` | 将控件原子锚定到父容器右上角，并同步写入 `CustomMinimumSize` 与 `Size` 以防止 `ClipContents` 父容器在首帧前发生裁切。 |
 
 ### `GodotControllerFamily` {#type-gframework-godot-ui-godotcontrollerfamily}
 
@@ -5481,6 +5510,48 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `string GetFamilyPrefix(GodotControllerFamily family)` | 获取控制器家族对应的规范化图标键前缀。 返回：小写 ASCII 前缀标识。 |
 | 方法 | `string ResolveGlyphKey(string actionName, ControllerGlyphFamily family)` | 解析指定输入动作在给定统一手柄布局家族（`ControllerGlyphFamily`）下的图标键。 返回：解析得到的图标键。 |
 | 方法 | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | 解析指定输入动作在给定控制器家族下的图标键。 返回：优先返回精确的家族覆写键；当 `family` 为 `GodotControllerFamily.SteamDeck` 或 `GodotControllerFamily.GenericGamepad` 且未单独覆写时，回退复用统一 Xbox 布局 （`ControllerGlyphFamily.Xbox`）的覆写键；其次返回通用默认覆写键；否则返回规范化格式 `"{familyPrefix}.{actionName}"`（例如 `"ps.ui_accept"`）。 |
+
+### `GodotModalShell` {#type-gframework-godot-ui-godotmodalshell}
+
+`public sealed class GodotModalShell`
+
+槽位驱动的统一 Godot 模态弹窗外壳： 通过极薄装配在任意宿主 `Control` 上自动提供全屏原子锚点（`SetAnchorsAndOffsetsPreset`）、 可选遮罩层、居中卡片槽位（`GodotModalShell.Card`）、`720p + ExtraLarge` / `1280×800` 视口自适应钳位、 焦点捕获/恢复、`GodotUiMotion.AnimatePopup(Control, GodotUiMotionOptions)` 与退树自动解绑，同时兼容 `IUiService` 路由与局内子弹窗。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `CenterContainer Center { get; }` | 获取内部居中布局容器。 |
+| 属性 | `ColorRect? Backdrop { get; }` | 获取可选全屏半透明遮罩层（未启用时为 `null`）。 |
+| 属性 | `PanelContainer Card { get; }` | 获取供业务填充标题/正文/底栏的居中卡片面板槽位。 |
+| 属性 | `UiSubscriptionScope Scope { get; }` | 获取与宿主进/退树生命周期自动联动的订阅作用域。 |
+| 方法 | `bool HandleCancel()` | 处理取消动作（先尝试前置钩子，再按 `DismissOnCancel` 通知关闭回调）。 返回：若本次取消已被消费则返回 `true`。 |
+| 方法 | `GodotModalShell Build(Control host, GodotModalShellSpec? spec, UiModalStackCoordinator? stackCoordinator, Action? onDismissRequested, Func<bool>? beforeCancel)` | 在指定宿主 `Control` 上构建并绑定模态外壳。 返回：装配完成的 `GodotModalShell` 控制器。 |
+| 方法 | `void ClampToViewport()` | 按当前逻辑视口尺寸与档位钳位卡片尺寸，避免在 1280×720+ExtraLarge 或 1280×800 下溢出。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 方法 | `void OnClose()` | 执行关闭流程：仅移出本外壳成功注册的局内模态栈条目并按需恢复打开前焦点。 |
+| 方法 | `void OnOpen(Control? initialFocus)` | 执行打开流程：捕获焦点、钳位卡片至视口安全区、压入局内模态栈并播放入场弹窗动效。 |
+
+### `GodotModalShellSpec` {#type-gframework-godot-ui-godotmodalshellspec}
+
+`public sealed class GodotModalShellSpec`
+
+配置 `GodotModalShell` 视觉槽位、尺寸钳位档位、遮罩点击与焦点的不可变规格。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotModalShellSpec(StringName? CardVariation, ModalWidthTier WidthTier, Vector2 PreferredSize, float ViewportMargin, bool ShowBackdropScrim, Color? BackdropColor, bool DismissOnBackdropClick, bool DismissOnCancel, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, IAudioCuePlayer? AudioCuePlayer)` | 配置 `GodotModalShell` 视觉槽位、尺寸钳位档位、遮罩点击与焦点的不可变规格。 |
+| 属性 | `bool AnimateEntrance { get; init; }` | 打开时是否自动执行无障碍感知的 `GodotUiMotion.AnimatePopup(Control, GodotUiMotionOptions)` 入场动效。 |
+| 属性 | `bool CaptureAndRestoreFocus { get; init; }` | 打开/关闭时是否自动捕获并恢复先前焦点控件。 |
+| 属性 | `bool DismissOnBackdropClick { get; init; }` | 点击遮罩空白处是否触发关闭回调。 |
+| 属性 | `bool DismissOnCancel { get; init; }` | 按下 `ui_cancel` / `Esc` 是否触发关闭回调。 |
+| 属性 | `bool ShowBackdropScrim { get; init; }` | 是否自动构建全屏半透明遮罩层（通过 `IUiService` 路由遮罩托管时可设为 `false`）。 |
+| 属性 | `Color? BackdropColor { get; init; }` | 遮罩背景颜色（为空时使用 `GodotThemeTokens.OverlayScrim` 默认值）。 |
+| 属性 | `float ViewportMargin { get; init; }` | 卡片距逻辑视口四边的安全留白（像素，默认 `24f`）。 |
+| 属性 | `IAudioCuePlayer? AudioCuePlayer { get; init; }` | 可选按钮音频提示播放器（传入时自动绑定树内按钮音效）。 |
+| 属性 | `ModalWidthTier WidthTier { get; init; }` | 可选模态宽度档位（用于与 `GodotUiLayoutMeasure` 协同夹取宽度）。 |
+| 属性 | `PauseGroup? PauseGroup { get; init; }` | 可选局内模态暂停分组。 |
+| 属性 | `string? ModalId { get; init; }` | 可选局内模态标识（配合 `UiModalStackCoordinator` 使用）。 |
+| 属性 | `StringName? CardVariation { get; init; }` | 卡片面板的主题变体名称（例如 `ThemeVariations.PanelElevated`）。 |
+| 属性 | `Vector2 PreferredSize { get; init; }` | 卡片期望逻辑尺寸（传 `Vector2.Zero` 时自动按内容测量）。 |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}
 
@@ -6554,6 +6625,51 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `Standard` | 标准型模态（常规表单、详情卡，建议范围 `520–680px`）。 |
 | 字段 | `Wide` | 宽幅模态（设置弹窗、双栏对比，建议范围 `720–920px`）。 |
 
+### `NineSliceButtonChrome` {#type-gframework-godot-ui-nineslicebuttonchrome}
+
+`public static class NineSliceButtonChrome`
+
+九宫格按钮样式安全构建与校验工具：强制 5 态（`normal` / `hover` / `pressed` / `hover_pressed` / `disabled`） 共享唯一一组纹理边距与内容内边距（`UIB002`）、禁止按钮使用凹槽底板（`panel_recessed`）、 强制空心聚焦框（`UIB006`）并自动钳制最小控件尺寸（`UIB005`）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `NineSliceValidationResult Validate(Vector2 textureSize, NineSliceMargins textureMargins, NineSliceMargins contentMargins, bool isRecessedSurface, bool focusDrawCenter)` | 对九宫格按钮尺寸、边距、语义表面与聚焦样式进行纯托管规则校验。 返回：校验结果及建议最小控件尺寸。 |
+| 方法 | `StyleBoxFlat CreateHollowFocusBox(Color borderColor, NineSliceMargins contentMargins, int borderWidth, int cornerRadius)` | 创建符合 `UIB002` / `UIB006` 规范的空心聚焦框（`DrawCenter = false`）。 返回：空心 `StyleBoxFlat`。 |
+| 方法 | `StyleBoxTexture CreateStateStyleBox(Texture2D texture, NineSliceMargins textureMargins, NineSliceMargins contentMargins)` | 按共享边距构造单个状态的九宫格 `StyleBoxTexture`。 返回：配置完成的 `StyleBoxTexture`。 |
+| 方法 | `void EnforceMinimumSize(Control control, NineSliceMargins textureMargins)` | 确保控件的最小尺寸严格不小于九宫格切片边距之和（`UIB005`）。 |
+
+### `NineSliceMargins` {#type-gframework-godot-ui-nineslicemargins}
+
+`public readonly struct NineSliceMargins`
+
+九宫格切片或内容内边距四边值（逻辑像素），用于在交互控件全部状态间强制保持边距一致（`UIB002`）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `NineSliceMargins(float Left, float Top, float Right, float Bottom)` | 九宫格切片或内容内边距四边值（逻辑像素），用于在交互控件全部状态间强制保持边距一致（`UIB002`）。 |
+| 属性 | `bool IsValid { get; }` | 判断四边是否均为非负有限值。 |
+| 属性 | `float Bottom { get; init; }` | 下边距（像素）。 |
+| 属性 | `float HorizontalSum { get; }` | 获取水平边距之和（`Left + Right`）。 |
+| 属性 | `float Left { get; init; }` | 左边距（像素）。 |
+| 属性 | `float Right { get; init; }` | 右边距（像素）。 |
+| 属性 | `float Top { get; init; }` | 上边距（像素）。 |
+| 属性 | `float VerticalSum { get; }` | 获取垂直边距之和（`Top + Bottom`）。 |
+| 方法 | `NineSliceMargins Symmetric(float horizontal, float vertical)` | 创建水平/垂直对称边距。 返回：对称边距实例。 |
+| 方法 | `NineSliceMargins Uniform(float all)` | 创建四边等宽边距。 返回：等宽边距实例。 |
+
+### `NineSliceValidationResult` {#type-gframework-godot-ui-nineslicevalidationresult}
+
+`public readonly struct NineSliceValidationResult`
+
+描述 `NineSliceButtonChrome` 的纯托管合规校验结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `NineSliceValidationResult(bool IsValid, Vector2 MinControlSize, string? FailureReason)` | 描述 `NineSliceButtonChrome` 的纯托管合规校验结果。 |
+| 属性 | `bool IsValid { get; init; }` | 是否全部通过 `UIB002` / `UIB005` / `UIB006` 约束。 |
+| 属性 | `string? FailureReason { get; init; }` | 失败原因（通过时为 `null`）。 |
+| 属性 | `Vector2 MinControlSize { get; init; }` | 根据纹理切片边距推导出的安全最小控件尺寸。 |
+
 ### `PopoverPlacement` {#type-gframework-godot-ui-popoverplacement}
 
 `public enum PopoverPlacement`
@@ -6583,6 +6699,18 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `SafeAreaInsets Zero { get; }` | 获取四边均为 0 的空边距。 |
 | 方法 | `SafeAreaInsets Add(SafeAreaInsets other)` | 将当前边距与另一组边距逐边相加，并将每一边钳制为非负值。 返回：叠加并钳制后的新边距。 |
 | 方法 | `SafeAreaInsets Uniform(int all)` | 创建四边相等的统一边距。 返回：统一的 `SafeAreaInsets`。 |
+
+### `SafeOptionButton` {#type-gframework-godot-ui-safeoptionbutton}
+
+`public static class SafeOptionButton`
+
+安全的 `OptionButton` 配置工具：默认关闭 `FitToLongestItem`、启用省略号截断、 限制弹出菜单高度在视口比例与像素上限内，并自动将选中项文本同步到 `Control.TooltipText`， 从构造期根除长译文撑爆表单行与下拉列表越界问题。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `int ComputeMaxPopupHeight(float viewportHeight, float viewportRatio, float maxHeightPx)` | 计算下拉弹出菜单允许的最大逻辑像素高度（纯托管数学函数）。 返回：最终弹出菜单最大高度（整数像素）。 |
+| 方法 | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | 对指定 `OptionButton` 应用安全宽度、省略截断、弹窗高度夹取与选中项提示同步。 |
+| 方法 | `void SyncSelectedItemTooltip(OptionButton option)` | 将当前选中项的完整文本同步到 `Control.TooltipText`，确保省略截断后仍可悬停查看全文。 |
 
 ### `ToastAlignment` {#type-gframework-godot-ui-toastalignment}
 
@@ -6698,6 +6826,73 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `bool Update(double deltaSeconds)` | 按帧时间推进延迟计时器与切换宽限期。 返回：本帧触发了提示显示或切换返回 `true`。 |
 | 方法 | `Rect2 ComputeSnappedRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, float margin, float gap)` | 基于 `GodotUiLayoutMeasure.ComputeClampedPopoverRect(Rect2, Vector2, Rect2, float, float)` 计算整像素对齐且防越界的提示框矩形（纯托管数学函数）。 返回：坐标与尺寸均已对齐至整像素的视口内矩形。 |
 
+### `Ui` {#type-gframework-godot-ui-ui}
+
+`public static class Ui`
+
+薄型、主题优先（Theme-First）且构造即安全的原生 Godot `Control` 工厂： 直接返回原生 Godot 控件以保持 100% 引擎互操作，并在构造期固化安全滚动边距、受控表单宽度、 自动换行与等宽数字约束，消除命令式 UI 样板并杜绝内联样式漂移。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `Button Button(StringName? variation, string? text, Action? onPressed, Vector2? minSize, bool toggleMode)` | 创建主题驱动按钮并可选挂载点击回调。 返回：配置完成的 `Ui.Button(StringName, string, Action, Vector2?, bool)`。 |
+| 方法 | `CenterContainer Center(bool fullRect)` | 创建默认穿透鼠标事件的居中容器（全屏时自动调用 `SetAnchorsAndOffsetsPreset`）。 返回：配置完成的 `CenterContainer`。 |
+| 方法 | `Control Spacer(bool expandX, bool expandY)` | 创建不拦截鼠标事件的弹性占位控件。 返回：配置完成的占位 `Control`。 |
+| 方法 | `HBoxContainer HBox(StringName? variation, bool expandFill, BoxContainer.AlignmentMode alignment)` | 创建主题驱动的水平布局容器。 返回：配置完成的 `HBoxContainer`。 |
+| 方法 | `Label Label(StringName? variation, HorizontalAlignment alignment, string? text)` | 创建主题驱动的单行文本标签。 返回：配置完成的 `Ui.Label(StringName, HorizontalAlignment, string)`。 |
+| 方法 | `Label TabularLabel(StringName? variation, HorizontalAlignment alignment, string? sampleTextForMinWidth, FontFile? fontFile)` | 创建适用于 HUD 计时器/资源计数的等宽数字标签，并可选按样例文本锁定稳定最小宽度。 返回：配置完成的等宽数字 `Ui.Label(StringName, HorizontalAlignment, string)`。 |
+| 方法 | `Label WrappedLabel(StringName? variation, string? text)` | 创建默认开启智能自动换行与水平展开的段落标签（兼容预热测量）。 返回：配置完成的自动换行 `Ui.Label(StringName, HorizontalAlignment, string)`。 |
+| 方法 | `MarginContainer Margin(StringName? variation, bool expandFill)` | 创建主题驱动的外边距容器。 返回：配置完成的 `MarginContainer`。 |
+| 方法 | `OptionButton Dropdown(float width, Action<int>? onSelected, StringName? variation)` | 创建受控安全下拉选项控件（自动禁用 `FitToLongestItem`、启用省略号截断、限制弹窗高度并同步选中项提示）。 返回：配置完成的 `OptionButton`。 |
+| 方法 | `PanelContainer Panel(StringName? variation, bool expandFill)` | 创建主题驱动的面板容器。 返回：配置完成的 `PanelContainer`。 |
+| 方法 | `RichTextLabel WrappedRichText(StringName? variation, string? bbcode)` | 创建自适应内容高度的自动换行富文本标签。 返回：配置完成的 `RichTextLabel`。 |
+| 方法 | `UiSafeScroll SafeScroll(StringName? marginVariation, out VBoxContainer body, StringName? contentVariation, bool expandFill)` | 创建带安全内边距与自动换行同步的垂直滚动容器（`UIB004`）。 返回：配置完成的 `UiSafeScroll`。 |
+| 方法 | `ValueTuple<HBoxContainer, Label> FormRow(Node parent, string labelOrKey, Control editor, UiSubscriptionScope? scope, ILocalizationService? localization, FormFieldRole role, StringName? rowVariation, StringName? labelVariation)` | 在父容器中追加受控两列表单行，并可选通过 `UiSubscriptionScope` 绑定语言切换自动刷新。 返回：创建并已挂载的行容器与左侧标签。 |
+| 方法 | `VBoxContainer VBox(StringName? variation, bool expandFill)` | 创建主题驱动的垂直布局容器。 返回：配置完成的 `VBoxContainer`。 |
+| 方法 | `void LockWidthToSample(Label label, string sampleText, float extraPaddingPx)` | 按给定最宽样例文本测量并锁定 `Ui.Label(StringName, HorizontalAlignment, string)` 的水平最小宽度，防止高频数字跳动引发父容器重排。 |
+
+### `UiControlExtensions` {#type-gframework-godot-ui-uicontrolextensions}
+
+`public static class UiControlExtensions`
+
+原生 Godot `Control` 的轻量组合扩展方法，保持原生控件互操作并减少命令式样板语句数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `TControl AddTo<TControl>(TControl control, Node parent)` | 将控件挂载到指定父节点并返回自身，便于单行组合声明。 返回：原控件实例。 |
+| 方法 | `TControl WithMinSize<TControl>(TControl control, float width, float height)` | 设置控件最小逻辑宽高并返回自身。 返回：原控件实例。 |
+| 方法 | `TControl WithMinSize<TControl>(TControl control, Vector2 minSize)` | 设置控件最小逻辑尺寸并返回自身。 返回：原控件实例。 |
+| 方法 | `TControl WithMouseFilter<TControl>(TControl control, Control.MouseFilterEnum filter)` | 设置控件鼠标事件过滤策略并返回自身。 返回：原控件实例。 |
+| 方法 | `TControl WithName<TControl>(TControl control, string name)` | 设置控件节点名称并返回自身。 返回：原控件实例。 |
+| 方法 | `TControl WithTooltip<TControl>(TControl control, string? tooltip)` | 设置控件悬停提示文案并返回自身。 返回：原控件实例。 |
+| 方法 | `TControl WithVariation<TControl>(TControl control, StringName? variation)` | 设置控件主题变体（`ThemeTypeVariation`）并返回自身。 返回：原控件实例。 |
+
+### `UiDirtyGroup` {#type-gframework-godot-ui-uidirtygroup}
+
+`public sealed class UiDirtyGroup`
+
+零分配 HUD 脏值槽位分组协调器：通过轻量整型代数计数器统一管理多个 `UiDirtySlot<T>`， 在语言切换、字号缩放或整页重置时一次调用 `UiDirtyGroup.InvalidateAll()` 即可使所有槽位在下一帧自动重绘， 无需维护委托列表、闭包或手工逐个清零缓存字段。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiDirtyGroup()` | — |
+| 属性 | `int Generation { get; }` | 获取当前脏值组代数（每次调用 `UiDirtyGroup.InvalidateAll()` 单调递增）。 |
+| 方法 | `UiDirtySlot<T> CreateSlot<T>(IEqualityComparer<T>? comparer)` | 创建一个绑定到本组的零分配值类型脏值槽位。 返回：绑定至当前组的 `UiDirtySlot<T>`。 |
+| 方法 | `void InvalidateAll()` | 使本组下所有 `UiDirtySlot<T>` 失效，强制下次 `Update` 视为脏并重新渲染。 |
+
+### `UiDirtySlot<T>` {#type-gframework-godot-ui-uidirtyslot-1}
+
+`public struct UiDirtySlot<T>`
+
+面向高频快照推送 HUD 的零分配值类型脏值槽位： 仅当新值相对上次缓存值发生变化或所属 `UiDirtyGroup` 已整体失效时返回 `true`， 避免未变化帧反复格式化字符串与触发布局重排（满足 `GF_Godot_004` 热路径零分配纪律）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiDirtySlot(UiDirtyGroup? group, IEqualityComparer<T>? comparer)` | 初始化一个绑定到指定 `UiDirtyGroup` 的脏值槽位。 |
+| 属性 | `bool HasValue { get; }` | 获取当前是否已写入过有效快照值且未被所属组失效。 |
+| 属性 | `T Value { get; }` | 获取最近一次提交的快照值。 |
+| 方法 | `bool Update(T next)` | 以新值 `next` 比较并更新槽位；若值发生变化、首次写入或所属组已失效则更新缓存并返回 `true`。 返回：需要刷新 UI 时返回 `true`；未变化时返回 `false`。 |
+| 方法 | `void Invalidate()` | 仅使当前槽位失效，强制下一次 `UiDirtySlot<T>.Update(T)` 返回 `true`。 |
+
 ### `UiFocusPolicy` {#type-gframework-godot-ui-uifocuspolicy}
 
 `public enum UiFocusPolicy`
@@ -6708,6 +6903,118 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 字段 | `Always` | 始终允许键盘、鼠标与手柄遵循 Godot 默认焦点规则与导航焦点恢复（默认值，保持向后兼容）。 |
 | 字段 | `GamepadOnly` | 仅在手柄为当前活跃输入设备时启用交互控件焦点、焦点恢复与 `ScrollContainer` 自动滚动跟随； 切换回键鼠时自动释放非文本输入控件焦点并将托管交互控件切回 `FocusModeEnum.None`， 防止点击按钮残留焦点在后续按空格/回车键时误触发按钮激活。 |
+
+### `UiFormField` {#type-gframework-godot-ui-uiformfield}
+
+`public static class UiFormField`
+
+角色感知的表单行构造工具：在构造期阻止对下拉框、开关、数值微调等受控控件施加 `ExpandFill`， 根除宽屏下表单控件被拉宽到 500–900px 导致的热区膨胀与视觉失衡（`UIB019` / `UIB020`）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool ShouldRestrictHorizontalExpand(FormFieldRole role)` | 判断给定表单角色是否应禁止水平 `ExpandFill` 拉伸（纯托管规则函数）。 返回：受控宽度角色返回 `true`。 |
+| 方法 | `ValueTuple<HBoxContainer, Label> Create(string labelText, Control editor, FormFieldRole role, StringName? rowVariation, StringName? labelVariation, float labelMinWidth, float editorMaxOrMinWidth)` | 创建标准两列表单行（左侧自适应标题标签，右侧按角色约束宽度的交互控件）。 返回：行容器与左侧标签控件。 |
+
+### `UiModalEntry` {#type-gframework-godot-ui-uimodalentry}
+
+`public sealed class UiModalEntry`
+
+描述压入 `UiModalStackCoordinator` 的单个局内或本地模态条目契约（纯托管无头模型）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiModalEntry(string ModalId, Action OnDismiss, bool DismissOnCancel, Func<bool>? BeforeCancel, PauseGroup? PauseGroup)` | 描述压入 `UiModalStackCoordinator` 的单个局内或本地模态条目契约（纯托管无头模型）。 |
+| 属性 | `Action OnDismiss { get; init; }` | 请求关闭该模态时执行的动作。 |
+| 属性 | `bool DismissOnCancel { get; init; }` | 是否允许 `ui_cancel` / `Esc` 关闭该模态（默认 `true`）。 |
+| 属性 | `Func<bool>? BeforeCancel { get; init; }` | 可选取消前置拦截钩子；返回 `true` 表示已消费本次取消（例如先关闭子菜单或取消蓝图放置），不再关闭模态。 |
+| 属性 | `PauseGroup? PauseGroup { get; init; }` | 可选需要随模态生命周期自动持有的暂停分组。 |
+| 属性 | `string ModalId { get; init; }` | 唯一模态标识。 |
+
+### `UiModalStackCoordinator` {#type-gframework-godot-ui-uimodalstackcoordinator}
+
+`public sealed class UiModalStackCoordinator`
+
+纯托管局内/本地子模态栈协调器：统一管理后进先出（LIFO）弹窗层级、单活/叠层策略、 重复打开防护、`Esc`/`ui_cancel` 优先级消费钩子与 `IPauseStackManager` 暂停令牌生命周期， 使局内子弹窗无需绕过规则各自手写输入路由与暂停锁。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiModalStackCoordinator(IPauseStackManager? pauseManager, bool allowStacking)` | 纯托管局内/本地子模态栈协调器：统一管理后进先出（LIFO）弹窗层级、单活/叠层策略、 重复打开防护、`Esc`/`ui_cancel` 优先级消费钩子与 `IPauseStackManager` 暂停令牌生命周期， 使局内子弹窗无需绕过规则各自手写输入路由与暂停锁。 |
+| 属性 | `bool HasActiveModal { get; }` | 获取当前是否存在活跃模态。 |
+| 属性 | `int Count { get; }` | 获取当前活跃模态数量。 |
+| 属性 | `string? TopModalId { get; }` | 获取当前栈顶模态标识；栈空时返回 `null`。 |
+| 方法 | `bool HandleCancel()` | 按栈顶优先级处理 `ui_cancel` / `Esc`： 先执行栈顶条目的 `BeforeCancel` 钩子，未消费时若允许取消则出栈并调用 `OnDismiss`， 若栈顶禁止取消则仍返回 `true` 以阻断取消事件穿透至底层玩法。 返回：若存在活跃模态并消费了本次取消输入则返回 `true`；栈空返回 `false`。 |
+| 方法 | `bool IsOpen(string modalId)` | 判断指定模态是否已在栈中活跃。 返回：若已在栈中则返回 `true`。 |
+| 方法 | `bool Push(UiModalEntry entry)` | 将模态压入栈顶；若相同 `ModalId` 已活跃则忽略并返回 `false`。 返回：成功压栈返回 `true`；重复打开或已释放返回 `false`。 |
+| 方法 | `bool Remove(string modalId)` | 从栈中移除指定模态并释放其持有的暂停令牌（不会重复触发 `OnDismiss`）。 返回：成功移除返回 `true`。 |
+| 方法 | `void CloseAll()` | 按后进先出顺序关闭并清空所有活跃模态。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler? StackChanged` | 当活跃模态栈发生变化时触发。 |
+
+### `UiSafeScroll` {#type-gframework-godot-ui-uisafescroll}
+
+`public sealed class UiSafeScroll`
+
+内置安全内边距的垂直滚动容器：始终在内部持有 `MarginContainer`（默认右侧预留至少 12px 避免滚动条裁切边框与按钮） 与 `VBoxContainer` 内容宿主，并在尺寸变化时自动触发自动换行标签宽度同步（从构造期根除 `UIB004` 滚动条遮挡）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiSafeScroll()` | — |
+| 属性 | `MarginContainer PaddingContainer { get; }` | 获取内部安全边距容器。 |
+| 属性 | `VBoxContainer Content { get; }` | 获取默认垂直内容容器（可直接向其挂载行控件）。 |
+| 方法 | `float ComputeInnerContentWidth(float scrollWidth, float scrollBarWidth, int marginLeft, int marginRight)` | 计算滚动容器扣除滚动条与左右安全留白后的可用内容宽度（纯托管数学函数）。 返回：不小于 `1f` 的安全内部排版宽度。 |
+| 方法 | `UiSafeScroll Create(StringName? marginVariation, StringName? contentVariation, bool expandFill, int safeRightPadding)` | 创建并装配一个遵循安全边距与换行重排契约的 `UiSafeScroll` 实例。 返回：已完成内部节点树装配的 `UiSafeScroll`。 |
+| 方法 | `void SyncWrappedContentWidth()` | 按当前可视宽度立即同步内部所有自动换行标签宽度。 |
+
+### `UiSafeScroll.MethodName` {#type-gframework-godot-ui-uisafescroll-methodname}
+
+`public class UiSafeScroll.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName ComputeInnerContentWidth` | — |
+| 字段 | `static readonly StringName Create` | — |
+| 字段 | `static readonly StringName SyncWrappedContentWidth` | — |
+
+### `UiSafeScroll.PropertyName` {#type-gframework-godot-ui-uisafescroll-propertyname}
+
+`public class UiSafeScroll.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName Content` | — |
+| 字段 | `static readonly StringName PaddingContainer` | — |
+
+### `UiSafeScroll.SignalName` {#type-gframework-godot-ui-uisafescroll-signalname}
+
+`public class UiSafeScroll.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `UiSubscriptionScope` {#type-gframework-godot-ui-uisubscriptionscope}
+
+`public sealed class UiSubscriptionScope`
+
+统一的 UI 订阅生命周期作用域：自动回收托管事件、属性绑定与视口尺寸回调， 既支持一次性节点的 `UiSubscriptionScope.Attach(Node)`（退树即释放），也支持保留型弹窗的 `UiSubscriptionScope.BindToTreeLifecycle(Node)`（退树自动解绑、重新入树自动恢复可重绑订阅，根除漏反订阅与保留视图失效缺陷）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiSubscriptionScope()` | — |
+| 属性 | `bool IsActive { get; }` | 获取当前作用域是否处于已激活绑定状态。 |
+| 属性 | `int HandleCount { get; }` | 获取当前已注册的普通一次性句柄数量。 |
+| 属性 | `int RebindableCount { get; }` | 获取当前已注册的可重绑订阅工厂数量。 |
+| 方法 | `UiSubscriptionScope Add(IDisposable handle)` | 注册一个随作用域释放或退树自动销毁的 `IDisposable` 句柄。 返回：当前作用域以便链式调用。 |
+| 方法 | `UiSubscriptionScope AddAction(Action unsubscribe)` | 注册一个释放时执行的反订阅委托。 返回：当前作用域以便链式调用。 |
+| 方法 | `UiSubscriptionScope AddRebindable(Func<IDisposable> subscribeFactory)` | 注册一个支持退树解绑、重新入树自动重绑的订阅工厂（推荐用于保留型弹窗中的语言切换、字号缩放与视口监听）。 返回：当前作用域以便链式调用。 |
+| 方法 | `UiSubscriptionScope Attach(Node node)` | 将作用域一次性绑定到节点退树事件（`TreeExiting` 触发时永久释放所有订阅）。 返回：当前作用域。 |
+| 方法 | `UiSubscriptionScope BindToTreeLifecycle(Node node)` | 将作用域绑定到保留型节点的完整进/退树生命周期：`TreeExiting` 时自动解绑、 再次 `TreeEntered` 时自动恢复所有可重绑订阅。 返回：当前作用域。 |
+| 方法 | `UiSubscriptionScope OnViewportResized(Control control, Action onResized)` | 以可重绑方式监听控件与所属视口的尺寸变更事件，退树自动解绑。 返回：当前作用域。 |
+| 方法 | `void DetachActive()` | 临时解绑所有活跃的可重绑订阅（保留工厂清单以便稍后调用 `UiSubscriptionScope.Rebind()` 恢复）。 |
+| 方法 | `void Dispose()` | 永久释放当前作用域托管的所有句柄、可重绑工厂与节点钩子。 |
+| 方法 | `void Rebind()` | 重新激活所有通过 `UiSubscriptionScope.AddRebindable(Func<IDisposable>)` 注册的订阅（若已激活则忽略）。 |
 
 ## `GFramework.Godot.UI.Settings` {#ns-gframework-godot-ui-settings}
 
@@ -7242,13 +7549,19 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsRowFactoryOptions()` | — |
+| 属性 | `bool OptionExpandFill { get; init; }` | 获取或设置 `OptionButton` 是否在行内横向拉伸占满剩余空间（默认 `false`，保持受控表单宽度）。 |
+| 属性 | `bool OptionFitToLongestItem { get; init; }` | 获取或设置 `OptionButton` 是否随最长项撑开宽度（默认 `false`，防止超长译文破坏行布局）。 |
 | 属性 | `bool SliderScrollable { get; init; }` | 获取或设置由 `SettingsRowFactory` 创建的 `HSlider` 是否响应鼠标滚轮直接调值。 默认为 `false`，防止玩家在可滚动设置页中滚动滚轮时误改音量或灵敏度滑条。 |
 | 属性 | `float ControlMinWidth { get; init; }` | 获取或设置右侧编辑控件最小宽度（像素）。 |
 | 属性 | `float LabelMinWidth { get; init; }` | 获取或设置标签列最小宽度（像素）。 |
+| 属性 | `float OptionMaxPopupHeight { get; init; }` | 获取或设置 `OptionButton` 弹出菜单的最大逻辑像素高度（默认 `380f`）。 |
+| 属性 | `float OptionMaxPopupViewportRatio { get; init; }` | 获取或设置 `OptionButton` 弹出菜单占逻辑视口高度的最大比例（默认 `0.45f`）。 |
 | 属性 | `float RowMinHeight { get; init; }` | 获取或设置单行最小高度（像素）。 |
 | 属性 | `float SliderValueMinWidth { get; init; }` | 获取或设置滑条数值读数标签的最小宽度（像素）。 |
 | 属性 | `Func<Control, Control>? RowWrapper { get; init; }` | 获取或设置可选的自定义卡片/行外层包装委托（例如包入 `PanelContainer` 或带内边距的 `MarginContainer`）； 为空时直接返回原始行容器。 |
 | 属性 | `int RowSeparation { get; init; }` | 获取或设置单行内左右元素之间的水平间距（像素）。 |
+| 属性 | `string? EditorContainerVariation { get; init; }` | 获取或设置滑条编辑区容器的可选 `ThemeTypeVariation`；设置后不再调用内联 `AddThemeConstantOverride("separation")`。 |
+| 属性 | `string? RowContainerVariation { get; init; }` | 获取或设置行容器的可选 `ThemeTypeVariation`；设置后不再调用内联 `AddThemeConstantOverride("separation")`。 |
 | 属性 | `string? RowLabelVariation { get; init; }` | 获取或设置行标签使用的可选 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? SectionHeaderVariation { get; init; }` | 获取或设置分组小标题使用的可选 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? SubtitleLabelVariation { get; init; }` | 获取或设置行副标题/说明文案标签使用的可选 `ThemeTypeVariation` 名称。 |

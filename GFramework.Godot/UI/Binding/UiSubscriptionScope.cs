@@ -84,8 +84,10 @@ public sealed class UiSubscriptionScope : IDisposable
         }
 
         _active = false;
-        DisposeList(_rebindableHandles);
-        DisposeList(_handles);
+        List<Exception>? errors = null;
+        DisposeList(_rebindableHandles, ref errors);
+        DisposeList(_handles, ref errors);
+        ThrowIfAny(errors);
     }
 
     /// <summary>重新激活所有通过 <see cref="AddRebindable" /> 注册的订阅（若已激活则忽略）。</summary>
@@ -208,10 +210,21 @@ public sealed class UiSubscriptionScope : IDisposable
 
         _disposed = true;
         _active = false;
-        ClearNodeHooks();
-        DisposeList(_rebindableHandles);
-        DisposeList(_handles);
+        List<Exception>? errors = null;
+        try
+        {
+            ClearNodeHooks();
+        }
+        catch (Exception ex)
+        {
+            errors ??= [];
+            errors.Add(ex);
+        }
+
+        DisposeList(_rebindableHandles, ref errors);
+        DisposeList(_handles, ref errors);
         _rebindableFactories.Clear();
+        ThrowIfAny(errors);
     }
 
     private void ClearNodeHooks()
@@ -221,13 +234,36 @@ public sealed class UiSubscriptionScope : IDisposable
         detach?.Invoke();
     }
 
-    private static void DisposeList(List<IDisposable> list)
+    private static void DisposeList(List<IDisposable> list, ref List<Exception>? errors)
     {
         for (var i = list.Count - 1; i >= 0; i--)
         {
-            list[i].Dispose();
+            try
+            {
+                list[i].Dispose();
+            }
+            catch (Exception ex)
+            {
+                errors ??= [];
+                errors.Add(ex);
+            }
         }
 
         list.Clear();
+    }
+
+    private static void ThrowIfAny(List<Exception>? errors)
+    {
+        if (errors is null || errors.Count == 0)
+        {
+            return;
+        }
+
+        if (errors.Count == 1)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        }
+
+        throw new AggregateException("One or more UI subscriptions failed during cleanup.", errors);
     }
 }

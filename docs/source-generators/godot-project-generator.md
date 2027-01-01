@@ -147,7 +147,16 @@ public static partial class AudioBuses
     public const string Music = "Music";
     public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
 }
+
+// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes (emitted when a Theme .tres is in AdditionalFiles or GFrameworkAutoIncludeGodotResources=true)
+public static partial class ThemeVariations
+{
+    public const string PrimaryButtonName = "PrimaryButton";
+    public static readonly global::Godot.StringName PrimaryButton = new(PrimaryButtonName);
+}
 ```
+
+To enable theme metadata generation, include your Theme `.tres` file in `<AdditionalFiles Include="presentation\game_theme.tres" />` or set `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`. When `[gui] theme/custom` is declared in `project.godot`, the generator matches that configured theme explicitly and reports `GF_GodotTheme_003` instead of silently falling back to an unrelated theme.
 
 Use the generated constants in [Godot InputMap integration](../godot/input.md) and call `AutoLoads.TryGetAudioHub(out var hub)` when code may execute outside an active `SceneTree` (such as unit tests or early tool scripts).
 
@@ -181,6 +190,9 @@ Godot's Project Settings editor writes changes to `project.godot` on disk. Rebui
 | `GF_GodotProject_006` | Warning | Duplicate `[input]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
 | `GF_GodotProject_007` | Warning | Multiple `[layer_names]` entries in the same category normalized to the same identifier; numeric suffix appended | Rename one of the layers to avoid ambiguity |
 | `GF_GodotProject_008` | Warning | Multiple audio bus names normalized to the same identifier; numeric suffix appended | Rename one of the audio buses to avoid ambiguity |
+| `GF_GodotTheme_001` | Warning | Multiple theme variation names normalized to the same identifier; numeric suffix appended | Rename one of the conflicting variations |
+| `GF_GodotTheme_002` | Warning | Multiple theme token keys normalized to the same identifier; numeric suffix appended | Rename one of the conflicting token keys |
+| `GF_GodotTheme_003` | Warning | Configured `project.godot` `[gui] theme/custom` matched no `Theme` `.tres` in `AdditionalFiles` | Include the configured `.tres` in `<AdditionalFiles>` or fix `theme/custom` |
 
 ## Related pages {#related}
 

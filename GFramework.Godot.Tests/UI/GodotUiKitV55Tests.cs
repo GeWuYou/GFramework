@@ -191,6 +191,51 @@ public sealed class GodotUiKitV55Tests
         });
     }
 
+    /// <summary>验证单条订阅清理抛异常时其余订阅仍会被完整释放，不会因中途异常造成后续事件句柄泄漏。</summary>
+    [Test]
+    public void UiSubscriptionScope_ShouldCleanupRemainingHandlesWhenOneThrows()
+    {
+        var secondDisposed = 0;
+        var scope = new UiSubscriptionScope();
+        scope.AddAction(() => secondDisposed++);
+        scope.AddAction(() => throw new InvalidOperationException("boom"));
+
+        Assert.Throws<InvalidOperationException>(() => scope.Dispose());
+        Assert.That(secondDisposed, Is.EqualTo(1));
+    }
+
+    /// <summary>验证 <c>BeforeCancel</c> 钩子在返回 <see langword="false" /> 前新压入模态时，不会误删新栈顶或误释原暂停令牌。</summary>
+    [Test]
+    public void UiModalStackCoordinator_ShouldNotRemoveWrongModalWhenBeforeCancelPushesNewModal()
+    {
+        var pauseManager = new PauseStackManager();
+        using var coordinator = new UiModalStackCoordinator(pauseManager, allowStacking: true);
+        var dismissed = new List<string>();
+
+        coordinator.Push(new UiModalEntry(
+            "settings",
+            () => dismissed.Add("settings"),
+            DismissOnCancel: true,
+            BeforeCancel: () =>
+            {
+                coordinator.Push(new UiModalEntry(
+                    "unsaved_confirm",
+                    () => dismissed.Add("unsaved_confirm"),
+                    PauseGroup: PauseGroup.Gameplay));
+                return false;
+            },
+            PauseGroup: PauseGroup.Gameplay));
+
+        Assert.That(coordinator.HandleCancel(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.TopModalId, Is.EqualTo("unsaved_confirm"));
+            Assert.That(coordinator.Count, Is.EqualTo(2));
+            Assert.That(dismissed, Is.Empty);
+            Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.True);
+        });
+    }
+
     private sealed class TestDisposable(Action onDispose) : IDisposable
     {
         public void Dispose() => onDispose();

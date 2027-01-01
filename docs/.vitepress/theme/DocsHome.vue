@@ -98,7 +98,7 @@ const copy = computed(() =>
             title: '编译期增强与开发工具',
             nodes: [
               ['Source Generators', '零运行时 DLL · 配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
-              ['Analyzers & CodeFixes', '8 项自动修复 · 101 条 GF_* 规则 · GodotGameStrict 预设', '/analyzers/'],
+              ['Analyzers & CodeFixes', '8 项自动修复 · 102 条 GF_* 规则 · GodotGameStrict 预设', '/analyzers/'],
               ['Developer Tools', 'gframework-game-tools 2.4.1 (gft) · 离线 NuGet AI 技能', '/tools/']
             ]
           }
@@ -127,7 +127,7 @@ const copy = computed(() =>
           {
             tag: '路线 C · 升级 v5.0 与工程治理',
             title: '对照清单平滑迁移，开启 GodotGameStrict 护栏',
-            desc: '查看 v5.0.0 全量破坏性清理、101 条统一诊断 ID 映射与零反射 AOT 清单，并一键启用 GodotGameStrict 预设与 8 项 Roslyn 自动修复。',
+            desc: '查看 v5.0.0 全量破坏性清理、102 条统一诊断 ID 映射与零反射 AOT 清单，并一键启用 GodotGameStrict 预设与 8 项 Roslyn 自动修复。',
             links: [
               ['v5.0.0 迁移指南', '/guides/migration-v5.html'],
               ['分析器与自动修复', '/analyzers/']
@@ -233,7 +233,7 @@ const copy = computed(() =>
             title: 'Generators, Analyzers & CLI',
             nodes: [
               ['Source Generators', 'Zero Runtime DLLs · Config · CQRS · Godot Bindings', '/source-generators/'],
-              ['Analyzers & CodeFixes', '8 CodeFixes · 101 GF_* Rules · GodotGameStrict Preset', '/analyzers/'],
+              ['Analyzers & CodeFixes', '8 CodeFixes · 102 GF_* Rules · GodotGameStrict Preset', '/analyzers/'],
               ['Developer Tools', 'gframework-game-tools 2.4.1 (gft) · Offline NuGet AI Skills', '/tools/']
             ]
           }
@@ -262,7 +262,7 @@ const copy = computed(() =>
           {
             tag: 'Track C · v5.0 Upgrade & Guardrails',
             title: 'Migrate Smoothly to v5.0 & Enable GodotGameStrict',
-            desc: 'Walk through the v5.0.0 breaking-change checklist, 101 normalized GF_* diagnostics, and zero-reflection AOT boundaries with 8 built-in Roslyn CodeFixes.',
+            desc: 'Walk through the v5.0.0 breaking-change checklist, 102 normalized GF_* diagnostics, and zero-reflection AOT boundaries with 8 built-in Roslyn CodeFixes.',
             links: [
               ['v5.0.0 Migration Guide', '/guides/migration-v5.html'],
               ['Analyzers & CodeFixes', '/analyzers/']

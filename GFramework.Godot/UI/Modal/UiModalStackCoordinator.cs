@@ -120,6 +120,12 @@ public sealed class UiModalStackCoordinator(
             return true;
         }
 
+        // BeforeCancel 可能在回调期间修改模态栈（如新压入确认弹窗或移除当前条目），必须按原引用重新定位并仅在仍位于栈顶时移除。
+        if (_stack.Count == 0 || !ReferenceEquals(_stack[^1].Entry, top.Entry))
+        {
+            return true;
+        }
+
         _stack.RemoveAt(_stack.Count - 1);
         ReleasePause(top);
         top.Entry.OnDismiss();

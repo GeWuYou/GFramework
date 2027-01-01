@@ -21,6 +21,7 @@ public sealed class GodotModalShell : IDisposable
     private readonly Action? _onDismissRequested;
     private readonly Func<bool>? _beforeCancel;
     private Control? _previousFocusOwner;
+    private bool _registeredInStack;
     private bool _disposed;
 
     private GodotModalShell(
@@ -45,16 +46,28 @@ public sealed class GodotModalShell : IDisposable
     }
 
     /// <summary>获取可选全屏半透明遮罩层（未启用时为 <see langword="null" />）。</summary>
-    public ColorRect? Backdrop { get; }
+    public ColorRect? Backdrop
+    {
+        get;
+    }
 
     /// <summary>获取内部居中布局容器。</summary>
-    public CenterContainer Center { get; }
+    public CenterContainer Center
+    {
+        get;
+    }
 
     /// <summary>获取供业务填充标题/正文/底栏的居中卡片面板槽位。</summary>
-    public PanelContainer Card { get; }
+    public PanelContainer Card
+    {
+        get;
+    }
 
     /// <summary>获取与宿主进/退树生命周期自动联动的订阅作用域。</summary>
-    public UiSubscriptionScope Scope { get; }
+    public UiSubscriptionScope Scope
+    {
+        get;
+    }
 
     /// <summary>在指定宿主 <see cref="Control" /> 上构建并绑定模态外壳。</summary>
     /// <param name="host">宿主弹窗根节点。</param>
@@ -127,9 +140,9 @@ public sealed class GodotModalShell : IDisposable
             GodotUiAudioBinder.AttachTree(_host, (cueId, _) => audioPlayer.PlaySfx(cueId));
         }
 
-        if (_stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId))
+        if (_stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId) && !_registeredInStack)
         {
-            _stackCoordinator.Push(new UiModalEntry(
+            _registeredInStack = _stackCoordinator.Push(new UiModalEntry(
                 _spec.ModalId!,
                 () => _onDismissRequested?.Invoke(),
                 _spec.DismissOnCancel,
@@ -149,11 +162,12 @@ public sealed class GodotModalShell : IDisposable
         }
     }
 
-    /// <summary>执行关闭流程：移出局内模态栈并按需恢复打开前焦点。</summary>
+    /// <summary>执行关闭流程：仅移出本外壳成功注册的局内模态栈条目并按需恢复打开前焦点。</summary>
     public void OnClose()
     {
-        if (_stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId))
+        if (_registeredInStack && _stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId))
         {
+            _registeredInStack = false;
             _stackCoordinator.Remove(_spec.ModalId!);
         }
 

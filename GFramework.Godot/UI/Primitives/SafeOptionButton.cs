@@ -76,14 +76,8 @@ public static class SafeOptionButton
                 popup.MaxSize = new Vector2I(popup.MaxSize.X, maxH);
             }
 
+            // PopupMenu 由 OptionButton 全生命周期拥有，保持监听以兼容保留视图退树后重新挂载。
             popup.AboutToPopup += ClampPopup;
-            option.TreeExiting += () =>
-            {
-                if (GodotObject.IsInstanceValid(popup))
-                {
-                    popup.AboutToPopup -= ClampPopup;
-                }
-            };
         }
 
         if (syncSelectedTooltip)
