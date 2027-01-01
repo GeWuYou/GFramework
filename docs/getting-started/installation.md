@@ -34,7 +34,7 @@ Next, add one property to your game `.csproj` to turn on the recommended strict 
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.4.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.5.0" />
   </ItemGroup>
 </Project>
 ```
@@ -229,7 +229,7 @@ internal sealed class MyConsoleArchitecture : Architecture
   </PropertyGroup>
   <ItemGroup>
     <!-- Recommended all-in-one bundle, or reference GeWuYou.GFramework.Godot individually -->
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.4.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.5.0" />
   </ItemGroup>
 </Project>
 ```

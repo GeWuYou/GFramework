@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.4.0`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.5.0`）。**
 
 把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身、8 项 Roslyn 自动修复及随 NuGet 分发的离线 AI 技能之上。
 
@@ -36,12 +36,12 @@
 
 ---
 
-## v5.4.0 核心升级
+## v5.5.0 核心升级
 
-- **`gframework-game-tools 2.4.1`（`gft` CLI）与统一质量门禁**：新增声明式 `[suites.<name>]` 与 `gft run-suite`（支持 NUnit `category`/`filter` 或自定义命令套件及 TRX/报告核验），并扩展零外部依赖可选门禁：`AUD007`–`AUD009`（纯 Python Radix-2 FFT 频谱、SHA-256 账本、可选 `ffmpeg` EBU R128 LUFS）、`UIT007`–`UIT012`（主题/字体确定性与 BBCode/Canvas 字号下限）、`UIB009`–`UIB011`（九宫格像素工艺、边框下限、`.png.import` mipmap）、`UIL005`–`UIL006`（滚动内边距与缓动门面守卫）、`L10N204`（`.po` 禁用词正则）与 `EXP004`（Windows `.ico` 多分辨率与 `project.godot` 品牌图标）。
-- **Godot UI、设置外壳、输入桥接与排版**：新增 `IUiService.MountExternalViewAsync` / `MountExternalControlAsync`（`UiStackSnapshot`、`IsOpen`、`CloseByRouteKeyAsync`）、零轮询 `UiFocusPolicy.GamepadOnly`、`GodotSettingsShell`（`SettingsCloseDecision`）、`GodotTooltipOverlay`、`GodotConfirmDialog`、`ModalWidthTier`、`GodotUiThemeExtensions`、`GodotTextScaleCoordinator` 与 `TechStackSplashCanvas`。
-- **持久化、设置生命周期、免盘缓存 YAML 与玩法原语**：新增 `GuardedDocumentSlot<T>` 合并写盘与显式 `GuardedDocumentRecoveryDecision<T>`、多槽合并写盘 `GuardedSaveWorkflow`、`SettingsSystem` / `SettingsDiagnosticSnapshot` / `SettingsShutdownFlushResult`、`InputBindingStore.MergeDefaultSnapshot`、`IReadOnlyFileProvider` / `GodotReadOnlyFileProvider`（导出包无需复制到 `user://` 磁盘缓存直读 `res://` YAML）、`StatTraceBuilder` / `StatTraceBuffer16`/`32` 与携带元数据的 `TimedEffectTracker<TKey, TMetadata>`。
-- **核心诊断、Godot 音频、渲染、相机与 VFX**：新增零分配 `ExclusiveScopeTracker` 与 `EmaHitchDetector`、`AudioAmbientChannelManager` / `AudioCueFrameDeduplicator` / `AudioPlaybackHistoryBuffer` / `Spatial2DPoolMode`、`SubViewportBakeGate`、`CameraInputModifiers` / `TopDownCameraProbeSnapshot`、`EngineGaugePeakTracker`、`DirectionalKickSpring`、`ProceduralVfxTextureFactory`、`GodotSprite2DPoolOptions`、`FloatingTextStyleOverride` 及同步更新的 NuGet AI 技能。
+- **编译期 Godot 主题变体源码生成（`GF_GodotTheme_001`–`003`）**：`GFramework.Godot.SourceGenerators` 在编译期解析 `<AdditionalFiles>` `.tres` 主题文件，自动生成强类型 `ThemeVariations.*` `StringName` 常量，并在构建期校验空变体、非法变体名与实心焦点框回退（共 102 条活跃 `GF_*` 诊断规则）。
+- **安全 Godot UI 原语与九宫格工艺组件**：新增 `Ui.*` 链式构建器、`UiControlExtensions`、`UiSafeScroll`、`SafeOptionButton`、`UiFormField` / `FormFieldRole`、`FontRoleFactory`、`NineSliceMargins` / `NineSliceValidationResult` / `NineSliceButtonChrome`、`CollapsibleSectionDrawer`、`HoverCardHost` / `HoverCardDelayController`、`HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper` 焦点图编排（`ComputeSequentialFocusLinks`、`WireFocusRow`、`WireFocusColumn`、`WireTabPageBridge`）。
+- **生命周期安全的脏槽、订阅作用域与响应式绑定**：新增 `UiDirtyGroup`、`UiDirtySlot<T>`、`UiSubscriptionScope`（`AddRebindable`、`AddRebindableAction`、`OnViewportResized`）、`SignalBuilder.ToDisposable` 以及 `UiReactiveBindingExtensions`（`Bind`、`BindText`、`BindVisible`、`BindTwoWay`、`BindSelected`、`BindLocalizedText`、`BindLocalizedTooltip`），内置 UI 线程单调序号防覆盖派发门控。
+- **可组合弹窗、设置套件与提升至验收包的 UI 审计探针**：新增 `GodotModalShell` / `GodotModalShellSpec`、`UiModalStackCoordinator` / `UiModalEntry`、`GodotSettingsModal`（组合 `SettingsShellCloseCoordinator`、`SettingsShellOperationTracker`、`SegmentedChoiceBar` 与 `InlineConfirmButtonController`），并将 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit` 提升至 `GFramework.Godot.Acceptance`。
 
 从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 

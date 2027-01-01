@@ -34,7 +34,7 @@ dotnet add package GeWuYou.GFramework.Godot.All
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.4.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.5.0" />
   </ItemGroup>
 </Project>
 ```
@@ -229,7 +229,7 @@ internal sealed class MyConsoleArchitecture : Architecture
   </PropertyGroup>
   <ItemGroup>
     <!-- 推荐一站式聚合包，或按需单独引用 GeWuYou.GFramework.Godot -->
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.4.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.5.0" />
   </ItemGroup>
 </Project>
 ```

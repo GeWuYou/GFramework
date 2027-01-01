@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.4.0`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.5.0`).**
 
 Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, 8 Roslyn CodeFixes, and offline NuGet-bundled AI skills.
 
@@ -36,12 +36,12 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 
 ---
 
-## What's New in v5.4.0
+## What's New in v5.5.0
 
-- **`gframework-game-tools 2.4.1` (`gft` CLI) & Unified QA Gates**: Adds declarative `[suites.<name>]` + `gft run-suite` (NUnit `category`/`filter` or custom command suites with TRX/report verification) and pure-stdlib opt-in QA rules: `AUD007`–`AUD009` (Radix-2 FFT spectral metrics, SHA-256 ledger, opt-in `ffmpeg` EBU R128 LUFS), `UIT007`–`UIT012` (theme/font determinism & BBCode/Canvas font floors), `UIB009`–`UIB011` (9-slice pixel craft, border floor, `.png.import` mipmaps), `UIL005`–`UIL006` (scroll margin & tween facade guards), `L10N204` (banned `.po` patterns), and `EXP004` (Windows `.ico` multi-frame & `project.godot` brand icons).
-- **Godot UI, Settings Shell, Input & Typography**: Adds `IUiService.MountExternalViewAsync` / `MountExternalControlAsync` (`UiStackSnapshot`, `IsOpen`, `CloseByRouteKeyAsync`), zero-poll `UiFocusPolicy.GamepadOnly`, `GodotSettingsShell` (`SettingsCloseDecision`), `GodotTooltipOverlay`, `GodotConfirmDialog`, `ModalWidthTier`, `GodotUiThemeExtensions`, `GodotTextScaleCoordinator`, and `TechStackSplashCanvas`.
-- **Persistence, Settings Lifecycle, Direct `res://` YAML & Gameplay**: Adds `GuardedDocumentSlot<T>` coalescing & explicit `GuardedDocumentRecoveryDecision<T>`, multi-slot coalesced `GuardedSaveWorkflow`, `SettingsSystem` + `SettingsDiagnosticSnapshot` + `SettingsShutdownFlushResult`, `InputBindingStore.MergeDefaultSnapshot`, `IReadOnlyFileProvider` / `GodotReadOnlyFileProvider` (direct exported `res://` YAML reads without `user://` disk cache copies), `StatTraceBuilder` / `StatTraceBuffer16`/`32`, and metadata-bearing `TimedEffectTracker<TKey, TMetadata>`.
-- **Core Diagnostics, Godot Audio, Rendering, Camera & VFX**: Adds zero-alloc `ExclusiveScopeTracker` & `EmaHitchDetector`, `AudioAmbientChannelManager` / `AudioCueFrameDeduplicator` / `AudioPlaybackHistoryBuffer` / `Spatial2DPoolMode`, `SubViewportBakeGate`, `CameraInputModifiers` / `TopDownCameraProbeSnapshot`, `EngineGaugePeakTracker`, `DirectionalKickSpring`, `ProceduralVfxTextureFactory`, `GodotSprite2DPoolOptions`, `FloatingTextStyleOverride`, and updated NuGet AI skills.
+- **Compile-Time Godot Theme SourceGen (`GF_GodotTheme_001`–`003`)**: `GFramework.Godot.SourceGenerators` inspects `<AdditionalFiles>` `.tres` themes to emit `ThemeVariations.*` `StringName` constants and flag empty variations, invalid variation names, or hollow-focus regressions at build time (102 active `GF_*` diagnostics).
+- **Safe Godot UI Primitives & 9-Slice Craft**: Adds `Ui.*` fluent builders, `UiControlExtensions`, `UiSafeScroll`, `SafeOptionButton`, `UiFormField` / `FormFieldRole`, `FontRoleFactory`, `NineSliceMargins` / `NineSliceValidationResult` / `NineSliceButtonChrome`, `CollapsibleSectionDrawer`, `HoverCardHost` / `HoverCardDelayController`, `HudAvoidRectRegistry`, `GodotUiMotionTokens`, and `GodotFocusHelper` focus graph wiring (`ComputeSequentialFocusLinks`, `WireFocusRow`, `WireFocusColumn`, `WireTabPageBridge`).
+- **Lifecycle-Safe Dirty Slots, Subscriptions & Reactive Binding**: Adds `UiDirtyGroup`, `UiDirtySlot<T>`, `UiSubscriptionScope` (`AddRebindable`, `AddRebindableAction`, `OnViewportResized`), `SignalBuilder.ToDisposable`, and `UiReactiveBindingExtensions` (`Bind`, `BindText`, `BindVisible`, `BindTwoWay`, `BindSelected`, `BindLocalizedText`, `BindLocalizedTooltip`) with UI-thread sequence-ordered dispatch gating.
+- **Composable Modals, Settings Kit & Promoted Acceptance Audits**: Adds `GodotModalShell` / `GodotModalShellSpec`, `UiModalStackCoordinator` / `UiModalEntry`, `GodotSettingsModal` (backed by `SettingsShellCloseCoordinator`, `SettingsShellOperationTracker`, `SegmentedChoiceBar`, and `InlineConfirmButtonController`), and promotes `UiBorderAuditProbe`, `ModalTightnessAudit`, and `FormWidthAudit` into `GFramework.Godot.Acceptance`.
 
 Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
