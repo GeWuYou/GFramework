@@ -142,6 +142,7 @@ public sealed class GodotUiKitV55P1Tests
 
         var wrapped = GodotFocusHelper.ComputeSequentialFocusLinks([a, b, c], wrap: true);
         var linear = GodotFocusHelper.ComputeSequentialFocusLinks([a, b, c], wrap: false);
+        var single = GodotFocusHelper.ComputeSequentialFocusLinks([a], wrap: true);
 
         Assert.Multiple(() =>
         {
@@ -150,6 +151,9 @@ public sealed class GodotUiKitV55P1Tests
             Assert.That(wrapped[2].Next, Is.SameAs(a));
             Assert.That(linear[0].Previous, Is.Null);
             Assert.That(linear[2].Next, Is.Null);
+            Assert.That(single, Has.Count.EqualTo(1));
+            Assert.That(single[0].Previous, Is.Null);
+            Assert.That(single[0].Next, Is.Null);
         });
     }
 

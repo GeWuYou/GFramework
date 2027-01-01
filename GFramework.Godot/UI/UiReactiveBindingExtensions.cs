@@ -11,8 +11,8 @@ namespace GFramework.Godot.UI;
 /// <summary>
 ///     基于 <see cref="UiSubscriptionScope" /> 的薄型响应式绑定适配器：
 ///     面向设置页、元进度与商店等慢速状态，将 <see cref="IReadonlyBindableProperty{T}" />、<see cref="IBindableProperty{T}" />、
-///     <see cref="IReadonlyStore{TState}" /> 切片选择器与 <see cref="ILocalizationService" /> 以可重绑方式绑定到原生 Godot 控件，
-///     确保保留型弹窗退树自动解绑、再次入树自动恢复并同步最新值。
+///     <see cref="IReadonlyStore{TState}" /> 切片选择器与 <see cref="ILocalizationService" /> 以可重绑方式绑定到原生 Godot 控件；
+///     所有原生控件写入均确保在宿主 UI 线程上派发，并在退树或解绑后自动丢弃迟到的跨线程排队回调。
 /// </summary>
 public static class UiReactiveBindingExtensions
 {
@@ -33,7 +33,7 @@ public static class UiReactiveBindingExtensions
         return scope.AddRebindable(() => property.RegisterWithInitValue(onValue));
     }
 
-    /// <summary>将只读可绑定属性格式化后单向绑定至 <see cref="Label.Text" />。</summary>
+    /// <summary>将只读可绑定属性格式化后单向绑定至 <see cref="Label.Text" />（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。</summary>
     /// <typeparam name="T">属性值类型。</typeparam>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="property">只读可绑定属性。</param>
@@ -47,17 +47,17 @@ public static class UiReactiveBindingExtensions
         Label label,
         Func<T, string>? formatter = null)
     {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(label);
-        return scope.Bind(property, value =>
-        {
-            if (GodotObject.IsInstanceValid(label))
-            {
-                label.Text = formatter is not null ? formatter(value) : value?.ToString() ?? string.Empty;
-            }
-        });
+        return BindToGodotControl(
+            scope,
+            property,
+            label,
+            value => label.Text = formatter is not null ? formatter(value) : value?.ToString() ?? string.Empty);
     }
 
-    /// <summary>将布尔可绑定属性单向绑定至 <see cref="CanvasItem.Visible" />。</summary>
+    /// <summary>将布尔可绑定属性单向绑定至 <see cref="CanvasItem.Visible" />（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="property">布尔只读可绑定属性。</param>
     /// <param name="item">目标可见画布项。</param>
@@ -70,17 +70,17 @@ public static class UiReactiveBindingExtensions
         CanvasItem item,
         bool invert = false)
     {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(item);
-        return scope.Bind(property, value =>
-        {
-            if (GodotObject.IsInstanceValid(item))
-            {
-                item.Visible = invert ? !value : value;
-            }
-        });
+        return BindToGodotControl(
+            scope,
+            property,
+            item,
+            value => item.Visible = invert ? !value : value);
     }
 
-    /// <summary>将布尔可绑定属性与切换按钮（如 <see cref="CheckButton" /> / <see cref="CheckBox" />）建立防重入双向绑定。</summary>
+    /// <summary>将布尔可绑定属性与切换按钮（如 <see cref="CheckButton" /> / <see cref="CheckBox" />）建立主线程安全的防重入双向绑定。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="property">可读写布尔属性。</param>
     /// <param name="toggle">目标切换按钮。</param>
@@ -97,24 +97,26 @@ public static class UiReactiveBindingExtensions
 
         return scope.AddRebindable(() =>
         {
+            var gate = new UiDispatchGate();
             var syncing = false;
             var propHandle = property.RegisterWithInitValue(value =>
-            {
-                if (syncing || !GodotObject.IsInstanceValid(toggle))
+                gate.Dispatch(toggle, () =>
                 {
-                    return;
-                }
+                    if (syncing)
+                    {
+                        return;
+                    }
 
-                syncing = true;
-                try
-                {
-                    toggle.SetPressedNoSignal(value);
-                }
-                finally
-                {
-                    syncing = false;
-                }
-            });
+                    syncing = true;
+                    try
+                    {
+                        toggle.SetPressedNoSignal(value);
+                    }
+                    finally
+                    {
+                        syncing = false;
+                    }
+                }));
 
             void OnToggled(bool pressed)
             {
@@ -137,6 +139,7 @@ public static class UiReactiveBindingExtensions
             toggle.Toggled += OnToggled;
             return new ActionDisposable(() =>
             {
+                gate.Cancel();
                 propHandle.Dispose();
                 if (GodotObject.IsInstanceValid(toggle))
                 {
@@ -146,7 +149,7 @@ public static class UiReactiveBindingExtensions
         });
     }
 
-    /// <summary>将双精度可绑定属性与 <see cref="global::Godot.Range" />（如 <see cref="HSlider" /> / <see cref="SpinBox" />）建立防重入双向绑定。</summary>
+    /// <summary>将双精度可绑定属性与 <see cref="global::Godot.Range" /> 建立主线程安全的防重入双向绑定。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="property">可读写双精度属性。</param>
     /// <param name="range">目标数值范围控件。</param>
@@ -155,64 +158,10 @@ public static class UiReactiveBindingExtensions
     public static UiSubscriptionScope BindTwoWay(
         this UiSubscriptionScope scope,
         IBindableProperty<double> property,
-        global::Godot.Range range)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(property);
-        ArgumentNullException.ThrowIfNull(range);
+        global::Godot.Range range) =>
+        BindRangeTwoWayCore(scope, property, range, static v => v, static d => d);
 
-        return scope.AddRebindable(() =>
-        {
-            var syncing = false;
-            var propHandle = property.RegisterWithInitValue(value =>
-            {
-                if (syncing || !GodotObject.IsInstanceValid(range))
-                {
-                    return;
-                }
-
-                syncing = true;
-                try
-                {
-                    range.SetValueNoSignal(value);
-                }
-                finally
-                {
-                    syncing = false;
-                }
-            });
-
-            void OnValueChanged(double next)
-            {
-                if (syncing)
-                {
-                    return;
-                }
-
-                syncing = true;
-                try
-                {
-                    property.Value = next;
-                }
-                finally
-                {
-                    syncing = false;
-                }
-            }
-
-            range.ValueChanged += OnValueChanged;
-            return new ActionDisposable(() =>
-            {
-                propHandle.Dispose();
-                if (GodotObject.IsInstanceValid(range))
-                {
-                    range.ValueChanged -= OnValueChanged;
-                }
-            });
-        });
-    }
-
-    /// <summary>将单精度可绑定属性与 <see cref="global::Godot.Range" /> 建立防重入双向绑定。</summary>
+    /// <summary>将单精度可绑定属性与 <see cref="global::Godot.Range" /> 建立主线程安全的防重入双向绑定。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="property">可读写单精度属性。</param>
     /// <param name="range">目标数值范围控件。</param>
@@ -221,62 +170,8 @@ public static class UiReactiveBindingExtensions
     public static UiSubscriptionScope BindTwoWay(
         this UiSubscriptionScope scope,
         IBindableProperty<float> property,
-        global::Godot.Range range)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(property);
-        ArgumentNullException.ThrowIfNull(range);
-
-        return scope.AddRebindable(() =>
-        {
-            var syncing = false;
-            var propHandle = property.RegisterWithInitValue(value =>
-            {
-                if (syncing || !GodotObject.IsInstanceValid(range))
-                {
-                    return;
-                }
-
-                syncing = true;
-                try
-                {
-                    range.SetValueNoSignal(value);
-                }
-                finally
-                {
-                    syncing = false;
-                }
-            });
-
-            void OnValueChanged(double next)
-            {
-                if (syncing)
-                {
-                    return;
-                }
-
-                syncing = true;
-                try
-                {
-                    property.Value = (float)next;
-                }
-                finally
-                {
-                    syncing = false;
-                }
-            }
-
-            range.ValueChanged += OnValueChanged;
-            return new ActionDisposable(() =>
-            {
-                propHandle.Dispose();
-                if (GodotObject.IsInstanceValid(range))
-                {
-                    range.ValueChanged -= OnValueChanged;
-                }
-            });
-        });
-    }
+        global::Godot.Range range) =>
+        BindRangeTwoWayCore(scope, property, range, static v => v, static d => (float)d);
 
     /// <summary>
     ///     基于切片选择器订阅 <see cref="IReadonlyStore{TState}" />：仅在首次挂载/重绑以及所选切片相对上次值实际变化时触发回调，
@@ -322,7 +217,7 @@ public static class UiReactiveBindingExtensions
         });
     }
 
-    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Label.Text" />，语言切换与保留视图重入树时自动刷新。</summary>
+    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Label.Text" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="localization">本地化服务。</param>
     /// <param name="label">目标标签控件。</param>
@@ -336,16 +231,10 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(label);
-        return BindLocalizedCore(scope, localization, key, text =>
-        {
-            if (GodotObject.IsInstanceValid(label))
-            {
-                label.Text = text;
-            }
-        });
+        return BindLocalizedCore(scope, localization, label, key, text => label.Text = text);
     }
 
-    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Button.Text" />，语言切换与保留视图重入树时自动刷新。</summary>
+    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Button.Text" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="localization">本地化服务。</param>
     /// <param name="button">目标按钮控件。</param>
@@ -359,16 +248,10 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(button);
-        return BindLocalizedCore(scope, localization, key, text =>
-        {
-            if (GodotObject.IsInstanceValid(button))
-            {
-                button.Text = text;
-            }
-        });
+        return BindLocalizedCore(scope, localization, button, key, text => button.Text = text);
     }
 
-    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Control.TooltipText" />，语言切换与保留视图重入树时自动刷新。</summary>
+    /// <summary>以零装箱方式将本地化键绑定至 <see cref="Control.TooltipText" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
     /// <param name="scope">生命周期订阅作用域。</param>
     /// <param name="localization">本地化服务。</param>
     /// <param name="control">目标控件。</param>
@@ -382,18 +265,101 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(control);
-        return BindLocalizedCore(scope, localization, key, text =>
+        return BindLocalizedCore(scope, localization, control, key, text => control.TooltipText = text);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Dispatches live Godot Control property updates on UI thread.")]
+    private static UiSubscriptionScope BindToGodotControl<TValue, TTarget>(
+        UiSubscriptionScope scope,
+        IReadonlyBindableProperty<TValue> property,
+        TTarget target,
+        Action<TValue> applyOnUiThread)
+        where TTarget : GodotObject
+    {
+        return scope.AddRebindable(() =>
         {
-            if (GodotObject.IsInstanceValid(control))
+            var gate = new UiDispatchGate();
+            var handle = property.RegisterWithInitValue(value =>
+                gate.Dispatch(target, () => applyOnUiThread(value)));
+            return new ActionDisposable(() =>
             {
-                control.TooltipText = text;
-            }
+                gate.Cancel();
+                handle.Dispose();
+            });
         });
     }
 
+    [ExcludeFromCodeCoverage(Justification = "Wires live Godot Range.ValueChanged signal on UI thread.")]
+    private static UiSubscriptionScope BindRangeTwoWayCore<TValue>(
+        UiSubscriptionScope scope,
+        IBindableProperty<TValue> property,
+        global::Godot.Range range,
+        Func<TValue, double> toDouble,
+        Func<double, TValue> fromDouble)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(range);
+
+        return scope.AddRebindable(() =>
+        {
+            var gate = new UiDispatchGate();
+            var syncing = false;
+            var propHandle = property.RegisterWithInitValue(value =>
+                gate.Dispatch(range, () =>
+                {
+                    if (syncing)
+                    {
+                        return;
+                    }
+
+                    syncing = true;
+                    try
+                    {
+                        range.SetValueNoSignal(toDouble(value));
+                    }
+                    finally
+                    {
+                        syncing = false;
+                    }
+                }));
+
+            void OnValueChanged(double next)
+            {
+                if (syncing)
+                {
+                    return;
+                }
+
+                syncing = true;
+                try
+                {
+                    property.Value = fromDouble(next);
+                }
+                finally
+                {
+                    syncing = false;
+                }
+            }
+
+            range.ValueChanged += OnValueChanged;
+            return new ActionDisposable(() =>
+            {
+                gate.Cancel();
+                propHandle.Dispose();
+                if (GodotObject.IsInstanceValid(range))
+                {
+                    range.ValueChanged -= OnValueChanged;
+                }
+            });
+        });
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Dispatches live Godot localized text updates on UI thread.")]
     private static UiSubscriptionScope BindLocalizedCore(
         UiSubscriptionScope scope,
         ILocalizationService localization,
+        GodotObject target,
         string key,
         Action<string> applyText)
     {
@@ -404,16 +370,73 @@ public static class UiReactiveBindingExtensions
 
         return scope.AddRebindable(() =>
         {
+            var gate = new UiDispatchGate();
             var initial = ResolveText(localization, key);
-            void OnLocaleChanged(object? sender, LocaleChangedEventArgs args) =>
-                applyText(ResolveText(localization, key));
+            void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
+            {
+                var updated = ResolveText(localization, key);
+                gate.Dispatch(target, () => applyText(updated));
+            }
 
             localization.LocaleChanged += OnLocaleChanged;
-            applyText(initial);
-            return new ActionDisposable(() => localization.LocaleChanged -= OnLocaleChanged);
+            gate.Dispatch(target, () => applyText(initial));
+            return new ActionDisposable(() =>
+            {
+                gate.Cancel();
+                localization.LocaleChanged -= OnLocaleChanged;
+            });
         });
     }
 
     private static string ResolveText(ILocalizationService localization, string key) =>
         localization.TryGet(key, out var text) ? text : localization.Get(key);
+
+    /// <summary>记录订阅建立时的宿主 UI 线程与同步上下文，将跨线程属性推送安全封送回主线程并在解绑后丢弃迟到任务。</summary>
+    [ExcludeFromCodeCoverage(Justification = "Marshals live Godot Control updates onto the owning UI thread.")]
+    private sealed class UiDispatchGate
+    {
+        private readonly int _uiThreadId = System.Environment.CurrentManagedThreadId;
+        private readonly SynchronizationContext? _syncContext = SynchronizationContext.Current;
+        private int _cancelled;
+
+        public void Cancel() => Volatile.Write(ref _cancelled, 1);
+
+        public void Dispatch(GodotObject target, Action mutation)
+        {
+            if (Volatile.Read(ref _cancelled) != 0)
+            {
+                return;
+            }
+
+            if (System.Environment.CurrentManagedThreadId == _uiThreadId)
+            {
+                if (GodotObject.IsInstanceValid(target))
+                {
+                    mutation();
+                }
+
+                return;
+            }
+
+            if (_syncContext is not null)
+            {
+                _syncContext.Post(_ =>
+                {
+                    if (Volatile.Read(ref _cancelled) == 0 && GodotObject.IsInstanceValid(target))
+                    {
+                        mutation();
+                    }
+                }, state: null);
+                return;
+            }
+
+            Callable.From(() =>
+            {
+                if (Volatile.Read(ref _cancelled) == 0 && GodotObject.IsInstanceValid(target))
+                {
+                    mutation();
+                }
+            }).CallDeferred();
+        }
+    }
 }

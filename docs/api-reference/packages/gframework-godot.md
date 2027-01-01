@@ -4755,6 +4755,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Button HeaderButton { get; }` | — |
 | Property | `VBoxContainer Body { get; }` | — |
 | Method | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void SetExpanded(bool expanded, bool animate)` | — |
@@ -4771,14 +4772,18 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildNodes` | Cached name for the 'BuildNodes' method. |
 | Field | `static readonly StringName Create` | Cached name for the 'Create' method. |
 | Field | `static readonly StringName SetExpanded` | Cached name for the 'SetExpanded' method. |
 | Field | `static readonly StringName SetTitle` | Cached name for the 'SetTitle' method. |
+| Field | `static readonly StringName SyncExpandedLayout` | Cached name for the 'SyncExpandedLayout' method. |
 | Field | `static readonly StringName Toggle` | Cached name for the 'Toggle' method. |
+| Field | `static readonly StringName UnwireLayoutHooks` | Cached name for the 'UnwireLayoutHooks' method. |
 | Field | `static readonly StringName UpdateHeaderText` | Cached name for the 'UpdateHeaderText' method. |
+| Field | `static readonly StringName WireLayoutHooks` | Cached name for the 'WireLayoutHooks' method. |
 
 ### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
 
@@ -4794,6 +4799,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _clipHost` | Cached name for the '_clipHost' field. |
 | Field | `static readonly StringName _expanded` | Cached name for the '_expanded' field. |
 | Field | `static readonly StringName _headerButton` | Cached name for the '_headerButton' field. |
+| Field | `static readonly StringName _layoutHooksWired` | Cached name for the '_layoutHooksWired' field. |
 | Field | `static readonly StringName _title` | Cached name for the '_title' field. |
 | Field | `static readonly StringName Body` | Cached name for the 'Body' property. |
 | Field | `static readonly StringName HeaderButton` | Cached name for the 'HeaderButton' property. |
@@ -4892,6 +4898,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
 | Method | `void Dismiss()` | — |
+| Method | `void OnAfterAnchoredLayout()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void ShowAnchoredTo(Control anchor)` | — |
@@ -4924,6 +4931,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ApplyAnchoredLayout` | Cached name for the 'ApplyAnchoredLayout' method. |
 | Field | `static readonly StringName Dismiss` | Cached name for the 'Dismiss' method. |
 | Field | `static readonly StringName IsScrollWheelButton` | Cached name for the 'IsScrollWheelButton' method. |
+| Field | `static readonly StringName OnAfterAnchoredLayout` | Cached name for the 'OnAfterAnchoredLayout' method. |
 | Field | `static readonly StringName ReclampAfterLayoutPass` | Cached name for the 'ReclampAfterLayoutPass' method. |
 | Field | `static readonly StringName ShouldApplyDeferredReclamp` | Cached name for the 'ShouldApplyDeferredReclamp' method. |
 | Field | `static readonly StringName ShouldDismissOnCancelInput` | Cached name for the 'ShouldDismissOnCancelInput' method. |
@@ -6401,6 +6409,7 @@ Owns a Godot Control instance and preserves its authored input settings across a
 | Property | `HoverCardDelayController DelayController { get; }` | — |
 | Property | `HudAvoidRectRegistry? AvoidRegistry { get; set; }` | — |
 | Method | `IDisposable AttachTrigger(Control trigger, string cardKey, Action populateContent)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
@@ -6415,14 +6424,18 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName ApplyHudAvoidanceIfConfigured` | Cached name for the 'ApplyHudAvoidanceIfConfigured' method. |
 | Field | `static readonly StringName ApplyVisibilityFromController` | Cached name for the 'ApplyVisibilityFromController' method. |
+| Field | `static readonly StringName EnsureHostSignalsWired` | Cached name for the 'EnsureHostSignalsWired' method. |
 | Field | `static readonly StringName HideCardNow` | Cached name for the 'HideCardNow' method. |
+| Field | `static readonly StringName OnAfterAnchoredLayout` | Cached name for the 'OnAfterAnchoredLayout' method. |
 | Field | `static readonly StringName OnCardMouseEntered` | Cached name for the 'OnCardMouseEntered' method. |
 | Field | `static readonly StringName OnCardMouseExited` | Cached name for the 'OnCardMouseExited' method. |
+| Field | `static readonly StringName UnwireHostSignals` | Cached name for the 'UnwireHostSignals' method. |
 
 ### `HoverCardHost.PropertyName` {#type-gframework-godot-ui-hovercardhost-propertyname}
 
@@ -6433,6 +6446,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _hostSignalsWired` | Cached name for the '_hostSignalsWired' field. |
 
 ### `HoverCardHost.SignalName` {#type-gframework-godot-ui-hovercardhost-signalname}
 

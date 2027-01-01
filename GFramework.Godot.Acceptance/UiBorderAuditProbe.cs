@@ -111,12 +111,12 @@ public static class UiBorderAuditProbe
         var ignored = ignoredSubtreeNames is { Count: > 0 }
             ? new HashSet<string>(ignoredSubtreeNames, StringComparer.Ordinal)
             : null;
-        InspectFocusRingsRecursive(root, ignored, issues);
+        InspectPanelsAndFocusRingsRecursive(root, ignored, issues);
         return issues;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Walks live Godot Control StyleBox resources.")]
-    private static void InspectFocusRingsRecursive(
+    private static void InspectPanelsAndFocusRingsRecursive(
         Node node,
         HashSet<string>? ignoredSubtrees,
         List<UiReadabilityIssue> issues)
@@ -131,21 +131,58 @@ public static class UiBorderAuditProbe
             return;
         }
 
+        if (node is PanelContainer panel && panel.HasThemeStylebox("panel"))
+        {
+            InspectPanelCollapse(panel, issues);
+        }
+
         if (node is Button button &&
             button.FocusMode != Control.FocusModeEnum.None &&
             button.HasThemeStylebox("focus") &&
             button.GetThemeStylebox("focus") is StyleBoxFlat { DrawCenter: true })
         {
+            var path = GodotUiReadabilityProbe.GetControlNodePath(button);
             issues.Add(new UiReadabilityIssue(
                 "error",
                 "focus_ring_filled_center",
-                GodotUiReadabilityProbe.GetControlNodePath(button),
-                $"Button '{GodotUiReadabilityProbe.GetControlNodePath(button)}' focus StyleBoxFlat has DrawCenter=true (UIB006)."));
+                path,
+                $"Button '{path}' focus StyleBoxFlat has DrawCenter=true (UIB006)."));
         }
 
         foreach (var child in node.GetChildren())
         {
-            InspectFocusRingsRecursive(child, ignoredSubtrees, issues);
+            InspectPanelsAndFocusRingsRecursive(child, ignoredSubtrees, issues);
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot PanelContainer StyleBox margins.")]
+    private static void InspectPanelCollapse(PanelContainer panel, List<UiReadabilityIssue> issues)
+    {
+        var style = panel.GetThemeStylebox("panel");
+        if (style is null)
+        {
+            return;
+        }
+
+        var contentMargins = new UiBoxMargins(
+            MathF.Max(0f, style.GetMargin(Side.Left)),
+            MathF.Max(0f, style.GetMargin(Side.Top)),
+            MathF.Max(0f, style.GetMargin(Side.Right)),
+            MathF.Max(0f, style.GetMargin(Side.Bottom)));
+        UiBoxMargins? patchMargins = style is StyleBoxTexture textureStyle
+            ? new UiBoxMargins(
+                textureStyle.TextureMarginLeft,
+                textureStyle.TextureMarginTop,
+                textureStyle.TextureMarginRight,
+                textureStyle.TextureMarginBottom)
+            : null;
+        var found = EvaluateBorderBox(
+            GodotUiReadabilityProbe.GetControlNodePath(panel),
+            panel.GetGlobalRect(),
+            borderMargins: default,
+            contentMargins,
+            patchMargins,
+            focusDrawsCenter: false);
+        issues.AddRange(found);
     }
 }

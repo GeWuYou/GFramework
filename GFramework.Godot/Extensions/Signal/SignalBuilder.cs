@@ -60,14 +60,23 @@ public sealed class SignalBuilder(GodotObject target, StringName signal)
     }
 
     /// <summary>
-    ///     连接信号到指定的可调用对象并返回可自动断开的 <see cref="IDisposable" /> 句柄（可托管至 <see cref="UiSubscriptionScope" />）。
+    ///     连接信号到指定的可调用对象并返回可自动断开的 <see cref="IDisposable" /> 句柄（可托管至 <see cref="UiSubscriptionScope" />）；
+    ///     若底层 <c>Connect</c> 未成功建立新连接则返回无操作句柄，避免释放时误断既有连接。
     /// </summary>
     /// <param name="callable">要连接的可调用对象。</param>
     /// <param name="flags">可选连接标志。</param>
-    /// <returns>释放时安全断开信号连接的句柄。</returns>
+    /// <returns>释放时安全断开本次新建信号连接的句柄。</returns>
     public IDisposable ToDisposable(Callable callable, GodotObject.ConnectFlags? flags = null)
     {
-        To(callable, flags);
+        var finalFlags = flags ?? _flags;
+        var error = finalFlags is null
+            ? target.Connect(signal, callable)
+            : target.Connect(signal, callable, (uint)finalFlags);
+        if (error != Error.Ok)
+        {
+            return new ActionDisposable(static () => { });
+        }
+
         return new ActionDisposable(() =>
         {
             if (GodotObject.IsInstanceValid(target) && target.IsConnected(signal, callable))

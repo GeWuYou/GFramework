@@ -114,43 +114,110 @@ public static class FormWidthAudit
             return;
         }
 
-        if (node is HBoxContainer row)
+        if (node is HBoxContainer row && TryMatchFormRowSlots(row, out var labelSlot, out var editorSlot))
         {
-            Label? label = null;
-            Control? editor = null;
-            foreach (var child in row.GetChildren())
-            {
-                if (child is not Control childControl || !childControl.IsVisibleInTree())
-                {
-                    continue;
-                }
-
-                if (label is null && childControl is Label lbl)
-                {
-                    label = lbl;
-                }
-                else if (editor is null && childControl is OptionButton or BaseButton or LineEdit or global::Godot.Range)
-                {
-                    editor = childControl;
-                }
-            }
-
-            if (label is not null && editor is not null)
-            {
-                issues.AddRange(EvaluateRow(
-                    GodotUiReadabilityProbe.GetControlNodePath(row),
-                    row.Size.X,
-                    label.Size.X,
-                    editor.Size.X,
-                    minLabelWidthPx,
-                    maxEditorWidthRatio,
-                    minEditorWidthPx));
-            }
+            issues.AddRange(EvaluateRow(
+                GodotUiReadabilityProbe.GetControlNodePath(row),
+                row.Size.X,
+                labelSlot.Size.X,
+                editorSlot.Size.X,
+                minLabelWidthPx,
+                maxEditorWidthRatio,
+                minEditorWidthPx));
+            return;
         }
 
         foreach (var child in node.GetChildren())
         {
             InspectRecursive(child, minLabelWidthPx, maxEditorWidthRatio, minEditorWidthPx, issues);
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot HBoxContainer children to recognize standard form rows.")]
+    private static bool TryMatchFormRowSlots(
+        HBoxContainer row,
+        out Control labelSlot,
+        out Control editorSlot)
+    {
+        labelSlot = null!;
+        editorSlot = null!;
+        Control? foundLabel = null;
+        Control? foundEditor = null;
+
+        foreach (var child in row.GetChildren())
+        {
+            if (child is not Control childControl || !childControl.IsVisibleInTree())
+            {
+                continue;
+            }
+
+            if (foundLabel is null && IsLabelSlot(childControl))
+            {
+                foundLabel = childControl;
+                continue;
+            }
+
+            if (foundLabel is not null && foundEditor is null && IsEditorSlot(childControl))
+            {
+                foundEditor = childControl;
+            }
+        }
+
+        if (foundLabel is null || foundEditor is null)
+        {
+            return false;
+        }
+
+        labelSlot = foundLabel;
+        editorSlot = foundEditor;
+        return true;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control types.")]
+    private static bool IsLabelSlot(Control control)
+    {
+        if (control is Label)
+        {
+            return true;
+        }
+
+        if (control is not VBoxContainer labelBox)
+        {
+            return false;
+        }
+
+        foreach (var child in labelBox.GetChildren())
+        {
+            if (child is Label { Visible: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control types.")]
+    private static bool IsEditorSlot(Control control)
+    {
+        if (control is OptionButton or BaseButton or LineEdit or global::Godot.Range)
+        {
+            return true;
+        }
+
+        if (control is not HBoxContainer editorBox)
+        {
+            return false;
+        }
+
+        foreach (var child in editorBox.GetChildren())
+        {
+            if (child is global::Godot.Range { Visible: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

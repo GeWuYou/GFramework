@@ -784,8 +784,14 @@ public static partial class GodotFocusHelper
     {
         ArgumentNullException.ThrowIfNull(nodes);
         var links = new List<(TNode Node, TNode? Previous, TNode? Next)>(nodes.Count);
-        if (nodes.Count < 2)
+        if (nodes.Count == 0)
         {
+            return links;
+        }
+
+        if (nodes.Count == 1)
+        {
+            links.Add((nodes[0], null, null));
             return links;
         }
 
@@ -876,11 +882,19 @@ public static partial class GodotFocusHelper
             {
                 node.FocusPrevious = prevPath;
             }
+            else
+            {
+                node.FocusPrevious = new NodePath();
+            }
 
             if (next is not null && GodotObject.IsInstanceValid(next) &&
                 TryResolveFocusPath(node, next, out var nextPath))
             {
                 node.FocusNext = nextPath;
+            }
+            else
+            {
+                node.FocusNext = new NodePath();
             }
         }
     }

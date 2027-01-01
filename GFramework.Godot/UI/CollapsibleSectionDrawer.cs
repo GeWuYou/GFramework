@@ -19,6 +19,7 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
     private Tween? _activeTween;
     private string _title = string.Empty;
     private bool _expanded = true;
+    private bool _layoutHooksWired;
 
     /// <summary>无参构造（遵循 Godot 节点生命周期，不在构造函数中实例化子节点；请使用 <see cref="Create" /> 工厂）。</summary>
     public CollapsibleSectionDrawer()
@@ -105,6 +106,13 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
     }
 
     /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        WireLayoutHooks();
+    }
+
+    /// <inheritdoc />
     public override void _Ready()
     {
         base._Ready();
@@ -113,6 +121,7 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
             BuildNodes(headerVariation: null, bodyVariation: null);
         }
 
+        WireLayoutHooks();
         if (_expanded && _clipHost is not null && _body is not null)
         {
             _ = GodotUiMotion.AnimateCollapsible(
@@ -128,6 +137,7 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
     /// <inheritdoc />
     public override void _ExitTree()
     {
+        UnwireLayoutHooks();
         if (_activeTween is not null && GodotObject.IsInstanceValid(_activeTween))
         {
             _activeTween.Kill();
@@ -135,6 +145,57 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
 
         _activeTween = null;
         base._ExitTree();
+    }
+
+    private void WireLayoutHooks()
+    {
+        if (_layoutHooksWired || _body is null)
+        {
+            return;
+        }
+
+        _layoutHooksWired = true;
+        Resized += SyncExpandedLayout;
+        _body.MinimumSizeChanged += SyncExpandedLayout;
+    }
+
+    private void UnwireLayoutHooks()
+    {
+        if (!_layoutHooksWired)
+        {
+            return;
+        }
+
+        _layoutHooksWired = false;
+        Resized -= SyncExpandedLayout;
+        if (_body is not null && GodotObject.IsInstanceValid(_body))
+        {
+            _body.MinimumSizeChanged -= SyncExpandedLayout;
+        }
+    }
+
+    private void SyncExpandedLayout()
+    {
+        if (!_expanded || !IsInsideTree() || _clipHost is null || _body is null)
+        {
+            return;
+        }
+
+        if (_activeTween is not null && GodotObject.IsInstanceValid(_activeTween) && _activeTween.IsRunning())
+        {
+            return;
+        }
+
+        var hostW = _clipHost.Size.X > 1f ? _clipHost.Size.X : Size.X;
+        if (hostW <= 1f)
+        {
+            return;
+        }
+
+        GodotUiLayoutMeasure.SyncWrappedLabelWidths(_body, hostW);
+        var targetH = MathF.Max(1f, _body.GetCombinedMinimumSize().Y);
+        _body.Size = new Vector2(hostW, targetH);
+        _clipHost.CustomMinimumSize = new Vector2(_clipHost.CustomMinimumSize.X, targetH);
     }
 
     private void BuildNodes(StringName? headerVariation, StringName? bodyVariation)

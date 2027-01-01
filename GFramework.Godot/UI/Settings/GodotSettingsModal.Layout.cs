@@ -1,6 +1,7 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Game.Abstractions.UI;
 using GFramework.Godot.Audio;
 
 namespace GFramework.Godot.UI.Settings;
@@ -251,6 +252,8 @@ public sealed partial class GodotSettingsModal
         {
             _tabBar.SetSelectedIndex(_controller.ActiveIndex);
         }
+
+        WireTabAndFooterFocus();
     }
 
     private void ClampLayoutToViewport()
@@ -325,10 +328,9 @@ public sealed partial class GodotSettingsModal
             ? _texts.ResetAllConfirm?.Invoke() ?? "Click again to confirm"
             : _texts.ResetAll?.Invoke() ?? "Reset Defaults";
         var variation = armed ? _spec.DangerButtonVariation : _spec.SecondaryButtonVariation;
-        if (variation is not null && !variation.IsEmpty)
-        {
-            _resetAllButton.ThemeTypeVariation = variation;
-        }
+        _resetAllButton.ThemeTypeVariation = variation is not null && !variation.IsEmpty
+            ? variation
+            : new StringName();
     }
 
     private void UpdateControlStates()
@@ -345,10 +347,9 @@ public sealed partial class GodotSettingsModal
         {
             _applyButton.Disabled = busy || !dirty;
             var applyVar = dirty ? _spec.PrimaryButtonVariation : _spec.SecondaryButtonVariation;
-            if (applyVar is not null && !applyVar.IsEmpty)
-            {
-                _applyButton.ThemeTypeVariation = applyVar;
-            }
+            _applyButton.ThemeTypeVariation = applyVar is not null && !applyVar.IsEmpty
+                ? applyVar
+                : new StringName();
         }
 
         if (_revertButton is not null && GodotObject.IsInstanceValid(_revertButton))
@@ -381,12 +382,20 @@ public sealed partial class GodotSettingsModal
             return;
         }
 
+        IReadOnlyList<Control>? activePageControls = null;
+        if (_controller.ActiveSection is { } active &&
+            _sectionPages.TryGetValue(active.SectionId, out var activePage) &&
+            GodotObject.IsInstanceValid(activePage))
+        {
+            activePageControls = GodotFocusHelper.CollectFocusableControls(activePage.Content);
+        }
+
         var footerButtons = new List<Control>(4);
         AddIfValid(footerButtons, _resetAllButton);
         AddIfValid(footerButtons, _revertButton);
         AddIfValid(footerButtons, _closeButton);
         AddIfValid(footerButtons, _applyButton);
-        GodotFocusHelper.WireHorizontalTabsAndFooter(_tabBar.Buttons, footerButtons);
+        GodotFocusHelper.WireTabPageBridge(_tabBar.Buttons, activePageControls, footerButtons);
     }
 
     private Func<Task<SettingsCloseDecision>>? ResolveConfirmDelegate()
@@ -486,12 +495,28 @@ public sealed partial class GodotSettingsModal
             if (!_inSyncCancelDispatch && CloseRouteAsync is not null)
             {
                 _revertDraftOnClose = false;
-                _ = CloseRouteAsync(CancellationToken.None);
+                _ = ObserveRouteCloseAsync(CloseRouteAsync(CancellationToken.None));
             }
         }
         finally
         {
             Interlocked.Decrement(ref _invokingCloseRequested);
+        }
+    }
+
+    private async Task ObserveRouteCloseAsync(Task<UiOperationResult> closeRouteTask)
+    {
+        try
+        {
+            _ = await closeRouteTask.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // 路由关闭取消属于预期控制流。
+        }
+        catch (Exception ex)
+        {
+            OperationFailed?.Invoke(this, new SettingsShellOperationFailedEventArgs("CloseRoute", ex));
         }
     }
 

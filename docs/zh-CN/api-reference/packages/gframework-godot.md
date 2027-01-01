@@ -2284,7 +2284,7 @@ Godot 节点运行时扩展方法，提供空安全有效性判定、异步就�
 | --- | --- | --- |
 | 构造函数 | `SignalBuilder(GodotObject target, StringName signal)` | 信号连接构建器，用于以流畅的方式连接Godot信号 |
 | 方法 | `GodotObject End()` | 显式结束，返回 Node 返回：目标节点 |
-| 方法 | `IDisposable ToDisposable(Callable callable, GodotObject.ConnectFlags? flags)` | 连接信号到指定的可调用对象并返回可自动断开的 `IDisposable` 句柄（可托管至 `UiSubscriptionScope`）。 返回：释放时安全断开信号连接的句柄。 |
+| 方法 | `IDisposable ToDisposable(Callable callable, GodotObject.ConnectFlags? flags)` | 连接信号到指定的可调用对象并返回可自动断开的 `IDisposable` 句柄（可托管至 `UiSubscriptionScope`）； 若底层 `Connect` 未成功建立新连接则返回无操作句柄，避免释放时误断既有连接。 返回：释放时安全断开本次新建信号连接的句柄。 |
 | 方法 | `SignalBuilder To(Callable callable, GodotObject.ConnectFlags? flags)` | 连接信号到指定的可调用对象 返回：当前构建器实例 |
 | 方法 | `SignalBuilder ToAndCall(Callable callable, GodotObject.ConnectFlags? flags, params Variant[] args)` | 连接信号到指定的可调用对象并立即调用 返回：当前构建器实例 |
 | 方法 | `SignalBuilder WithFlags(GodotObject.ConnectFlags flags)` | 设置连接标志 返回：当前构建器实例 |
@@ -5033,6 +5033,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 属性 | `Button HeaderButton { get; }` | 获取抽屉顶部切换按钮。 |
 | 属性 | `VBoxContainer Body { get; }` | 获取用于挂载抽屉内容的纵向容器。 |
 | 方法 | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | 创建并装配一个主题驱动的可折叠分区抽屉实例。 返回：已完成内部节点树装配的 `CollapsibleSectionDrawer`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void SetExpanded(bool expanded, bool animate)` | 设置抽屉展开状态，并可选以动画过渡。 |
@@ -5047,14 +5048,18 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName BuildNodes` | — |
 | 字段 | `static readonly StringName Create` | — |
 | 字段 | `static readonly StringName SetExpanded` | — |
 | 字段 | `static readonly StringName SetTitle` | — |
+| 字段 | `static readonly StringName SyncExpandedLayout` | — |
 | 字段 | `static readonly StringName Toggle` | — |
+| 字段 | `static readonly StringName UnwireLayoutHooks` | — |
 | 字段 | `static readonly StringName UpdateHeaderText` | — |
+| 字段 | `static readonly StringName WireLayoutHooks` | — |
 
 ### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
 
@@ -5068,6 +5073,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 字段 | `static readonly StringName _clipHost` | — |
 | 字段 | `static readonly StringName _expanded` | — |
 | 字段 | `static readonly StringName _headerButton` | — |
+| 字段 | `static readonly StringName _layoutHooksWired` | — |
 | 字段 | `static readonly StringName _title` | — |
 | 字段 | `static readonly StringName Body` | — |
 | 字段 | `static readonly StringName HeaderButton` | — |
@@ -5176,6 +5182,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Dismiss()` | 隐藏浮层并触发 `GodotAnchoredPopover.Dismissed` 事件。 |
+| 方法 | `void OnAfterAnchoredLayout()` | 在即时布局与延迟二次夹取完成后调用的扩展点（供子类执行 HUD 避让等最终位置微调）。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void ShowAnchoredTo(Control anchor)` | 相对于指定锚点控件显示并自动定位浮层；锚点已释放或未入树时安全忽略。 |
@@ -5206,6 +5213,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 字段 | `static readonly StringName ApplyAnchoredLayout` | — |
 | 字段 | `static readonly StringName Dismiss` | — |
 | 字段 | `static readonly StringName IsScrollWheelButton` | — |
+| 字段 | `static readonly StringName OnAfterAnchoredLayout` | — |
 | 字段 | `static readonly StringName ReclampAfterLayoutPass` | — |
 | 字段 | `static readonly StringName ShouldApplyDeferredReclamp` | — |
 | 字段 | `static readonly StringName ShouldDismissOnCancelInput` | — |
@@ -6696,15 +6704,16 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public sealed class HoverCardHost`
 
-基于 `GodotAnchoredPopover` 与 `HoverCardDelayController` 的延迟悬浮检查卡宿主： 支持多触发源共享单个检查卡实例、自动视口夹取、可选 `HudAvoidRectRegistry` HUD 避让 与退树自动解绑，消除每个卡片按钮重复维护 Tooltip 计时器与定位逻辑的样板。
+基于 `GodotAnchoredPopover` 与 `HoverCardDelayController` 的延迟悬浮检查卡宿主： 支持多触发源共享单个检查卡实例、保留视图重复挂载/退树安全、鼠标与焦点分离追踪、 自动视口夹取与可选 `HudAvoidRectRegistry` HUD 避让。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `HoverCardHost()` | 无参构造（供 Godot 节点实例化路径兼容）。 |
 | 构造函数 | `HoverCardHost(float showDelaySeconds, float hideGraceSeconds)` | 初始化延迟悬浮检查卡宿主。 |
 | 属性 | `HoverCardDelayController DelayController { get; }` | 获取内部纯托管延迟显示状态机。 |
-| 属性 | `HudAvoidRectRegistry? AvoidRegistry { get; set; }` | 获取或设置可选的 HUD 避让矩形注册表；非空时显示检查卡后自动避开已注册 HUD 区域。 |
-| 方法 | `IDisposable AttachTrigger(Control trigger, string cardKey, Action populateContent)` | 将指定触发控件绑定到本悬浮卡宿主（支持鼠标悬停与键盘/手柄聚焦触发，释放句柄可提前解绑）。 返回：用于提前取消该触发源绑定的 `IDisposable` 句柄。 |
+| 属性 | `HudAvoidRectRegistry? AvoidRegistry { get; set; }` | 获取或设置可选的 HUD 避让矩形注册表；非空时在即时与延迟布局完成后自动避开已注册 HUD 区域。 |
+| 方法 | `IDisposable AttachTrigger(Control trigger, string cardKey, Action populateContent)` | 将指定触发控件绑定到本悬浮卡宿主（分别追踪鼠标悬停与键盘/手柄焦点，释放句柄可提前解绑）。 返回：用于提前取消该触发源绑定的 `IDisposable` 句柄。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
@@ -6717,14 +6726,18 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName ApplyHudAvoidanceIfConfigured` | — |
 | 字段 | `static readonly StringName ApplyVisibilityFromController` | — |
+| 字段 | `static readonly StringName EnsureHostSignalsWired` | — |
 | 字段 | `static readonly StringName HideCardNow` | — |
+| 字段 | `static readonly StringName OnAfterAnchoredLayout` | — |
 | 字段 | `static readonly StringName OnCardMouseEntered` | — |
 | 字段 | `static readonly StringName OnCardMouseExited` | — |
+| 字段 | `static readonly StringName UnwireHostSignals` | — |
 
 ### `HoverCardHost.PropertyName` {#type-gframework-godot-ui-hovercardhost-propertyname}
 
@@ -6733,6 +6746,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _hostSignalsWired` | — |
 
 ### `HoverCardHost.SignalName` {#type-gframework-godot-ui-hovercardhost-signalname}
 
@@ -7207,20 +7221,20 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public static class UiReactiveBindingExtensions`
 
-基于 `UiSubscriptionScope` 的薄型响应式绑定适配器： 面向设置页、元进度与商店等慢速状态，将 `IReadonlyBindableProperty<T>`、`IBindableProperty<T>`、 `IReadonlyStore<T>` 切片选择器与 `ILocalizationService` 以可重绑方式绑定到原生 Godot 控件， 确保保留型弹窗退树自动解绑、再次入树自动恢复并同步最新值。
+基于 `UiSubscriptionScope` 的薄型响应式绑定适配器： 面向设置页、元进度与商店等慢速状态，将 `IReadonlyBindableProperty<T>`、`IBindableProperty<T>`、 `IReadonlyStore<T>` 切片选择器与 `ILocalizationService` 以可重绑方式绑定到原生 Godot 控件； 所有原生控件写入均确保在宿主 UI 线程上派发，并在退树或解绑后自动丢弃迟到的跨线程排队回调。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `UiSubscriptionScope Bind<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Action<T> onValue)` | 以可重绑方式订阅只读可绑定属性，并在首次挂载及每次重绑时立即派发当前值。 返回：当前订阅作用域以便链式调用。 |
-| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Button button, string key)` | 以零装箱方式将本地化键绑定至 `Button.Text`，语言切换与保留视图重入树时自动刷新。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Label label, string key)` | 以零装箱方式将本地化键绑定至 `Label.Text`，语言切换与保留视图重入树时自动刷新。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindLocalizedTooltip(UiSubscriptionScope scope, ILocalizationService localization, Control control, string key)` | 以零装箱方式将本地化键绑定至 `Control.TooltipText`，语言切换与保留视图重入树时自动刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Button button, string key)` | 以零装箱方式将本地化键绑定至 `Button.Text`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Label label, string key)` | 以零装箱方式将本地化键绑定至 `Label.Text`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindLocalizedTooltip(UiSubscriptionScope scope, ILocalizationService localization, Control control, string key)` | 以零装箱方式将本地化键绑定至 `Control.TooltipText`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
 | 方法 | `UiSubscriptionScope BindSelected<TState, TSlice>(UiSubscriptionScope scope, IReadonlyStore<TState> store, Func<TState, TSlice> selector, Action<TSlice> onChanged, IEqualityComparer<TSlice>? comparer)` | 基于切片选择器订阅 `IReadonlyStore<T>`：仅在首次挂载/重绑以及所选切片相对上次值实际变化时触发回调， 过滤无关状态分支更新引发的无效界面重绘。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindText<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Label label, Func<T, string>? formatter)` | 将只读可绑定属性格式化后单向绑定至 `Label.Text`。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<bool> property, BaseButton toggle)` | 将布尔可绑定属性与切换按钮（如 `CheckButton` / `CheckBox`）建立防重入双向绑定。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<double> property, Range range)` | 将双精度可绑定属性与 `Range`（如 `HSlider` / `SpinBox`）建立防重入双向绑定。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<float> property, Range range)` | 将单精度可绑定属性与 `Range` 建立防重入双向绑定。 返回：当前订阅作用域。 |
-| 方法 | `UiSubscriptionScope BindVisible(UiSubscriptionScope scope, IReadonlyBindableProperty<bool> property, CanvasItem item, bool invert)` | 将布尔可绑定属性单向绑定至 `CanvasItem.Visible`。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindText<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Label label, Func<T, string>? formatter)` | 将只读可绑定属性格式化后单向绑定至 `Label.Text`（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<bool> property, BaseButton toggle)` | 将布尔可绑定属性与切换按钮（如 `CheckButton` / `CheckBox`）建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<double> property, Range range)` | 将双精度可绑定属性与 `Range` 建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<float> property, Range range)` | 将单精度可绑定属性与 `Range` 建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindVisible(UiSubscriptionScope scope, IReadonlyBindableProperty<bool> property, CanvasItem item, bool invert)` | 将布尔可绑定属性单向绑定至 `CanvasItem.Visible`（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。 返回：当前订阅作用域。 |
 
 ### `UiSafeScroll` {#type-gframework-godot-ui-uisafescroll}
 
