@@ -242,6 +242,8 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
+    private static readonly string[] ExpectedOpenRefreshOrder = ["localized", "refresh"];
+
     /// <summary>验证 <see cref="GodotSettingsShell.ExecuteOpenRefreshCore" /> 在打开时先刷新本地化选项再同步源数据，防止动态选项控件丢失已保存选中项。</summary>
     [Test]
     public void SettingsShell_OpenRefreshOrder_ShouldRefreshLocalizedTextsBeforeSyncingSourceValues()
@@ -254,7 +256,7 @@ public sealed class GodotUiPrimitivesV54Tests
 
         Assert.Multiple(() =>
         {
-            Assert.That(section.CallOrder, Is.EqualTo(new[] { "localized", "refresh" }));
+            Assert.That(section.CallOrder, Is.EqualTo(ExpectedOpenRefreshOrder));
             Assert.That(section.SelectedOptionId, Is.EqualTo(2));
             Assert.That(section.IsDirty, Is.False);
             Assert.That(controller.HasUnsavedChanges, Is.False);
