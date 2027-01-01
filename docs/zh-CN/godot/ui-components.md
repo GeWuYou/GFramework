@@ -369,7 +369,7 @@ public sealed partial class ExampleModal : Control
 
 - **关闭与释放所有权**：`GodotModalShell.OnOpen()` / `OnClose()` 成对维护焦点捕获/恢复与可选 `UiModalStackCoordinator` 栈条目（仅注销本外壳成功压栈的条目）；一次性视图在永久销毁时调用 `_shell.Dispose()`，保留型弹窗（`RegisterGodotRetained`）仅需在关闭时调用 `OnClose()`，其内部 `UiSubscriptionScope` 会在退树时解绑、重新入树时自动恢复可重绑订阅。
 - **零分配高频 HUD**：不要把 `BindableProperty<T>` 塞进纯 C# 确定性仿真核；将每帧快照推入 `UiDirtySlot<T>.Update(...)`，切语言或切字号时调用一次 `_dirty.InvalidateAll()` 即可。
-- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板；对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.OnSignal(...).ToDisposable(...)` 托管 Godot 原生信号。
+- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板；对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号。
 - **共用工艺控件与验收审计探针**：使用 `CollapsibleSectionDrawer.Create(...)`、`HoverCardHost` + `HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` 构建一致交互，并在冒烟中运行 `GFramework.Godot.Acceptance` 内的 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit`。
 
 ## 常见踩坑 {#pitfalls}

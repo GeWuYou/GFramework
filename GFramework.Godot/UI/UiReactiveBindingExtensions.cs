@@ -128,6 +128,7 @@ public static class UiReactiveBindingExtensions
                 syncing = true;
                 try
                 {
+                    gate.AdvanceSequence();
                     property.Value = pressed;
                 }
                 finally
@@ -334,6 +335,7 @@ public static class UiReactiveBindingExtensions
                 syncing = true;
                 try
                 {
+                    gate.AdvanceSequence();
                     property.Value = fromDouble(next);
                 }
                 finally
@@ -391,52 +393,69 @@ public static class UiReactiveBindingExtensions
     private static string ResolveText(ILocalizationService localization, string key) =>
         localization.TryGet(key, out var text) ? text : localization.Get(key);
 
-    /// <summary>记录订阅建立时的宿主 UI 线程与同步上下文，将跨线程属性推送安全封送回主线程并在解绑后丢弃迟到任务。</summary>
-    [ExcludeFromCodeCoverage(Justification = "Marshals live Godot Control updates onto the owning UI thread.")]
-    private sealed class UiDispatchGate
+    /// <summary>
+    ///     记录订阅建立时的宿主 UI 线程与同步上下文，以单调递增序号保证较早排队的跨线程推送不会覆盖更新的同步 UI 写入，
+    ///     并在退树或解绑后自动丢弃全部迟到任务。
+    /// </summary>
+    internal sealed class UiDispatchGate(int uiThreadId, SynchronizationContext? syncContext)
     {
-        private readonly int _uiThreadId = System.Environment.CurrentManagedThreadId;
-        private readonly SynchronizationContext? _syncContext = SynchronizationContext.Current;
+        private readonly int _uiThreadId = uiThreadId;
+        private readonly SynchronizationContext? _syncContext = syncContext;
         private int _cancelled;
+        private long _sequence;
 
-        public void Cancel() => Volatile.Write(ref _cancelled, 1);
+        public UiDispatchGate()
+            : this(System.Environment.CurrentManagedThreadId, SynchronizationContext.Current)
+        {
+        }
 
-        public void Dispatch(GodotObject target, Action mutation)
+        public void Cancel()
+        {
+            Volatile.Write(ref _cancelled, 1);
+            _ = Interlocked.Increment(ref _sequence);
+        }
+
+        public void AdvanceSequence() => _ = Interlocked.Increment(ref _sequence);
+
+        [ExcludeFromCodeCoverage(Justification = "Checks live GodotObject.IsInstanceValid before applying control mutation.")]
+        public void Dispatch(GodotObject target, Action mutation) =>
+            Dispatch(() => GodotObject.IsInstanceValid(target), mutation);
+
+        public void Dispatch(Func<bool> isAlive, Action mutation)
         {
             if (Volatile.Read(ref _cancelled) != 0)
             {
                 return;
             }
 
+            var seq = Interlocked.Increment(ref _sequence);
             if (System.Environment.CurrentManagedThreadId == _uiThreadId)
             {
-                if (GodotObject.IsInstanceValid(target))
-                {
-                    mutation();
-                }
-
+                ApplyIfCurrent(seq, isAlive, mutation);
                 return;
             }
 
             if (_syncContext is not null)
             {
-                _syncContext.Post(_ =>
-                {
-                    if (Volatile.Read(ref _cancelled) == 0 && GodotObject.IsInstanceValid(target))
-                    {
-                        mutation();
-                    }
-                }, state: null);
+                _syncContext.Post(_ => ApplyIfCurrent(seq, isAlive, mutation), state: null);
                 return;
             }
 
-            Callable.From(() =>
-            {
-                if (Volatile.Read(ref _cancelled) == 0 && GodotObject.IsInstanceValid(target))
-                {
-                    mutation();
-                }
-            }).CallDeferred();
+            DispatchDeferred(seq, isAlive, mutation);
         }
+
+        private void ApplyIfCurrent(long seq, Func<bool> isAlive, Action mutation)
+        {
+            if (Volatile.Read(ref _cancelled) == 0 &&
+                Volatile.Read(ref _sequence) == seq &&
+                isAlive())
+            {
+                mutation();
+            }
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Marshals off-thread updates via Godot Callable.CallDeferred when no SynchronizationContext is captured.")]
+        private void DispatchDeferred(long seq, Func<bool> isAlive, Action mutation) =>
+            Callable.From(() => ApplyIfCurrent(seq, isAlive, mutation)).CallDeferred();
     }
 }

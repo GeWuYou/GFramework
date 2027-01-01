@@ -42,6 +42,7 @@ namespace GFramework.Godot.UI.Settings;
 /// <param name="EagerBuildSectionPages">是否在挂载或打开时预构建全部分组页面，避免共享草稿同步或本地化刷新触及未构建页签的控件（默认 <see langword="true" />）。</param>
 /// <param name="HeaderSlotBuilder">可选顶部标题区域扩展插槽构建委托。</param>
 /// <param name="FooterExtraSlotBuilder">可选页脚自定义扩展插槽构建委托。</param>
+/// <param name="StackCoordinator">可选局内子模态栈协调器。</param>
 public sealed record GodotSettingsModalSpec(
     Vector2? IdealCardSize = null,
     Vector2? MinCardSize = null,
@@ -75,4 +76,5 @@ public sealed record GodotSettingsModalSpec(
     Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory = null,
     bool EagerBuildSectionPages = true,
     Action<VBoxContainer>? HeaderSlotBuilder = null,
-    Action<HBoxContainer>? FooterExtraSlotBuilder = null);
+    Action<HBoxContainer>? FooterExtraSlotBuilder = null,
+    UiModalStackCoordinator? StackCoordinator = null);

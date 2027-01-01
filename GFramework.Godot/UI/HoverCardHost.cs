@@ -173,8 +173,23 @@ public sealed partial class HoverCardHost : GodotAnchoredPopover
         }
 
         var viewportRect = GodotUiLayoutMeasure.ResolveLogicalViewportRect(this);
+        var safeMargin = float.IsFinite(ViewportMargin) ? MathF.Max(0f, ViewportMargin) : 8f;
+        var effectiveViewport = viewportRect;
+        if (ViewportInsets is { } insets)
+        {
+            var extraLeft = MathF.Max(0f, insets.Left - safeMargin);
+            var extraTop = MathF.Max(0f, insets.Top - safeMargin);
+            var extraRight = MathF.Max(0f, insets.Right - safeMargin);
+            var extraBottom = MathF.Max(0f, insets.Bottom - safeMargin);
+            effectiveViewport = new Rect2(
+                viewportRect.Position + new Vector2(extraLeft, extraTop),
+                new Vector2(
+                    MathF.Max(0f, viewportRect.Size.X - extraLeft - extraRight),
+                    MathF.Max(0f, viewportRect.Size.Y - extraTop - extraBottom)));
+        }
+
         var current = new Rect2(Position, Size);
-        var avoided = AvoidRegistry.ResolveAvoidedRect(current, viewportRect, ViewportMargin);
+        var avoided = AvoidRegistry.ResolveAvoidedRect(current, effectiveViewport, safeMargin);
         Position = avoided.Position;
     }
 

@@ -7258,7 +7258,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder)` | — |
+| Constructor | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder, UiModalStackCoordinator? StackCoordinator)` | — |
 | Property | `Action<HBoxContainer>? FooterExtraSlotBuilder { get; init; }` | — |
 | Property | `Action<VBoxContainer>? HeaderSlotBuilder { get; init; }` | — |
 | Property | `bool AnimateEntrance { get; init; }` | — |
@@ -7290,6 +7290,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `StringName? TabBarVariation { get; init; }` | — |
 | Property | `StringName? TabButtonVariation { get; init; }` | — |
 | Property | `StringName? TitleVariation { get; init; }` | — |
+| Property | `UiModalStackCoordinator? StackCoordinator { get; init; }` | — |
 | Property | `Vector2? IdealCardSize { get; init; }` | — |
 | Property | `Vector2? MinCardSize { get; init; }` | — |
 

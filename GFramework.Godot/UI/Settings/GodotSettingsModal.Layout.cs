@@ -30,7 +30,9 @@ public sealed partial class GodotSettingsModal
                 CaptureAndRestoreFocus: _spec.CaptureAndRestoreFocus,
                 ModalId: _spec.ModalId,
                 PauseGroup: _spec.PauseGroup,
-                AudioCuePlayer: _spec.AudioCuePlayer));
+                AudioCuePlayer: _spec.AudioCuePlayer),
+            stackCoordinator: _spec.StackCoordinator,
+            onDismissRequested: OnClosePressed);
 
         var root = Ui.VBox(_spec.RootBoxVariation, expandFill: true).AddTo(_shell.Card);
         _titleLabel = Ui.Label(_spec.TitleVariation, HorizontalAlignment.Center)

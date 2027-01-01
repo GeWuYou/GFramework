@@ -21,6 +21,7 @@ public sealed class GodotUiKitV55P1Tests
 {
     private static readonly int[] ExpectedBoundValues = [1, 2, 3];
     private static readonly int[] ExpectedSliceValues = [10, 20, 20];
+    private static readonly string[] ExpectedOrderedDispatchValues = ["fresh_B"];
 
     /// <summary>验证 <see cref="InlineConfirmButtonController" /> 的首次武装、超时自动复位与窗口内二次确认。</summary>
     [Test]
@@ -110,6 +111,80 @@ public sealed class GodotUiKitV55P1Tests
         Assert.That(controller.IsVisible, Is.False);
     }
 
+    /// <summary>验证 <see cref="HoverCardDelayController.OnTriggerLeave" /> 忽略旧卡片的迟到移出通知，不会误关当前新卡片。</summary>
+    [Test]
+    public void HoverCardDelayController_ShouldIgnoreStaleLeaveAfterSwitchingCards()
+    {
+        var controller = new HoverCardDelayController(showDelaySeconds: 0.2f, hideGraceSeconds: 0.1f);
+        Assert.That(controller.OnTriggerEnter("card_a"), Is.False);
+        Assert.That(controller.Step(0.25f), Is.True);
+        Assert.That(controller.ActiveKey, Is.EqualTo("card_a"));
+
+        Assert.That(controller.OnTriggerEnter("card_b"), Is.True);
+        Assert.That(controller.ActiveKey, Is.EqualTo("card_b"));
+
+        controller.OnTriggerLeave("card_a");
+        Assert.That(controller.Step(0.5f), Is.False);
+        Assert.That(controller.IsVisible, Is.True);
+        Assert.That(controller.ActiveKey, Is.EqualTo("card_b"));
+    }
+
+    /// <summary>验证 <see cref="UiReactiveBindingExtensions.UiDispatchGate" /> 的单调序号防覆盖与取消丢弃。</summary>
+    [Test]
+    public void UiDispatchGate_ShouldDropStaleOffThreadPostsAndCancelledMutations()
+    {
+        var syncContext = new QueuedSyncContext();
+        var gate = new UiReactiveBindingExtensions.UiDispatchGate(
+            System.Environment.CurrentManagedThreadId,
+            syncContext);
+        var applied = new List<string>();
+
+        RunOnBackgroundThread(() => gate.Dispatch(static () => true, () => applied.Add("stale_A")));
+        gate.Dispatch(static () => true, () => applied.Add("fresh_B"));
+        syncContext.Drain();
+
+        RunOnBackgroundThread(() => gate.Dispatch(static () => true, () => applied.Add("stale_before_advance")));
+        gate.AdvanceSequence();
+        syncContext.Drain();
+
+        RunOnBackgroundThread(() => gate.Dispatch(static () => true, () => applied.Add("queued_before_cancel")));
+        gate.Cancel();
+        syncContext.Drain();
+        gate.Dispatch(static () => true, () => applied.Add("after_cancel"));
+
+        Assert.That(applied, Is.EqualTo(ExpectedOrderedDispatchValues));
+    }
+
+    private static void RunOnBackgroundThread(Action action)
+    {
+        using var done = new ManualResetEventSlim(initialState: false);
+        Exception? failure = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        worker.Start();
+        done.Wait();
+        if (failure is not null)
+        {
+            throw failure;
+        }
+    }
+
     /// <summary>验证 <see cref="HudAvoidRectRegistry" /> 避开已注册 HUD 区域并夹取于逻辑视口内。</summary>
     [Test]
     public void HudAvoidRectRegistry_ShouldShiftFloatingRectAwayFromRegisteredHudBars()
@@ -180,6 +255,12 @@ public sealed class GodotUiKitV55P1Tests
             new Rect2(new Vector2(270f, 60f), new Vector2(740f, 600f)),
             [new Rect2(new Vector2(290f, 80f), new Vector2(700f, 540f))],
             viewport);
+        var fullBlankAllowedModal = ModalTightnessAudit.Evaluate(
+            "/Root/Modal",
+            new Rect2(new Vector2(270f, 60f), new Vector2(740f, 600f)),
+            [],
+            viewport,
+            maxBlankRatio: 1f);
 
         var runawayForm = FormWidthAudit.EvaluateRow("/Root/Row", rowWidth: 500f, labelWidth: 60f, editorWidth: 460f);
         var healthyForm = FormWidthAudit.EvaluateRow("/Root/Row", rowWidth: 500f, labelWidth: 200f, editorWidth: 220f);
@@ -191,6 +272,7 @@ public sealed class GodotUiKitV55P1Tests
             Assert.That(borderIssues.Any(static i => string.Equals(i.Category, "focus_ring_filled_center", StringComparison.Ordinal)), Is.True);
             Assert.That(overflowModal.Any(static i => string.Equals(i.Category, "modal_viewport_overflow", StringComparison.Ordinal)), Is.True);
             Assert.That(healthyModal, Is.Empty);
+            Assert.That(fullBlankAllowedModal, Is.Empty);
             Assert.That(runawayForm.Any(static i => string.Equals(i.Category, "form_editor_width_runaway", StringComparison.Ordinal)), Is.True);
             Assert.That(runawayForm.Any(static i => string.Equals(i.Category, "form_row_horizontal_overflow", StringComparison.Ordinal)), Is.True);
             Assert.That(healthyForm, Is.Empty);
@@ -235,5 +317,37 @@ public sealed class GodotUiKitV55P1Tests
     private sealed class CallbackDisposable(Action onDispose) : IDisposable
     {
         public void Dispose() => onDispose();
+    }
+
+    private sealed class QueuedSyncContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (_queue)
+            {
+                _queue.Enqueue((d, state));
+            }
+        }
+
+        public void Drain()
+        {
+            while (true)
+            {
+                (SendOrPostCallback Callback, object? State) next;
+                lock (_queue)
+                {
+                    if (_queue.Count == 0)
+                    {
+                        return;
+                    }
+
+                    next = _queue.Dequeue();
+                }
+
+                next.Callback(next.State);
+            }
+        }
     }
 }

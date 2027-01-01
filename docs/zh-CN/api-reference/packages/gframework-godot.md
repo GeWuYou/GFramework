@@ -7598,7 +7598,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder)` | 配置 `GodotSettingsModal` 的主题变体、视口尺寸档位、页脚按钮策略与自定义插槽工厂。 |
+| 构造函数 | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder, UiModalStackCoordinator? StackCoordinator)` | 配置 `GodotSettingsModal` 的主题变体、视口尺寸档位、页脚按钮策略与自定义插槽工厂。 |
 | 属性 | `Action<HBoxContainer>? FooterExtraSlotBuilder { get; init; }` | 可选页脚自定义扩展插槽构建委托。 |
 | 属性 | `Action<VBoxContainer>? HeaderSlotBuilder { get; init; }` | 可选顶部标题区域扩展插槽构建委托。 |
 | 属性 | `bool AnimateEntrance { get; init; }` | 打开时是否播放弹窗入场动效。 |
@@ -7630,6 +7630,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `StringName? TabBarVariation { get; init; }` | 顶部分段按钮栏容器主题变体。 |
 | 属性 | `StringName? TabButtonVariation { get; init; }` | 顶部分段页签按钮主题变体。 |
 | 属性 | `StringName? TitleVariation { get; init; }` | 顶部标题标签主题变体。 |
+| 属性 | `UiModalStackCoordinator? StackCoordinator { get; init; }` | 可选局内子模态栈协调器。 |
 | 属性 | `Vector2? IdealCardSize { get; init; }` | 理想卡片逻辑尺寸（像素，默认 `740×596`）。 |
 | 属性 | `Vector2? MinCardSize { get; init; }` | 视口缩小时卡片允许收缩的下限尺寸（像素，默认 `520×420`）。 |
 

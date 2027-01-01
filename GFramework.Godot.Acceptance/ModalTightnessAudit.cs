@@ -56,7 +56,7 @@ public static class ModalTightnessAudit
             viewportRect,
             new FloatingPopoverGeometryOptions
             {
-                MaxBlankRatio = Math.Clamp(maxBlankRatio, 0.1f, 0.99f),
+                MaxBlankRatio = Math.Clamp(maxBlankRatio, 0f, 1f),
                 MaxViewportWidthRatio = 1.0f,
                 MaxViewportHeightRatio = 1.0f,
                 MaxAspectRatio = 10f,

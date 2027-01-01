@@ -75,13 +75,15 @@ public sealed class HoverCardDelayController(
     /// <param name="key">离开的卡片标识键。</param>
     public void OnTriggerLeave(string key)
     {
-        if (string.Equals(_pendingKey, key, StringComparison.Ordinal))
+        var matchedPending = string.Equals(_pendingKey, key, StringComparison.Ordinal);
+        var matchedActive = string.Equals(_activeKey, key, StringComparison.Ordinal);
+        if (matchedPending)
         {
             _pendingKey = null;
             _showElapsed = 0f;
         }
 
-        if (string.Equals(_activeKey, key, StringComparison.Ordinal) || _pendingKey is null)
+        if (matchedActive || (matchedPending && _activeKey is null))
         {
             _isPointerInsideTrigger = false;
             _hideElapsed = 0f;
