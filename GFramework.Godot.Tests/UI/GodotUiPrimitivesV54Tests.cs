@@ -256,6 +256,7 @@ public sealed class GodotUiPrimitivesV54Tests
         {
             Assert.That(section.CallOrder, Is.EqualTo(new[] { "localized", "refresh" }));
             Assert.That(section.SelectedOptionId, Is.EqualTo(2));
+            Assert.That(section.IsDirty, Is.False);
             Assert.That(controller.HasUnsavedChanges, Is.False);
         });
     }
@@ -1665,7 +1666,7 @@ public sealed class GodotUiPrimitivesV54Tests
 
         public int Order => 0;
 
-        public bool IsDirty => false;
+        public bool IsDirty => SelectedOptionId != persistedOptionId;
 
         public int SelectedOptionId { get; private set; }
 
