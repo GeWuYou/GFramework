@@ -7188,10 +7188,12 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName BuildVisualTree` | Cached name for the 'BuildVisualTree' method. |
 | Field | `static readonly StringName CancelPendingCloseAndResetObservedTask` | Cached name for the 'CancelPendingCloseAndResetObservedTask' method. |
 | Field | `static readonly StringName CancelUnsavedDialog` | Cached name for the 'CancelUnsavedDialog' method. |
+| Field | `static readonly StringName CanStartCloseOperation` | Cached name for the 'CanStartCloseOperation' method. |
 | Field | `static readonly StringName ClampLayoutToViewport` | Cached name for the 'ClampLayoutToViewport' method. |
 | Field | `static readonly StringName Dispose` | Cached name for the 'Dispose' method. |
 | Field | `static readonly StringName EnsureSectionPagesBuiltIfEager` | Cached name for the 'EnsureSectionPagesBuiltIfEager' method. |
 | Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
+| Field | `static readonly StringName HandleStackCancel` | Cached name for the 'HandleStackCancel' method. |
 | Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
 | Field | `static readonly StringName OnClosePressed` | Cached name for the 'OnClosePressed' method. |
 | Field | `static readonly StringName OnResetAllPressed` | Cached name for the 'OnResetAllPressed' method. |

@@ -7530,10 +7530,12 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName BuildVisualTree` | — |
 | 字段 | `static readonly StringName CancelPendingCloseAndResetObservedTask` | — |
 | 字段 | `static readonly StringName CancelUnsavedDialog` | — |
+| 字段 | `static readonly StringName CanStartCloseOperation` | — |
 | 字段 | `static readonly StringName ClampLayoutToViewport` | — |
 | 字段 | `static readonly StringName Dispose` | — |
 | 字段 | `static readonly StringName EnsureSectionPagesBuiltIfEager` | — |
 | 字段 | `static readonly StringName GetInitialFocusControl` | — |
+| 字段 | `static readonly StringName HandleStackCancel` | — |
 | 字段 | `static readonly StringName OnApplyPressed` | — |
 | 字段 | `static readonly StringName OnClosePressed` | — |
 | 字段 | `static readonly StringName OnResetAllPressed` | — |
