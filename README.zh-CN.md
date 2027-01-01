@@ -38,8 +38,8 @@
 
 ## v5.5.0 核心升级
 
-- **编译期 Godot 主题变体源码生成（`GF_GodotTheme_001`–`003`）**：`GFramework.Godot.SourceGenerators` 在编译期解析 `<AdditionalFiles>` `.tres` 主题文件，自动生成强类型 `ThemeVariations.*` `StringName` 常量，并在构建期校验空变体、非法变体名与实心焦点框回退（共 102 条活跃 `GF_*` 诊断规则）。
-- **安全 Godot UI 原语与九宫格工艺组件**：新增 `Ui.*` 链式构建器、`UiControlExtensions`、`UiSafeScroll`、`SafeOptionButton`、`UiFormField` / `FormFieldRole`、`FontRoleFactory`、`NineSliceMargins` / `NineSliceValidationResult` / `NineSliceButtonChrome`、`CollapsibleSectionDrawer`、`HoverCardHost` / `HoverCardDelayController`、`HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper` 焦点图编排（`ComputeSequentialFocusLinks`、`WireFocusRow`、`WireFocusColumn`、`WireTabPageBridge`）。
+- **编译期 Godot 主题变体源码生成（`GF_GodotTheme_001`–`003`）**：`GFramework.Godot.SourceGenerators` 在编译期解析 `<AdditionalFiles>` `.tres` 主题文件，自动生成强类型 `ThemeVariations.*` 与 `ThemeTokens.*` `StringName` 常量，并在生成标识符冲突（`GF_GodotTheme_001`–`002`）或 `project.godot` 中 `[gui] theme/custom` 未加入 `<AdditionalFiles>`（`GF_GodotTheme_003`）时发出编译期告警（共 102 条活跃 `GF_*` 诊断规则）。
+- **安全 Godot UI 原语与九宫格工艺组件**：新增 `Ui.*` 链式构建器、`UiControlExtensions`、`UiSafeScroll`、`SafeOptionButton`、`UiFormField` / `FormFieldRole`、`FontRoleFactory`、`NineSliceMargins` / `NineSliceValidationResult` / `NineSliceButtonChrome`、`CollapsibleSectionDrawer`、`HoverCardHost` / `HoverCardDelayController`、`HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper` 焦点图编排（`WireFocusRow`、`WireFocusColumn`、`WireTabPageBridge`）。
 - **生命周期安全的脏槽、订阅作用域与响应式绑定**：新增 `UiDirtyGroup`、`UiDirtySlot<T>`、`UiSubscriptionScope`（`AddRebindable`、`AddRebindableAction`、`OnViewportResized`）、`SignalBuilder.ToDisposable` 以及 `UiReactiveBindingExtensions`（`Bind`、`BindText`、`BindVisible`、`BindTwoWay`、`BindSelected`、`BindLocalizedText`、`BindLocalizedTooltip`），内置 UI 线程单调序号防覆盖派发门控。
 - **可组合弹窗、设置套件与提升至验收包的 UI 审计探针**：新增 `GodotModalShell` / `GodotModalShellSpec`、`UiModalStackCoordinator` / `UiModalEntry`、`GodotSettingsModal`（组合 `SettingsShellCloseCoordinator`、`SettingsShellOperationTracker`、`SegmentedChoiceBar` 与 `InlineConfirmButtonController`），并将 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit` 提升至 `GFramework.Godot.Acceptance`。
 
