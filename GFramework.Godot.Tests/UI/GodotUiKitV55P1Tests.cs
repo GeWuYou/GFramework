@@ -155,6 +155,37 @@ public sealed class GodotUiKitV55P1Tests
         Assert.That(applied, Is.EqualTo(ExpectedOrderedDispatchValues));
     }
 
+    /// <summary>验证带 <c>beforeCancel</c> 拦截的 <see cref="UiModalStackCoordinator" /> 取消流保留栈条目直至异步关闭完成。</summary>
+    [Test]
+    public void UiModalStackCoordinator_BeforeCancelDeferringClose_ShouldKeepEntryUntilRemoved()
+    {
+        using var coordinator = new UiModalStackCoordinator();
+        var cancelInvocations = 0;
+        var dismissInvocations = 0;
+        var entry = new UiModalEntry(
+            "settings",
+            () => dismissInvocations++,
+            DismissOnCancel: false,
+            BeforeCancel: () =>
+            {
+                cancelInvocations++;
+                return true;
+            });
+
+        Assert.That(coordinator.Push(entry), Is.True);
+        Assert.That(coordinator.HandleCancel(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(cancelInvocations, Is.EqualTo(1));
+            Assert.That(dismissInvocations, Is.EqualTo(0));
+            Assert.That(coordinator.Count, Is.EqualTo(1));
+            Assert.That(coordinator.TopModalId, Is.EqualTo("settings"));
+        });
+
+        Assert.That(coordinator.Remove(entry), Is.True);
+        Assert.That(coordinator.Count, Is.EqualTo(0));
+    }
+
     private static void RunOnBackgroundThread(Action action)
     {
         using var done = new ManualResetEventSlim(initialState: false);

@@ -32,7 +32,8 @@ public sealed partial class GodotSettingsModal
                 PauseGroup: _spec.PauseGroup,
                 AudioCuePlayer: _spec.AudioCuePlayer),
             stackCoordinator: _spec.StackCoordinator,
-            onDismissRequested: OnClosePressed);
+            onDismissRequested: OnClosePressed,
+            beforeCancel: HandleStackCancel);
 
         var root = Ui.VBox(_spec.RootBoxVariation, expandFill: true).AddTo(_shell.Card);
         _titleLabel = Ui.Label(_spec.TitleVariation, HorizontalAlignment.Center)
@@ -533,9 +534,15 @@ public sealed partial class GodotSettingsModal
         StartObservedCloseOperation(closeAction);
     }
 
+    private bool CanStartCloseOperation() =>
+        !_controller.IsBusy &&
+        !_closeCoordinator.IsCloseConfirmationPending &&
+        _pendingCloseObservedTask.IsCompleted &&
+        !_operations.IsClosing;
+
     private void StartObservedCloseOperation(Func<CancellationToken, Task<bool>> closeOperation)
     {
-        if (_controller.IsBusy || _closeCoordinator.IsCloseConfirmationPending || !_pendingCloseObservedTask.IsCompleted || _operations.IsClosing)
+        if (!CanStartCloseOperation())
         {
             return;
         }
@@ -663,8 +670,25 @@ public sealed partial class GodotSettingsModal
         StartObservedOperation(ExecuteResetAllAsync);
     }
 
+    private bool HandleStackCancel()
+    {
+        if (_unsavedDialogCts is not null)
+        {
+            CancelUnsavedDialog();
+            return true;
+        }
+
+        OnClosePressed();
+        return true;
+    }
+
     private void OnClosePressed()
     {
+        if (!CanStartCloseOperation())
+        {
+            return;
+        }
+
         _resetConfirm.Reset();
         if (!_controller.HasUnsavedChanges)
         {
