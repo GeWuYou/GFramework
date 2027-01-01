@@ -1668,14 +1668,21 @@ public sealed class GodotUiPrimitivesV54Tests
 
         public bool IsDirty => SelectedOptionId != persistedOptionId;
 
-        public int SelectedOptionId { get; private set; }
+        public int SelectedOptionId
+        {
+            get; private set;
+        }
 
         public List<string> CallOrder { get; } = [];
 
         public event EventHandler? DirtyStateChanged
         {
-            add { }
-            remove { }
+            add
+            {
+            }
+            remove
+            {
+            }
         }
 
         public Control BuildContent(SettingsRowFactory rows) => throw new NotSupportedException();
