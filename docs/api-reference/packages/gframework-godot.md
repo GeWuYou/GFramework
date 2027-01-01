@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 405 |
+| Documented Types | 425 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -47,7 +47,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 86 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 106 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 33 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -4785,6 +4785,26 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float OffsetRight { get; init; }` | — |
 | Property | `float OffsetTop { get; init; }` | — |
 
+### `FontRoleFactory` {#type-gframework-godot-ui-fontrolefactory}
+
+`public static class FontRoleFactory`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `FontVariation CreateBodyRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | — |
+| Method | `FontVariation CreateDisplayRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | — |
+| Method | `FontVariation CreateRole(FontFile baseFont, float weight, bool tabularNumerals, IReadOnlyList<Font>? fallbacks)` | — |
+| Method | `FontVariation CreateTabularRole(FontFile baseFont, float weight, IReadOnlyList<Font>? fallbacks)` | — |
+
+### `FormFieldRole` {#type-gframework-godot-ui-formfieldrole}
+
+`public enum FormFieldRole`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `BoundedControl` | — |
+| Field | `FluidControl` | — |
+
 ### `GodotAnchoredPopover` {#type-gframework-godot-ui-godotanchoredpopover}
 
 `public class GodotAnchoredPopover`
@@ -5024,10 +5044,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `ControlAnchorLayout ComputeBottomRight(Vector2 size, float marginX, float marginY)` | — |
 | Method | `ControlAnchorLayout ComputeTopLeft(Vector2 size, float marginX, float marginY)` | — |
 | Method | `ControlAnchorLayout ComputeTopRight(Vector2 size, float marginX, float marginY)` | — |
+| Method | `Vector2 SanitizeSize(Vector2 size)` | — |
 | Method | `void PinBottomLeft(Control control, Vector2 size, float marginX, float marginY)` | — |
+| Method | `void PinBottomLeftFixed(Control control, Vector2 size, float marginX, float marginY)` | — |
 | Method | `void PinBottomRight(Control control, Vector2 size, float marginX, float marginY)` | — |
+| Method | `void PinBottomRightFixed(Control control, Vector2 size, float marginX, float marginY)` | — |
 | Method | `void PinTopLeft(Control control, Vector2 size, float marginX, float marginY)` | — |
+| Method | `void PinTopLeftFixed(Control control, Vector2 size, float marginX, float marginY)` | — |
 | Method | `void PinTopRight(Control control, Vector2 size, float marginX, float marginY)` | — |
+| Method | `void PinTopRightFixed(Control control, Vector2 size, float marginX, float marginY)` | — |
 
 ### `GodotControllerFamily` {#type-gframework-godot-ui-godotcontrollerfamily}
 
@@ -5193,6 +5218,44 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `string GetFamilyPrefix(GodotControllerFamily family)` | — |
 | Method | `string ResolveGlyphKey(string actionName, ControllerGlyphFamily family)` | — |
 | Method | `string ResolveGlyphKey(string actionName, GodotControllerFamily family)` | — |
+
+### `GodotModalShell` {#type-gframework-godot-ui-godotmodalshell}
+
+`public sealed class GodotModalShell`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `CenterContainer Center { get; }` | — |
+| Property | `ColorRect? Backdrop { get; }` | — |
+| Property | `PanelContainer Card { get; }` | — |
+| Property | `UiSubscriptionScope Scope { get; }` | — |
+| Method | `bool HandleCancel()` | — |
+| Method | `GodotModalShell Build(Control host, GodotModalShellSpec? spec, UiModalStackCoordinator? stackCoordinator, Action? onDismissRequested, Func<bool>? beforeCancel)` | — |
+| Method | `void ClampToViewport()` | — |
+| Method | `void Dispose()` | Inherited documentation. |
+| Method | `void OnClose()` | — |
+| Method | `void OnOpen(Control? initialFocus)` | — |
+
+### `GodotModalShellSpec` {#type-gframework-godot-ui-godotmodalshellspec}
+
+`public sealed class GodotModalShellSpec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotModalShellSpec(StringName? CardVariation, ModalWidthTier WidthTier, Vector2 PreferredSize, float ViewportMargin, bool ShowBackdropScrim, Color? BackdropColor, bool DismissOnBackdropClick, bool DismissOnCancel, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, IAudioCuePlayer? AudioCuePlayer)` | — |
+| Property | `bool AnimateEntrance { get; init; }` | — |
+| Property | `bool CaptureAndRestoreFocus { get; init; }` | — |
+| Property | `bool DismissOnBackdropClick { get; init; }` | — |
+| Property | `bool DismissOnCancel { get; init; }` | — |
+| Property | `bool ShowBackdropScrim { get; init; }` | — |
+| Property | `Color? BackdropColor { get; init; }` | — |
+| Property | `float ViewportMargin { get; init; }` | — |
+| Property | `IAudioCuePlayer? AudioCuePlayer { get; init; }` | — |
+| Property | `ModalWidthTier WidthTier { get; init; }` | — |
+| Property | `PauseGroup? PauseGroup { get; init; }` | — |
+| Property | `string? ModalId { get; init; }` | — |
+| Property | `StringName? CardVariation { get; init; }` | — |
+| Property | `Vector2 PreferredSize { get; init; }` | — |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}
 
@@ -6260,6 +6323,45 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Field | `Standard` | — |
 | Field | `Wide` | — |
 
+### `NineSliceButtonChrome` {#type-gframework-godot-ui-nineslicebuttonchrome}
+
+`public static class NineSliceButtonChrome`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `NineSliceValidationResult Validate(Vector2 textureSize, NineSliceMargins textureMargins, NineSliceMargins contentMargins, bool isRecessedSurface, bool focusDrawCenter)` | — |
+| Method | `StyleBoxFlat CreateHollowFocusBox(Color borderColor, NineSliceMargins contentMargins, int borderWidth, int cornerRadius)` | — |
+| Method | `StyleBoxTexture CreateStateStyleBox(Texture2D texture, NineSliceMargins textureMargins, NineSliceMargins contentMargins)` | — |
+| Method | `void EnforceMinimumSize(Control control, NineSliceMargins textureMargins)` | — |
+
+### `NineSliceMargins` {#type-gframework-godot-ui-nineslicemargins}
+
+`public readonly struct NineSliceMargins`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `NineSliceMargins(float Left, float Top, float Right, float Bottom)` | — |
+| Property | `bool IsValid { get; }` | — |
+| Property | `float Bottom { get; init; }` | — |
+| Property | `float HorizontalSum { get; }` | — |
+| Property | `float Left { get; init; }` | — |
+| Property | `float Right { get; init; }` | — |
+| Property | `float Top { get; init; }` | — |
+| Property | `float VerticalSum { get; }` | — |
+| Method | `NineSliceMargins Symmetric(float horizontal, float vertical)` | — |
+| Method | `NineSliceMargins Uniform(float all)` | — |
+
+### `NineSliceValidationResult` {#type-gframework-godot-ui-nineslicevalidationresult}
+
+`public readonly struct NineSliceValidationResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `NineSliceValidationResult(bool IsValid, Vector2 MinControlSize, string? FailureReason)` | — |
+| Property | `bool IsValid { get; init; }` | — |
+| Property | `string? FailureReason { get; init; }` | — |
+| Property | `Vector2 MinControlSize { get; init; }` | — |
+
 ### `PopoverPlacement` {#type-gframework-godot-ui-popoverplacement}
 
 `public enum PopoverPlacement`
@@ -6285,6 +6387,16 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Property | `SafeAreaInsets Zero { get; }` | — |
 | Method | `SafeAreaInsets Add(SafeAreaInsets other)` | — |
 | Method | `SafeAreaInsets Uniform(int all)` | — |
+
+### `SafeOptionButton` {#type-gframework-godot-ui-safeoptionbutton}
+
+`public static class SafeOptionButton`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `int ComputeMaxPopupHeight(float viewportHeight, float viewportRatio, float maxHeightPx)` | — |
+| Method | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | — |
+| Method | `void SyncSelectedItemTooltip(OptionButton option)` | — |
 
 ### `ToastAlignment` {#type-gframework-godot-ui-toastalignment}
 
@@ -6388,6 +6500,65 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `bool Update(double deltaSeconds)` | — |
 | Method | `Rect2 ComputeSnappedRect(Rect2 anchorRect, Vector2 contentSize, Rect2 viewportRect, float margin, float gap)` | — |
 
+### `Ui` {#type-gframework-godot-ui-ui}
+
+`public static class Ui`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `Button Button(StringName? variation, string? text, Action? onPressed, Vector2? minSize, bool toggleMode)` | — |
+| Method | `CenterContainer Center(bool fullRect)` | — |
+| Method | `Control Spacer(bool expandX, bool expandY)` | — |
+| Method | `HBoxContainer HBox(StringName? variation, bool expandFill, BoxContainer.AlignmentMode alignment)` | — |
+| Method | `Label Label(StringName? variation, HorizontalAlignment alignment, string? text)` | — |
+| Method | `Label TabularLabel(StringName? variation, HorizontalAlignment alignment, string? sampleTextForMinWidth, FontFile? fontFile)` | — |
+| Method | `Label WrappedLabel(StringName? variation, string? text)` | — |
+| Method | `MarginContainer Margin(StringName? variation, bool expandFill)` | — |
+| Method | `OptionButton Dropdown(float width, Action<int>? onSelected, StringName? variation)` | — |
+| Method | `PanelContainer Panel(StringName? variation, bool expandFill)` | — |
+| Method | `RichTextLabel WrappedRichText(StringName? variation, string? bbcode)` | — |
+| Method | `UiSafeScroll SafeScroll(StringName? marginVariation, out VBoxContainer body, StringName? contentVariation, bool expandFill)` | — |
+| Method | `ValueTuple<HBoxContainer, Label> FormRow(Node parent, string labelOrKey, Control editor, UiSubscriptionScope? scope, ILocalizationService? localization, FormFieldRole role, StringName? rowVariation, StringName? labelVariation)` | — |
+| Method | `VBoxContainer VBox(StringName? variation, bool expandFill)` | — |
+| Method | `void LockWidthToSample(Label label, string sampleText, float extraPaddingPx)` | — |
+
+### `UiControlExtensions` {#type-gframework-godot-ui-uicontrolextensions}
+
+`public static class UiControlExtensions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `TControl AddTo<TControl>(TControl control, Node parent)` | — |
+| Method | `TControl WithMinSize<TControl>(TControl control, float width, float height)` | — |
+| Method | `TControl WithMinSize<TControl>(TControl control, Vector2 minSize)` | — |
+| Method | `TControl WithMouseFilter<TControl>(TControl control, Control.MouseFilterEnum filter)` | — |
+| Method | `TControl WithName<TControl>(TControl control, string name)` | — |
+| Method | `TControl WithTooltip<TControl>(TControl control, string? tooltip)` | — |
+| Method | `TControl WithVariation<TControl>(TControl control, StringName? variation)` | — |
+
+### `UiDirtyGroup` {#type-gframework-godot-ui-uidirtygroup}
+
+`public sealed class UiDirtyGroup`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiDirtyGroup()` | — |
+| Property | `int Generation { get; }` | — |
+| Method | `UiDirtySlot<T> CreateSlot<T>(IEqualityComparer<T>? comparer)` | — |
+| Method | `void InvalidateAll()` | — |
+
+### `UiDirtySlot<T>` {#type-gframework-godot-ui-uidirtyslot-1}
+
+`public struct UiDirtySlot<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiDirtySlot(UiDirtyGroup? group, IEqualityComparer<T>? comparer)` | — |
+| Property | `bool HasValue { get; }` | — |
+| Property | `T Value { get; }` | — |
+| Method | `bool Update(T next)` | — |
+| Method | `void Invalidate()` | — |
+
 ### `UiFocusPolicy` {#type-gframework-godot-ui-uifocuspolicy}
 
 `public enum UiFocusPolicy`
@@ -6396,6 +6567,115 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | --- | --- | --- |
 | Field | `Always` | — |
 | Field | `GamepadOnly` | — |
+
+### `UiFormField` {#type-gframework-godot-ui-uiformfield}
+
+`public static class UiFormField`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool ShouldRestrictHorizontalExpand(FormFieldRole role)` | — |
+| Method | `ValueTuple<HBoxContainer, Label> Create(string labelText, Control editor, FormFieldRole role, StringName? rowVariation, StringName? labelVariation, float labelMinWidth, float editorMaxOrMinWidth)` | — |
+
+### `UiModalEntry` {#type-gframework-godot-ui-uimodalentry}
+
+`public sealed class UiModalEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiModalEntry(string ModalId, Action OnDismiss, bool DismissOnCancel, Func<bool>? BeforeCancel, PauseGroup? PauseGroup)` | — |
+| Property | `Action OnDismiss { get; init; }` | — |
+| Property | `bool DismissOnCancel { get; init; }` | — |
+| Property | `Func<bool>? BeforeCancel { get; init; }` | — |
+| Property | `PauseGroup? PauseGroup { get; init; }` | — |
+| Property | `string ModalId { get; init; }` | — |
+
+### `UiModalStackCoordinator` {#type-gframework-godot-ui-uimodalstackcoordinator}
+
+`public sealed class UiModalStackCoordinator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiModalStackCoordinator(IPauseStackManager? pauseManager, bool allowStacking)` | — |
+| Property | `bool HasActiveModal { get; }` | — |
+| Property | `int Count { get; }` | — |
+| Property | `string? TopModalId { get; }` | — |
+| Method | `bool HandleCancel()` | — |
+| Method | `bool IsOpen(string modalId)` | — |
+| Method | `bool Push(UiModalEntry entry)` | — |
+| Method | `bool Remove(string modalId)` | — |
+| Method | `bool Remove(UiModalEntry entry)` | — |
+| Method | `void CloseAll()` | — |
+| Method | `void Dispose()` | Inherited documentation. |
+| Event | `event EventHandler? StackChanged` | — |
+
+### `UiSafeScroll` {#type-gframework-godot-ui-uisafescroll}
+
+`public sealed class UiSafeScroll`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiSafeScroll()` | — |
+| Property | `MarginContainer PaddingContainer { get; }` | — |
+| Property | `VBoxContainer Content { get; }` | — |
+| Method | `float ComputeInnerContentWidth(float scrollWidth, float scrollBarWidth, int marginLeft, int marginRight)` | — |
+| Method | `UiSafeScroll Create(StringName? marginVariation, StringName? contentVariation, bool expandFill, int safeRightPadding)` | — |
+| Method | `void SyncWrappedContentWidth()` | — |
+
+### `UiSafeScroll.MethodName` {#type-gframework-godot-ui-uisafescroll-methodname}
+
+`public class UiSafeScroll.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName ComputeInnerContentWidth` | Cached name for the 'ComputeInnerContentWidth' method. |
+| Field | `static readonly StringName Create` | Cached name for the 'Create' method. |
+| Field | `static readonly StringName SyncWrappedContentWidth` | Cached name for the 'SyncWrappedContentWidth' method. |
+
+### `UiSafeScroll.PropertyName` {#type-gframework-godot-ui-uisafescroll-propertyname}
+
+`public class UiSafeScroll.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName Content` | Cached name for the 'Content' property. |
+| Field | `static readonly StringName PaddingContainer` | Cached name for the 'PaddingContainer' property. |
+
+### `UiSafeScroll.SignalName` {#type-gframework-godot-ui-uisafescroll-signalname}
+
+`public class UiSafeScroll.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `UiSubscriptionScope` {#type-gframework-godot-ui-uisubscriptionscope}
+
+`public sealed class UiSubscriptionScope`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiSubscriptionScope()` | — |
+| Property | `bool IsActive { get; }` | — |
+| Property | `int HandleCount { get; }` | — |
+| Property | `int RebindableCount { get; }` | — |
+| Method | `UiSubscriptionScope Add(IDisposable handle)` | — |
+| Method | `UiSubscriptionScope AddAction(Action unsubscribe)` | — |
+| Method | `UiSubscriptionScope AddRebindable(Func<IDisposable> subscribeFactory)` | — |
+| Method | `UiSubscriptionScope Attach(Node node)` | — |
+| Method | `UiSubscriptionScope BindToTreeLifecycle(Node node)` | — |
+| Method | `UiSubscriptionScope OnViewportResized(Control control, Action onResized)` | — |
+| Method | `void DetachActive()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Rebind()` | — |
 
 ## `GFramework.Godot.UI.Settings` {#ns-gframework-godot-ui-settings}
 
@@ -6890,13 +7170,19 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SettingsRowFactoryOptions()` | — |
+| Property | `bool OptionExpandFill { get; init; }` | — |
+| Property | `bool OptionFitToLongestItem { get; init; }` | — |
 | Property | `bool SliderScrollable { get; init; }` | — |
 | Property | `float ControlMinWidth { get; init; }` | — |
 | Property | `float LabelMinWidth { get; init; }` | — |
+| Property | `float OptionMaxPopupHeight { get; init; }` | — |
+| Property | `float OptionMaxPopupViewportRatio { get; init; }` | — |
 | Property | `float RowMinHeight { get; init; }` | — |
 | Property | `float SliderValueMinWidth { get; init; }` | — |
 | Property | `Func<Control, Control>? RowWrapper { get; init; }` | — |
 | Property | `int RowSeparation { get; init; }` | — |
+| Property | `string? EditorContainerVariation { get; init; }` | — |
+| Property | `string? RowContainerVariation { get; init; }` | — |
 | Property | `string? RowLabelVariation { get; init; }` | — |
 | Property | `string? SectionHeaderVariation { get; init; }` | — |
 | Property | `string? SubtitleLabelVariation { get; init; }` | — |

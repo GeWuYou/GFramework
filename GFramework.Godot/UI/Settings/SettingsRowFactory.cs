@@ -129,7 +129,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
         };
-        editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
+        ApplyEditorContainerStyle(editorBox);
 
         var slider = new HSlider
         {
@@ -181,24 +181,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(onSelected);
 
-        var option = new OptionButton
-        {
-            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            TooltipText = tooltip ?? string.Empty,
-        };
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            option.AddItem(items[i] ?? string.Empty, i);
-        }
-
-        if (items.Count > 0)
-        {
-            option.Selected = Math.Clamp(selectedIndex, 0, items.Count - 1);
-        }
-
-        option.ItemSelected += index => onSelected((int)index);
+        var option = CreateConfiguredOptionButton(items, selectedIndex, onSelected, tooltip);
         var (row, titleLabel) = CreateCustomRow(label, option, tooltip);
         return (row, titleLabel, option);
     }
@@ -245,7 +228,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             CustomMinimumSize = new Vector2(0f, _options.RowMinHeight),
             TooltipText = tooltip ?? string.Empty,
         };
-        row.AddThemeConstantOverride("separation", _options.RowSeparation);
+        ApplyRowContainerStyle(row);
 
         var titleLabel = new Label
         {
@@ -302,7 +285,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             CustomMinimumSize = new Vector2(0f, _options.RowMinHeight),
             TooltipText = tooltip ?? string.Empty,
         };
-        row.AddThemeConstantOverride("separation", _options.RowSeparation);
+        ApplyRowContainerStyle(row);
 
         var titleLabel = new Label
         {
@@ -404,7 +387,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
         };
-        editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
+        ApplyEditorContainerStyle(editorBox);
 
         var slider = new HSlider
         {
@@ -458,24 +441,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(onSelected);
 
-        var option = new OptionButton
-        {
-            CustomMinimumSize = new Vector2(_options.ControlMinWidth, 0f),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            TooltipText = tooltip ?? string.Empty,
-        };
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            option.AddItem(items[i] ?? string.Empty, i);
-        }
-
-        if (items.Count > 0)
-        {
-            option.Selected = Math.Clamp(selectedIndex, 0, items.Count - 1);
-        }
-
-        option.ItemSelected += index => onSelected((int)index);
+        var option = CreateConfiguredOptionButton(items, selectedIndex, onSelected, tooltip);
         var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(label, option, subtitle, tooltip);
         return (root, row, titleLabel, subtitleLabel, option);
     }
@@ -505,5 +471,67 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         button.Pressed += onPressed;
         var (root, row, titleLabel, subtitleLabel) = CreateLabeledRow(label, button, subtitle, tooltip);
         return (root, row, titleLabel, subtitleLabel, button);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes.")]
+    private OptionButton CreateConfiguredOptionButton(
+        IReadOnlyList<string> items,
+        int selectedIndex,
+        Action<int> onSelected,
+        string? tooltip)
+    {
+        var option = new OptionButton
+        {
+            TooltipText = tooltip ?? string.Empty,
+        };
+        SafeOptionButton.Configure(
+            option,
+            width: _options.ControlMinWidth,
+            maxPopupViewportRatio: _options.OptionMaxPopupViewportRatio,
+            maxPopupHeight: _options.OptionMaxPopupHeight,
+            fitToLongestItem: _options.OptionFitToLongestItem,
+            expandFill: _options.OptionExpandFill,
+            syncSelectedTooltip: string.IsNullOrWhiteSpace(tooltip));
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            option.AddItem(items[i] ?? string.Empty, i);
+        }
+
+        if (items.Count > 0)
+        {
+            option.Selected = Math.Clamp(selectedIndex, 0, items.Count - 1);
+            if (string.IsNullOrWhiteSpace(tooltip))
+            {
+                SafeOptionButton.SyncSelectedItemTooltip(option);
+            }
+        }
+
+        option.ItemSelected += index => onSelected((int)index);
+        return option;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
+    private void ApplyRowContainerStyle(HBoxContainer row)
+    {
+        if (!string.IsNullOrWhiteSpace(_options.RowContainerVariation))
+        {
+            row.ThemeTypeVariation = _options.RowContainerVariation;
+            return;
+        }
+
+        row.AddThemeConstantOverride("separation", _options.RowSeparation);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
+    private void ApplyEditorContainerStyle(HBoxContainer editorBox)
+    {
+        if (!string.IsNullOrWhiteSpace(_options.EditorContainerVariation))
+        {
+            editorBox.ThemeTypeVariation = _options.EditorContainerVariation;
+            return;
+        }
+
+        editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
     }
 }

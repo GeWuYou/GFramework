@@ -305,6 +305,71 @@ Whenever `reducedMotion` or the process-wide **`GodotUiMotion.GlobalReducedMotio
 - **UI button audio**: To wire hover, keyboard/gamepad `FocusEntered`, and click sounds across an entire UI tree automatically, pair this page with `GodotUiAudioBinder` in [Godot Audio Service: Automatic UI button & focus audio](./audio.md#ui-audio).
 - **Theme tokens, typography & readability probing**: Build dark/high-contrast themes in code with `GodotThemeTokens` and `GodotStyleBoxFactory`, add lightweight overlays or reveals with `GodotFpsOverlay`, `GodotSurfaceMotion`, `RichTextMarkup.EscapeBbcode`, and `GodotTypewriterReveal`, and run automated overlap/clipping/WCAG 2.1 contrast audits on live frames with `GodotUiReadabilityProbe` (`GFramework.Godot.Acceptance`, shipped in `GeWuYou.GFramework.Godot.Acceptance`).
 
+## Safe-by-construction UI primitives, dirty slots & modal shell {#safe-ui-primitives}
+
+For code-first Godot C# interfaces, use `Ui.*` factories, `UiDirtyGroup` / `UiDirtySlot<T>`, `UiSubscriptionScope`, and `GodotModalShell`. Every helper returns native Godot `Control` nodes while enforcing scroll safe margins (`UiSafeScroll`), bounded dropdowns (`SafeOptionButton` / `UiFormField`), single-layer `FontFile` variations (`FontRoleFactory`), and 9-slice button state parity (`NineSliceButtonChrome`) at construction time:
+
+```csharp
+using GFramework.Godot.UI;
+using Godot;
+
+public sealed partial class ExampleModal : Control
+{
+    private readonly UiDirtyGroup _dirty = new();
+    private UiDirtySlot<(int Day, int Hour)> _clockSlot;
+    private GodotModalShell? _shell;
+    private Label _clockLabel = null!;
+
+    public override void _Ready()
+    {
+        _clockSlot = _dirty.CreateSlot<(int, int)>();
+        _shell = GodotModalShell.Build(this, new GodotModalShellSpec(
+            CardVariation: new StringName("PanelElevated"),
+            PreferredSize: new Vector2(680f, 520f),
+            ShowBackdropScrim: true,
+            DismissOnCancel: true),
+            onDismissRequested: CloseModal);
+
+        var root = Ui.VBox(new StringName("VBoxStandard"), expandFill: true).AddTo(_shell.Card);
+        var scroll = Ui.SafeScroll(new StringName("SettingsPageMargin"), out var body).AddTo(root);
+        _clockLabel = Ui.TabularLabel(sampleTextForMinWidth: "99:59").AddTo(body);
+        _shell.Scope.AddAction(() => _dirty.InvalidateAll());
+        _ = scroll;
+    }
+
+    public void OpenModal()
+    {
+        Visible = true;
+        _shell?.OnOpen();
+    }
+
+    public void CloseModal()
+    {
+        _shell?.OnClose();
+        Visible = false; // Or call context.CloseAsync(...) / QueueFree() depending on modal lifecycle.
+    }
+
+    public void RefreshClock(int day, int hour)
+    {
+        if (_clockSlot.Update((day, hour)))
+        {
+            _clockLabel.Text = $"{day:D2}:{hour:D2}";
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        // Call OnClose() when closing a retained modal; call _shell.Dispose() on permanent teardown.
+        // GodotModalShell.Scope uses BindToTreeLifecycle to detach on TreeExiting and re-arm on TreeEntered.
+        _shell?.OnClose();
+        base._ExitTree();
+    }
+}
+```
+
+- **Close & dispose ownership**: Pair `GodotModalShell.OnOpen()` and `OnClose()` to capture/restore focus and push/remove only the `UiModalStackCoordinator` entry owned by that shell. Call `_shell.Dispose()` on permanent teardown of one-shot views; retained modals only need `OnClose()` because `UiSubscriptionScope.BindToTreeLifecycle` detaches on `TreeExiting` and rebinds on `TreeEntered`.
+- **Zero-allocation HUD updates**: Keep pure C# deterministic simulation models free of `BindableProperty<T>`; push snapshot tuples into `UiDirtySlot<T>.Update(...)` and call `_dirty.InvalidateAll()` once on locale or text-scale changes.
+
 ## Common pitfalls {#pitfalls}
 
 1. **Mounting `GodotUiInputBridge` without assigning `Service` or `RunAction`**: `_UnhandledInput` returns early if either property is `null`, so pressing Escape appears dead. Always set both `Service` and an exception-observing `RunAction` when attaching the bridge.

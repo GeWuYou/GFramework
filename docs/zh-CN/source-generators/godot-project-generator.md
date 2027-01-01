@@ -147,7 +147,16 @@ public static partial class AudioBuses
     public const string Music = "Music";
     public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
 }
+
+// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes（将 Theme .tres 加入 AdditionalFiles 或开启 GFrameworkAutoIncludeGodotResources=true 时生成）
+public static partial class ThemeVariations
+{
+    public const string PrimaryButtonName = "PrimaryButton";
+    public static readonly global::Godot.StringName PrimaryButton = new(PrimaryButtonName);
+}
 ```
+
+要启用主题元数据生成，请在 `.csproj` 中显式引入主题资源（如 `<AdditionalFiles Include="presentation\game_theme.tres" />`）或开启 `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`。当 `project.godot` 配置了 `[gui] theme/custom` 时，生成器会严格匹配对应主题文件并在缺失时报告 `GF_GodotTheme_003` 警告，不会静默回退到无关主题。
 
 在[适配 Godot InputMap](../godot/input.md) 时直接引用 `InputActions` 常量；若代码可能在无活跃 `SceneTree` 的环境（如单元测试或工具脚本）中执行，请优先使用 `AutoLoads.TryGetAudioHub(out var hub)`。
 
@@ -181,6 +190,9 @@ public static partial class AudioBuses
 | `GF_GodotProject_006` | Warning | `project.godot` 中存在重复的 `[input]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
 | `GF_GodotProject_007` | Warning | 同一 `[layer_names]` 分类下多个图层名称归一化为同一标识符，已追加稳定数字后缀 | 重命名图层以消除歧义 |
 | `GF_GodotProject_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
+| `GF_GodotTheme_001` | Warning | 多个主题变体名称归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题变体以消除歧义 |
+| `GF_GodotTheme_002` | Warning | 多个主题令牌键名归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题令牌键以消除歧义 |
+| `GF_GodotTheme_003` | Warning | `project.godot` 配置的 `[gui] theme/custom` 未匹配任何 `AdditionalFiles` 中的 `Theme` `.tres` | 将目标主题 `.tres` 加入 `<AdditionalFiles>` 或修正 `theme/custom` 路径 |
 
 ## 相关文档 {#related}
 

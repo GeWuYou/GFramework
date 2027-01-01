@@ -58,4 +58,38 @@ public sealed record SettingsRowFactoryOptions
     {
         get; init;
     }
+
+    /// <summary>
+    ///     获取或设置 <see cref="OptionButton" /> 是否随最长项撑开宽度（默认 <see langword="false" />，防止超长译文破坏行布局）。
+    /// </summary>
+    public bool OptionFitToLongestItem
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或设置 <see cref="OptionButton" /> 是否在行内横向拉伸占满剩余空间（默认 <see langword="false" />，保持受控表单宽度）。
+    /// </summary>
+    public bool OptionExpandFill
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置 <see cref="OptionButton" /> 弹出菜单占逻辑视口高度的最大比例（默认 <c>0.45f</c>）。</summary>
+    public float OptionMaxPopupViewportRatio { get; init; } = 0.45f;
+
+    /// <summary>获取或设置 <see cref="OptionButton" /> 弹出菜单的最大逻辑像素高度（默认 <c>380f</c>）。</summary>
+    public float OptionMaxPopupHeight { get; init; } = 380f;
+
+    /// <summary>获取或设置行容器的可选 <c>ThemeTypeVariation</c>；设置后不再调用内联 <c>AddThemeConstantOverride("separation")</c>。</summary>
+    public string? RowContainerVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置滑条编辑区容器的可选 <c>ThemeTypeVariation</c>；设置后不再调用内联 <c>AddThemeConstantOverride("separation")</c>。</summary>
+    public string? EditorContainerVariation
+    {
+        get; init;
+    }
 }
