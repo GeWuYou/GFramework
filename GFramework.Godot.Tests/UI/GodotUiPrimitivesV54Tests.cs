@@ -242,6 +242,27 @@ public sealed class GodotUiPrimitivesV54Tests
         });
     }
 
+    private static readonly string[] ExpectedOpenRefreshOrder = ["localized", "refresh"];
+
+    /// <summary>验证 <see cref="GodotSettingsShell.ExecuteOpenRefreshCore" /> 在打开时先刷新本地化选项再同步源数据，防止动态选项控件丢失已保存选中项。</summary>
+    [Test]
+    public void SettingsShell_OpenRefreshOrder_ShouldRefreshLocalizedTextsBeforeSyncingSourceValues()
+    {
+        using var controller = new SettingsShellController();
+        var section = new DeferredOptionsStubSection("display", persistedOptionId: 2);
+        controller.RegisterSection(section);
+
+        GodotSettingsShell.ExecuteOpenRefreshCore(controller.RefreshLocalizedTexts, controller.RefreshAll);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(section.CallOrder, Is.EqualTo(ExpectedOpenRefreshOrder));
+            Assert.That(section.SelectedOptionId, Is.EqualTo(2));
+            Assert.That(section.IsDirty, Is.False);
+            Assert.That(controller.HasUnsavedChanges, Is.False);
+        });
+    }
+
     /// <summary>验证 <see cref="ModalWidthTier" /> 边界定义与不同视口宽度下的夹取收敛。</summary>
     [Test]
     public void LayoutMeasure_ModalWidthTiers_ShouldResolveBoundsAndClampToViewport()
@@ -1635,5 +1656,65 @@ public sealed class GodotUiPrimitivesV54Tests
             MarkDirty(dirty: false);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class DeferredOptionsStubSection(string sectionId, int persistedOptionId) : IGameSettingsSection
+    {
+        private readonly List<int> _availableOptions = [];
+
+        public string SectionId { get; } = sectionId;
+
+        public string Title => SectionId;
+
+        public int Order => 0;
+
+        public bool IsDirty => SelectedOptionId != persistedOptionId;
+
+        public int SelectedOptionId
+        {
+            get; private set;
+        }
+
+        public List<string> CallOrder { get; } = [];
+
+        public event EventHandler? DirtyStateChanged
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        public Control BuildContent(SettingsRowFactory rows) => throw new NotSupportedException();
+
+        public void RefreshLocalizedTexts()
+        {
+            CallOrder.Add("localized");
+            _availableOptions.Clear();
+            _availableOptions.AddRange([0, 1, 2]);
+            if (!_availableOptions.Contains(SelectedOptionId))
+            {
+                SelectedOptionId = _availableOptions[0];
+            }
+        }
+
+        public void RefreshFromSource()
+        {
+            CallOrder.Add("refresh");
+            if (_availableOptions.Contains(persistedOptionId))
+            {
+                SelectedOptionId = persistedOptionId;
+            }
+        }
+
+        public bool HandleCancelInput() => false;
+
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RevertAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ResetToDefaultsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

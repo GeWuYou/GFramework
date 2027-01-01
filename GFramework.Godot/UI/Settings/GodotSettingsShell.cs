@@ -162,10 +162,23 @@ public partial class GodotSettingsShell : PanelContainer, IUiActionTarget, IGodo
     {
         cancellationToken.ThrowIfCancellationRequested();
         _operations.BeginSession();
-        RefreshAll();
-        RefreshLocalizedTexts();
+        ExecuteOpenRefreshCore(RefreshLocalizedTexts, RefreshAll);
         ClampToViewportIfEnabled();
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    ///     按“先刷新本地化文案与动态选项表，再同步源数据并捕获基线”的顺序执行打开刷新（纯托管可测试辅助），
+    ///     避免依赖本地化刷新的选项控件在同步阶段尚未填充选项而丢失已持久化选中项。
+    /// </summary>
+    /// <param name="refreshLocalizedTexts">刷新本地化文案与选项表的委托。</param>
+    /// <param name="refreshAll">同步持久化设置源并建立干净基线的委托。</param>
+    internal static void ExecuteOpenRefreshCore(Action refreshLocalizedTexts, Action refreshAll)
+    {
+        ArgumentNullException.ThrowIfNull(refreshLocalizedTexts);
+        ArgumentNullException.ThrowIfNull(refreshAll);
+        refreshLocalizedTexts();
+        refreshAll();
     }
 
     /// <inheritdoc />
