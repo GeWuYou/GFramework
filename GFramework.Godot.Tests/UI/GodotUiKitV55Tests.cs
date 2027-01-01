@@ -1,0 +1,198 @@
+// Copyright (c) 2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Core.Abstractions.Pause;
+using GFramework.Core.Pause;
+using GFramework.Godot.UI;
+using Godot;
+
+namespace GFramework.Godot.Tests.UI;
+
+/// <summary>
+///     验证 v5.5.0 安全 UI 原语、零分配脏值槽位、可重绑订阅作用域、局内模态栈协调器与九宫格合规校验的纯托管行为。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class GodotUiKitV55Tests
+{
+    /// <summary>验证 <see cref="UiDirtyGroup" /> 与 <see cref="UiDirtySlot{T}" /> 在值不变时跳过刷新，组失效后统一触发重绘。</summary>
+    [Test]
+    public void UiDirtySlot_ShouldSuppressUnchangedUpdates_AndInvalidateViaGroup()
+    {
+        var group = new UiDirtyGroup();
+        var clockSlot = group.CreateSlot<(int Day, int Hour)>();
+        var foodSlot = group.CreateSlot<int>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clockSlot.HasValue, Is.False);
+            Assert.That(clockSlot.Update((1, 8)), Is.True);
+            Assert.That(clockSlot.HasValue, Is.True);
+            Assert.That(clockSlot.Value, Is.EqualTo((1, 8)));
+            Assert.That(clockSlot.Update((1, 8)), Is.False);
+            Assert.That(clockSlot.Update((1, 9)), Is.True);
+
+            Assert.That(foodSlot.Update(42), Is.True);
+            Assert.That(foodSlot.Update(42), Is.False);
+        });
+
+        group.InvalidateAll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clockSlot.HasValue, Is.False);
+            Assert.That(foodSlot.HasValue, Is.False);
+            Assert.That(clockSlot.Update((1, 9)), Is.True);
+            Assert.That(foodSlot.Update(42), Is.True);
+            Assert.That(clockSlot.Update((1, 9)), Is.False);
+        });
+    }
+
+    /// <summary>验证 <see cref="UiSubscriptionScope" /> 支持一次性释放与保留视图的分离/重绑周期。</summary>
+    [Test]
+    public void UiSubscriptionScope_ShouldDetachAndRebindCleanly()
+    {
+        var subscribeCount = 0;
+        var unsubscribeCount = 0;
+        var oneShotDisposed = 0;
+
+        using var scope = new UiSubscriptionScope();
+        scope.AddAction(() => oneShotDisposed++);
+        scope.AddRebindable(() =>
+        {
+            subscribeCount++;
+            return new TestDisposable(() => unsubscribeCount++);
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(subscribeCount, Is.EqualTo(1));
+            Assert.That(unsubscribeCount, Is.EqualTo(0));
+            Assert.That(scope.IsActive, Is.True);
+        });
+
+        scope.DetachActive();
+        Assert.Multiple(() =>
+        {
+            Assert.That(unsubscribeCount, Is.EqualTo(1));
+            Assert.That(oneShotDisposed, Is.EqualTo(1));
+            Assert.That(scope.IsActive, Is.False);
+        });
+
+        scope.Rebind();
+        Assert.Multiple(() =>
+        {
+            Assert.That(subscribeCount, Is.EqualTo(2));
+            Assert.That(unsubscribeCount, Is.EqualTo(1));
+            Assert.That(scope.IsActive, Is.True);
+        });
+
+        scope.Dispose();
+        Assert.That(unsubscribeCount, Is.EqualTo(2));
+    }
+
+    /// <summary>验证 <see cref="UiModalStackCoordinator" /> 正确维护 LIFO 栈、前置取消拦截、单活模式与暂停分组释放。</summary>
+    [Test]
+    public void UiModalStackCoordinator_ShouldHonorStackOrderCancelHookAndPauseTokens()
+    {
+        var pauseManager = new PauseStackManager();
+        using var coordinator = new UiModalStackCoordinator(pauseManager, allowStacking: true);
+        var dismissed = new List<string>();
+        var interceptOnce = true;
+
+        var pushedFirst = coordinator.Push(new UiModalEntry(
+            "inventory",
+            () => dismissed.Add("inventory"),
+            DismissOnCancel: true,
+            PauseGroup: PauseGroup.Gameplay));
+        var duplicate = coordinator.Push(new UiModalEntry("inventory", () => dismissed.Add("dup")));
+        var pushedSecond = coordinator.Push(new UiModalEntry(
+            "confirm",
+            () => dismissed.Add("confirm"),
+            DismissOnCancel: true,
+            BeforeCancel: () =>
+            {
+                if (!interceptOnce)
+                {
+                    return false;
+                }
+
+                interceptOnce = false;
+                return true;
+            }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pushedFirst, Is.True);
+            Assert.That(duplicate, Is.False);
+            Assert.That(pushedSecond, Is.True);
+            Assert.That(coordinator.Count, Is.EqualTo(2));
+            Assert.That(coordinator.TopModalId, Is.EqualTo("confirm"));
+            Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.True);
+        });
+
+        Assert.That(coordinator.HandleCancel(), Is.True);
+        Assert.That(coordinator.TopModalId, Is.EqualTo("confirm"));
+        Assert.That(dismissed, Is.Empty);
+
+        Assert.That(coordinator.HandleCancel(), Is.True);
+        Assert.That(coordinator.TopModalId, Is.EqualTo("inventory"));
+        Assert.That(dismissed, Is.EqualTo(new[] { "confirm" }));
+
+        Assert.That(coordinator.HandleCancel(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.HasActiveModal, Is.False);
+            Assert.That(dismissed, Is.EqualTo(new[] { "confirm", "inventory" }));
+            Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.False);
+            Assert.That(coordinator.HandleCancel(), Is.False);
+        });
+    }
+
+    /// <summary>验证安全滚动宽度、下拉弹窗高度夹取、锚点尺寸消毒、表单角色规则与九宫格按钮校验纯托管函数。</summary>
+    [Test]
+    public void SafePrimitivesPureMath_ShouldEnforceBoundsAndChromeInvariants()
+    {
+        var validNineSlice = NineSliceButtonChrome.Validate(
+            new Vector2(64f, 48f),
+            NineSliceMargins.Symmetric(12f, 10f),
+            NineSliceMargins.Symmetric(14f, 8f),
+            isRecessedSurface: false,
+            focusDrawCenter: false);
+        var recessedButton = NineSliceButtonChrome.Validate(
+            new Vector2(64f, 48f),
+            NineSliceMargins.Uniform(12f),
+            NineSliceMargins.Uniform(10f),
+            isRecessedSurface: true);
+        var filledFocus = NineSliceButtonChrome.Validate(
+            new Vector2(64f, 48f),
+            NineSliceMargins.Uniform(12f),
+            NineSliceMargins.Uniform(10f),
+            focusDrawCenter: true);
+        var invalidMargins = NineSliceButtonChrome.Validate(
+            new Vector2(24f, 24f),
+            NineSliceMargins.Uniform(12f),
+            NineSliceMargins.Uniform(8f));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotControlAnchors.SanitizeSize(new Vector2(-10f, float.NaN)), Is.EqualTo(Vector2.Zero));
+            Assert.That(GodotControlAnchors.SanitizeSize(new Vector2(120f, 44f)), Is.EqualTo(new Vector2(120f, 44f)));
+            Assert.That(SafeOptionButton.ComputeMaxPopupHeight(720f), Is.EqualTo(324));
+            Assert.That(SafeOptionButton.ComputeMaxPopupHeight(1080f), Is.EqualTo(380));
+            Assert.That(UiSafeScroll.ComputeInnerContentWidth(400f, 14f, 4, 12), Is.EqualTo(370f));
+            Assert.That(UiFormField.ShouldRestrictHorizontalExpand(FormFieldRole.BoundedControl), Is.True);
+            Assert.That(UiFormField.ShouldRestrictHorizontalExpand(FormFieldRole.FluidControl), Is.False);
+            Assert.That(validNineSlice.IsValid, Is.True);
+            Assert.That(validNineSlice.MinControlSize, Is.EqualTo(new Vector2(24f, 20f)));
+            Assert.That(recessedButton.IsValid, Is.False);
+            Assert.That(filledFocus.IsValid, Is.False);
+            Assert.That(invalidMargins.IsValid, Is.False);
+        });
+    }
+
+    private sealed class TestDisposable(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
+    }
+}

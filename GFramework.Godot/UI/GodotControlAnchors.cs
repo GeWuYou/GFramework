@@ -103,6 +103,75 @@ public static class GodotControlAnchors
         Apply(control, ComputeBottomRight(size, marginX, marginY), Control.GrowDirection.Begin, Control.GrowDirection.Begin);
     }
 
+    /// <summary>将控件尺寸规格化为非负有限像素尺寸（纯托管数学函数）。</summary>
+    /// <param name="size">期望控件尺寸。</param>
+    /// <returns>非负有限尺寸向量。</returns>
+    public static Vector2 SanitizeSize(Vector2 size)
+    {
+        var (w, h, _, _) = Sanitize(size, 0f, 0f);
+        return new Vector2(w, h);
+    }
+
+    /// <summary>将控件原子锚定到父容器左上角，并同步写入 <c>CustomMinimumSize</c> 与 <c>Size</c> 以防止 <c>ClipContents</c> 父容器在首帧前发生裁切。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="size">控件固定尺寸。</param>
+    /// <param name="marginX">距左边缘留白（像素）。</param>
+    /// <param name="marginY">距上边缘留白（像素）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
+    public static void PinTopLeftFixed(Control control, Vector2 size, float marginX = 0f, float marginY = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ApplyFixedSize(control, size);
+        Apply(control, ComputeTopLeft(size, marginX, marginY), Control.GrowDirection.End, Control.GrowDirection.End);
+    }
+
+    /// <summary>将控件原子锚定到父容器右上角，并同步写入 <c>CustomMinimumSize</c> 与 <c>Size</c> 以防止 <c>ClipContents</c> 父容器在首帧前发生裁切。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="size">控件固定尺寸。</param>
+    /// <param name="marginX">距右边缘留白（像素）。</param>
+    /// <param name="marginY">距上边缘留白（像素）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
+    public static void PinTopRightFixed(Control control, Vector2 size, float marginX = 0f, float marginY = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ApplyFixedSize(control, size);
+        Apply(control, ComputeTopRight(size, marginX, marginY), Control.GrowDirection.Begin, Control.GrowDirection.End);
+    }
+
+    /// <summary>将控件原子锚定到父容器左下角，并同步写入 <c>CustomMinimumSize</c> 与 <c>Size</c> 以防止 <c>ClipContents</c> 父容器在首帧前发生裁切。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="size">控件固定尺寸。</param>
+    /// <param name="marginX">距左边缘留白（像素）。</param>
+    /// <param name="marginY">距下边缘留白（像素）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
+    public static void PinBottomLeftFixed(Control control, Vector2 size, float marginX = 0f, float marginY = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ApplyFixedSize(control, size);
+        Apply(control, ComputeBottomLeft(size, marginX, marginY), Control.GrowDirection.End, Control.GrowDirection.Begin);
+    }
+
+    /// <summary>将控件原子锚定到父容器右下角，并同步写入 <c>CustomMinimumSize</c> 与 <c>Size</c> 以防止 <c>ClipContents</c> 父容器在首帧前发生裁切。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="size">控件固定尺寸。</param>
+    /// <param name="marginX">距右边缘留白（像素）。</param>
+    /// <param name="marginY">距下边缘留白（像素）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
+    public static void PinBottomRightFixed(Control control, Vector2 size, float marginX = 0f, float marginY = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ApplyFixedSize(control, size);
+        Apply(control, ComputeBottomRight(size, marginX, marginY), Control.GrowDirection.Begin, Control.GrowDirection.Begin);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
+    private static void ApplyFixedSize(Control control, Vector2 size)
+    {
+        var safeSize = SanitizeSize(size);
+        control.CustomMinimumSize = safeSize;
+        control.Size = safeSize;
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control layout properties.")]
     private static void Apply(
         Control control,
