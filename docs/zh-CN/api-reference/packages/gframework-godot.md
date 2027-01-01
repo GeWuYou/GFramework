@@ -5515,7 +5515,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 
 `public sealed class GodotModalShell`
 
-槽位驱动的统一 Godot 模态弹窗外壳： 通过极薄装配在任意宿主 `Control` 上自动提供全屏原子锚点（`SetAnchorsAndOffsetsPreset`）、 可选遮罩层、居中卡片槽位（`GodotModalShell.Card`）、`720p + ExtraLarge` / `1280×800` 视口自适应钳位、 焦点捕获/恢复、`GodotUiMotion.AnimatePopup(Control, GodotUiMotionOptions)` 与退树自动解绑，同时兼容 `IUiService` 路由与局内子弹窗。
+槽位驱动的统一 Godot 模态弹窗外壳： 通过极薄装配在任意宿主 `Control` 上自动提供全屏原子锚点（`SetAnchorsAndOffsetsPreset`）、 可选遮罩层、居中卡片槽位（`GodotModalShell.Card`）、`720p + ExtraLarge` / `1280×800` 视口自适应钳位、 焦点捕获/恢复、`GodotUiMotion.AnimatePopup(Control, bool, double, float, float)` 与退树自动解绑，同时兼容 `IUiService` 路由与局内子弹窗。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -5539,7 +5539,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotModalShellSpec(StringName? CardVariation, ModalWidthTier WidthTier, Vector2 PreferredSize, float ViewportMargin, bool ShowBackdropScrim, Color? BackdropColor, bool DismissOnBackdropClick, bool DismissOnCancel, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, IAudioCuePlayer? AudioCuePlayer)` | 配置 `GodotModalShell` 视觉槽位、尺寸钳位档位、遮罩点击与焦点的不可变规格。 |
-| 属性 | `bool AnimateEntrance { get; init; }` | 打开时是否自动执行无障碍感知的 `GodotUiMotion.AnimatePopup(Control, GodotUiMotionOptions)` 入场动效。 |
+| 属性 | `bool AnimateEntrance { get; init; }` | 打开时是否自动执行无障碍感知的 `GodotUiMotion.AnimatePopup(Control, bool, double, float, float)` 入场动效。 |
 | 属性 | `bool CaptureAndRestoreFocus { get; init; }` | 打开/关闭时是否自动捕获并恢复先前焦点控件。 |
 | 属性 | `bool DismissOnBackdropClick { get; init; }` | 点击遮罩空白处是否触发关闭回调。 |
 | 属性 | `bool DismissOnCancel { get; init; }` | 按下 `ui_cancel` / `Esc` 是否触发关闭回调。 |
@@ -6887,7 +6887,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiDirtySlot(UiDirtyGroup? group, IEqualityComparer<T>? comparer)` | 初始化一个绑定到指定 `UiDirtyGroup` 的脏值槽位。 |
+| 构造函数 | `UiDirtySlot(UiDirtyGroup? group, IEqualityComparer<T>? comparer)` | 面向高频快照推送 HUD 的零分配值类型脏值槽位： 仅当新值相对上次缓存值发生变化或所属 `UiDirtyGroup` 已整体失效时返回 `true`， 避免未变化帧反复格式化字符串与触发布局重排（满足 `GF_Godot_004` 热路径零分配纪律）。 |
 | 属性 | `bool HasValue { get; }` | 获取当前是否已写入过有效快照值且未被所属组失效。 |
 | 属性 | `T Value { get; }` | 获取最近一次提交的快照值。 |
 | 方法 | `bool Update(T next)` | 以新值 `next` 比较并更新槽位；若值发生变化、首次写入或所属组已失效则更新缓存并返回 `true`。 返回：需要刷新 UI 时返回 `true`；未变化时返回 `false`。 |
@@ -6946,6 +6946,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `bool IsOpen(string modalId)` | 判断指定模态是否已在栈中活跃。 返回：若已在栈中则返回 `true`。 |
 | 方法 | `bool Push(UiModalEntry entry)` | 将模态压入栈顶；若相同 `ModalId` 已活跃则忽略并返回 `false`。 返回：成功压栈返回 `true`；重复打开或已释放返回 `false`。 |
 | 方法 | `bool Remove(string modalId)` | 从栈中移除指定模态并释放其持有的暂停令牌（不会重复触发 `OnDismiss`）。 返回：成功移除返回 `true`。 |
+| 方法 | `bool Remove(UiModalEntry entry)` | 按条目引用精确移除指定模态并释放其暂停令牌（防止同名新模态被旧外壳误删）。 返回：在栈中找到并移除该精确条目返回 `true`。 |
 | 方法 | `void CloseAll()` | 按后进先出顺序关闭并清空所有活跃模态。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler? StackChanged` | 当活跃模态栈发生变化时触发。 |

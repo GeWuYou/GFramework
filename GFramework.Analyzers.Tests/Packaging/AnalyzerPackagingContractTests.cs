@@ -195,7 +195,7 @@ public sealed partial class AnalyzerPackagingContractTests
     }
 
     /// <summary>
-    ///     Verifies all 99 active analyzer and source-generator diagnostic IDs across the repository strictly follow
+    ///     Verifies all 102 active analyzer and source-generator diagnostic IDs across the repository strictly follow
     ///     <c>GF_&lt;Module&gt;_&lt;NNN&gt;</c> with unique identifiers and contiguous <c>001..N</c> numbering per module.
     /// </summary>
     [Test]
@@ -229,7 +229,7 @@ public sealed partial class AnalyzerPackagingContractTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(activeIds, Has.Count.EqualTo(99));
+            Assert.That(activeIds, Has.Count.EqualTo(102));
             Assert.That(duplicates, Is.Empty, $"Duplicate diagnostic IDs: {string.Join(", ", duplicates)}");
             Assert.That(nonConforming, Is.Empty, $"Non-conforming diagnostic IDs: {string.Join(", ", nonConforming)}");
         });

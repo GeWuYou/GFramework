@@ -337,9 +337,17 @@ public sealed partial class ExampleModal : Control
         _ = scroll;
     }
 
-    public void OpenModal() => _shell?.OnOpen();
+    public void OpenModal()
+    {
+        Visible = true;
+        _shell?.OnOpen();
+    }
 
-    public void CloseModal() => _shell?.OnClose();
+    public void CloseModal()
+    {
+        _shell?.OnClose();
+        Visible = false; // Or call context.CloseAsync(...) / QueueFree() depending on modal lifecycle.
+    }
 
     public void RefreshClock(int day, int hour)
     {

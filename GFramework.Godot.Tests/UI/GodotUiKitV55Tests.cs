@@ -15,6 +15,8 @@ namespace GFramework.Godot.Tests.UI;
 [Category("Unit")]
 public sealed class GodotUiKitV55Tests
 {
+    private static readonly string[] ExpectedConfirmOnly = ["confirm"];
+    private static readonly string[] ExpectedConfirmThenInventory = ["confirm", "inventory"];
     /// <summary>验证 <see cref="UiDirtyGroup" /> 与 <see cref="UiDirtySlot{T}" /> 在值不变时跳过刷新，组失效后统一触发重绘。</summary>
     [Test]
     public void UiDirtySlot_ShouldSuppressUnchangedUpdates_AndInvalidateViaGroup()
@@ -137,13 +139,13 @@ public sealed class GodotUiKitV55Tests
 
         Assert.That(coordinator.HandleCancel(), Is.True);
         Assert.That(coordinator.TopModalId, Is.EqualTo("inventory"));
-        Assert.That(dismissed, Is.EqualTo(new[] { "confirm" }));
+        Assert.That(dismissed, Is.EqualTo(ExpectedConfirmOnly));
 
         Assert.That(coordinator.HandleCancel(), Is.True);
         Assert.Multiple(() =>
         {
             Assert.That(coordinator.HasActiveModal, Is.False);
-            Assert.That(dismissed, Is.EqualTo(new[] { "confirm", "inventory" }));
+            Assert.That(dismissed, Is.EqualTo(ExpectedConfirmThenInventory));
             Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.False);
             Assert.That(coordinator.HandleCancel(), Is.False);
         });
@@ -234,6 +236,47 @@ public sealed class GodotUiKitV55Tests
             Assert.That(dismissed, Is.Empty);
             Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.True);
         });
+    }
+
+    /// <summary>验证按引用移除模态条目不会误删同名新条目，且订阅作用域在工厂异常或重入释放时自动回滚。</summary>
+    [Test]
+    public void RemoveByEntryAndRebindRollback_ShouldPreserveOwnershipAndConsistency()
+    {
+        var pauseManager = new PauseStackManager();
+        using var coordinator = new UiModalStackCoordinator(pauseManager, allowStacking: true);
+        var entryA = new UiModalEntry("dialog", static () => { }, PauseGroup: PauseGroup.Gameplay);
+        var entryB = new UiModalEntry("dialog", static () => { }, PauseGroup: PauseGroup.Gameplay);
+
+        Assert.That(coordinator.Push(entryA), Is.True);
+        Assert.That(coordinator.Remove(entryB), Is.False);
+        Assert.That(coordinator.Remove(entryA), Is.True);
+        Assert.That(coordinator.Push(entryB), Is.True);
+        Assert.That(coordinator.Remove(entryA), Is.False);
+        Assert.That(coordinator.IsOpen("dialog"), Is.True);
+
+        var disposedOnRollback = 0;
+        var shouldFail = false;
+        using var scope = new UiSubscriptionScope();
+        Assert.Throws<InvalidOperationException>(() =>
+            scope.AddRebindable(static () => throw new InvalidOperationException("init failed")));
+        Assert.That(scope.RebindableCount, Is.EqualTo(0));
+
+        scope.AddRebindable(() => new TestDisposable(() => disposedOnRollback++));
+        scope.AddRebindable(() => shouldFail
+            ? throw new InvalidOperationException("rebind failed")
+            : new TestDisposable(static () => { }));
+        scope.DetachActive();
+        shouldFail = true;
+        Assert.Throws<InvalidOperationException>(() => scope.Rebind());
+        Assert.Multiple(() =>
+        {
+            Assert.That(scope.IsActive, Is.False);
+            Assert.That(disposedOnRollback, Is.EqualTo(2));
+        });
+
+        shouldFail = false;
+        scope.Rebind();
+        Assert.That(scope.IsActive, Is.True);
     }
 
     private sealed class TestDisposable(Action onDispose) : IDisposable

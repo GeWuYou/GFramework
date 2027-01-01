@@ -16,6 +16,7 @@ public sealed class UiSubscriptionScope : IDisposable
     private readonly List<Func<IDisposable>> _rebindableFactories = [];
     private readonly List<IDisposable> _rebindableHandles = [];
     private Action? _detachNodeHooks;
+    private int _activationGeneration;
     private bool _active = true;
     private bool _disposed;
 
@@ -66,12 +67,22 @@ public sealed class UiSubscriptionScope : IDisposable
             return this;
         }
 
-        _rebindableFactories.Add(subscribeFactory);
-        if (_active)
+        if (!_active)
         {
-            _rebindableHandles.Add(subscribeFactory());
+            _rebindableFactories.Add(subscribeFactory);
+            return this;
         }
 
+        var generation = _activationGeneration;
+        var handle = subscribeFactory();
+        if (_disposed || !_active || _activationGeneration != generation)
+        {
+            handle.Dispose();
+            return this;
+        }
+
+        _rebindableFactories.Add(subscribeFactory);
+        _rebindableHandles.Add(handle);
         return this;
     }
 
@@ -84,6 +95,7 @@ public sealed class UiSubscriptionScope : IDisposable
         }
 
         _active = false;
+        _activationGeneration++;
         List<Exception>? errors = null;
         DisposeList(_rebindableHandles, ref errors);
         DisposeList(_handles, ref errors);
@@ -98,10 +110,29 @@ public sealed class UiSubscriptionScope : IDisposable
             return;
         }
 
+        var generation = ++_activationGeneration;
         _active = true;
-        for (var i = 0; i < _rebindableFactories.Count; i++)
+        try
         {
-            _rebindableHandles.Add(_rebindableFactories[i]());
+            for (var i = 0; i < _rebindableFactories.Count; i++)
+            {
+                var handle = _rebindableFactories[i]();
+                if (_disposed || !_active || _activationGeneration != generation)
+                {
+                    handle.Dispose();
+                    return;
+                }
+
+                _rebindableHandles.Add(handle);
+            }
+        }
+        catch
+        {
+            _active = false;
+            _activationGeneration++;
+            List<Exception>? cleanupErrors = null;
+            DisposeList(_rebindableHandles, ref cleanupErrors);
+            throw;
         }
     }
 
@@ -210,6 +241,7 @@ public sealed class UiSubscriptionScope : IDisposable
 
         _disposed = true;
         _active = false;
+        _activationGeneration++;
         List<Exception>? errors = null;
         try
         {

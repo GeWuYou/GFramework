@@ -12,5 +12,5 @@ internal sealed class ActionDisposable(Action onDispose) : IDisposable
     private Action? _onDispose = onDispose;
 
     /// <inheritdoc />
-    public void Dispose() => Interlocked.Exchange(ref _onDispose, null)?.Invoke();
+    public void Dispose() => Interlocked.Exchange(ref _onDispose, value: null)?.Invoke();
 }

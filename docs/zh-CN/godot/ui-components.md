@@ -337,9 +337,17 @@ public sealed partial class ExampleModal : Control
         _ = scroll;
     }
 
-    public void OpenModal() => _shell?.OnOpen();
+    public void OpenModal()
+    {
+        Visible = true;
+        _shell?.OnOpen();
+    }
 
-    public void CloseModal() => _shell?.OnClose();
+    public void CloseModal()
+    {
+        _shell?.OnClose();
+        Visible = false; // 若为路由托管或一次性弹窗，也可改为调用 context.CloseAsync(...) 或 QueueFree()。
+    }
 
     public void RefreshClock(int day, int hour)
     {

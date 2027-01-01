@@ -326,10 +326,11 @@ public static class Ui
                     }
                 }
 
+                var refreshedText = ResolveLocalizedText(localization, labelOrKey);
                 localization.LocaleChanged += OnLocaleChanged;
                 if (GodotObject.IsInstanceValid(label))
                 {
-                    label.Text = ResolveLocalizedText(localization, labelOrKey);
+                    label.Text = refreshedText;
                 }
 
                 return new ActionDisposable(() => localization.LocaleChanged -= OnLocaleChanged);

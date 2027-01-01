@@ -6604,6 +6604,7 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Method | `bool IsOpen(string modalId)` | — |
 | Method | `bool Push(UiModalEntry entry)` | — |
 | Method | `bool Remove(string modalId)` | — |
+| Method | `bool Remove(UiModalEntry entry)` | — |
 | Method | `void CloseAll()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Event | `event EventHandler? StackChanged` | — |

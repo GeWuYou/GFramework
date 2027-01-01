@@ -177,6 +177,56 @@ public sealed class GodotThemeMetadataGeneratorTests
         });
     }
 
+    /// <summary>
+    ///     验证按 <c>project.godot</c> 所在目录精确解析 <c>res://</c> 路径、忽略字符串外行尾注释并支持带引号的 <c>.tres</c> 属性键。
+    /// </summary>
+    [Test]
+    public void Run_Should_Match_ProjectDir_Exact_Path_Strip_Trailing_Comment_And_Decode_Quoted_Keys()
+    {
+        const string projectFile = """
+            [gui]
+            theme/custom="res://theme.tres" ; primary theme
+            """;
+
+        const string quotedTheme = """
+            [gd_resource type="Theme" format=3]
+
+            [resource]
+            "PrimaryButton/base_type" = &"Button"
+            "ThemeTokens/colors/surface" = Color(0.1, 0.12, 0.16, 1)
+            """;
+
+        const string archiveDecoy = """
+            [gd_resource type="Theme" format=3]
+
+            [resource]
+            ArchiveDecoy/base_type = &"Button"
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotThemeMetadataGenerator>(
+            [("Stubs.cs", CreateGodotStubs(includeStringName: true))],
+            [
+                ("/game/project.godot", projectFile),
+                ("/game/archive/theme.tres", archiveDecoy),
+                ("/game/theme.tres", quotedTheme),
+            ],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_ThemeMetadata.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(generated, Does.Contain("PrimaryButton"));
+            Assert.That(generated, Does.Contain("Surface"));
+            Assert.That(generated, Does.Not.Contain("ArchiveDecoy"));
+        });
+    }
+
     private static string CreateGodotStubs(bool includeStringName)
     {
         var stringNameStub = includeStringName

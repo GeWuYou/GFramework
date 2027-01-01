@@ -29,4 +29,8 @@ public sealed partial class GodotThemeMetadataGenerator
         string RawName,
         string Identifier,
         string? Metadata);
+
+    private readonly record struct ThemeConfigSelection(
+        string ProjectDirectory,
+        string ConfiguredPath);
 }

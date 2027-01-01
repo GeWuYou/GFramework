@@ -11,26 +11,16 @@ namespace GFramework.Godot.UI;
 ///     避免未变化帧反复格式化字符串与触发布局重排（满足 <c>GF_Godot_004</c> 热路径零分配纪律）。
 /// </summary>
 /// <typeparam name="T">缓存值类型。</typeparam>
+/// <param name="group">可选所属脏值组。</param>
+/// <param name="comparer">可选值相等比较器。</param>
 [StructLayout(LayoutKind.Auto)]
-public struct UiDirtySlot<T>
+public struct UiDirtySlot<T>(UiDirtyGroup? group = null, IEqualityComparer<T>? comparer = null)
 {
-    private readonly UiDirtyGroup? _group;
-    private readonly IEqualityComparer<T>? _comparer;
+    private readonly UiDirtyGroup? _group = group;
+    private readonly IEqualityComparer<T>? _comparer = comparer;
     private int _seenGeneration;
     private bool _hasValue;
-    private T _value;
-
-    /// <summary>初始化一个绑定到指定 <see cref="UiDirtyGroup" /> 的脏值槽位。</summary>
-    /// <param name="group">可选所属脏值组。</param>
-    /// <param name="comparer">可选值相等比较器。</param>
-    public UiDirtySlot(UiDirtyGroup? group = null, IEqualityComparer<T>? comparer = null)
-    {
-        _group = group;
-        _comparer = comparer;
-        _seenGeneration = 0;
-        _hasValue = false;
-        _value = default!;
-    }
+    private T _value = default!;
 
     /// <summary>获取当前是否已写入过有效快照值且未被所属组失效。</summary>
     public readonly bool HasValue => _hasValue && (_group is null || _seenGeneration == _group.Generation);

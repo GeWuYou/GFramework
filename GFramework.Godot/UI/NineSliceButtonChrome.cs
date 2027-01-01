@@ -28,17 +28,26 @@ public static class NineSliceButtonChrome
     {
         if (!textureMargins.IsValid || !contentMargins.IsValid)
         {
-            return new NineSliceValidationResult(false, Vector2.Zero, "Texture and content margins must be non-negative finite values.");
+            return new NineSliceValidationResult(
+                IsValid: false,
+                MinControlSize: Vector2.Zero,
+                FailureReason: "Texture and content margins must be non-negative finite values.");
         }
 
         if (isRecessedSurface)
         {
-            return new NineSliceValidationResult(false, Vector2.Zero, "Interactive buttons must not reuse recessed panel chrome.");
+            return new NineSliceValidationResult(
+                IsValid: false,
+                MinControlSize: Vector2.Zero,
+                FailureReason: "Interactive buttons must not reuse recessed panel chrome.");
         }
 
         if (focusDrawCenter)
         {
-            return new NineSliceValidationResult(false, Vector2.Zero, "Focus StyleBox must keep DrawCenter=false (hollow focus ring).");
+            return new NineSliceValidationResult(
+                IsValid: false,
+                MinControlSize: Vector2.Zero,
+                FailureReason: "Focus StyleBox must keep DrawCenter=false (hollow focus ring).");
         }
 
         var minSize = new Vector2(textureMargins.HorizontalSum, textureMargins.VerticalSum);
@@ -47,12 +56,12 @@ public static class NineSliceButtonChrome
             textureSize.Y <= textureMargins.VerticalSum)
         {
             return new NineSliceValidationResult(
-                false,
-                minSize,
-                "Texture dimensions must strictly exceed the sum of opposite 9-slice margins.");
+                IsValid: false,
+                MinControlSize: minSize,
+                FailureReason: "Texture dimensions must strictly exceed the sum of opposite 9-slice margins.");
         }
 
-        return new NineSliceValidationResult(true, minSize, null);
+        return new NineSliceValidationResult(IsValid: true, MinControlSize: minSize, FailureReason: null);
     }
 
     /// <summary>创建符合 <c>UIB002</c> / <c>UIB006</c> 规范的空心聚焦框（<c>DrawCenter = false</c>）。</summary>

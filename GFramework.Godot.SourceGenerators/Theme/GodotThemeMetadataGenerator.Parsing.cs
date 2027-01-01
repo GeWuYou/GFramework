@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.IO;
 using GFramework.SourceGenerators.Common.Incremental;
 using Microsoft.CodeAnalysis.Text;
 
@@ -14,7 +15,7 @@ public sealed partial class GodotThemeMetadataGenerator
 {
     private static readonly string[] TokenThemeTypeNames = ["ThemeTokens", "UiPalette", "UiSpacing"];
 
-    private static string? ParseConfiguredCustomThemePath(
+    private static ThemeConfigSelection? ParseConfiguredCustomThemePath(
         AdditionalText file,
         CancellationToken cancellationToken)
     {
@@ -24,6 +25,7 @@ public sealed partial class GodotThemeMetadataGenerator
             return null;
         }
 
+        var projectDir = NormalizeDirectoryPath(Path.GetDirectoryName(file.Path));
         var currentSection = string.Empty;
         foreach (var line in text.Lines)
         {
@@ -57,10 +59,10 @@ public sealed partial class GodotThemeMetadataGenerator
             }
 
             var rawValue = content.Substring(eqIndex + 1).Trim();
-            var unquoted = UnquoteString(rawValue);
+            var unquoted = UnquoteConfigString(rawValue);
             if (!string.IsNullOrWhiteSpace(unquoted))
             {
-                return unquoted;
+                return new ThemeConfigSelection(projectDir, unquoted);
             }
         }
 
@@ -183,10 +185,11 @@ public sealed partial class GodotThemeMetadataGenerator
         HashSet<string> seenFontSizes,
         ImmutableArray<string>.Builder fontSizes)
     {
+        var decodedLhs = UnquoteString(lhs);
         const string baseTypeSuffix = "/base_type";
-        if (lhs.EndsWith(baseTypeSuffix, StringComparison.Ordinal) && lhs.Length > baseTypeSuffix.Length)
+        if (decodedLhs.EndsWith(baseTypeSuffix, StringComparison.Ordinal) && decodedLhs.Length > baseTypeSuffix.Length)
         {
-            var variationName = lhs.Substring(0, lhs.Length - baseTypeSuffix.Length).Trim();
+            var variationName = decodedLhs.Substring(0, decodedLhs.Length - baseTypeSuffix.Length).Trim();
             var baseType = UnquoteStringName(rhs);
             if (!string.IsNullOrWhiteSpace(variationName) && seenVariations.Add(variationName))
             {
@@ -196,31 +199,44 @@ public sealed partial class GodotThemeMetadataGenerator
             return;
         }
 
-        var firstSlash = lhs.IndexOf('/');
-        if (firstSlash <= 0 || firstSlash + 1 >= lhs.Length)
+        var firstSlash = decodedLhs.IndexOf('/');
+        if (firstSlash <= 0 || firstSlash + 1 >= decodedLhs.Length)
         {
             return;
         }
 
-        var secondSlash = lhs.IndexOf('/', firstSlash + 1);
-        if (secondSlash <= firstSlash + 1 || secondSlash + 1 >= lhs.Length)
+        var secondSlash = decodedLhs.IndexOf('/', firstSlash + 1);
+        if (secondSlash <= firstSlash + 1 || secondSlash + 1 >= decodedLhs.Length)
         {
             return;
         }
 
-        var typeName = lhs.Substring(0, firstSlash).Trim();
+        var typeName = decodedLhs.Substring(0, firstSlash).Trim();
         if (!IsTokenThemeType(typeName))
         {
             return;
         }
 
-        var category = lhs.Substring(firstSlash + 1, secondSlash - firstSlash - 1).Trim();
-        var tokenKey = lhs.Substring(secondSlash + 1).Trim();
+        var category = decodedLhs.Substring(firstSlash + 1, secondSlash - firstSlash - 1).Trim();
+        var tokenKey = decodedLhs.Substring(secondSlash + 1).Trim();
         if (string.IsNullOrWhiteSpace(tokenKey))
         {
             return;
         }
 
+        AddTokenByCategory(category, tokenKey, seenColors, colors, seenConstants, constants, seenFontSizes, fontSizes);
+    }
+
+    private static void AddTokenByCategory(
+        string category,
+        string tokenKey,
+        HashSet<string> seenColors,
+        ImmutableArray<string>.Builder colors,
+        HashSet<string> seenConstants,
+        ImmutableArray<string>.Builder constants,
+        HashSet<string> seenFontSizes,
+        ImmutableArray<string>.Builder fontSizes)
+    {
         if (string.Equals(category, "colors", StringComparison.Ordinal))
         {
             if (seenColors.Add(tokenKey))
@@ -235,12 +251,9 @@ public sealed partial class GodotThemeMetadataGenerator
                 constants.Add(tokenKey);
             }
         }
-        else if (string.Equals(category, "font_sizes", StringComparison.Ordinal))
+        else if (string.Equals(category, "font_sizes", StringComparison.Ordinal) && seenFontSizes.Add(tokenKey))
         {
-            if (seenFontSizes.Add(tokenKey))
-            {
-                fontSizes.Add(tokenKey);
-            }
+            fontSizes.Add(tokenKey);
         }
     }
 
@@ -277,6 +290,46 @@ public sealed partial class GodotThemeMetadataGenerator
         }
 
         return trimmed;
+    }
+
+    private static string UnquoteConfigString(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Length > 0 && trimmed[0] == '"')
+        {
+            var sb = new StringBuilder(trimmed.Length);
+            for (var i = 1; i < trimmed.Length; i++)
+            {
+                var ch = trimmed[i];
+                if (ch == '\\' && i + 1 < trimmed.Length)
+                {
+                    sb.Append(trimmed[++i]);
+                    continue;
+                }
+
+                if (ch == '"')
+                {
+                    return sb.ToString();
+                }
+
+                sb.Append(ch);
+            }
+
+            return sb.ToString();
+        }
+
+        var commentIndex = trimmed.IndexOf(';');
+        return commentIndex >= 0 ? trimmed.Substring(0, commentIndex).Trim() : trimmed;
+    }
+
+    private static string NormalizeDirectoryPath(string? directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return string.Empty;
+        }
+
+        return directoryPath!.Trim().Replace('\\', '/').TrimEnd('/');
     }
 
     private static string NormalizeResourceSuffix(string resourcePath)

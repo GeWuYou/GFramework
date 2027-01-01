@@ -10,7 +10,7 @@ namespace GFramework.Godot.UI;
 ///     槽位驱动的统一 Godot 模态弹窗外壳：
 ///     通过极薄装配在任意宿主 <see cref="Control" /> 上自动提供全屏原子锚点（<c>SetAnchorsAndOffsetsPreset</c>）、
 ///     可选遮罩层、居中卡片槽位（<see cref="Card" />）、<c>720p + ExtraLarge</c> / <c>1280×800</c> 视口自适应钳位、
-///     焦点捕获/恢复、<see cref="GodotUiMotion.AnimatePopup" /> 与退树自动解绑，同时兼容 <c>IUiService</c> 路由与局内子弹窗。
+///     焦点捕获/恢复、<see cref="GodotUiMotion.AnimatePopup(Control, bool, double, float, float)" /> 与退树自动解绑，同时兼容 <c>IUiService</c> 路由与局内子弹窗。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Allocates and orchestrates live Godot Control hierarchy and Viewport signals.")]
 public sealed class GodotModalShell : IDisposable
@@ -21,7 +21,7 @@ public sealed class GodotModalShell : IDisposable
     private readonly Action? _onDismissRequested;
     private readonly Func<bool>? _beforeCancel;
     private Control? _previousFocusOwner;
-    private bool _registeredInStack;
+    private UiModalEntry? _registeredEntry;
     private bool _disposed;
 
     private GodotModalShell(
@@ -140,14 +140,18 @@ public sealed class GodotModalShell : IDisposable
             GodotUiAudioBinder.AttachTree(_host, (cueId, _) => audioPlayer.PlaySfx(cueId));
         }
 
-        if (_stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId) && !_registeredInStack)
+        if (_stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId) && _registeredEntry is null)
         {
-            _registeredInStack = _stackCoordinator.Push(new UiModalEntry(
+            var entry = new UiModalEntry(
                 _spec.ModalId!,
                 () => _onDismissRequested?.Invoke(),
                 _spec.DismissOnCancel,
                 _beforeCancel,
-                _spec.PauseGroup));
+                _spec.PauseGroup);
+            if (_stackCoordinator.Push(entry))
+            {
+                _registeredEntry = entry;
+            }
         }
 
         ClampToViewport();
@@ -165,11 +169,7 @@ public sealed class GodotModalShell : IDisposable
     /// <summary>执行关闭流程：仅移出本外壳成功注册的局内模态栈条目并按需恢复打开前焦点。</summary>
     public void OnClose()
     {
-        if (_registeredInStack && _stackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId))
-        {
-            _registeredInStack = false;
-            _stackCoordinator.Remove(_spec.ModalId!);
-        }
+        ReleaseStackRegistration();
 
         if (_spec.CaptureAndRestoreFocus && GodotObject.IsInstanceValid(_host))
         {
@@ -232,8 +232,19 @@ public sealed class GodotModalShell : IDisposable
         return new Vector2(maxWidth, 0f);
     }
 
+    private void ReleaseStackRegistration()
+    {
+        var entry = _registeredEntry;
+        _registeredEntry = null;
+        if (entry is not null)
+        {
+            _ = _stackCoordinator?.Remove(entry);
+        }
+    }
+
     private void WireLifecycle()
     {
+        Scope.AddRebindable(() => new ActionDisposable(ReleaseStackRegistration));
         Scope.OnViewportResized(_host, ClampToViewport);
         if (Backdrop is not null && _spec.DismissOnBackdropClick)
         {

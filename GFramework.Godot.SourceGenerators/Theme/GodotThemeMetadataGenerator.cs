@@ -27,12 +27,12 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         var capabilities = context.CompilationProvider
             .Select(static (compilation, _) => DetectCapabilities(compilation));
 
-        var configuredThemePath = context.AdditionalTextsProvider
+        var configuredTheme = context.AdditionalTextsProvider
             .Where(static file =>
                 string.Equals(Path.GetFileName(file.Path), ProjectFileName, StringComparison.OrdinalIgnoreCase))
             .Select(static (file, cancellationToken) => ParseConfiguredCustomThemePath(file, cancellationToken))
             .Collect()
-            .Select(static (items, _) => SelectFirstNonEmpty(items));
+            .Select(static (items, _) => SelectFirstConfiguredTheme(items));
 
         var themeResources = context.AdditionalTextsProvider
             .Where(static file =>
@@ -44,7 +44,7 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             .Select(static (items, _) => new EquatableArray<ThemeResourceParseResult>(items));
 
         context.RegisterSourceOutput(
-            capabilities.Combine(themeResources).Combine(configuredThemePath),
+            capabilities.Combine(themeResources).Combine(configuredTheme),
             static (productionContext, input) => EmitThemeMetadata(
                 productionContext,
                 input.Left.Left,
@@ -64,11 +64,11 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         return new GodotThemeCapabilities(HasGodotNode: true, HasStringName: hasStringName);
     }
 
-    private static string? SelectFirstNonEmpty(ImmutableArray<string?> items)
+    private static ThemeConfigSelection? SelectFirstConfiguredTheme(ImmutableArray<ThemeConfigSelection?> items)
     {
         foreach (var item in items)
         {
-            if (!string.IsNullOrWhiteSpace(item))
+            if (item.HasValue && !string.IsNullOrWhiteSpace(item.Value.ConfiguredPath))
             {
                 return item;
             }
@@ -81,20 +81,20 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         SourceProductionContext context,
         GodotThemeCapabilities capabilities,
         EquatableArray<ThemeResourceParseResult> themeResults,
-        string? configuredThemePath)
+        ThemeConfigSelection? configuredTheme)
     {
         if (!capabilities.HasGodotNode || themeResults.IsDefaultOrEmpty)
         {
             return;
         }
 
-        var selectedResult = SelectPrimaryTheme(themeResults, configuredThemePath);
+        var selectedResult = SelectPrimaryTheme(themeResults, configuredTheme);
         if (!selectedResult.HasValue)
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 GodotThemeDiagnostics.ConfiguredThemeNotFound,
                 Location.None,
-                configuredThemePath ?? string.Empty));
+                configuredTheme?.ConfiguredPath ?? string.Empty));
             return;
         }
 
@@ -157,34 +157,58 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
 
     private static ThemeResourceParseResult? SelectPrimaryTheme(
         EquatableArray<ThemeResourceParseResult> results,
-        string? configuredThemePath)
+        ThemeConfigSelection? configuredTheme)
     {
         var ordered = results
             .OrderBy(static r => r.FilePath, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (!string.IsNullOrWhiteSpace(configuredThemePath))
+        if (configuredTheme is { } selection && !string.IsNullOrWhiteSpace(selection.ConfiguredPath))
         {
-            var suffix = NormalizeResourceSuffix(configuredThemePath!);
-            if (!string.IsNullOrEmpty(suffix))
-            {
-                var suffixWithSlash = "/" + suffix;
-                foreach (var item in ordered)
-                {
-                    var normalized = item.FilePath.Replace('\\', '/');
-                    if (string.Equals(normalized, suffix, StringComparison.OrdinalIgnoreCase) ||
-                        normalized.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return item;
-                    }
-                }
-            }
-
-            // 显式配置了 project.godot [gui] theme/custom 但未匹配任何 AdditionalFiles 主题时，不静默回退到无关主题。
-            return null;
+            return MatchConfiguredTheme(ordered, selection);
         }
 
         return ordered[0];
+    }
+
+    private static ThemeResourceParseResult? MatchConfiguredTheme(
+        ThemeResourceParseResult[] ordered,
+        ThemeConfigSelection selection)
+    {
+        var suffix = NormalizeResourceSuffix(selection.ConfiguredPath);
+        if (string.IsNullOrEmpty(suffix))
+        {
+            return null;
+        }
+
+        var expectedExact = string.IsNullOrEmpty(selection.ProjectDirectory)
+            ? suffix
+            : $"{selection.ProjectDirectory}/{suffix}";
+
+        foreach (var item in ordered)
+        {
+            var normalized = item.FilePath.Replace('\\', '/');
+            if (string.Equals(normalized, expectedExact, StringComparison.OrdinalIgnoreCase))
+            {
+                return item;
+            }
+        }
+
+        // 仅当 project.godot 无父目录前缀（如测试内存路径）时允许唯一相对路径后缀兜底；否则严格按项目目录精确匹配。
+        if (string.IsNullOrEmpty(selection.ProjectDirectory))
+        {
+            var suffixWithSlash = "/" + suffix;
+            foreach (var item in ordered)
+            {
+                var normalized = item.FilePath.Replace('\\', '/');
+                if (normalized.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return item;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static IReadOnlyList<GeneratedThemeMember> BuildMembers(

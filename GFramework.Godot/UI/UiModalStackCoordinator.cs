@@ -96,6 +96,34 @@ public sealed class UiModalStackCoordinator(
         return true;
     }
 
+    /// <summary>按条目引用精确移除指定模态并释放其暂停令牌（防止同名新模态被旧外壳误删）。</summary>
+    /// <param name="entry">成功压栈时记录的模态条目引用。</param>
+    /// <returns>在栈中找到并移除该精确条目返回 <see langword="true" />。</returns>
+    public bool Remove(UiModalEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var idx = -1;
+        for (var i = 0; i < _stack.Count; i++)
+        {
+            if (ReferenceEquals(_stack[i].Entry, entry))
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        var record = _stack[idx];
+        _stack.RemoveAt(idx);
+        ReleasePause(record);
+        StackChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     /// <summary>
     ///     按栈顶优先级处理 <c>ui_cancel</c> / <c>Esc</c>：
     ///     先执行栈顶条目的 <c>BeforeCancel</c> 钩子，未消费时若允许取消则出栈并调用 <c>OnDismiss</c>，

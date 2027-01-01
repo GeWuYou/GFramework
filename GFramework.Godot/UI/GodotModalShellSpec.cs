@@ -17,7 +17,7 @@ namespace GFramework.Godot.UI;
 /// <param name="BackdropColor">遮罩背景颜色（为空时使用 <see cref="GodotThemeTokens.OverlayScrim" /> 默认值）。</param>
 /// <param name="DismissOnBackdropClick">点击遮罩空白处是否触发关闭回调。</param>
 /// <param name="DismissOnCancel">按下 <c>ui_cancel</c> / <c>Esc</c> 是否触发关闭回调。</param>
-/// <param name="AnimateEntrance">打开时是否自动执行无障碍感知的 <see cref="GodotUiMotion.AnimatePopup" /> 入场动效。</param>
+/// <param name="AnimateEntrance">打开时是否自动执行无障碍感知的 <see cref="GodotUiMotion.AnimatePopup(Control, bool, double, float, float)" /> 入场动效。</param>
 /// <param name="CaptureAndRestoreFocus">打开/关闭时是否自动捕获并恢复先前焦点控件。</param>
 /// <param name="ModalId">可选局内模态标识（配合 <see cref="UiModalStackCoordinator" /> 使用）。</param>
 /// <param name="PauseGroup">可选局内模态暂停分组。</param>
