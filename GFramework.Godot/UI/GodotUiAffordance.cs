@@ -19,6 +19,7 @@ public static class GodotUiAffordance
     /// <param name="control">目标交互控件。</param>
     /// <param name="hoverScale">悬停缩放倍率（默认 <c>1.03f</c>）。</param>
     /// <param name="durationSeconds">缩放补间时长（秒，默认 <c>0.09f</c>）。</param>
+    [Obsolete("Prefer Theme StyleBox hover/pressed chrome states or GodotUiMotionTokens; scale-on-hover causes layout jitter on dense HUDs.")]
     public static void AttachInteractiveHover(Control control, float hoverScale = 1.03f, float durationSeconds = 0.09f)
     {
         ArgumentNullException.ThrowIfNull(control);

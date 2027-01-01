@@ -92,6 +92,24 @@ public sealed class UiSubscriptionScope : IDisposable
         return this;
     }
 
+    /// <summary>
+    ///     注册一对成对的订阅与反订阅委托，在退树时自动执行 <paramref name="unsubscribe" />、
+    ///     再次入树时自动执行 <paramref name="subscribe" />，免去调用方手写临时 <see cref="IDisposable" /> 包装类。
+    /// </summary>
+    /// <param name="subscribe">建立订阅的委托。</param>
+    /// <param name="unsubscribe">撤销订阅的委托。</param>
+    /// <returns>当前作用域以便链式调用。</returns>
+    public UiSubscriptionScope AddRebindableAction(Action subscribe, Action unsubscribe)
+    {
+        ArgumentNullException.ThrowIfNull(subscribe);
+        ArgumentNullException.ThrowIfNull(unsubscribe);
+        return AddRebindable(() =>
+        {
+            subscribe();
+            return new ActionDisposable(unsubscribe);
+        });
+    }
+
     /// <summary>临时解绑所有活跃的可重绑订阅（保留工厂清单以便稍后调用 <see cref="Rebind" /> 恢复）。</summary>
     public void DetachActive()
     {

@@ -14,13 +14,13 @@ const activeTab = ref<TabId>('minimal')
 const copy = computed(() =>
   zh.value
     ? {
-        version: 'v5.4.0',
+        version: 'v5.5.0',
         versionNote: '.NET 10 单基线 · 离线 NuGet AI 技能 · 8 项 Roslyn 自动修复 · gft 2.4.1 →',
         heading: '为你的 C# 与 Godot 4 游戏，搭一套顺手的模块骨架',
         description:
           '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零反射的 .NET 10 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
         caps: [
-          'v5.4.0 · .NET 10 LTS',
+          'v5.5.0 · .NET 10 LTS',
           'Godot.All 一行接入',
           '零反射 NativeAOT 核心',
           '离线 NuGet AI 技能',
@@ -149,13 +149,13 @@ const copy = computed(() =>
         ]
       }
     : {
-        version: 'v5.4.0',
+        version: 'v5.5.0',
         versionNote: '.NET 10 baseline · Offline NuGet AI skills · 8 Roslyn CodeFixes · gft 2.4.1 →',
         heading: 'Modular C# architecture for Godot 4 and .NET games',
         description:
           'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a zero-reflection .NET 10 NativeAOT core and compose only the layers your game needs.',
         caps: [
-          'v5.4.0 · .NET 10 LTS',
+          'v5.5.0 · .NET 10 LTS',
           'Single-Package Godot.All',
           'Zero-Reflection NativeAOT',
           'Offline NuGet AI Skills',

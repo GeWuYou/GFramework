@@ -241,6 +241,13 @@ public partial class GodotAnchoredPopover : PanelContainer
                 AnchorGap);
         Position = placed.Position;
         Size = placed.Size;
+        OnAfterAnchoredLayout();
+    }
+
+    /// <summary>在即时布局与延迟二次夹取完成后调用的扩展点（供子类执行 HUD 避让等最终位置微调）。</summary>
+    [ExcludeFromCodeCoverage(Justification = "Extension hook for live Godot anchored popover subclasses.")]
+    protected virtual void OnAfterAnchoredLayout()
+    {
     }
 
     /// <inheritdoc />
