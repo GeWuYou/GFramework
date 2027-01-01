@@ -680,7 +680,7 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 在取消动作内将未保存确认解耦至
+    ///     验证 <see cref="SettingsShellCloseCoordinator" /> 在取消动作内将未保存确认解耦至
     ///     <see cref="UiService" /> 队列外部，使确认回调可安全调用 <see cref="IUiService.ShowDialogAsync{TResult}" /> 而不触发重入异常。
     /// </summary>
     [Test]
@@ -691,7 +691,7 @@ public sealed class GodotUiPrimitivesV54Tests
         shellController.RegisterSection(section);
         section.MarkDirty(dirty: true);
 
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         var closeRequestedCount = 0;
         Func<CancellationToken, Task<bool>>? scheduledDetached = null;
 
@@ -743,7 +743,7 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 对并发关闭请求去重共享唯一在途确认任务，
+    ///     验证 <see cref="SettingsShellCloseCoordinator" /> 对并发关闭请求去重共享唯一在途确认任务，
     ///     并在确认期间忽略重复 Cancel 输入。
     /// </summary>
     [Test]
@@ -754,7 +754,7 @@ public sealed class GodotUiPrimitivesV54Tests
         shellController.RegisterSection(section);
         section.MarkDirty(dirty: true);
 
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         var confirmGate = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
         var confirmCalls = 0;
         var closeRequestedCount = 0;
@@ -806,7 +806,7 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.CancelPendingClose" /> 允许宿主在确认框打开时
+    ///     验证 <see cref="SettingsShellCloseCoordinator.CancelPendingClose" /> 允许宿主在确认框打开时
     ///     立即通过 <see cref="IUiService.CloseByRouteKeyAsync" /> 关闭设置界面而不死锁，并丢弃后续过时确认决策。
     /// </summary>
     [Test]
@@ -817,7 +817,7 @@ public sealed class GodotUiPrimitivesV54Tests
         shellController.RegisterSection(section);
         section.MarkDirty(dirty: true);
 
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         var confirmGate = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
         var closeRequestedCount = 0;
 
@@ -850,7 +850,7 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证脏状态下 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.HandleCancelActionAsync" />
+    ///     验证脏状态下 <see cref="SettingsShellCloseCoordinator.HandleCancelActionAsync" />
     ///     仅派发一次 <c>HandleCancelInput</c> 与 <c>CancelRequested</c>，不在延迟确认路径中二次触发。
     /// </summary>
     [Test]
@@ -864,7 +864,7 @@ public sealed class GodotUiPrimitivesV54Tests
         var cancelRequestedEvents = 0;
         shellController.CancelRequested += (_, _) => cancelRequestedEvents++;
 
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         Func<CancellationToken, Task<bool>>? scheduled = null;
         var closeRequestedCount = 0;
 
@@ -888,8 +888,8 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator" /> 将关闭确认后的保存工作纳入
-    ///     <see cref="GodotSettingsShell.SettingsShellOperationTracker" />，宿主中途关闭时先取消令牌并等待保存完全收尾后再返回；
+    ///     验证 <see cref="SettingsShellCloseCoordinator" /> 将关闭确认后的保存工作纳入
+    ///     <see cref="SettingsShellOperationTracker" />，宿主中途关闭时先取消令牌并等待保存完全收尾后再返回；
     ///     同时验证普通操作被取消后，重新开启会话会分配全新的未取消操作令牌。
     /// </summary>
     [Test]
@@ -915,9 +915,9 @@ public sealed class GodotUiPrimitivesV54Tests
         shellController.RegisterSection(section);
         section.MarkDirty(dirty: true);
 
-        using var operations = new GodotSettingsShell.SettingsShellOperationTracker();
+        using var operations = new SettingsShellOperationTracker();
         operations.BeginSession();
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         var closeRequestedCount = 0;
         var closeTask = closeCoordinator.RequestCloseAsync(
             shellController,
@@ -950,7 +950,7 @@ public sealed class GodotUiPrimitivesV54Tests
     }
 
     /// <summary>
-    ///     验证传统不接收取消令牌且永不完成的确认回调在调用 <see cref="GodotSettingsShell.SettingsShellCloseCoordinator.CancelPendingClose" /> 后
+    ///     验证传统不接收取消令牌且永不完成的确认回调在调用 <see cref="SettingsShellCloseCoordinator.CancelPendingClose" /> 后
     ///     立即解除等待、允许重开后的新一轮关闭正常完成，并隔离旧回调晚到结果。
     /// </summary>
     [Test]
@@ -961,7 +961,7 @@ public sealed class GodotUiPrimitivesV54Tests
         shellController.RegisterSection(section);
         section.MarkDirty(dirty: true);
 
-        var closeCoordinator = new GodotSettingsShell.SettingsShellCloseCoordinator();
+        var closeCoordinator = new SettingsShellCloseCoordinator();
         var hangingConfirm = new TaskCompletionSource<SettingsCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
         var closeRequestedCount = 0;
 

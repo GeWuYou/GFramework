@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 425 |
+| 已记录类型数 | 450 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -47,8 +47,8 @@ generated: true
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 106 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 33 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 123 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 41 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -2284,6 +2284,7 @@ Godot 节点运行时扩展方法，提供空安全有效性判定、异步就�
 | --- | --- | --- |
 | 构造函数 | `SignalBuilder(GodotObject target, StringName signal)` | 信号连接构建器，用于以流畅的方式连接Godot信号 |
 | 方法 | `GodotObject End()` | 显式结束，返回 Node 返回：目标节点 |
+| 方法 | `IDisposable ToDisposable(Callable callable, GodotObject.ConnectFlags? flags)` | 连接信号到指定的可调用对象并返回可自动断开的 `IDisposable` 句柄（可托管至 `UiSubscriptionScope`）； 若底层 `Connect` 未成功建立新连接则返回无操作句柄，避免释放时误断既有连接。 返回：释放时安全断开本次新建信号连接的句柄。 |
 | 方法 | `SignalBuilder To(Callable callable, GodotObject.ConnectFlags? flags)` | 连接信号到指定的可调用对象 返回：当前构建器实例 |
 | 方法 | `SignalBuilder ToAndCall(Callable callable, GodotObject.ConnectFlags? flags, params Variant[] args)` | 连接信号到指定的可调用对象并立即调用 返回：当前构建器实例 |
 | 方法 | `SignalBuilder WithFlags(GodotObject.ConnectFlags flags)` | 设置连接标志 返回：当前构建器实例 |
@@ -5019,6 +5020,73 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 
 ## `GFramework.Godot.UI` {#ns-gframework-godot-ui}
 
+### `CollapsibleSectionDrawer` {#type-gframework-godot-ui-collapsiblesectiondrawer}
+
+`public sealed class CollapsibleSectionDrawer`
+
+主题驱动的可折叠分区抽屉（`VBoxContainer`）： 封装顶部切换标题按钮、裁剪承载容器与内层 `CollapsibleSectionDrawer.Body`，通过 `GodotUiMotion.AnimateCollapsible(Node, Control, Control, bool, ref Tween, bool, float, Control, Action)` 提供尊重 `ReducedMotion` 且自动同步换行宽度的平滑展开/收起体验。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CollapsibleSectionDrawer()` | 无参构造（遵循 Godot 节点生命周期，不在构造函数中实例化子节点；请使用 `CollapsibleSectionDrawer.Create(string, bool, StringName, StringName, StringName)` 工厂）。 |
+| 属性 | `bool IsExpanded { get; }` | 获取当前抽屉是否处于展开态。 |
+| 属性 | `Button HeaderButton { get; }` | 获取抽屉顶部切换按钮。 |
+| 属性 | `VBoxContainer Body { get; }` | 获取用于挂载抽屉内容的纵向容器。 |
+| 方法 | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | 创建并装配一个主题驱动的可折叠分区抽屉实例。 返回：已完成内部节点树装配的 `CollapsibleSectionDrawer`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void SetExpanded(bool expanded, bool animate)` | 设置抽屉展开状态，并可选以动画过渡。 |
+| 方法 | `void SetTitle(string title)` | 更新抽屉标题文本（保留当前展开/收起指示箭头）。 |
+| 方法 | `void Toggle()` | 切换展开与收起状态。 |
+| 事件 | `event EventHandler? ExpandedChanged` | 当抽屉展开/收起状态变化时触发（可通过 `CollapsibleSectionDrawer.IsExpanded` 读取最新状态）。 |
+
+### `CollapsibleSectionDrawer.MethodName` {#type-gframework-godot-ui-collapsiblesectiondrawer-methodname}
+
+`public class CollapsibleSectionDrawer.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName BuildNodes` | — |
+| 字段 | `static readonly StringName Create` | — |
+| 字段 | `static readonly StringName SetExpanded` | — |
+| 字段 | `static readonly StringName SetTitle` | — |
+| 字段 | `static readonly StringName SyncExpandedLayout` | — |
+| 字段 | `static readonly StringName Toggle` | — |
+| 字段 | `static readonly StringName UnwireLayoutHooks` | — |
+| 字段 | `static readonly StringName UpdateHeaderText` | — |
+| 字段 | `static readonly StringName WireLayoutHooks` | — |
+
+### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
+
+`public class CollapsibleSectionDrawer.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _activeTween` | — |
+| 字段 | `static readonly StringName _body` | — |
+| 字段 | `static readonly StringName _clipHost` | — |
+| 字段 | `static readonly StringName _expanded` | — |
+| 字段 | `static readonly StringName _headerButton` | — |
+| 字段 | `static readonly StringName _layoutHooksWired` | — |
+| 字段 | `static readonly StringName _title` | — |
+| 字段 | `static readonly StringName Body` | — |
+| 字段 | `static readonly StringName HeaderButton` | — |
+| 字段 | `static readonly StringName IsExpanded` | — |
+
+### `CollapsibleSectionDrawer.SignalName` {#type-gframework-godot-ui-collapsiblesectiondrawer-signalname}
+
+`public class CollapsibleSectionDrawer.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
 ### `ConfirmDialogArgs` {#type-gframework-godot-ui-confirmdialogargs}
 
 `public sealed class ConfirmDialogArgs`
@@ -5114,6 +5182,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
 | 方法 | `void Dismiss()` | 隐藏浮层并触发 `GodotAnchoredPopover.Dismissed` 事件。 |
+| 方法 | `void OnAfterAnchoredLayout()` | 在即时布局与延迟二次夹取完成后调用的扩展点（供子类执行 HUD 避让等最终位置微调）。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void ShowAnchoredTo(Control anchor)` | 相对于指定锚点控件显示并自动定位浮层；锚点已释放或未入树时安全忽略。 |
@@ -5144,6 +5213,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 字段 | `static readonly StringName ApplyAnchoredLayout` | — |
 | 字段 | `static readonly StringName Dismiss` | — |
 | 字段 | `static readonly StringName IsScrollWheelButton` | — |
+| 字段 | `static readonly StringName OnAfterAnchoredLayout` | — |
 | 字段 | `static readonly StringName ReclampAfterLayoutPass` | — |
 | 字段 | `static readonly StringName ShouldApplyDeferredReclamp` | — |
 | 字段 | `static readonly StringName ShouldDismissOnCancelInput` | — |
@@ -5399,7 +5469,10 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `TControl? SelectRestorableFocusTarget<TControl>(TControl? previousOwner, IEnumerable<TControl>? fallbackControls, IEnumerable<TControl>? sceneHudControls, Func<TControl, bool> canFocus)` | 从一组候选焦点索引中选出首个仍可接收焦点的项，体现“先前焦点 -&gt; 回退视图 -&gt; SceneMountRoot HUD”的确定性优先级（纯托管辅助）。 返回：选中的焦点目标；无可用目标时返回 `null`。 |
 | 方法 | `void EnableHorizontalFocusChain(IReadOnlyList<Control> controls, bool wrap)` | 为一组横向排列控件启用显式左右焦点邻居链（`FocusNeighborLeft` / `FocusNeighborRight`）。 |
 | 方法 | `void EnableVerticalFocusChain(IReadOnlyList<Control> controls, bool wrap)` | 为一组纵向排列控件启用显式上下焦点邻居链（`FocusNeighborTop` / `FocusNeighborBottom`）。 |
+| 方法 | `void WireFocusColumn(IReadOnlyList<Control> controls, bool wrap)` | 为一组纵向控件同时连接上下方向焦点链与 `FocusNext`/`FocusPrevious` 顺序焦点链。 |
+| 方法 | `void WireFocusRow(IReadOnlyList<Control> controls, bool wrap)` | 为一组横向控件同时连接左右方向焦点链与 `FocusNext`/`FocusPrevious` 顺序焦点链。 |
 | 方法 | `void WireHorizontalTabsAndFooter(IReadOnlyList<Control> tabs, IReadOnlyList<Control> footerButtons, IReadOnlyList<Control>? bodyControls, bool wrapHorizontal)` | 为“顶部横向标签栏 + 可选主体控件链 + 底部横向操作栏”自动连线方向焦点图， 确保手柄与键盘用户可在标签页、内容区与页脚按钮之间确定性往返导航。 |
+| 方法 | `void WireTabPageBridge(IReadOnlyList<Control> tabs, IReadOnlyList<Control>? pageControls, IReadOnlyList<Control> footerButtons, bool wrapHorizontal)` | 将顶部页签栏、当前页正文控件与页脚按钮桥接为统一的方向+顺序焦点图（`Tab` 与方向键一致）。 |
 | 方法 | `void WireVerticalActionsAndFooter(IReadOnlyList<Control> actions, IReadOnlyList<Control> footerButtons, bool wrapVertical, bool wrapFooterHorizontal)` | 为“纵向动作按钮链 + 横向底部操作栏”自动连线方向焦点图， 确保纵向列表末项向下平滑进入底部栏、底部栏各按钮向上精准返回纵向列表末项。 |
 
 ### `GodotFpsOverlay` {#type-gframework-godot-ui-godotfpsoverlay}
@@ -6391,6 +6464,29 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `Tween.EaseType Ease { get; init; }` | 补间缓动方向，默认 `EaseType.Out`。 |
 | 属性 | `Tween.TransitionType Transition { get; init; }` | 补间过渡曲线类型，默认 `TransitionType.Cubic`。 |
 
+### `GodotUiMotionTokens` {#type-gframework-godot-ui-godotuimotiontokens}
+
+`public static class GodotUiMotionTokens`
+
+规范化 Godot UI 动效时长、缩放比例与缓动曲线常量，统一弹窗、抽屉、交错列表与微反馈节奏， 避免各页面散落魔法数字并在减少动态模式下与 `GodotUiMotion` 保持一致。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `const double DrawerCollapseDurationSeconds` | 折叠抽屉收起建议时长（秒）。 |
+| 字段 | `const double DrawerExpandDurationSeconds` | 折叠抽屉展开建议时长（秒）。 |
+| 字段 | `const double EntranceDurationSeconds` | 页面入场淡入与轻位移建议时长（秒）。 |
+| 字段 | `const double HoverDurationSeconds` | 按钮/交互控件悬停视觉过渡建议时长（秒）。 |
+| 字段 | `const double PopupDurationSeconds` | 模态弹窗居中弹出建议时长（秒）。 |
+| 字段 | `const double PressDurationSeconds` | 按钮按下反馈建议时长（秒）。 |
+| 字段 | `const double PulseHighlightDurationSeconds` | 数值变更脉冲高亮回落时长（秒）。 |
+| 字段 | `const double StaggerStepSeconds` | 列表/卡片交错揭示相邻项步进延迟（秒）。 |
+| 字段 | `const float HoverCardHideGraceSeconds` | 悬浮检查卡默认移出宽限保留时长（秒）。 |
+| 字段 | `const float HoverCardShowDelaySeconds` | 悬浮检查卡默认悬停延迟触发时长（秒）。 |
+| 字段 | `const float PopupInitialScale` | 模态弹窗弹出起始缩放倍率。 |
+| 字段 | `const Tween.EaseType StandardEase` | 标准缓出曲线。 |
+| 字段 | `const Tween.TransitionType PopupTransition` | 弹窗轻过冲缓动过渡类型。 |
+| 字段 | `const Tween.TransitionType StandardTransition` | 标准非弹性缓动过渡类型。 |
+
 ### `GodotUiRegistrationExtensions` {#type-gframework-godot-ui-godotuiregistrationextensions}
 
 `public static class GodotUiRegistrationExtensions`
@@ -6584,6 +6680,99 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void SetActive(bool active)` | 继承自基类或接口文档。 |
 | 方法 | `void SetVisible(bool visible)` | 继承自基类或接口文档。 |
 
+### `HoverCardDelayController` {#type-gframework-godot-ui-hovercarddelaycontroller}
+
+`public sealed class HoverCardDelayController`
+
+纯托管悬浮检查卡延迟显示与移出宽限状态机： 在鼠标/焦点进入锚点后等待 `HoverCardDelayController.ShowDelaySeconds` 再显示卡片， 移出后保留 `HoverCardDelayController.HideGraceSeconds` 宽限期以允许平滑移动至卡片或相邻条目，避免闪烁。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `HoverCardDelayController(float showDelaySeconds, float hideGraceSeconds)` | 纯托管悬浮检查卡延迟显示与移出宽限状态机： 在鼠标/焦点进入锚点后等待 `HoverCardDelayController.ShowDelaySeconds` 再显示卡片， 移出后保留 `HoverCardDelayController.HideGraceSeconds` 宽限期以允许平滑移动至卡片或相邻条目，避免闪烁。 |
+| 属性 | `bool IsVisible { get; }` | 获取当前是否已进入可见态。 |
+| 属性 | `float HideGraceSeconds { get; }` | 获取配置的隐藏宽限时长（秒）。 |
+| 属性 | `float ShowDelaySeconds { get; }` | 获取配置的显示延迟时长（秒）。 |
+| 属性 | `string? ActiveKey { get; }` | 获取当前正在展示的卡片键；隐藏时为 `null`。 |
+| 属性 | `string? PendingKey { get; }` | 获取当前等待显示倒计时的候选卡片键。 |
+| 方法 | `bool HideImmediately()` | 立即隐藏卡片并清空全部待定状态。 返回：若先前处于可见态返回 `true`。 |
+| 方法 | `bool OnTriggerEnter(string key)` | 记录指针/焦点进入指定触发锚点。 返回：若可见态或活跃键立即发生变化则返回 `true`。 |
+| 方法 | `bool Step(float deltaSeconds)` | 推进状态机计时并返回本次步进是否触发显示或隐藏切换。 返回：可见态或活跃键发生变化返回 `true`。 |
+| 方法 | `void OnTriggerLeave(string key)` | 记录指针/焦点离开指定触发锚点。 |
+| 方法 | `void SetPointerInsideCard(bool inside)` | 记录指针进入或离开卡片自身表面（卡片允许悬停交互时用于保持显示）。 |
+
+### `HoverCardHost` {#type-gframework-godot-ui-hovercardhost}
+
+`public sealed class HoverCardHost`
+
+基于 `GodotAnchoredPopover` 与 `HoverCardDelayController` 的延迟悬浮检查卡宿主： 支持多触发源共享单个检查卡实例、保留视图重复挂载/退树安全、鼠标与焦点分离追踪、 自动视口夹取与可选 `HudAvoidRectRegistry` HUD 避让。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `HoverCardHost()` | 无参构造（供 Godot 节点实例化路径兼容）。 |
+| 构造函数 | `HoverCardHost(float showDelaySeconds, float hideGraceSeconds)` | 初始化延迟悬浮检查卡宿主。 |
+| 属性 | `HoverCardDelayController DelayController { get; }` | 获取内部纯托管延迟显示状态机。 |
+| 属性 | `HudAvoidRectRegistry? AvoidRegistry { get; set; }` | 获取或设置可选的 HUD 避让矩形注册表；非空时在即时与延迟布局完成后自动避开已注册 HUD 区域。 |
+| 方法 | `IDisposable AttachTrigger(Control trigger, string cardKey, Action populateContent)` | 将指定触发控件绑定到本悬浮卡宿主（分别追踪鼠标悬停与键盘/手柄焦点，释放句柄可提前解绑）。 返回：用于提前取消该触发源绑定的 `IDisposable` 句柄。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void HideCardNow()` | 立即隐藏检查卡并复位延迟计时器。 |
+
+### `HoverCardHost.MethodName` {#type-gframework-godot-ui-hovercardhost-methodname}
+
+`public class HoverCardHost.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ApplyHudAvoidanceIfConfigured` | — |
+| 字段 | `static readonly StringName ApplyVisibilityFromController` | — |
+| 字段 | `static readonly StringName EnsureHostSignalsWired` | — |
+| 字段 | `static readonly StringName HideCardNow` | — |
+| 字段 | `static readonly StringName OnAfterAnchoredLayout` | — |
+| 字段 | `static readonly StringName OnCardMouseEntered` | — |
+| 字段 | `static readonly StringName OnCardMouseExited` | — |
+| 字段 | `static readonly StringName UnwireHostSignals` | — |
+
+### `HoverCardHost.PropertyName` {#type-gframework-godot-ui-hovercardhost-propertyname}
+
+`public class HoverCardHost.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _hostSignalsWired` | — |
+
+### `HoverCardHost.SignalName` {#type-gframework-godot-ui-hovercardhost-signalname}
+
+`public class HoverCardHost.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `HudAvoidRectRegistry` {#type-gframework-godot-ui-hudavoidrectregistry}
+
+`public sealed class HudAvoidRectRegistry`
+
+纯托管 HUD 避让矩形注册表： 集中记录顶部资源栏、小地图、底部操作栏等常驻 HUD 占用区域，为悬浮检查卡、Tooltip 与浮动气泡提供 确定性的避让定位计算，防止浮层遮挡关键 HUD 信息或溢出视口安全区。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `HudAvoidRectRegistry()` | — |
+| 属性 | `int Count { get; }` | 获取当前已注册的 HUD 避让区域数量。 |
+| 方法 | `bool Unregister(string regionId)` | 移除指定标识的 HUD 避让区域。 返回：成功移除返回 `true`。 |
+| 方法 | `IReadOnlyList<Rect2> CollectActiveRects()` | 采集当前全部有效且具正面积的 HUD 避让矩形快照。 返回：当前生效的避让矩形列表。 |
+| 方法 | `Rect2 ResolveAvoidedRect(Rect2 candidate, Rect2 viewportRect, float margin)` | 为候选浮层矩形计算避开已注册 HUD 区域且仍位于视口安全区内的推荐位置； 若原位置已无冲突则直接返回原位置（经视口夹取），否则在上下左右候选位移中择优选择冲突面积最小的落点。 返回：避让并视口夹取后的最终浮层矩形。 |
+| 方法 | `void Clear()` | 清空全部已注册的 HUD 避让区域。 |
+| 方法 | `void Register(string regionId, Func<Rect2?> rectProvider)` | 注册或替换一个按需采样的动态 HUD 避让矩形提供器（返回 `null` 表示当前不可见无需避让）。 |
+| 方法 | `void SetRect(string regionId, Rect2 rect)` | 注册或替换一个静态 HUD 避让矩形。 |
+
 ### `IGodotUiActivation` {#type-gframework-godot-ui-igodotuiactivation}
 
 `public interface IGodotUiActivation`
@@ -6611,6 +6800,24 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 方法 | `Task CloseAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task OpenAsync(CancellationToken cancellationToken)` | — |
+
+### `InlineConfirmButtonController` {#type-gframework-godot-ui-inlineconfirmbuttoncontroller}
+
+`public sealed class InlineConfirmButtonController`
+
+纯托管内联二次确认按钮状态机：用于「恢复默认」「删除存档」等破坏性操作的原位二次点击确认， 首次点击进入武装倒计时窗口（默认 `4.0` 秒），窗口内再次点击返回 `true` 执行确认， 超时或切页/关窗时自动复位，免去额外的模态确认弹窗样板。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `InlineConfirmButtonController(float confirmWindowSeconds)` | 纯托管内联二次确认按钮状态机：用于「恢复默认」「删除存档」等破坏性操作的原位二次点击确认， 首次点击进入武装倒计时窗口（默认 `4.0` 秒），窗口内再次点击返回 `true` 执行确认， 超时或切页/关窗时自动复位，免去额外的模态确认弹窗样板。 |
+| 属性 | `bool IsArmed { get; }` | 获取当前是否正处于等待二次点击确认的武装态。 |
+| 属性 | `float ConfirmWindowSeconds { get; }` | 获取配置的确认超时窗口时长（秒）。 |
+| 属性 | `float RemainingSeconds { get; }` | 获取当前武装态剩余时间（秒）；未武装时为 `0`。 |
+| 方法 | `bool ConfirmOrArm()` | 处理一次按钮点击：若当前未武装则进入武装倒计时并返回 `false`； 若当前已武装则立即复位并返回 `true` 表示用户已二次确认。 返回：已完成二次确认返回 `true`；首次点击进入武装态返回 `false`。 |
+| 方法 | `bool Step(float deltaSeconds)` | 推进倒计时（通常在 `_Process(double delta)` 中调用）；超时后自动复位并触发 `InlineConfirmButtonController.StateChanged`。 返回：若本次步进导致超时复位则返回 `true`。 |
+| 方法 | `void Arm()` | 主动进入或刷新武装倒计时窗口。 |
+| 方法 | `void Reset()` | 立即退出武装态并清零倒计时。 |
+| 事件 | `event EventHandler? StateChanged` | 当武装状态变化（进入武装态、确认复位或超时复位）时触发。 |
 
 ### `ModalWidthTier` {#type-gframework-godot-ui-modalwidthtier}
 
@@ -6711,6 +6918,65 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `int ComputeMaxPopupHeight(float viewportHeight, float viewportRatio, float maxHeightPx)` | 计算下拉弹出菜单允许的最大逻辑像素高度（纯托管数学函数）。 返回：最终弹出菜单最大高度（整数像素）。 |
 | 方法 | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | 对指定 `OptionButton` 应用安全宽度、省略截断、弹窗高度夹取与选中项提示同步。 |
 | 方法 | `void SyncSelectedItemTooltip(OptionButton option)` | 将当前选中项的完整文本同步到 `Control.TooltipText`，确保省略截断后仍可悬停查看全文。 |
+
+### `SegmentedChoiceBar` {#type-gframework-godot-ui-segmentedchoicebar}
+
+`public sealed class SegmentedChoiceBar`
+
+主题驱动的分段切换按钮栏（`HBoxContainer`）： 使用 `ToggleMode = true` 的原生 `Button` 承载分类页签与模式切换， 支持逐项脏态角标标记（`•`）、统一禁用控制与确定性横向焦点邻居链，避免原生 `TabBar` 的样式僵化。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SegmentedChoiceBar()` | 无参构造（供 Godot 节点实例化与序列化路径兼容）。 |
+| 构造函数 | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment)` | 初始化主题驱动的分段切换按钮栏。 |
+| 属性 | `int ActiveIndex { get; }` | 获取当前选中的索引；无选项时为 `-1`。 |
+| 属性 | `int ChoiceCount { get; }` | 获取当前已添加的选项数量。 |
+| 属性 | `IReadOnlyList<Button> Buttons { get; }` | 获取按顺序排列的原生按钮只读视图（用于焦点图连线与测试断言）。 |
+| 属性 | `StringName? ItemVariation { get; set; }` | 获取或设置选项按钮使用的主题变体。 |
+| 属性 | `Vector2 MinButtonSize { get; set; }` | 获取或设置单个选项按钮的最小逻辑尺寸。 |
+| 方法 | `Button AddChoice(string choiceId, string title, string? nodeName)` | 向分段栏追加一个选项按钮并刷新横向焦点链。 返回：创建的原生 `Button`。 |
+| 方法 | `void ClearChoices()` | 清空全部已注册选项按钮并释放对应子节点。 |
+| 方法 | `void SetAllDisabled(bool disabled)` | 统一启用或禁用栏内全部选项按钮（例如异步提交期间防止切换页签）。 |
+| 方法 | `void SetChoiceDirty(string choiceId, bool isDirty)` | 按稳定选项标识切换该页签是否显示脏态提示点。 |
+| 方法 | `void SetChoiceTitle(int index, string title)` | 更新指定索引选项的本地化标题并保留当前脏态角标。 |
+| 方法 | `void SetSelectedIndex(int index)` | 按索引同步选中态（不会额外触发 `SegmentedChoiceBar.ChoiceSelected`）。 |
+| 事件 | `event EventHandler? ChoiceSelected` | 当玩家点击某个选项切换选中索引时触发（可通过 `SegmentedChoiceBar.ActiveIndex` 读取最新索引）。 |
+
+### `SegmentedChoiceBar.MethodName` {#type-gframework-godot-ui-segmentedchoicebar-methodname}
+
+`public class SegmentedChoiceBar.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName AddChoice` | — |
+| 字段 | `static readonly StringName ClearChoices` | — |
+| 字段 | `static readonly StringName OnButtonPressed` | — |
+| 字段 | `static readonly StringName SetAllDisabled` | — |
+| 字段 | `static readonly StringName SetChoiceDirty` | — |
+| 字段 | `static readonly StringName SetChoiceTitle` | — |
+| 字段 | `static readonly StringName SetSelectedIndex` | — |
+
+### `SegmentedChoiceBar.PropertyName` {#type-gframework-godot-ui-segmentedchoicebar-propertyname}
+
+`public class SegmentedChoiceBar.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _activeIndex` | — |
+| 字段 | `static readonly StringName ActiveIndex` | — |
+| 字段 | `static readonly StringName ChoiceCount` | — |
+| 字段 | `static readonly StringName ItemVariation` | — |
+| 字段 | `static readonly StringName MinButtonSize` | — |
+
+### `SegmentedChoiceBar.SignalName` {#type-gframework-godot-ui-segmentedchoicebar-signalname}
+
+`public class SegmentedChoiceBar.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
 
 ### `ToastAlignment` {#type-gframework-godot-ui-toastalignment}
 
@@ -6951,6 +7217,25 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 事件 | `event EventHandler? StackChanged` | 当活跃模态栈发生变化时触发。 |
 
+### `UiReactiveBindingExtensions` {#type-gframework-godot-ui-uireactivebindingextensions}
+
+`public static class UiReactiveBindingExtensions`
+
+基于 `UiSubscriptionScope` 的薄型响应式绑定适配器： 面向设置页、元进度与商店等慢速状态，将 `IReadonlyBindableProperty<T>`、`IBindableProperty<T>`、 `IReadonlyStore<T>` 切片选择器与 `ILocalizationService` 以可重绑方式绑定到原生 Godot 控件； 所有原生控件写入均确保在宿主 UI 线程上派发，并在退树或解绑后自动丢弃迟到的跨线程排队回调。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `UiSubscriptionScope Bind<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Action<T> onValue)` | 以可重绑方式订阅只读可绑定属性，并在首次挂载及每次重绑时立即派发当前值。 返回：当前订阅作用域以便链式调用。 |
+| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Button button, string key)` | 以零装箱方式将本地化键绑定至 `Button.Text`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindLocalizedText(UiSubscriptionScope scope, ILocalizationService localization, Label label, string key)` | 以零装箱方式将本地化键绑定至 `Label.Text`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindLocalizedTooltip(UiSubscriptionScope scope, ILocalizationService localization, Control control, string key)` | 以零装箱方式将本地化键绑定至 `Control.TooltipText`，语言切换与保留视图重入树时自动在 UI 线程刷新。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindSelected<TState, TSlice>(UiSubscriptionScope scope, IReadonlyStore<TState> store, Func<TState, TSlice> selector, Action<TSlice> onChanged, IEqualityComparer<TSlice>? comparer)` | 基于切片选择器订阅 `IReadonlyStore<T>`：仅在首次挂载/重绑以及所选切片相对上次值实际变化时触发回调， 过滤无关状态分支更新引发的无效界面重绘。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindText<T>(UiSubscriptionScope scope, IReadonlyBindableProperty<T> property, Label label, Func<T, string>? formatter)` | 将只读可绑定属性格式化后单向绑定至 `Label.Text`（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<bool> property, BaseButton toggle)` | 将布尔可绑定属性与切换按钮（如 `CheckButton` / `CheckBox`）建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<double> property, Range range)` | 将双精度可绑定属性与 `Range` 建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindTwoWay(UiSubscriptionScope scope, IBindableProperty<float> property, Range range)` | 将单精度可绑定属性与 `Range` 建立主线程安全的防重入双向绑定。 返回：当前订阅作用域。 |
+| 方法 | `UiSubscriptionScope BindVisible(UiSubscriptionScope scope, IReadonlyBindableProperty<bool> property, CanvasItem item, bool invert)` | 将布尔可绑定属性单向绑定至 `CanvasItem.Visible`（跨线程变更自动切回 UI 线程，解绑后丢弃迟到更新）。 返回：当前订阅作用域。 |
+
 ### `UiSafeScroll` {#type-gframework-godot-ui-uisafescroll}
 
 `public sealed class UiSafeScroll`
@@ -7010,6 +7295,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `UiSubscriptionScope Add(IDisposable handle)` | 注册一个随作用域释放或退树自动销毁的 `IDisposable` 句柄。 返回：当前作用域以便链式调用。 |
 | 方法 | `UiSubscriptionScope AddAction(Action unsubscribe)` | 注册一个释放时执行的反订阅委托。 返回：当前作用域以便链式调用。 |
 | 方法 | `UiSubscriptionScope AddRebindable(Func<IDisposable> subscribeFactory)` | 注册一个支持退树解绑、重新入树自动重绑的订阅工厂（推荐用于保留型弹窗中的语言切换、字号缩放与视口监听）。 返回：当前作用域以便链式调用。 |
+| 方法 | `UiSubscriptionScope AddRebindableAction(Action subscribe, Action unsubscribe)` | 注册一对成对的订阅与反订阅委托，在退树时自动执行 `unsubscribe`、 再次入树时自动执行 `subscribe`，免去调用方手写临时 `IDisposable` 包装类。 返回：当前作用域以便链式调用。 |
 | 方法 | `UiSubscriptionScope Attach(Node node)` | 将作用域一次性绑定到节点退树事件（`TreeExiting` 触发时永久释放所有订阅）。 返回：当前作用域。 |
 | 方法 | `UiSubscriptionScope BindToTreeLifecycle(Node node)` | 将作用域绑定到保留型节点的完整进/退树生命周期：`TreeExiting` 时自动解绑、 再次 `TreeEntered` 时自动恢复所有可重绑订阅。 返回：当前作用域。 |
 | 方法 | `UiSubscriptionScope OnViewportResized(Control control, Action onResized)` | 以可重绑方式监听控件与所属视口的尺寸变更事件，退树自动解绑。 返回：当前作用域。 |
@@ -7176,6 +7462,196 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `string? ThemeTypeVariation { get; init; }` | 获取或设置整行根容器的 `ThemeTypeVariation` 名称。 |
 | 属性 | `Vector2? BindingButtonMinSize { get; init; }` | 获取或设置绑定按钮最小尺寸；为空时保持默认宽度 `(160, 0)`。 |
 | 属性 | `Vector2? ResetButtonMinSize { get; init; }` | 获取或设置重置按钮最小尺寸；为空时由主题内容自动决定。 |
+
+### `GodotSettingsModal` {#type-gframework-godot-ui-settings-godotsettingsmodal}
+
+`public sealed class GodotSettingsModal`
+
+可组合、槽位驱动、100% 主题优先的 Godot 设置弹窗： 组合 `GodotModalShell`、`SegmentedChoiceBar`、`UiSafeScroll`、 `InlineConfirmButtonController`、`SettingsShellController`、 `SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`， 支持多页签共享草稿、零高度抖动视口钳位、4 秒恢复默认二次确认与三态未保存确认守卫，无需手写数百行弹窗壳样板。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsModal()` | 使用默认规格初始化可组合设置弹窗。 |
+| 构造函数 | `GodotSettingsModal(GodotSettingsModalSpec? spec, GodotSettingsModalTexts? texts)` | 使用指定主题规格与动态文案解析器初始化可组合设置弹窗。 |
+| 属性 | `bool HasUnsavedChanges { get; }` | 获取是否存在未保存草稿变更。 |
+| 属性 | `bool IsOpen { get; }` | 获取当前弹窗是否可见。 |
+| 属性 | `Button? ApplyButton { get; }` | 获取保存/应用按钮（在 `GodotSettingsModal._Ready()` 后可用）。 |
+| 属性 | `Button? CloseButton { get; }` | 获取关闭按钮（在 `GodotSettingsModal._Ready()` 后可用）。 |
+| 属性 | `Button? ResetAllButton { get; }` | 获取恢复默认按钮（在 `GodotSettingsModal._Ready()` 后且启用时可用）。 |
+| 属性 | `Func<CancellationToken, Task<UiOperationResult>>? CloseRouteAsync { get; set; }` | 获取或设置可选的路由关闭委托（用于直接绑定 `UiViewContext.CloseAsync`）。 |
+| 属性 | `Func<CancellationToken, Task>? ResetAllOverrideAsync { get; set; }` | 获取或设置自定义全量恢复默认异步回调；为空时默认调用 `SettingsShellController.ResetAllSectionsAsync(CancellationToken)`。 |
+| 属性 | `Func<Task<SettingsCloseDecision>>? ConfirmUnsavedChangesAsync { get; set; }` | 获取或设置自定义未保存关闭确认回调（未设置且 `GodotSettingsModalTexts.UnsavedConfirmArgs` 非空时自动弹出 `GodotConfirmDialog`）。 |
+| 属性 | `GodotModalShell? Shell { get; }` | 获取底层模态壳（在 `GodotSettingsModal._Ready()` 后可用）。 |
+| 属性 | `int ActiveTabIndex { get; }` | 获取当前选中页签索引。 |
+| 属性 | `int TabCount { get; }` | 获取已注册分类页签数量。 |
+| 属性 | `PanelContainer? Card { get; }` | 获取居中弹窗卡片面板（在 `GodotSettingsModal._Ready()` 后可用）。 |
+| 属性 | `SegmentedChoiceBar? TabBar { get; }` | 获取顶部分段切换栏（在 `GodotSettingsModal._Ready()` 后可用）。 |
+| 属性 | `SettingsRowFactory RowFactory { get; }` | 获取共享设置行工厂。 |
+| 属性 | `SettingsShellController Controller { get; }` | 获取内部设置外壳事务控制器。 |
+| 属性 | `Task PendingOperationTask { get; }` | 获取当前在途异步设置操作的排空等待任务。 |
+| 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除设置分组并释放其缓存页面。 返回：成功移除返回 `true`。 |
+| 方法 | `Control? GetInitialFocusControl()` | 继承自基类或接口文档。 |
+| 方法 | `Task CloseAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task OpenAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | 请求关闭设置弹窗（含未保存确认与去重保护）。 返回：允许关闭并已触发关闭回调时返回 `true`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
+| 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void ConfigureDraft<TDraft>(SettingsDraftController<TDraft> draft, Func<TDraft> loadSnapshot, Func<TDraft> createDefaults, Func<TDraft, CancellationToken, Task> commitAsync, Func<TDraft, CancellationToken, Task>? revertPreviewAsync)` | 为设置弹窗绑定跨分组共享的 `SettingsDraftController<T>`。 |
+| 方法 | `void RefreshAll()` | 刷新全部分组数据源与界面状态。 |
+| 方法 | `void RefreshLocalizedTexts()` | 刷新弹窗标题、页签、分组内容与页脚按钮的本地化文案。 |
+| 方法 | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | 注册绑定到共享草稿的设置分组。 |
+| 方法 | `void RegisterSection(IGameSettingsSection section)` | 注册独立设置分组。 |
+| 方法 | `void SelectTab(int index)` | 切换到指定索引的分类页签。 |
+| 方法 | `void SetNextCloseRevertDraft(bool revertDraft)` | 控制下一次 `GodotSettingsModal.CloseAsync(CancellationToken)` 是否自动回滚未保存草稿。 |
+| 方法 | `void SetTexts(GodotSettingsModalTexts texts)` | 更新动态文案解析器并在节点树已构建时立即刷新可见文案。 |
+| 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当提交、回滚或恢复默认发生可恢复异常时触发。 |
+| 事件 | `event EventHandler? Closed` | 当弹窗关闭流程完成时触发。 |
+| 事件 | `event EventHandler? CloseRequested` | 当完成未保存检查并请求宿主关闭当前设置弹窗时触发。 |
+| 事件 | `event EventHandler? Opened` | 当弹窗打开流程完成时触发。 |
+
+### `GodotSettingsModal.MethodName` {#type-gframework-godot-ui-settings-godotsettingsmodal-methodname}
+
+`public class GodotSettingsModal.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _Notification` | — |
+| 字段 | `static readonly StringName _Process` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName AttachAudioIfConfigured` | — |
+| 字段 | `static readonly StringName BuildFooter` | — |
+| 字段 | `static readonly StringName BuildVisualTree` | — |
+| 字段 | `static readonly StringName CancelPendingCloseAndResetObservedTask` | — |
+| 字段 | `static readonly StringName CancelUnsavedDialog` | — |
+| 字段 | `static readonly StringName CanStartCloseOperation` | — |
+| 字段 | `static readonly StringName ClampLayoutToViewport` | — |
+| 字段 | `static readonly StringName Dispose` | — |
+| 字段 | `static readonly StringName EnsureSectionPagesBuiltIfEager` | — |
+| 字段 | `static readonly StringName GetInitialFocusControl` | — |
+| 字段 | `static readonly StringName HandleStackCancel` | — |
+| 字段 | `static readonly StringName OnApplyPressed` | — |
+| 字段 | `static readonly StringName OnClosePressed` | — |
+| 字段 | `static readonly StringName OnResetAllPressed` | — |
+| 字段 | `static readonly StringName OnRevertPressed` | — |
+| 字段 | `static readonly StringName PermanentCleanup` | — |
+| 字段 | `static readonly StringName PlayCue` | — |
+| 字段 | `static readonly StringName RaiseCloseRequested` | — |
+| 字段 | `static readonly StringName RebuildTabs` | — |
+| 字段 | `static readonly StringName RefreshAll` | — |
+| 字段 | `static readonly StringName RefreshChromeTexts` | — |
+| 字段 | `static readonly StringName RefreshLocalizedTexts` | — |
+| 字段 | `static readonly StringName RefreshResetButtonPresentation` | — |
+| 字段 | `static readonly StringName SelectTab` | — |
+| 字段 | `static readonly StringName SetNextCloseRevertDraft` | — |
+| 字段 | `static readonly StringName SyncVisualState` | — |
+| 字段 | `static readonly StringName UnregisterSection` | — |
+| 字段 | `static readonly StringName UnwireSignalsAndEvents` | — |
+| 字段 | `static readonly StringName UpdateControlStates` | — |
+| 字段 | `static readonly StringName WireSignalsAndEvents` | — |
+| 字段 | `static readonly StringName WireTabAndFooterFocus` | — |
+
+### `GodotSettingsModal.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsmodal-propertyname}
+
+`public class GodotSettingsModal.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _applyButton` | — |
+| 字段 | `static readonly StringName _bodyPanel` | — |
+| 字段 | `static readonly StringName _closeButton` | — |
+| 字段 | `static readonly StringName _inSyncCancelDispatch` | — |
+| 字段 | `static readonly StringName _invokingCloseRequested` | — |
+| 字段 | `static readonly StringName _resetAllButton` | — |
+| 字段 | `static readonly StringName _revertButton` | — |
+| 字段 | `static readonly StringName _revertDraftOnClose` | — |
+| 字段 | `static readonly StringName _tabBar` | — |
+| 字段 | `static readonly StringName _titleLabel` | — |
+| 字段 | `static readonly StringName ActiveTabIndex` | — |
+| 字段 | `static readonly StringName ApplyButton` | — |
+| 字段 | `static readonly StringName Card` | — |
+| 字段 | `static readonly StringName CloseButton` | — |
+| 字段 | `static readonly StringName HasUnsavedChanges` | — |
+| 字段 | `static readonly StringName IsOpen` | — |
+| 字段 | `static readonly StringName ResetAllButton` | — |
+| 字段 | `static readonly StringName TabBar` | — |
+| 字段 | `static readonly StringName TabCount` | — |
+
+### `GodotSettingsModal.SignalName` {#type-gframework-godot-ui-settings-godotsettingsmodal-signalname}
+
+`public class GodotSettingsModal.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `GodotSettingsModalSpec` {#type-gframework-godot-ui-settings-godotsettingsmodalspec}
+
+`public sealed class GodotSettingsModalSpec`
+
+配置 `GodotSettingsModal` 的主题变体、视口尺寸档位、页脚按钮策略与自定义插槽工厂。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsModalSpec(Vector2? IdealCardSize, Vector2? MinCardSize, float ViewportMargin, float BodyReservedHeight, float MinBodyHeight, StringName? PanelVariation, StringName? BodyPanelVariation, StringName? RootBoxVariation, StringName? TabBarVariation, StringName? TabButtonVariation, StringName? PageMarginVariation, StringName? FooterVariation, StringName? TitleVariation, StringName? PrimaryButtonVariation, StringName? SecondaryButtonVariation, StringName? DangerButtonVariation, bool ShowResetAllButton, bool ShowRevertButton, float ResetConfirmWindowSeconds, bool RevertUnsavedChangesOnCancel, bool ShowBackdropScrim, bool AnimateEntrance, bool CaptureAndRestoreFocus, string? ModalId, PauseGroup? PauseGroup, SettingsRowFactoryOptions? RowFactoryOptions, IAudioCuePlayer? AudioCuePlayer, string? ClickCueId, string? BackCueId, Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory, bool EagerBuildSectionPages, Action<VBoxContainer>? HeaderSlotBuilder, Action<HBoxContainer>? FooterExtraSlotBuilder, UiModalStackCoordinator? StackCoordinator)` | 配置 `GodotSettingsModal` 的主题变体、视口尺寸档位、页脚按钮策略与自定义插槽工厂。 |
+| 属性 | `Action<HBoxContainer>? FooterExtraSlotBuilder { get; init; }` | 可选页脚自定义扩展插槽构建委托。 |
+| 属性 | `Action<VBoxContainer>? HeaderSlotBuilder { get; init; }` | 可选顶部标题区域扩展插槽构建委托。 |
+| 属性 | `bool AnimateEntrance { get; init; }` | 打开时是否播放弹窗入场动效。 |
+| 属性 | `bool CaptureAndRestoreFocus { get; init; }` | 打开/关闭时是否自动捕获与恢复焦点。 |
+| 属性 | `bool EagerBuildSectionPages { get; init; }` | 是否在挂载或打开时预构建全部分组页面，避免共享草稿同步或本地化刷新触及未构建页签的控件（默认 `true`）。 |
+| 属性 | `bool RevertUnsavedChangesOnCancel { get; init; }` | 未提供未保存确认弹窗时，按取消是否先回滚草稿。 |
+| 属性 | `bool ShowBackdropScrim { get; init; }` | 是否绘制模态全屏遮罩层。 |
+| 属性 | `bool ShowResetAllButton { get; init; }` | 是否在页脚左侧显示带 4 秒内联二次确认的「恢复默认」按钮。 |
+| 属性 | `bool ShowRevertButton { get; init; }` | 是否在页脚显示独立的「撤销修改」按钮（默认 `false`）。 |
+| 属性 | `float BodyReservedHeight { get; init; }` | 卡片总高度中为标题、分段标签栏与页脚预留的高度（像素，默认 `214f`）。 |
+| 属性 | `float MinBodyHeight { get; init; }` | 中部滚动内容区最小高度（像素，默认 `220f`）。 |
+| 属性 | `float ResetConfirmWindowSeconds { get; init; }` | 恢复默认按钮内联二次确认超时窗口（秒，默认 `4.0f`）。 |
+| 属性 | `float ViewportMargin { get; init; }` | 卡片与视口边缘保留的安全留白总和（像素，默认 `48f`）。 |
+| 属性 | `Func<GodotConfirmDialogOptions>? ConfirmDialogOptionsFactory { get; init; }` | 可选未保存更改三态确认弹窗选项工厂。 |
+| 属性 | `IAudioCuePlayer? AudioCuePlayer { get; init; }` | 可选音效播放器（传入时自动绑定树内按钮音效与点击/返回提示音）。 |
+| 属性 | `PauseGroup? PauseGroup { get; init; }` | 可选局内模态暂停分组。 |
+| 属性 | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | 可选共享设置行工厂配置。 |
+| 属性 | `string? BackCueId { get; init; }` | 返回/关闭音效 ID。 |
+| 属性 | `string? ClickCueId { get; init; }` | 点击/武装确认音效 ID。 |
+| 属性 | `string? ModalId { get; init; }` | 可选局内子模态栈标识。 |
+| 属性 | `StringName? BodyPanelVariation { get; init; }` | 中部内容凹槽面板主题变体（例如 `ThemeVariations.PanelRecessed`）。 |
+| 属性 | `StringName? DangerButtonVariation { get; init; }` | 破坏性/二次确认武装态按钮主题变体。 |
+| 属性 | `StringName? FooterVariation { get; init; }` | 页脚横向按钮栏主题变体。 |
+| 属性 | `StringName? PageMarginVariation { get; init; }` | 滚动内容区内边距容器主题变体。 |
+| 属性 | `StringName? PanelVariation { get; init; }` | 外层卡片主题变体（例如 `ThemeVariations.PanelElevated`）。 |
+| 属性 | `StringName? PrimaryButtonVariation { get; init; }` | 主操作按钮主题变体（脏态保存按钮）。 |
+| 属性 | `StringName? RootBoxVariation { get; init; }` | 卡片内部纵向容器主题变体。 |
+| 属性 | `StringName? SecondaryButtonVariation { get; init; }` | 次操作按钮主题变体（常规/非脏态按钮）。 |
+| 属性 | `StringName? TabBarVariation { get; init; }` | 顶部分段按钮栏容器主题变体。 |
+| 属性 | `StringName? TabButtonVariation { get; init; }` | 顶部分段页签按钮主题变体。 |
+| 属性 | `StringName? TitleVariation { get; init; }` | 顶部标题标签主题变体。 |
+| 属性 | `UiModalStackCoordinator? StackCoordinator { get; init; }` | 可选局内子模态栈协调器。 |
+| 属性 | `Vector2? IdealCardSize { get; init; }` | 理想卡片逻辑尺寸（像素，默认 `740×596`）。 |
+| 属性 | `Vector2? MinCardSize { get; init; }` | 视口缩小时卡片允许收缩的下限尺寸（像素，默认 `520×420`）。 |
+
+### `GodotSettingsModalTexts` {#type-gframework-godot-ui-settings-godotsettingsmodaltexts}
+
+`public sealed class GodotSettingsModalTexts`
+
+为 `GodotSettingsModal` 提供标题、页脚按钮与未保存更改确认弹窗的动态文案解析委托。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsModalTexts(Func<string>? Title, Func<string>? ResetAll, Func<string>? ResetAllConfirm, Func<string>? Revert, Func<string>? Apply, Func<string>? Close, Func<ConfirmDialogArgs>? UnsavedConfirmArgs)` | 为 `GodotSettingsModal` 提供标题、页脚按钮与未保存更改确认弹窗的动态文案解析委托。 |
+| 属性 | `Func<ConfirmDialogArgs>? UnsavedConfirmArgs { get; init; }` | 可选未保存更改三态确认弹窗参数解析委托；非空时优先于直接回滚弹出确认框。 |
+| 属性 | `Func<string>? Apply { get; init; }` | 保存/应用按钮文案解析委托。 |
+| 属性 | `Func<string>? Close { get; init; }` | 关闭按钮文案解析委托。 |
+| 属性 | `Func<string>? ResetAll { get; init; }` | 恢复默认按钮常规态文案解析委托。 |
+| 属性 | `Func<string>? ResetAllConfirm { get; init; }` | 恢复默认按钮二次确认武装态文案解析委托。 |
+| 属性 | `Func<string>? Revert { get; init; }` | 撤销按钮文案解析委托。 |
+| 属性 | `Func<string>? Title { get; init; }` | 弹窗主标题解析委托。 |
 
 ### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
 
@@ -7588,6 +8064,21 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `const int Network` | 网络与联机设置分组默认排序值。 |
 | 字段 | `const int Video` | 画面与显示设置分组的语义别名（等同于 `SettingsSectionOrders.Graphics`）。 |
 
+### `SettingsShellCloseCoordinator` {#type-gframework-godot-ui-settings-settingsshellclosecoordinator}
+
+`public sealed class SettingsShellCloseCoordinator`
+
+纯托管设置关闭确认协调器： 1) 将 `IUiActionTarget.HandleActionAsync(UiInputAction, CancellationToken)` 中的未保存确认调度至 UI 队列之外执行且不重复派发 `HandleCancelInput()`； 2) 去重并发的 `SettingsShellCloseCoordinator.RequestCloseAsync(SettingsShellController, bool, Func<Task<SettingsCloseDecision>>, Action, CancellationToken, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>)` 调用，共享唯一在途确认任务直至决策完成； 3) 支持宿主在退出/关闭视图时立即取消并作废在途确认决策，杜绝关闭死锁或过时回调误提交。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsShellCloseCoordinator()` | — |
+| 属性 | `bool IsCloseConfirmationPending { get; }` | 获取当前是否正有未保存关闭确认任务在途。 |
+| 方法 | `Task<bool> EvaluateCancelActionCoreAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, CancellationToken cancellationToken, bool skipCancelInputCheck, Func<bool>? shouldCommitDecision, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | 执行取消/关闭决策状态机（纯托管可测试辅助）： 返回值遵循 `IUiActionTarget.HandleActionAsync(UiInputAction, CancellationToken)` 语义——返回 `true` 表示动作已被内部消费（保持打开）， 返回 `false` 表示可以安全关闭并触发 `onCloseRequested`。 返回：保持打开返回 `true`；可关闭返回 `false`。 |
+| 方法 | `Task<bool> HandleCancelActionAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, Action<Func<CancellationToken, Task<bool>>> scheduleDetachedClose, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | 处理来自 `IUiActionTarget.HandleActionAsync(UiInputAction, CancellationToken)` 的取消动作： 干净状态或允许直接关闭时立即触发 `onCloseRequested` 并返回 `false`； 需要未保存确认或回滚时立即消费本次 Cancel（返回 `true`），并将去重后的关闭流程通过 `scheduleDetachedClose` 调度至 UI 动作队列外部执行，不再二次调用 `HandleCancelInput()`。 返回：已消费本次取消动作返回 `true`；可直接关闭返回 `false`。 |
+| 方法 | `Task<bool> RequestCloseAsync(SettingsShellController controller, bool revertUnsavedChangesOnCancel, Func<Task<SettingsCloseDecision>>? confirmUnsavedChangesAsync, Action? onCloseRequested, CancellationToken cancellationToken, Func<Func<CancellationToken, Task<bool>>, CancellationToken, Task<bool>>? trackSettingsWork)` | 发起或复用当前唯一的在途关闭请求任务。 返回：允许关闭并已触发关闭回调时返回 `true`；保持打开返回 `false`。 |
+| 方法 | `void CancelPendingClose()` | 立即取消并作废当前在途关闭确认（用于视图退树或宿主主动调用 `IUiService.CloseAsync(UiInstanceHandle, CancellationToken)` 时）， 确保视图退出不阻塞在确认弹窗上且后续过时决策被安全丢弃。 |
+
 ### `SettingsShellController` {#type-gframework-godot-ui-settings-settingsshellcontroller}
 
 `public sealed class SettingsShellController`
@@ -7641,6 +8132,24 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `SettingsShellOperationFailedEventArgs(string operationName, Exception exception)` | 设置外壳异步应用、回滚或恢复默认操作失败时的事件参数。 |
 | 属性 | `Exception Exception { get; }` | 获取触发失败的异常实例。 |
 | 属性 | `string OperationName { get; }` | 获取失败的操作名称。 |
+
+### `SettingsShellOperationTracker` {#type-gframework-godot-ui-settings-settingsshelloperationtracker}
+
+`public sealed class SettingsShellOperationTracker`
+
+纯托管设置操作会话追踪器：为按钮提交/回滚/重置及未保存关闭确认后的保存/回滚提供独立的会话取消令牌与等待句柄； 关闭视图前先取消在途操作令牌并等待其安全退出，保留实例重新打开时自动分配全新未取消令牌，杜绝退出死锁或控制项释放后继续回调。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsShellOperationTracker()` | — |
+| 属性 | `bool IsClosing { get; }` | 获取当前是否正处于关闭排空流程中。 |
+| 属性 | `bool IsOperationPending { get; }` | 获取当前是否有受追踪的设置操作尚未完成。 |
+| 属性 | `Task PendingOperationTask { get; }` | 获取最近一次在途设置操作的排空等待任务（不会因内部取消或异常抛出破坏关闭流程）。 |
+| 方法 | `Task CancelAndDrainAsync(CancellationToken cancellationToken)` | 先取消当前在途设置操作的会话令牌，再等待操作安全结束，防止释放控件前仍有异步回写。 返回：表示排空完成的异步任务。 |
+| 方法 | `Task<TResult> TrackAsync<TResult>(Func<CancellationToken, Task<TResult>> work, CancellationToken externalToken)` | 追踪一项异步设置工作（将当前会话令牌与外部令牌链接），并更新 `SettingsShellOperationTracker.PendingOperationTask`。 返回：受追踪的异步工作任务。 |
+| 方法 | `void BeginSession()` | 开始或恢复活跃操作会话；若先前会话令牌已被取消，则替换为全新的未取消令牌源。 |
+| 方法 | `void CancelSession()` | 仅取消当前操作会话令牌而不等待完成。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `SettingsSliderRowSpec` {#type-gframework-godot-ui-settings-settingssliderrowspec}
 

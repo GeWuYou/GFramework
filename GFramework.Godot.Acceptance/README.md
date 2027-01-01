@@ -8,7 +8,7 @@
 
 - **验收隔离上下文**：`GodotAcceptance`、`IAcceptanceContext` 与 `AddGodotAcceptance(...)` 解析命令行验收参数并提供隔离存储与静默设置。
 - **开发脚本与控制台**：`GodotDevScriptRunner` / `GodotDevScriptParser` 驱动可复现验收脚本，`GodotDebugConsoleOverlay` 提供内嵌命令面板与自动补全。
-- **UI 可读性审计**：`GodotUiReadabilityProbe` 与 `UiReadabilityAnalyzer` 检测越界、重叠与对比度问题并输出结构化清单。
+- **UI 可读性审计**：`GodotUiReadabilityProbe`、`UiReadabilityAnalyzer`、`UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit` 检测越界、重叠、九宫格/空心聚焦环、模态紧致度、表单宽占比与对比度问题并输出结构化清单。
 
 已包含在聚合元包 `GeWuYou.GFramework.Godot.All` 中；如仅需无头场景驱动单测，请使用 `GeWuYou.GFramework.Godot.Testing`。
 
@@ -20,7 +20,7 @@ Runtime acceptance isolation, scripted dev-command replay, UI readability auditi
 
 - **Acceptance isolation**: `GodotAcceptance`, `IAcceptanceContext`, and `AddGodotAcceptance(...)` parse CLI acceptance flags and isolate storage/audio side effects.
 - **Dev scripts & console**: `GodotDevScriptRunner` / `GodotDevScriptParser` execute repeatable verification scripts, and `GodotDebugConsoleOverlay` provides an interactive slash-command panel.
-- **UI readability audit**: `GodotUiReadabilityProbe` and `UiReadabilityAnalyzer` detect overflow, overlap, and contrast defects with structured audit manifests.
+- **UI readability audit**: `GodotUiReadabilityProbe`, `UiReadabilityAnalyzer`, `UiBorderAuditProbe`, `ModalTightnessAudit`, and `FormWidthAudit` detect overflow, overlap, 9-slice/hollow focus rings, modal tightness, form width runaway, and contrast defects with structured audit manifests.
 
 Included in `GeWuYou.GFramework.Godot.All`; for unit-test headless scene stepping, see `GeWuYou.GFramework.Godot.Testing`.
 
