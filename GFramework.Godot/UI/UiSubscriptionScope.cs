@@ -75,13 +75,19 @@ public sealed class UiSubscriptionScope : IDisposable
 
         var generation = _activationGeneration;
         var handle = subscribeFactory();
-        if (_disposed || !_active || _activationGeneration != generation)
+        if (_disposed)
         {
             handle.Dispose();
             return this;
         }
 
         _rebindableFactories.Add(subscribeFactory);
+        if (!_active || _activationGeneration != generation)
+        {
+            handle.Dispose();
+            return this;
+        }
+
         _rebindableHandles.Add(handle);
         return this;
     }

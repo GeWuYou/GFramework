@@ -279,6 +279,40 @@ public sealed class GodotUiKitV55Tests
         Assert.That(scope.IsActive, Is.True);
     }
 
+    /// <summary>验证首次订阅回调在同步派发初值时触发 <see cref="UiSubscriptionScope.DetachActive" /> 后仍保留工厂并在重绑时恢复。</summary>
+    [Test]
+    public void UiSubscriptionScope_ShouldPreserveFactoryWhenInitialCallbackDetachesScope()
+    {
+        var reentrantCalls = 0;
+        var reentrantDisposes = 0;
+        using var retainedScope = new UiSubscriptionScope();
+        retainedScope.AddRebindable(() =>
+        {
+            reentrantCalls++;
+            if (reentrantCalls == 1)
+            {
+                retainedScope.DetachActive();
+            }
+
+            return new TestDisposable(() => reentrantDisposes++);
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(retainedScope.IsActive, Is.False);
+            Assert.That(retainedScope.RebindableCount, Is.EqualTo(1));
+            Assert.That(reentrantDisposes, Is.EqualTo(1));
+        });
+
+        retainedScope.Rebind();
+        Assert.Multiple(() =>
+        {
+            Assert.That(retainedScope.IsActive, Is.True);
+            Assert.That(reentrantCalls, Is.EqualTo(2));
+            Assert.That(reentrantDisposes, Is.EqualTo(1));
+        });
+    }
+
     private sealed class TestDisposable(Action onDispose) : IDisposable
     {
         public void Dispose() => onDispose();
