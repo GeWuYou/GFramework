@@ -206,6 +206,43 @@ public sealed class QuantizedGridCullAndZoomLodTests
                 32f,
                 1080f,
                 options: new ZoomLodOptions { HysteresisMargin = -0.01f }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ZoomLodEvaluator.Evaluate(
+                ZoomLodTier.Close,
+                1f,
+                32f,
+                1080f,
+                options: new ZoomLodOptions { MaxStrategicHeightRatio = -0.5f }));
+        });
+    }
+
+    /// <summary>
+    ///     验证配置 <see cref="ZoomLodOptions.MaxStrategicHeightRatio" /> 后，1080p/1440p/1600p/4K 高分屏在最小缩放处均可稳定切入
+    ///     <see cref="ZoomLodTier.Strategic" />，同时保留 <see cref="ZoomLodTier.Close" />/<see cref="ZoomLodTier.Medium" /> 的高分清晰度归一化与退出滞回。
+    /// </summary>
+    [Test]
+    public void ZoomLodEvaluator_WhenMaxStrategicHeightRatioSet_Should_ReachStrategicAcrossHiDpiViewports()
+    {
+        var cappedOptions = new ZoomLodOptions { MaxStrategicHeightRatio = 1.0f };
+
+        var snap1080 = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.25f, 32f, 1080f, options: cappedOptions);
+        var snap1080Scaled = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.25f, 32f, 1296f, options: cappedOptions);
+        var snap1440 = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.25f, 32f, 1440f, options: cappedOptions);
+        var snap1600 = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.25f, 32f, 1600f, options: cappedOptions);
+        var snap4K = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.25f, 32f, 2160f, options: cappedOptions);
+        var stayStrategic4K = ZoomLodEvaluator.Evaluate(ZoomLodTier.Strategic, 0.35f, 32f, 2160f, options: cappedOptions);
+        var exitStrategic4K = ZoomLodEvaluator.Evaluate(ZoomLodTier.Strategic, 0.38f, 32f, 2160f, options: cappedOptions);
+        var midZoom4KStillSharp = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.45f, 32f, 2160f, options: cappedOptions);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(snap1080.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(snap1080Scaled.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(snap1440.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(snap1600.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(snap4K.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(stayStrategic4K.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(exitStrategic4K.Tier, Is.EqualTo(ZoomLodTier.Medium));
+            Assert.That(midZoom4KStillSharp.Tier, Is.EqualTo(ZoomLodTier.Close));
         });
     }
 }

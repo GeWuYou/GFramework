@@ -66,11 +66,15 @@ public static class ZoomLodEvaluator
             : opt.ReferenceViewportHeightPx;
         var heightRatio = safeHeight / opt.ReferenceViewportHeightPx;
         var effectiveZoom = safeZoom * heightRatio;
+        var strategicHeightRatio = opt.MaxStrategicHeightRatio > 0f
+            ? MathF.Min(heightRatio, opt.MaxStrategicHeightRatio)
+            : heightRatio;
+        var strategicEffectiveZoom = safeZoom * strategicHeightRatio;
         var unitScreenPx = safeZoom * safeUnit * heightRatio;
 
         var bias = ResolveTotalBias(safeMode, underFramePressure, opt);
         var (t01, t12, t23) = ResolveOrderedThresholds(opt, bias);
-        var nextTier = ResolveTierWithHysteresis(safePrevious, effectiveZoom, t01, t12, t23, opt.HysteresisMargin);
+        var nextTier = ResolveTierWithHysteresis(safePrevious, effectiveZoom, strategicEffectiveZoom, t01, t12, t23, opt.HysteresisMargin);
 
         return new ZoomLodSnapshot(
             nextTier,
@@ -106,6 +110,7 @@ public static class ZoomLodEvaluator
     private static ZoomLodTier ResolveTierWithHysteresis(
         ZoomLodTier previousTier,
         float effectiveZoom,
+        float strategicEffectiveZoom,
         float t01,
         float t12,
         float t23,
@@ -113,11 +118,18 @@ public static class ZoomLodEvaluator
     {
         var tier = previousTier;
 
+        // 当战略概览档位启用受限高度倍率且已跌破战略边界时，允许高分屏从任意较近档位一步直达战略概览。
+        if (tier < ZoomLodTier.Strategic && strategicEffectiveZoom < t23 - hysteresis)
+        {
+            return ZoomLodTier.Strategic;
+        }
+
         // 缩小视野（缩放倍率下降）时要求跌破「阈值 - 滞回」，支持大幅跳变缩放一步直达目标档位。
         while (tier < ZoomLodTier.Strategic)
         {
             var boundary = GetLowerBoundary(tier, t01, t12, t23);
-            if (effectiveZoom < boundary - hysteresis)
+            var probeZoom = tier == ZoomLodTier.Far ? strategicEffectiveZoom : effectiveZoom;
+            if (probeZoom < boundary - hysteresis)
             {
                 tier++;
                 continue;
@@ -130,7 +142,8 @@ public static class ZoomLodEvaluator
         while (tier > ZoomLodTier.Close)
         {
             var boundary = GetUpperBoundary(tier, t01, t12, t23);
-            if (effectiveZoom > boundary + hysteresis)
+            var probeZoom = tier == ZoomLodTier.Strategic ? strategicEffectiveZoom : effectiveZoom;
+            if (probeZoom > boundary + hysteresis)
             {
                 tier--;
                 continue;
