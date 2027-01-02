@@ -168,7 +168,13 @@ public static partial class ReflectionGateContractAssert
             return true;
         }
 
-        if (source[index] == '"' || (source[index] == '$' && index + 1 < source.Length && source[index + 1] == '"'))
+        if (source[index] == '$' && index + 1 < source.Length && source[index + 1] == '"')
+        {
+            MaskInterpolatedQuotedString(source, buffer, ref index);
+            return true;
+        }
+
+        if (source[index] == '"')
         {
             MaskQuotedLiteral(source, buffer, ref index, delimiter: '"');
             return true;
@@ -191,6 +197,7 @@ public static partial class ReflectionGateContractAssert
             probe++;
         }
 
+        var dollarCount = probe - index;
         var quoteStart = probe;
         while (probe < source.Length && source[probe] == '"')
         {
@@ -208,6 +215,20 @@ public static partial class ReflectionGateContractAssert
             buffer[index++] = ' ';
         }
 
+        if (dollarCount == 0)
+        {
+            MaskPlainRawStringBody(source, buffer, ref index, quoteCount);
+        }
+        else
+        {
+            MaskInterpolatedRawStringBody(source, buffer, ref index, quoteCount, dollarCount);
+        }
+
+        return true;
+    }
+
+    private static void MaskPlainRawStringBody(string source, char[] buffer, ref int index, int quoteCount)
+    {
         var consecutiveQuotes = 0;
         while (index < source.Length)
         {
@@ -219,8 +240,38 @@ public static partial class ReflectionGateContractAssert
                 break;
             }
         }
+    }
 
-        return true;
+    private static void MaskInterpolatedRawStringBody(
+        string source,
+        char[] buffer,
+        ref int index,
+        int quoteCount,
+        int dollarCount)
+    {
+        while (index < source.Length)
+        {
+            if (HasConsecutiveChars(source, index, '"', quoteCount))
+            {
+                MaskCountSpaces(source, buffer, ref index, quoteCount);
+                break;
+            }
+
+            if (source[index] == '{')
+            {
+                var braceRun = CountConsecutiveChars(source, index, '{');
+                MaskCountSpaces(source, buffer, ref index, braceRun);
+                if (braceRun >= dollarCount)
+                {
+                    ScanInterpolationHole(source, buffer, ref index, dollarCount);
+                }
+
+                continue;
+            }
+
+            buffer[index] = PreserveLineBreakOrSpace(source[index]);
+            index++;
+        }
     }
 
     private static bool TryMaskVerbatimString(string source, char[] buffer, ref int index)
@@ -231,17 +282,14 @@ public static partial class ReflectionGateContractAssert
             return false;
         }
 
-        for (var k = 0; k < prefixLen; k++)
-        {
-            buffer[index++] = ' ';
-        }
-
+        var isInterpolated = prefixLen == 3;
+        MaskCountSpaces(source, buffer, ref index, prefixLen);
         while (index < source.Length)
         {
             var ch = source[index];
-            buffer[index++] = PreserveLineBreakOrSpace(ch);
             if (ch == '"')
             {
+                buffer[index++] = ' ';
                 if (index < source.Length && source[index] == '"')
                 {
                     buffer[index++] = ' ';
@@ -250,6 +298,13 @@ public static partial class ReflectionGateContractAssert
 
                 break;
             }
+
+            if (isInterpolated && TryHandleSingleDollarBrace(source, buffer, ref index))
+            {
+                continue;
+            }
+
+            buffer[index++] = PreserveLineBreakOrSpace(ch);
         }
 
         return true;
@@ -272,13 +327,190 @@ public static partial class ReflectionGateContractAssert
         return 0;
     }
 
-    private static void MaskQuotedLiteral(string source, char[] buffer, ref int index, char delimiter)
+    private static void MaskInterpolatedQuotedString(string source, char[] buffer, ref int index)
     {
-        if (source[index] == '$')
+        buffer[index++] = ' ';
+        buffer[index++] = ' ';
+        while (index < source.Length)
         {
+            var ch = source[index];
+            if (ch == '\\' && index + 1 < source.Length)
+            {
+                buffer[index++] = ' ';
+                buffer[index] = PreserveLineBreakOrSpace(source[index]);
+                index++;
+                continue;
+            }
+
+            if (ch is '\r' or '\n')
+            {
+                buffer[index++] = ch;
+                break;
+            }
+
+            if (ch == '"')
+            {
+                buffer[index++] = ' ';
+                break;
+            }
+
+            if (TryHandleSingleDollarBrace(source, buffer, ref index))
+            {
+                continue;
+            }
+
             buffer[index++] = ' ';
         }
+    }
 
+    private static bool TryHandleSingleDollarBrace(string source, char[] buffer, ref int index)
+    {
+        var ch = source[index];
+        if (ch == '{')
+        {
+            buffer[index++] = ' ';
+            if (index < source.Length && source[index] == '{')
+            {
+                buffer[index++] = ' ';
+                return true;
+            }
+
+            ScanInterpolationHole(source, buffer, ref index, closingBraceCount: 1);
+            return true;
+        }
+
+        if (ch == '}' && index + 1 < source.Length && source[index + 1] == '}')
+        {
+            buffer[index++] = ' ';
+            buffer[index++] = ' ';
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void ScanInterpolationHole(string source, char[] buffer, ref int index, int closingBraceCount)
+    {
+        var braceDepth = 0;
+        var parenDepth = 0;
+        var bracketDepth = 0;
+
+        while (index < source.Length)
+        {
+            if (TryMaskComment(source, buffer, ref index) || TryMaskStringOrChar(source, buffer, ref index))
+            {
+                continue;
+            }
+
+            var ch = source[index];
+            if (ch == ':' && braceDepth == 0 && parenDepth == 0 && bracketDepth == 0)
+            {
+                if (index + 1 < source.Length && source[index + 1] == ':')
+                {
+                    buffer[index++] = ':';
+                    buffer[index++] = ':';
+                    continue;
+                }
+
+                MaskInterpolationFormatSpecifier(source, buffer, ref index, closingBraceCount);
+                return;
+            }
+
+            if (ch == '}' && braceDepth == 0 && HasConsecutiveChars(source, index, '}', closingBraceCount))
+            {
+                MaskCountSpaces(source, buffer, ref index, closingBraceCount);
+                return;
+            }
+
+            UpdateDelimiterDepth(ch, ref braceDepth, ref parenDepth, ref bracketDepth);
+            buffer[index++] = ch;
+        }
+    }
+
+    private static void MaskInterpolationFormatSpecifier(
+        string source,
+        char[] buffer,
+        ref int index,
+        int closingBraceCount)
+    {
+        while (index < source.Length)
+        {
+            if (HasConsecutiveChars(source, index, '}', closingBraceCount))
+            {
+                MaskCountSpaces(source, buffer, ref index, closingBraceCount);
+                return;
+            }
+
+            buffer[index] = PreserveLineBreakOrSpace(source[index]);
+            index++;
+        }
+    }
+
+    private static void UpdateDelimiterDepth(char ch, ref int braceDepth, ref int parenDepth, ref int bracketDepth)
+    {
+        switch (ch)
+        {
+            case '{':
+                braceDepth++;
+                break;
+            case '}':
+                braceDepth = Math.Max(0, braceDepth - 1);
+                break;
+            case '(':
+                parenDepth++;
+                break;
+            case ')':
+                parenDepth = Math.Max(0, parenDepth - 1);
+                break;
+            case '[':
+                bracketDepth++;
+                break;
+            case ']':
+                bracketDepth = Math.Max(0, bracketDepth - 1);
+                break;
+        }
+    }
+
+    private static bool HasConsecutiveChars(string source, int index, char expected, int count)
+    {
+        if (index + count > source.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            if (source[index + i] != expected)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int CountConsecutiveChars(string source, int index, char expected)
+    {
+        var count = 0;
+        while (index + count < source.Length && source[index + count] == expected)
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static void MaskCountSpaces(string source, char[] buffer, ref int index, int count)
+    {
+        for (var i = 0; i < count && index < source.Length; i++)
+        {
+            buffer[index] = PreserveLineBreakOrSpace(source[index]);
+            index++;
+        }
+    }
+
+    private static void MaskQuotedLiteral(string source, char[] buffer, ref int index, char delimiter)
+    {
         buffer[index++] = ' ';
         while (index < source.Length)
         {

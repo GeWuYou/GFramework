@@ -153,7 +153,7 @@ public sealed partial class AudioManifestGenerator
             return false;
         }
 
-        value = prop.RawText!.Trim();
+        value = prop.RawText!;
         return true;
     }
 

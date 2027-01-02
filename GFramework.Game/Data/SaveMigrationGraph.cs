@@ -270,13 +270,22 @@ public sealed class SaveMigrationGraph
             throw new InvalidOperationException("Migration source data cannot be null.");
         }
 
+        var expectedVersion = workingBlock.Version;
         for (var i = 0; i < path.Count; i++)
         {
-            if (path[i] is null || path[i].ConvertInPlace is null)
+            var step = path[i];
+            if (step is null || step.ConvertInPlace is null)
             {
                 throw new InvalidOperationException(
                     "ConvertInPlace requires all planned steps to be synchronous in-place migrations.");
             }
+
+            if (expectedVersion != step.FromVersion)
+            {
+                throw new InvalidOperationException("Migration source version changed.");
+            }
+
+            expectedVersion = step.ToVersion;
         }
 
         for (var i = 0; i < path.Count; i++)

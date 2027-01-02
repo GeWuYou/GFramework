@@ -21,7 +21,7 @@ namespace GFramework.Analyzers.Lifecycle;
 ///     control signals (such as <c>_button.Pressed +=</c>) are never flagged.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnalyzer
+public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
@@ -84,26 +84,27 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
     {
         var owningMethod = blockContext.OwningSymbol as IMethodSymbol;
         var blockSubscriptions = new ConcurrentBag<PendingSubscription>();
-        var viewportOrTreeLocals = new ConcurrentDictionary<ILocalSymbol, byte>(SymbolEqualityComparer.Default);
+        var blockUnsubscriptions = new ConcurrentBag<PendingUnsubscription>();
+        var localReceivers = new ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding>(SymbolEqualityComparer.Default);
 
         blockContext.RegisterOperationAction(
             ctx => TrackFieldInitializer(ctx, state),
             OperationKind.FieldInitializer);
 
         blockContext.RegisterOperationAction(
-            ctx => TrackLocalViewportOrTreeInit(ctx, symbols, viewportOrTreeLocals),
+            ctx => TrackLocalReceiverInit(ctx, symbols, localReceivers),
             OperationKind.VariableDeclarator);
 
         blockContext.RegisterOperationAction(
-            ctx => TrackPatternViewportOrTreeInit(ctx, symbols, viewportOrTreeLocals),
+            ctx => TrackPatternReceiverInit(ctx, symbols, localReceivers),
             OperationKind.DeclarationPattern);
 
         blockContext.RegisterOperationAction(
-            ctx => TrackAssignment(ctx, state, symbols, viewportOrTreeLocals),
+            ctx => TrackAssignment(ctx, state, symbols, localReceivers),
             OperationKind.SimpleAssignment);
 
         blockContext.RegisterOperationAction(
-            ctx => TrackEventAssignment(ctx, owningMethod, state, symbols, generatedTreeCache, blockSubscriptions),
+            ctx => TrackEventAssignment(ctx, owningMethod, symbols, generatedTreeCache, blockSubscriptions, blockUnsubscriptions),
             OperationKind.EventAssignment);
 
         if (owningMethod is not null)
@@ -114,7 +115,7 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         }
 
         blockContext.RegisterOperationBlockEndAction(_ =>
-            FinalizeBlockSubscriptions(state, blockSubscriptions, viewportOrTreeLocals, symbols));
+            FinalizeBlockEvents(state, blockSubscriptions, blockUnsubscriptions, localReceivers, symbols));
     }
 
     private static void TrackFieldInitializer(
@@ -134,28 +135,30 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         }
     }
 
-    private static void TrackLocalViewportOrTreeInit(
+    private static void TrackLocalReceiverInit(
         OperationAnalysisContext context,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals)
+        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
     {
         if (context.Operation is IVariableDeclaratorOperation { Initializer.Value: { } value } declarator
-            && IsViewportOrTreeAcquisition(value, symbols))
+            && TryCreateLocalReceiverBinding(value, symbols, out var binding)
+            && binding is not null)
         {
-            viewportOrTreeLocals.TryAdd(declarator.Symbol, 0);
+            localReceivers.TryAdd(declarator.Symbol, binding);
         }
     }
 
-    private static void TrackPatternViewportOrTreeInit(
+    private static void TrackPatternReceiverInit(
         OperationAnalysisContext context,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals)
+        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
     {
         if (context.Operation is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } pattern
             && pattern.Parent is IIsPatternOperation isPattern
-            && IsViewportOrTreeAcquisition(isPattern.Value, symbols))
+            && TryCreateLocalReceiverBinding(isPattern.Value, symbols, out var binding)
+            && binding is not null)
         {
-            viewportOrTreeLocals.TryAdd(local, 0);
+            localReceivers.TryAdd(local, binding);
         }
     }
 
@@ -163,7 +166,7 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         OperationAnalysisContext context,
         NodeTypeSubscriptionState state,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals)
+        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
     {
         if (context.Operation is not ISimpleAssignmentOperation assignment)
         {
@@ -171,15 +174,25 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         }
 
         if (assignment.Target is ILocalReferenceOperation localRef
-            && IsViewportOrTreeAcquisition(assignment.Value, symbols))
+            && TryCreateLocalReceiverBinding(assignment.Value, symbols, out var binding)
+            && binding is not null)
         {
-            viewportOrTreeLocals.TryAdd(localRef.Local, 0);
+            localReceivers.TryAdd(localRef.Local, binding);
+            return;
         }
-        else if (assignment.Target is IFieldReferenceOperation fieldRef
-                 && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, state.NodeType)
-                 && UnwrapConversions(assignment.Value) is IObjectCreationOperation)
+
+        if (assignment.Target is IFieldReferenceOperation fieldRef
+            && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, state.NodeType))
         {
-            state.SelfInstantiatedFields.TryAdd(fieldRef.Field, 0);
+            var value = UnwrapConversions(assignment.Value);
+            if (value is IObjectCreationOperation)
+            {
+                state.SelfInstantiatedFields.TryAdd(fieldRef.Field, 0);
+            }
+            else if (value is IParameterReferenceOperation paramRef)
+            {
+                state.ParameterFieldAliases.TryAdd(paramRef.Parameter, fieldRef.Field.OriginalDefinition);
+            }
         }
     }
 
@@ -203,10 +216,10 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
     private static void TrackEventAssignment(
         OperationAnalysisContext context,
         IMethodSymbol? owningMethod,
-        NodeTypeSubscriptionState state,
         ExternalEventSymbols symbols,
         ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
-        ConcurrentBag<PendingSubscription> blockSubscriptions)
+        ConcurrentBag<PendingSubscription> blockSubscriptions,
+        ConcurrentBag<PendingUnsubscription> blockUnsubscriptions)
     {
         if (context.Operation is not IEventAssignmentOperation eventAssignment
             || eventAssignment.EventReference is not IEventReferenceOperation eventRef)
@@ -217,7 +230,13 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         var originalEvent = eventRef.Event.OriginalDefinition;
         if (!eventAssignment.Adds)
         {
-            RecordUnsubscription(eventAssignment, owningMethod, originalEvent, state, symbols);
+            var inScopeCallback = IsInsideScopeCallback(eventAssignment, symbols, allowAddAction: true);
+            blockUnsubscriptions.Add(new PendingUnsubscription(
+                eventAssignment,
+                eventRef,
+                originalEvent,
+                owningMethod?.OriginalDefinition,
+                inScopeCallback));
             return;
         }
 
@@ -239,199 +258,55 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         blockSubscriptions.Add(new PendingSubscription(eventAssignment, eventRef, originalEvent));
     }
 
-    private static void RecordUnsubscription(
-        IEventAssignmentOperation eventAssignment,
-        IMethodSymbol? owningMethod,
-        IEventSymbol originalEvent,
-        NodeTypeSubscriptionState state,
-        ExternalEventSymbols symbols)
-    {
-        if (IsInsideScopeCallback(eventAssignment, symbols, allowAddAction: true))
-        {
-            state.ScopeUnsubscribedEvents.TryAdd(originalEvent, 0);
-            return;
-        }
-
-        if (owningMethod is not null)
-        {
-            state.MethodUnsubscriptions.Add((owningMethod.OriginalDefinition, originalEvent));
-        }
-    }
-
-    private static void FinalizeBlockSubscriptions(
+    private static void FinalizeBlockEvents(
         NodeTypeSubscriptionState state,
         ConcurrentBag<PendingSubscription> blockSubscriptions,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals,
+        ConcurrentBag<PendingUnsubscription> blockUnsubscriptions,
+        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
         ExternalEventSymbols symbols)
     {
         foreach (var pending in blockSubscriptions)
         {
-            if (TryClassifyExternalSubscription(pending.EventReference, viewportOrTreeLocals, symbols, out var fieldSymbol))
+            if (TryClassifyExternalSubscription(
+                    pending.EventReference,
+                    localReceivers,
+                    symbols,
+                    out var receiverKind,
+                    out var receiverSymbol,
+                    out var fieldSymbol))
             {
-                var displayName = FormatEventName(pending.EventReference.Event);
+                var (handlerKind, handlerSymbol) = ResolveHandler(pending.EventAssignment.HandlerValue);
+                var key = new EventSubscriptionKey(
+                    pending.OriginalEvent,
+                    receiverKind,
+                    receiverSymbol,
+                    handlerKind,
+                    handlerSymbol);
                 state.CandidateSubscriptions.Add(new TrackedSubscription(
                     pending.EventAssignment.Syntax.GetLocation(),
-                    pending.OriginalEvent,
-                    displayName,
+                    key,
+                    FormatEventName(pending.EventReference.Event),
                     fieldSymbol));
             }
         }
-    }
 
-    private static bool TryClassifyExternalSubscription(
-        IEventReferenceOperation eventRef,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals,
-        ExternalEventSymbols symbols,
-        out IFieldSymbol? concreteFieldSymbol)
-    {
-        concreteFieldSymbol = null;
-        if (eventRef.Event.IsStatic)
+        foreach (var unsub in blockUnsubscriptions)
         {
-            return true;
-        }
-
-        var instance = UnwrapInstanceOperation(eventRef.Instance);
-        if (instance is null || instance is IInstanceReferenceOperation)
-        {
-            return false;
-        }
-
-        if (IsViewportOrTreeReceiver(instance, viewportOrTreeLocals, symbols))
-        {
-            return true;
-        }
-
-        return IsInjectedExternalServiceReceiver(instance, symbols, out concreteFieldSymbol);
-    }
-
-    private static bool IsViewportOrTreeReceiver(
-        IOperation instance,
-        ConcurrentDictionary<ILocalSymbol, byte> viewportOrTreeLocals,
-        ExternalEventSymbols symbols)
-    {
-        if (IsViewportOrTreeAcquisition(instance, symbols))
-        {
-            return true;
-        }
-
-        if (instance is ILocalReferenceOperation localRef && viewportOrTreeLocals.ContainsKey(localRef.Local))
-        {
-            return true;
-        }
-
-        return symbols.GodotSceneTreeType is not null
-               && SymbolAnalysisHelper.DerivesFromOrImplements(instance.Type, symbols.GodotSceneTreeType);
-    }
-
-    private static bool IsViewportOrTreeAcquisition(IOperation operation, ExternalEventSymbols symbols)
-    {
-        var current = UnwrapInstanceOperation(operation);
-        if (current is not IInvocationOperation invocation)
-        {
-            return false;
-        }
-
-        var method = invocation.TargetMethod;
-        if (!string.Equals(method.Name, "GetViewport", StringComparison.Ordinal)
-            && !string.Equals(method.Name, "GetTree", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return SymbolAnalysisHelper.DerivesFromOrImplements(
-            method.OriginalDefinition.ContainingType,
-            symbols.GodotNodeType);
-    }
-
-    private static bool IsInjectedExternalServiceReceiver(
-        IOperation instance,
-        ExternalEventSymbols symbols,
-        out IFieldSymbol? concreteFieldSymbol)
-    {
-        concreteFieldSymbol = null;
-        var receiverType = instance.Type;
-        if (receiverType is null)
-        {
-            return false;
-        }
-
-        // Never flag owned GodotObject / Node / Control / Tween / Resource signals.
-        if (SymbolAnalysisHelper.DerivesFromOrImplements(receiverType, symbols.GodotObjectType)
-            || SymbolAnalysisHelper.DerivesFromOrImplements(receiverType, symbols.GodotNodeType))
-        {
-            return false;
-        }
-
-        if (instance is IParameterReferenceOperation paramRef)
-        {
-            return paramRef.Parameter.ContainingSymbol is not IMethodSymbol
-            {
-                MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction,
-            };
-        }
-
-        if (instance is IPropertyReferenceOperation propertyRef)
-        {
-            return receiverType.TypeKind == TypeKind.Interface || propertyRef.Property.IsStatic;
-        }
-
-        if (instance is IFieldReferenceOperation fieldRef)
-        {
-            if (receiverType.TypeKind == TypeKind.Interface)
-            {
-                return true;
-            }
-
-            concreteFieldSymbol = fieldRef.Field;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsInsideScopeCallback(
-        IOperation operation,
-        ExternalEventSymbols symbols,
-        bool allowAddAction)
-    {
-        for (var current = operation.Parent; current is not null; current = current.Parent)
-        {
-            if (current is not IAnonymousFunctionOperation)
+            var key = BuildUnsubscriptionKey(unsub, localReceivers, symbols);
+            if (!key.IsMatchable)
             {
                 continue;
             }
 
-            var outer = current.Parent;
-            while (outer is IDelegateCreationOperation or IConversionOperation or IArgumentOperation)
+            if (unsub.InScopeCallback)
             {
-                outer = outer.Parent;
+                state.ScopeUnsubscribedKeys.TryAdd(key, 0);
             }
-
-            if (outer is IInvocationOperation invocation && IsUiSubscriptionScopeMethod(invocation.TargetMethod, symbols, allowAddAction))
+            else if (unsub.OwningMethod is not null)
             {
-                return true;
+                state.MethodUnsubscriptions.Add((unsub.OwningMethod, key));
             }
         }
-
-        return false;
-    }
-
-    private static bool IsUiSubscriptionScopeMethod(
-        IMethodSymbol method,
-        ExternalEventSymbols symbols,
-        bool allowAddAction)
-    {
-        var containingType = method.OriginalDefinition.ContainingType;
-        var isScopeType = (symbols.UiSubscriptionScopeType is not null
-                           && SymbolEqualityComparer.Default.Equals(containingType, symbols.UiSubscriptionScopeType))
-                          || string.Equals(containingType?.Name, "UiSubscriptionScope", StringComparison.Ordinal);
-        if (!isScopeType)
-        {
-            return false;
-        }
-
-        return method.Name.StartsWith("AddRebindable", StringComparison.Ordinal)
-               || (allowAddAction && string.Equals(method.Name, "AddAction", StringComparison.Ordinal));
     }
 
     private static void ReportLeakedSubscriptions(
@@ -443,7 +318,7 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
             return;
         }
 
-        var unsubscribedEvents = BuildSafeUnsubscribedEvents(state);
+        var unsubscribedKeys = BuildSafeUnsubscribedKeys(state);
         foreach (var candidate in state.CandidateSubscriptions)
         {
             if (candidate.ConcreteFieldSymbol is not null
@@ -452,7 +327,8 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
                 continue;
             }
 
-            if (unsubscribedEvents.Contains(candidate.OriginalEvent))
+            var canonicalKey = CanonicalizeSubscriptionKey(candidate.Key, state);
+            if (canonicalKey.IsMatchable && unsubscribedKeys.Contains(canonicalKey))
             {
                 continue;
             }
@@ -465,20 +341,20 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         }
     }
 
-    private static HashSet<IEventSymbol> BuildSafeUnsubscribedEvents(NodeTypeSubscriptionState state)
+    private static HashSet<EventSubscriptionKey> BuildSafeUnsubscribedKeys(NodeTypeSubscriptionState state)
     {
-        var result = new HashSet<IEventSymbol>(SymbolEqualityComparer.Default);
-        foreach (var entry in state.ScopeUnsubscribedEvents)
+        var result = new HashSet<EventSubscriptionKey>();
+        foreach (var entry in state.ScopeUnsubscribedKeys)
         {
-            result.Add(entry.Key);
+            result.Add(CanonicalizeSubscriptionKey(entry.Key, state));
         }
 
         var teardownMethods = CollectReachableTeardownMethods(state);
-        foreach (var (method, eventOriginal) in state.MethodUnsubscriptions)
+        foreach (var (method, key) in state.MethodUnsubscriptions)
         {
             if (teardownMethods.Contains(method))
             {
-                result.Add(eventOriginal);
+                result.Add(CanonicalizeSubscriptionKey(key, state));
             }
         }
 
@@ -534,130 +410,5 @@ public sealed class GodotExternalEventSubscriptionLeakAnalyzer : DiagnosticAnaly
         }
 
         return visited;
-    }
-
-    private static IOperation? UnwrapInstanceOperation(IOperation? operation)
-    {
-        var current = operation;
-        while (current is not null)
-        {
-            if (current is IConversionOperation conversion)
-            {
-                current = conversion.Operand;
-                continue;
-            }
-
-            if (current is IConditionalAccessInstanceOperation conditionalInstance)
-            {
-                current = TryGetConditionalAccessReceiver(conditionalInstance);
-                continue;
-            }
-
-            return current;
-        }
-
-        return null;
-    }
-
-    private static IOperation? TryGetConditionalAccessReceiver(IConditionalAccessInstanceOperation instance)
-    {
-        IOperation child = instance;
-        for (var parent = instance.Parent; parent is not null; child = parent, parent = parent.Parent)
-        {
-            if (parent is IConditionalAccessOperation conditionalAccess
-                && !ReferenceEquals(child, conditionalAccess.Operation))
-            {
-                return conditionalAccess.Operation;
-            }
-        }
-
-        return null;
-    }
-
-    private static IOperation UnwrapConversions(IOperation operation)
-    {
-        var current = operation;
-        while (current is IConversionOperation conversion)
-        {
-            current = conversion.Operand;
-        }
-
-        return current;
-    }
-
-    private static string FormatEventName(IEventSymbol eventSymbol)
-    {
-        return eventSymbol.ContainingType is null
-            ? eventSymbol.Name
-            : string.Concat(eventSymbol.ContainingType.Name, ".", eventSymbol.Name);
-    }
-
-    private readonly struct PendingSubscription(
-        IEventAssignmentOperation eventAssignment,
-        IEventReferenceOperation eventReference,
-        IEventSymbol originalEvent)
-    {
-        public IEventAssignmentOperation EventAssignment { get; } = eventAssignment;
-
-        public IEventReferenceOperation EventReference { get; } = eventReference;
-
-        public IEventSymbol OriginalEvent { get; } = originalEvent;
-    }
-
-    private readonly struct TrackedSubscription(
-        Location location,
-        IEventSymbol originalEvent,
-        string eventDisplayName,
-        IFieldSymbol? concreteFieldSymbol)
-    {
-        public Location Location { get; } = location;
-
-        public IEventSymbol OriginalEvent { get; } = originalEvent;
-
-        public string EventDisplayName { get; } = eventDisplayName;
-
-        public IFieldSymbol? ConcreteFieldSymbol { get; } = concreteFieldSymbol;
-    }
-
-    private sealed class NodeTypeSubscriptionState(INamedTypeSymbol nodeType)
-    {
-        public INamedTypeSymbol NodeType { get; } = nodeType;
-
-        public ConcurrentBag<TrackedSubscription> CandidateSubscriptions { get; } = [];
-
-        public ConcurrentBag<(IMethodSymbol Method, IEventSymbol EventOriginal)> MethodUnsubscriptions { get; } = [];
-
-        public ConcurrentDictionary<IEventSymbol, byte> ScopeUnsubscribedEvents
-        {
-            get;
-        } = new(SymbolEqualityComparer.Default);
-
-        public ConcurrentBag<(IMethodSymbol Caller, IMethodSymbol Callee)> SameTypeCalls { get; } = [];
-
-        public ConcurrentDictionary<IFieldSymbol, byte> SelfInstantiatedFields
-        {
-            get;
-        } = new(SymbolEqualityComparer.Default);
-    }
-
-    private readonly struct ExternalEventSymbols(
-        INamedTypeSymbol? godotNodeType,
-        INamedTypeSymbol? godotObjectType,
-        INamedTypeSymbol? godotSceneTreeType,
-        INamedTypeSymbol? uiSubscriptionScopeType)
-    {
-        public INamedTypeSymbol? GodotNodeType { get; } = godotNodeType;
-
-        public INamedTypeSymbol? GodotObjectType { get; } = godotObjectType;
-
-        public INamedTypeSymbol? GodotSceneTreeType { get; } = godotSceneTreeType;
-
-        public INamedTypeSymbol? UiSubscriptionScopeType { get; } = uiSubscriptionScopeType;
-
-        public static ExternalEventSymbols Create(Compilation compilation) => new(
-            compilation.GetTypeByMetadataName("Godot.Node"),
-            compilation.GetTypeByMetadataName("Godot.GodotObject"),
-            compilation.GetTypeByMetadataName("Godot.SceneTree"),
-            compilation.GetTypeByMetadataName("GFramework.Godot.UI.UiSubscriptionScope"));
     }
 }

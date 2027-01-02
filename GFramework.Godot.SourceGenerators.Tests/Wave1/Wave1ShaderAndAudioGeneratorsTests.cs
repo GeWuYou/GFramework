@@ -249,6 +249,41 @@ public sealed class Wave1ShaderAndAudioGeneratorsTests
     }
 
     /// <summary>
+    ///     验证含首尾空白的原始音频标识保留未裁剪常量值以与运行期 <c>AudioCueCatalog</c> 精确查找一致，
+    ///     仅对生成的 C# 成员标识符执行归一化。
+    /// </summary>
+    [Test]
+    public void AudioManifestGenerator_ShouldPreserveVerbatimRawCueIdWhileSanitizingIdentifier()
+    {
+        const string paddedManifest = """
+            {
+              "schemaVersion": 1,
+              "cues": [
+                { "cueId": " ui.click " }
+              ],
+              "bgm": [
+                { "trackId": " bgm.menu " }
+              ]
+            }
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<AudioManifestGenerator>(
+            [("Empty.cs", "namespace SampleConsumer { public sealed class Empty { } }")],
+            [("audio/padded_audio_manifest.json", paddedManifest)],
+            out var outputCompilation);
+
+        var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result)["GFramework_Godot_Generated_AudioCues.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(GetCompileErrors(outputCompilation), Is.Empty);
+            Assert.That(generated, Does.Contain("public const string UiClick = \" ui.click \";"));
+            Assert.That(generated, Does.Contain("public const string BgmMenu = \" bgm.menu \";"));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="AudioManifestGenerator" /> 严格过滤非音频清单 JSON（规则表、美术清单及缺少
     ///     <c>schemaVersion</c> 或 <c>cues</c>/<c>bgm</c>/<c>ambient</c> 字段的文件），不产生任何误扫输出或诊断。
     /// </summary>

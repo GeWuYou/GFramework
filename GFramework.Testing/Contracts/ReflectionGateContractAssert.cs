@@ -285,7 +285,11 @@ public static partial class ReflectionGateContractAssert
     {
         foreach (Match match in JsonSerializerCallRegex.Matches(masked))
         {
-            var openParenIndex = match.Index + match.Length - 1;
+            if (!TryFindInvocationOpenParen(masked, match.Index + match.Length, out var openParenIndex))
+            {
+                continue;
+            }
+
             var argsSlice = ExtractBalancedParenthesisContent(masked, openParenIndex);
             var arguments = SplitTopLevelArguments(argsSlice);
             if (HasExplicitJsonMetadataArgument(arguments, jsonMarkers))
@@ -293,15 +297,63 @@ public static partial class ReflectionGateContractAssert
                 continue;
             }
 
+            var matchedCall = masked.Substring(match.Index, openParenIndex - match.Index + 1).Trim();
             TryAddViolation(
                 violations,
                 options,
                 ReflectionGateOptions.ReflectionJsonRuleId,
                 relativePath,
                 GetLineNumber(masked, match.Index),
-                match.Value.Trim(),
+                matchedCall,
                 "Pass a source-generated JsonTypeInfo<T> or JsonSerializerContext to JsonSerializer calls to avoid reflection fallback.");
         }
+    }
+
+    private static bool TryFindInvocationOpenParen(string text, int afterMethodName, out int openParenIndex)
+    {
+        var pos = SkipWhitespace(text, afterMethodName);
+        if (pos < text.Length && text[pos] == '<')
+        {
+            var angleDepth = 0;
+            while (pos < text.Length)
+            {
+                var ch = text[pos++];
+                if (ch == '<')
+                {
+                    angleDepth++;
+                }
+                else if (ch == '>')
+                {
+                    angleDepth--;
+                    if (angleDepth == 0)
+                    {
+                        break;
+                    }
+                }
+                else if (ch == ';')
+                {
+                    openParenIndex = -1;
+                    return false;
+                }
+            }
+
+            if (angleDepth != 0)
+            {
+                openParenIndex = -1;
+                return false;
+            }
+
+            pos = SkipWhitespace(text, pos);
+        }
+
+        if (pos < text.Length && text[pos] == '(')
+        {
+            openParenIndex = pos;
+            return true;
+        }
+
+        openParenIndex = -1;
+        return false;
     }
 
     private static void ScanForbiddenNamespace(
@@ -466,7 +518,7 @@ public static partial class ReflectionGateContractAssert
     }
 
     [GeneratedRegex(
-        @"\bJsonSerializer\.(?:Serialize(?:Async|ToUtf8Bytes|ToNode|ToDocument|ToElement)?|Deserialize(?:Async|AsyncEnumerable)?)(?:\s*<[^<>()]+>)?\s*\(",
+        @"\bJsonSerializer\.(?:Serialize(?:Async|ToUtf8Bytes|ToNode|ToDocument|ToElement)?|Deserialize(?:Async|AsyncEnumerable)?)\b",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex JsonSerializerCallRegex

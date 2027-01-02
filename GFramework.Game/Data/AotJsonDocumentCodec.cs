@@ -1,6 +1,7 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json.Serialization.Metadata;
 using GFramework.Game.Abstractions.Data;
@@ -53,6 +54,8 @@ public static class AotJsonDocumentCodec
         ArgumentException.ThrowIfNullOrWhiteSpace(versionProperty);
 
         var trimmedVersionProperty = versionProperty.Trim();
+        var versionPropertyUtf8 = Encoding.UTF8.GetBytes(trimmedVersionProperty);
+        var isAsciiVersionProperty = Ascii.IsValid(trimmedVersionProperty);
         var versionCheck = isCompatibleVersion ?? (version => version == currentVersion);
         var readerOptions = new JsonReaderOptions
         {
@@ -77,6 +80,8 @@ public static class AotJsonDocumentCodec
                 typeInfo,
                 readerOptions,
                 trimmedVersionProperty,
+                versionPropertyUtf8,
+                isAsciiVersionProperty,
                 currentVersion,
                 versionCheck,
                 getVersion,
@@ -107,6 +112,8 @@ public static class AotJsonDocumentCodec
         JsonTypeInfo<T> typeInfo,
         JsonReaderOptions readerOptions,
         string versionProperty,
+        ReadOnlySpan<byte> versionPropertyUtf8,
+        bool isAsciiVersionProperty,
         int currentVersion,
         Func<int, bool> isCompatibleVersion,
         Func<T, int> getVersion,
@@ -122,6 +129,8 @@ public static class AotJsonDocumentCodec
             span,
             readerOptions,
             versionProperty,
+            versionPropertyUtf8,
+            isAsciiVersionProperty,
             currentVersion,
             isCompatibleVersion);
         if (precheckFailure is not null)
@@ -157,6 +166,8 @@ public static class AotJsonDocumentCodec
         ReadOnlySpan<byte> utf8,
         JsonReaderOptions readerOptions,
         string versionProperty,
+        ReadOnlySpan<byte> versionPropertyUtf8,
+        bool isAsciiVersionProperty,
         int currentVersion,
         Func<int, bool> isCompatibleVersion)
     {
@@ -175,10 +186,11 @@ public static class AotJsonDocumentCodec
                     continue;
                 }
 
-                var isVersionProperty = string.Equals(
-                    reader.GetString(),
+                var isVersionProperty = MatchesPropertyName(
+                    ref reader,
                     versionProperty,
-                    StringComparison.OrdinalIgnoreCase);
+                    versionPropertyUtf8,
+                    isAsciiVersionProperty);
                 if (!reader.Read())
                 {
                     break;
@@ -209,6 +221,30 @@ public static class AotJsonDocumentCodec
         {
             return DocumentParseResult.Corrupt<T>(ex.Message, ex);
         }
+    }
+
+    private static bool MatchesPropertyName(
+        ref Utf8JsonReader reader,
+        string expected,
+        ReadOnlySpan<byte> expectedUtf8,
+        bool isAsciiExpected)
+    {
+        if (isAsciiExpected && !reader.ValueIsEscaped && !reader.HasValueSequence)
+        {
+            return Ascii.EqualsIgnoreCase(reader.ValueSpan, expectedUtf8);
+        }
+
+        var rawByteLength = reader.HasValueSequence
+            ? (int)Math.Min(reader.ValueSequence.Length, int.MaxValue)
+            : reader.ValueSpan.Length;
+        if (rawByteLength <= 256)
+        {
+            Span<char> charBuffer = stackalloc char[256];
+            var written = reader.CopyString(charBuffer);
+            return charBuffer[..written].Equals(expected.AsSpan(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(reader.GetString(), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     private static DocumentParseResult<T> ValidateParsedDocument<T>(T document, Action<T>? validate)

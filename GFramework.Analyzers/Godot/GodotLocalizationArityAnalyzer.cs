@@ -168,40 +168,119 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         var hasPlural = pluralArg is not null
                         && TryResolveKeyArity(pluralArg.Value, arityIndex, out pluralKey, out pluralArity);
 
+        var countArg = FindArgumentByOrdinal(invocation, callShape.SecondKeyOrdinal + 1);
+        var constCount = 0L;
+        var hasConstCount = countArg is not null && TryReadConstantIntegral(countArg.Value, out constCount);
+
         if (hasSingular && hasPlural)
         {
-            var expected = Math.Max(singularArity, pluralArity);
-            if (suppliedCount != expected)
+            ValidateBothPluralKeys(
+                context,
+                invocation,
+                singularKey,
+                singularArity,
+                pluralKey,
+                pluralArity,
+                hasConstCount,
+                constCount,
+                suppliedCount);
+            return;
+        }
+
+        if (hasSingular && (!hasConstCount || constCount == 1) && suppliedCount < singularArity)
+        {
+            ReportArityMismatch(context, invocation, singularKey, singularArity, suppliedCount);
+        }
+        else if (hasPlural && (!hasConstCount || constCount != 1) && suppliedCount < pluralArity)
+        {
+            ReportArityMismatch(context, invocation, pluralKey, pluralArity, suppliedCount);
+        }
+    }
+
+    private static void ValidateBothPluralKeys(
+        OperationAnalysisContext context,
+        IInvocationOperation invocation,
+        string singularKey,
+        int singularArity,
+        string pluralKey,
+        int pluralArity,
+        bool hasConstCount,
+        long constCount,
+        int suppliedCount)
+    {
+        var maxArity = Math.Max(singularArity, pluralArity);
+        if (hasConstCount)
+        {
+            var selectedArity = constCount == 1 ? singularArity : pluralArity;
+            var selectedKey = constCount == 1 ? singularKey : pluralKey;
+            if (suppliedCount != selectedArity && suppliedCount != maxArity)
             {
-                var display = singularArity >= pluralArity ? singularKey : pluralKey;
-                context.ReportDiagnostic(Diagnostic.Create(
-                    AnalyzerDiagnostics.LocalizationFormatArityMismatch,
-                    invocation.Syntax.GetLocation(),
-                    display,
-                    expected,
-                    suppliedCount));
+                ReportArityMismatch(context, invocation, selectedKey, selectedArity, suppliedCount);
             }
 
             return;
         }
 
-        if (hasSingular && suppliedCount < singularArity)
+        if (suppliedCount != maxArity)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                AnalyzerDiagnostics.LocalizationFormatArityMismatch,
-                invocation.Syntax.GetLocation(),
-                singularKey,
-                singularArity,
-                suppliedCount));
+            var display = singularArity >= pluralArity ? singularKey : pluralKey;
+            ReportArityMismatch(context, invocation, display, maxArity, suppliedCount);
         }
-        else if (hasPlural && suppliedCount < pluralArity)
+    }
+
+    private static void ReportArityMismatch(
+        OperationAnalysisContext context,
+        IInvocationOperation invocation,
+        string keyDisplay,
+        int expectedArity,
+        int suppliedCount)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(
+            AnalyzerDiagnostics.LocalizationFormatArityMismatch,
+            invocation.Syntax.GetLocation(),
+            keyDisplay,
+            expectedArity,
+            suppliedCount));
+    }
+
+    private static bool TryReadConstantIntegral(IOperation operation, out long result)
+    {
+        var constant = operation.ConstantValue;
+        if (!constant.HasValue || constant.Value is null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                AnalyzerDiagnostics.LocalizationFormatArityMismatch,
-                invocation.Syntax.GetLocation(),
-                pluralKey,
-                pluralArity,
-                suppliedCount));
+            result = 0;
+            return false;
+        }
+
+        switch (constant.Value)
+        {
+            case long l:
+                result = l;
+                return true;
+            case int i:
+                result = i;
+                return true;
+            case short s:
+                result = s;
+                return true;
+            case sbyte sb:
+                result = sb;
+                return true;
+            case byte b:
+                result = b;
+                return true;
+            case ushort us:
+                result = us;
+                return true;
+            case uint ui:
+                result = ui;
+                return true;
+            case ulong ul when ul <= long.MaxValue:
+                result = (long)ul;
+                return true;
+            default:
+                result = 0;
+                return false;
         }
     }
 

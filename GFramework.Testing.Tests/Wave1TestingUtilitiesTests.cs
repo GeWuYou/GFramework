@@ -131,6 +131,64 @@ public sealed class Wave1TestingUtilitiesTests
     }
 
     /// <summary>
+    ///     验证嵌套泛型集合的 <c>JsonSerializer.*</c> 调用与插值字符串（常规、逐字与原始插值）内的可执行表达式均被准确捕获，
+    ///     同时普通字面量与转义双大括号保持零误报。
+    /// </summary>
+    [Test]
+    public void ReflectionGate_NestedGenericJsonAndInterpolatedExpressions_Should_BeScannedAccurately()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Text.Json;
+
+            namespace Sample.Domain;
+
+            public sealed class EdgeCaseService
+            {
+                public List<int>? ReadCollectionBad(string json) =>
+                    JsonSerializer.Deserialize<List<int>>(json);
+
+                public Dictionary<string, List<int>>? ReadNestedGood(string json, SampleJsonContext ctx) =>
+                    JsonSerializer.Deserialize(json, SampleJsonContext.Default.NestedMap);
+
+                public string FormatBad(object value) =>
+                    $"{JsonSerializer.Serialize(value)}";
+
+                public string FormatVerbatimBad(Type t) =>
+                    $@"{Activator.CreateInstance(t)}";
+
+                public string FormatRawBad(object value) =>
+                    $$'''prefix {{JsonSerializer.Serialize(value)}} {literal dynamic}''';
+
+                public string FormatEscapedSafe(int x) =>
+                    $"{{JsonSerializer.Serialize(x)}} {x:dynamic}";
+            }
+            """;
+
+        var normalizedSource = source.Replace("'''", "\"\"\"", StringComparison.Ordinal);
+        var report = ReflectionGateContractAssert.EvaluateSource("Domain/EdgeCaseService.cs", normalizedSource);
+
+        var aot003Lines = report.Violations
+            .Where(static v => string.Equals(v.RuleId, ReflectionGateOptions.ReflectionJsonRuleId, StringComparison.Ordinal))
+            .Select(static v => v.LineNumber)
+            .ToArray();
+        var aot002Lines = report.Violations
+            .Where(static v => string.Equals(v.RuleId, ReflectionGateOptions.RuntimeReflectionRuleId, StringComparison.Ordinal))
+            .Select(static v => v.LineNumber)
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Passed, Is.False);
+            Assert.That(aot003Lines, Is.EqualTo((int[])[9, 15, 21]));
+            Assert.That(aot002Lines, Is.EqualTo((int[])[18]));
+            Assert.That(
+                report.Violations.Any(static v => string.Equals(v.RuleId, ReflectionGateOptions.DynamicRuleId, StringComparison.Ordinal)),
+                Is.False);
+        });
+    }
+
+    /// <summary>
     ///     验证文件白名单、路径前缀白名单、按规则细粒度豁免以及宿主层预设配置均按预期生效。
     /// </summary>
     [Test]

@@ -83,6 +83,8 @@ public sealed partial class Wave1PersistenceTests
 
         // 未来 v99 字段结构已不兼容，但根版本预检必须先识别为 IncompatibleVersion 而非 Corrupt。
         var futureResult = parseUtf8(Encoding.UTF8.GetBytes("""{"schemaVersion":99,"score":{"incompatible":true}}"""));
+        var escapedVersionResult = parseUtf8(Encoding.UTF8.GetBytes("""{"\u0073chemaVersion":99,"score":{"incompatible":true}}"""));
+        var upperVersionResult = parseUtf8(Encoding.UTF8.GetBytes("""{"SCHEMAVERSION":99,"score":{"incompatible":true}}"""));
         var emptyResult = parseUtf8(Encoding.UTF8.GetBytes("   "));
         var badVersionType = parseUtf8(Encoding.UTF8.GetBytes("""{"schemaVersion":"two","label":"A","score":1}"""));
         var arrayRoot = parseUtf8(Encoding.UTF8.GetBytes("[]"));
@@ -94,6 +96,8 @@ public sealed partial class Wave1PersistenceTests
         Assert.Multiple(() =>
         {
             Assert.That(futureResult.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
+            Assert.That(escapedVersionResult.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
+            Assert.That(upperVersionResult.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
             Assert.That(emptyResult.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
             Assert.That(badVersionType.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
             Assert.That(arrayRoot.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
@@ -187,6 +191,43 @@ public sealed partial class Wave1PersistenceTests
             Assert.That(mutated.Data["label"]?.GetValue<string>(), Is.EqualTo("Outpost"));
             Assert.That(mutated.Data["bonus"]?.GetValue<int>(), Is.EqualTo(25));
             Assert.That(mutated.Data.ContainsKey("title"), Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SaveMigrationGraph.ConvertInPlace" /> 在步骤版本链不连续时提前抛出异常，
+    ///     不会先执行前置步骤而留下半迁移的脏文档。
+    /// </summary>
+    [Test]
+    public void SaveMigrationGraph_ConvertInPlace_Should_RejectBrokenVersionChainWithoutPartialMutation()
+    {
+        var callbackCount = 0;
+        var steps = new[]
+        {
+            SaveMigrationStep.InPlace(1, 2, "v1->v2", json =>
+            {
+                callbackCount++;
+                json["mutated"] = true;
+                return json;
+            }),
+            SaveMigrationStep.InPlace(3, 4, "v3->v4 disconnected", static json => json),
+        };
+
+        var working = new SaveDataBlock
+        {
+            Version = 1,
+            Data = new JsonObject
+            {
+                ["score"] = 10,
+            },
+        };
+
+        Assert.Throws<InvalidOperationException>(() => SaveMigrationGraph.ConvertInPlace(working, steps));
+        Assert.Multiple(() =>
+        {
+            Assert.That(callbackCount, Is.Zero);
+            Assert.That(working.Version, Is.EqualTo(1));
+            Assert.That(working.Data.ContainsKey("mutated"), Is.False);
         });
     }
 

@@ -293,23 +293,28 @@ public sealed class Wave1AnalyzersTests
 
         public sealed class HudView
         {
-            public void Render(ILocalizationService loc, object?[] dynamicArgs)
+            public void Render(ILocalizationService loc, object?[] dynamicArgs, long dynamicCount)
             {
-                // Mismatches (expected diagnostics: 6)
+                // Mismatches (expected diagnostics: 8)
                 _ = loc.Get(LocalizationKeys.Hud.Hp, 10);
                 _ = loc.Get(LocalizationKeys.Menu.Play, "extra");
                 _ = loc.Format(LocalizationKeys.Hud.Hp);
                 _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2);
+                _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1, 1, 2);
+                _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, dynamicCount);
                 _ = TextHelper.Fmt(LocalizationKeys.Hud.Hp, 10, 20, 30);
                 _ = TextHelper.Tr(LocalizationKeys.Hud.Hp);
 
-                // Valid calls & dynamic arrays (zero false positives)
+                // Valid calls, constant singular branch, & dynamic arrays (zero false positives)
                 _ = loc.Get(LocalizationKeys.Menu.Play);
                 _ = loc.Get(LocalizationKeys.Hud.Hp, 10, 20);
                 _ = loc.Get(LocalizationKeys.Hud.Hp, new object?[] { 10, 20 });
                 _ = loc.Get(LocalizationKeys.Hud.Hp, dynamicArgs);
                 _ = loc.Format(LocalizationKeys.Hud.Hp, dynamicArgs);
+                _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1);
+                _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1, 1);
                 _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2, 2);
+                _ = loc.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, dynamicCount, dynamicCount);
                 _ = TextHelper.Fmt(LocalizationKeys.Hud.Hp, 10, 20);
                 _ = TextHelper.Fmt(LocalizationKeys.Hud.Hp, dynamicArgs);
                 _ = TextHelper.Tr(LocalizationKeys.Menu.Play);
@@ -417,6 +422,36 @@ public sealed class Wave1AnalyzersTests
             private void OnChanged() { }
         }
 
+        public sealed class MismatchedUnsubscribePanel : Control
+        {
+            private readonly IExternalSettingsService _primary;
+            private readonly IExternalSettingsService _secondary;
+
+            public MismatchedUnsubscribePanel(IExternalSettingsService primary, IExternalSettingsService secondary)
+            {
+                _primary = primary;
+                _secondary = secondary;
+            }
+
+            public override void _Ready()
+            {
+                _primary.SettingsChanged += OnPrimary;
+                _secondary.SettingsChanged += OnSecondaryA;
+                GlobalTextEvents.LocaleChanged += () => { };
+            }
+
+            public override void _ExitTree()
+            {
+                _secondary.SettingsChanged -= OnPrimary;
+                _secondary.SettingsChanged -= OnSecondaryB;
+                GlobalTextEvents.LocaleChanged -= () => { };
+            }
+
+            private void OnPrimary() { }
+            private void OnSecondaryA() { }
+            private void OnSecondaryB() { }
+        }
+
         public sealed class CleanPanel : Control
         {
             private readonly IExternalSettingsService _settings;
@@ -477,10 +512,11 @@ public sealed class Wave1AnalyzersTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics, Has.Length.EqualTo(6));
+            Assert.That(diagnostics, Has.Length.EqualTo(8));
             Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.LocalizationFormatArityMismatch));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 2 format argument(s), but 1 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 0 format argument(s), but 1 supplied"));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 0 format argument(s), but 2 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 1 format argument(s), but 0 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 2 format argument(s), but 3 supplied"));
         });
@@ -596,9 +632,10 @@ public sealed class Wave1AnalyzersTests
         Assert.Multiple(() =>
         {
             Assert.That(defaultDiags, Is.Empty);
-            Assert.That(enabledDiags, Has.Length.EqualTo(4));
+            Assert.That(enabledDiags, Has.Length.EqualTo(7));
             Assert.That(enabledDiags.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.ExternalEventSubscriptionLeak));
-            Assert.That(enabledDiags.Select(static d => d.GetMessage()), Has.All.Contains("LeakingPanel"));
+            Assert.That(enabledDiags.Count(static d => d.GetMessage().Contains("LeakingPanel", StringComparison.Ordinal)), Is.EqualTo(4));
+            Assert.That(enabledDiags.Count(static d => d.GetMessage().Contains("MismatchedUnsubscribePanel", StringComparison.Ordinal)), Is.EqualTo(3));
         });
     }
 
