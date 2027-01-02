@@ -5744,6 +5744,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName RebuildCards` | Cached name for the 'RebuildCards' method. |
 | Field | `static readonly StringName ResolveSeverityStyleIndex` | Cached name for the 'ResolveSeverityStyleIndex' method. |
 | Field | `static readonly StringName SyncCards` | Cached name for the 'SyncCards' method. |
+| Field | `static readonly StringName SyncCardsSinglePass` | Cached name for the 'SyncCardsSinglePass' method. |
 | Field | `static readonly StringName UpdateExitingCardVisuals` | Cached name for the 'UpdateExitingCardVisuals' method. |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
@@ -5759,8 +5760,10 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _defaultSeverityStyles` | Cached name for the '_defaultSeverityStyles' field. |
 | Field | `static readonly StringName _hostControl` | Cached name for the '_hostControl' field. |
 | Field | `static readonly StringName _marginContainer` | Cached name for the '_marginContainer' field. |
+| Field | `static readonly StringName _resyncPending` | Cached name for the '_resyncPending' field. |
 | Field | `static readonly StringName _stackContainer` | Cached name for the '_stackContainer' field. |
 | Field | `static readonly StringName _subscribed` | Cached name for the '_subscribed' field. |
+| Field | `static readonly StringName _syncingCards` | Cached name for the '_syncingCards' field. |
 | Field | `static readonly StringName Alignment` | Cached name for the 'Alignment' property. |
 | Field | `static readonly StringName ExitHoldDurationSeconds` | Cached name for the 'ExitHoldDurationSeconds' property. |
 | Field | `static readonly StringName HostControl` | Cached name for the 'HostControl' property. |
@@ -7151,9 +7154,11 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _bindingButton` | Cached name for the '_bindingButton' field. |
 | Field | `static readonly StringName _cancelButton` | Cached name for the '_cancelButton' field. |
+| Field | `static readonly StringName _capturedNormalBindingVariation` | Cached name for the '_capturedNormalBindingVariation' field. |
 | Field | `static readonly StringName _confirmButton` | Cached name for the '_confirmButton' field. |
 | Field | `static readonly StringName _conflictBar` | Cached name for the '_conflictBar' field. |
 | Field | `static readonly StringName _conflictLabel` | Cached name for the '_conflictLabel' field. |
+| Field | `static readonly StringName _isListeningVariationApplied` | Cached name for the '_isListeningVariationApplied' field. |
 | Field | `static readonly StringName _joypadAxisCaptureThreshold` | Cached name for the '_joypadAxisCaptureThreshold' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName ActionName` | Cached name for the 'ActionName' property. |

@@ -214,7 +214,7 @@ public static class ConfirmRoutes
 
 ### 非阻塞轻提示栈（`GodotToastStack`） {#toast-stack}
 
-`GodotToastStack` 是一个默认 `Layer = 90`、`ProcessMode = ProcessModeEnum.Always` 的 `CanvasLayer`，底层由纯托管 `ToastQueueController` 驱动，支持六种停靠对齐预设（`ToastAlignment`：`TopRight` / `TopCenter` / `BottomRight` / `BottomCenter` / `TopLeft` / `BottomLeft`）、溢出等待队列（`MaxQueuedItems`）、走廊像素高度预算（`MaxCorridorHeightPx`）、退出动画占位槽（`ExitHoldDurationSeconds`）、按 `deduplicationKey` 自动合并计数（如 `已保存 (x3)`）以及自动消失：
+`GodotToastStack` 是一个默认 `Layer = 90`、`ProcessMode = ProcessModeEnum.Always` 的 `CanvasLayer`，底层由纯托管 `ToastQueueController` 驱动（对外暴露实时只读集合视图），支持六种停靠对齐预设（`ToastAlignment`：`TopRight` / `TopCenter` / `BottomRight` / `BottomCenter` / `TopLeft` / `BottomLeft`）、溢出等待队列（`MaxQueuedItems`）、走廊像素高度预算（`MaxCorridorHeightPx`）、退出动画占位槽（`ExitHoldDurationSeconds`）、按 `deduplicationKey` 自动合并计数（如 `已保存 (x3)`）及按 `DismissByDedupeKey(deduplicationKey)` 主动撤销活跃或排队中的同键提示：
 
 ```csharp
 using GFramework.Godot.UI;
@@ -369,7 +369,7 @@ public sealed partial class ExampleModal : Control
 
 - **关闭与释放所有权**：`GodotModalShell.OnOpen()` / `OnClose()` 成对维护焦点捕获/恢复与可选 `UiModalStackCoordinator` 栈条目（仅注销本外壳成功压栈的条目）；一次性视图在永久销毁时调用 `_shell.Dispose()`，保留型弹窗（`RegisterGodotRetained`）仅需在关闭时调用 `OnClose()`，其内部 `UiSubscriptionScope` 会在退树时解绑、重新入树时自动恢复可重绑订阅。
 - **零分配高频 HUD**：不要把 `BindableProperty<T>` 塞进纯 C# 确定性仿真核；将每帧快照推入 `UiDirtySlot<T>.Update(...)`，切语言或切字号时调用一次 `_dirty.InvalidateAll()` 即可。
-- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板；对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号。
+- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`GodotRebindRowGroup` 互斥按键监听协调器、`IGameSettingsSection<TDraft>.ResetTransientState` 页签瞬态复位、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板；对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号；`GodotUiView` 与 `RegisterGodotScene` 持有控件时会在树内调 `QueueFree()`、离树时自动改调 `Free()` 避免原生节点泄漏。
 - **共用工艺控件与验收审计探针**：使用 `CollapsibleSectionDrawer.Create(...)`、`HoverCardHost` + `HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` 构建一致交互，并在冒烟中运行 `GFramework.Godot.Acceptance` 内的 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit`。
 
 ## 常见踩坑 {#pitfalls}

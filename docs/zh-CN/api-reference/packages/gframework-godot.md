@@ -6058,6 +6058,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName RebuildCards` | — |
 | 字段 | `static readonly StringName ResolveSeverityStyleIndex` | — |
 | 字段 | `static readonly StringName SyncCards` | — |
+| 字段 | `static readonly StringName SyncCardsSinglePass` | — |
 | 字段 | `static readonly StringName UpdateExitingCardVisuals` | — |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
@@ -6071,8 +6072,10 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName _defaultSeverityStyles` | — |
 | 字段 | `static readonly StringName _hostControl` | — |
 | 字段 | `static readonly StringName _marginContainer` | — |
+| 字段 | `static readonly StringName _resyncPending` | — |
 | 字段 | `static readonly StringName _stackContainer` | — |
 | 字段 | `static readonly StringName _subscribed` | — |
+| 字段 | `static readonly StringName _syncingCards` | — |
 | 字段 | `static readonly StringName Alignment` | — |
 | 字段 | `static readonly StringName ExitHoldDurationSeconds` | — |
 | 字段 | `static readonly StringName HostControl` | — |
@@ -7495,9 +7498,11 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _bindingButton` | — |
 | 字段 | `static readonly StringName _cancelButton` | — |
+| 字段 | `static readonly StringName _capturedNormalBindingVariation` | — |
 | 字段 | `static readonly StringName _confirmButton` | — |
 | 字段 | `static readonly StringName _conflictBar` | — |
 | 字段 | `static readonly StringName _conflictLabel` | — |
+| 字段 | `static readonly StringName _isListeningVariationApplied` | — |
 | 字段 | `static readonly StringName _joypadAxisCaptureThreshold` | — |
 | 字段 | `static readonly StringName _resetButton` | — |
 | 字段 | `static readonly StringName ActionName` | — |
@@ -7544,7 +7549,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `int Count { get; }` | 获取当前受协调的改键行数量。 |
 | 方法 | `bool Add(GodotRebindRow row)` | 将 `GodotRebindRow` 加入当前互斥监听组。 返回：首次成功加入返回 `true`；重复加入或协调组已释放返回 `false`。 |
 | 方法 | `bool Add(RebindRowController controller)` | 将纯托管 `RebindRowController` 加入当前互斥监听组（适用于无头测试或自定义控件）。 返回：首次成功加入返回 `true`；重复加入或协调组已释放返回 `false`。 |
-| 方法 | `bool CancelAllListening()` | 取消组内所有当前处于监听输入态的改键行。 返回：若至少取消了一行监听态则返回 `true`；无监听行时返回 `false`。 |
+| 方法 | `bool CancelAllListening()` | 取消组内所有当前处于监听输入态的改键行（含有限轮次重入收敛防护）。 返回：若至少取消了一行监听态则返回 `true`；无监听行时返回 `false`。 |
 | 方法 | `bool Remove(GodotRebindRow row)` | 从当前互斥监听组移除指定 `GodotRebindRow` 并解除状态监听。 返回：找到并成功移除返回 `true`。 |
 | 方法 | `bool Remove(RebindRowController controller)` | 从当前互斥监听组移除指定 `RebindRowController` 并解除状态监听。 返回：找到并成功移除返回 `true`。 |
 | 方法 | `void Clear()` | 解绑全部已登记改键行的事件订阅并清空协调组。 |
