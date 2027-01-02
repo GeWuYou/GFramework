@@ -51,6 +51,8 @@ CI、CodeQL、Benchmark 和发布打包从 `global.json` 安装 SDK。MegaLinter
   - `fix` / `perf` / `refactor` / `deps` / `security`（提升 `patch`）：缺陷修复、可观测性能优化、无行为重构、依赖更新与安全修复。
   - `docs` / `test` / `chore` / `build` / `ci` / `style`（不触发发版）：按字面分类使用。
   - `BREAKING CHANGE` 页脚或 `<type>!:`（提升 `major`）：破坏性兼容变更。
+- **按波次批攒发版（Train Release）**：PR 合入 `main` 仅代表代码并入主干，不等同于立即打标发版。常规迭代按波次（Wave）收集多个已验收 PR，待主干 CI 全绿后再统一手动触发 `.github/workflows/auto-tag.yml` 发布聚合版本，避免每个小 PR 触发碎片化发版与下游频繁升级噪音。
+- **Major 约半年蓄水池评估制度**：在 `v5.x` 生命周期内，未经明确批准严禁提交 `BREAKING CHANGE` 页脚或 `<type>!:` 触发主版本跃升。所有破坏性清理与不兼容演进统一登记至[保留的后续事项](../roadmap/retained-followups.md)蓄水池，按约半年节奏集中评估（下次评估窗口：`2027-07-01`），窗口开启前保持非破坏性演进。
 
 ## 按需 CI
 

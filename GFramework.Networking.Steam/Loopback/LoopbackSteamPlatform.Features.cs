@@ -32,8 +32,18 @@ public sealed partial class LoopbackSteamPlatform
         var normalizedKey = key.Trim();
         if (string.IsNullOrEmpty(value))
         {
+            if (string.Equals(normalizedKey, "status", StringComparison.Ordinal))
+            {
+                _pendingRichPresenceStatus = null;
+            }
+
             _richPresence.Remove(normalizedKey);
             return true;
+        }
+
+        if (string.Equals(normalizedKey, "status", StringComparison.Ordinal))
+        {
+            _pendingRichPresenceStatus = value;
         }
 
         _richPresence[normalizedKey] = value;
@@ -76,7 +86,7 @@ public sealed partial class LoopbackSteamPlatform
         {
             if (!string.IsNullOrWhiteSpace(key))
             {
-                _richPresence.Remove(key.Trim());
+                _ = SetRichPresenceKey(key, value: null);
             }
         }
     }
@@ -104,6 +114,9 @@ public sealed partial class LoopbackSteamPlatform
 
         return _floatStats.TryGetValue(statName, out value);
     }
+
+    /// <inheritdoc />
+    public bool StoreStats() => IsAvailable;
 
     /// <inheritdoc />
     public bool GetAchievement(string achievementId, out bool achieved)

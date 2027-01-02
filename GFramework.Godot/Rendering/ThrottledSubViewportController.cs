@@ -208,8 +208,35 @@ public sealed class ThrottledSubViewportController : IDisposable
     }
 
     /// <summary>
+    ///     根据本帧节流判定与当前 <see cref="RenderingServer.ViewportUpdateMode" /> 决策是否应写入新的子视口更新模式（纯托管可测试辅助）：
+    ///     在非渲染帧且底层渲染服务器仍处于未消费的 <see cref="RenderingServer.ViewportUpdateMode.Once" /> 时返回
+    ///     <see langword="null" /> 以保持原状，避免打断未完成的单帧渲染；对于 <c>Disabled</c> 以及
+    ///     <c>Always</c>/<c>WhenVisible</c>/<c>WhenParentVisible</c> 等连续模式一律切回 <see cref="SubViewport.UpdateMode.Disabled" />。
+    /// </summary>
+    /// <param name="shouldRender">本帧节流步进是否要求触发渲染。</param>
+    /// <param name="currentServerMode">从 <see cref="RenderingServer.ViewportGetUpdateMode" /> 读取的底层当前更新模式。</param>
+    /// <returns>
+    ///     需要写入的 <see cref="SubViewport.UpdateMode" />；若当前非渲染帧需保留未消费的 <c>Once</c> 更新则返回 <see langword="null" />。
+    /// </returns>
+    internal static SubViewport.UpdateMode? ResolveTargetUpdateMode(
+        bool shouldRender,
+        RenderingServer.ViewportUpdateMode currentServerMode)
+    {
+        if (shouldRender)
+        {
+            return SubViewport.UpdateMode.Once;
+        }
+
+        return currentServerMode == RenderingServer.ViewportUpdateMode.Once
+            ? null
+            : SubViewport.UpdateMode.Disabled;
+    }
+
+    /// <summary>
     ///     推进一步并同步更新指定 <see cref="SubViewport" /> 的 <see cref="SubViewport.RenderTargetUpdateMode" />、
     ///     活跃子视口计数与可选子节点 <see cref="Node.ProcessMode" />。
+    ///     在非渲染帧切换 <see cref="SubViewport.UpdateMode.Disabled" /> 前会通过 <see cref="RenderingServer.ViewportGetUpdateMode" />
+    ///     校验底层渲染已完成，避免中断尚未被 GPU 消费的 <see cref="SubViewport.UpdateMode.Once" /> 刷新。
     /// </summary>
     /// <param name="viewport">目标子视口。</param>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
@@ -226,9 +253,16 @@ public sealed class ThrottledSubViewportController : IDisposable
 
         SetViewportActive(!_isPaused);
         var shouldRender = Step(deltaSeconds);
-        viewport.RenderTargetUpdateMode = shouldRender
-            ? SubViewport.UpdateMode.Once
-            : SubViewport.UpdateMode.Disabled;
+        if (shouldRender)
+        {
+            viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        }
+        else if (ResolveTargetUpdateMode(
+                     shouldRender: false,
+                     RenderingServer.ViewportGetUpdateMode(viewport.GetViewportRid())) is { } targetMode)
+        {
+            viewport.RenderTargetUpdateMode = targetMode;
+        }
 
         if (ToggleChildrenProcessModeWhenIdle)
         {

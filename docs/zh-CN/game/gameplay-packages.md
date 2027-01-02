@@ -222,7 +222,7 @@ int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 
 - **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`WriteNeighbors(Span<GridPoint>)` 零分配按右、左、下、上写入）、连续几何重叠分离与预计算圆盘行跨度。
 - **`UniformSpatialHashGrid<TItem>`**：使用代际递增的桶头/桶尾数组与扁平节点数组实现 **`O(1)` 清空**、**单格确定性 FIFO 顺序**与**零稳态分配**半径/矩形邻近实体查询（除 `ICollection<TItem>` 外还提供零分配 `Action<TItem>` 访问器与 `Span<TItem>` 切片 `QueryRadius` 重载），非常适合大群弹幕、仇恨扫描或群体推挤。
-- **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（含精确浮点半径 `RevealFieldOfView(GridPoint, float, ...)` 与连续圆心 `RevealCircle(float cx, float cy, float radius)`）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
+- **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（含精确浮点半径 `RevealFieldOfView(GridPoint, float, ...)` 与连续圆心 `RevealCircle(float cx, float cy, float radius)`）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`；需要仅揭示已探索区域而不赋予实时视野（或检测首次探索）时，可直接调用零分配的 `TryMarkVisible`、`MarkExplored`、`RevealExploredRect` 与整数/浮点 `RevealExploredCircle`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
 - **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 支持中心差分方向烘焙与加权增量流场松弛。
 
 ```csharp

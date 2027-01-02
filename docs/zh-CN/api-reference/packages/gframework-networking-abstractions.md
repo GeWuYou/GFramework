@@ -15,14 +15,14 @@ generated: true
 | 程序集 | `GFramework.Networking.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 2 |
-| 已记录类型数 | 22 |
+| 已记录类型数 | 23 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Networking.Abstractions.Authority`](#ns-gframework-networking-abstractions-authority) | 7 |
-| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 15 |
+| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 16 |
 
 ## `GFramework.Networking.Abstractions.Authority` {#ns-gframework-networking-abstractions-authority}
 
@@ -287,13 +287,26 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 字段 | `AcceptFailed` | 主机底层套接字接受该入站连接请求失败。 |
 | 字段 | `ClosedLocally` | 本地主动关闭传输连接。 |
 | 字段 | `ConnectFailed` | 客户端在握手或建连阶段失败。 |
 | 字段 | `ConnectTimeout` | 客户端在超时窗口内未能连上主机。 |
 | 字段 | `HostDisconnected` | 客户端在建立连接后与主机断开。 |
+| 字段 | `InboundQueueOverflow` | 单个连接的延迟入站报文队列超出容量上限而被强制断开。 |
 | 字段 | `PeerDisconnected` | 主机侧检测到某个远程对等体断开连接。 |
 | 字段 | `RoomFull` | 主机房间人数已达上限而拒绝新连接。 |
+| 字段 | `SupersededByReconnect` | 原连接被同一远端标识发起的新重连会话替代并主动驱逐。 |
 | 字段 | `Unknown` | 未分类或底层未提供具体原因。 |
+
+### `PeerDisconnectReasonExtensions` {#type-gframework-networking-abstractions-transport-peerdisconnectreasonextensions}
+
+`public static class PeerDisconnectReasonExtensions`
+
+为 `PeerDisconnectReason` 提供可恢复性分类扩展方法， 协助上层断线重连策略区分瞬态网络故障与终态拒绝/替代语义。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool IsRecoverable(PeerDisconnectReason reason)` | 判定指定断连原因是否属于可尝试自动重连恢复的瞬态断连。 返回：当原因为 `PeerDisconnectReason.RoomFull`、 `PeerDisconnectReason.SupersededByReconnect`、 `PeerDisconnectReason.ClosedLocally` 或 `PeerDisconnectReason.AcceptFailed` 时返回 `false`； 其余瞬态断连原因返回 `true`。 |
 
 ### `PeerMessageDecodeFailedEventArgs` {#type-gframework-networking-abstractions-transport-peermessagedecodefailedeventargs}
 

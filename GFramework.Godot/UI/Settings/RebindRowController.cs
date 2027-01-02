@@ -87,6 +87,12 @@ public sealed class RebindRowController
         get; private set;
     }
 
+    /// <summary>获取最近一次被规则拒绝的候选输入绑定描述；无拒绝记录或重新开始监听/重置后为 <see langword="null" />。</summary>
+    public InputBindingDescriptor? LastRejectedBinding
+    {
+        get; private set;
+    }
+
     /// <summary>当状态或挂起冲突变化时触发。</summary>
     public event EventHandler? StateChanged;
 
@@ -116,11 +122,12 @@ public sealed class RebindRowController
         return null;
     }
 
-    /// <summary>进入监听下一次输入的状态，并清除此前挂起的冲突。</summary>
+    /// <summary>进入监听下一次输入的状态，并清除此前挂起的冲突与拒绝记录。</summary>
     public void BeginListening()
     {
         PendingConflict = null;
         WasLastAttemptRejected = false;
+        LastRejectedBinding = null;
         Status = RebindRowStatus.Listening;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -176,6 +183,7 @@ public sealed class RebindRowController
     {
         PendingConflict = null;
         WasLastAttemptRejected = false;
+        LastRejectedBinding = null;
         Status = RebindRowStatus.Idle;
         _resetAction(_actionName);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -191,6 +199,7 @@ public sealed class RebindRowController
         {
             PendingConflict = null;
             WasLastAttemptRejected = false;
+            LastRejectedBinding = null;
             Status = RebindRowStatus.Idle;
             StateChanged?.Invoke(this, EventArgs.Empty);
             RebindCommitted?.Invoke(this, new RebindCommittedEventArgs(probe));
@@ -201,6 +210,7 @@ public sealed class RebindRowController
         {
             PendingConflict = new RebindConflictInfo(_actionName, probe.SwappedActionName, candidate);
             WasLastAttemptRejected = false;
+            LastRejectedBinding = null;
             Status = RebindRowStatus.AwaitingConflictConfirmation;
             StateChanged?.Invoke(this, EventArgs.Empty);
             ConflictDetected?.Invoke(this, new RebindConflictEventArgs(PendingConflict));
@@ -209,6 +219,7 @@ public sealed class RebindRowController
 
         PendingConflict = null;
         WasLastAttemptRejected = true;
+        LastRejectedBinding = candidate;
         Status = RebindRowStatus.Idle;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return new RebindAttemptOutcome(Handled: true, Applied: false, Rejected: true);
@@ -220,6 +231,7 @@ public sealed class RebindRowController
         _lastResult = result;
         PendingConflict = null;
         WasLastAttemptRejected = !result.Changed;
+        LastRejectedBinding = result.Changed ? null : candidate;
         Status = RebindRowStatus.Idle;
         StateChanged?.Invoke(this, EventArgs.Empty);
 

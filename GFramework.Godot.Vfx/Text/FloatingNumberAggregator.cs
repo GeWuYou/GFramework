@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace GFramework.Godot.Vfx.Text;
@@ -17,7 +19,39 @@ public sealed class FloatingNumberAggregator
 {
     private const float GoldenAngleRadians = 2.39996323f;
 
-    private readonly List<FloatingTextEntry> _entries = [];
+    private struct EntrySlot
+    {
+        public long Id;
+        public long TargetId;
+        public string Category;
+        public double Amount;
+        public string DisplayText;
+        public Vector2 WorldPosition;
+        public Color Color;
+        public float Scale;
+        public double AgeSeconds;
+        public double LifetimeSeconds;
+        public FloatingTextStyleOverride StyleOverride;
+        public FloatingTextEntry? CachedEntry;
+
+        public readonly FloatingTextSnapshot ToSnapshot() =>
+            new(
+                Id,
+                TargetId,
+                Category,
+                Amount,
+                DisplayText,
+                WorldPosition,
+                Color,
+                Scale,
+                AgeSeconds,
+                LifetimeSeconds,
+                StyleOverride);
+    }
+
+    private readonly List<EntrySlot> _slots = [];
+    private readonly LiveEntriesView _entriesView;
+    private int _version;
     private readonly int _maxEntries;
     private readonly double _mergeWindowSeconds;
     private readonly float _riseSpeedPxPerSecond;
@@ -45,6 +79,7 @@ public sealed class FloatingNumberAggregator
         _maxEntries = maxEntries;
         _mergeWindowSeconds = mergeWindowSeconds;
         _riseSpeedPxPerSecond = float.IsFinite(riseSpeedPxPerSecond) ? riseSpeedPxPerSecond : 42f;
+        _entriesView = new LiveEntriesView(this);
     }
 
     /// <summary>使用完整密度控制与防重叠参数初始化飘字聚合器。</summary>
@@ -71,8 +106,57 @@ public sealed class FloatingNumberAggregator
         RadialSeparationPx = radialSeparationPx;
     }
 
-    /// <summary>获取当前活跃飘字列表只读视图。</summary>
-    public IReadOnlyList<FloatingTextEntry> Entries => _entries;
+    /// <summary>获取当前活跃飘字条数（零堆分配）。</summary>
+    public int Count => _slots.Count;
+
+    /// <summary>获取当前活跃飘字列表的实时只读视图（按槽位懒缓存条目，热路径请优先使用 <see cref="ForEachActive{TState}" /> 或 <see cref="CopyActiveTo" />）。</summary>
+    public IReadOnlyList<FloatingTextEntry> Entries => _entriesView;
+
+    /// <summary>零堆分配遍历全部当前活跃飘字快照；遍历期间禁止修改集合。</summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="visitor">逐条处理活跃飘字快照与状态的回调。</param>
+    /// <param name="state">传递给回调的上下文状态。</param>
+    /// <exception cref="InvalidOperationException">回调重入修改当前聚合器集合时抛出。</exception>
+    public void ForEachActive<TState>(Action<FloatingTextSnapshot, TState> visitor, TState state)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        var expectedVersion = _version;
+        var count = _slots.Count;
+        for (var i = 0; i < count; i++)
+        {
+            if (_version != expectedVersion)
+            {
+                throw new InvalidOperationException("FloatingNumberAggregator was modified during ForEachActive enumeration.");
+            }
+
+            visitor(_slots[i].ToSnapshot(), state);
+        }
+
+        if (_version != expectedVersion)
+        {
+            throw new InvalidOperationException("FloatingNumberAggregator was modified during ForEachActive enumeration.");
+        }
+    }
+
+    /// <summary>将当前活跃飘字快照零分配复制到目标切片中，返回实际写入条数。</summary>
+    /// <param name="destination">目标快照切片。</param>
+    /// <returns>实际写入到 <paramref name="destination" /> 的条目数量。</returns>
+    public int CopyActiveTo(Span<FloatingTextSnapshot> destination)
+    {
+        var span = CollectionsMarshal.AsSpan(_slots);
+        var count = Math.Min(span.Length, destination.Length);
+        for (var i = 0; i < count; i++)
+        {
+            destination[i] = span[i].ToSnapshot();
+        }
+
+        return count;
+    }
+
+    /// <summary>按索引读取单条活跃飘字的零分配快照（供渲染覆盖层直接遍历）。</summary>
+    /// <param name="index">槽位索引。</param>
+    /// <returns>对应的只读快照。</returns>
+    internal FloatingTextSnapshot GetSnapshotAt(int index) => _slots[index].ToSnapshot();
 
     /// <summary>获取或设置单个非零目标允许同时保留的最大飘字条目数（<c>0</c> 表示不限制）。</summary>
     public int MaxPerTarget
@@ -152,25 +236,25 @@ public sealed class FloatingNumberAggregator
 
         if (targetId != 0 && _mergeWindowSeconds > 0.0)
         {
-            for (var i = _entries.Count - 1; i >= 0; i--)
+            for (var i = _slots.Count - 1; i >= 0; i--)
             {
-                var existing = _entries[i];
+                var existing = _slots[i];
                 if (existing.TargetId == targetId &&
                     existing.AgeSeconds <= _mergeWindowSeconds &&
                     string.Equals(existing.Category, safeCategory, StringComparison.Ordinal))
                 {
                     var combined = existing.Amount + amount;
                     var mergedPos = ApplyRadialSeparation(worldPosition, excludeIndex: i, angleSlot: existing.Id);
-                    var updated = existing with
-                    {
-                        Amount = combined,
-                        DisplayText = FormatAmount(combined, formatter),
-                        WorldPosition = mergedPos,
-                        Scale = MathF.Max(existing.Scale, safeScale),
-                        AgeSeconds = 0.0,
-                        LifetimeSeconds = Math.Max(existing.LifetimeSeconds, safeLifetime),
-                    };
-                    _entries[i] = updated;
+                    existing.Amount = combined;
+                    existing.DisplayText = FormatAmount(combined, formatter);
+                    existing.WorldPosition = mergedPos;
+                    existing.Scale = MathF.Max(existing.Scale, safeScale);
+                    existing.AgeSeconds = 0.0;
+                    existing.LifetimeSeconds = Math.Max(existing.LifetimeSeconds, safeLifetime);
+                    var updated = existing.ToSnapshot().ToEntry();
+                    existing.CachedEntry = updated;
+                    _slots[i] = existing;
+                    _version++;
                     EnforceSpatialClusterCap(mergedPos, excludeId: existing.Id, maxAllowedOther: _maxPerSpatialCluster - 1);
                     return updated;
                 }
@@ -248,11 +332,15 @@ public sealed class FloatingNumberAggregator
     private FloatingTextEntry ReplaceEntryWithStyleOverride(FloatingTextEntry entry, FloatingTextStyleOverride styleOverride)
     {
         var styled = entry.WithStyleOverride(styleOverride);
-        for (var i = _entries.Count - 1; i >= 0; i--)
+        var span = CollectionsMarshal.AsSpan(_slots);
+        for (var i = span.Length - 1; i >= 0; i--)
         {
-            if (_entries[i].Id == entry.Id)
+            if (span[i].Id == entry.Id)
             {
-                _entries[i] = styled;
+                ref var slot = ref span[i];
+                slot.StyleOverride = MergeStyleOverride(slot.StyleOverride, styleOverride);
+                slot.CachedEntry = styled;
+                _version++;
                 break;
             }
         }
@@ -260,38 +348,85 @@ public sealed class FloatingNumberAggregator
         return styled;
     }
 
-    /// <summary>按帧增量推进全部飘字的上升位移与寿命并回收已过期条目。</summary>
+    private static FloatingTextStyleOverride MergeStyleOverride(
+        FloatingTextStyleOverride existing,
+        FloatingTextStyleOverride next) =>
+        new()
+        {
+            EnablePopOvershoot = next.EnablePopOvershoot ?? existing.EnablePopOvershoot,
+            PopStartScale = next.PopStartScale ?? existing.PopStartScale,
+            PopOvershootPeakScale = next.PopOvershootPeakScale ?? existing.PopOvershootPeakScale,
+            PopDurationNormalized = next.PopDurationNormalized ?? existing.PopDurationNormalized,
+            UseStringOutline = next.UseStringOutline ?? existing.UseStringOutline,
+            OutlineSizePx = next.OutlineSizePx ?? existing.OutlineSizePx,
+            DrawOutline = next.DrawOutline ?? existing.DrawOutline,
+            OutlineThicknessPx = next.OutlineThicknessPx ?? existing.OutlineThicknessPx,
+            OutlineColor = next.OutlineColor ?? existing.OutlineColor,
+        };
+
+    /// <summary>按帧增量原地推进全部飘字的上升位移与寿命并回收已过期条目（稳态零堆分配）。</summary>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
     /// <param name="reducedMotion">开启减少动态时停止垂直上升位移，仅保持原位淡出。</param>
     public void Update(double deltaSeconds, bool reducedMotion = false)
     {
-        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0 || _entries.Count == 0)
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0 || _slots.Count == 0)
         {
             return;
         }
 
         var dy = reducedMotion ? 0f : -_riseSpeedPxPerSecond * (float)deltaSeconds;
-        for (var i = _entries.Count - 1; i >= 0; i--)
+        var span = CollectionsMarshal.AsSpan(_slots);
+        var write = 0;
+        for (var i = 0; i < span.Length; i++)
         {
-            var entry = _entries[i];
-            var nextAge = entry.AgeSeconds + deltaSeconds;
-            if (nextAge >= entry.LifetimeSeconds)
+            ref var slot = ref span[i];
+            var nextAge = slot.AgeSeconds + deltaSeconds;
+            if (nextAge >= slot.LifetimeSeconds)
             {
-                _entries.RemoveAt(i);
+                continue;
             }
-            else
+
+            slot.AgeSeconds = nextAge;
+            if (dy != 0f)
             {
-                _entries[i] = entry with
-                {
-                    AgeSeconds = nextAge,
-                    WorldPosition = new Vector2(entry.WorldPosition.X, entry.WorldPosition.Y + dy),
-                };
+                slot.WorldPosition = new Vector2(slot.WorldPosition.X, slot.WorldPosition.Y + dy);
             }
+
+            slot.CachedEntry = null;
+            if (write != i)
+            {
+                span[write] = slot;
+            }
+
+            write++;
         }
+
+        if (write < _slots.Count)
+        {
+            _slots.RemoveRange(write, _slots.Count - write);
+        }
+
+        _version++;
     }
 
     /// <summary>清空全部活跃飘字。</summary>
-    public void Clear() => _entries.Clear();
+    public void Clear()
+    {
+        _slots.Clear();
+        _version++;
+    }
+
+    private FloatingTextEntry GetEntryAt(int index)
+    {
+        var span = CollectionsMarshal.AsSpan(_slots);
+        if ((uint)index >= (uint)span.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, "Index was out of range.");
+        }
+
+        ref var slot = ref span[index];
+        return slot.CachedEntry ??= slot.ToSnapshot().ToEntry();
+    }
 
     private FloatingTextEntry AddEntry(
         long targetId,
@@ -307,9 +442,9 @@ public sealed class FloatingNumberAggregator
         var nextId = ++_nextId;
         var positioned = ApplyRadialSeparation(worldPosition, excludeIndex: -1, angleSlot: nextId);
         EnforceSpatialClusterCap(positioned, excludeId: -1, maxAllowedOther: _maxPerSpatialCluster - 1);
-        while (_entries.Count >= _maxEntries)
+        while (_slots.Count >= _maxEntries)
         {
-            _entries.RemoveAt(0);
+            _slots.RemoveAt(0);
         }
 
         var entry = new FloatingTextEntry(
@@ -323,7 +458,22 @@ public sealed class FloatingNumberAggregator
             scale,
             AgeSeconds: 0.0,
             lifetimeSeconds);
-        _entries.Add(entry);
+        _slots.Add(new EntrySlot
+        {
+            Id = nextId,
+            TargetId = targetId,
+            Category = category,
+            Amount = amount,
+            DisplayText = displayText,
+            WorldPosition = positioned,
+            Color = color,
+            Scale = scale,
+            AgeSeconds = 0.0,
+            LifetimeSeconds = lifetimeSeconds,
+            StyleOverride = default,
+            CachedEntry = entry,
+        });
+        _version++;
         return entry;
     }
 
@@ -336,9 +486,9 @@ public sealed class FloatingNumberAggregator
 
         var count = 0;
         var oldestIndex = -1;
-        for (var i = 0; i < _entries.Count; i++)
+        for (var i = 0; i < _slots.Count; i++)
         {
-            if (_entries[i].TargetId == targetId)
+            if (_slots[i].TargetId == targetId)
             {
                 if (oldestIndex < 0)
                 {
@@ -351,12 +501,13 @@ public sealed class FloatingNumberAggregator
 
         while (count >= _maxPerTarget && oldestIndex >= 0)
         {
-            _entries.RemoveAt(oldestIndex);
+            _slots.RemoveAt(oldestIndex);
+            _version++;
             count--;
             oldestIndex = -1;
-            for (var i = 0; i < _entries.Count; i++)
+            for (var i = 0; i < _slots.Count; i++)
             {
-                if (_entries[i].TargetId == targetId)
+                if (_slots[i].TargetId == targetId)
                 {
                     oldestIndex = i;
                     break;
@@ -377,7 +528,8 @@ public sealed class FloatingNumberAggregator
         while (CountEntriesWithinRadiusExcludingId(worldPosition, radiusSq, excludeId, out var oldestIndex) > limit &&
                oldestIndex >= 0)
         {
-            _entries.RemoveAt(oldestIndex);
+            _slots.RemoveAt(oldestIndex);
+            _version++;
         }
     }
 
@@ -419,15 +571,15 @@ public sealed class FloatingNumberAggregator
     private float ComputeMinimumDistanceSq(Vector2 position, int excludeIndex)
     {
         var minDistSq = float.PositiveInfinity;
-        for (var i = 0; i < _entries.Count; i++)
+        for (var i = 0; i < _slots.Count; i++)
         {
             if (i == excludeIndex)
             {
                 continue;
             }
 
-            var dx = _entries[i].WorldPosition.X - position.X;
-            var dy = _entries[i].WorldPosition.Y - position.Y;
+            var dx = _slots[i].WorldPosition.X - position.X;
+            var dy = _slots[i].WorldPosition.Y - position.Y;
             var distSq = (dx * dx) + (dy * dy);
             if (distSq < minDistSq)
             {
@@ -442,15 +594,15 @@ public sealed class FloatingNumberAggregator
     {
         var count = 0;
         oldestIndex = -1;
-        for (var i = 0; i < _entries.Count; i++)
+        for (var i = 0; i < _slots.Count; i++)
         {
-            if (excludeId >= 0 && _entries[i].Id == excludeId)
+            if (excludeId >= 0 && _slots[i].Id == excludeId)
             {
                 continue;
             }
 
-            var dx = _entries[i].WorldPosition.X - center.X;
-            var dy = _entries[i].WorldPosition.Y - center.Y;
+            var dx = _slots[i].WorldPosition.X - center.X;
+            var dy = _slots[i].WorldPosition.Y - center.Y;
             if (((dx * dx) + (dy * dy)) <= radiusSq)
             {
                 if (oldestIndex < 0)
@@ -469,15 +621,15 @@ public sealed class FloatingNumberAggregator
     {
         var count = 0;
         oldestIndex = -1;
-        for (var i = 0; i < _entries.Count; i++)
+        for (var i = 0; i < _slots.Count; i++)
         {
             if (i == excludeIndex)
             {
                 continue;
             }
 
-            var dx = _entries[i].WorldPosition.X - center.X;
-            var dy = _entries[i].WorldPosition.Y - center.Y;
+            var dx = _slots[i].WorldPosition.X - center.X;
+            var dy = _slots[i].WorldPosition.Y - center.Y;
             if (((dx * dx) + (dy * dy)) <= radiusSq)
             {
                 if (oldestIndex < 0)
@@ -503,5 +655,34 @@ public sealed class FloatingNumberAggregator
         return Math.Abs(value - rounded) < 0.05
             ? rounded.ToString("0", CultureInfo.InvariantCulture)
             : value.ToString("0.0", CultureInfo.InvariantCulture);
+    }
+
+    private sealed class LiveEntriesView(FloatingNumberAggregator owner) : IReadOnlyList<FloatingTextEntry>
+    {
+        public int Count => owner._slots.Count;
+
+        public FloatingTextEntry this[int index] => owner.GetEntryAt(index);
+
+        public IEnumerator<FloatingTextEntry> GetEnumerator()
+        {
+            var expectedVersion = owner._version;
+            var count = owner._slots.Count;
+            for (var i = 0; i < count; i++)
+            {
+                if (owner._version != expectedVersion)
+                {
+                    throw new InvalidOperationException("FloatingNumberAggregator was modified during Entries enumeration.");
+                }
+
+                yield return owner.GetEntryAt(i);
+            }
+
+            if (owner._version != expectedVersion)
+            {
+                throw new InvalidOperationException("FloatingNumberAggregator was modified during Entries enumeration.");
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

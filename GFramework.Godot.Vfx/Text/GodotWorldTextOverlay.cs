@@ -157,9 +157,9 @@ public partial class GodotWorldTextOverlay : Node2D
     /// <param name="reducedMotion">是否以减少动态模式推进。</param>
     public void Step(double deltaSeconds, bool reducedMotion)
     {
-        var hadEntries = _aggregator.Entries.Count > 0;
+        var hadEntries = _aggregator.Count > 0;
         _aggregator.Update(deltaSeconds, reducedMotion);
-        if (hadEntries || _aggregator.Entries.Count > 0)
+        if (hadEntries || _aggregator.Count > 0)
         {
             QueueRedraw();
         }
@@ -175,7 +175,7 @@ public partial class GodotWorldTextOverlay : Node2D
     /// <inheritdoc />
     public override void _Draw()
     {
-        if (!ShowNumbers || _aggregator.Entries.Count == 0)
+        if (!ShowNumbers || _aggregator.Count == 0)
         {
             return;
         }
@@ -202,10 +202,10 @@ public partial class GodotWorldTextOverlay : Node2D
             GetFourWayOutlineOffsets(OutlineThicknessPx, outlineOffsets);
         }
 
-        var entries = _aggregator.Entries;
-        for (var i = 0; i < entries.Count; i++)
+        var count = _aggregator.Count;
+        for (var i = 0; i < count; i++)
         {
-            DrawEntry(font, entries[i], useScreenProjection, canvasTransform, stringOutlineSize, outlineOffsets);
+            DrawEntry(font, _aggregator.GetSnapshotAt(i), useScreenProjection, canvasTransform, stringOutlineSize, outlineOffsets);
         }
 
         if (useScreenProjection)
@@ -216,7 +216,7 @@ public partial class GodotWorldTextOverlay : Node2D
 
     private void DrawEntry(
         Font font,
-        FloatingTextEntry entry,
+        in FloatingTextSnapshot entry,
         bool useScreenProjection,
         Transform2D canvasTransform,
         int stringOutlineSize,
@@ -227,8 +227,8 @@ public partial class GodotWorldTextOverlay : Node2D
             return;
         }
 
-        var popMultiplier = ResolveEntryPopScale(
-            entry,
+        var popMultiplier = ResolveSnapshotPopScale(
+            in entry,
             EnablePopOvershoot,
             PopStartScale,
             PopOvershootPeakScale,
@@ -260,19 +260,19 @@ public partial class GodotWorldTextOverlay : Node2D
                 MathF.Round(drawPos.Y, MidpointRounding.AwayFromZero));
         }
 
-        DrawEntryWithResolvedOutline(font, drawPos, entry, fontSize, stringOutlineSize, outlineOffsets);
+        DrawEntryWithResolvedOutline(font, drawPos, in entry, fontSize, stringOutlineSize, outlineOffsets);
     }
 
     private void DrawEntryWithResolvedOutline(
         Font font,
         Vector2 drawPos,
-        FloatingTextEntry entry,
+        in FloatingTextSnapshot entry,
         int fontSize,
         int defaultStringOutlineSize,
         ReadOnlySpan<Vector2> defaultOutlineOffsets)
     {
-        var (entryStringOutlineSize, entryDrawOutline, entryOutlineThickness, entryOutlineColor) = ResolveEntryOutlineStyle(
-            entry,
+        var (entryStringOutlineSize, entryDrawOutline, entryOutlineThickness, entryOutlineColor) = ResolveSnapshotOutlineStyle(
+            in entry,
             UseStringOutline,
             OutlineSizePx,
             DrawOutline,
@@ -287,17 +287,122 @@ public partial class GodotWorldTextOverlay : Node2D
             GetFourWayOutlineOffsets(entryOutlineThickness, customOffsets);
         }
 
-        DrawStyledEntryText(
+        DrawStyledSnapshotText(
             this,
             font,
             drawPos,
-            entry,
+            in entry,
             fontSize,
             DrawShadow,
             entryStringOutlineSize,
             entryDrawOutline,
             useCustomOffsets ? customOffsets : defaultOutlineOffsets,
             entryOutlineColor);
+    }
+
+    /// <summary>基于零分配 <see cref="FloatingTextSnapshot" /> 解析本帧弹出缩放系数。</summary>
+    internal static float ResolveSnapshotPopScale(
+        in FloatingTextSnapshot entry,
+        bool defaultEnablePopOvershoot,
+        float defaultStartScale = 0.65f,
+        float defaultPeakScale = 1.35f,
+        float defaultPopDurationNormalized = 0.22f,
+        bool reducedMotion = false)
+    {
+        var style = entry.StyleOverride;
+        var enabled = style.EnablePopOvershoot ?? defaultEnablePopOvershoot;
+        if (!enabled)
+        {
+            return 1f;
+        }
+
+        return EvaluateOvershootPopScale(
+            entry.NormalizedAge,
+            style.PopStartScale ?? defaultStartScale,
+            style.PopOvershootPeakScale ?? defaultPeakScale,
+            style.PopDurationNormalized ?? defaultPopDurationNormalized,
+            reducedMotion);
+    }
+
+    /// <summary>基于零分配 <see cref="FloatingTextSnapshot" /> 解析本帧描边配置。</summary>
+    internal static (int StringOutlineSize, bool DrawFourWayOutline, float OutlineThicknessPx, Color OutlineColor) ResolveSnapshotOutlineStyle(
+        in FloatingTextSnapshot entry,
+        bool defaultUseStringOutline,
+        int defaultOutlineSizePx,
+        bool defaultDrawOutline,
+        float defaultOutlineThicknessPx,
+        Color defaultOutlineColor)
+    {
+        var style = entry.StyleOverride;
+        var useStringOutline = style.UseStringOutline ?? defaultUseStringOutline;
+        var outlineSizePx = style.OutlineSizePx ?? defaultOutlineSizePx;
+        var drawOutline = style.DrawOutline ?? defaultDrawOutline;
+        var thicknessPx = style.OutlineThicknessPx ?? defaultOutlineThicknessPx;
+        var outlineColor = style.OutlineColor ?? defaultOutlineColor;
+        var resolvedStringOutline = style.OutlineSizePx.HasValue && style.OutlineSizePx.Value <= 0 && style.UseStringOutline != true
+            ? 0
+            : ResolveStringOutlineSize(useStringOutline, outlineSizePx, thicknessPx);
+        return (resolvedStringOutline, drawOutline, thicknessPx, outlineColor);
+    }
+
+    /// <summary>基于零分配 <see cref="FloatingTextSnapshot" /> 绘制单条带描边与阴影的飘字。</summary>
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot CanvasItem.DrawString and DrawStringOutline rendering APIs.")]
+    internal static void DrawStyledSnapshotText(
+        CanvasItem target,
+        Font font,
+        Vector2 drawPos,
+        in FloatingTextSnapshot entry,
+        int fontSize,
+        bool drawShadow,
+        int stringOutlineSize,
+        bool drawFourWayOutline,
+        ReadOnlySpan<Vector2> outlineOffsets,
+        Color outlineColor)
+    {
+        var alpha = entry.Alpha;
+        if (drawShadow)
+        {
+            target.DrawString(
+                font,
+                drawPos + new Vector2(1.5f, 1.5f),
+                entry.DisplayText,
+                HorizontalAlignment.Left,
+                width: -1f,
+                fontSize,
+                new Color(0f, 0f, 0f, 0.78f * alpha));
+        }
+
+        if (stringOutlineSize > 0)
+        {
+            var outlineCol = new Color(outlineColor.R, outlineColor.G, outlineColor.B, outlineColor.A * alpha);
+            target.DrawStringOutline(
+                font,
+                drawPos,
+                entry.DisplayText,
+                HorizontalAlignment.Left,
+                width: -1f,
+                fontSize,
+                stringOutlineSize,
+                outlineCol);
+        }
+        else if (drawFourWayOutline)
+        {
+            var outlineCol = new Color(outlineColor.R, outlineColor.G, outlineColor.B, outlineColor.A * alpha);
+            for (var o = 0; o < outlineOffsets.Length; o++)
+            {
+                target.DrawString(
+                    font,
+                    drawPos + outlineOffsets[o],
+                    entry.DisplayText,
+                    HorizontalAlignment.Left,
+                    width: -1f,
+                    fontSize,
+                    outlineCol);
+            }
+        }
+
+        var fg = new Color(entry.Color.R, entry.Color.G, entry.Color.B, entry.Color.A * alpha);
+        target.DrawString(font, drawPos, entry.DisplayText, HorizontalAlignment.Left, width: -1f, fontSize, fg);
     }
 
     /// <summary>

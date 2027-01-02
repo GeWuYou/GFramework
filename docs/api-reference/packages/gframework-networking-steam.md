@@ -17,7 +17,7 @@ Engine-independent Steamworks peer transport, lobby platform, native library res
 | Assembly | `GFramework.Networking.Steam` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 6 |
-| Documented Types | 56 |
+| Documented Types | 57 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking-steam) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 13 |
+| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 14 |
 | [`GFramework.Networking.Steam.Lobby`](#ns-gframework-networking-steam-lobby) | 20 |
 | [`GFramework.Networking.Steam.Loopback`](#ns-gframework-networking-steam-loopback) | 4 |
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
@@ -95,6 +95,21 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string PersonaName { get; init; }` | — |
 | Property | `ulong SteamId { get; init; }` | — |
 
+### `SteamLeaderboardFailureKind` {#type-gframework-networking-steam-leaderboards-steamleaderboardfailurekind}
+
+`public enum SteamLeaderboardFailureKind`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Cancelled` | — |
+| Field | `InvalidRequest` | — |
+| Field | `IoFailure` | — |
+| Field | `None` | — |
+| Field | `NotFound` | — |
+| Field | `Timeout` | — |
+| Field | `Unavailable` | — |
+| Field | `Unknown` | — |
+
 ### `SteamLeaderboardQueryRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryrequest}
 
 `public sealed class SteamLeaderboardQueryRequest`
@@ -119,6 +134,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool Success { get; init; }` | — |
 | Property | `int TotalEntryCount { get; init; }` | — |
 | Property | `IReadOnlyList<SteamLeaderboardEntry> Entries { get; init; }` | — |
+| Property | `SteamLeaderboardFailureKind FailureKind { get; init; }` | — |
 | Property | `string LeaderboardName { get; init; }` | — |
 | Property | `string? ErrorMessage { get; init; }` | — |
 
@@ -222,6 +238,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool SetRichPresenceKey(string key, string? value)` | — |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | — |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | — |
+| Method | `bool StoreStats()` | — |
 | Method | `bool TryGetStat(string statName, out float value)` | — |
 | Method | `bool TryGetStat(string statName, out int value)` | — |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | — |
@@ -231,6 +248,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `string? GetCurrentGameLanguage()` | — |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | — |
 | Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | — |
 | Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | — |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | — |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | — |
@@ -279,6 +297,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
+| Method | `bool StoreStats()` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
@@ -288,6 +307,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
@@ -557,6 +577,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
+| Method | `bool StoreStats()` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
@@ -566,6 +587,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
@@ -643,6 +665,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
+| Method | `bool StoreStats()` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
@@ -652,6 +675,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
@@ -684,6 +708,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `LoopbackSteamSocketsBackend(string mockDirectory, ulong localSteamId, int preferredPort)` | — |
+| Property | `bool IsDisposed { get; }` | Inherited documentation. |
 | Method | `bool AcceptConnection(uint connection)` | Inherited documentation. |
 | Method | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | Inherited documentation. |
 | Method | `uint Connect(ulong remoteSteamId, int virtualPort)` | Inherited documentation. |
@@ -846,6 +871,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Property | `bool IsDisposed { get; }` | — |
 | Method | `bool AcceptConnection(uint connection)` | — |
 | Method | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | — |
 | Method | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | — |
@@ -936,6 +962,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `SteamPeerTransportOptions()` | — |
 | Property | `double ConnectTimeoutSeconds { get; init; }` | — |
+| Property | `double PendingHandshakeTimeoutSeconds { get; init; }` | — |
 | Property | `int MaxDeferredInboundPacketsPerPeer { get; init; }` | — |
 | Property | `int MaxPacketsPerPoll { get; init; }` | — |
 | Property | `int MaxSupportedClients { get; init; }` | — |
@@ -1030,6 +1057,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed)` | — |
 | Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | — |
+| Property | `bool IsDisposed { get; }` | Inherited documentation. |
 | Method | `bool AcceptConnection(uint connection)` | Inherited documentation. |
 | Method | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | Inherited documentation. |
 | Method | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | Inherited documentation. |

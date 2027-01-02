@@ -13,6 +13,7 @@ public sealed partial class GodotThemeMetadataGenerator
         IReadOnlyList<GeneratedThemeMember> colors,
         IReadOnlyList<GeneratedThemeMember> constants,
         IReadOnlyList<GeneratedThemeMember> fontSizes,
+        IReadOnlyList<GeneratedThemeMember> fonts,
         bool hasStringName)
     {
         var sb = new StringBuilder();
@@ -22,51 +23,59 @@ public sealed partial class GodotThemeMetadataGenerator
         sb.AppendLine($"namespace {GeneratedNamespace};");
         sb.AppendLine();
 
-        if (variations.Count > 0)
-        {
-            AppendTokenClass(
-                sb,
-                "ThemeVariations",
-                "提供 Godot Theme 资源中声明的 ThemeTypeVariation 强类型常量。",
-                variations,
-                hasStringName,
-                includeBaseTypeDoc: true);
-        }
-
-        if (colors.Count > 0)
-        {
-            AppendTokenClass(
-                sb,
-                "ThemeColors",
-                "提供 Godot Theme 资源中声明的颜色设计令牌强类型键名。",
-                colors,
-                hasStringName,
-                includeBaseTypeDoc: false);
-        }
-
-        if (constants.Count > 0)
-        {
-            AppendTokenClass(
-                sb,
-                "ThemeConstants",
-                "提供 Godot Theme 资源中声明的间距/尺寸/边框常量令牌强类型键名。",
-                constants,
-                hasStringName,
-                includeBaseTypeDoc: false);
-        }
-
-        if (fontSizes.Count > 0)
-        {
-            AppendTokenClass(
-                sb,
-                "ThemeFontSizes",
-                "提供 Godot Theme 资源中声明的字号阶梯令牌强类型键名。",
-                fontSizes,
-                hasStringName,
-                includeBaseTypeDoc: false);
-        }
+        AppendTokenClassIfNonEmpty(
+            sb,
+            "ThemeVariations",
+            "提供 Godot Theme 资源中声明的 ThemeTypeVariation 强类型常量。",
+            variations,
+            hasStringName,
+            includeBaseTypeDoc: true);
+        AppendTokenClassIfNonEmpty(
+            sb,
+            "ThemeColors",
+            "提供 Godot Theme 资源中声明的颜色设计令牌强类型键名。",
+            colors,
+            hasStringName,
+            includeBaseTypeDoc: false);
+        AppendTokenClassIfNonEmpty(
+            sb,
+            "ThemeConstants",
+            "提供 Godot Theme 资源中声明的间距/尺寸/边框常量令牌强类型键名。",
+            constants,
+            hasStringName,
+            includeBaseTypeDoc: false);
+        AppendTokenClassIfNonEmpty(
+            sb,
+            "ThemeFontSizes",
+            "提供 Godot Theme 资源中声明的字号阶梯令牌强类型键名。",
+            fontSizes,
+            hasStringName,
+            includeBaseTypeDoc: false);
+        AppendTokenClassIfNonEmpty(
+            sb,
+            "ThemeFonts",
+            "提供 Godot Theme 资源中声明的字体角色令牌强类型键名。",
+            fonts,
+            hasStringName,
+            includeBaseTypeDoc: false);
 
         return sb.ToString();
+    }
+
+    private static void AppendTokenClassIfNonEmpty(
+        StringBuilder sb,
+        string className,
+        string summary,
+        IReadOnlyList<GeneratedThemeMember> members,
+        bool hasStringName,
+        bool includeBaseTypeDoc)
+    {
+        if (members.Count == 0)
+        {
+            return;
+        }
+
+        AppendTokenClass(sb, className, summary, members, hasStringName, includeBaseTypeDoc);
     }
 
     private static void AppendTokenClass(

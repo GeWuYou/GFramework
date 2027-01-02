@@ -29,7 +29,9 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private string _historyDraft = string.Empty;
     private bool _outputViewDirty;
     private Control? _previousFocusOwner;
+    private Control? _inputShield;
     private PanelContainer? _panel;
+    private HBoxContainer? _headerRow;
     private VBoxContainer? _quickDockHost;
     private Control? _mountedQuickDock;
     private Label? _titleLabel;
@@ -604,6 +606,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         };
         inputShield.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(inputShield);
+        _inputShield = inputShield;
 
         var panel = new PanelContainer
         {
@@ -643,55 +646,15 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         rootCol.AddChild(BuildOutputView());
         rootCol.AddChild(BuildSuggestionList());
         rootCol.AddChild(BuildInputEdit());
-    }
-
-    private void ApplyPanelStyle()
-    {
-        if (_panel is not null && GodotObject.IsInstanceValid(_panel))
-        {
-            _panel.AddThemeStyleboxOverride(CachedNames.Panel, _options.PanelStyle ?? CreateDefaultPanelStyle());
-        }
-    }
-
-    private void ApplyQuickDockSlot()
-    {
-        if (_quickDockHost is null || !GodotObject.IsInstanceValid(_quickDockHost))
-        {
-            return;
-        }
-
-        if (_mountedQuickDock is not null &&
-            !ReferenceEquals(_mountedQuickDock, _options.QuickDockSlot) &&
-            GodotObject.IsInstanceValid(_mountedQuickDock) &&
-            _mountedQuickDock.GetParent() == _quickDockHost)
-        {
-            _quickDockHost.RemoveChild(_mountedQuickDock);
-        }
-
-        _mountedQuickDock = _options.QuickDockSlot;
-        if (_mountedQuickDock is not null && GodotObject.IsInstanceValid(_mountedQuickDock))
-        {
-            if (_mountedQuickDock.GetParent() is { } oldParent && oldParent != _quickDockHost)
-            {
-                oldParent.RemoveChild(_mountedQuickDock);
-            }
-
-            if (_mountedQuickDock.GetParent() != _quickDockHost)
-            {
-                _quickDockHost.AddChild(_mountedQuickDock);
-            }
-
-            _quickDockHost.Visible = true;
-        }
-        else
-        {
-            _quickDockHost.Visible = false;
-        }
+        _signalsBound = true;
+        OnConsoleBuilt();
+        ApplyConsoleTheme();
     }
 
     private HBoxContainer BuildHeaderRow()
     {
         var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _headerRow = row;
         row.AddThemeConstantOverride(CachedNames.Separation, 6);
         _titleLabel = new Label { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         row.AddChild(_titleLabel);

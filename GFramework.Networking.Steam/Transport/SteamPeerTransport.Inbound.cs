@@ -268,7 +268,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         Disconnected?.Invoke(
             this,
             new TransportDisconnectedEventArgs(
-                PeerDisconnectReason.HostDisconnected,
+                PeerDisconnectReason.InboundQueueOverflow,
                 _options.HostDisconnectedDetail,
                 NetworkingConstants.HostPeerId,
                 InboundQueueOverflowReasonCode,

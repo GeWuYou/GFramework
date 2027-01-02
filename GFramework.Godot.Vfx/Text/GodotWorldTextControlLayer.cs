@@ -139,9 +139,9 @@ public partial class GodotWorldTextControlLayer : Control
     /// <param name="reducedMotion">是否以减少动态模式推进。</param>
     public void Step(double deltaSeconds, bool reducedMotion)
     {
-        var hadEntries = _aggregator.Entries.Count > 0;
+        var hadEntries = _aggregator.Count > 0;
         _aggregator.Update(deltaSeconds, reducedMotion);
-        if (hadEntries || _aggregator.Entries.Count > 0)
+        if (hadEntries || _aggregator.Count > 0)
         {
             QueueRedraw();
         }
@@ -188,7 +188,7 @@ public partial class GodotWorldTextControlLayer : Control
     /// <inheritdoc />
     public override void _Draw()
     {
-        if (!ShowNumbers || _aggregator.Entries.Count == 0)
+        if (!ShowNumbers || _aggregator.Count == 0)
         {
             return;
         }
@@ -218,10 +218,10 @@ public partial class GodotWorldTextControlLayer : Control
         DrawSetTransformMatrix(ComputeViewportSpaceDrawTransform(GetGlobalTransformWithCanvas()));
         try
         {
-            var entries = _aggregator.Entries;
-            for (var i = 0; i < entries.Count; i++)
+            var count = _aggregator.Count;
+            for (var i = 0; i < count; i++)
             {
-                DrawControlEntry(font, entries[i], canvasTransform, clampBounds, stringOutlineSize, outlineOffsets);
+                DrawControlEntry(font, _aggregator.GetSnapshotAt(i), canvasTransform, clampBounds, stringOutlineSize, outlineOffsets);
             }
         }
         finally
@@ -232,7 +232,7 @@ public partial class GodotWorldTextControlLayer : Control
 
     private void DrawControlEntry(
         Font font,
-        FloatingTextEntry entry,
+        in FloatingTextSnapshot entry,
         Transform2D canvasTransform,
         Rect2 clampBounds,
         int stringOutlineSize,
@@ -243,8 +243,8 @@ public partial class GodotWorldTextControlLayer : Control
             return;
         }
 
-        var popMultiplier = GodotWorldTextOverlay.ResolveEntryPopScale(
-            entry,
+        var popMultiplier = GodotWorldTextOverlay.ResolveSnapshotPopScale(
+            in entry,
             EnablePopOvershoot,
             PopStartScale,
             PopOvershootPeakScale,
@@ -272,20 +272,20 @@ public partial class GodotWorldTextControlLayer : Control
             MathF.Round(drawPos.X, MidpointRounding.AwayFromZero),
             MathF.Round(drawPos.Y, MidpointRounding.AwayFromZero));
 
-        DrawControlEntryWithResolvedOutline(font, drawPos, entry, fontSize, stringOutlineSize, outlineOffsets);
+        DrawControlEntryWithResolvedOutline(font, drawPos, in entry, fontSize, stringOutlineSize, outlineOffsets);
     }
 
     private void DrawControlEntryWithResolvedOutline(
         Font font,
         Vector2 drawPos,
-        FloatingTextEntry entry,
+        in FloatingTextSnapshot entry,
         int fontSize,
         int defaultStringOutlineSize,
         ReadOnlySpan<Vector2> defaultOutlineOffsets)
     {
         var (entryStringOutlineSize, entryDrawOutline, entryOutlineThickness, entryOutlineColor) =
-            GodotWorldTextOverlay.ResolveEntryOutlineStyle(
-                entry,
+            GodotWorldTextOverlay.ResolveSnapshotOutlineStyle(
+                in entry,
                 UseStringOutline,
                 OutlineSizePx,
                 DrawOutline,
@@ -300,11 +300,11 @@ public partial class GodotWorldTextControlLayer : Control
             GodotWorldTextOverlay.GetFourWayOutlineOffsets(entryOutlineThickness, customOffsets);
         }
 
-        GodotWorldTextOverlay.DrawStyledEntryText(
+        GodotWorldTextOverlay.DrawStyledSnapshotText(
             this,
             font,
             drawPos,
-            entry,
+            in entry,
             fontSize,
             DrawShadow,
             entryStringOutlineSize,

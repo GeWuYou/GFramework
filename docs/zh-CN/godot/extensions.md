@@ -24,7 +24,7 @@ difficulty: "beginner"
 
 ### 将应用事件订阅绑定到节点在树生命周期
 
-通过 `DisposeWhenNodeExits(this IDisposable, Node)` 让 `Event<T>` 订阅在节点触发 `TreeExiting` 时自动释放，同时返回一个可提前 `Dispose()` 的复合句柄且不会重复释放：
+通过 `DisposeWhenNodeExits(this IDisposable, Node)` 让 `Event<T>` 订阅在节点触发 `TreeExiting` 时自动释放，同时返回一个可提前 `Dispose()` 的复合句柄且不会重复释放；释放前内置 `GodotObject.IsInstanceValid` 守卫，即使目标节点已被销毁也会安全跳过信号退订并释放内部订阅，不会抛出 `ObjectDisposedException`：
 
 ```csharp
 using System;
@@ -80,7 +80,7 @@ if (oldPanel is not null && GodotObject.IsInstanceValid(oldPanel) && !oldPanel.I
 | --- | --- | --- | --- |
 | `GodotPathExtensions` | `GFramework.Godot.Extensions` | 线程安全纯字符串工具 | 基于 `StringComparison.Ordinal` 识别 `res://` 与 `user://`。 |
 | `NodeExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | `IsValidNode` / `IsInvalidNode` / `SafeCallDeferred` 自动防御空引用、已释放与已入删除队列实例；`WaitUntilReadyAsync` 支持取消并在节点已就绪时立即返回。 |
-| `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | 保证 `node.TreeExiting` 钩子与被包装的 `IDisposable` 仅精确解绑一次。 |
+| `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot 主线程 | 保证 `node.TreeExiting` 钩子与被包装的 `IDisposable` 仅精确解绑一次，并在解绑前通过 `GodotObject.IsInstanceValid` 防御已释放节点导致的 `ObjectDisposedException`。 |
 
 ## 下一步
 

@@ -24,7 +24,7 @@ difficulty: "beginner"
 
 ### Bind Application Event Subscriptions to a Node's Tree Lifetime
 
-Use `DisposeWhenNodeExits(this IDisposable, Node)` to dispose an `Event<T>` subscription automatically when the node emits `TreeExiting`, while still returning a composite `IDisposable` you can dispose earlier without double-unsubscribing:
+Use `DisposeWhenNodeExits(this IDisposable, Node)` to dispose an `Event<T>` subscription automatically when the node emits `TreeExiting`, while still returning a composite `IDisposable` you can dispose earlier without double-unsubscribing. An internal `GodotObject.IsInstanceValid` guard ensures disposing after the node is already freed skips detaching `TreeExiting` safely without throwing `ObjectDisposedException` while still disposing the inner handle:
 
 ```csharp
 using System;
@@ -80,7 +80,7 @@ For compile-time node field injection (`[GetNode]`) and static signal wiring (`[
 | --- | --- | --- | --- |
 | `GodotPathExtensions` | `GFramework.Godot.Extensions` | Thread-safe pure string helpers | Uses `StringComparison.Ordinal` checks for `res://` and `user://`. |
 | `NodeExtensions` | `GFramework.Godot.Extensions` | Godot main thread | `IsValidNode` / `IsInvalidNode` / `SafeCallDeferred` guard against null, freed, and queued nodes; `WaitUntilReadyAsync` supports cancellation and resolves immediately if already ready. |
-| `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot main thread | Detaches both `node.TreeExiting` and the wrapped `IDisposable` exactly once. |
+| `SubscriptionExtensions` | `GFramework.Godot.Extensions` | Godot main thread | Detaches both `node.TreeExiting` and the wrapped `IDisposable` exactly once, guarding `TreeExiting` removal with `GodotObject.IsInstanceValid` so already-freed nodes do not throw `ObjectDisposedException`. |
 
 ## Next Steps
 

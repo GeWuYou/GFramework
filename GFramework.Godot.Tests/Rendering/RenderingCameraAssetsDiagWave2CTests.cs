@@ -131,7 +131,7 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
 
         var (compatSafe2D, compatSafe3D) = GodotSubViewportResolution.ResolveRequestedMsaa(
             Viewport.Msaa.Msaa8X,
-            requestedMsaa3D: null,
+            requestedMsaa3D: Viewport.Msaa.Msaa8X,
             renderingMethod: "gl_compatibility",
             isHeadless: false);
         var (headlessSafe2D, headlessSafe3D) = GodotSubViewportResolution.ResolveRequestedMsaa(
@@ -141,8 +141,8 @@ public sealed class RenderingCameraAssetsDiagWave2CTests
             isHeadless: true);
         Assert.Multiple(() =>
         {
-            Assert.That(compatSafe2D, Is.EqualTo(Viewport.Msaa.Msaa4X));
-            Assert.That(compatSafe3D, Is.Null);
+            Assert.That(compatSafe2D, Is.EqualTo(Viewport.Msaa.Disabled));
+            Assert.That(compatSafe3D, Is.EqualTo(Viewport.Msaa.Msaa4X));
             Assert.That(headlessSafe2D, Is.EqualTo(Viewport.Msaa.Disabled));
             Assert.That(headlessSafe3D, Is.EqualTo(Viewport.Msaa.Disabled));
             Assert.That(

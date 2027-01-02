@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 450 |
+| Documented Types | 453 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -39,7 +39,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
-| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 13 |
+| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 15 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 35 |
 | [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
@@ -48,7 +48,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 123 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 41 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 42 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -2812,6 +2812,8 @@ Godot logger formatting and routing options.
 | --- | --- | --- |
 | Method | `ValueTuple<Viewport.Msaa, Viewport.Msaa> ApplySafeMsaa(Viewport viewport, Viewport.Msaa requested2D, Viewport.Msaa requested3D)` | — |
 | Method | `Viewport.Msaa ResolveSafeMsaa(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | — |
+| Method | `Viewport.Msaa ResolveSafeMsaa2D(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | — |
+| Method | `Viewport.Msaa ResolveSafeMsaa3D(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | — |
 
 ### `GodotShaderPrewarmer` {#type-gframework-godot-rendering-godotshaderprewarmer}
 
@@ -2827,9 +2829,14 @@ Godot logger formatting and routing options.
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void StartInstanced2DPrewarm(IEnumerable<GodotShaderPrewarmer.PrewarmInstanced2DEntry> entries, int framesPerMaterial)` | — |
+| Method | `void StartInstanced2DPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | — |
+| Method | `void StartMesh3DPrewarm(IEnumerable<GodotShaderPrewarmer.PrewarmMesh3DEntry> entries, int framesPerMaterial)` | — |
+| Method | `void StartMesh3DPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | — |
 | Method | `void StartParticlePrewarm(IEnumerable<Material> processMaterials, int framesPerMaterial)` | — |
 | Method | `void StartParticlePrewarm(IEnumerable<ShaderPrewarmParticleEntry> particleEntries, int framesPerMaterial)` | — |
 | Method | `void StartPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | — |
+| Method | `void StartPrewarm(IEnumerable<Material>? materials, IEnumerable<ShaderPrewarmParticleEntry>? particleEntries, IEnumerable<GodotShaderPrewarmer.PrewarmInstanced2DEntry>? instanced2DEntries, IEnumerable<GodotShaderPrewarmer.PrewarmMesh3DEntry>? mesh3DEntries, int framesPerMaterial)` | — |
 | Method | `void StartPrewarm(IEnumerable<Material>? materials, IEnumerable<ShaderPrewarmParticleEntry>? particleEntries, int framesPerMaterial)` | — |
 | Event | `event EventHandler<ShaderPrewarmProgressEventArgs>? ProgressChanged` | — |
 | Event | `event EventHandler? PrewarmCompleted` | — |
@@ -2857,26 +2864,58 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName ApplyCurrentWorkItem` | Cached name for the 'ApplyCurrentWorkItem' method. |
+| Field | `static readonly StringName AttachInstanced2DDeferred` | Cached name for the 'AttachInstanced2DDeferred' method. |
+| Field | `static readonly StringName AttachMesh3DDeferred` | Cached name for the 'AttachMesh3DDeferred' method. |
 | Field | `static readonly StringName AttachParticlesDeferred` | Cached name for the 'AttachParticlesDeferred' method. |
 | Field | `static readonly StringName AttachQuadDeferred` | Cached name for the 'AttachQuadDeferred' method. |
 | Field | `static readonly StringName CompleteEmptyPrewarm` | Cached name for the 'CompleteEmptyPrewarm' method. |
 | Field | `static readonly StringName ComputeTotalPrewarmCount` | Cached name for the 'ComputeTotalPrewarmCount' method. |
+| Field | `static readonly StringName CreateSingleInstanceMultiMesh2D` | Cached name for the 'CreateSingleInstanceMultiMesh2D' method. |
+| Field | `static readonly StringName DisposeTemporaryInstanced2D` | Cached name for the 'DisposeTemporaryInstanced2D' method. |
+| Field | `static readonly StringName DisposeTemporaryMesh3D` | Cached name for the 'DisposeTemporaryMesh3D' method. |
 | Field | `static readonly StringName DisposeTemporaryNodes` | Cached name for the 'DisposeTemporaryNodes' method. |
 | Field | `static readonly StringName DisposeTemporaryParticles` | Cached name for the 'DisposeTemporaryParticles' method. |
 | Field | `static readonly StringName DisposeTemporaryQuad` | Cached name for the 'DisposeTemporaryQuad' method. |
+| Field | `static readonly StringName EnsureDefaultInstanced2DMesh` | Cached name for the 'EnsureDefaultInstanced2DMesh' method. |
+| Field | `static readonly StringName EnsureDefaultMesh3D` | Cached name for the 'EnsureDefaultMesh3D' method. |
 | Field | `static readonly StringName EnsurePostDrawSubscribed` | Cached name for the 'EnsurePostDrawSubscribed' method. |
 | Field | `static readonly StringName EnsureQuadAndApplyMaterial` | Cached name for the 'EnsureQuadAndApplyMaterial' method. |
 | Field | `static readonly StringName EvaluateDeferredAttach` | Cached name for the 'EvaluateDeferredAttach' method. |
 | Field | `static readonly StringName HandleFramePostDrawOnMainThread` | Cached name for the 'HandleFramePostDrawOnMainThread' method. |
+| Field | `static readonly StringName HideInstanced2D` | Cached name for the 'HideInstanced2D' method. |
+| Field | `static readonly StringName HideMesh3D` | Cached name for the 'HideMesh3D' method. |
 | Field | `static readonly StringName HideParticles` | Cached name for the 'HideParticles' method. |
 | Field | `static readonly StringName HideQuad` | Cached name for the 'HideQuad' method. |
 | Field | `static readonly StringName HideTemporaryNodes` | Cached name for the 'HideTemporaryNodes' method. |
 | Field | `static readonly StringName IsActivePrewarmHostReady` | Cached name for the 'IsActivePrewarmHostReady' method. |
 | Field | `static readonly StringName OnFramePostDraw` | Cached name for the 'OnFramePostDraw' method. |
+| Field | `static readonly StringName ReleaseTemporaryNode` | Cached name for the 'ReleaseTemporaryNode' method. |
+| Field | `static readonly StringName ResetScheduledAttachGenerations` | Cached name for the 'ResetScheduledAttachGenerations' method. |
 | Field | `static readonly StringName ResolveItemKindForIndex` | Cached name for the 'ResolveItemKindForIndex' method. |
 | Field | `static readonly StringName ShouldProcessDeferredStep` | Cached name for the 'ShouldProcessDeferredStep' method. |
 | Field | `static readonly StringName ShouldScheduleQuadAttach` | Cached name for the 'ShouldScheduleQuadAttach' method. |
 | Field | `static readonly StringName StopPrewarmSubscription` | Cached name for the 'StopPrewarmSubscription' method. |
+
+### `GodotShaderPrewarmer.PrewarmInstanced2DEntry` {#type-gframework-godot-rendering-godotshaderprewarmer-prewarminstanced2dentry}
+
+`public sealed class GodotShaderPrewarmer.PrewarmInstanced2DEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PrewarmInstanced2DEntry(Material Material, Texture2D? Texture, Mesh? Mesh)` | — |
+| Property | `Material Material { get; init; }` | — |
+| Property | `Mesh? Mesh { get; init; }` | — |
+| Property | `Texture2D? Texture { get; init; }` | — |
+
+### `GodotShaderPrewarmer.PrewarmMesh3DEntry` {#type-gframework-godot-rendering-godotshaderprewarmer-prewarmmesh3dentry}
+
+`public sealed class GodotShaderPrewarmer.PrewarmMesh3DEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PrewarmMesh3DEntry(Material Material, Mesh? Mesh)` | — |
+| Property | `Material Material { get; init; }` | — |
+| Property | `Mesh? Mesh { get; init; }` | — |
 
 ### `GodotShaderPrewarmer.PropertyName` {#type-gframework-godot-rendering-godotshaderprewarmer-propertyname}
 
@@ -2888,14 +2927,22 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _currentIndex` | Cached name for the '_currentIndex' field. |
+| Field | `static readonly StringName _defaultInstanced2DMesh` | Cached name for the '_defaultInstanced2DMesh' field. |
+| Field | `static readonly StringName _defaultMesh3D` | Cached name for the '_defaultMesh3D' field. |
 | Field | `static readonly StringName _framesOnCurrent` | Cached name for the '_framesOnCurrent' field. |
 | Field | `static readonly StringName _framesPerMaterial` | Cached name for the '_framesPerMaterial' field. |
 | Field | `static readonly StringName _generation` | Cached name for the '_generation' field. |
+| Field | `static readonly StringName _instanced2D` | Cached name for the '_instanced2D' field. |
+| Field | `static readonly StringName _mesh3DCamera` | Cached name for the '_mesh3DCamera' field. |
+| Field | `static readonly StringName _mesh3DInstance` | Cached name for the '_mesh3DInstance' field. |
+| Field | `static readonly StringName _mesh3DViewport` | Cached name for the '_mesh3DViewport' field. |
 | Field | `static readonly StringName _particles` | Cached name for the '_particles' field. |
 | Field | `static readonly StringName _postDrawQueued` | Cached name for the '_postDrawQueued' field. |
 | Field | `static readonly StringName _quad` | Cached name for the '_quad' field. |
 | Field | `static readonly StringName _running` | Cached name for the '_running' field. |
 | Field | `static readonly StringName _scheduledAttachGeneration` | Cached name for the '_scheduledAttachGeneration' field. |
+| Field | `static readonly StringName _scheduledInstanced2DAttachGeneration` | Cached name for the '_scheduledInstanced2DAttachGeneration' field. |
+| Field | `static readonly StringName _scheduledMesh3DAttachGeneration` | Cached name for the '_scheduledMesh3DAttachGeneration' field. |
 | Field | `static readonly StringName _scheduledParticleAttachGeneration` | Cached name for the '_scheduledParticleAttachGeneration' field. |
 | Field | `static readonly StringName _subscribedPostDraw` | Cached name for the '_subscribedPostDraw' field. |
 | Field | `static readonly StringName _totalCount` | Cached name for the '_totalCount' field. |
@@ -2951,24 +2998,35 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `SubViewportBakeGate(int requiredFrames)` | — |
 | Constructor | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | — |
+| Constructor | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, int maxStallRetries, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | — |
 | Property | `bool HasReadyTexture { get; }` | — |
 | Property | `bool IsHeadless { get; set; }` | — |
 | Property | `bool IsInsideDraw { get; }` | — |
 | Property | `bool IsReady { get; }` | — |
 | Property | `bool ShouldRenderThisFrame { get; }` | — |
 | Property | `bool WasCompletedByWatchdog { get; }` | — |
+| Property | `int CompletedCanvasDraws { get; }` | — |
+| Property | `int ExpectedCanvasDraws { get; }` | — |
+| Property | `int MaxStallRetries { get; }` | — |
 | Property | `int RemainingFrames { get; }` | — |
 | Property | `int StallFramesElapsed { get; }` | — |
+| Property | `int StallRetriesUsed { get; }` | — |
 | Property | `int StallWatchdogFrames { get; }` | — |
 | Property | `long BakeSerial { get; }` | — |
 | Property | `long ReadySerial { get; }` | — |
+| Property | `long RearmRetryCount { get; }` | — |
 | Property | `long WatchdogFallbackCount { get; }` | — |
 | Property | `SubViewportBakeState State { get; }` | — |
+| Property | `ulong? DrawSubmittedFrame { get; }` | — |
 | Method | `bool MarkDrawSubmitted()` | — |
+| Method | `bool MarkDrawSubmitted(ulong submittedFrame)` | — |
+| Method | `bool NotifyCanvasDrawn(ulong? currentFrame)` | — |
 | Method | `bool OnFrameRendered()` | — |
 | Method | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | — |
+| Method | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride, ulong? currentFrame, Action? onRearm)` | — |
 | Method | `bool PollViewportReadiness(SubViewport viewport)` | — |
 | Method | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | — |
+| Method | `long BeginBake(int expectedCanvasDraws, int? framesOverride, bool requireCanvasNotification)` | — |
 | Method | `long RequestBakeWithSerial(int? framesOverride)` | — |
 | Method | `SubViewportBakeGate.DrawScope EnterDrawScope()` | — |
 | Method | `void ApplyTo(SubViewport viewport)` | — |
@@ -5331,8 +5389,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `ModalWidthTier WidthTier { get; init; }` | — |
 | Property | `PauseGroup? PauseGroup { get; init; }` | — |
 | Property | `string? ModalId { get; init; }` | — |
+| Property | `StringName? BackdropVariation { get; init; }` | — |
 | Property | `StringName? CardVariation { get; init; }` | — |
 | Property | `Vector2 PreferredSize { get; init; }` | — |
+| Method | `GodotModalShellSpec WithUiRootManagedHost()` | — |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}
 
@@ -5628,12 +5688,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `double ExitHoldDurationSeconds { get; set; }` | — |
 | Property | `float MaxCorridorHeightPx { get; set; }` | — |
 | Property | `Func<ToastMessage, GodotThemeTokens, Control>? CardFactory { get; set; }` | — |
+| Property | `Func<ToastSeverity, StringName?>? CardThemeVariationResolver { get; set; }` | — |
 | Property | `int MaxQueuedItems { get; set; }` | — |
 | Property | `int MaxVisible { get; set; }` | — |
 | Property | `SafeAreaInsets CorridorInsets { get; set; }` | — |
 | Property | `ToastAlignment Alignment { get; set; }` | — |
 | Property | `ToastQueueController Controller { get; }` | — |
 | Method | `bool Dismiss(long id)` | — |
+| Method | `bool DismissByDedupeKey(string deduplicationKey)` | — |
 | Method | `bool PauseExpiration(long id, bool paused)` | — |
 | Method | `ToastMessage? Show(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey)` | — |
 | Method | `ToastMessage? Show(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey, ToastPriority priority)` | — |
@@ -5676,9 +5738,13 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName AttachMarginContainerToHost` | Cached name for the 'AttachMarginContainerToHost' method. |
 | Field | `static readonly StringName ClearAll` | Cached name for the 'ClearAll' method. |
 | Field | `static readonly StringName Dismiss` | Cached name for the 'Dismiss' method. |
+| Field | `static readonly StringName DismissByDedupeKey` | Cached name for the 'DismissByDedupeKey' method. |
+| Field | `static readonly StringName GetOrCreateDefaultSeverityStyle` | Cached name for the 'GetOrCreateDefaultSeverityStyle' method. |
 | Field | `static readonly StringName PauseExpiration` | Cached name for the 'PauseExpiration' method. |
 | Field | `static readonly StringName RebuildCards` | Cached name for the 'RebuildCards' method. |
+| Field | `static readonly StringName ResolveSeverityStyleIndex` | Cached name for the 'ResolveSeverityStyleIndex' method. |
 | Field | `static readonly StringName SyncCards` | Cached name for the 'SyncCards' method. |
+| Field | `static readonly StringName SyncCardsSinglePass` | Cached name for the 'SyncCardsSinglePass' method. |
 | Field | `static readonly StringName UpdateExitingCardVisuals` | Cached name for the 'UpdateExitingCardVisuals' method. |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
@@ -5691,10 +5757,13 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _alignment` | Cached name for the '_alignment' field. |
+| Field | `static readonly StringName _defaultSeverityStyles` | Cached name for the '_defaultSeverityStyles' field. |
 | Field | `static readonly StringName _hostControl` | Cached name for the '_hostControl' field. |
 | Field | `static readonly StringName _marginContainer` | Cached name for the '_marginContainer' field. |
+| Field | `static readonly StringName _resyncPending` | Cached name for the '_resyncPending' field. |
 | Field | `static readonly StringName _stackContainer` | Cached name for the '_stackContainer' field. |
 | Field | `static readonly StringName _subscribed` | Cached name for the '_subscribed' field. |
+| Field | `static readonly StringName _syncingCards` | Cached name for the '_syncingCards' field. |
 | Field | `static readonly StringName Alignment` | Cached name for the 'Alignment' property. |
 | Field | `static readonly StringName ExitHoldDurationSeconds` | Cached name for the 'ExitHoldDurationSeconds' property. |
 | Field | `static readonly StringName HostControl` | Cached name for the 'HostControl' property. |
@@ -6613,16 +6682,22 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | --- | --- | --- |
 | Constructor | `SegmentedChoiceBar()` | — |
 | Constructor | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment)` | — |
+| Constructor | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment, bool expandItems)` | — |
+| Property | `bool ExpandItems { get; set; }` | — |
 | Property | `int ActiveIndex { get; }` | — |
 | Property | `int ChoiceCount { get; }` | — |
 | Property | `IReadOnlyList<Button> Buttons { get; }` | — |
 | Property | `StringName? ItemVariation { get; set; }` | — |
 | Property | `Vector2 MinButtonSize { get; set; }` | — |
+| Method | `bool SelectById(string choiceId)` | — |
 | Method | `Button AddChoice(string choiceId, string title, string? nodeName)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void ClearChoices()` | — |
 | Method | `void SetAllDisabled(bool disabled)` | — |
 | Method | `void SetChoiceDirty(string choiceId, bool isDirty)` | — |
+| Method | `void SetChoiceDisabled(int index, bool disabled)` | — |
 | Method | `void SetChoiceTitle(int index, string title)` | — |
+| Method | `void SetChoiceTooltip(int index, string? tooltip)` | — |
 | Method | `void SetSelectedIndex(int index)` | — |
 | Event | `event EventHandler? ChoiceSelected` | — |
 
@@ -6635,13 +6710,21 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
 | Field | `static readonly StringName AddChoice` | Cached name for the 'AddChoice' method. |
 | Field | `static readonly StringName ClearChoices` | Cached name for the 'ClearChoices' method. |
+| Field | `static readonly StringName FlushFocusChain` | Cached name for the 'FlushFocusChain' method. |
 | Field | `static readonly StringName OnButtonPressed` | Cached name for the 'OnButtonPressed' method. |
+| Field | `static readonly StringName ResolveItemHorizontalSizeFlags` | Cached name for the 'ResolveItemHorizontalSizeFlags' method. |
+| Field | `static readonly StringName ScheduleFocusChainRefresh` | Cached name for the 'ScheduleFocusChainRefresh' method. |
+| Field | `static readonly StringName SelectById` | Cached name for the 'SelectById' method. |
 | Field | `static readonly StringName SetAllDisabled` | Cached name for the 'SetAllDisabled' method. |
 | Field | `static readonly StringName SetChoiceDirty` | Cached name for the 'SetChoiceDirty' method. |
+| Field | `static readonly StringName SetChoiceDisabled` | Cached name for the 'SetChoiceDisabled' method. |
 | Field | `static readonly StringName SetChoiceTitle` | Cached name for the 'SetChoiceTitle' method. |
+| Field | `static readonly StringName SetChoiceTooltip` | Cached name for the 'SetChoiceTooltip' method. |
 | Field | `static readonly StringName SetSelectedIndex` | Cached name for the 'SetSelectedIndex' method. |
+| Field | `static readonly StringName ShouldEmitChoiceSelected` | Cached name for the 'ShouldEmitChoiceSelected' method. |
 
 ### `SegmentedChoiceBar.PropertyName` {#type-gframework-godot-ui-segmentedchoicebar-propertyname}
 
@@ -6653,8 +6736,12 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _activeIndex` | Cached name for the '_activeIndex' field. |
+| Field | `static readonly StringName _expandItems` | Cached name for the '_expandItems' field. |
+| Field | `static readonly StringName _focusChainDirty` | Cached name for the '_focusChainDirty' field. |
+| Field | `static readonly StringName _focusChainFlushQueued` | Cached name for the '_focusChainFlushQueued' field. |
 | Field | `static readonly StringName ActiveIndex` | Cached name for the 'ActiveIndex' property. |
 | Field | `static readonly StringName ChoiceCount` | Cached name for the 'ChoiceCount' property. |
+| Field | `static readonly StringName ExpandItems` | Cached name for the 'ExpandItems' property. |
 | Field | `static readonly StringName ItemVariation` | Cached name for the 'ItemVariation' property. |
 | Field | `static readonly StringName MinButtonSize` | Cached name for the 'MinButtonSize' property. |
 
@@ -6720,14 +6807,18 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float DefaultEstimatedItemHeightPx { get; set; }` | — |
 | Property | `float ItemSpacingPx { get; set; }` | — |
 | Property | `float MaxCorridorHeightPx { get; set; }` | — |
+| Property | `int ActiveCount { get; }` | — |
+| Property | `int ExitingCount { get; }` | — |
 | Property | `int MaxQueuedItems { get; set; }` | — |
 | Property | `int MaxVisible { get; set; }` | — |
 | Property | `int OccupiedSlotCount { get; }` | — |
+| Property | `int QueuedCount { get; }` | — |
 | Property | `IReadOnlyList<ToastMessage> ActiveMessages { get; }` | — |
 | Property | `IReadOnlyList<ToastMessage> ExitingMessages { get; }` | — |
 | Property | `IReadOnlyList<ToastMessage> QueuedMessages { get; }` | — |
 | Method | `bool CompleteExitHold(long id)` | — |
 | Method | `bool Dismiss(long id)` | — |
+| Method | `bool DismissByDedupeKey(string deduplicationKey)` | — |
 | Method | `bool PauseExpiration(long id, bool paused)` | — |
 | Method | `bool Update(double deltaSeconds)` | — |
 | Method | `float ComputeOccupiedCorridorHeightPx()` | — |
@@ -7000,6 +7091,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ResetToDefault()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void UpdateLocalizedTexts(string displayLabel, string? resetButtonText, string? swapConfirmText, string? cancelText, string? listeningText)` | — |
 | Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
 | Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
 | Event | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | — |
@@ -7027,6 +7119,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
+| Field | `static readonly StringName ApplyListeningButtonVariation` | Cached name for the 'ApplyListeningButtonVariation' method. |
 | Field | `static readonly StringName ApplyVariationAndName` | Cached name for the 'ApplyVariationAndName' method. |
 | Field | `static readonly StringName BeginListening` | Cached name for the 'BeginListening' method. |
 | Field | `static readonly StringName CancelConflict` | Cached name for the 'CancelConflict' method. |
@@ -7034,8 +7127,10 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ClassifyMouseInput` | Cached name for the 'ClassifyMouseInput' method. |
 | Field | `static readonly StringName ConfirmConflictSwap` | Cached name for the 'ConfirmConflictSwap' method. |
 | Field | `static readonly StringName IsCancelEvent` | Cached name for the 'IsCancelEvent' method. |
+| Field | `static readonly StringName IsCancelKeyEvent` | Cached name for the 'IsCancelKeyEvent' method. |
 | Field | `static readonly StringName IsCancelTrigger` | Cached name for the 'IsCancelTrigger' method. |
 | Field | `static readonly StringName IsJoypadAxisAboveThreshold` | Cached name for the 'IsJoypadAxisAboveThreshold' method. |
+| Field | `static readonly StringName IsKeyboardCaptureCandidate` | Cached name for the 'IsKeyboardCaptureCandidate' method. |
 | Field | `static readonly StringName IsMouseWheelButton` | Cached name for the 'IsMouseWheelButton' method. |
 | Field | `static readonly StringName IsNonMouseCaptureCandidate` | Cached name for the 'IsNonMouseCaptureCandidate' method. |
 | Field | `static readonly StringName IsPointOnControl` | Cached name for the 'IsPointOnControl' method. |
@@ -7044,6 +7139,9 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName OnVisibilityChanged` | Cached name for the 'OnVisibilityChanged' method. |
 | Field | `static readonly StringName RefreshDisplay` | Cached name for the 'RefreshDisplay' method. |
 | Field | `static readonly StringName ResetToDefault` | Cached name for the 'ResetToDefault' method. |
+| Field | `static readonly StringName ResolveBindingButtonVariation` | Cached name for the 'ResolveBindingButtonVariation' method. |
+| Field | `static readonly StringName ShouldApplyInlineSeparation` | Cached name for the 'ShouldApplyInlineSeparation' method. |
+| Field | `static readonly StringName UpdateLocalizedTexts` | Cached name for the 'UpdateLocalizedTexts' method. |
 
 ### `GodotRebindRow.PropertyName` {#type-gframework-godot-ui-settings-godotrebindrow-propertyname}
 
@@ -7056,9 +7154,11 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _bindingButton` | Cached name for the '_bindingButton' field. |
 | Field | `static readonly StringName _cancelButton` | Cached name for the '_cancelButton' field. |
+| Field | `static readonly StringName _capturedNormalBindingVariation` | Cached name for the '_capturedNormalBindingVariation' field. |
 | Field | `static readonly StringName _confirmButton` | Cached name for the '_confirmButton' field. |
 | Field | `static readonly StringName _conflictBar` | Cached name for the '_conflictBar' field. |
 | Field | `static readonly StringName _conflictLabel` | Cached name for the '_conflictLabel' field. |
+| Field | `static readonly StringName _isListeningVariationApplied` | Cached name for the '_isListeningVariationApplied' field. |
 | Field | `static readonly StringName _joypadAxisCaptureThreshold` | Cached name for the '_joypadAxisCaptureThreshold' field. |
 | Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
 | Field | `static readonly StringName ActionName` | Cached name for the 'ActionName' property. |
@@ -7092,6 +7192,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Label ActionLabel { get; init; }` | — |
 | Property | `Label ConflictLabel { get; init; }` | — |
 
+### `GodotRebindRowGroup` {#type-gframework-godot-ui-settings-godotrebindrowgroup}
+
+`public sealed class GodotRebindRowGroup`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotRebindRowGroup()` | — |
+| Property | `bool IsAnyListening { get; }` | — |
+| Property | `int Count { get; }` | — |
+| Method | `bool Add(GodotRebindRow row)` | — |
+| Method | `bool Add(RebindRowController controller)` | — |
+| Method | `bool CancelAllListening()` | — |
+| Method | `bool Remove(GodotRebindRow row)` | — |
+| Method | `bool Remove(RebindRowController controller)` | — |
+| Method | `void Clear()` | — |
+| Method | `void Dispose()` | Inherited documentation. |
+
 ### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
 
 `public sealed class GodotRebindRowOptions`
@@ -7114,7 +7231,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string? BindingButtonThemeTypeVariation { get; init; }` | — |
 | Property | `string? CancelButtonThemeTypeVariation { get; init; }` | — |
 | Property | `string? ConfirmButtonThemeTypeVariation { get; init; }` | — |
+| Property | `string? ConflictBarThemeTypeVariation { get; init; }` | — |
 | Property | `string? ConflictLabelThemeTypeVariation { get; init; }` | — |
+| Property | `string? ListeningThemeTypeVariation { get; init; }` | — |
+| Property | `string? MainRowThemeTypeVariation { get; init; }` | — |
 | Property | `string? ResetButtonName { get; init; }` | — |
 | Property | `string? ResetButtonThemeTypeVariation { get; init; }` | — |
 | Property | `string? ThemeTypeVariation { get; init; }` | — |
@@ -7492,6 +7612,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TDraft> draft)` | — |
 | Method | `TDraft ResetSectionToDefaults(TDraft currentDraft, TDraft defaultDraft)` | — |
 | Method | `void RefreshLocalizedTexts()` | — |
+| Method | `void ResetTransientState()` | — |
 | Method | `void SyncFromDraft(TDraft draft)` | — |
 
 ### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
@@ -7555,6 +7676,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `RebindRowController(string actionName, InputBindingDraft draft, bool promptOnConflict)` | — |
 | Property | `bool IsListening { get; }` | — |
 | Property | `bool WasLastAttemptRejected { get; }` | — |
+| Property | `InputBindingDescriptor? LastRejectedBinding { get; }` | — |
 | Property | `RebindConflictInfo? PendingConflict { get; }` | — |
 | Property | `RebindRowStatus Status { get; }` | — |
 | Property | `string ActionName { get; }` | — |

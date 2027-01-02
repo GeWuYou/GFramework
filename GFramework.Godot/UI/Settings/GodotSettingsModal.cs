@@ -22,6 +22,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     private readonly SettingsShellCloseCoordinator _closeCoordinator = new();
     private readonly SettingsShellOperationTracker _operations = new();
     private readonly Dictionary<string, UiSafeScroll> _sectionPages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Action> _transientResetters = new(StringComparer.Ordinal);
     private readonly SettingsRowFactory _rowFactory;
     private readonly GodotSettingsModalSpec _spec;
     private readonly InlineConfirmButtonController _resetConfirm;
@@ -168,8 +169,11 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     /// <summary>注册绑定到共享草稿的设置分组。</summary>
     /// <typeparam name="TDraft">草稿快照类型。</typeparam>
     /// <param name="section">强类型草稿设置分组。</param>
-    public void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section) =>
+    public void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)
+    {
         _controller.RegisterDraftSection(section);
+        _transientResetters[section.SectionId] = section.ResetTransientState;
+    }
 
     /// <summary>注册独立设置分组。</summary>
     /// <param name="section">设置分组。</param>
@@ -185,6 +189,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
             return false;
         }
 
+        _transientResetters.Remove(sectionId);
         if (_sectionPages.Remove(sectionId, out var page) && GodotObject.IsInstanceValid(page))
         {
             page.QueueFree();
@@ -193,14 +198,19 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
         return true;
     }
 
-    /// <summary>切换到指定索引的分类页签。</summary>
+    /// <summary>切换到指定索引的分类页签；离开旧分组时先触发取消输入并清理其瞬态交互状态。</summary>
     /// <param name="index">目标页签索引。</param>
     public void SelectTab(int index)
     {
         _resetConfirm.Reset();
-        if (index != _controller.ActiveIndex)
+        var previousSection = _controller.ActiveSection;
+        if (!_controller.IsBusy &&
+            index >= 0 &&
+            index < _controller.Sections.Count &&
+            index != _controller.ActiveIndex)
         {
-            _ = _controller.ActiveSection?.HandleCancelInput();
+            _ = previousSection?.HandleCancelInput();
+            InvokeSectionTransientReset(_transientResetters, previousSection?.SectionId);
         }
 
         _ = _controller.SelectSection(index);
@@ -221,7 +231,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
         RefreshChromeTexts();
     }
 
-    /// <summary>请求关闭设置弹窗（含未保存确认与去重保护）。</summary>
+    /// <summary>请求关闭设置弹窗（含未保存确认与去重保护，允许关闭时清理全部分组瞬态状态）。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>允许关闭并已触发关闭回调时返回 <see langword="true" />。</returns>
     public Task<bool> RequestCloseAsync(CancellationToken cancellationToken = default) =>
@@ -229,7 +239,11 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
             _controller,
             _spec.RevertUnsavedChangesOnCancel,
             ResolveConfirmDelegate(),
-            RaiseCloseRequested,
+            () =>
+            {
+                InvokeAllSectionTransientResets(_transientResetters);
+                RaiseCloseRequested();
+            },
             cancellationToken,
             TrackCloseSettingsWorkAsync);
 
@@ -313,6 +327,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     {
         cancellationToken.ThrowIfCancellationRequested();
         _ = _controller.ActiveSection?.HandleCancelInput();
+        InvokeAllSectionTransientResets(_transientResetters);
         _resetConfirm.Reset();
         CancelUnsavedDialog();
         CancelPendingCloseAndResetObservedTask();
@@ -349,6 +364,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
         if (_unsavedDialogCts is not null)
         {
             CancelUnsavedDialog();
+            InvokeAllSectionTransientResets(_transientResetters);
             return Task.FromResult(true);
         }
 
@@ -361,6 +377,7 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
                 ResolveConfirmDelegate(),
                 () =>
                 {
+                    InvokeAllSectionTransientResets(_transientResetters);
                     PlayCue(_spec.BackCueId);
                     RaiseCloseRequested();
                 },
@@ -378,9 +395,35 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     {
         if (disposing)
         {
+            _transientResetters.Clear();
             _treeLifecycle.OnPermanentDestroy();
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>触发指定分组标识对应的瞬态状态清理回调（纯托管可测试辅助）。</summary>
+    /// <param name="resetters">按分组标识索引的瞬态清理回调字典。</param>
+    /// <param name="sectionId">离开的分组标识。</param>
+    internal static void InvokeSectionTransientReset(
+        IReadOnlyDictionary<string, Action> resetters,
+        string? sectionId)
+    {
+        ArgumentNullException.ThrowIfNull(resetters);
+        if (!string.IsNullOrWhiteSpace(sectionId) && resetters.TryGetValue(sectionId, out var reset))
+        {
+            reset();
+        }
+    }
+
+    /// <summary>触发全部已注册分组的瞬态状态清理回调（纯托管可测试辅助）。</summary>
+    /// <param name="resetters">按分组标识索引的瞬态清理回调字典。</param>
+    internal static void InvokeAllSectionTransientResets(IReadOnlyDictionary<string, Action> resetters)
+    {
+        ArgumentNullException.ThrowIfNull(resetters);
+        foreach (var reset in resetters.Values)
+        {
+            reset();
+        }
     }
 }

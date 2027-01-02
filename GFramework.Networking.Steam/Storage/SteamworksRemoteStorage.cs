@@ -21,9 +21,13 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     private readonly Func<bool> _isPlatformAvailable;
     private readonly Action<string>? _log;
     private readonly SteamMainThreadDispatcher _mainThreadDispatcher;
+    private readonly bool _ownsDispatcher;
     private readonly TimeSpan _operationTimeout;
     private readonly ISteamRemoteStorage? _innerOperations;
     private readonly Lock _atomicCreateLock = new();
+    private readonly Lock _shutdownSync = new();
+    private CancellationTokenSource _shutdownCts = new();
+    private int _shutdownCallCount;
 
     /// <summary>
     ///     创建生产环境 Steam Remote Storage 包装实例。
@@ -53,9 +57,43 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
     {
         _isPlatformAvailable = isPlatformAvailable ?? throw new ArgumentNullException(nameof(isPlatformAvailable));
         _log = log;
+        _ownsDispatcher = mainThreadDispatcher is null;
         _mainThreadDispatcher = mainThreadDispatcher ?? new SteamMainThreadDispatcher();
         _operationTimeout = operationTimeout is { } t && t > TimeSpan.Zero ? t : TimeSpan.FromSeconds(15);
         _innerOperations = innerOperations;
+    }
+
+    /// <summary>
+    ///     获取已调用 <see cref="Shutdown" /> 的累计次数（供单元测试验证关闭清理契约）。
+    /// </summary>
+    internal int ShutdownCallCount => Volatile.Read(ref _shutdownCallCount);
+
+    /// <summary>
+    ///     在平台关闭阶段取消挂起的远程存储关闭令牌，并在独占主线程调度器时重置调度状态。
+    /// </summary>
+    internal void Shutdown()
+    {
+        Interlocked.Increment(ref _shutdownCallCount);
+        CancellationTokenSource previousCts;
+        lock (_shutdownSync)
+        {
+            previousCts = _shutdownCts;
+            _shutdownCts = new CancellationTokenSource();
+        }
+
+        try
+        {
+            previousCts.Cancel();
+        }
+        finally
+        {
+            previousCts.Dispose();
+        }
+
+        if (_ownsDispatcher)
+        {
+            _mainThreadDispatcher.Reset();
+        }
     }
 
     /// <inheritdoc />
@@ -257,23 +295,39 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
             operationLabel);
     }
 
+    private CancellationToken CaptureShutdownToken()
+    {
+        lock (_shutdownSync)
+        {
+            return _shutdownCts.Token;
+        }
+    }
+
     private T InvokeMarshaled<T>(Func<T> action, string operationLabel)
     {
+        var shutdownToken = CaptureShutdownToken();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
+        timeoutCts.CancelAfter(_operationTimeout);
         try
         {
-            return _mainThreadDispatcher.Invoke(action, _operationTimeout);
+            return _mainThreadDispatcher
+                .InvokeAsync(action, timeoutCts.Token)
+                .GetAwaiter()
+                .GetResult();
         }
         catch (IOException ex)
         {
             _log?.Invoke($"[Steam] {operationLabel} failed with I/O error: {ex.Message}");
             throw;
         }
-        catch (TimeoutException ex)
+        catch (OperationCanceledException ex) when (!shutdownToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
             _log?.Invoke($"[Steam] {operationLabel} timed out waiting for Steam main thread: {ex.Message}");
             throw new IOException(
                 $"Steam Remote Storage operation '{operationLabel}' timed out waiting for the Steam main thread.",
-                ex);
+                new TimeoutException(
+                    $"Steam Remote Storage operation '{operationLabel}' timed out waiting for the Steam main thread.",
+                    ex));
         }
         catch (OperationCanceledException ex)
         {

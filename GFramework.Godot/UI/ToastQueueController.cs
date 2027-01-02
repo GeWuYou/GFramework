@@ -1,19 +1,54 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
+using System.Runtime.InteropServices;
+
 namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     纯托管轻提示队列控制器：支持最大同时展示上限、溢出等待队列（<see cref="MaxQueuedItems" />）、
 ///     走廊像素高度预算（<see cref="MaxCorridorHeightPx" />）、退出动画占位槽（<see cref="ExitHoldDurationSeconds" />）、
-///     按可选去重键刷新合并、按优先级淘汰、单条过期暂停与确定性时间步进，
+///     按可选去重键刷新合并与撤回、按优先级淘汰、单条过期暂停与稳态零分配时间步进，
 ///     可供 <see cref="GodotToastStack" /> 或无头单元测试独立使用。
 /// </summary>
 public sealed class ToastQueueController
 {
-    private readonly List<ToastMessage> _active = [];
-    private readonly List<ToastMessage> _queued = [];
-    private readonly List<ToastMessage> _exiting = [];
+    [StructLayout(LayoutKind.Auto)]
+    private struct ToastSlot
+    {
+        public long Id;
+        public string Text;
+        public ToastSeverity Severity;
+        public double DurationSeconds;
+        public double RemainingSeconds;
+        public string? DeduplicationKey;
+        public int RepeatCount;
+        public ToastPriority Priority;
+        public bool IsExpirationPaused;
+        public ToastMessage? CachedMessage;
+
+        public ToastMessage GetOrCreateMessage() =>
+            CachedMessage ??= new ToastMessage(
+                Id,
+                Text,
+                Severity,
+                DurationSeconds,
+                RemainingSeconds,
+                DeduplicationKey,
+                RepeatCount)
+            {
+                Priority = Priority,
+                IsExpirationPaused = IsExpirationPaused,
+            };
+    }
+
+    private readonly List<ToastSlot> _active = [];
+    private readonly List<ToastSlot> _queued = [];
+    private readonly List<ToastSlot> _exiting = [];
+    private readonly LiveMessageListView _activeView;
+    private readonly LiveMessageListView _queuedView;
+    private readonly LiveMessageListView _exitingView;
     private readonly Dictionary<long, float> _reportedHeights = [];
     private int _maxVisible;
     private readonly double _defaultDurationSeconds;
@@ -41,19 +76,31 @@ public sealed class ToastQueueController
 
         _maxVisible = maxVisible;
         _defaultDurationSeconds = defaultDurationSeconds;
+        _activeView = new LiveMessageListView(_active);
+        _queuedView = new LiveMessageListView(_queued);
+        _exitingView = new LiveMessageListView(_exiting);
     }
 
     /// <summary>当活跃列表、等待队列或退出占位列表发生状态变更时触发。</summary>
     public event EventHandler? Changed;
 
-    /// <summary>获取当前活跃轻提示列表只读视图（按入队顺序排列）。</summary>
-    public IReadOnlyList<ToastMessage> ActiveMessages => _active;
+    /// <summary>获取当前活跃轻提示条数（零堆分配）。</summary>
+    public int ActiveCount => _active.Count;
 
-    /// <summary>获取当前溢出等待队列只读视图（待空闲槽位释放后自动晋升）。</summary>
-    public IReadOnlyList<ToastMessage> QueuedMessages => _queued;
+    /// <summary>获取当前溢出等待队列条数（零堆分配）。</summary>
+    public int QueuedCount => _queued.Count;
 
-    /// <summary>获取当前处于退出动画占位期内的消息只读视图（其 <see cref="ToastMessage.RemainingSeconds" /> 表示剩余占位秒数）。</summary>
-    public IReadOnlyList<ToastMessage> ExitingMessages => _exiting;
+    /// <summary>获取当前处于退出动画占位期内的条数（零堆分配）。</summary>
+    public int ExitingCount => _exiting.Count;
+
+    /// <summary>获取当前活跃轻提示列表的实时只读视图（按入队顺序排列，缓存的视图引用实时反映后续变更）。</summary>
+    public IReadOnlyList<ToastMessage> ActiveMessages => _activeView;
+
+    /// <summary>获取当前溢出等待队列的实时只读视图（缓存的视图引用实时反映后续变更）。</summary>
+    public IReadOnlyList<ToastMessage> QueuedMessages => _queuedView;
+
+    /// <summary>获取当前处于退出动画占位期内消息的实时只读视图（其 <see cref="ToastMessage.RemainingSeconds" /> 表示剩余占位秒数，缓存的视图引用实时反映后续变更）。</summary>
+    public IReadOnlyList<ToastMessage> ExitingMessages => _exitingView;
 
     /// <summary>获取当前占用的可见槽位总数（活跃条数 + 退出动画占位条数）。</summary>
     public int OccupiedSlotCount => _active.Count + _exiting.Count;
@@ -158,14 +205,16 @@ public sealed class ToastQueueController
         }
 
         var total = 0f;
-        for (var i = 0; i < _active.Count; i++)
+        var activeSpan = CollectionsMarshal.AsSpan(_active);
+        for (var i = 0; i < activeSpan.Length; i++)
         {
-            total += ResolveHeightPx(_active[i].Id);
+            total += ResolveHeightPx(activeSpan[i].Id);
         }
 
-        for (var i = 0; i < _exiting.Count; i++)
+        var exitingSpan = CollectionsMarshal.AsSpan(_exiting);
+        for (var i = 0; i < exitingSpan.Length; i++)
         {
-            total += ResolveHeightPx(_exiting[i].Id);
+            total += ResolveHeightPx(exitingSpan[i].Id);
         }
 
         total += Math.Max(0, count - 1) * _itemSpacingPx;
@@ -220,19 +269,20 @@ public sealed class ToastQueueController
             return merged;
         }
 
-        var message = new ToastMessage(
-            ++_nextId,
-            text,
-            severity,
-            duration,
-            duration,
-            safeDedupKey,
-            RepeatCount: 1)
+        var slot = new ToastSlot
         {
+            Id = ++_nextId,
+            Text = text,
+            Severity = severity,
+            DurationSeconds = duration,
+            RemainingSeconds = duration,
+            DeduplicationKey = safeDedupKey,
+            RepeatCount = 1,
             Priority = priority,
+            IsExpirationPaused = false,
         };
 
-        return TryAdmitOrQueueMessage(message);
+        return TryAdmitOrQueueSlot(ref slot);
     }
 
     private bool TryDeduplicateActiveOrQueued(
@@ -245,18 +295,20 @@ public sealed class ToastQueueController
         TryDeduplicateInList(_active, deduplicationKey, text, severity, duration, priority, out merged) ||
         TryDeduplicateInList(_queued, deduplicationKey, text, severity, duration, priority, out merged);
 
-    private ToastMessage? TryAdmitOrQueueMessage(ToastMessage message)
+    private ToastMessage? TryAdmitOrQueueSlot(ref ToastSlot slot)
     {
         if (CanAdmitIntoActive(_defaultEstimatedItemHeightPx))
         {
-            _active.Add(message);
+            var message = slot.GetOrCreateMessage();
+            _active.Add(slot);
             Changed?.Invoke(this, EventArgs.Empty);
             return message;
         }
 
         if (_maxQueuedItems > 0)
         {
-            if (!TryEnqueueWaiting(message))
+            var message = slot.GetOrCreateMessage();
+            if (!TryEnqueueWaiting(slot))
             {
                 return null;
             }
@@ -267,7 +319,7 @@ public sealed class ToastQueueController
 
         while (!CanAdmitIntoActive(_defaultEstimatedItemHeightPx))
         {
-            var victimIndex = FindEvictionVictimIndex(_active, message.Priority);
+            var victimIndex = FindEvictionVictimIndex(_active, slot.Priority);
             if (victimIndex < 0)
             {
                 return null;
@@ -278,9 +330,10 @@ public sealed class ToastQueueController
             _reportedHeights.Remove(victimId);
         }
 
-        _active.Add(message);
+        var admitted = slot.GetOrCreateMessage();
+        _active.Add(slot);
         Changed?.Invoke(this, EventArgs.Empty);
-        return message;
+        return admitted;
     }
 
     /// <summary>暂停或恢复指定轻提示的自动过期倒计时（例如玩家将鼠标悬停在卡片上阅读时）。</summary>
@@ -289,16 +342,16 @@ public sealed class ToastQueueController
     /// <returns>找到对应活跃消息返回 <see langword="true" />；未找到返回 <see langword="false" />。</returns>
     public bool PauseExpiration(long id, bool paused)
     {
-        for (var i = 0; i < _active.Count; i++)
+        var span = CollectionsMarshal.AsSpan(_active);
+        for (var i = 0; i < span.Length; i++)
         {
-            if (_active[i].Id == id)
+            ref var slot = ref span[i];
+            if (slot.Id == id)
             {
-                if (_active[i].IsExpirationPaused != paused)
+                if (slot.IsExpirationPaused != paused)
                 {
-                    _active[i] = _active[i] with
-                    {
-                        IsExpirationPaused = paused,
-                    };
+                    slot.IsExpirationPaused = paused;
+                    slot.CachedMessage = null;
                     Changed?.Invoke(this, EventArgs.Empty);
                 }
 
@@ -312,6 +365,7 @@ public sealed class ToastQueueController
     /// <summary>
     ///     按帧时间推进所有未暂停的活跃提示倒计时与退出动画占位槽倒计时，
     ///     将过期条目移入退出占位槽或彻底移除，并在空出槽位后自动晋升等待队列中的下一批提示。
+    ///     在无条目过期或晋升的稳态帧中严格保持零托管堆分配。
     /// </summary>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
     /// <returns>本帧是否有条目状态发生移除、进入退出占位或晋升。</returns>
@@ -339,9 +393,10 @@ public sealed class ToastQueueController
     /// <returns>找到并释放该占位槽返回 <see langword="true" />。</returns>
     public bool CompleteExitHold(long id)
     {
-        for (var i = 0; i < _exiting.Count; i++)
+        var span = CollectionsMarshal.AsSpan(_exiting);
+        for (var i = 0; i < span.Length; i++)
         {
-            if (_exiting[i].Id == id)
+            if (span[i].Id == id)
             {
                 _exiting.RemoveAt(i);
                 _reportedHeights.Remove(id);
@@ -359,11 +414,12 @@ public sealed class ToastQueueController
     /// <returns>找到并关闭返回 <see langword="true" />。</returns>
     public bool Dismiss(long id)
     {
-        for (var i = 0; i < _active.Count; i++)
+        var activeSpan = CollectionsMarshal.AsSpan(_active);
+        for (var i = 0; i < activeSpan.Length; i++)
         {
-            if (_active[i].Id == id)
+            if (activeSpan[i].Id == id)
             {
-                var item = _active[i];
+                var item = activeSpan[i];
                 _active.RemoveAt(i);
                 MoveToExitingOrFinalize(item);
                 _ = PromoteQueuedMessages();
@@ -372,9 +428,10 @@ public sealed class ToastQueueController
             }
         }
 
-        for (var i = 0; i < _queued.Count; i++)
+        var queuedSpan = CollectionsMarshal.AsSpan(_queued);
+        for (var i = 0; i < queuedSpan.Length; i++)
         {
-            if (_queued[i].Id == id)
+            if (queuedSpan[i].Id == id)
             {
                 _queued.RemoveAt(i);
                 _reportedHeights.Remove(id);
@@ -384,6 +441,55 @@ public sealed class ToastQueueController
         }
 
         return CompleteExitHold(id);
+    }
+
+    /// <summary>按去重键主动关闭指定轻提示（依次匹配活跃列表、等待队列或退出占位槽中的条目）。</summary>
+    /// <param name="deduplicationKey">目标去重键。</param>
+    /// <returns>找到并关闭对应条目返回 <see langword="true" />；键为空白或未命中返回 <see langword="false" />。</returns>
+    public bool DismissByDedupeKey(string deduplicationKey)
+    {
+        if (string.IsNullOrWhiteSpace(deduplicationKey))
+        {
+            return false;
+        }
+
+        var activeSpan = CollectionsMarshal.AsSpan(_active);
+        for (var i = 0; i < activeSpan.Length; i++)
+        {
+            if (string.Equals(activeSpan[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
+            {
+                var item = activeSpan[i];
+                _active.RemoveAt(i);
+                MoveToExitingOrFinalize(item);
+                _ = PromoteQueuedMessages();
+                Changed?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+        }
+
+        var queuedSpan = CollectionsMarshal.AsSpan(_queued);
+        for (var i = 0; i < queuedSpan.Length; i++)
+        {
+            if (string.Equals(queuedSpan[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
+            {
+                var id = queuedSpan[i].Id;
+                _queued.RemoveAt(i);
+                _reportedHeights.Remove(id);
+                Changed?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+        }
+
+        var exitingSpan = CollectionsMarshal.AsSpan(_exiting);
+        for (var i = 0; i < exitingSpan.Length; i++)
+        {
+            if (string.Equals(exitingSpan[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
+            {
+                return CompleteExitHold(exitingSpan[i].Id);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>清空全部活跃、等待队列与退出占位轻提示。</summary>
@@ -401,6 +507,28 @@ public sealed class ToastQueueController
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>零堆分配读取指定索引退出占位槽的标识与归一化剩余进度（<c>0..1</c>）。</summary>
+    /// <param name="index">退出占位列表中的槽位索引。</param>
+    /// <param name="id">输出对应消息 ID。</param>
+    /// <param name="normalizedRemaining">输出归一化剩余退出动画进度（<c>0..1</c>）。</param>
+    /// <returns>索引有效返回 <see langword="true" />；越界返回 <see langword="false" />。</returns>
+    internal bool TryGetExitingProgress(int index, out long id, out float normalizedRemaining)
+    {
+        if ((uint)index >= (uint)_exiting.Count)
+        {
+            id = 0;
+            normalizedRemaining = 0f;
+            return false;
+        }
+
+        ref readonly var slot = ref CollectionsMarshal.AsSpan(_exiting)[index];
+        id = slot.Id;
+        normalizedRemaining = slot.DurationSeconds > 0.0
+            ? (float)Math.Clamp(slot.RemainingSeconds / slot.DurationSeconds, 0.0, 1.0)
+            : 0f;
+        return true;
+    }
+
     /// <summary>
     ///     判定两条同 ID 轻提示快照的可见呈现内容（文本、级别与重复计数）是否发生变化；
     ///     仅切换 <see cref="ToastMessage.IsExpirationPaused" /> 或倒计时剩余秒数时返回 <see langword="false" />。
@@ -416,22 +544,23 @@ public sealed class ToastQueueController
     private bool AdvanceExitingSlots(double deltaSeconds)
     {
         var changed = false;
-        for (var i = _exiting.Count - 1; i >= 0; i--)
+        var span = CollectionsMarshal.AsSpan(_exiting);
+        for (var i = span.Length - 1; i >= 0; i--)
         {
-            var remaining = _exiting[i].RemainingSeconds - deltaSeconds;
+            ref var slot = ref span[i];
+            var remaining = slot.RemainingSeconds - deltaSeconds;
             if (remaining <= 0.0)
             {
-                var id = _exiting[i].Id;
+                var id = slot.Id;
                 _exiting.RemoveAt(i);
                 _reportedHeights.Remove(id);
+                span = CollectionsMarshal.AsSpan(_exiting);
                 changed = true;
             }
             else
             {
-                _exiting[i] = _exiting[i] with
-                {
-                    RemainingSeconds = remaining,
-                };
+                slot.RemainingSeconds = remaining;
+                slot.CachedMessage = null;
             }
         }
 
@@ -441,47 +570,47 @@ public sealed class ToastQueueController
     private bool AdvanceActiveTimers(double deltaSeconds)
     {
         var changed = false;
-        for (var i = _active.Count - 1; i >= 0; i--)
+        var span = CollectionsMarshal.AsSpan(_active);
+        for (var i = span.Length - 1; i >= 0; i--)
         {
-            if (_active[i].IsExpirationPaused)
+            ref var slot = ref span[i];
+            if (slot.IsExpirationPaused)
             {
                 continue;
             }
 
-            var remaining = _active[i].RemainingSeconds - deltaSeconds;
+            var remaining = slot.RemainingSeconds - deltaSeconds;
             if (remaining <= 0.0)
             {
-                var expired = _active[i];
+                var expired = slot;
                 _active.RemoveAt(i);
                 MoveToExitingOrFinalize(expired);
+                span = CollectionsMarshal.AsSpan(_active);
                 changed = true;
             }
             else
             {
-                _active[i] = _active[i] with
-                {
-                    RemainingSeconds = remaining,
-                };
+                slot.RemainingSeconds = remaining;
+                slot.CachedMessage = null;
             }
         }
 
         return changed;
     }
 
-    private void MoveToExitingOrFinalize(ToastMessage message)
+    private void MoveToExitingOrFinalize(ToastSlot slot)
     {
         if (_exitHoldDurationSeconds > 0.0)
         {
-            _exiting.Add(message with
-            {
-                DurationSeconds = _exitHoldDurationSeconds,
-                RemainingSeconds = _exitHoldDurationSeconds,
-                IsExpirationPaused = false,
-            });
+            slot.DurationSeconds = _exitHoldDurationSeconds;
+            slot.RemainingSeconds = _exitHoldDurationSeconds;
+            slot.IsExpirationPaused = false;
+            slot.CachedMessage = null;
+            _exiting.Add(slot);
             return;
         }
 
-        _reportedHeights.Remove(message.Id);
+        _reportedHeights.Remove(slot.Id);
     }
 
     private bool PromoteQueuedMessages()
@@ -515,7 +644,7 @@ public sealed class ToastQueueController
         return projected <= _maxCorridorHeightPx;
     }
 
-    private bool TryEnqueueWaiting(ToastMessage message)
+    private bool TryEnqueueWaiting(ToastSlot slot)
     {
         if (_maxQueuedItems <= 0)
         {
@@ -524,7 +653,7 @@ public sealed class ToastQueueController
 
         while (_queued.Count >= _maxQueuedItems)
         {
-            var victimIndex = FindEvictionVictimIndex(_queued, message.Priority);
+            var victimIndex = FindEvictionVictimIndex(_queued, slot.Priority);
             if (victimIndex < 0)
             {
                 return false;
@@ -533,7 +662,7 @@ public sealed class ToastQueueController
             _queued.RemoveAt(victimIndex);
         }
 
-        _queued.Add(message);
+        _queued.Add(slot);
         return true;
     }
 
@@ -581,13 +710,14 @@ public sealed class ToastQueueController
 
     private int FindHighestPriorityQueueIndex()
     {
+        var span = CollectionsMarshal.AsSpan(_queued);
         var bestIndex = 0;
-        var bestPriority = _queued[0].Priority;
-        for (var i = 1; i < _queued.Count; i++)
+        var bestPriority = span[0].Priority;
+        for (var i = 1; i < span.Length; i++)
         {
-            if (_queued[i].Priority > bestPriority)
+            if (span[i].Priority > bestPriority)
             {
-                bestPriority = _queued[i].Priority;
+                bestPriority = span[i].Priority;
                 bestIndex = i;
             }
         }
@@ -598,8 +728,37 @@ public sealed class ToastQueueController
     private float ResolveHeightPx(long id) =>
         _reportedHeights.TryGetValue(id, out var height) ? height : _defaultEstimatedItemHeightPx;
 
+    private sealed class LiveMessageListView(List<ToastSlot> slots) : IReadOnlyList<ToastMessage>
+    {
+        public int Count => slots.Count;
+
+        public ToastMessage this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)slots.Count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                ref var slot = ref CollectionsMarshal.AsSpan(slots)[index];
+                return slot.GetOrCreateMessage();
+            }
+        }
+
+        public IEnumerator<ToastMessage> GetEnumerator()
+        {
+            for (var i = 0; i < slots.Count; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private static bool TryDeduplicateInList(
-        List<ToastMessage> list,
+        List<ToastSlot> list,
         string deduplicationKey,
         string text,
         ToastSeverity severity,
@@ -607,20 +766,24 @@ public sealed class ToastQueueController
         ToastPriority priority,
         out ToastMessage updated)
     {
-        for (var i = 0; i < list.Count; i++)
+        var span = CollectionsMarshal.AsSpan(list);
+        for (var i = 0; i < span.Length; i++)
         {
-            if (string.Equals(list[i].DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
+            ref var slot = ref span[i];
+            if (string.Equals(slot.DeduplicationKey, deduplicationKey, StringComparison.Ordinal))
             {
-                updated = list[i] with
+                slot.Text = text;
+                slot.Severity = severity;
+                slot.DurationSeconds = duration;
+                slot.RemainingSeconds = duration;
+                slot.RepeatCount++;
+                if (priority > slot.Priority)
                 {
-                    Text = text,
-                    Severity = severity,
-                    DurationSeconds = duration,
-                    RemainingSeconds = duration,
-                    RepeatCount = list[i].RepeatCount + 1,
-                    Priority = priority > list[i].Priority ? priority : list[i].Priority,
-                };
-                list[i] = updated;
+                    slot.Priority = priority;
+                }
+
+                slot.CachedMessage = null;
+                updated = slot.GetOrCreateMessage();
                 return true;
             }
         }
@@ -629,13 +792,14 @@ public sealed class ToastQueueController
         return false;
     }
 
-    private static int FindEvictionVictimIndex(List<ToastMessage> list, ToastPriority incomingPriority)
+    private static int FindEvictionVictimIndex(List<ToastSlot> list, ToastPriority incomingPriority)
     {
+        var span = CollectionsMarshal.AsSpan(list);
         var victimIndex = -1;
         var lowestPriority = ToastPriority.Critical;
-        for (var i = 0; i < list.Count; i++)
+        for (var i = 0; i < span.Length; i++)
         {
-            var candidatePriority = list[i].Priority;
+            var candidatePriority = span[i].Priority;
             if (candidatePriority > incomingPriority)
             {
                 continue;

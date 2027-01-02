@@ -200,6 +200,9 @@ public sealed class NullSteamPlatform : ISteamPlatform
     }
 
     /// <inheritdoc />
+    public bool StoreStats() => false;
+
+    /// <inheritdoc />
     public void EnsureRelayNetworkAccess()
     {
     }
@@ -211,6 +214,17 @@ public sealed class NullSteamPlatform : ISteamPlatform
     public Task<SteamLobbyOperationResult> CreateLobbyAsync(
         int maxMembers,
         SteamLobbyVisibility visibility,
+        IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: StatusNotice));
+    }
+
+    /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        bool initiallyJoinable,
         IReadOnlyDictionary<string, string>? metadata = null,
         CancellationToken cancellationToken = default)
     {

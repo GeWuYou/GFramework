@@ -58,6 +58,24 @@ public sealed record GodotRebindRowOptions
         get; init;
     }
 
+    /// <summary>获取或设置进入按键监听态时绑定按钮临时切换的 <c>ThemeTypeVariation</c> 名称（退出监听态时自动还原）。</summary>
+    public string? ListeningThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置主行水平容器（<see cref="GodotRebindRowElements.MainRow" />）的 <c>ThemeTypeVariation</c> 名称；配置后跳过默认内联间距覆写。</summary>
+    public string? MainRowThemeTypeVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突确认栏水平容器（<see cref="GodotRebindRowElements.ConflictBar" />）的 <c>ThemeTypeVariation</c> 名称；配置后跳过默认内联间距覆写。</summary>
+    public string? ConflictBarThemeTypeVariation
+    {
+        get; init;
+    }
+
     /// <summary>获取或设置重置按钮的 <c>ThemeTypeVariation</c> 名称。</summary>
     public string? ResetButtonThemeTypeVariation
     {

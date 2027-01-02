@@ -199,7 +199,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
         try
         {
-            var handle = await ResolveHandleAsync(
+            var (handle, _) = await ResolveHandleAsync(
                     request.LeaderboardName,
                     request.CreateIfMissing,
                     request.SortMethod,
@@ -215,7 +215,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
             return await ExecuteUploadAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
             return new SteamLeaderboardUploadResult(
                 Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steam leaderboard upload timed out or was cancelled.");
@@ -238,13 +238,23 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
         if (!IsAvailable)
         {
-            return new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable.");
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Unavailable,
+                "Steam leaderboard service is unavailable.");
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Cancelled,
+                "Steam leaderboard query was cancelled.");
         }
 
         try
         {
-            var handle = await ResolveHandleAsync(
+            var (handle, failureKind) = await ResolveHandleAsync(
                     request.LeaderboardName,
                     createIfMissing: false,
                     SteamLeaderboardSortMethod.Descending,
@@ -253,25 +263,62 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 .ConfigureAwait(false);
             if (!handle.HasValue)
             {
-                return new SteamLeaderboardQueryResult(
-                    Success: false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
+                return CreateHandleResolutionFailure(request.LeaderboardName, failureKind);
             }
 
             return await ExecuteQueryAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
         }
+        catch (TimeoutException)
+        {
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Timeout,
+                "Steam leaderboard query timed out.");
+        }
         catch (OperationCanceledException)
         {
-            return new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard query timed out or was cancelled.");
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Cancelled,
+                "Steam leaderboard query was cancelled.");
         }
         catch (Exception ex)
         {
             _log?.Invoke($"[Steam] QueryEntriesAsync('{request.LeaderboardName}') failed: {ex.Message}");
-            return new SteamLeaderboardQueryResult(Success: false, request.LeaderboardName, [], 0, ex.Message);
+            return CreateQueryFailure(request.LeaderboardName, SteamLeaderboardFailureKind.Unknown, ex.Message);
         }
     }
 
-    private async Task<SteamLeaderboard_t?> ResolveHandleAsync(
+    private static SteamLeaderboardQueryResult CreateHandleResolutionFailure(
+        string leaderboardName,
+        SteamLeaderboardFailureKind failureKind)
+    {
+        var failureMessage = failureKind switch
+        {
+            SteamLeaderboardFailureKind.Unavailable => "Steam leaderboard service is unavailable.",
+            SteamLeaderboardFailureKind.IoFailure => "Steamworks I/O failure while resolving leaderboard handle.",
+            _ => $"Leaderboard '{leaderboardName}' was not found.",
+        };
+        return CreateQueryFailure(leaderboardName, failureKind, failureMessage);
+    }
+
+    private static SteamLeaderboardQueryResult CreateQueryFailure(
+        string leaderboardName,
+        SteamLeaderboardFailureKind failureKind,
+        string errorMessage)
+    {
+        return new SteamLeaderboardQueryResult(
+            Success: false,
+            leaderboardName,
+            [],
+            0,
+            errorMessage)
+        {
+            FailureKind = failureKind,
+        };
+    }
+
+    private async Task<(SteamLeaderboard_t? Handle, SteamLeaderboardFailureKind FailureKind)> ResolveHandleAsync(
         string leaderboardName,
         bool createIfMissing,
         SteamLeaderboardSortMethod sortMethod,
@@ -280,23 +327,31 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
     {
         if (_handleCache.TryGetValue(leaderboardName, out var cached))
         {
-            return cached;
+            return (cached, SteamLeaderboardFailureKind.None);
         }
 
-        var resolved = await ExecuteSteamCallAsync<LeaderboardFindResult_t, SteamLeaderboard_t?>(
+        var resolved = await ExecuteSteamCallAsync<LeaderboardFindResult_t, (SteamLeaderboard_t? Handle, SteamLeaderboardFailureKind FailureKind)>(
             () => createIfMissing
                 ? SteamUserStats.FindOrCreateLeaderboard(leaderboardName, MapSortMethod(sortMethod), MapDisplayType(displayType))
                 : SteamUserStats.FindLeaderboard(leaderboardName),
-            static (payload, ioFailure) => ioFailure || payload.m_bLeaderboardFound == 0
-                ? null
-                : payload.m_hSteamLeaderboard,
-            unavailableResult: null,
-            invalidCallResult: null,
+            static (payload, ioFailure) =>
+            {
+                if (ioFailure)
+                {
+                    return (null, SteamLeaderboardFailureKind.IoFailure);
+                }
+
+                return payload.m_bLeaderboardFound == 0
+                    ? (null, SteamLeaderboardFailureKind.NotFound)
+                    : (payload.m_hSteamLeaderboard, SteamLeaderboardFailureKind.None);
+            },
+            unavailableResult: (null, SteamLeaderboardFailureKind.Unavailable),
+            invalidCallResult: (null, SteamLeaderboardFailureKind.IoFailure),
             cancellationToken).ConfigureAwait(false);
 
-        if (resolved.HasValue)
+        if (resolved.Handle.HasValue)
         {
-            _handleCache[leaderboardName] = resolved.Value;
+            _handleCache[leaderboardName] = resolved.Handle.Value;
         }
 
         return resolved;
@@ -354,7 +409,14 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 if (ioFailure)
                 {
                     return new SteamLeaderboardQueryResult(
-                        Success: false, request.LeaderboardName, [], 0, "Steamworks I/O failure while downloading leaderboard entries.");
+                        Success: false,
+                        request.LeaderboardName,
+                        [],
+                        0,
+                        "Steamworks I/O failure while downloading leaderboard entries.")
+                    {
+                        FailureKind = SteamLeaderboardFailureKind.IoFailure,
+                    };
                 }
 
                 var entries = ReadDownloadedEntries(payload, request.MaxDetailCount);
@@ -362,9 +424,23 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 return new SteamLeaderboardQueryResult(Success: true, request.LeaderboardName, entries, totalCount);
             },
             unavailableResult: new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable."),
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                "Steam leaderboard service is unavailable.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.Unavailable,
+            },
             invalidCallResult: new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steamworks returned an invalid API call handle for leaderboard query."),
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                "Steamworks returned an invalid API call handle for leaderboard query.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.IoFailure,
+            },
             cancellationToken);
     }
 
@@ -377,61 +453,89 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         where TNative : struct
     {
         var shutdownToken = CaptureShutdownToken();
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownToken);
-        timeoutCts.CancelAfter(_operationTimeout);
+        using var callTimeoutCts = new CancellationTokenSource(_operationTimeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            shutdownToken,
+            callTimeoutCts.Token);
 
         var tcs = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // 将全部 SteamUserStats 原生调用与 CallResult.Create/Set 封送回 Steam 主线程，避免 ConfigureAwait(false) 后在线程池调用原生接口。
-        var (started, handle, immediate) = await _mainThreadDispatcher.InvokeAsync<(bool Started, CallResult<TNative>? Handle, TResult Immediate)>(
-            () =>
-            {
-                if (!IsAvailable)
-                {
-                    return (false, null, unavailableResult);
-                }
-
-                var apiCall = invokeNative();
-                if (apiCall == SteamAPICall_t.Invalid)
-                {
-                    return (false, null, invalidCallResult);
-                }
-
-                var callResult = CallResult<TNative>.Create((payload, ioFailure) =>
-                {
-                    try
-                    {
-                        tcs.TrySetResult(onCompleted(payload, ioFailure));
-                    }
-                    catch (Exception ex)
-                    {
-                        tcs.TrySetException(ex);
-                    }
-                });
-                _activeCallResults.TryAdd(callResult, 0);
-                callResult.Set(apiCall);
-                return (true, callResult, default!);
-            },
-            timeoutCts.Token).ConfigureAwait(false);
-
-        if (!started || handle is null)
-        {
-            return immediate;
-        }
-
+        CallResult<TNative>? handle = null;
         try
         {
-            return await tcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            // 将全部 SteamUserStats 原生调用与 CallResult.Create/Set 封送回 Steam 主线程，避免 ConfigureAwait(false) 后在线程池调用原生接口。
+            var (started, boundHandle, immediate) = await _mainThreadDispatcher
+                .InvokeAsync(
+                    () => TryStartSteamCall(invokeNative, onCompleted, unavailableResult, invalidCallResult, tcs),
+                    linkedCts.Token)
+                .ConfigureAwait(false);
+            if (!started || boundHandle is null)
+            {
+                return immediate;
+            }
+
+            handle = boundHandle;
+            return await tcs.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
-            CancelCallResult(handle);
+            if (handle is not null)
+            {
+                CancelCallResult(handle);
+            }
+
+            if (ex is OperationCanceledException &&
+                callTimeoutCts.IsCancellationRequested &&
+                !cancellationToken.IsCancellationRequested &&
+                !shutdownToken.IsCancellationRequested)
+            {
+                throw new TimeoutException("Steam leaderboard operation timed out.", ex);
+            }
+
             throw;
         }
         finally
         {
-            ReleaseCallResult(handle);
+            if (handle is not null)
+            {
+                ReleaseCallResult(handle);
+            }
         }
+    }
+
+    private (bool Started, CallResult<TNative>? Handle, TResult Immediate) TryStartSteamCall<TNative, TResult>(
+        Func<SteamAPICall_t> invokeNative,
+        Func<TNative, bool, TResult> onCompleted,
+        TResult unavailableResult,
+        TResult invalidCallResult,
+        TaskCompletionSource<TResult> completion)
+        where TNative : struct
+    {
+        if (!IsAvailable)
+        {
+            return (false, null, unavailableResult);
+        }
+
+        var apiCall = invokeNative();
+        if (apiCall == SteamAPICall_t.Invalid)
+        {
+            return (false, null, invalidCallResult);
+        }
+
+        var callResult = CallResult<TNative>.Create((payload, ioFailure) =>
+        {
+            try
+            {
+                completion.TrySetResult(onCompleted(payload, ioFailure));
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+        });
+        _activeCallResults.TryAdd(callResult, 0);
+        callResult.Set(apiCall);
+        return (true, callResult, default!);
     }
 
     private void CancelCallResult<TNative>(CallResult<TNative> callResult)

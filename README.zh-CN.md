@@ -38,7 +38,7 @@
 
 ## v5.5.0 核心升级
 
-- **编译期 Godot 主题变体源码生成（`GF_GodotTheme_001`–`003`）**：`GFramework.Godot.SourceGenerators` 在编译期解析 `<AdditionalFiles>` `.tres` 主题文件，自动生成强类型 `ThemeVariations`、`ThemeColors`、`ThemeConstants` 与 `ThemeFontSizes` `StringName` 常量，并在生成标识符冲突（`GF_GodotTheme_001`–`002`）或 `project.godot` 中 `[gui] theme/custom` 未加入 `<AdditionalFiles>`（`GF_GodotTheme_003`）时发出编译期告警（共 102 条活跃 `GF_*` 诊断规则）。
+- **编译期 Godot 主题变体源码生成（`GF_GodotTheme_001`–`004`）**：`GFramework.Godot.SourceGenerators` 在编译期解析 `<AdditionalFiles>` `.tres` 主题文件（支持 `ThemeTokens`、`UiPalette`、`UiSpacing`、`UiTypography` 与 `UiFonts` 令牌节），自动生成强类型 `ThemeVariations`、`ThemeColors`、`ThemeConstants`、`ThemeFontSizes` 与 `ThemeFonts` `StringName` 常量，并在生成标识符冲突（`GF_GodotTheme_001`–`002`）、`project.godot` 中 `[gui] theme/custom` 未匹配到主题资源（`GF_GodotTheme_003`）或未配置 `theme/custom` 时存在多个主题（`GF_GodotTheme_004`）时发出编译期告警（共 103 条活跃 `GF_*` 诊断规则）。
 - **安全 Godot UI 原语与九宫格工艺组件**：新增 `Ui.*` 链式构建器、`UiControlExtensions`、`UiSafeScroll`、`SafeOptionButton`、`UiFormField` / `FormFieldRole`、`FontRoleFactory`、`NineSliceMargins` / `NineSliceValidationResult` / `NineSliceButtonChrome`、`CollapsibleSectionDrawer`、`HoverCardHost` / `HoverCardDelayController`、`HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper` 焦点图编排（`WireFocusRow`、`WireFocusColumn`、`WireTabPageBridge`）。
 - **生命周期安全的脏槽、订阅作用域与响应式绑定**：新增 `UiDirtyGroup`、`UiDirtySlot<T>`、`UiSubscriptionScope`（`AddRebindable`、`AddRebindableAction`、`OnViewportResized`）、`SignalBuilder.ToDisposable` 以及 `UiReactiveBindingExtensions`（`Bind`、`BindText`、`BindVisible`、`BindTwoWay`、`BindSelected`、`BindLocalizedText`、`BindLocalizedTooltip`），内置 UI 线程单调序号防覆盖派发门控。
 - **可组合弹窗、设置套件与提升至验收包的 UI 审计探针**：新增 `GodotModalShell` / `GodotModalShellSpec`、`UiModalStackCoordinator` / `UiModalEntry`、`GodotSettingsModal`（组合 `SettingsShellCloseCoordinator`、`SettingsShellOperationTracker`、`SegmentedChoiceBar` 与 `InlineConfirmButtonController`），并将 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit` 提升至 `GFramework.Godot.Acceptance`。
@@ -60,7 +60,7 @@
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
 | **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、102 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.4.1`（`gft` CLI） |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、103 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.4.1`（`gft` CLI） |
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 

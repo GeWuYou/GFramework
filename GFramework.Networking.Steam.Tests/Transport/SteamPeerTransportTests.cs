@@ -1144,13 +1144,13 @@ public sealed class SteamPeerTransportTests
         {
             Assert.That(peerDisconnected, Has.Count.EqualTo(1));
             Assert.That(peerDisconnected[0].PeerId, Is.EqualTo(2));
-            Assert.That(peerDisconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.PeerDisconnected));
+            Assert.That(peerDisconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.SupersededByReconnect));
             Assert.That(peerDisconnected[0].TransportErrorCode, Is.EqualTo(1004));
             Assert.That(peerDisconnected[0].DiagnosticReason, Is.EqualTo("superseded_by_reconnect"));
 
             Assert.That(disconnected, Has.Count.EqualTo(1));
             Assert.That(disconnected[0].PeerId, Is.EqualTo(2));
-            Assert.That(disconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.PeerDisconnected));
+            Assert.That(disconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.SupersededByReconnect));
             Assert.That(disconnected[0].TransportErrorCode, Is.EqualTo(1004));
             Assert.That(disconnected[0].DiagnosticReason, Is.EqualTo("superseded_by_reconnect"));
 
@@ -1392,7 +1392,7 @@ public sealed class SteamPeerTransportTests
         Assert.Multiple(() =>
         {
             Assert.That(disconnected, Is.Not.Null);
-            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.ConnectFailed));
+            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.RoomFull));
             Assert.That(disconnected.PeerId, Is.Null);
             Assert.That(disconnected.TransportErrorCode, Is.EqualTo(1001));
             Assert.That(disconnected.DiagnosticReason, Is.EqualTo("room_full"));

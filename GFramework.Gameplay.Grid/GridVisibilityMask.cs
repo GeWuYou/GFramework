@@ -66,14 +66,234 @@ public sealed class GridVisibilityMask
     /// <param name="y">纵坐标。</param>
     public void MarkVisible(int x, int y)
     {
+        _ = TryMarkVisible(x, y, out _);
+    }
+
+    /// <summary>
+    ///     尝试标记单个坐标在当前帧可见（并永久记录为已探索），同时输出该格是否首次由未探索转为已探索。
+    /// </summary>
+    /// <param name="x">横坐标。</param>
+    /// <param name="y">纵坐标。</param>
+    /// <param name="newlyExplored">若该坐标此前处于 <see cref="VisibilityCellState.Unexplored" /> 状态则返回 <see langword="true" />。</param>
+    /// <returns>坐标位于边界内并成功标记返回 <see langword="true" />；越界返回 <see langword="false" />。</returns>
+    public bool TryMarkVisible(int x, int y, out bool newlyExplored)
+    {
         if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
         {
-            return;
+            newlyExplored = false;
+            return false;
         }
 
         var idx = (y * Width) + x;
         _visibleGen[idx] = _generation;
+        if (_explored[idx])
+        {
+            newlyExplored = false;
+        }
+        else
+        {
+            _explored[idx] = true;
+            newlyExplored = true;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     以 <c>O(1)</c> 零分配仅将单个坐标标记为已探索（不改变当前帧的实时可见状态）。
+    /// </summary>
+    /// <param name="x">横坐标。</param>
+    /// <param name="y">纵坐标。</param>
+    /// <returns>若该坐标此前未探索且本次首次转为已探索返回 <see langword="true" />；越界或已探索返回 <see langword="false" />。</returns>
+    public bool MarkExplored(int x, int y)
+    {
+        if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
+        {
+            return false;
+        }
+
+        var idx = (y * Width) + x;
+        if (_explored[idx])
+        {
+            return false;
+        }
+
         _explored[idx] = true;
+        return true;
+    }
+
+    /// <summary>
+    ///     将指定矩形区域与遮罩边界交集内的所有格标记为已探索（不赋予实时可见视野）。
+    /// </summary>
+    /// <param name="rect">目标矩形区域。</param>
+    /// <returns>本次调用中新探索的格子总数。</returns>
+    public int RevealExploredRect(GridRect rect)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return 0;
+        }
+
+        // 使用 64 位整数计算交集边界，防止极端起点与大尺寸相加时发生 32 位整数回绕。
+        var minXLong = Math.Max(0L, (long)rect.X);
+        var minYLong = Math.Max(0L, (long)rect.Y);
+        var maxXLong = Math.Min(Width - 1L, (long)rect.X + rect.Width - 1L);
+        var maxYLong = Math.Min(Height - 1L, (long)rect.Y + rect.Height - 1L);
+        if (minXLong > maxXLong || minYLong > maxYLong)
+        {
+            return 0;
+        }
+
+        var minX = (int)minXLong;
+        var minY = (int)minYLong;
+        var maxX = (int)maxXLong;
+        var maxY = (int)maxYLong;
+
+        var newlyExplored = 0;
+        for (var y = minY; y <= maxY; y++)
+        {
+            var rowOffset = y * Width;
+            for (var x = minX; x <= maxX; x++)
+            {
+                var idx = rowOffset + x;
+                if (!_explored[idx])
+                {
+                    _explored[idx] = true;
+                    newlyExplored++;
+                }
+            }
+        }
+
+        return newlyExplored;
+    }
+
+    /// <summary>
+    ///     将指定整数圆心与半径覆盖的欧氏圆盘区域标记为已探索（不赋予实时可见视野，零堆分配）。
+    /// </summary>
+    /// <param name="origin">圆心坐标。</param>
+    /// <param name="radius">非负整数探索半径。</param>
+    /// <returns>本次调用中新探索的格子总数。</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="radius" /> 小于 0 时抛出。</exception>
+    public int RevealExploredCircle(GridPoint origin, int radius)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(radius);
+
+        var radiusSq = (long)radius * radius;
+        var minYLong = Math.Max(0L, (long)origin.Y - radius);
+        var maxYLong = Math.Min(Height - 1L, (long)origin.Y + radius);
+        if (minYLong > maxYLong)
+        {
+            return 0;
+        }
+
+        var minY = (int)minYLong;
+        var maxY = (int)maxYLong;
+        var newlyExplored = 0;
+        for (var y = minY; y <= maxY; y++)
+        {
+            var dy = (long)y - origin.Y;
+            var dySq = dy * dy;
+            if (dySq > radiusSq)
+            {
+                continue;
+            }
+
+            // 对大半径使用向上取整保守求半宽，再由精确 64 位整数不等式 dx^2 <= remaining 过滤边界，避免浮点截断漏格与溢出。
+            var remaining = radiusSq - dySq;
+            var halfWidth = remaining == 0L
+                ? 0L
+                : Math.Min((long)radius, (long)Math.Ceiling(Math.Sqrt(remaining)));
+            var minXLong = Math.Max(0L, (long)origin.X - halfWidth);
+            var maxXLong = Math.Min(Width - 1L, (long)origin.X + halfWidth);
+            if (minXLong > maxXLong)
+            {
+                continue;
+            }
+
+            var minX = (int)minXLong;
+            var maxX = (int)maxXLong;
+            var rowOffset = y * Width;
+            for (var x = minX; x <= maxX; x++)
+            {
+                var dx = (long)x - origin.X;
+                if ((dx * dx) <= remaining)
+                {
+                    var idx = rowOffset + x;
+                    if (!_explored[idx])
+                    {
+                        _explored[idx] = true;
+                        newlyExplored++;
+                    }
+                }
+            }
+        }
+
+        return newlyExplored;
+    }
+
+    /// <summary>
+    ///     将指定浮点圆心与精确欧氏半径覆盖的圆盘区域标记为已探索（不赋予实时可见视野，零堆分配）。
+    /// </summary>
+    /// <param name="cx">圆心横坐标（有限浮点数）。</param>
+    /// <param name="cy">圆心纵坐标（有限浮点数）。</param>
+    /// <param name="radius">非负有限浮点探索半径。</param>
+    /// <returns>本次调用中新探索的格子总数。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">坐标或半径非有限，或半径为负数时抛出。</exception>
+    public int RevealExploredCircle(float cx, float cy, float radius)
+    {
+        ValidateFloatCircleArguments(cx, cy, radius);
+
+        var dcx = (double)cx;
+        var dcy = (double)cy;
+        var r = (double)radius;
+        var radiusSq = r * r;
+        var minYDouble = Math.Max(0.0, Math.Floor(dcy - r));
+        var maxYDouble = Math.Min(Height - 1.0, Math.Ceiling(dcy + r));
+        if (minYDouble > maxYDouble)
+        {
+            return 0;
+        }
+
+        var minY = (int)minYDouble;
+        var maxY = (int)maxYDouble;
+        var newlyExplored = 0;
+
+        for (var y = minY; y <= maxY; y++)
+        {
+            var dy = y - dcy;
+            var dySq = dy * dy;
+            if (dySq > radiusSq)
+            {
+                continue;
+            }
+
+            var halfWidth = Math.Sqrt(radiusSq - dySq);
+            var minXDouble = Math.Max(0.0, Math.Floor(dcx - halfWidth));
+            var maxXDouble = Math.Min(Width - 1.0, Math.Ceiling(dcx + halfWidth));
+            if (minXDouble > maxXDouble)
+            {
+                continue;
+            }
+
+            var minX = (int)minXDouble;
+            var maxX = (int)maxXDouble;
+            var rowOffset = y * Width;
+            for (var x = minX; x <= maxX; x++)
+            {
+                var dx = x - dcx;
+                if (((dx * dx) + dySq) <= radiusSq)
+                {
+                    var idx = rowOffset + x;
+                    if (!_explored[idx])
+                    {
+                        _explored[idx] = true;
+                        newlyExplored++;
+                    }
+                }
+            }
+        }
+
+        return newlyExplored;
     }
 
     /// <summary>基于遮挡谓词投射阴影视野，将可见格标记为 <see cref="VisibilityCellState.Visible" />。</summary>
@@ -109,20 +329,7 @@ public sealed class GridVisibilityMask
     /// <exception cref="ArgumentOutOfRangeException">坐标或半径非有限，或半径为负数时抛出。</exception>
     public void RevealCircle(float cx, float cy, float radius)
     {
-        if (!float.IsFinite(cx))
-        {
-            throw new ArgumentOutOfRangeException(nameof(cx), cx, "Center X must be finite.");
-        }
-
-        if (!float.IsFinite(cy))
-        {
-            throw new ArgumentOutOfRangeException(nameof(cy), cy, "Center Y must be finite.");
-        }
-
-        if (!float.IsFinite(radius) || radius < 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Radius must be finite and non-negative.");
-        }
+        ValidateFloatCircleArguments(cx, cy, radius);
 
         var dcx = (double)cx;
         var dcy = (double)cy;
@@ -165,6 +372,24 @@ public sealed class GridVisibilityMask
                     MarkVisible(x, y);
                 }
             }
+        }
+    }
+
+    private static void ValidateFloatCircleArguments(float cx, float cy, float radius)
+    {
+        if (!float.IsFinite(cx))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cx), cx, "Center X must be finite.");
+        }
+
+        if (!float.IsFinite(cy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cy), cy, "Center Y must be finite.");
+        }
+
+        if (!float.IsFinite(radius) || radius < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Radius must be finite and non-negative.");
         }
     }
 

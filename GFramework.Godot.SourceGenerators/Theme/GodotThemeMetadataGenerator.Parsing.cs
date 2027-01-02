@@ -13,7 +13,14 @@ namespace GFramework.Godot.SourceGenerators.Theme;
 /// </summary>
 public sealed partial class GodotThemeMetadataGenerator
 {
-    private static readonly string[] TokenThemeTypeNames = ["ThemeTokens", "UiPalette", "UiSpacing"];
+    private static readonly string[] TokenThemeTypeNames =
+    [
+        "ThemeTokens",
+        "UiPalette",
+        "UiSpacing",
+        "UiTypography",
+        "UiFonts",
+    ];
 
     private static ThemeConfigSelection? ParseConfiguredCustomThemePath(
         AdditionalText file,
@@ -119,25 +126,85 @@ public sealed partial class GodotThemeMetadataGenerator
         private readonly ImmutableArray<string>.Builder _colors = ImmutableArray.CreateBuilder<string>();
         private readonly ImmutableArray<string>.Builder _constants = ImmutableArray.CreateBuilder<string>();
         private readonly ImmutableArray<string>.Builder _fontSizes = ImmutableArray.CreateBuilder<string>();
+        private readonly ImmutableArray<string>.Builder _fonts = ImmutableArray.CreateBuilder<string>();
 
         private readonly HashSet<string> _seenVariations = new(StringComparer.Ordinal);
         private readonly HashSet<string> _seenColors = new(StringComparer.Ordinal);
         private readonly HashSet<string> _seenConstants = new(StringComparer.Ordinal);
         private readonly HashSet<string> _seenFontSizes = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenFonts = new(StringComparer.Ordinal);
 
         public void ProcessEntry(string lhs, string rhs)
         {
-            ProcessThemeResourceEntry(
-                lhs,
-                rhs,
-                _seenVariations,
-                _variations,
-                _seenColors,
-                _colors,
-                _seenConstants,
-                _constants,
-                _seenFontSizes,
-                _fontSizes);
+            var decodedLhs = UnquoteString(lhs);
+            const string baseTypeSuffix = "/base_type";
+            if (decodedLhs.EndsWith(baseTypeSuffix, StringComparison.Ordinal) && decodedLhs.Length > baseTypeSuffix.Length)
+            {
+                var variationName = decodedLhs.Substring(0, decodedLhs.Length - baseTypeSuffix.Length).Trim();
+                var baseType = UnquoteStringName(rhs);
+                if (!string.IsNullOrWhiteSpace(variationName) && _seenVariations.Add(variationName))
+                {
+                    _variations.Add(new ThemeVariationEntry(variationName, baseType));
+                }
+
+                return;
+            }
+
+            var firstSlash = decodedLhs.IndexOf('/');
+            if (firstSlash <= 0 || firstSlash + 1 >= decodedLhs.Length)
+            {
+                return;
+            }
+
+            var secondSlash = decodedLhs.IndexOf('/', firstSlash + 1);
+            if (secondSlash <= firstSlash + 1 || secondSlash + 1 >= decodedLhs.Length)
+            {
+                return;
+            }
+
+            var typeName = decodedLhs.Substring(0, firstSlash).Trim();
+            if (!IsTokenThemeType(typeName))
+            {
+                return;
+            }
+
+            var category = decodedLhs.Substring(firstSlash + 1, secondSlash - firstSlash - 1).Trim();
+            var tokenKey = decodedLhs.Substring(secondSlash + 1).Trim();
+            if (string.IsNullOrWhiteSpace(tokenKey))
+            {
+                return;
+            }
+
+            AddTokenByCategory(category, tokenKey);
+        }
+
+        private void AddTokenByCategory(string category, string tokenKey)
+        {
+            if (string.Equals(category, "colors", StringComparison.Ordinal))
+            {
+                if (_seenColors.Add(tokenKey))
+                {
+                    _colors.Add(tokenKey);
+                }
+            }
+            else if (string.Equals(category, "constants", StringComparison.Ordinal))
+            {
+                if (_seenConstants.Add(tokenKey))
+                {
+                    _constants.Add(tokenKey);
+                }
+            }
+            else if (string.Equals(category, "font_sizes", StringComparison.Ordinal))
+            {
+                if (_seenFontSizes.Add(tokenKey))
+                {
+                    _fontSizes.Add(tokenKey);
+                }
+            }
+            else if (string.Equals(category, "fonts", StringComparison.Ordinal) && _seenFonts.Add(tokenKey))
+            {
+                _fonts.Add(tokenKey);
+            }
         }
 
         public ThemeResourceParseResult Build(string filePath)
@@ -146,13 +213,15 @@ public sealed partial class GodotThemeMetadataGenerator
             _colors.Sort(StringComparer.Ordinal);
             _constants.Sort(StringComparer.Ordinal);
             _fontSizes.Sort(StringComparer.Ordinal);
+            _fonts.Sort(StringComparer.Ordinal);
 
             return new ThemeResourceParseResult(
                 filePath,
                 new EquatableArray<ThemeVariationEntry>(_variations.ToImmutable()),
                 new EquatableArray<string>(_colors.ToImmutable()),
                 new EquatableArray<string>(_constants.ToImmutable()),
-                new EquatableArray<string>(_fontSizes.ToImmutable()));
+                new EquatableArray<string>(_fontSizes.ToImmutable()),
+                new EquatableArray<string>(_fonts.ToImmutable()));
         }
     }
 
@@ -171,90 +240,6 @@ public sealed partial class GodotThemeMetadataGenerator
         }
 
         return false;
-    }
-
-    private static void ProcessThemeResourceEntry(
-        string lhs,
-        string rhs,
-        HashSet<string> seenVariations,
-        ImmutableArray<ThemeVariationEntry>.Builder variations,
-        HashSet<string> seenColors,
-        ImmutableArray<string>.Builder colors,
-        HashSet<string> seenConstants,
-        ImmutableArray<string>.Builder constants,
-        HashSet<string> seenFontSizes,
-        ImmutableArray<string>.Builder fontSizes)
-    {
-        var decodedLhs = UnquoteString(lhs);
-        const string baseTypeSuffix = "/base_type";
-        if (decodedLhs.EndsWith(baseTypeSuffix, StringComparison.Ordinal) && decodedLhs.Length > baseTypeSuffix.Length)
-        {
-            var variationName = decodedLhs.Substring(0, decodedLhs.Length - baseTypeSuffix.Length).Trim();
-            var baseType = UnquoteStringName(rhs);
-            if (!string.IsNullOrWhiteSpace(variationName) && seenVariations.Add(variationName))
-            {
-                variations.Add(new ThemeVariationEntry(variationName, baseType));
-            }
-
-            return;
-        }
-
-        var firstSlash = decodedLhs.IndexOf('/');
-        if (firstSlash <= 0 || firstSlash + 1 >= decodedLhs.Length)
-        {
-            return;
-        }
-
-        var secondSlash = decodedLhs.IndexOf('/', firstSlash + 1);
-        if (secondSlash <= firstSlash + 1 || secondSlash + 1 >= decodedLhs.Length)
-        {
-            return;
-        }
-
-        var typeName = decodedLhs.Substring(0, firstSlash).Trim();
-        if (!IsTokenThemeType(typeName))
-        {
-            return;
-        }
-
-        var category = decodedLhs.Substring(firstSlash + 1, secondSlash - firstSlash - 1).Trim();
-        var tokenKey = decodedLhs.Substring(secondSlash + 1).Trim();
-        if (string.IsNullOrWhiteSpace(tokenKey))
-        {
-            return;
-        }
-
-        AddTokenByCategory(category, tokenKey, seenColors, colors, seenConstants, constants, seenFontSizes, fontSizes);
-    }
-
-    private static void AddTokenByCategory(
-        string category,
-        string tokenKey,
-        HashSet<string> seenColors,
-        ImmutableArray<string>.Builder colors,
-        HashSet<string> seenConstants,
-        ImmutableArray<string>.Builder constants,
-        HashSet<string> seenFontSizes,
-        ImmutableArray<string>.Builder fontSizes)
-    {
-        if (string.Equals(category, "colors", StringComparison.Ordinal))
-        {
-            if (seenColors.Add(tokenKey))
-            {
-                colors.Add(tokenKey);
-            }
-        }
-        else if (string.Equals(category, "constants", StringComparison.Ordinal))
-        {
-            if (seenConstants.Add(tokenKey))
-            {
-                constants.Add(tokenKey);
-            }
-        }
-        else if (string.Equals(category, "font_sizes", StringComparison.Ordinal) && seenFontSizes.Add(tokenKey))
-        {
-            fontSizes.Add(tokenKey);
-        }
     }
 
     private static bool IsTokenThemeType(string typeName)

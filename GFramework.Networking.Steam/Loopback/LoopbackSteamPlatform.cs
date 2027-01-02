@@ -46,14 +46,19 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     private readonly Dictionary<string, float> _floatStats = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SteamAchievementProgress> _achievementProgress = new(StringComparer.Ordinal);
     private readonly HashSet<ulong> _observedLobbyMembers = [];
+    private readonly HashSet<ulong> _pendingRollbackLobbies = [];
     private readonly InMemorySteamRemoteStorage _remoteStorage;
     private readonly InMemorySteamLeaderboardClient _leaderboards;
     private readonly SteamRelayNetworkAvailability _initialRelayAvailability;
     private readonly ConcurrentDictionary<IDisposable, byte> _activeTransports = new();
     private readonly string? _simulatedGameLanguage;
 
+    private Func<string, string> _readFileText = File.ReadAllText;
+    private Action<string> _deleteFileStrict = DeleteFileIfExistsOrThrow;
+
     private ulong _activeLobbyId;
     private int _lastSeenChatMessageId;
+    private string? _pendingRichPresenceStatus;
     private SteamRelayNetworkStatus _relayStatus = SteamRelayNetworkStatus.Unavailable;
     private bool _initialized;
     private bool _disposed;
@@ -153,6 +158,22 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     /// <summary>获取可预置条目与好友集合的内存排行榜模拟实例，供自动化测试断言。</summary>
     public InMemorySteamLeaderboardClient MockLeaderboards => _leaderboards;
 
+    /// <summary>获取等待后续持锁重试清理的回滚大厅数量（供自动化测试验证延迟清理契约）。</summary>
+    internal int PendingRollbackLobbyCount => _pendingRollbackLobbies.Count;
+
+    /// <summary>
+    ///     在自动化测试中覆盖延迟回滚路径的文件读取与删除操作，用于确定性模拟并发读锁或瞬态 I/O 失败。
+    /// </summary>
+    /// <param name="readFileText">可选文件读取委托；传 <see langword="null" /> 恢复默认 <see cref="File.ReadAllText(string)" />。</param>
+    /// <param name="deleteFileStrict">可选严格删除委托；传 <see langword="null" /> 恢复默认严格删档逻辑。</param>
+    internal void SetRollbackFileOperationsForTesting(
+        Func<string, string>? readFileText = null,
+        Action<string>? deleteFileStrict = null)
+    {
+        _readFileText = readFileText ?? File.ReadAllText;
+        _deleteFileStrict = deleteFileStrict ?? DeleteFileIfExistsOrThrow;
+    }
+
     /// <summary>获取回环模拟协调目录的绝对路径。</summary>
     public string MockDirectory => _mockDir;
 
@@ -203,6 +224,11 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         Directory.CreateDirectory(_mockDir);
         _initialized = true;
+        if (!string.IsNullOrWhiteSpace(_pendingRichPresenceStatus))
+        {
+            _richPresence["status"] = _pendingRichPresenceStatus;
+        }
+
         _relayStatus = CreateSimulatedRelayStatus(_initialRelayAvailability, "Loopback SDR ready.");
         StatusNotice = LocalizedMessage.Of(_platformOptions.MockReadyNoticeKey, LocalPersonaName);
         _platformOptions.Log?.Invoke(
@@ -217,6 +243,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
+        DrainPendingRollbackLobbies(TimeSpan.FromMilliseconds(1));
         PollInviteFile(
             Path.Combine(_mockDir, $"invite_{LocalSteamId.ToString(CultureInfo.InvariantCulture)}.json"),
             deleteAfterRead: true);
@@ -229,12 +256,19 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     /// <inheritdoc />
     public void SetRichPresenceStatus(string statusKey, string? detail = null)
     {
-        if (!IsAvailable || string.IsNullOrWhiteSpace(statusKey))
+        if (string.IsNullOrWhiteSpace(statusKey))
         {
             return;
         }
 
-        _richPresence["status"] = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+        var formatted = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+        _pendingRichPresenceStatus = formatted;
+        if (!IsAvailable)
+        {
+            return;
+        }
+
+        _richPresence["status"] = formatted;
     }
 
     /// <inheritdoc />
@@ -368,6 +402,15 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         int maxMembers,
         SteamLobbyVisibility visibility,
         IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default) =>
+        CreateLobbyAsync(maxMembers, visibility, initiallyJoinable: true, metadata, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        bool initiallyJoinable,
+        IReadOnlyDictionary<string, string>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsAvailable)
@@ -385,38 +428,20 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyCreateFailedKey)));
         }
 
-        if (_activeLobbyId != 0)
-        {
-            LeaveLobby(_activeLobbyId);
-        }
-
+        DrainPendingRollbackLobbies(TimeSpan.FromMilliseconds(1));
+        var previousLobbyId = _activeLobbyId;
         var clampedMax = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
         var copiedMetadata = CopyMetadata(metadata);
-        ulong lobbyId;
-        try
-        {
-            lobbyId = WithFileLock(
-                Path.Combine(_mockDir, "lobbies.lock"),
-                () =>
-                {
-                    var allocatedId = AllocateUniqueLobbyId();
-                    var record = new MockLobbyRecord(
-                        allocatedId,
-                        LocalSteamId,
-                        Joinable: true,
-                        clampedMax,
-                        visibility,
-                        [LocalSteamId],
-                        copiedMetadata);
-                    WriteJsonAtomic(LobbyFilePath(allocatedId), record, LoopbackSteamJsonContext.Default.MockLobbyRecord);
-                    return allocatedId;
-                },
-                _platformOptions.LobbyOperationTimeout,
-                cancellationToken);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        if (!TryCreateLobbyFile(initiallyJoinable, clampedMax, visibility, copiedMetadata, cancellationToken, out var lobbyId))
         {
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyTimeoutKey)));
+        }
+
+        if (previousLobbyId != 0 && previousLobbyId != lobbyId &&
+            !TryLeavePreviousLobbyOnSwitch(previousLobbyId, cancellationToken, out var leaveErrorKey))
+        {
+            TryRollbackCreatedLobby(lobbyId);
+            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(leaveErrorKey)));
         }
 
         _activeLobbyId = lobbyId;
@@ -447,15 +472,13 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyTimeoutKey)));
         }
 
-        if (_activeLobbyId != 0 && _activeLobbyId != lobbyId)
-        {
-            LeaveLobby(_activeLobbyId);
-        }
-
+        DrainPendingRollbackLobbies(TimeSpan.FromMilliseconds(1));
+        var previousLobbyId = _activeLobbyId;
         SteamLobbyOperationResult joinResult;
+        bool addedMember;
         try
         {
-            joinResult = WithFileLock(
+            (joinResult, addedMember) = WithFileLock(
                 LobbyLockPath(lobbyId),
                 () => JoinLobbyUnderLock(lobbyId),
                 _platformOptions.LobbyOperationTimeout,
@@ -468,6 +491,18 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         if (joinResult.Success)
         {
+            if (previousLobbyId != 0 && previousLobbyId != lobbyId &&
+                !TryLeavePreviousLobbyOnSwitch(previousLobbyId, cancellationToken, out var leaveErrorKey))
+            {
+                if (addedMember)
+                {
+                    TryRollbackJoinedLobby(lobbyId);
+                }
+
+                return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(leaveErrorKey)));
+            }
+
+            _pendingRollbackLobbies.Remove(lobbyId);
             _activeLobbyId = lobbyId;
             CaptureJoinedLobbyBaseline(lobbyId);
             _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
@@ -745,6 +780,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             LeaveLobbyCore(_activeLobbyId);
         }
 
+        DrainPendingRollbackLobbies(_platformOptions.LobbyOperationTimeout);
         _initialized = false;
     }
 
@@ -771,23 +807,25 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         }
     }
 
-    private SteamLobbyOperationResult JoinLobbyUnderLock(ulong lobbyId)
+    private (SteamLobbyOperationResult Result, bool AddedMember) JoinLobbyUnderLock(ulong lobbyId)
     {
         var record = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         if (record is null || !record.Joinable)
         {
-            return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey));
+            return (new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey)), false);
         }
 
         var members = record.Members is { Count: > 0 } ? new List<ulong>(record.Members) : [record.HostSteamId];
+        var addedMember = false;
         if (!members.Contains(LocalSteamId))
         {
             if (members.Count >= record.MaxMembers)
             {
-                return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyFullKey));
+                return (new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyFullKey)), false);
             }
 
             members.Add(LocalSteamId);
+            addedMember = true;
             WriteJsonAtomic(LobbyFilePath(lobbyId), record with
             {
                 Members = members,
@@ -800,10 +838,240 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             members.Count,
             record.MaxMembers,
             CopyMetadata(record.Metadata));
-        return new SteamLobbyOperationResult(Success: true, snapshot);
+        return (new SteamLobbyOperationResult(Success: true, snapshot), addedMember);
     }
 
-    private void LeaveLobbyCore(ulong lobbyId)
+    private bool TryCreateLobbyFile(
+        bool initiallyJoinable,
+        int clampedMax,
+        SteamLobbyVisibility visibility,
+        Dictionary<string, string> copiedMetadata,
+        CancellationToken cancellationToken,
+        out ulong lobbyId)
+    {
+        try
+        {
+            lobbyId = WithFileLock(
+                Path.Combine(_mockDir, "lobbies.lock"),
+                () =>
+                {
+                    var allocatedId = AllocateUniqueLobbyId();
+                    var record = new MockLobbyRecord(
+                        allocatedId,
+                        LocalSteamId,
+                        Joinable: initiallyJoinable,
+                        clampedMax,
+                        visibility,
+                        [LocalSteamId],
+                        copiedMetadata);
+                    WriteJsonAtomic(LobbyFilePath(allocatedId), record, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+                    return allocatedId;
+                },
+                _platformOptions.LobbyOperationTimeout,
+                cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            lobbyId = 0;
+            return false;
+        }
+    }
+
+    private bool TryLeavePreviousLobbyOnSwitch(
+        ulong previousLobbyId,
+        CancellationToken cancellationToken,
+        out string errorKey)
+    {
+        try
+        {
+            LeaveLobbyCore(previousLobbyId, _platformOptions.LobbyOperationTimeout, cancellationToken);
+            errorKey = string.Empty;
+            return true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            errorKey = _platformOptions.LobbyTimeoutKey;
+            return false;
+        }
+        catch (IOException)
+        {
+            errorKey = _platformOptions.LobbyJoinFailedKey;
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     在持有大厅文件锁的前提下回滚已落盘的新建大厅；若锁暂时被对端占用或读写删档遇到瞬态 I/O 失败，
+    ///     则登记延迟清理并保留重试，严禁无锁强删或静默丢失清理。
+    /// </summary>
+    /// <param name="lobbyId">待回滚的新建大厅 64 位标识。</param>
+    internal void TryRollbackCreatedLobby(ulong lobbyId)
+    {
+        if (TryCleanupPendingRollbackLobby(lobbyId, _platformOptions.LobbyOperationTimeout))
+        {
+            _pendingRollbackLobbies.Remove(lobbyId);
+        }
+        else
+        {
+            _pendingRollbackLobbies.Add(lobbyId);
+        }
+    }
+
+    private void TryRollbackJoinedLobby(ulong lobbyId)
+    {
+        var path = LobbyFilePath(lobbyId);
+        var completed = false;
+        try
+        {
+            WithFileLock(LobbyLockPath(lobbyId), () =>
+            {
+                if (!TryReadLobbyRecordStrict(path, out var existing))
+                {
+                    return;
+                }
+
+                if (existing is not null &&
+                    existing.HostSteamId != LocalSteamId &&
+                    existing.Members is { Count: > 0 } &&
+                    existing.Members.Remove(LocalSteamId))
+                {
+                    WriteJsonAtomic(path, existing, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+                }
+
+                completed = true;
+            }, _platformOptions.LobbyOperationTimeout);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
+        {
+            completed = false;
+        }
+
+        if (completed)
+        {
+            _pendingRollbackLobbies.Remove(lobbyId);
+        }
+        else
+        {
+            _pendingRollbackLobbies.Add(lobbyId);
+        }
+    }
+
+    private void DrainPendingRollbackLobbies(TimeSpan lockTimeout)
+    {
+        if (_pendingRollbackLobbies.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var lobbyId in _pendingRollbackLobbies.ToArray())
+        {
+            if (lobbyId == _activeLobbyId)
+            {
+                _pendingRollbackLobbies.Remove(lobbyId);
+                continue;
+            }
+
+            if (TryCleanupPendingRollbackLobby(lobbyId, lockTimeout))
+            {
+                _pendingRollbackLobbies.Remove(lobbyId);
+            }
+        }
+    }
+
+    private bool TryCleanupPendingRollbackLobby(ulong lobbyId, TimeSpan lockTimeout)
+    {
+        var path = LobbyFilePath(lobbyId);
+        var chatPath = LobbyChatFilePath(lobbyId);
+        var deleteLockFile = false;
+        var completed = false;
+        try
+        {
+            WithFileLock(LobbyLockPath(lobbyId), () =>
+            {
+                if (!TryReadLobbyRecordStrict(path, out var existing))
+                {
+                    return;
+                }
+
+                if (existing is null || existing.HostSteamId == LocalSteamId)
+                {
+                    _deleteFileStrict(path);
+                    _deleteFileStrict(chatPath);
+                    deleteLockFile = true;
+                }
+                else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
+                {
+                    if (existing.Members.Count == 0)
+                    {
+                        _deleteFileStrict(path);
+                        _deleteFileStrict(chatPath);
+                        deleteLockFile = true;
+                    }
+                    else
+                    {
+                        WriteJsonAtomic(path, existing, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+                    }
+                }
+
+                completed = true;
+            }, lockTimeout);
+
+            if (completed && deleteLockFile)
+            {
+                TryDeleteFile(LobbyLockPath(lobbyId));
+            }
+
+            return completed;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private bool TryReadLobbyRecordStrict(string path, out MockLobbyRecord? record)
+    {
+        if (!File.Exists(path))
+        {
+            record = null;
+            return true;
+        }
+
+        try
+        {
+            record = JsonSerializer.Deserialize(_readFileText(path), LoopbackSteamJsonContext.Default.MockLobbyRecord);
+            return true;
+        }
+        catch (JsonException)
+        {
+            record = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            record = null;
+            return false;
+        }
+    }
+
+    private static void DeleteFileIfExistsOrThrow(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+
+        if (File.Exists(path))
+        {
+            throw new IOException($"Failed to confirm deletion of file '{path}'.");
+        }
+    }
+
+    private void LeaveLobbyCore(ulong lobbyId) =>
+        LeaveLobbyCore(lobbyId, timeout: null, cancellationToken: default);
+
+    private void LeaveLobbyCore(ulong lobbyId, TimeSpan? timeout, CancellationToken cancellationToken)
     {
         var path = LobbyFilePath(lobbyId);
         var deleteLockFile = false;
@@ -820,10 +1088,19 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
                 }
                 else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
                 {
-                    WriteJsonAtomic(path, existing, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+                    if (existing.Members.Count == 0)
+                    {
+                        TryDeleteFile(path);
+                        TryDeleteFile(LobbyChatFilePath(lobbyId));
+                        deleteLockFile = true;
+                    }
+                    else
+                    {
+                        WriteJsonAtomic(path, existing, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+                    }
                 }
             }
-        });
+        }, timeout, cancellationToken);
 
         if (deleteLockFile)
         {

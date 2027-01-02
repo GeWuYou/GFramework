@@ -201,6 +201,10 @@ public interface ISteamPlatform : IDisposable
     /// <returns>读取成功返回 <see langword="true" />；平台不可用、名称为空或统计项不存在返回 <see langword="false" />。</returns>
     bool TryGetStat(string statName, out float value);
 
+    /// <summary>将本地已修改的 Steam 用户统计项与成就状态立即提交至 Steam 后端持久化。</summary>
+    /// <returns>提交请求已受理返回 <see langword="true" />；平台不可用或后端不支持返回 <see langword="false" />。</returns>
+    bool StoreStats() => false;
+
     /// <summary>触发或确保 Steam Datagram Relay（SDR）中继网络访问已开始初始化。</summary>
     void EnsureRelayNetworkAccess();
 
@@ -219,6 +223,37 @@ public interface ISteamPlatform : IDisposable
         SteamLobbyVisibility visibility,
         IReadOnlyDictionary<string, string>? metadata = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>按指定人数上限、可见性、初始可加入状态与初始键值元数据异步创建 Steam 大厅。</summary>
+    /// <param name="maxMembers">大厅最大成员数量（至少为 2）。</param>
+    /// <param name="visibility">大厅可见性（仅好友或公开）。</param>
+    /// <param name="initiallyJoinable">大厅创建成功后是否立即允许其他玩家加入。</param>
+    /// <param name="metadata">写入大厅的初始键值元数据字典。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>包含创建结果与大厅快照的异步任务。</returns>
+    /// <remarks>
+    ///     默认接口方法为兼容未覆写此重载的既有实现，会先委托给四参数
+    ///     <see cref="CreateLobbyAsync(int, SteamLobbyVisibility, IReadOnlyDictionary{string, string}, CancellationToken)" />
+    ///     完成建房与元数据写入，随后在 <paramref name="initiallyJoinable" /> 为 <see langword="false" /> 时调用
+    ///     <see cref="SetLobbyJoinable" /> 关闭加入许可。需要在写入元数据或对外暴露前严格关闭加入许可的后端应覆写此重载。
+    /// </remarks>
+    async Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        bool initiallyJoinable,
+        IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+#pragma warning disable MA0004
+        var result = await CreateLobbyAsync(maxMembers, visibility, metadata, cancellationToken);
+#pragma warning restore MA0004
+        if (result.Success && !initiallyJoinable && result.Lobby is { LobbyId: > 0 })
+        {
+            SetLobbyJoinable(result.Lobby.LobbyId, joinable: false);
+        }
+
+        return result;
+    }
 
     /// <summary>按 64 位大厅 ID 异步加入已有 Steam 大厅并读取其元数据快照。</summary>
     /// <param name="lobbyId">目标 64 位大厅 ID。</param>

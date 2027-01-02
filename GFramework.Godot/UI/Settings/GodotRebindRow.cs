@@ -22,7 +22,6 @@ public partial class GodotRebindRow : VBoxContainer
     private static readonly StringName UiCancelAction = new("ui_cancel");
 
     private readonly RebindRowController _controller;
-    private readonly GodotRebindRowOptions _options;
     private readonly GodotRebindRowElements _elements;
     private readonly Button _bindingButton;
     private readonly Button _resetButton;
@@ -30,6 +29,9 @@ public partial class GodotRebindRow : VBoxContainer
     private readonly Label _conflictLabel;
     private readonly Button _confirmButton;
     private readonly Button _cancelButton;
+    private GodotRebindRowOptions _options;
+    private string? _capturedNormalBindingVariation;
+    private bool _isListeningVariationApplied;
     private float _joypadAxisCaptureThreshold = DefaultJoypadAxisCaptureThreshold;
 
     /// <summary>
@@ -89,10 +91,13 @@ public partial class GodotRebindRow : VBoxContainer
         _options = options ?? new GodotRebindRowOptions();
 
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        AddThemeConstantOverride("separation", 6);
-        if (!string.IsNullOrWhiteSpace(_options.ThemeTypeVariation))
+        if (ShouldApplyInlineSeparation(_options.ThemeTypeVariation))
         {
-            ThemeTypeVariation = _options.ThemeTypeVariation;
+            AddThemeConstantOverride("separation", 6);
+        }
+        else
+        {
+            ThemeTypeVariation = _options.ThemeTypeVariation!;
         }
 
         var (mainRow, actionLabel, bindingButton, resetButton) = BuildMainRow(displayLabel);
@@ -180,10 +185,57 @@ public partial class GodotRebindRow : VBoxContainer
     /// <summary>将当前动作恢复为默认绑定。</summary>
     public void ResetToDefault() => _controller.ResetToDefault();
 
-    /// <summary>刷新绑定按钮文案与冲突提示栏可见性。</summary>
+    /// <summary>原地刷新动作标题、重置按钮、冲突确认/取消按钮与监听提示的本地化文案，避免语言切换时销毁重建控件。</summary>
+    /// <param name="displayLabel">最新动作展示标题。</param>
+    /// <param name="resetButtonText">可选最新重置按钮文案；为 <see langword="null" /> 时保留原值。</param>
+    /// <param name="swapConfirmText">可选最新冲突互换确认按钮文案；为 <see langword="null" /> 时保留原值。</param>
+    /// <param name="cancelText">可选最新冲突取消按钮文案；为 <see langword="null" /> 时保留原值。</param>
+    /// <param name="listeningText">可选最新监听态提示文案；为 <see langword="null" /> 时保留原值。</param>
+    public void UpdateLocalizedTexts(
+        string displayLabel,
+        string? resetButtonText = null,
+        string? swapConfirmText = null,
+        string? cancelText = null,
+        string? listeningText = null)
+    {
+        ArgumentNullException.ThrowIfNull(displayLabel);
+        _options = ApplyLocalizedTexts(_options, resetButtonText, swapConfirmText, cancelText, listeningText);
+
+        if (GodotObject.IsInstanceValid(_elements.ActionLabel))
+        {
+            _elements.ActionLabel.Text = displayLabel;
+        }
+
+        if (GodotObject.IsInstanceValid(_resetButton))
+        {
+            _resetButton.Text = _options.ResetButtonText;
+        }
+
+        if (GodotObject.IsInstanceValid(_confirmButton))
+        {
+            _confirmButton.Text = _options.SwapConfirmText;
+        }
+
+        if (GodotObject.IsInstanceValid(_cancelButton))
+        {
+            _cancelButton.Text = _options.CancelText;
+        }
+
+        RefreshDisplay();
+    }
+
+    /// <summary>刷新绑定按钮文案、监听态主题变体与冲突提示栏可见性。</summary>
     public void RefreshDisplay()
     {
-        if (_controller.Status == RebindRowStatus.Listening)
+        if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_bindingButton))
+        {
+            return;
+        }
+
+        var isListening = _controller.Status == RebindRowStatus.Listening;
+        ApplyListeningButtonVariation(isListening);
+
+        if (isListening)
         {
             _bindingButton.Text = _options.ListeningPromptText;
             _conflictBar.Visible = false;
@@ -331,6 +383,157 @@ public partial class GodotRebindRow : VBoxContainer
     internal static bool IsCancelTrigger(Key key, JoyButton joyButton, bool isUiCancelActionPressed) =>
         isUiCancelActionPressed || key == Key.Escape || joyButton == JoyButton.B;
 
+    /// <summary>
+    ///     基于 <see cref="GodotImeKeyHelper.ResolveEffectiveKey(Key, Key, Key)" /> 判定键盘事件是否应取消监听态（纯托管可测试辅助），
+    ///     确保 IME 激活导致 <c>Keycode == Key.None</c> 时物理 <see cref="Key.Escape" /> 仍能正常取消监听。
+    /// </summary>
+    /// <param name="keycode">逻辑键码。</param>
+    /// <param name="physicalKeycode">物理键码。</param>
+    /// <param name="keyLabel">布局标签键码。</param>
+    /// <param name="isPressed">按键是否按下。</param>
+    /// <param name="isEcho">是否为长按重复事件。</param>
+    /// <param name="isUiCancelActionPressed">原生事件是否触发了 <c>ui_cancel</c> 动作。</param>
+    /// <returns>属于取消事件返回 <see langword="true" />。</returns>
+    internal static bool IsCancelKeyEvent(
+        Key keycode,
+        Key physicalKeycode,
+        Key keyLabel,
+        bool isPressed,
+        bool isEcho,
+        bool isUiCancelActionPressed)
+    {
+        if (isEcho)
+        {
+            return false;
+        }
+
+        var effectiveKey = isPressed
+            ? GodotImeKeyHelper.ResolveEffectiveKey(keycode, physicalKeycode, keyLabel)
+            : Key.None;
+        return IsCancelTrigger(effectiveKey, JoyButton.Invalid, isUiCancelActionPressed);
+    }
+
+    /// <summary>
+    ///     基于 <see cref="GodotImeKeyHelper.ResolveEffectiveKey(Key, Key, Key)" /> 判定键盘事件是否可作为候选重绑按键（纯托管可测试辅助），
+    ///     确保 IME 激活导致 <c>Keycode == Key.None</c> 时物理单修饰键（Shift/Ctrl/Alt/Meta）仍被准确拒绝，而有效物理键允许捕获。
+    /// </summary>
+    /// <param name="keycode">逻辑键码。</param>
+    /// <param name="physicalKeycode">物理键码。</param>
+    /// <param name="keyLabel">布局标签键码。</param>
+    /// <param name="isPressed">按键是否按下。</param>
+    /// <param name="isEcho">是否为长按重复事件。</param>
+    /// <returns>允许进入绑定编码与捕获流程返回 <see langword="true" />。</returns>
+    internal static bool IsKeyboardCaptureCandidate(
+        Key keycode,
+        Key physicalKeycode,
+        Key keyLabel,
+        bool isPressed,
+        bool isEcho)
+    {
+        if (!isPressed || isEcho)
+        {
+            return false;
+        }
+
+        var effectiveKey = GodotImeKeyHelper.ResolveEffectiveKey(keycode, physicalKeycode, keyLabel);
+        return effectiveKey != Key.None && !GodotKeyFormatting.IsModifierKey(effectiveKey);
+    }
+
+    /// <summary>合并非空本地化文案覆写到配置快照（纯托管可测试辅助）。</summary>
+    /// <param name="current">当前配置快照。</param>
+    /// <param name="resetButtonText">可选重置按钮新文案。</param>
+    /// <param name="swapConfirmText">可选冲突确认按钮新文案。</param>
+    /// <param name="cancelText">可选冲突取消按钮新文案。</param>
+    /// <param name="listeningText">可选监听提示新文案。</param>
+    /// <returns>合并后的配置快照。</returns>
+    internal static GodotRebindRowOptions ApplyLocalizedTexts(
+        GodotRebindRowOptions current,
+        string? resetButtonText,
+        string? swapConfirmText,
+        string? cancelText,
+        string? listeningText)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        return current with
+        {
+            ResetButtonText = resetButtonText ?? current.ResetButtonText,
+            SwapConfirmText = swapConfirmText ?? current.SwapConfirmText,
+            CancelText = cancelText ?? current.CancelText,
+            ListeningPromptText = listeningText ?? current.ListeningPromptText,
+        };
+    }
+
+    /// <summary>判定容器未配置主题变体时是否应回退写入默认内联 <c>separation</c> 常量覆写（纯托管可测试辅助）。</summary>
+    /// <param name="containerVariation">容器主题变体名称。</param>
+    /// <returns>未配置变体需要写入默认内联间距时返回 <see langword="true" />。</returns>
+    internal static bool ShouldApplyInlineSeparation(string? containerVariation) =>
+        string.IsNullOrWhiteSpace(containerVariation);
+
+    /// <summary>解析当前监听状态对应的绑定按钮主题变体名称（纯托管可测试辅助）。</summary>
+    /// <param name="isListening">是否处于监听输入状态。</param>
+    /// <param name="normalVariation">常规态按钮主题变体。</param>
+    /// <param name="listeningVariation">监听态按钮主题变体。</param>
+    /// <returns>当前应应用的主题变体名称（可为空）。</returns>
+    internal static string? ResolveBindingButtonVariation(
+        bool isListening,
+        string? normalVariation,
+        string? listeningVariation)
+    {
+        if (string.IsNullOrWhiteSpace(listeningVariation))
+        {
+            return normalVariation;
+        }
+
+        return isListening ? listeningVariation : normalVariation;
+    }
+
+    /// <summary>
+    ///     计算监听态切换前后绑定按钮主题变体的迁移决策（纯托管可测试辅助）：
+    ///     首次进入监听态前捕获按钮当前实际常规变体（保留通过 <c>StyleRow</c> 或外部设置的自定义变体），
+    ///     退出监听态时精准还原捕获值，非监听态常规刷新绝不误清空外部变体。
+    /// </summary>
+    /// <param name="isListening">当前是否处于监听态。</param>
+    /// <param name="wasListeningApplied">上一轮是否已应用监听态变体。</param>
+    /// <param name="currentButtonVariation">按钮当前的实际主题变体名称。</param>
+    /// <param name="capturedNormalVariation">进入监听态前已捕获的常规变体名称。</param>
+    /// <param name="configuredNormalVariation">配置选项中声明的常规变体名称。</param>
+    /// <param name="listeningVariation">配置选项中声明的监听态变体名称。</param>
+    /// <returns>新的应用态标记、捕获的常规变体及需写入按钮的目标变体（为 <see langword="null" /> 表示保持原样不写入）。</returns>
+    internal static (bool IsListeningApplied, string? CapturedNormalVariation, string? TargetVariation)
+        ComputeListeningVariationTransition(
+            bool isListening,
+            bool wasListeningApplied,
+            string? currentButtonVariation,
+            string? capturedNormalVariation,
+            string? configuredNormalVariation,
+            string? listeningVariation)
+    {
+        if (string.IsNullOrWhiteSpace(listeningVariation))
+        {
+            return (false, null, null);
+        }
+
+        if (isListening)
+        {
+            var captured = wasListeningApplied
+                ? capturedNormalVariation
+                : !string.IsNullOrWhiteSpace(currentButtonVariation)
+                    ? currentButtonVariation
+                    : configuredNormalVariation;
+            return (true, captured, listeningVariation);
+        }
+
+        if (!wasListeningApplied)
+        {
+            return (false, null, null);
+        }
+
+        var restored = !string.IsNullOrWhiteSpace(capturedNormalVariation)
+            ? capturedNormalVariation
+            : configuredNormalVariation;
+        return (false, null, restored ?? string.Empty);
+    }
+
     private static bool IsCancelEvent(InputEvent @event)
     {
         if (@event.IsEcho())
@@ -338,10 +541,20 @@ public partial class GodotRebindRow : VBoxContainer
             return false;
         }
 
-        var key = @event is InputEventKey { Pressed: true } keyEvent ? keyEvent.Keycode : Key.None;
-        var joyButton = @event is InputEventJoypadButton { Pressed: true } joyEvent ? joyEvent.ButtonIndex : JoyButton.Invalid;
         var isUiCancel = @event.IsActionPressed(UiCancelAction);
-        return IsCancelTrigger(key, joyButton, isUiCancel);
+        if (@event is InputEventKey keyEvent)
+        {
+            return IsCancelKeyEvent(
+                keyEvent.Keycode,
+                keyEvent.PhysicalKeycode,
+                keyEvent.KeyLabel,
+                keyEvent.Pressed,
+                keyEvent.Echo,
+                isUiCancel);
+        }
+
+        var joyButton = @event is InputEventJoypadButton { Pressed: true } joyEvent ? joyEvent.ButtonIndex : JoyButton.Invalid;
+        return IsCancelTrigger(Key.None, joyButton, isUiCancel);
     }
 
     /// <summary>
@@ -388,7 +601,12 @@ public partial class GodotRebindRow : VBoxContainer
 
     private static bool IsNonMouseCaptureCandidate(InputEvent @event, float axisThreshold) => @event switch
     {
-        InputEventKey keyEvent => keyEvent.Pressed && !keyEvent.Echo && !GodotKeyFormatting.IsModifierKey(keyEvent.Keycode),
+        InputEventKey keyEvent => IsKeyboardCaptureCandidate(
+            keyEvent.Keycode,
+            keyEvent.PhysicalKeycode,
+            keyEvent.KeyLabel,
+            keyEvent.Pressed,
+            keyEvent.Echo),
         InputEventJoypadButton joyButton => joyButton.Pressed,
         InputEventJoypadMotion joyMotion => IsJoypadAxisAboveThreshold(joyMotion.AxisValue, axisThreshold),
         _ => false,
@@ -400,7 +618,14 @@ public partial class GodotRebindRow : VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        mainRow.AddThemeConstantOverride("separation", 10);
+        if (ShouldApplyInlineSeparation(_options.MainRowThemeTypeVariation))
+        {
+            mainRow.AddThemeConstantOverride("separation", 10);
+        }
+        else
+        {
+            mainRow.ThemeTypeVariation = _options.MainRowThemeTypeVariation!;
+        }
 
         var actionLabel = new Label
         {
@@ -443,7 +668,14 @@ public partial class GodotRebindRow : VBoxContainer
             Visible = false,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        bar.AddThemeConstantOverride("separation", 8);
+        if (ShouldApplyInlineSeparation(_options.ConflictBarThemeTypeVariation))
+        {
+            bar.AddThemeConstantOverride("separation", 8);
+        }
+        else
+        {
+            bar.ThemeTypeVariation = _options.ConflictBarThemeTypeVariation!;
+        }
 
         var label = new Label
         {
@@ -471,6 +703,30 @@ public partial class GodotRebindRow : VBoxContainer
         bar.AddChild(cancelButton);
         AddChild(bar);
         return (bar, label, confirmButton, cancelButton);
+    }
+
+    private void ApplyListeningButtonVariation(bool isListening)
+    {
+        var current = _bindingButton.ThemeTypeVariation;
+        var currentName = current is not null && !current.IsEmpty ? current.ToString() : null;
+        var (nextApplied, nextCaptured, targetVariation) = ComputeListeningVariationTransition(
+            isListening,
+            _isListeningVariationApplied,
+            currentName,
+            _capturedNormalBindingVariation,
+            _options.BindingButtonThemeTypeVariation,
+            _options.ListeningThemeTypeVariation);
+
+        _isListeningVariationApplied = nextApplied;
+        _capturedNormalBindingVariation = nextCaptured;
+        if (targetVariation is null)
+        {
+            return;
+        }
+
+        _bindingButton.ThemeTypeVariation = targetVariation.Length == 0
+            ? new StringName()
+            : targetVariation;
     }
 
     private static void ApplyVariationAndName(Control control, string? variation, string? nodeName)

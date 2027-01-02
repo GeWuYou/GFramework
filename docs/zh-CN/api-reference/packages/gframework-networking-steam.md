@@ -15,13 +15,13 @@ generated: true
 | 程序集 | `GFramework.Networking.Steam` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 6 |
-| 已记录类型数 | 56 |
+| 已记录类型数 | 57 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 13 |
+| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 14 |
 | [`GFramework.Networking.Steam.Lobby`](#ns-gframework-networking-steam-lobby) | 20 |
 | [`GFramework.Networking.Steam.Loopback`](#ns-gframework-networking-steam-loopback) | 4 |
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
@@ -101,6 +101,23 @@ generated: true
 | 属性 | `string PersonaName { get; init; }` | 玩家 Steam 昵称（解析失败或离线时可能为空字符串）。 |
 | 属性 | `ulong SteamId { get; init; }` | 玩家 64 位 SteamID。 |
 
+### `SteamLeaderboardFailureKind` {#type-gframework-networking-steam-leaderboards-steamleaderboardfailurekind}
+
+`public enum SteamLeaderboardFailureKind`
+
+表示 Steam 排行榜查询操作失败的结构化分类，便于上层区分目标榜单缺失与离线、网络 I/O、超时或取消故障。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Cancelled` | 排行榜查询被调用方取消令牌或平台关闭取消。 |
+| 字段 | `InvalidRequest` | 排行榜查询请求参数不合法。 |
+| 字段 | `IoFailure` | Steamworks 底层通信、I/O 失败或返回无效原生调用句柄。 |
+| 字段 | `None` | 查询成功或无失败分类。 |
+| 字段 | `NotFound` | 指定名称的排行榜不存在或未能找到。 |
+| 字段 | `Timeout` | 排行榜查询超过配置的操作超时窗口。 |
+| 字段 | `Unavailable` | Steam 平台未初始化、已关闭或排行榜服务当前不可用。 |
+| 字段 | `Unknown` | 发生未归类的异常或未知失败。 |
+
 ### `SteamLeaderboardQueryRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryrequest}
 
 `public sealed class SteamLeaderboardQueryRequest`
@@ -129,6 +146,7 @@ generated: true
 | 属性 | `bool Success { get; init; }` | 查询是否成功完成。 |
 | 属性 | `int TotalEntryCount { get; init; }` | 该排行榜当前总上榜人数。 |
 | 属性 | `IReadOnlyList<SteamLeaderboardEntry> Entries { get; init; }` | 命中的排行榜条目只读列表。 |
+| 属性 | `SteamLeaderboardFailureKind FailureKind { get; init; }` | 获取或初始化查询失败时的结构化分类；查询成功时为 `SteamLeaderboardFailureKind.None`。 |
 | 属性 | `string LeaderboardName { get; init; }` | 目标排行榜名称。 |
 | 属性 | `string? ErrorMessage { get; init; }` | 失败时的诊断错误说明；成功时为 `null`。 |
 
@@ -246,6 +264,7 @@ generated: true
 | 方法 | `bool SetRichPresenceKey(string key, string? value)` | 非破坏性地写入或移除单个 Rich Presence 键值对；将 `value` 设为 `null` 或空字符串时仅移除该键而不影响其他键。 返回：操作已受理返回 `true`；平台不可用或键为空返回 `false`。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 更新指定浮点型 Steam 用户统计项，并可选择立即提交至 Steam 后端。 返回：设置成功返回 `true`；平台不可用、名称为空或值非有限返回 `false`。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 更新指定整数型 Steam 用户统计项，并可选择立即提交至 Steam 后端。 返回：设置成功返回 `true`；平台不可用或名称为空返回 `false`。 |
+| 方法 | `bool StoreStats()` | 将本地已修改的 Steam 用户统计项与成就状态立即提交至 Steam 后端持久化。 返回：提交请求已受理返回 `true`；平台不可用或后端不支持返回 `false`。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 尝试读取指定浮点型 Steam 用户统计项。 返回：读取成功返回 `true`；平台不可用、名称为空或统计项不存在返回 `false`。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 尝试读取指定整数型 Steam 用户统计项。 返回：读取成功返回 `true`；平台不可用、名称为空或统计项不存在返回 `false`。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 查询指定 64 位 SteamID 当前是否为目标大厅成员（平台不可用或无法查询时返回 `null`）。 返回：属于成员返回 `true`，不属于返回 `false`，无法判定返回 `null`。 |
@@ -255,6 +274,7 @@ generated: true
 | 方法 | `string? GetCurrentGameLanguage()` | 获取 Steam 客户端为当前应用配置的语言标识（不可用或未就绪时返回 `null`）。 返回：Steam 语言代码（如 `schinese`、`english`）或 `null`。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 向指定活跃 Steam 大厅广播一条 UTF-8 聊天消息。 返回：发送成功返回 `true`；平台不可用、参数无效或超长返回 `false`。 |
 | 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 按给定过滤条件异步检索公开 Steam 大厅列表。 返回：包含匹配大厅快照集合的异步任务。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 按指定人数上限、可见性、初始可加入状态与初始键值元数据异步创建 Steam 大厅。 返回：包含创建结果与大厅快照的异步任务。 |
 | 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。 返回：包含创建结果与大厅快照的异步任务。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 按 64 位大厅 ID 异步加入已有 Steam 大厅并读取其元数据快照。 返回：包含加入结果与大厅快照的异步任务。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 非破坏性地批量移除指定 Rich Presence 键，不影响未列出的其他键。 |
@@ -305,6 +325,7 @@ generated: true
 | 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
+| 方法 | `bool StoreStats()` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
@@ -314,6 +335,7 @@ generated: true
 | 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
@@ -621,6 +643,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
+| 方法 | `bool StoreStats()` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
@@ -630,6 +653,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
@@ -711,6 +735,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
+| 方法 | `bool StoreStats()` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
@@ -720,6 +745,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, bool initiallyJoinable, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
@@ -754,6 +780,7 @@ Steam 联机大厅的可见性策略。
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `LoopbackSteamSocketsBackend(string mockDirectory, ulong localSteamId, int preferredPort)` | 创建本机 TCP 回环套接字后端实例。 |
+| 属性 | `bool IsDisposed { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool AcceptConnection(uint connection)` | 继承自基类或接口文档。 |
 | 方法 | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `uint Connect(ulong remoteSteamId, int virtualPort)` | 继承自基类或接口文档。 |
@@ -943,6 +970,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 属性 | `bool IsDisposed { get; }` | 获取当前套接字后端是否已释放并禁止继续访问底层连接或监听句柄。 |
 | 方法 | `bool AcceptConnection(uint connection)` | 接受一个入站对等连接请求。 返回：接受成功返回 `true`。 |
 | 方法 | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | 向指定连接发送一条原始字节载荷。 返回：压入底层发送队列成功返回 `true`。 |
 | 方法 | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | 尝试读取指定连接句柄的实时队列积压、吞吐速率与链路质量诊断指标。 返回：成功获取实时诊断信息返回 `true`；否则返回 `false`。 |
@@ -1044,6 +1072,7 @@ Steam 联机大厅的可见性策略。
 | --- | --- | --- |
 | 构造函数 | `SteamPeerTransportOptions()` | — |
 | 属性 | `double ConnectTimeoutSeconds { get; init; }` | 获取或初始化客户端建连超时秒数（必须为有限正数，默认 12 秒，为首次 Valve SDR 中继路由协商预留窗口）。 |
+| 属性 | `double PendingHandshakeTimeoutSeconds { get; init; }` | 获取或初始化主机侧已接受但尚未完成握手的半开入站连接超时秒数（必须为有限正数，默认 15 秒； 超时后主机将驱逐该半开句柄并释放并发名额，避免永久占用 `MaxClients` 席位）。 |
 | 属性 | `int MaxDeferredInboundPacketsPerPeer { get; init; }` | 获取或初始化单个对等连接在超出 `SteamPeerTransportOptions.MaxPacketsPerPoll` 预算后最多允许暂存的延迟入站报文数 （必须为正数，默认 512；超出上限时断开对应连接并上报诊断原因，防止恶意洪泛导致无界内存增长）。 |
 | 属性 | `int MaxPacketsPerPoll { get; init; }` | 获取或初始化单次 `SteamPeerTransport<T>.Poll(double)` 最多排空并派发的入站报文数 （0 表示不限制，小于 0 时校验失败；默认 256）。 |
 | 属性 | `int MaxSupportedClients { get; init; }` | 获取或初始化主机模式允许配置的最大远程客户端上限（至少为 1，默认 32）。 |
@@ -1153,6 +1182,7 @@ Steam 联机大厅的可见性策略。
 | --- | --- | --- |
 | 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed)` | 使用默认单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
 | 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | 使用显式单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
+| 属性 | `bool IsDisposed { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool AcceptConnection(uint connection)` | 继承自基类或接口文档。 |
 | 方法 | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | 继承自基类或接口文档。 |

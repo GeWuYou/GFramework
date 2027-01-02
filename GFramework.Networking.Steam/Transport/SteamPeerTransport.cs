@@ -49,7 +49,8 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
     private readonly Dictionary<uint, ulong> _connToSteamId = [];
     private readonly Dictionary<ulong, uint> _steamIdToConn = [];
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
-    private readonly HashSet<uint> _pendingConnections = [];
+    private readonly Dictionary<uint, double> _pendingConnections = [];
+    private readonly List<uint> _pendingTimeoutScratch = [];
     private readonly Dictionary<uint, LinkedListNode<uint>> _evictedConnections = [];
     private readonly LinkedList<uint> _evictedOrder = new();
     private readonly Queue<int> _pendingLocalDisconnects = new();
@@ -113,7 +114,7 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
     /// <inheritdoc />
     public bool IsHost => _isHost;
 
-    private bool IsBackendDisposed => _backend is SteamworksSocketsBackend { IsDisposed: true };
+    private bool IsBackendDisposed => _backend.IsDisposed;
 
     /// <inheritdoc />
     public bool IsActive => !_disposed && !IsBackendDisposed && (_isHost ? _listenSocket != 0 : _clientConnection != 0);
@@ -405,13 +406,26 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
             return;
         }
 
+        if (_isHost)
+        {
+            AdvancePendingHandshakeTimers(deltaSeconds);
+        }
+
         _backend.DrainEvents(_handleSocketEventCallback);
         if (_disposed || !IsActive)
         {
             return;
         }
 
-        if (!_isHost && !_wasConnected && _clientConnection != 0 && TryHandleConnectTimeout(deltaSeconds))
+        if (_isHost)
+        {
+            EvictTimedOutPendingConnections();
+            if (_disposed || !IsActive)
+            {
+                return;
+            }
+        }
+        else if (!_wasConnected && _clientConnection != 0 && TryHandleConnectTimeout(deltaSeconds))
         {
             return;
         }

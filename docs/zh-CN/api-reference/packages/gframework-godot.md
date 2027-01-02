@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 450 |
+| 已记录类型数 | 453 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -39,7 +39,7 @@ generated: true
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
 | [`GFramework.Godot.Pool`](#ns-gframework-godot-pool) | 2 |
-| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 13 |
+| [`GFramework.Godot.Rendering`](#ns-gframework-godot-rendering) | 15 |
 | [`GFramework.Godot.Scene`](#ns-gframework-godot-scene) | 35 |
 | [`GFramework.Godot.Setting`](#ns-gframework-godot-setting) | 8 |
 | [`GFramework.Godot.Setting.Data`](#ns-gframework-godot-setting-data) | 3 |
@@ -48,7 +48,7 @@ generated: true
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 123 |
-| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 41 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 42 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Audio` {#ns-gframework-godot-audio}
@@ -3003,7 +3003,9 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `ValueTuple<Viewport.Msaa, Viewport.Msaa> ApplySafeMsaa(Viewport viewport, Viewport.Msaa requested2D, Viewport.Msaa requested3D)` | 检测当前运行环境的渲染后端并安全应用 MSAA 等级到目标视口。 返回：实际应用后的 (2D, 3D) MSAA 等级。 |
-| 方法 | `Viewport.Msaa ResolveSafeMsaa(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | 根据请求的 MSAA 等级、渲染后端名称与无头模式推导安全回退后的 MSAA 等级（纯托管静态方法，便于单元测试）。 返回：安全可用的 MSAA 等级。 |
+| 方法 | `Viewport.Msaa ResolveSafeMsaa(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | 根据请求的 MSAA 等级、渲染后端名称与无头模式推导安全回退后的 MSAA 等级（纯托管静态方法，便于单元测试）。 为保持既有兼容契约委托给 `GodotMsaaProbe.ResolveSafeMsaa3D(Msaa, string, bool)`；2D 视口请显式调用 `GodotMsaaProbe.ResolveSafeMsaa2D(Msaa, string, bool)`。 返回：安全可用的 MSAA 等级。 |
+| 方法 | `Viewport.Msaa ResolveSafeMsaa2D(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | 根据请求的 2D MSAA 等级、渲染后端名称与无头模式推导安全回退后的 2D MSAA 等级（纯托管静态方法，便于单元测试）。 在无头模式或 `gl_compatibility` 后端（不支持 2D MSAA）下统一返回 `Msaa.Disabled`。 返回：安全可用的 2D MSAA 等级。 |
+| 方法 | `Viewport.Msaa ResolveSafeMsaa3D(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | 根据请求的 3D MSAA 等级、渲染后端名称与无头模式推导安全回退后的 3D MSAA 等级（纯托管静态方法，便于单元测试）。 在 `gl_compatibility` 后端下封顶至 `Msaa.Msaa4X`，在无头模式下返回 `Msaa.Disabled`。 返回：安全可用的 3D MSAA 等级。 |
 
 ### `GodotShaderPrewarmer` {#type-gframework-godot-rendering-godotshaderprewarmer}
 
@@ -3021,9 +3023,14 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void StartInstanced2DPrewarm(IEnumerable<GodotShaderPrewarmer.PrewarmInstanced2DEntry> entries, int framesPerMaterial)` | 仅启动一批完整 `PrewarmInstanced2DEntry` 2D 实例化条目的逐帧 GPU 预热。 |
+| 方法 | `void StartInstanced2DPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | 仅启动一批 2D 实例化合批（`MultiMeshInstance2D`）着色器材质的逐帧 GPU 预热。 |
+| 方法 | `void StartMesh3DPrewarm(IEnumerable<GodotShaderPrewarmer.PrewarmMesh3DEntry> entries, int framesPerMaterial)` | 仅启动一批完整 `PrewarmMesh3DEntry` 3D 网格材质条目的逐帧 GPU 预热。 |
+| 方法 | `void StartMesh3DPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | 仅启动一批 3D 网格（`MeshInstance3D`）材质的逐帧 GPU 预热。 |
 | 方法 | `void StartParticlePrewarm(IEnumerable<Material> processMaterials, int framesPerMaterial)` | 仅启动一批 `GpuParticles2D` 粒子过程材质的逐帧 GPU 预热。 |
 | 方法 | `void StartParticlePrewarm(IEnumerable<ShaderPrewarmParticleEntry> particleEntries, int framesPerMaterial)` | 仅启动一批完整 `ShaderPrewarmParticleEntry` 粒子管线条目的逐帧 GPU 预热。 |
 | 方法 | `void StartPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | 启动一批材质的逐帧 GPU 预热。 |
+| 方法 | `void StartPrewarm(IEnumerable<Material>? materials, IEnumerable<ShaderPrewarmParticleEntry>? particleEntries, IEnumerable<GodotShaderPrewarmer.PrewarmInstanced2DEntry>? instanced2DEntries, IEnumerable<GodotShaderPrewarmer.PrewarmMesh3DEntry>? mesh3DEntries, int framesPerMaterial)` | 同时启动普通 2D 材质、`GpuParticles2D` 粒子管线、2D 实例化合批材质与 3D 网格材质的逐帧 GPU 预热。 |
 | 方法 | `void StartPrewarm(IEnumerable<Material>? materials, IEnumerable<ShaderPrewarmParticleEntry>? particleEntries, int framesPerMaterial)` | 同时启动普通 2D 材质与 `GpuParticles2D` 粒子管线材质的逐帧 GPU 预热。 |
 | 事件 | `event EventHandler<ShaderPrewarmProgressEventArgs>? ProgressChanged` | 当单个材质完成预热时触发。 |
 | 事件 | `event EventHandler? PrewarmCompleted` | 当队列内全部材质完成预热时触发。 |
@@ -3049,26 +3056,62 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName ApplyCurrentWorkItem` | — |
+| 字段 | `static readonly StringName AttachInstanced2DDeferred` | — |
+| 字段 | `static readonly StringName AttachMesh3DDeferred` | — |
 | 字段 | `static readonly StringName AttachParticlesDeferred` | — |
 | 字段 | `static readonly StringName AttachQuadDeferred` | — |
 | 字段 | `static readonly StringName CompleteEmptyPrewarm` | — |
 | 字段 | `static readonly StringName ComputeTotalPrewarmCount` | — |
+| 字段 | `static readonly StringName CreateSingleInstanceMultiMesh2D` | — |
+| 字段 | `static readonly StringName DisposeTemporaryInstanced2D` | — |
+| 字段 | `static readonly StringName DisposeTemporaryMesh3D` | — |
 | 字段 | `static readonly StringName DisposeTemporaryNodes` | — |
 | 字段 | `static readonly StringName DisposeTemporaryParticles` | — |
 | 字段 | `static readonly StringName DisposeTemporaryQuad` | — |
+| 字段 | `static readonly StringName EnsureDefaultInstanced2DMesh` | — |
+| 字段 | `static readonly StringName EnsureDefaultMesh3D` | — |
 | 字段 | `static readonly StringName EnsurePostDrawSubscribed` | — |
 | 字段 | `static readonly StringName EnsureQuadAndApplyMaterial` | — |
 | 字段 | `static readonly StringName EvaluateDeferredAttach` | — |
 | 字段 | `static readonly StringName HandleFramePostDrawOnMainThread` | — |
+| 字段 | `static readonly StringName HideInstanced2D` | — |
+| 字段 | `static readonly StringName HideMesh3D` | — |
 | 字段 | `static readonly StringName HideParticles` | — |
 | 字段 | `static readonly StringName HideQuad` | — |
 | 字段 | `static readonly StringName HideTemporaryNodes` | — |
 | 字段 | `static readonly StringName IsActivePrewarmHostReady` | — |
 | 字段 | `static readonly StringName OnFramePostDraw` | — |
+| 字段 | `static readonly StringName ReleaseTemporaryNode` | — |
+| 字段 | `static readonly StringName ResetScheduledAttachGenerations` | — |
 | 字段 | `static readonly StringName ResolveItemKindForIndex` | — |
 | 字段 | `static readonly StringName ShouldProcessDeferredStep` | — |
 | 字段 | `static readonly StringName ShouldScheduleQuadAttach` | — |
 | 字段 | `static readonly StringName StopPrewarmSubscription` | — |
+
+### `GodotShaderPrewarmer.PrewarmInstanced2DEntry` {#type-gframework-godot-rendering-godotshaderprewarmer-prewarminstanced2dentry}
+
+`public sealed class GodotShaderPrewarmer.PrewarmInstanced2DEntry`
+
+描述一条待预热的 2D 实例化合批（`MultiMeshInstance2D`）着色器材质条目。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PrewarmInstanced2DEntry(Material Material, Texture2D? Texture, Mesh? Mesh)` | 描述一条待预热的 2D 实例化合批（`MultiMeshInstance2D`）着色器材质条目。 |
+| 属性 | `Material Material { get; init; }` | 待编译 `USE_INSTANCING` 变体的 2D 着色器材质。 |
+| 属性 | `Mesh? Mesh { get; init; }` | 可选自定义 2D 网格；为空时使用默认 4×4 `QuadMesh`。 |
+| 属性 | `Texture2D? Texture { get; init; }` | 可选绑定到 `MultiMeshInstance2D.Texture` 的采样纹理。 |
+
+### `GodotShaderPrewarmer.PrewarmMesh3DEntry` {#type-gframework-godot-rendering-godotshaderprewarmer-prewarmmesh3dentry}
+
+`public sealed class GodotShaderPrewarmer.PrewarmMesh3DEntry`
+
+描述一条待预热的 3D 网格（`MeshInstance3D`）着色器材质条目。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PrewarmMesh3DEntry(Material Material, Mesh? Mesh)` | 描述一条待预热的 3D 网格（`MeshInstance3D`）着色器材质条目。 |
+| 属性 | `Material Material { get; init; }` | 待编译 3D 管线变体的材质（写入 `GeometryInstance3D.MaterialOverride`）。 |
+| 属性 | `Mesh? Mesh { get; init; }` | 可选自定义 3D 网格；为空时使用默认 1×1×1 `BoxMesh`。 |
 
 ### `GodotShaderPrewarmer.PropertyName` {#type-gframework-godot-rendering-godotshaderprewarmer-propertyname}
 
@@ -3078,14 +3121,22 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _currentIndex` | — |
+| 字段 | `static readonly StringName _defaultInstanced2DMesh` | — |
+| 字段 | `static readonly StringName _defaultMesh3D` | — |
 | 字段 | `static readonly StringName _framesOnCurrent` | — |
 | 字段 | `static readonly StringName _framesPerMaterial` | — |
 | 字段 | `static readonly StringName _generation` | — |
+| 字段 | `static readonly StringName _instanced2D` | — |
+| 字段 | `static readonly StringName _mesh3DCamera` | — |
+| 字段 | `static readonly StringName _mesh3DInstance` | — |
+| 字段 | `static readonly StringName _mesh3DViewport` | — |
 | 字段 | `static readonly StringName _particles` | — |
 | 字段 | `static readonly StringName _postDrawQueued` | — |
 | 字段 | `static readonly StringName _quad` | — |
 | 字段 | `static readonly StringName _running` | — |
 | 字段 | `static readonly StringName _scheduledAttachGeneration` | — |
+| 字段 | `static readonly StringName _scheduledInstanced2DAttachGeneration` | — |
+| 字段 | `static readonly StringName _scheduledMesh3DAttachGeneration` | — |
 | 字段 | `static readonly StringName _scheduledParticleAttachGeneration` | — |
 | 字段 | `static readonly StringName _subscribedPostDraw` | — |
 | 字段 | `static readonly StringName _totalCount` | — |
@@ -3149,24 +3200,35 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | --- | --- | --- |
 | 构造函数 | `SubViewportBakeGate(int requiredFrames)` | 初始化子视口烘焙门控。 |
 | 构造函数 | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | 使用完整的看门狗阈值、无头回退与可注入 `ViewportUpdateMode` 探针初始化烘焙门控。 |
+| 构造函数 | `SubViewportBakeGate(int requiredFrames, int stallWatchdogFrames, int maxStallRetries, bool isHeadless, Func<RenderingServer.ViewportUpdateMode>? updateModeProbe)` | 使用看门狗阈值、有限重武装重试次数、无头回退与可注入探针初始化烘焙门控。 |
 | 属性 | `bool HasReadyTexture { get; }` | 获取当前最新烘焙序列号是否已有就绪纹理可安全读取（仅在 `SubViewportBakeGate.State` 为 `SubViewportBakeState.Ready` 且 `SubViewportBakeGate.ReadySerial` 严格等于当前 `SubViewportBakeGate.BakeSerial` 时为 `true`）。 |
 | 属性 | `bool IsHeadless { get; set; }` | 获取或设置是否启用无头渲染回退模式。 |
 | 属性 | `bool IsInsideDraw { get; }` | 获取当前线程是否正处于 `DrawScope` 保护的 `_Draw()` 重入临界区内。 |
 | 属性 | `bool IsReady { get; }` | 获取本次烘焙是否已渲染足够帧并通过 GPU 屏障进入就绪态。 |
 | 属性 | `bool ShouldRenderThisFrame { get; }` | 获取当前帧是否仍需要触发子视口渲染。 |
 | 属性 | `bool WasCompletedByWatchdog { get; }` | 获取最近一次就绪是否由看门狗超时兜底完成。 |
+| 属性 | `int CompletedCanvasDraws { get; }` | 获取当前烘焙轮次已完成提交的画布绘制次数。 |
+| 属性 | `int ExpectedCanvasDraws { get; }` | 获取当前烘焙轮次预期参与绘制的画布总数。 |
+| 属性 | `int MaxStallRetries { get; }` | 获取配置的最大看门狗重武装重试次数。 |
 | 属性 | `int RemainingFrames { get; }` | 获取当前剩余待烘焙帧数。 |
 | 属性 | `int StallFramesElapsed { get; }` | 获取当前已提交烘焙状态连续等待 GPU 完成的帧数。 |
+| 属性 | `int StallRetriesUsed { get; }` | 获取当前烘焙轮次已消耗的重武装重试次数。 |
 | 属性 | `int StallWatchdogFrames { get; }` | 获取配置的卡死看门狗等待帧数上限。 |
-| 属性 | `long BakeSerial { get; }` | 获取最近一次 `SubViewportBakeGate.RequestBake(int?)` 分配的单调递增烘焙序列号。 |
+| 属性 | `long BakeSerial { get; }` | 获取最近一次 `SubViewportBakeGate.RequestBake(int?)` 或 `SubViewportBakeGate.BeginBake(int, int?, bool)` 分配的单调递增烘焙序列号。 |
 | 属性 | `long ReadySerial { get; }` | 获取最近一次完成就绪的烘焙序列号；尚未就绪或已重置时为 `0`。 |
+| 属性 | `long RearmRetryCount { get; }` | 获取累计因卡死看门狗触发重武装重试的次数。 |
 | 属性 | `long WatchdogFallbackCount { get; }` | 获取累计触发看门狗超时兜底恢复的次数。 |
 | 属性 | `SubViewportBakeState State { get; }` | 获取当前 4 态 GPU 屏障状态。 |
+| 属性 | `ulong? DrawSubmittedFrame { get; }` | 获取最近一次提交绘制时记录的进程帧号；未指定帧号时为 `null`。 |
 | 方法 | `bool MarkDrawSubmitted()` | 显式通知门控 `_Draw()` 已提交绘制，将状态由 `SubViewportBakeState.PendingDraw` 推进至 `SubViewportBakeState.DrawSubmitted`。 返回：发生有效状态转移时返回 `true`。 |
-| 方法 | `bool OnFrameRendered()` | 在每次渲染帧推进后调用：推进 4 态 GPU 屏障（`PendingDraw -> DrawSubmitted -> Ready`）、 评估可选 `ViewportUpdateMode` 就绪探针、无头回退与 4 帧卡死看门狗。 返回：若本帧刚完成烘焙转入 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool MarkDrawSubmitted(ulong submittedFrame)` | 显式通知门控 `_Draw()` 已在指定进程帧号提交绘制，激活跨帧就绪守卫并推进至 `SubViewportBakeState.DrawSubmitted`。 返回：发生有效状态转移时返回 `true`。 |
+| 方法 | `bool NotifyCanvasDrawn(ulong? currentFrame)` | 通知门控一个画布已完成本轮 `_Draw()` 提交；当计数达到 `SubViewportBakeGate.ExpectedCanvasDraws` 时自动推进至 `SubViewportBakeState.DrawSubmitted`。 返回：本次通知刚好满足全部画布计数并将状态推进至 `SubViewportBakeState.DrawSubmitted` 时返回 `true`。 |
+| 方法 | `bool OnFrameRendered()` | 在每次渲染帧推进后调用：推进 4 态 GPU 屏障（`PendingDraw -> DrawSubmitted -> Ready`）、 评估可选 `ViewportUpdateMode` 就绪探针、无头回退与看门狗。 返回：若本帧刚完成烘焙转入 `SubViewportBakeState.Ready` 返回 `true`。 |
 | 方法 | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride)` | 使用可选探针覆写推进一帧并检测离屏烘焙是否完成 GPU 同步屏障（纯托管可测试核心）。 返回：若本次轮询刚好将门控推进至 `SubViewportBakeState.Ready` 返回 `true`。 |
-| 方法 | `bool PollViewportReadiness(SubViewport viewport)` | 使用实时 `RenderingServer.ViewportGetUpdateMode(Rid)` 探针与自动无头检测轮询目标 `SubViewport` 的烘焙就绪状态。 返回：若本次轮询刚好进入 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool PollReadiness(Func<RenderingServer.ViewportUpdateMode>? probeOverride, ulong? currentFrame, Action? onRearm)` | 使用可选探针、跨帧守卫帧号与看门狗重武装回调推进一帧并检测离屏烘焙是否完成 GPU 同步屏障（纯托管可测试核心）。 返回：若本次轮询刚好将门控推进至 `SubViewportBakeState.Ready` 返回 `true`。 |
+| 方法 | `bool PollViewportReadiness(SubViewport viewport)` | 使用实时 `RenderingServer.ViewportGetUpdateMode(Rid)` 探针、跨帧守卫、有限重武装与自动无头检测 轮询目标 `SubViewport` 的烘焙就绪状态。 返回：若本次轮询刚好进入 `SubViewportBakeState.Ready` 返回 `true`。 |
 | 方法 | `bool TryBeginDraw(out SubViewportBakeGate.DrawScope scope)` | 尝试为当前烘焙门控进入 `_Draw()` 重入保护作用域；若已发生重入则返回 `false`。 返回：未发生重入并成功进入返回 `true`。 |
+| 方法 | `long BeginBake(int expectedCanvasDraws, int? framesOverride, bool requireCanvasNotification)` | 启动一轮支持多画布绘制计数屏障的子视口烘焙，并返回新分配的单调递增序列号（`SubViewportBakeGate.BakeSerial`）。 返回：为本次烘焙分配的新单调递增序列号。 |
 | 方法 | `long RequestBakeWithSerial(int? framesOverride)` | 请求重新烘焙子视口并返回为本次请求分配的单调递增序列号（`SubViewportBakeGate.BakeSerial`）。 返回：为本次烘焙分配的新单调递增序列号。 |
 | 方法 | `SubViewportBakeGate.DrawScope EnterDrawScope()` | 进入当前线程的 `_Draw()` 重入保护作用域；若当前线程已在绘制中，返回的 `DrawScope.Entered` 为 `false`。 返回：退出时自动解除保护的零分配作用域令牌。 |
 | 方法 | `void ApplyTo(SubViewport viewport)` | 将门控状态直接同步到指定 `SubViewport` 的更新模式（在 `_Draw()` 重入期内自动跳过以防止递归重绘）。 |
@@ -3218,7 +3280,7 @@ MSAA 抗锯齿等级兼容性探针与安全回退工具：根据渲染后端（
 | 属性 | `Node.ProcessModeEnum ActiveChildProcessMode { get; set; }` | 获取或设置子视口处于活跃刷新帧时为子节点恢复的 `ProcessModeEnum`（默认 `ProcessModeEnum.Inherit`）。 |
 | 属性 | `Node.ProcessModeEnum? LastAppliedChildProcessMode { get; }` | 获取最近一次应用到子视口子节点的 `ProcessModeEnum`；尚未切换时为 `null`。 |
 | 方法 | `bool Step(double deltaSeconds)` | 按帧时间推进节流计时器并返回本帧是否应刷新子视口。 返回：需要刷新时返回 `true`。 |
-| 方法 | `bool UpdateViewport(SubViewport viewport, double deltaSeconds)` | 推进一步并同步更新指定 `SubViewport` 的 `SubViewport.RenderTargetUpdateMode`、 活跃子视口计数与可选子节点 `Node.ProcessMode`。 返回：本帧触发了刷新返回 `true`。 |
+| 方法 | `bool UpdateViewport(SubViewport viewport, double deltaSeconds)` | 推进一步并同步更新指定 `SubViewport` 的 `SubViewport.RenderTargetUpdateMode`、 活跃子视口计数与可选子节点 `Node.ProcessMode`。 在非渲染帧切换 `UpdateMode.Disabled` 前会通过 `RenderingServer.ViewportGetUpdateMode(Rid)` 校验底层渲染已完成，避免中断尚未被 GPU 消费的 `UpdateMode.Once` 刷新。 返回：本帧触发了刷新返回 `true`。 |
 | 方法 | `Node.ProcessModeEnum ResolveChildProcessMode(bool shouldRender, bool isPaused, bool toggleChildrenWhenIdle, Node.ProcessModeEnum activeMode)` | 根据当前帧是否渲染、是否暂停以及子节点处理模式开关计算目标 `ProcessModeEnum`（纯托管静态方法，便于单元测试）。 返回：应当应用到子节点的处理模式。 |
 | 方法 | `void Dispose()` | 释放控制器占用的活跃子视口计数。 |
 | 方法 | `void MarkDirty()` | 标记内容已变化，强制在下次非暂停帧立即触发一次刷新。 |
@@ -5596,7 +5658,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `ColorRect? Backdrop { get; }` | 获取可选全屏半透明遮罩层（未启用时为 `null`）。 |
 | 属性 | `PanelContainer Card { get; }` | 获取供业务填充标题/正文/底栏的居中卡片面板槽位。 |
 | 属性 | `UiSubscriptionScope Scope { get; }` | 获取与宿主进/退树生命周期自动联动的订阅作用域。 |
-| 方法 | `bool HandleCancel()` | 处理取消动作（先尝试前置钩子，再按 `DismissOnCancel` 通知关闭回调）。 返回：若本次取消已被消费则返回 `true`。 |
+| 方法 | `bool HandleCancel()` | 处理取消动作（先尝试前置钩子，再按 `DismissOnCancel` 释放模态栈条目并通知关闭回调）。 返回：若本次取消已被消费则返回 `true`。 |
 | 方法 | `GodotModalShell Build(Control host, GodotModalShellSpec? spec, UiModalStackCoordinator? stackCoordinator, Action? onDismissRequested, Func<bool>? beforeCancel)` | 在指定宿主 `Control` 上构建并绑定模态外壳。 返回：装配完成的 `GodotModalShell` 控制器。 |
 | 方法 | `void ClampToViewport()` | 按当前逻辑视口尺寸与档位钳位卡片尺寸，避免在 1280×720+ExtraLarge 或 1280×800 下溢出。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -5623,8 +5685,10 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `ModalWidthTier WidthTier { get; init; }` | 可选模态宽度档位（用于与 `GodotUiLayoutMeasure` 协同夹取宽度）。 |
 | 属性 | `PauseGroup? PauseGroup { get; init; }` | 可选局内模态暂停分组。 |
 | 属性 | `string? ModalId { get; init; }` | 可选局内模态标识（配合 `UiModalStackCoordinator` 使用）。 |
+| 属性 | `StringName? BackdropVariation { get; init; }` | 获取或设置可选遮罩面板的主题变体名称；配置后不再强制覆写默认硬编码暗色遮罩， 改由主题变体承载遮罩样式（仅在显式提供 `GodotModalShellSpec.BackdropColor` 时叠底颜色）。 |
 | 属性 | `StringName? CardVariation { get; init; }` | 卡片面板的主题变体名称（例如 `ThemeVariations.PanelElevated`）。 |
 | 属性 | `Vector2 PreferredSize { get; init; }` | 卡片期望逻辑尺寸（传 `Vector2.Zero` 时自动按内容测量）。 |
+| 方法 | `GodotModalShellSpec WithUiRootManagedHost()` | 返回适用于 `GodotUiRoot` 托管模态视图的规格副本： 一键关闭由路由宿主统一接管的遮罩、遮罩点击关闭、取消键关闭与焦点捕获/恢复 4 项冲突开关。 返回：已关闭 4 项冲突开关的规格副本。 |
 
 ### `GodotSafeAreaCalculator` {#type-gframework-godot-ui-godotsafeareacalculator}
 
@@ -5940,12 +6004,14 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 属性 | `double ExitHoldDurationSeconds { get; set; }` | 获取或设置退出动画占位槽时长（秒，转发至 `ToastQueueController.ExitHoldDurationSeconds`）。 |
 | 属性 | `float MaxCorridorHeightPx { get; set; }` | 获取或设置走廊最大像素高度预算（转发至 `ToastQueueController.MaxCorridorHeightPx`）。 |
 | 属性 | `Func<ToastMessage, GodotThemeTokens, Control>? CardFactory { get; set; }` | 获取或设置可选自定义轻提示卡片工厂；为空时使用默认主题卡片。 |
+| 属性 | `Func<ToastSeverity, StringName?>? CardThemeVariationResolver { get; set; }` | 获取或设置可选的主题变体解析委托；返回非空变体名时默认卡片优先应用该 `ThemeTypeVariation`（遵循主题 SSOT）， 不再注入内联样式盒覆写；返回空或未配置时回退至按 `GodotThemeTokens` 缓存的 4 级 `StyleBoxFlat`。 |
 | 属性 | `int MaxQueuedItems { get; set; }` | 获取或设置溢出等待队列最大容量（转发至 `ToastQueueController.MaxQueuedItems`）。 |
 | 属性 | `int MaxVisible { get; set; }` | 获取或设置同屏最大可见轻提示条数（转发至 `ToastQueueController.MaxVisible`，支持运行期动态调整）。 |
 | 属性 | `SafeAreaInsets CorridorInsets { get; set; }` | 获取或设置用于避让顶栏/边栏 HUD 的四边走廊安全边距（像素）。 |
 | 属性 | `ToastAlignment Alignment { get; set; }` | 获取或设置轻提示栈在视口内的停靠对齐预设（默认 `ToastAlignment.TopRight`）。 |
 | 属性 | `ToastQueueController Controller { get; }` | 获取底层纯托管队列控制器。 |
 | 方法 | `bool Dismiss(long id)` | 按消息 ID 关闭指定轻提示并刷新卡片。 返回：找到并关闭返回 `true`。 |
+| 方法 | `bool DismissByDedupeKey(string deduplicationKey)` | 按去重键主动关闭指定轻提示并刷新卡片。 返回：找到并关闭返回 `true`。 |
 | 方法 | `bool PauseExpiration(long id, bool paused)` | 暂停或恢复指定轻提示的自动过期倒计时。 返回：找到对应活跃消息返回 `true`。 |
 | 方法 | `ToastMessage? Show(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey)` | 为旧版本二进制调用方保留的四参数显示轻提示重载。 返回：创建或刷新的消息对象。 |
 | 方法 | `ToastMessage? Show(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey, ToastPriority priority)` | 显示一条轻提示消息。 返回：创建或刷新的消息对象。 |
@@ -5986,9 +6052,13 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 字段 | `static readonly StringName AttachMarginContainerToHost` | — |
 | 字段 | `static readonly StringName ClearAll` | — |
 | 字段 | `static readonly StringName Dismiss` | — |
+| 字段 | `static readonly StringName DismissByDedupeKey` | — |
+| 字段 | `static readonly StringName GetOrCreateDefaultSeverityStyle` | — |
 | 字段 | `static readonly StringName PauseExpiration` | — |
 | 字段 | `static readonly StringName RebuildCards` | — |
+| 字段 | `static readonly StringName ResolveSeverityStyleIndex` | — |
 | 字段 | `static readonly StringName SyncCards` | — |
+| 字段 | `static readonly StringName SyncCardsSinglePass` | — |
 | 字段 | `static readonly StringName UpdateExitingCardVisuals` | — |
 
 ### `GodotToastStack.PropertyName` {#type-gframework-godot-ui-godottoaststack-propertyname}
@@ -5999,10 +6069,13 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _alignment` | — |
+| 字段 | `static readonly StringName _defaultSeverityStyles` | — |
 | 字段 | `static readonly StringName _hostControl` | — |
 | 字段 | `static readonly StringName _marginContainer` | — |
+| 字段 | `static readonly StringName _resyncPending` | — |
 | 字段 | `static readonly StringName _stackContainer` | — |
 | 字段 | `static readonly StringName _subscribed` | — |
+| 字段 | `static readonly StringName _syncingCards` | — |
 | 字段 | `static readonly StringName Alignment` | — |
 | 字段 | `static readonly StringName ExitHoldDurationSeconds` | — |
 | 字段 | `static readonly StringName HostControl` | — |
@@ -6911,36 +6984,42 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public static class SafeOptionButton`
 
-安全的 `OptionButton` 配置工具：默认关闭 `FitToLongestItem`、启用省略号截断、 限制弹出菜单高度在视口比例与像素上限内，并自动将选中项文本同步到 `Control.TooltipText`， 从构造期根除长译文撑爆表单行与下拉列表越界问题。
+安全的 `OptionButton` 配置工具：默认关闭 `FitToLongestItem`、启用省略号截断、 限制弹出菜单高度在视口比例与像素上限内，并幂等地将选中项提示同步到 `Control.TooltipText`（优先保留项级自定义提示）， 从构造期根除长译文撑爆表单行与下拉列表越界问题。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `int ComputeMaxPopupHeight(float viewportHeight, float viewportRatio, float maxHeightPx)` | 计算下拉弹出菜单允许的最大逻辑像素高度（纯托管数学函数）。 返回：最终弹出菜单最大高度（整数像素）。 |
-| 方法 | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | 对指定 `OptionButton` 应用安全宽度、省略截断、弹窗高度夹取与选中项提示同步。 |
-| 方法 | `void SyncSelectedItemTooltip(OptionButton option)` | 将当前选中项的完整文本同步到 `Control.TooltipText`，确保省略截断后仍可悬停查看全文。 |
+| 方法 | `void Configure(OptionButton option, float width, float maxPopupViewportRatio, float maxPopupHeight, bool fitToLongestItem, bool expandFill, bool syncSelectedTooltip)` | 对指定 `OptionButton` 幂等应用安全宽度、省略截断、弹窗高度夹取与选中项提示同步。 |
+| 方法 | `void SyncSelectedItemTooltip(OptionButton option)` | 将当前选中项的自定义提示（或回退至完整项文本）同步到 `Control.TooltipText`，确保省略截断后仍可悬停查看全文。 |
 
 ### `SegmentedChoiceBar` {#type-gframework-godot-ui-segmentedchoicebar}
 
 `public sealed class SegmentedChoiceBar`
 
-主题驱动的分段切换按钮栏（`HBoxContainer`）： 使用 `ToggleMode = true` 的原生 `Button` 承载分类页签与模式切换， 支持逐项脏态角标标记（`•`）、统一禁用控制与确定性横向焦点邻居链，避免原生 `TabBar` 的样式僵化。
+主题驱动的分段切换按钮栏（`HBoxContainer`）： 使用 `ToggleMode = true` 的原生 `Button` 承载分类页签与模式切换， 支持逐项脏态角标标记（`•`）、紧凑/拉伸布局控制、单项提示与禁用、按标识选中、 重复点击去重与合并刷新的确定性横向焦点邻居链，避免原生 `TabBar` 的样式僵化。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SegmentedChoiceBar()` | 无参构造（供 Godot 节点实例化与序列化路径兼容）。 |
-| 构造函数 | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment)` | 初始化主题驱动的分段切换按钮栏。 |
+| 构造函数 | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment)` | 为旧版本二进制调用方保留的四参数构造重载（默认横向拉伸填充选项）。 |
+| 构造函数 | `SegmentedChoiceBar(StringName? barVariation, StringName? itemVariation, Vector2? minButtonSize, BoxContainer.AlignmentMode alignment, bool expandItems)` | 初始化主题驱动的分段切换按钮栏。 |
+| 属性 | `bool ExpandItems { get; set; }` | 获取或设置选项按钮是否横向拉伸填充；设为 `false` 时改为 `SizeFlags.ShrinkCenter`， 避免少量选项在宽容器中被过度拉长。 |
 | 属性 | `int ActiveIndex { get; }` | 获取当前选中的索引；无选项时为 `-1`。 |
 | 属性 | `int ChoiceCount { get; }` | 获取当前已添加的选项数量。 |
-| 属性 | `IReadOnlyList<Button> Buttons { get; }` | 获取按顺序排列的原生按钮只读视图（用于焦点图连线与测试断言）。 |
+| 属性 | `IReadOnlyList<Button> Buttons { get; }` | 获取按顺序排列的原生按钮只读缓存视图（用于焦点图连线与测试断言）。 |
 | 属性 | `StringName? ItemVariation { get; set; }` | 获取或设置选项按钮使用的主题变体。 |
 | 属性 | `Vector2 MinButtonSize { get; set; }` | 获取或设置单个选项按钮的最小逻辑尺寸。 |
-| 方法 | `Button AddChoice(string choiceId, string title, string? nodeName)` | 向分段栏追加一个选项按钮并刷新横向焦点链。 返回：创建的原生 `Button`。 |
+| 方法 | `bool SelectById(string choiceId)` | 按稳定选项标识同步选中态（不会额外触发 `SegmentedChoiceBar.ChoiceSelected`）。 返回：找到对应选项并选中返回 `true`；未命中或标识为空返回 `false`。 |
+| 方法 | `Button AddChoice(string choiceId, string title, string? nodeName)` | 向分段栏追加一个选项按钮并标记延迟合并刷新横向焦点链。 返回：创建的原生 `Button`。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void ClearChoices()` | 清空全部已注册选项按钮并释放对应子节点。 |
 | 方法 | `void SetAllDisabled(bool disabled)` | 统一启用或禁用栏内全部选项按钮（例如异步提交期间防止切换页签）。 |
 | 方法 | `void SetChoiceDirty(string choiceId, bool isDirty)` | 按稳定选项标识切换该页签是否显示脏态提示点。 |
+| 方法 | `void SetChoiceDisabled(int index, bool disabled)` | 单独启用或禁用指定索引的选项按钮。 |
 | 方法 | `void SetChoiceTitle(int index, string title)` | 更新指定索引选项的本地化标题并保留当前脏态角标。 |
+| 方法 | `void SetChoiceTooltip(int index, string? tooltip)` | 更新指定索引选项按钮的悬停提示文本。 |
 | 方法 | `void SetSelectedIndex(int index)` | 按索引同步选中态（不会额外触发 `SegmentedChoiceBar.ChoiceSelected`）。 |
-| 事件 | `event EventHandler? ChoiceSelected` | 当玩家点击某个选项切换选中索引时触发（可通过 `SegmentedChoiceBar.ActiveIndex` 读取最新索引）。 |
+| 事件 | `event EventHandler? ChoiceSelected` | 当玩家点击某个非当前选中选项并切换选中索引时触发（可通过 `SegmentedChoiceBar.ActiveIndex` 读取最新索引）。 |
 
 ### `SegmentedChoiceBar.MethodName` {#type-gframework-godot-ui-segmentedchoicebar-methodname}
 
@@ -6949,13 +7028,21 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
 | 字段 | `static readonly StringName AddChoice` | — |
 | 字段 | `static readonly StringName ClearChoices` | — |
+| 字段 | `static readonly StringName FlushFocusChain` | — |
 | 字段 | `static readonly StringName OnButtonPressed` | — |
+| 字段 | `static readonly StringName ResolveItemHorizontalSizeFlags` | — |
+| 字段 | `static readonly StringName ScheduleFocusChainRefresh` | — |
+| 字段 | `static readonly StringName SelectById` | — |
 | 字段 | `static readonly StringName SetAllDisabled` | — |
 | 字段 | `static readonly StringName SetChoiceDirty` | — |
+| 字段 | `static readonly StringName SetChoiceDisabled` | — |
 | 字段 | `static readonly StringName SetChoiceTitle` | — |
+| 字段 | `static readonly StringName SetChoiceTooltip` | — |
 | 字段 | `static readonly StringName SetSelectedIndex` | — |
+| 字段 | `static readonly StringName ShouldEmitChoiceSelected` | — |
 
 ### `SegmentedChoiceBar.PropertyName` {#type-gframework-godot-ui-segmentedchoicebar-propertyname}
 
@@ -6965,8 +7052,12 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _activeIndex` | — |
+| 字段 | `static readonly StringName _expandItems` | — |
+| 字段 | `static readonly StringName _focusChainDirty` | — |
+| 字段 | `static readonly StringName _focusChainFlushQueued` | — |
 | 字段 | `static readonly StringName ActiveIndex` | — |
 | 字段 | `static readonly StringName ChoiceCount` | — |
+| 字段 | `static readonly StringName ExpandItems` | — |
 | 字段 | `static readonly StringName ItemVariation` | — |
 | 字段 | `static readonly StringName MinButtonSize` | — |
 
@@ -7029,7 +7120,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 
 `public sealed class ToastQueueController`
 
-纯托管轻提示队列控制器：支持最大同时展示上限、溢出等待队列（`ToastQueueController.MaxQueuedItems`）、 走廊像素高度预算（`ToastQueueController.MaxCorridorHeightPx`）、退出动画占位槽（`ToastQueueController.ExitHoldDurationSeconds`）、 按可选去重键刷新合并、按优先级淘汰、单条过期暂停与确定性时间步进， 可供 `GodotToastStack` 或无头单元测试独立使用。
+纯托管轻提示队列控制器：支持最大同时展示上限、溢出等待队列（`ToastQueueController.MaxQueuedItems`）、 走廊像素高度预算（`ToastQueueController.MaxCorridorHeightPx`）、退出动画占位槽（`ToastQueueController.ExitHoldDurationSeconds`）、 按可选去重键刷新合并与撤回、按优先级淘汰、单条过期暂停与稳态零分配时间步进， 可供 `GodotToastStack` 或无头单元测试独立使用。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -7038,16 +7129,20 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `float DefaultEstimatedItemHeightPx { get; set; }` | 获取或设置尚未测量实际高度时的默认单条卡片估算高度（像素，默认 `56f`）。 |
 | 属性 | `float ItemSpacingPx { get; set; }` | 获取或设置相邻提示卡片之间的间距（像素，默认 `8f`），参与走廊高度预算计算。 |
 | 属性 | `float MaxCorridorHeightPx { get; set; }` | 获取或设置提示栈走廊的最大像素高度预算（默认 `0f` 表示不按像素高度限制）； 始终允许至少 1 条活跃提示，避免单条提示超高时死锁。 |
+| 属性 | `int ActiveCount { get; }` | 获取当前活跃轻提示条数（零堆分配）。 |
+| 属性 | `int ExitingCount { get; }` | 获取当前处于退出动画占位期内的条数（零堆分配）。 |
 | 属性 | `int MaxQueuedItems { get; set; }` | 获取或设置溢出等待队列最大容量（默认 `0`，即沿用满载直接按优先级淘汰旧条目的行为； 大于 `0` 时超出可见上限或走廊高度预算的新提示将进入等待队列，待空位释放后自动晋升）。 |
 | 属性 | `int MaxVisible { get; set; }` | 获取或设置同屏最多同时显示的轻提示条数（至少为 `1`）； 运行期动态缩小时会自动按最低优先级最早条目裁剪或回退至等待队列，扩容时立即从等待队列晋升，无需销毁重建控制器。 |
 | 属性 | `int OccupiedSlotCount { get; }` | 获取当前占用的可见槽位总数（活跃条数 + 退出动画占位条数）。 |
-| 属性 | `IReadOnlyList<ToastMessage> ActiveMessages { get; }` | 获取当前活跃轻提示列表只读视图（按入队顺序排列）。 |
-| 属性 | `IReadOnlyList<ToastMessage> ExitingMessages { get; }` | 获取当前处于退出动画占位期内的消息只读视图（其 `ToastMessage.RemainingSeconds` 表示剩余占位秒数）。 |
-| 属性 | `IReadOnlyList<ToastMessage> QueuedMessages { get; }` | 获取当前溢出等待队列只读视图（待空闲槽位释放后自动晋升）。 |
+| 属性 | `int QueuedCount { get; }` | 获取当前溢出等待队列条数（零堆分配）。 |
+| 属性 | `IReadOnlyList<ToastMessage> ActiveMessages { get; }` | 获取当前活跃轻提示列表的实时只读视图（按入队顺序排列，缓存的视图引用实时反映后续变更）。 |
+| 属性 | `IReadOnlyList<ToastMessage> ExitingMessages { get; }` | 获取当前处于退出动画占位期内消息的实时只读视图（其 `ToastMessage.RemainingSeconds` 表示剩余占位秒数，缓存的视图引用实时反映后续变更）。 |
+| 属性 | `IReadOnlyList<ToastMessage> QueuedMessages { get; }` | 获取当前溢出等待队列的实时只读视图（缓存的视图引用实时反映后续变更）。 |
 | 方法 | `bool CompleteExitHold(long id)` | 提前结束指定退出占位槽的退出动画并释放槽位（同时尝试晋升等待队列）。 返回：找到并释放该占位槽返回 `true`。 |
 | 方法 | `bool Dismiss(long id)` | 按消息 ID 主动关闭指定轻提示（可匹配活跃、等待队列或退出占位中的条目）。 返回：找到并关闭返回 `true`。 |
+| 方法 | `bool DismissByDedupeKey(string deduplicationKey)` | 按去重键主动关闭指定轻提示（依次匹配活跃列表、等待队列或退出占位槽中的条目）。 返回：找到并关闭对应条目返回 `true`；键为空白或未命中返回 `false`。 |
 | 方法 | `bool PauseExpiration(long id, bool paused)` | 暂停或恢复指定轻提示的自动过期倒计时（例如玩家将鼠标悬停在卡片上阅读时）。 返回：找到对应活跃消息返回 `true`；未找到返回 `false`。 |
-| 方法 | `bool Update(double deltaSeconds)` | 按帧时间推进所有未暂停的活跃提示倒计时与退出动画占位槽倒计时， 将过期条目移入退出占位槽或彻底移除，并在空出槽位后自动晋升等待队列中的下一批提示。 返回：本帧是否有条目状态发生移除、进入退出占位或晋升。 |
+| 方法 | `bool Update(double deltaSeconds)` | 按帧时间推进所有未暂停的活跃提示倒计时与退出动画占位槽倒计时， 将过期条目移入退出占位槽或彻底移除，并在空出槽位后自动晋升等待队列中的下一批提示。 在无条目过期或晋升的稳态帧中严格保持零托管堆分配。 返回：本帧是否有条目状态发生移除、进入退出占位或晋升。 |
 | 方法 | `float ComputeOccupiedCorridorHeightPx()` | 计算当前所有占用槽位卡片（活跃 + 退出占位）的累计走廊像素高度（含卡片间距）。 返回：累计像素高度。 |
 | 方法 | `ToastMessage? Enqueue(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey)` | 为旧版本二进制调用方保留的四参数入队重载，默认使用 `ToastPriority.Normal`。 返回：新增或刷新后的 `ToastMessage`；文本为空白或被更高优先级队列满载丢弃时返回 `null`。 |
 | 方法 | `ToastMessage? Enqueue(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey, ToastPriority priority)` | 向队列推送一条轻提示；若提供 `deduplicationKey` 且已存在相同键（活跃或等待队列中），则刷新文案、取较高优先级与倒计时并递增重复计数； 当开启 `ToastQueueController.MaxQueuedItems` 且可见槽位或走廊高度预算已满时，新提示进入等待队列待空闲后晋升； 未开启等待队列时按优先级淘汰最早的最低优先级活跃条目（若所有活跃消息均严格高于新消息优先级，则忽略新消息并返回 `null`）。 返回：新增或刷新后的 `ToastMessage`；文本为空白或被满载高优先级队列丢弃时返回 `null`。 |
@@ -7340,10 +7435,11 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void CancelConflict()` | 取消挂起的冲突提示。 |
 | 方法 | `void CancelListening()` | 取消当前监听状态。 |
 | 方法 | `void ConfirmConflictSwap()` | 确认冲突并互换两个动作的键位。 |
-| 方法 | `void RefreshDisplay()` | 刷新绑定按钮文案与冲突提示栏可见性。 |
+| 方法 | `void RefreshDisplay()` | 刷新绑定按钮文案、监听态主题变体与冲突提示栏可见性。 |
 | 方法 | `void ResetToDefault()` | 将当前动作恢复为默认绑定。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void UpdateLocalizedTexts(string displayLabel, string? resetButtonText, string? swapConfirmText, string? cancelText, string? listeningText)` | 原地刷新动作标题、重置按钮、冲突确认/取消按钮与监听提示的本地化文案，避免语言切换时销毁重建控件。 |
 | 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功提交时触发。 |
 | 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要确认的键位冲突时触发。 |
 | 事件 | `event EventHandler<RebindResetEventArgs>? ResetCommitted` | 当单项恢复默认按钮或 `GodotRebindRow.ResetToDefault()` 执行完成后触发。 |
@@ -7369,6 +7465,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `MethodName()` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Notification` | — |
+| 字段 | `static readonly StringName ApplyListeningButtonVariation` | — |
 | 字段 | `static readonly StringName ApplyVariationAndName` | — |
 | 字段 | `static readonly StringName BeginListening` | — |
 | 字段 | `static readonly StringName CancelConflict` | — |
@@ -7376,8 +7473,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName ClassifyMouseInput` | — |
 | 字段 | `static readonly StringName ConfirmConflictSwap` | — |
 | 字段 | `static readonly StringName IsCancelEvent` | — |
+| 字段 | `static readonly StringName IsCancelKeyEvent` | — |
 | 字段 | `static readonly StringName IsCancelTrigger` | — |
 | 字段 | `static readonly StringName IsJoypadAxisAboveThreshold` | — |
+| 字段 | `static readonly StringName IsKeyboardCaptureCandidate` | — |
 | 字段 | `static readonly StringName IsMouseWheelButton` | — |
 | 字段 | `static readonly StringName IsNonMouseCaptureCandidate` | — |
 | 字段 | `static readonly StringName IsPointOnControl` | — |
@@ -7386,6 +7485,9 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `static readonly StringName OnVisibilityChanged` | — |
 | 字段 | `static readonly StringName RefreshDisplay` | — |
 | 字段 | `static readonly StringName ResetToDefault` | — |
+| 字段 | `static readonly StringName ResolveBindingButtonVariation` | — |
+| 字段 | `static readonly StringName ShouldApplyInlineSeparation` | — |
+| 字段 | `static readonly StringName UpdateLocalizedTexts` | — |
 
 ### `GodotRebindRow.PropertyName` {#type-gframework-godot-ui-settings-godotrebindrow-propertyname}
 
@@ -7396,9 +7498,11 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _bindingButton` | — |
 | 字段 | `static readonly StringName _cancelButton` | — |
+| 字段 | `static readonly StringName _capturedNormalBindingVariation` | — |
 | 字段 | `static readonly StringName _confirmButton` | — |
 | 字段 | `static readonly StringName _conflictBar` | — |
 | 字段 | `static readonly StringName _conflictLabel` | — |
+| 字段 | `static readonly StringName _isListeningVariationApplied` | — |
 | 字段 | `static readonly StringName _joypadAxisCaptureThreshold` | — |
 | 字段 | `static readonly StringName _resetButton` | — |
 | 字段 | `static readonly StringName ActionName` | — |
@@ -7432,6 +7536,25 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `Label ActionLabel { get; init; }` | 动作名称展示标签。 |
 | 属性 | `Label ConflictLabel { get; init; }` | 冲突提示文案标签。 |
 
+### `GodotRebindRowGroup` {#type-gframework-godot-ui-settings-godotrebindrowgroup}
+
+`public sealed class GodotRebindRowGroup`
+
+同组改键行（`GodotRebindRow` 或底层 `RebindRowController`）的互斥监听协调器： 当组内任意一行进入监听输入态时自动取消同组其他正在监听的行，并提供一键取消全组监听与安全退订清理， 消除各业务设置页重复手写遍历取消监听的样板代码。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotRebindRowGroup()` | — |
+| 属性 | `bool IsAnyListening { get; }` | 获取组内当前是否存在任意处于监听输入态的行。 |
+| 属性 | `int Count { get; }` | 获取当前受协调的改键行数量。 |
+| 方法 | `bool Add(GodotRebindRow row)` | 将 `GodotRebindRow` 加入当前互斥监听组。 返回：首次成功加入返回 `true`；重复加入或协调组已释放返回 `false`。 |
+| 方法 | `bool Add(RebindRowController controller)` | 将纯托管 `RebindRowController` 加入当前互斥监听组（适用于无头测试或自定义控件）。 返回：首次成功加入返回 `true`；重复加入或协调组已释放返回 `false`。 |
+| 方法 | `bool CancelAllListening()` | 取消组内所有当前处于监听输入态的改键行（含有限轮次重入收敛防护）。 返回：若至少取消了一行监听态则返回 `true`；无监听行时返回 `false`。 |
+| 方法 | `bool Remove(GodotRebindRow row)` | 从当前互斥监听组移除指定 `GodotRebindRow` 并解除状态监听。 返回：找到并成功移除返回 `true`。 |
+| 方法 | `bool Remove(RebindRowController controller)` | 从当前互斥监听组移除指定 `RebindRowController` 并解除状态监听。 返回：找到并成功移除返回 `true`。 |
+| 方法 | `void Clear()` | 解绑全部已登记改键行的事件订阅并清空协调组。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+
 ### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
 
 `public sealed class GodotRebindRowOptions`
@@ -7456,7 +7579,10 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 属性 | `string? BindingButtonThemeTypeVariation { get; init; }` | 获取或设置绑定按钮的 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? CancelButtonThemeTypeVariation { get; init; }` | 获取或设置冲突取消按钮的 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? ConfirmButtonThemeTypeVariation { get; init; }` | 获取或设置冲突确认按钮的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ConflictBarThemeTypeVariation { get; init; }` | 获取或设置冲突确认栏水平容器（`GodotRebindRowElements.ConflictBar`）的 `ThemeTypeVariation` 名称；配置后跳过默认内联间距覆写。 |
 | 属性 | `string? ConflictLabelThemeTypeVariation { get; init; }` | 获取或设置冲突提示标签的 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? ListeningThemeTypeVariation { get; init; }` | 获取或设置进入按键监听态时绑定按钮临时切换的 `ThemeTypeVariation` 名称（退出监听态时自动还原）。 |
+| 属性 | `string? MainRowThemeTypeVariation { get; init; }` | 获取或设置主行水平容器（`GodotRebindRowElements.MainRow`）的 `ThemeTypeVariation` 名称；配置后跳过默认内联间距覆写。 |
 | 属性 | `string? ResetButtonName { get; init; }` | 获取或设置重置按钮的稳定节点名称。 |
 | 属性 | `string? ResetButtonThemeTypeVariation { get; init; }` | 获取或设置重置按钮的 `ThemeTypeVariation` 名称。 |
 | 属性 | `string? ThemeTypeVariation { get; init; }` | 获取或设置整行根容器的 `ThemeTypeVariation` 名称。 |
@@ -7494,7 +7620,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Task CloseAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task OpenAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | 请求关闭设置弹窗（含未保存确认与去重保护）。 返回：允许关闭并已触发关闭回调时返回 `true`。 |
+| 方法 | `Task<bool> RequestCloseAsync(CancellationToken cancellationToken)` | 请求关闭设置弹窗（含未保存确认与去重保护，允许关闭时清理全部分组瞬态状态）。 返回：允许关闭并已触发关闭回调时返回 `true`。 |
 | 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
@@ -7505,7 +7631,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `void RefreshLocalizedTexts()` | 刷新弹窗标题、页签、分组内容与页脚按钮的本地化文案。 |
 | 方法 | `void RegisterDraftSection<TDraft>(IGameSettingsSection<TDraft> section)` | 注册绑定到共享草稿的设置分组。 |
 | 方法 | `void RegisterSection(IGameSettingsSection section)` | 注册独立设置分组。 |
-| 方法 | `void SelectTab(int index)` | 切换到指定索引的分类页签。 |
+| 方法 | `void SelectTab(int index)` | 切换到指定索引的分类页签；离开旧分组时先触发取消输入并清理其瞬态交互状态。 |
 | 方法 | `void SetNextCloseRevertDraft(bool revertDraft)` | 控制下一次 `GodotSettingsModal.CloseAsync(CancellationToken)` 是否自动回滚未保存草稿。 |
 | 方法 | `void SetTexts(GodotSettingsModalTexts texts)` | 更新动态文案解析器并在节点树已构建时立即刷新可见文案。 |
 | 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当提交、回滚或恢复默认发生可恢复异常时触发。 |
@@ -7838,6 +7964,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `Control BuildContent(SettingsRowFactory rows, SettingsDraftController<TDraft> draft)` | 使用统一行工厂与共享草稿控制器构建本分组的 Godot 控件树。 返回：挂载至外壳内容区域的根 `Control`。 |
 | 方法 | `TDraft ResetSectionToDefaults(TDraft currentDraft, TDraft defaultDraft)` | 返回仅将本分组负责的字段重置为 `defaultDraft`、同时保留其他分组草稿修改的新草稿快照。 返回：合并后的新草稿快照。 |
 | 方法 | `void RefreshLocalizedTexts()` | 在语言切换后刷新本分组内所有标签、选项与提示文案。 |
+| 方法 | `void ResetTransientState()` | 清理本分组的瞬态交互状态（例如正在监听的改键行、未确认的二次点击武装态或临时状态提示）。 当设置弹窗切换离开本分组或关闭/取消弹窗时调用；默认空实现以保持既有分组二进制与源码兼容。 |
 | 方法 | `void SyncFromDraft(TDraft draft)` | 将最新草稿快照中的本分组字段同步刷新到已构建的控件展示。 |
 
 ### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
@@ -7917,13 +8044,14 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 构造函数 | `RebindRowController(string actionName, InputBindingDraft draft, bool promptOnConflict)` | 使用 `InputBindingDraft` 初始化改键行控制器。 |
 | 属性 | `bool IsListening { get; }` | 获取是否正在监听用户输入。 |
 | 属性 | `bool WasLastAttemptRejected { get; }` | 获取最近一次输入尝试是否被规则拒绝（例如保留键或非作用域动作）。 |
+| 属性 | `InputBindingDescriptor? LastRejectedBinding { get; }` | 获取最近一次被规则拒绝的候选输入绑定描述；无拒绝记录或重新开始监听/重置后为 `null`。 |
 | 属性 | `RebindConflictInfo? PendingConflict { get; }` | 获取当前挂起等待确认的冲突信息；无冲突时为 `null`。 |
 | 属性 | `RebindRowStatus Status { get; }` | 获取当前交互状态。 |
 | 属性 | `string ActionName { get; }` | 获取绑定的目标动作名称。 |
 | 方法 | `InputBindingDescriptor? GetCurrentPrimaryBinding()` | 读取当前动作的主绑定描述（若未绑定或为 Unbound 则返回 `null`）。 返回：主绑定描述或 `null`。 |
 | 方法 | `InputRebindResult? ConfirmConflictSwap()` | 确认挂起的键位冲突并执行与冲突动作的键位互换。 返回：提交结果；若当前无挂起冲突则返回 `null`。 |
 | 方法 | `RebindAttemptOutcome HandleCapturedBinding(InputBindingDescriptor candidate)` | 处理监听状态下捕获到的候选输入绑定。 返回：处理结果。 |
-| 方法 | `void BeginListening()` | 进入监听下一次输入的状态，并清除此前挂起的冲突。 |
+| 方法 | `void BeginListening()` | 进入监听下一次输入的状态，并清除此前挂起的冲突与拒绝记录。 |
 | 方法 | `void Cancel()` | 取消当前监听或冲突确认态，回到空闲状态。 |
 | 方法 | `void ResetToDefault()` | 将当前动作重置为默认绑定。 |
 | 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功应用到草稿或存储时触发。 |
