@@ -33,6 +33,8 @@ public partial class GodotToastStack : CanvasLayer
     private MarginContainer? _marginContainer;
     private VBoxContainer? _stackContainer;
     private bool _subscribed;
+    private bool _syncingCards;
+    private bool _resyncPending;
 
     /// <summary>使用默认容量与默认时长初始化轻提示栈。</summary>
     public GodotToastStack()
@@ -516,6 +518,50 @@ public partial class GodotToastStack : CanvasLayer
         }
     }
 
+    /// <summary>
+    ///     以非重入合批循环执行同步动作（纯托管可测试辅助）：
+    ///     当回调期间同步重入触发刷新时仅标记挂起并立即返回，待外层轮次结束后补跑后续轮次，避免破坏复用暂存集合。
+    /// </summary>
+    /// <param name="isSyncing">标识当前是否正在执行同步的状态引用。</param>
+    /// <param name="resyncPending">标识重入期间是否产生待补跑同步的状态引用。</param>
+    /// <param name="syncAction">单轮同步执行逻辑。</param>
+    /// <param name="maxPasses">单次调用允许的最大连续合批轮次（默认 <c>16</c>）。</param>
+    /// <returns>实际执行的同步轮次数；重入调用直接返回 <c>0</c>。</returns>
+    internal static int RunCoalescedSync(
+        ref bool isSyncing,
+        ref bool resyncPending,
+        Action syncAction,
+        int maxPasses = 16)
+    {
+        ArgumentNullException.ThrowIfNull(syncAction);
+        if (isSyncing)
+        {
+            resyncPending = true;
+            return 0;
+        }
+
+        isSyncing = true;
+        var passes = 0;
+        var limit = Math.Max(1, maxPasses);
+        try
+        {
+            do
+            {
+                resyncPending = false;
+                passes++;
+                syncAction();
+            }
+            while (resyncPending && passes < limit);
+        }
+        finally
+        {
+            isSyncing = false;
+            resyncPending = false;
+        }
+
+        return passes;
+    }
+
     private void SyncCards()
     {
         if (_stackContainer is null || !GodotObject.IsInstanceValid(_stackContainer))
@@ -523,45 +569,60 @@ public partial class GodotToastStack : CanvasLayer
             return;
         }
 
-        _proxyScratch.Clear();
-        foreach (var (id, record) in _cards)
+        _ = RunCoalescedSync(ref _syncingCards, ref _resyncPending, SyncCardsSinglePass);
+    }
+
+    private void SyncCardsSinglePass()
+    {
+        if (_stackContainer is null || !GodotObject.IsInstanceValid(_stackContainer))
         {
-            _proxyScratch[id] = (record, record.LastVisualState);
+            return;
         }
 
-        var visibleMessages = BuildVisibleMessageList();
-        SyncCardsCore(
-            visibleMessages,
-            _proxyScratch,
-            static record => GodotObject.IsInstanceValid(record.Node),
-            CreateAndAttachCardRecord,
-            TryUpdateCardRecordInPlace,
-            RemoveCardRecord,
-            EnsureCardOrder,
-            _activeIdsScratch,
-            _staleIdsScratch);
-
-        _cards.Clear();
-        foreach (var (id, entry) in _proxyScratch)
+        _proxyScratch.Clear();
+        try
         {
-            _cards[id] = entry.Card with
+            foreach (var (id, record) in _cards)
             {
-                LastVisualState = entry.VisualState,
-            };
-            if (_controller.MaxCorridorHeightPx > 0f && GodotObject.IsInstanceValid(entry.Card.Node))
+                _proxyScratch[id] = (record, record.LastVisualState);
+            }
+
+            var visibleMessages = BuildVisibleMessageList();
+            SyncCardsCore(
+                visibleMessages,
+                _proxyScratch,
+                static record => GodotObject.IsInstanceValid(record.Node),
+                CreateAndAttachCardRecord,
+                TryUpdateCardRecordInPlace,
+                RemoveCardRecord,
+                EnsureCardOrder,
+                _activeIdsScratch,
+                _staleIdsScratch);
+
+            _cards.Clear();
+            foreach (var (id, entry) in _proxyScratch)
             {
-                var measuredHeight = MathF.Max(
-                    entry.Card.Node.Size.Y,
-                    entry.Card.Node.GetCombinedMinimumSize().Y);
-                if (measuredHeight > 0.5f)
+                _cards[id] = entry.Card with
                 {
-                    _controller.ReportItemHeight(id, measuredHeight);
+                    LastVisualState = entry.VisualState,
+                };
+                if (_controller.MaxCorridorHeightPx > 0f && GodotObject.IsInstanceValid(entry.Card.Node))
+                {
+                    var measuredHeight = MathF.Max(
+                        entry.Card.Node.Size.Y,
+                        entry.Card.Node.GetCombinedMinimumSize().Y);
+                    if (measuredHeight > 0.5f)
+                    {
+                        _controller.ReportItemHeight(id, measuredHeight);
+                    }
                 }
             }
         }
-
-        _proxyScratch.Clear();
-        _visibleScratch.Clear();
+        finally
+        {
+            _proxyScratch.Clear();
+            _visibleScratch.Clear();
+        }
     }
 
     private IReadOnlyList<ToastMessage> BuildVisibleMessageList()

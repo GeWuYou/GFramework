@@ -231,7 +231,8 @@ public sealed class GodotModalShell : IDisposable
     /// <summary>
     ///     执行取消或背景点击关闭的统一守卫路径（纯托管可测试辅助）：
     ///     先执行 <paramref name="beforeCancel" /> 拦截未保存草稿等前置条件；
-    ///     未拦截且允许关闭时先释放当前外壳在模态栈中的注册条目，再通知关闭回调，避免绕过守卫或滞留栈条目。
+    ///     未拦截且允许关闭并已配置 <paramref name="onDismissRequested" /> 时，先释放当前外壳在模态栈中的注册条目再通知关闭回调；
+    ///     若未配置关闭回调，则保留模态栈条目与暂停令牌直至调用方显式执行 <see cref="OnClose" />。
     /// </summary>
     /// <param name="allowDismiss">当前触发源（取消键或背景点击）是否允许关闭弹窗。</param>
     /// <param name="beforeCancel">可选前置拦截钩子。</param>
@@ -249,13 +250,13 @@ public sealed class GodotModalShell : IDisposable
             return true;
         }
 
-        if (!allowDismiss)
+        if (!allowDismiss || onDismissRequested is null)
         {
             return true;
         }
 
         releaseStackRegistration?.Invoke();
-        onDismissRequested?.Invoke();
+        onDismissRequested();
         return true;
     }
 

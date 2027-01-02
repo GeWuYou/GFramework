@@ -59,6 +59,14 @@ public sealed class Wave0SteamReliabilityIntegrationTests
         loopback.Shutdown();
         var storeAfterShutdown = loopback.StoreStats();
 
+        // 验证 ClearRichPresenceKeys(["status"]) 会同步清除缓存，重启后不再复活旧状态。
+        loopback.Initialize();
+        loopback.ClearRichPresenceKeys(["status"]);
+        var hasStatusAfterClear = loopback.RichPresence.ContainsKey("status");
+        loopback.Shutdown();
+        loopback.Initialize();
+        var hasStatusAfterRestart = loopback.RichPresence.ContainsKey("status");
+
         Assert.Multiple(() =>
         {
             Assert.That(storeBeforeInit, Is.False);
@@ -66,6 +74,8 @@ public sealed class Wave0SteamReliabilityIntegrationTests
             Assert.That(storeAfterInit, Is.True);
             Assert.That(statusAfterInit, Is.EqualTo("InMenu: LoopbackPreInit"));
             Assert.That(storeAfterShutdown, Is.False);
+            Assert.That(hasStatusAfterClear, Is.False);
+            Assert.That(hasStatusAfterRestart, Is.False);
         });
     }
 
@@ -166,12 +176,60 @@ public sealed class Wave0SteamReliabilityIntegrationTests
         }
     }
 
-    private static LoopbackSteamPlatform CreateInitializedLoopbackPeer(string mockDir, ulong steamId)
+    /// <summary>
+    ///     验证切换大厅期间若离开旧大厅因锁争用超时失败，回环平台会捕获异常、回滚新大厅落盘或成员写入、
+    ///     保留原有活跃大厅状态并返回失败结果。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackPlatform_SwitchLobbyWhenPreviousLeaveTimesOut_ShouldRollbackNewLobbyAndPreservePrevious()
     {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-rollback-").FullName;
+        try
+        {
+            using var hostA = CreateInitializedLoopbackPeer(mockDir, 76561199000030601UL, TimeSpan.FromMilliseconds(60));
+            using var hostB = CreateInitializedLoopbackPeer(mockDir, 76561199000030602UL, TimeSpan.FromMilliseconds(60));
+
+            var lobbyA = (await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public).ConfigureAwait(false)).Lobby!.LobbyId;
+            var lobbyB = (await hostB.CreateLobbyAsync(4, SteamLobbyVisibility.Public).ConfigureAwait(false)).Lobby!.LobbyId;
+
+            var lobbyALockPath = Path.Combine(mockDir, $"lobby_{lobbyA.ToString(CultureInfo.InvariantCulture)}.lock");
+            await using (new FileStream(lobbyALockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None).ConfigureAwait(false))
+            {
+                var failedSwitchCreate = await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public).ConfigureAwait(false);
+                var lobbyFilesAfterCreate = Directory.GetFiles(mockDir, "lobby_*.json");
+                var failedSwitchJoin = await hostA.JoinLobbyAsync(lobbyB).ConfigureAwait(false);
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(failedSwitchCreate.Success, Is.False);
+                    Assert.That(lobbyFilesAfterCreate, Has.Length.EqualTo(2));
+                    Assert.That(failedSwitchJoin.Success, Is.False);
+                    Assert.That(hostA.ActiveLobbyId, Is.EqualTo(lobbyA));
+                    Assert.That(hostA.RichPresence["connect"], Does.Contain(lobbyA.ToString(CultureInfo.InvariantCulture)));
+                    Assert.That(hostB.IsLobbyMember(lobbyB, hostA.LocalSteamId), Is.False);
+                });
+            }
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    private static LoopbackSteamPlatform CreateInitializedLoopbackPeer(
+        string mockDir,
+        ulong steamId,
+        TimeSpan? lobbyOperationTimeout = null)
+    {
+        var platformOptions = lobbyOperationTimeout.HasValue
+            ? new SteamPlatformOptions { LobbyOperationTimeout = lobbyOperationTimeout.Value }
+            : null;
         var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
         {
             MockDirectory = mockDir,
             LocalSteamId = steamId,
+            PlatformOptions = platformOptions,
         });
         platform.Initialize();
         return platform;

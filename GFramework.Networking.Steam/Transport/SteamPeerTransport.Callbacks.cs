@@ -94,7 +94,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         TrackConnectionSteamId(connectionHandle, socketEvent.RemoteSteamId);
     }
 
-    private void EvictTimedOutPendingConnections(double deltaSeconds)
+    private void AdvancePendingHandshakeTimers(double deltaSeconds)
     {
         if (_pendingConnections.Count == 0 || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
         {
@@ -112,19 +112,49 @@ public sealed partial class SteamPeerTransport<TEnvelope>
             for (var index = 0; index < _pendingTimeoutScratch.Count; index++)
             {
                 var handle = _pendingTimeoutScratch[index];
-                if (!_pendingConnections.TryGetValue(handle, out var elapsed))
+                if (_pendingConnections.TryGetValue(handle, out var elapsed))
+                {
+                    _pendingConnections[handle] = elapsed + deltaSeconds;
+                }
+            }
+        }
+        finally
+        {
+            _pendingTimeoutScratch.Clear();
+        }
+    }
+
+    private void EvictTimedOutPendingConnections()
+    {
+        if (_pendingConnections.Count == 0)
+        {
+            return;
+        }
+
+        _pendingTimeoutScratch.Clear();
+        foreach (var pair in _pendingConnections)
+        {
+            if (pair.Value >= _options.PendingHandshakeTimeoutSeconds)
+            {
+                _pendingTimeoutScratch.Add(pair.Key);
+            }
+        }
+
+        if (_pendingTimeoutScratch.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            for (var index = 0; index < _pendingTimeoutScratch.Count; index++)
+            {
+                var handle = _pendingTimeoutScratch[index];
+                if (!_pendingConnections.Remove(handle))
                 {
                     continue;
                 }
 
-                elapsed += deltaSeconds;
-                if (elapsed < _options.PendingHandshakeTimeoutSeconds)
-                {
-                    _pendingConnections[handle] = elapsed;
-                    continue;
-                }
-
-                _pendingConnections.Remove(handle);
                 TrackEvictedConnection(handle);
                 UntrackConnectionSteamId(handle);
                 _backend.CloseConnection(handle, 1002, "connect_timeout", enableLinger: false);

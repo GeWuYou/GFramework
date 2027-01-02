@@ -220,6 +220,66 @@ public sealed class Wave0UiAndInputFixesTests
         });
     }
 
+    /// <summary>验证 <see cref="GodotToastStack.RunCoalescedSync" /> 在更新回调同步重入触发变更时不破坏复用暂存集合且补跑收敛。</summary>
+    [Test]
+    public void GodotToastStack_RunCoalescedSync_ShouldCoalesceReentrantUpdatesWithoutCorruptingScratchBuffers()
+    {
+        var controller = new ToastQueueController(maxVisible: 4, defaultDurationSeconds: 5.0);
+        var first = controller.Enqueue("First", ToastSeverity.Info, deduplicationKey: "first")!;
+        var cards = new Dictionary<long, (FakeCard Card, ToastMessage VisualState)>();
+        var proxyScratch = new Dictionary<long, (FakeCard Card, ToastMessage VisualState)>();
+        var activeIdsScratch = new HashSet<long>();
+        var staleIdsScratch = new List<long>();
+        var syncing = false;
+        var resyncPending = false;
+        var triggeredReentry = false;
+        ToastMessage? addedDuringUpdate = null;
+
+        int Sync() => GodotToastStack.RunCoalescedSync(ref syncing, ref resyncPending, () =>
+        {
+            CopyCardMap(cards, proxyScratch);
+            GodotToastStack.SyncCardsCore(
+                controller.ActiveMessages,
+                proxyScratch,
+                static c => !c.Freed,
+                static msg => new FakeCard(msg.Id, msg.Text),
+                (card, msg) =>
+                {
+                    card.Text = msg.Text;
+                    if (!triggeredReentry)
+                    {
+                        triggeredReentry = true;
+                        _ = controller.PauseExpiration(msg.Id, paused: true);
+                        addedDuringUpdate = controller.Enqueue("AddedDuringUpdate", ToastSeverity.Success);
+                        Assert.That(Sync(), Is.Zero);
+                    }
+
+                    return true;
+                },
+                static card => card.Freed = true,
+                static (_, _) => { },
+                activeIdsScratch,
+                staleIdsScratch);
+            CopyCardMap(proxyScratch, cards);
+            proxyScratch.Clear();
+        });
+
+        Assert.That(Sync(), Is.EqualTo(1));
+        _ = controller.Enqueue("First Updated", ToastSeverity.Warning, deduplicationKey: "first");
+        var passes = Sync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(passes, Is.EqualTo(2));
+            Assert.That(syncing, Is.False);
+            Assert.That(resyncPending, Is.False);
+            Assert.That(addedDuringUpdate, Is.Not.Null);
+            Assert.That(cards, Has.Count.EqualTo(2));
+            Assert.That(cards[first.Id].Card.Text, Is.EqualTo("First Updated"));
+            Assert.That(cards[addedDuringUpdate!.Id].Card.Text, Is.EqualTo("AddedDuringUpdate"));
+        });
+    }
+
     /// <summary>验证 <see cref="GodotModalShellSpec.WithUiRootManagedHost" /> 一键关闭 4 项宿主冲突开关且保留尺寸与标识。</summary>
     [Test]
     public void GodotModalShellSpec_WithUiRootManagedHost_ShouldDisableAllFourConflictingHostFlags()
@@ -323,6 +383,30 @@ public sealed class Wave0UiAndInputFixesTests
         });
     }
 
+    /// <summary>验证 <see cref="GodotModalShell.HandleDismissCore" /> 在未配置关闭回调时保留模态栈条目与暂停令牌直至 <c>OnClose</c>。</summary>
+    [Test]
+    public void GodotModalShell_HandleDismissCore_WhenOnDismissIsNull_ShouldKeepStackEntryAndPauseToken()
+    {
+        var pauseManager = new PauseStackManager();
+        using var coordinator = new UiModalStackCoordinator(pauseManager);
+        var entry = new UiModalEntry("info_modal", static () => { }, DismissOnCancel: true, PauseGroup: PauseGroup.Gameplay);
+        Assert.That(coordinator.Push(entry), Is.True);
+
+        var handled = GodotModalShell.HandleDismissCore(
+            allowDismiss: true,
+            beforeCancel: null,
+            releaseStackRegistration: () => _ = coordinator.Remove(entry),
+            onDismissRequested: null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(handled, Is.True);
+            Assert.That(coordinator.Count, Is.EqualTo(1));
+            Assert.That(coordinator.TopModalId, Is.EqualTo("info_modal"));
+            Assert.That(pauseManager.IsPaused(PauseGroup.Gameplay), Is.True);
+        });
+    }
+
     /// <summary>验证 <see cref="GodotRebindRow" /> 的 IME 有效键码判定：拒绝物理单修饰键、识别物理 Escape 取消并接受有效物理按键。</summary>
     [Test]
     public void GodotRebindRow_ImePhysicalKeyHelpers_ShouldRejectModifierAndAcceptEscapeAndActionKeys()
@@ -389,6 +473,36 @@ public sealed class Wave0UiAndInputFixesTests
             Assert.That(
                 GodotRebindRow.ResolveBindingButtonVariation(isListening: true, "SecondaryButton", listeningVariation: null),
                 Is.EqualTo("SecondaryButton"));
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotRebindRow.ComputeListeningVariationTransition" /> 在外部设置了自定义常规变体时，进监听捕获原变体、退监听精准还原且常态刷新不误清空。</summary>
+    [Test]
+    public void GodotRebindRow_ListeningVariationTransition_ShouldPreserveCustomNormalVariation()
+    {
+        var (idleApplied, idleCaptured, idleTarget) = GodotRebindRow.ComputeListeningVariationTransition(
+            isListening: false, wasListeningApplied: false, "CustomStyleRowButton", capturedNormalVariation: null, configuredNormalVariation: null, "PrimaryButton");
+        var (enterApplied, enterCaptured, enterTarget) = GodotRebindRow.ComputeListeningVariationTransition(
+            isListening: true, idleApplied, "CustomStyleRowButton", idleCaptured, configuredNormalVariation: null, "PrimaryButton");
+        var (stayApplied, stayCaptured, _) = GodotRebindRow.ComputeListeningVariationTransition(
+            isListening: true, enterApplied, "PrimaryButton", enterCaptured, configuredNormalVariation: null, "PrimaryButton");
+        var (exitApplied, exitCaptured, exitTarget) = GodotRebindRow.ComputeListeningVariationTransition(
+            isListening: false, stayApplied, "PrimaryButton", stayCaptured, configuredNormalVariation: null, "PrimaryButton");
+        var (_, _, exitNoNormalTarget) = GodotRebindRow.ComputeListeningVariationTransition(
+            isListening: false, wasListeningApplied: true, "PrimaryButton", capturedNormalVariation: null, configuredNormalVariation: null, "PrimaryButton");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(idleApplied, Is.False);
+            Assert.That(idleTarget, Is.Null);
+            Assert.That(enterApplied, Is.True);
+            Assert.That(enterCaptured, Is.EqualTo("CustomStyleRowButton"));
+            Assert.That(enterTarget, Is.EqualTo("PrimaryButton"));
+            Assert.That(stayCaptured, Is.EqualTo("CustomStyleRowButton"));
+            Assert.That(exitApplied, Is.False);
+            Assert.That(exitCaptured, Is.Null);
+            Assert.That(exitTarget, Is.EqualTo("CustomStyleRowButton"));
+            Assert.That(exitNoNormalTarget, Is.Empty);
         });
     }
 
@@ -494,6 +608,85 @@ public sealed class Wave0UiAndInputFixesTests
         });
     }
 
+    /// <summary>验证 <see cref="GodotRebindRowGroup" /> 在取消旧行期间外部订阅者重入调用 <c>BeginListening</c> 时仍收敛至最多一行监听且不无限递归。</summary>
+    [Test]
+    public void GodotRebindRowGroup_ReentrantBeginListeningDuringCancel_ShouldConvergeToSingleListeningRow()
+    {
+        var baseline = new InputBindingSnapshot([
+            new InputActionBinding("move_up", [GodotInputBindingStore.LogicalKey(Key.W)]),
+            new InputActionBinding("interact", [GodotInputBindingStore.LogicalKey(Key.E)]),
+            new InputActionBinding("reload", [GodotInputBindingStore.LogicalKey(Key.R)]),
+        ]);
+        var draft = new InputBindingDraft(baseline, baseline);
+        var rowA = new RebindRowController("move_up", draft);
+        var rowB = new RebindRowController("interact", draft);
+        var rowC = new RebindRowController("reload", draft);
+
+        using var group = new GodotRebindRowGroup();
+        _ = group.Add(rowA);
+        _ = group.Add(rowB);
+        _ = group.Add(rowC);
+
+        var reenteredOnce = false;
+        rowA.StateChanged += (_, _) =>
+        {
+            if (!reenteredOnce && !rowA.IsListening)
+            {
+                reenteredOnce = true;
+                rowC.BeginListening();
+            }
+        };
+
+        rowA.BeginListening();
+        rowB.BeginListening();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reenteredOnce, Is.True);
+            Assert.That(rowA.IsListening, Is.False);
+            Assert.That(rowB.IsListening, Is.False);
+            Assert.That(rowC.IsListening, Is.True);
+            Assert.That(group.IsAnyListening, Is.True);
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotRebindRowGroup" /> 面对互相重入激活的对抗订阅者时在有限轮次内安全终止，避免无限递归或栈溢出。</summary>
+    [Test]
+    public void GodotRebindRowGroup_MutualPingPongReentrantListeners_ShouldTerminateWithinBoundedPasses()
+    {
+        var baseline = new InputBindingSnapshot([
+            new InputActionBinding("move_up", [GodotInputBindingStore.LogicalKey(Key.W)]),
+            new InputActionBinding("interact", [GodotInputBindingStore.LogicalKey(Key.E)]),
+        ]);
+        var draft = new InputBindingDraft(baseline, baseline);
+        var rowA = new RebindRowController("move_up", draft);
+        var rowB = new RebindRowController("interact", draft);
+
+        using var group = new GodotRebindRowGroup();
+        _ = group.Add(rowA);
+        _ = group.Add(rowB);
+
+        var pingPongCount = 0;
+        rowA.StateChanged += (_, _) =>
+        {
+            if (!rowA.IsListening && ++pingPongCount < 100)
+            {
+                rowB.BeginListening();
+            }
+        };
+        rowB.StateChanged += (_, _) =>
+        {
+            if (!rowB.IsListening && ++pingPongCount < 100)
+            {
+                rowA.BeginListening();
+            }
+        };
+
+        rowA.BeginListening();
+        Assert.DoesNotThrow(() => rowB.BeginListening());
+        Assert.That(pingPongCount, Is.LessThan(100));
+    }
+
     /// <summary>验证 <see cref="SafeOptionButton.ResolveSelectedTooltip" /> 优先保留自定义项提示并验证幂等信号守卫。</summary>
     [Test]
     public void SafeOptionButton_ResolveSelectedTooltipAndIdempotency_ShouldPreferItemTooltipAndGuardDuplicateWiring()
@@ -567,6 +760,17 @@ public sealed class Wave0UiAndInputFixesTests
             Assert.That(customSection.ResetTransientCalls, Is.EqualTo(2));
             Assert.That(otherSection.ResetTransientCalls, Is.EqualTo(1));
         });
+    }
+
+    private static void CopyCardMap(
+        Dictionary<long, (FakeCard Card, ToastMessage VisualState)> source,
+        Dictionary<long, (FakeCard Card, ToastMessage VisualState)> destination)
+    {
+        destination.Clear();
+        foreach (var (id, entry) in source)
+        {
+            destination[id] = entry;
+        }
     }
 
     private sealed class FakeCard(long id, string text)

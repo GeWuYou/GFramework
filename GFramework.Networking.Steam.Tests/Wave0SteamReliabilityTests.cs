@@ -153,6 +153,46 @@ public sealed class Wave0SteamReliabilityTests
     }
 
     /// <summary>
+    ///     验证主机 <see cref="SteamPeerTransport{TEnvelope}.Poll" /> 仅对轮询开始前已存在的半开连接推进耗时：
+    ///     卡顿帧不会误杀本轮刚接受的新半开连接，且本轮已到达 <c>Connected</c> 的既有半开连接会先晋升而不被驱逐。
+    /// </summary>
+    [Test]
+    public void Host_PendingHandshakeTimeout_ShouldNotChargeCurrentPollDeltaToNewlyAcceptedConnection()
+    {
+        var backend = new CustomDisposableSocketsBackend();
+        using var host = new SteamPeerTransport<string>(
+            Utf8Codec,
+            backend,
+            new SteamPeerTransportOptions { PendingHandshakeTimeoutSeconds = 2.0 });
+        Assert.That(host.StartHost(76561198000030151UL, maxClients: 2), Is.True);
+
+        // 句柄 10 在上一帧进入半开态，本轮卡顿帧（2.5s）中同时有新句柄 11 到达 Connecting。
+        backend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000030152UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll(0.0);
+
+        backend.Events.Enqueue(new SteamSocketEvent(11u, 1u, 76561198000030153UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll(2.5);
+
+        // 句柄 10 应超时驱逐，而本轮新接受的句柄 11 不应背负轮询前的 2.5s 耗时，后续可正常完成握手。
+        backend.Events.Enqueue(new SteamSocketEvent(11u, 1u, 76561198000030153UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll(0.016);
+
+        // 句柄 20 虽在本轮推进耗时后达到阈值，但同帧已收到 Connected，应优先晋升为在线对等体。
+        backend.Events.Enqueue(new SteamSocketEvent(20u, 1u, 76561198000030154UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll(0.0);
+        backend.Events.Enqueue(new SteamSocketEvent(20u, 1u, 76561198000030154UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll(2.5);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.ClosedConnections, Does.Contain((10u, 1002, "connect_timeout")));
+            Assert.That(backend.ClosedConnections, Does.Not.Contain((11u, 1002, "connect_timeout")));
+            Assert.That(backend.ClosedConnections, Does.Not.Contain((20u, 1002, "connect_timeout")));
+            Assert.That(host.ConnectedPeers, Has.Count.EqualTo(2));
+        });
+    }
+
+    /// <summary>
     ///     验证私有原因码 <c>1001..1005</c> 在客机断连回调中被精确映射为强类型 <see cref="PeerDisconnectReason" />
     ///     并继续透传 <see cref="TransportDisconnectedEventArgs.TransportErrorCode" />。
     /// </summary>
@@ -387,6 +427,38 @@ public sealed class Wave0SteamReliabilityTests
             Assert.That(steamCancelled.FailureKind, Is.EqualTo(SteamLeaderboardFailureKind.Cancelled));
             Assert.That(steamTimeout.Success, Is.False);
             Assert.That(steamTimeout.FailureKind, Is.EqualTo(SteamLeaderboardFailureKind.Timeout));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SteamworksLeaderboardClient" /> 在调用 <c>Shutdown</c> 替换内部关闭令牌后、
+    ///     共享 <see cref="SteamMainThreadDispatcher.Reset" /> 取消入队查询时，准确分类为
+    ///     <see cref="SteamLeaderboardFailureKind.Cancelled" /> 而非误报 <see cref="SteamLeaderboardFailureKind.Timeout" />。
+    /// </summary>
+    [Test]
+    public void SteamworksLeaderboardClient_DispatcherResetAfterShutdown_ShouldClassifyAsCancelledNotTimeout()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        dispatcher.BindCurrentThread();
+        var client = new SteamworksLeaderboardClient(
+            static () => true,
+            operationTimeout: TimeSpan.FromSeconds(15),
+            log: null,
+            mainThreadDispatcher: dispatcher);
+
+        // 先执行 Shutdown 替换 _shutdownCts，再模拟在 dispatcher.Reset() 前入队的后台查询。
+        client.Shutdown();
+        var queryTask = Task.Run(() => client.QueryEntriesAsync(new SteamLeaderboardQueryRequest("daily")));
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+
+        dispatcher.Reset();
+        Assert.That(queryTask.Wait(TimeSpan.FromSeconds(3)), Is.True);
+        var result = queryTask.GetAwaiter().GetResult();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Success, Is.False);
+            Assert.That(result.FailureKind, Is.EqualTo(SteamLeaderboardFailureKind.Cancelled));
         });
     }
 

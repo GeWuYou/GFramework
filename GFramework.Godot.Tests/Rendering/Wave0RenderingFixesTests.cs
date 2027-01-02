@@ -192,7 +192,7 @@ public sealed class Wave0RenderingFixesTests
         Assert.That(() => gate.BeginBake(expectedCanvasDraws: 0), Throws.TypeOf<ArgumentOutOfRangeException>());
     }
 
-    /// <summary>验证 <see cref="SubViewportBakeGate" /> 在有限重武装重试后 GPU 恢复完成时正常进入 Ready 且不计看门狗兜底。</summary>
+    /// <summary>验证 <see cref="SubViewportBakeGate" /> 在有限重武装重试后保留提交态且 GPU 恢复时正常进入 Ready。</summary>
     [Test]
     public void SubViewportBakeGate_FiniteStallRetries_Should_RecoverAfterRearm()
     {
@@ -213,17 +213,18 @@ public sealed class Wave0RenderingFixesTests
         Assert.Multiple(() =>
         {
             Assert.That(rearmCount, Is.EqualTo(1));
-            Assert.That(gate.State, Is.EqualTo(SubViewportBakeState.PendingDraw));
+            Assert.That(gate.State, Is.EqualTo(SubViewportBakeState.DrawSubmitted));
+            Assert.That(gate.ShouldRenderThisFrame, Is.True);
             Assert.That(gate.StallRetriesUsed, Is.EqualTo(1));
             Assert.That(gate.RearmRetryCount, Is.EqualTo(1L));
             Assert.That(gate.WatchdogFallbackCount, Is.Zero);
-            Assert.That(gate.DrawSubmittedFrame, Is.Null);
+            Assert.That(gate.DrawSubmittedFrame, Is.EqualTo(102UL));
         });
 
-        // 重武装后下一轮 GPU 完成，应正常转入 Ready 而不触发看门狗兜底。
+        // 重武装同帧仍受跨帧守卫保护，下一帧 GPU 完成时无需重新提交画布即可转入 Ready。
         serverMode = RenderingServer.ViewportUpdateMode.Disabled;
-        Assert.That(gate.MarkDrawSubmitted(submittedFrame: 103UL), Is.True);
-        Assert.That(gate.PollReadiness(probeOverride: null, currentFrame: 104UL, onRearm: () => rearmCount++), Is.True);
+        Assert.That(gate.PollReadiness(probeOverride: null, currentFrame: 102UL, onRearm: () => rearmCount++), Is.False);
+        Assert.That(gate.PollReadiness(probeOverride: null, currentFrame: 103UL, onRearm: () => rearmCount++), Is.True);
         Assert.Multiple(() =>
         {
             Assert.That(gate.HasReadyTexture, Is.True);
@@ -232,7 +233,7 @@ public sealed class Wave0RenderingFixesTests
         });
     }
 
-    /// <summary>验证 <see cref="SubViewportBakeGate" /> 耗尽重武装重试上限后回退看门狗兜底，并拒绝负重试次数。</summary>
+    /// <summary>验证 <see cref="SubViewportBakeGate" /> 耗尽重武装重试上限后自动回退看门狗兜底，并拒绝负重试次数。</summary>
     [Test]
     public void SubViewportBakeGate_FiniteStallRetries_Should_FallbackToWatchdogWhenExhausted()
     {
@@ -248,9 +249,8 @@ public sealed class Wave0RenderingFixesTests
         Assert.That(stuckGate.MarkDrawSubmitted(submittedFrame: 200UL), Is.True);
         Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 201UL, onRearm: () => exhaustedRearms++), Is.False);
         Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 202UL, onRearm: () => exhaustedRearms++), Is.False);
-        Assert.That(stuckGate.MarkDrawSubmitted(submittedFrame: 203UL), Is.True);
-        Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 204UL, onRearm: () => exhaustedRearms++), Is.False);
-        Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 205UL, onRearm: () => exhaustedRearms++), Is.True);
+        Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 203UL, onRearm: () => exhaustedRearms++), Is.False);
+        Assert.That(stuckGate.PollReadiness(probeOverride: null, currentFrame: 204UL, onRearm: () => exhaustedRearms++), Is.True);
 
         Assert.Multiple(() =>
         {
@@ -262,6 +262,60 @@ public sealed class Wave0RenderingFixesTests
             Assert.That(
                 () => new SubViewportBakeGate(requiredFrames: 1, stallWatchdogFrames: 2, maxStallRetries: -1),
                 Throws.TypeOf<ArgumentOutOfRangeException>());
+        });
+    }
+
+    /// <summary>验证严格画布通知模式（多画布与单画布）在重武装后不会因画布计数被清零而永久卡死。</summary>
+    [Test]
+    public void SubViewportBakeGate_StrictCanvasNotificationWithRetries_Should_CompleteWithoutDeadlock()
+    {
+        var serverMode = RenderingServer.ViewportUpdateMode.Once;
+        var rearmCount = 0;
+        var multiGate = new SubViewportBakeGate(
+            requiredFrames: 1,
+            stallWatchdogFrames: 2,
+            maxStallRetries: 2,
+            isHeadless: false,
+            updateModeProbe: () => serverMode);
+
+        var serial = multiGate.BeginBake(expectedCanvasDraws: 2);
+        Assert.That(multiGate.NotifyCanvasDrawn(currentFrame: 50UL), Is.False);
+        Assert.That(multiGate.NotifyCanvasDrawn(currentFrame: 50UL), Is.True);
+        Assert.That(multiGate.PollReadiness(probeOverride: null, currentFrame: 51UL, onRearm: () => rearmCount++), Is.False);
+        Assert.That(multiGate.PollReadiness(probeOverride: null, currentFrame: 52UL, onRearm: () => rearmCount++), Is.False);
+
+        // 重武装后不重新触发 NotifyCanvasDrawn，下一帧 GPU 变为 Disabled 即可完成就绪。
+        serverMode = RenderingServer.ViewportUpdateMode.Disabled;
+        var completedMulti = multiGate.PollReadiness(probeOverride: null, currentFrame: 53UL, onRearm: () => rearmCount++);
+
+        // 严格单画布通知在永久卡死时也应正常走完重武装并触发看门狗兜底而非死锁。
+        var strictSingleRearms = 0;
+        var strictSingleGate = new SubViewportBakeGate(
+            requiredFrames: 1,
+            stallWatchdogFrames: 2,
+            maxStallRetries: 1,
+            isHeadless: false,
+            updateModeProbe: static () => RenderingServer.ViewportUpdateMode.Once);
+        _ = strictSingleGate.BeginBake(expectedCanvasDraws: 1, requireCanvasNotification: true);
+        Assert.That(strictSingleGate.NotifyCanvasDrawn(currentFrame: 70UL), Is.True);
+        Assert.That(strictSingleGate.PollReadiness(probeOverride: null, currentFrame: 71UL, onRearm: () => strictSingleRearms++), Is.False);
+        Assert.That(strictSingleGate.PollReadiness(probeOverride: null, currentFrame: 72UL, onRearm: () => strictSingleRearms++), Is.False);
+        Assert.That(strictSingleGate.PollReadiness(probeOverride: null, currentFrame: 73UL, onRearm: () => strictSingleRearms++), Is.False);
+        var fallbackSingle = strictSingleGate.PollReadiness(probeOverride: null, currentFrame: 74UL, onRearm: () => strictSingleRearms++);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rearmCount, Is.EqualTo(1));
+            Assert.That(completedMulti, Is.True);
+            Assert.That(multiGate.CompletedCanvasDraws, Is.EqualTo(2));
+            Assert.That(multiGate.ReadySerial, Is.EqualTo(serial));
+            Assert.That(multiGate.WasCompletedByWatchdog, Is.False);
+
+            Assert.That(strictSingleRearms, Is.EqualTo(1));
+            Assert.That(fallbackSingle, Is.True);
+            Assert.That(strictSingleGate.CompletedCanvasDraws, Is.EqualTo(1));
+            Assert.That(strictSingleGate.WasCompletedByWatchdog, Is.True);
+            Assert.That(strictSingleGate.HasReadyTexture, Is.True);
         });
     }
 

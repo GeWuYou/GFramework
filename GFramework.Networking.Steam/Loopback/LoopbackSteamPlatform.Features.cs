@@ -86,7 +86,7 @@ public sealed partial class LoopbackSteamPlatform
         {
             if (!string.IsNullOrWhiteSpace(key))
             {
-                _richPresence.Remove(key.Trim());
+                _ = SetRichPresenceKey(key, value: null);
             }
         }
     }

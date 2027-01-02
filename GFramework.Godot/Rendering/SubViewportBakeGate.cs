@@ -369,7 +369,7 @@ public sealed class SubViewportBakeGate
             return false;
         }
 
-        return EvaluateUpdateModeProbe(probeOverride ?? _updateModeProbe, onRearm);
+        return EvaluateUpdateModeProbe(probeOverride ?? _updateModeProbe, currentFrame, onRearm);
     }
 
     private bool IsBlockedByCanvasOrSameFrameBarrier(ulong? currentFrame)
@@ -387,7 +387,10 @@ public sealed class SubViewportBakeGate
                currentFrame.Value <= _drawSubmittedFrame.Value;
     }
 
-    private bool EvaluateUpdateModeProbe(Func<RenderingServer.ViewportUpdateMode>? probe, Action? onRearm)
+    private bool EvaluateUpdateModeProbe(
+        Func<RenderingServer.ViewportUpdateMode>? probe,
+        ulong? currentFrame,
+        Action? onRearm)
     {
         if (probe is null || probe() == RenderingServer.ViewportUpdateMode.Disabled)
         {
@@ -402,13 +405,14 @@ public sealed class SubViewportBakeGate
 
         if (_stallRetriesUsed < _maxStallRetries)
         {
+            // 已提交绘制的画布命令会由渲染服务器缓存，重武装仅重新触发 Once 渲染，
+            // 必须保留已达标的画布计数并停留在 DrawSubmitted，避免严格通知模式下永久卡死在 PendingDraw。
             _stallRetriesUsed++;
             _rearmRetryCount++;
             _stallFramesElapsed = 0;
             _remainingFrames = Math.Max(1, _requiredFrames);
-            _completedCanvasDraws = 0;
-            _drawSubmittedFrame = null;
-            _state = SubViewportBakeState.PendingDraw;
+            _drawSubmittedFrame = currentFrame;
+            _state = SubViewportBakeState.DrawSubmitted;
             onRearm?.Invoke();
             return false;
         }

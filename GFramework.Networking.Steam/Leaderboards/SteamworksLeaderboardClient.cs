@@ -215,7 +215,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
             return await ExecuteUploadAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
             return new SteamLeaderboardUploadResult(
                 Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steam leaderboard upload timed out or was cancelled.");
@@ -252,7 +252,6 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 "Steam leaderboard query was cancelled.");
         }
 
-        var shutdownToken = CaptureShutdownToken();
         try
         {
             var (handle, failureKind) = await ResolveHandleAsync(
@@ -269,13 +268,19 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
             return await ExecuteQueryAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (TimeoutException)
         {
-            var isCancelled = cancellationToken.IsCancellationRequested || shutdownToken.IsCancellationRequested;
             return CreateQueryFailure(
                 request.LeaderboardName,
-                isCancelled ? SteamLeaderboardFailureKind.Cancelled : SteamLeaderboardFailureKind.Timeout,
-                isCancelled ? "Steam leaderboard query was cancelled." : "Steam leaderboard query timed out.");
+                SteamLeaderboardFailureKind.Timeout,
+                "Steam leaderboard query timed out.");
+        }
+        catch (OperationCanceledException)
+        {
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Cancelled,
+                "Steam leaderboard query was cancelled.");
         }
         catch (Exception ex)
         {
@@ -448,61 +453,89 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         where TNative : struct
     {
         var shutdownToken = CaptureShutdownToken();
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownToken);
-        timeoutCts.CancelAfter(_operationTimeout);
+        using var callTimeoutCts = new CancellationTokenSource(_operationTimeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            shutdownToken,
+            callTimeoutCts.Token);
 
         var tcs = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // 将全部 SteamUserStats 原生调用与 CallResult.Create/Set 封送回 Steam 主线程，避免 ConfigureAwait(false) 后在线程池调用原生接口。
-        var (started, handle, immediate) = await _mainThreadDispatcher.InvokeAsync<(bool Started, CallResult<TNative>? Handle, TResult Immediate)>(
-            () =>
-            {
-                if (!IsAvailable)
-                {
-                    return (false, null, unavailableResult);
-                }
-
-                var apiCall = invokeNative();
-                if (apiCall == SteamAPICall_t.Invalid)
-                {
-                    return (false, null, invalidCallResult);
-                }
-
-                var callResult = CallResult<TNative>.Create((payload, ioFailure) =>
-                {
-                    try
-                    {
-                        tcs.TrySetResult(onCompleted(payload, ioFailure));
-                    }
-                    catch (Exception ex)
-                    {
-                        tcs.TrySetException(ex);
-                    }
-                });
-                _activeCallResults.TryAdd(callResult, 0);
-                callResult.Set(apiCall);
-                return (true, callResult, default!);
-            },
-            timeoutCts.Token).ConfigureAwait(false);
-
-        if (!started || handle is null)
-        {
-            return immediate;
-        }
-
+        CallResult<TNative>? handle = null;
         try
         {
-            return await tcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            // 将全部 SteamUserStats 原生调用与 CallResult.Create/Set 封送回 Steam 主线程，避免 ConfigureAwait(false) 后在线程池调用原生接口。
+            var (started, boundHandle, immediate) = await _mainThreadDispatcher
+                .InvokeAsync(
+                    () => TryStartSteamCall(invokeNative, onCompleted, unavailableResult, invalidCallResult, tcs),
+                    linkedCts.Token)
+                .ConfigureAwait(false);
+            if (!started || boundHandle is null)
+            {
+                return immediate;
+            }
+
+            handle = boundHandle;
+            return await tcs.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
-            CancelCallResult(handle);
+            if (handle is not null)
+            {
+                CancelCallResult(handle);
+            }
+
+            if (ex is OperationCanceledException &&
+                callTimeoutCts.IsCancellationRequested &&
+                !cancellationToken.IsCancellationRequested &&
+                !shutdownToken.IsCancellationRequested)
+            {
+                throw new TimeoutException("Steam leaderboard operation timed out.", ex);
+            }
+
             throw;
         }
         finally
         {
-            ReleaseCallResult(handle);
+            if (handle is not null)
+            {
+                ReleaseCallResult(handle);
+            }
         }
+    }
+
+    private (bool Started, CallResult<TNative>? Handle, TResult Immediate) TryStartSteamCall<TNative, TResult>(
+        Func<SteamAPICall_t> invokeNative,
+        Func<TNative, bool, TResult> onCompleted,
+        TResult unavailableResult,
+        TResult invalidCallResult,
+        TaskCompletionSource<TResult> completion)
+        where TNative : struct
+    {
+        if (!IsAvailable)
+        {
+            return (false, null, unavailableResult);
+        }
+
+        var apiCall = invokeNative();
+        if (apiCall == SteamAPICall_t.Invalid)
+        {
+            return (false, null, invalidCallResult);
+        }
+
+        var callResult = CallResult<TNative>.Create((payload, ioFailure) =>
+        {
+            try
+            {
+                completion.TrySetResult(onCompleted(payload, ioFailure));
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+        });
+        _activeCallResults.TryAdd(callResult, 0);
+        callResult.Set(apiCall);
+        return (true, callResult, default!);
     }
 
     private void CancelCallResult<TNative>(CallResult<TNative> callResult)

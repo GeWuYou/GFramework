@@ -12,8 +12,11 @@ namespace GFramework.Godot.UI.Settings;
 /// </summary>
 public sealed class GodotRebindRowGroup : IDisposable
 {
+    private const int MaxConvergenceIterations = 32;
+
     private readonly List<GroupEntry> _entries = [];
-    private bool _cancellingOthers;
+    private RebindRowController? _pendingWinner;
+    private bool _reconciling;
     private bool _disposed;
 
     /// <summary>获取当前受协调的改键行数量。</summary>
@@ -25,15 +28,7 @@ public sealed class GodotRebindRowGroup : IDisposable
         get
         {
             PruneDeadEntries();
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                if (_entries[i].Controller.IsListening)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return CountListeningEntries() > 0;
         }
     }
 
@@ -84,35 +79,35 @@ public sealed class GodotRebindRowGroup : IDisposable
         return false;
     }
 
-    /// <summary>取消组内所有当前处于监听输入态的改键行。</summary>
+    /// <summary>取消组内所有当前处于监听输入态的改键行（含有限轮次重入收敛防护）。</summary>
     /// <returns>若至少取消了一行监听态则返回 <see langword="true" />；无监听行时返回 <see langword="false" />。</returns>
     public bool CancelAllListening()
     {
-        PruneDeadEntries();
+        if (_reconciling)
+        {
+            _pendingWinner = null;
+            return CancelAllSinglePass();
+        }
+
+        _reconciling = true;
         var cancelledAny = false;
-        var previousGuard = _cancellingOthers;
-        _cancellingOthers = true;
         try
         {
-            var snapshot = _entries.ToArray();
-            for (var i = 0; i < snapshot.Length; i++)
+            for (var pass = 0; pass < MaxConvergenceIterations; pass++)
             {
-                var entry = snapshot[i];
-                if (entry.IsAlive is not null && !entry.IsAlive())
+                _pendingWinner = null;
+                if (!CancelAllSinglePass())
                 {
-                    continue;
+                    break;
                 }
 
-                if (entry.Controller.IsListening)
-                {
-                    entry.Controller.Cancel();
-                    cancelledAny = true;
-                }
+                cancelledAny = true;
             }
         }
         finally
         {
-            _cancellingOthers = previousGuard;
+            _pendingWinner = null;
+            _reconciling = false;
         }
 
         return cancelledAny;
@@ -157,12 +152,18 @@ public sealed class GodotRebindRowGroup : IDisposable
 
         void OnStateChanged(object? sender, EventArgs e)
         {
-            if (_disposed || _cancellingOthers || !controller.IsListening)
+            if (_disposed || !controller.IsListening)
             {
                 return;
             }
 
-            CancelOthers(controller);
+            if (_reconciling)
+            {
+                _pendingWinner = controller;
+                return;
+            }
+
+            ReconcileExclusiveListening(controller);
         }
 
         EventHandler handler = OnStateChanged;
@@ -171,42 +172,114 @@ public sealed class GodotRebindRowGroup : IDisposable
 
         if (controller.IsListening)
         {
-            CancelOthers(controller);
+            if (_reconciling)
+            {
+                _pendingWinner = controller;
+            }
+            else
+            {
+                ReconcileExclusiveListening(controller);
+            }
         }
 
         return true;
     }
 
-    private void CancelOthers(RebindRowController activeController)
+    private void ReconcileExclusiveListening(RebindRowController? preferredWinner)
     {
-        PruneDeadEntries();
-        _cancellingOthers = true;
+        _reconciling = true;
+        var winner = preferredWinner;
         try
         {
-            var snapshot = _entries.ToArray();
-            for (var i = 0; i < snapshot.Length; i++)
+            for (var pass = 0; pass < MaxConvergenceIterations; pass++)
             {
-                var entry = snapshot[i];
-                if (ReferenceEquals(entry.Controller, activeController))
+                PruneDeadEntries();
+                _pendingWinner = null;
+                var cancelledInPass = CancelNonWinnerRows(ref winner);
+                if (_pendingWinner is not null)
                 {
+                    winner = _pendingWinner;
                     continue;
                 }
 
-                if (entry.IsAlive is not null && !entry.IsAlive())
+                if (!cancelledInPass && CountListeningEntries() <= 1)
                 {
-                    continue;
-                }
-
-                if (entry.Controller.IsListening)
-                {
-                    entry.Controller.Cancel();
+                    break;
                 }
             }
         }
         finally
         {
-            _cancellingOthers = false;
+            _pendingWinner = null;
+            _reconciling = false;
         }
+    }
+
+    private bool CancelNonWinnerRows(ref RebindRowController? winner)
+    {
+        var cancelledInPass = false;
+        var snapshot = _entries.ToArray();
+        for (var i = 0; i < snapshot.Length; i++)
+        {
+            var entry = snapshot[i];
+            if (ReferenceEquals(entry.Controller, winner) || (entry.IsAlive is not null && !entry.IsAlive()))
+            {
+                continue;
+            }
+
+            if (!entry.Controller.IsListening)
+            {
+                continue;
+            }
+
+            entry.Controller.Cancel();
+            cancelledInPass = true;
+            if (_pendingWinner is not null)
+            {
+                winner = _pendingWinner;
+                return true;
+            }
+        }
+
+        return cancelledInPass;
+    }
+
+    private bool CancelAllSinglePass()
+    {
+        PruneDeadEntries();
+        var cancelledAny = false;
+        var snapshot = _entries.ToArray();
+        for (var i = 0; i < snapshot.Length; i++)
+        {
+            var entry = snapshot[i];
+            if (entry.IsAlive is not null && !entry.IsAlive())
+            {
+                continue;
+            }
+
+            if (entry.Controller.IsListening)
+            {
+                entry.Controller.Cancel();
+                cancelledAny = true;
+            }
+        }
+
+        return cancelledAny;
+    }
+
+    private int CountListeningEntries()
+    {
+        var count = 0;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var entry = _entries[i];
+            if ((entry.IsAlive is null || entry.IsAlive()) && entry.Controller.IsListening)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private void PruneDeadEntries()

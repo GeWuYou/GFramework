@@ -30,6 +30,8 @@ public partial class GodotRebindRow : VBoxContainer
     private readonly Button _confirmButton;
     private readonly Button _cancelButton;
     private GodotRebindRowOptions _options;
+    private string? _capturedNormalBindingVariation;
+    private bool _isListeningVariationApplied;
     private float _joypadAxisCaptureThreshold = DefaultJoypadAxisCaptureThreshold;
 
     /// <summary>
@@ -485,6 +487,53 @@ public partial class GodotRebindRow : VBoxContainer
         return isListening ? listeningVariation : normalVariation;
     }
 
+    /// <summary>
+    ///     计算监听态切换前后绑定按钮主题变体的迁移决策（纯托管可测试辅助）：
+    ///     首次进入监听态前捕获按钮当前实际常规变体（保留通过 <c>StyleRow</c> 或外部设置的自定义变体），
+    ///     退出监听态时精准还原捕获值，非监听态常规刷新绝不误清空外部变体。
+    /// </summary>
+    /// <param name="isListening">当前是否处于监听态。</param>
+    /// <param name="wasListeningApplied">上一轮是否已应用监听态变体。</param>
+    /// <param name="currentButtonVariation">按钮当前的实际主题变体名称。</param>
+    /// <param name="capturedNormalVariation">进入监听态前已捕获的常规变体名称。</param>
+    /// <param name="configuredNormalVariation">配置选项中声明的常规变体名称。</param>
+    /// <param name="listeningVariation">配置选项中声明的监听态变体名称。</param>
+    /// <returns>新的应用态标记、捕获的常规变体及需写入按钮的目标变体（为 <see langword="null" /> 表示保持原样不写入）。</returns>
+    internal static (bool IsListeningApplied, string? CapturedNormalVariation, string? TargetVariation)
+        ComputeListeningVariationTransition(
+            bool isListening,
+            bool wasListeningApplied,
+            string? currentButtonVariation,
+            string? capturedNormalVariation,
+            string? configuredNormalVariation,
+            string? listeningVariation)
+    {
+        if (string.IsNullOrWhiteSpace(listeningVariation))
+        {
+            return (false, null, null);
+        }
+
+        if (isListening)
+        {
+            var captured = wasListeningApplied
+                ? capturedNormalVariation
+                : !string.IsNullOrWhiteSpace(currentButtonVariation)
+                    ? currentButtonVariation
+                    : configuredNormalVariation;
+            return (true, captured, listeningVariation);
+        }
+
+        if (!wasListeningApplied)
+        {
+            return (false, null, null);
+        }
+
+        var restored = !string.IsNullOrWhiteSpace(capturedNormalVariation)
+            ? capturedNormalVariation
+            : configuredNormalVariation;
+        return (false, null, restored ?? string.Empty);
+    }
+
     private static bool IsCancelEvent(InputEvent @event)
     {
         if (@event.IsEcho())
@@ -658,18 +707,26 @@ public partial class GodotRebindRow : VBoxContainer
 
     private void ApplyListeningButtonVariation(bool isListening)
     {
-        if (string.IsNullOrWhiteSpace(_options.ListeningThemeTypeVariation))
+        var current = _bindingButton.ThemeTypeVariation;
+        var currentName = current is not null && !current.IsEmpty ? current.ToString() : null;
+        var (nextApplied, nextCaptured, targetVariation) = ComputeListeningVariationTransition(
+            isListening,
+            _isListeningVariationApplied,
+            currentName,
+            _capturedNormalBindingVariation,
+            _options.BindingButtonThemeTypeVariation,
+            _options.ListeningThemeTypeVariation);
+
+        _isListeningVariationApplied = nextApplied;
+        _capturedNormalBindingVariation = nextCaptured;
+        if (targetVariation is null)
         {
             return;
         }
 
-        var variation = ResolveBindingButtonVariation(
-            isListening,
-            _options.BindingButtonThemeTypeVariation,
-            _options.ListeningThemeTypeVariation);
-        _bindingButton.ThemeTypeVariation = string.IsNullOrWhiteSpace(variation)
+        _bindingButton.ThemeTypeVariation = targetVariation.Length == 0
             ? new StringName()
-            : variation;
+            : targetVariation;
     }
 
     private static void ApplyVariationAndName(Control control, string? variation, string? nodeName)

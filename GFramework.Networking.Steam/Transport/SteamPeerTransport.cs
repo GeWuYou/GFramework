@@ -406,6 +406,11 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
             return;
         }
 
+        if (_isHost)
+        {
+            AdvancePendingHandshakeTimers(deltaSeconds);
+        }
+
         _backend.DrainEvents(_handleSocketEventCallback);
         if (_disposed || !IsActive)
         {
@@ -414,7 +419,7 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
 
         if (_isHost)
         {
-            EvictTimedOutPendingConnections(deltaSeconds);
+            EvictTimedOutPendingConnections();
             if (_disposed || !IsActive)
             {
                 return;
