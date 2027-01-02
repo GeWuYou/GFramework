@@ -463,10 +463,10 @@ public static partial class GodotUiMotion
         {
             if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
             {
+                content.Position = Vector2.Zero;
                 RestoreCollapsibleContentLayout(content, restingLayout);
                 clipHost.ClipContents = false;
                 clipHost.CustomMinimumSize = new Vector2(preservedMinX, MathF.Max(1f, content.GetCombinedMinimumSize().Y));
-                content.Position = Vector2.Zero;
                 content.Modulate = restingModulate;
             }
 
@@ -507,12 +507,12 @@ public static partial class GodotUiMotion
         {
             if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
             {
+                content.Position = Vector2.Zero;
                 RestoreCollapsibleContentLayout(content, restingLayout);
                 clipHost.ClipContents = false;
                 clipHost.Visible = false;
                 content.Visible = false;
                 clipHost.CustomMinimumSize = new Vector2(preservedMinX, 0f);
-                content.Position = Vector2.Zero;
                 content.Modulate = restingModulate;
             }
 
