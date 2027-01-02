@@ -315,21 +315,64 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
                 return true;
             }
 
-            if (customMethods.Contains(name) && IsEligibleCustomMethod(method, keyOrdinal: 1))
+            if (customMethods.Contains(name) && TryClassifyCustomMethod(method, keyOrdinal: 1, out callShape))
             {
-                callShape = new LocalizationCallShape(keyOrdinal: 1, secondKeyOrdinal: -1, formatStartOrdinal: 2);
                 return true;
             }
         }
 
-        if (customMethods.Contains(name) && IsEligibleCustomMethod(method, keyOrdinal: 0))
+        if (customMethods.Contains(name) && TryClassifyCustomMethod(method, keyOrdinal: 0, out callShape))
         {
-            callShape = new LocalizationCallShape(keyOrdinal: 0, secondKeyOrdinal: -1, formatStartOrdinal: 1);
             return true;
         }
 
         callShape = default;
         return false;
+    }
+
+    private static bool TryClassifyCustomMethod(
+        IMethodSymbol method,
+        int keyOrdinal,
+        out LocalizationCallShape callShape)
+    {
+        if (!IsEligibleCustomMethod(method, keyOrdinal))
+        {
+            callShape = default;
+            return false;
+        }
+
+        var parameters = method.Parameters;
+        if (IsCustomPluralSignature(method.Name, parameters, keyOrdinal))
+        {
+            callShape = new LocalizationCallShape(
+                keyOrdinal,
+                secondKeyOrdinal: keyOrdinal + 1,
+                formatStartOrdinal: keyOrdinal + 3);
+            return true;
+        }
+
+        callShape = new LocalizationCallShape(
+            keyOrdinal,
+            secondKeyOrdinal: -1,
+            formatStartOrdinal: keyOrdinal + 1);
+        return true;
+    }
+
+    private static bool IsCustomPluralSignature(
+        string methodName,
+        ImmutableArray<IParameterSymbol> parameters,
+        int keyOrdinal)
+    {
+        if (parameters.Length < keyOrdinal + 3
+            || !IsKeyParameterType(parameters[keyOrdinal].Type)
+            || !IsKeyParameterType(parameters[keyOrdinal + 1].Type)
+            || !IsIntegralParameterType(parameters[keyOrdinal + 2].Type))
+        {
+            return false;
+        }
+
+        return methodName.IndexOf("Plural", StringComparison.OrdinalIgnoreCase) >= 0
+               || (parameters.Length == keyOrdinal + 4 && parameters[keyOrdinal + 3].IsParams);
     }
 
     private static bool TryClassifyServiceMember(
@@ -350,7 +393,8 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         else if (string.Equals(methodName, "GetPlural", StringComparison.Ordinal)
                  && parameters.Length >= keyOrdinal + 3
                  && IsKeyParameterType(parameters[keyOrdinal].Type)
-                 && IsKeyParameterType(parameters[keyOrdinal + 1].Type))
+                 && IsKeyParameterType(parameters[keyOrdinal + 1].Type)
+                 && IsIntegralParameterType(parameters[keyOrdinal + 2].Type))
         {
             callShape = new LocalizationCallShape(keyOrdinal, secondKeyOrdinal: keyOrdinal + 1, formatStartOrdinal: keyOrdinal + 3);
             return true;
@@ -385,6 +429,18 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
     {
         return type.SpecialType == SpecialType.System_String
                || string.Equals(type.Name, "StringName", StringComparison.Ordinal);
+    }
+
+    private static bool IsIntegralParameterType(ITypeSymbol type)
+    {
+        return type.SpecialType is SpecialType.System_SByte
+            or SpecialType.System_Byte
+            or SpecialType.System_Int16
+            or SpecialType.System_UInt16
+            or SpecialType.System_Int32
+            or SpecialType.System_UInt32
+            or SpecialType.System_Int64
+            or SpecialType.System_UInt64;
     }
 
     private static bool TryCountFormatArguments(
