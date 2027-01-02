@@ -295,23 +295,39 @@ public sealed class SteamworksRemoteStorage : ISteamRemoteStorage
             operationLabel);
     }
 
+    private CancellationToken CaptureShutdownToken()
+    {
+        lock (_shutdownSync)
+        {
+            return _shutdownCts.Token;
+        }
+    }
+
     private T InvokeMarshaled<T>(Func<T> action, string operationLabel)
     {
+        var shutdownToken = CaptureShutdownToken();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
+        timeoutCts.CancelAfter(_operationTimeout);
         try
         {
-            return _mainThreadDispatcher.Invoke(action, _operationTimeout);
+            return _mainThreadDispatcher
+                .InvokeAsync(action, timeoutCts.Token)
+                .GetAwaiter()
+                .GetResult();
         }
         catch (IOException ex)
         {
             _log?.Invoke($"[Steam] {operationLabel} failed with I/O error: {ex.Message}");
             throw;
         }
-        catch (TimeoutException ex)
+        catch (OperationCanceledException ex) when (!shutdownToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
             _log?.Invoke($"[Steam] {operationLabel} timed out waiting for Steam main thread: {ex.Message}");
             throw new IOException(
                 $"Steam Remote Storage operation '{operationLabel}' timed out waiting for the Steam main thread.",
-                ex);
+                new TimeoutException(
+                    $"Steam Remote Storage operation '{operationLabel}' timed out waiting for the Steam main thread.",
+                    ex));
         }
         catch (OperationCanceledException ex)
         {

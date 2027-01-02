@@ -1,0 +1,187 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Loopback;
+using NUnit.Framework;
+
+namespace GFramework.Networking.Steam.Tests.Loopback;
+
+/// <summary>
+///     验证依赖本机临时目录协调文件的 Wave 0 回环套接字释放状态、统计提交、预初始化 Rich Presence 冲刷、
+///     初始不可加入大厅与建/加房失败保留原大厅集成契约。
+/// </summary>
+[TestFixture]
+[Category("Integration")]
+public sealed class Wave0SteamReliabilityIntegrationTests
+{
+    /// <summary>
+    ///     验证 <see cref="LoopbackSteamSocketsBackend.IsDisposed" /> 在释放前后正确切换状态。
+    /// </summary>
+    [Test]
+    public void LoopbackSocketsBackend_IsDisposed_ShouldTransitionOnDispose()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-sock-").FullName;
+        try
+        {
+            var loopbackBackend = new LoopbackSteamSocketsBackend(mockDir, 76561199000030002UL);
+            Assert.That(loopbackBackend.IsDisposed, Is.False);
+            loopbackBackend.Dispose();
+            Assert.That(loopbackBackend.IsDisposed, Is.True);
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="LoopbackSteamPlatform.StoreStats" /> 随初始化/关闭生命周期变化，
+    ///     且初始化前写入的 Rich Presence 状态会在 <see cref="LoopbackSteamPlatform.Initialize" /> 时立即冲刷。
+    /// </summary>
+    [Test]
+    public void LoopbackPlatform_StoreStatsAndPreInitRichPresence_ShouldFollowLifecycle()
+    {
+        using var loopback = new LoopbackSteamPlatform();
+        loopback.SetRichPresenceStatus("InMenu", "LoopbackPreInit");
+        var storeBeforeInit = loopback.StoreStats();
+        var hasStatusBeforeInit = loopback.RichPresence.ContainsKey("status");
+
+        loopback.Initialize();
+        var storeAfterInit = loopback.StoreStats();
+        var statusAfterInit = loopback.RichPresence["status"];
+
+        loopback.Shutdown();
+        var storeAfterShutdown = loopback.StoreStats();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(storeBeforeInit, Is.False);
+            Assert.That(hasStatusBeforeInit, Is.False);
+            Assert.That(storeAfterInit, Is.True);
+            Assert.That(statusAfterInit, Is.EqualTo("InMenu: LoopbackPreInit"));
+            Assert.That(storeAfterShutdown, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证回环平台在 <c>initiallyJoinable = false</c> 创建大厅时对公开检索隐藏并拒绝加入，
+    ///     直到房主显式调用 <see cref="LoopbackSteamPlatform.SetLobbyJoinable" /> 开放加入。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackPlatform_CreateLobbyAsync_InitiallyJoinableFalse_ShouldBlockJoiningUntilReEnabled()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-joinable-").FullName;
+        try
+        {
+            using var host = CreateInitializedLoopbackPeer(mockDir, 76561199000030301UL);
+            using var guest = CreateInitializedLoopbackPeer(mockDir, 76561199000030302UL);
+
+            var metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["phase"] = "preparing" };
+            var created = await host.CreateLobbyAsync(
+                4,
+                SteamLobbyVisibility.Public,
+                initiallyJoinable: false,
+                metadata).ConfigureAwait(false);
+            Assert.That(created.Success, Is.True);
+            var lobbyId = created.Lobby!.LobbyId;
+
+            var publicWhileClosed = await guest.RequestPublicLobbiesAsync().ConfigureAwait(false);
+            var joinWhileClosed = await guest.JoinLobbyAsync(lobbyId).ConfigureAwait(false);
+
+            host.SetLobbyJoinable(lobbyId, joinable: true);
+            var joinAfterOpen = await guest.JoinLobbyAsync(lobbyId).ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(created.Lobby.Metadata["phase"], Is.EqualTo("preparing"));
+                Assert.That(publicWhileClosed.Lobbies, Is.Empty);
+                Assert.That(joinWhileClosed.Success, Is.False);
+                Assert.That(joinAfterOpen.Success, Is.True);
+            });
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    /// <summary>
+    ///     验证建房或加房失败时完整保留调用方原有活跃大厅与 Rich Presence <c>connect</c> 字段，
+    ///     仅在新大厅成功建立或加入后才离开旧大厅。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackPlatform_FailedCreateOrJoin_ShouldPreservePreviousLobbyUntilNewLobbySucceeds()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-preserve-").FullName;
+        try
+        {
+            using var hostA = CreateInitializedLoopbackPeer(mockDir, 76561199000030401UL);
+            using var hostB = CreateInitializedLoopbackPeer(mockDir, 76561199000030402UL);
+            using var guest = CreateInitializedLoopbackPeer(mockDir, 76561199000030403UL);
+
+            var lobbyA = (await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public).ConfigureAwait(false)).Lobby!.LobbyId;
+            var closedLobbyB = (await hostB.CreateLobbyAsync(4, SteamLobbyVisibility.Public, initiallyJoinable: false).ConfigureAwait(false)).Lobby!.LobbyId;
+
+            var invalidMeta = new Dictionary<string, string>(StringComparer.Ordinal) { [new string('k', 512)] = "too-long" };
+            var failedCreate = await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public, invalidMeta).ConfigureAwait(false);
+            var failedJoinMissing = await hostA.JoinLobbyAsync(999999999999UL).ConfigureAwait(false);
+            var joinedA = await guest.JoinLobbyAsync(lobbyA).ConfigureAwait(false);
+            var failedJoinClosedB = await guest.JoinLobbyAsync(closedLobbyB).ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failedCreate.Success, Is.False);
+                Assert.That(failedJoinMissing.Success, Is.False);
+                Assert.That(hostA.ActiveLobbyId, Is.EqualTo(lobbyA));
+                Assert.That(hostA.RichPresence["connect"], Does.Contain(lobbyA.ToString(CultureInfo.InvariantCulture)));
+                Assert.That(joinedA.Success, Is.True);
+                Assert.That(failedJoinClosedB.Success, Is.False);
+                Assert.That(guest.ActiveLobbyId, Is.EqualTo(lobbyA));
+                Assert.That(guest.IsLobbyMember(lobbyA, guest.LocalSteamId), Is.True);
+                Assert.That(guest.RichPresence["connect"], Does.Contain(lobbyA.ToString(CultureInfo.InvariantCulture)));
+            });
+
+            hostB.SetLobbyJoinable(closedLobbyB, joinable: true);
+            var switchedToB = await guest.JoinLobbyAsync(closedLobbyB).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(switchedToB.Success, Is.True);
+                Assert.That(guest.ActiveLobbyId, Is.EqualTo(closedLobbyB));
+                Assert.That(guest.IsLobbyMember(lobbyA, guest.LocalSteamId), Is.False);
+                Assert.That(guest.IsLobbyMember(closedLobbyB, guest.LocalSteamId), Is.True);
+                Assert.That(guest.RichPresence["connect"], Does.Contain(closedLobbyB.ToString(CultureInfo.InvariantCulture)));
+            });
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    private static LoopbackSteamPlatform CreateInitializedLoopbackPeer(string mockDir, ulong steamId)
+    {
+        var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
+        {
+            MockDirectory = mockDir,
+            LocalSteamId = steamId,
+        });
+        platform.Initialize();
+        return platform;
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+}

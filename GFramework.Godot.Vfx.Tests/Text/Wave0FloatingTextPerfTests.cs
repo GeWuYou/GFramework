@@ -180,6 +180,77 @@ public sealed class Wave0FloatingTextPerfTests
         });
     }
 
+    /// <summary>验证预先缓存的 <see cref="FloatingNumberAggregator.Entries" /> 引用能实时反映后续推送、推进与清空。</summary>
+    [Test]
+    public void FloatingNumberAggregator_CachedEntriesReference_Should_ReflectMutationsLive()
+    {
+        var aggregator = new FloatingNumberAggregator(maxEntries: 8, mergeWindowSeconds: 0.25, riseSpeedPxPerSecond: 40f);
+        var cachedEntries = aggregator.Entries;
+
+        Assert.That(cachedEntries, Is.Empty);
+
+        _ = aggregator.PushText("HIT", new Vector2(10f, 20f), Colors.White, lifetimeSeconds: 1.0);
+        _ = aggregator.PushNumber(2L, "damage", 50, new Vector2(30f, 40f), Colors.Yellow, lifetimeSeconds: 1.0);
+        var countAfterPush = cachedEntries.Count;
+
+        var enumeratedTexts = new List<string>();
+        foreach (var item in cachedEntries)
+        {
+            enumeratedTexts.Add(item.DisplayText);
+        }
+
+        aggregator.Update(0.25, reducedMotion: false);
+        var ageAfterUpdate = cachedEntries[0].AgeSeconds;
+
+        aggregator.Clear();
+        string[] expectedTexts = ["HIT", "50"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(aggregator.Entries, Is.SameAs(cachedEntries));
+            Assert.That(countAfterPush, Is.EqualTo(2));
+            Assert.That(enumeratedTexts, Is.EqualTo(expectedTexts));
+            Assert.That(ageAfterUpdate, Is.EqualTo(0.25).Within(1e-6));
+            Assert.That(cachedEntries, Is.Empty);
+        });
+    }
+
+    /// <summary>验证 <see cref="FloatingNumberAggregator.ForEachActive{TState}" /> 回调重入修改集合时抛出 <see cref="InvalidOperationException" />。</summary>
+    [Test]
+    public void FloatingNumberAggregator_ForEachActive_Should_ThrowWhenCallbackMutatesCollection()
+    {
+        var singleAggregator = new FloatingNumberAggregator();
+        _ = singleAggregator.PushText("ONE", Vector2.Zero, Colors.White, lifetimeSeconds: 1.0);
+
+        var multiAggregator = new FloatingNumberAggregator();
+        _ = multiAggregator.PushText("A", Vector2.Zero, Colors.White, lifetimeSeconds: 1.0);
+        _ = multiAggregator.PushText("B", new Vector2(10f, 0f), Colors.White, lifetimeSeconds: 1.0);
+
+        var updateAggregator = new FloatingNumberAggregator();
+        _ = updateAggregator.PushText("C", Vector2.Zero, Colors.White, lifetimeSeconds: 1.0);
+        _ = updateAggregator.PushText("D", new Vector2(10f, 0f), Colors.White, lifetimeSeconds: 1.0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                () => singleAggregator.ForEachActive(static (_, agg) => agg.Clear(), singleAggregator),
+                Throws.TypeOf<InvalidOperationException>());
+            Assert.That(
+                () => multiAggregator.ForEachActive(
+                    static (snapshot, agg) =>
+                    {
+                        _ = snapshot;
+                        _ = agg.PushText("MUTATED", Vector2.Zero, Colors.Red);
+                    },
+                    multiAggregator),
+                Throws.TypeOf<InvalidOperationException>());
+            Assert.That(
+                () => updateAggregator.ForEachActive(
+                    static (_, agg) => agg.Update(0.1, reducedMotion: false),
+                    updateAggregator),
+                Throws.TypeOf<InvalidOperationException>());
+        });
+    }
+
     private static FloatingTextSnapshot CreateSampleSnapshot(FloatingTextStyleOverride styleOverride) =>
         new(
             Id: 1L,

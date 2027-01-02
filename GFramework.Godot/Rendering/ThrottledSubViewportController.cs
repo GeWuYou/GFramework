@@ -209,13 +209,14 @@ public sealed class ThrottledSubViewportController : IDisposable
 
     /// <summary>
     ///     根据本帧节流判定与当前 <see cref="RenderingServer.ViewportUpdateMode" /> 决策是否应写入新的子视口更新模式（纯托管可测试辅助）：
-    ///     在非渲染帧且底层渲染服务器尚未消费上一次 <c>Once</c> 渲染（即模式不为 <see cref="RenderingServer.ViewportUpdateMode.Disabled" />）时
-    ///     返回 <see langword="null" /> 以保持原状，避免打断未完成的单帧渲染。
+    ///     在非渲染帧且底层渲染服务器仍处于未消费的 <see cref="RenderingServer.ViewportUpdateMode.Once" /> 时返回
+    ///     <see langword="null" /> 以保持原状，避免打断未完成的单帧渲染；对于 <c>Disabled</c> 以及
+    ///     <c>Always</c>/<c>WhenVisible</c>/<c>WhenParentVisible</c> 等连续模式一律切回 <see cref="SubViewport.UpdateMode.Disabled" />。
     /// </summary>
     /// <param name="shouldRender">本帧节流步进是否要求触发渲染。</param>
     /// <param name="currentServerMode">从 <see cref="RenderingServer.ViewportGetUpdateMode" /> 读取的底层当前更新模式。</param>
     /// <returns>
-    ///     需要写入的 <see cref="SubViewport.UpdateMode" />；若应保留当前尚未消费的更新模式则返回 <see langword="null" />。
+    ///     需要写入的 <see cref="SubViewport.UpdateMode" />；若当前非渲染帧需保留未消费的 <c>Once</c> 更新则返回 <see langword="null" />。
     /// </returns>
     internal static SubViewport.UpdateMode? ResolveTargetUpdateMode(
         bool shouldRender,
@@ -226,9 +227,9 @@ public sealed class ThrottledSubViewportController : IDisposable
             return SubViewport.UpdateMode.Once;
         }
 
-        return currentServerMode == RenderingServer.ViewportUpdateMode.Disabled
-            ? SubViewport.UpdateMode.Disabled
-            : null;
+        return currentServerMode == RenderingServer.ViewportUpdateMode.Once
+            ? null
+            : SubViewport.UpdateMode.Disabled;
     }
 
     /// <summary>

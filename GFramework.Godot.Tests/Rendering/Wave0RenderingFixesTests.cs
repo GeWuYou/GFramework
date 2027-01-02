@@ -265,7 +265,7 @@ public sealed class Wave0RenderingFixesTests
         });
     }
 
-    /// <summary>验证 <see cref="ThrottledSubViewportController.ResolveTargetUpdateMode" /> 在非渲染帧绝不中断未消费的 <c>Once</c> 更新。</summary>
+    /// <summary>验证 <see cref="ThrottledSubViewportController.ResolveTargetUpdateMode" /> 仅在非渲染帧保留未消费的 <c>Once</c>，其余连续模式一律切回 <c>Disabled</c>。</summary>
     [Test]
     public void ThrottledSubViewportController_ResolveTargetUpdateMode_Should_ProtectUnconsumedOnceRender()
     {
@@ -295,7 +295,17 @@ public sealed class Wave0RenderingFixesTests
                 ThrottledSubViewportController.ResolveTargetUpdateMode(
                     shouldRender: false,
                     RenderingServer.ViewportUpdateMode.Always),
-                Is.Null);
+                Is.EqualTo(SubViewport.UpdateMode.Disabled));
+            Assert.That(
+                ThrottledSubViewportController.ResolveTargetUpdateMode(
+                    shouldRender: false,
+                    RenderingServer.ViewportUpdateMode.WhenVisible),
+                Is.EqualTo(SubViewport.UpdateMode.Disabled));
+            Assert.That(
+                ThrottledSubViewportController.ResolveTargetUpdateMode(
+                    shouldRender: false,
+                    RenderingServer.ViewportUpdateMode.WhenParentVisible),
+                Is.EqualTo(SubViewport.UpdateMode.Disabled));
         });
     }
 

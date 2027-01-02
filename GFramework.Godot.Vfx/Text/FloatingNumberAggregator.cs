@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -49,8 +50,8 @@ public sealed class FloatingNumberAggregator
     }
 
     private readonly List<EntrySlot> _slots = [];
-    private readonly List<FloatingTextEntry> _entriesCache = [];
-    private bool _entriesCacheDirty;
+    private readonly LiveEntriesView _entriesView;
+    private int _version;
     private readonly int _maxEntries;
     private readonly double _mergeWindowSeconds;
     private readonly float _riseSpeedPxPerSecond;
@@ -78,6 +79,7 @@ public sealed class FloatingNumberAggregator
         _maxEntries = maxEntries;
         _mergeWindowSeconds = mergeWindowSeconds;
         _riseSpeedPxPerSecond = float.IsFinite(riseSpeedPxPerSecond) ? riseSpeedPxPerSecond : 42f;
+        _entriesView = new LiveEntriesView(this);
     }
 
     /// <summary>使用完整密度控制与防重叠参数初始化飘字聚合器。</summary>
@@ -107,31 +109,32 @@ public sealed class FloatingNumberAggregator
     /// <summary>获取当前活跃飘字条数（零堆分配）。</summary>
     public int Count => _slots.Count;
 
-    /// <summary>获取当前活跃飘字列表只读视图（按需同步快照，热路径请优先使用 <see cref="ForEachActive{TState}" /> 或 <see cref="CopyActiveTo" />）。</summary>
-    public IReadOnlyList<FloatingTextEntry> Entries
-    {
-        get
-        {
-            if (_entriesCacheDirty)
-            {
-                RebuildEntriesCache();
-            }
+    /// <summary>获取当前活跃飘字列表的实时只读视图（按槽位懒缓存条目，热路径请优先使用 <see cref="ForEachActive{TState}" /> 或 <see cref="CopyActiveTo" />）。</summary>
+    public IReadOnlyList<FloatingTextEntry> Entries => _entriesView;
 
-            return _entriesCache;
-        }
-    }
-
-    /// <summary>零堆分配遍历全部当前活跃飘字快照。</summary>
+    /// <summary>零堆分配遍历全部当前活跃飘字快照；遍历期间禁止修改集合。</summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="visitor">逐条处理活跃飘字快照与状态的回调。</param>
     /// <param name="state">传递给回调的上下文状态。</param>
+    /// <exception cref="InvalidOperationException">回调重入修改当前聚合器集合时抛出。</exception>
     public void ForEachActive<TState>(Action<FloatingTextSnapshot, TState> visitor, TState state)
     {
         ArgumentNullException.ThrowIfNull(visitor);
-        var span = CollectionsMarshal.AsSpan(_slots);
-        for (var i = 0; i < span.Length; i++)
+        var expectedVersion = _version;
+        var count = _slots.Count;
+        for (var i = 0; i < count; i++)
         {
-            visitor(span[i].ToSnapshot(), state);
+            if (_version != expectedVersion)
+            {
+                throw new InvalidOperationException("FloatingNumberAggregator was modified during ForEachActive enumeration.");
+            }
+
+            visitor(_slots[i].ToSnapshot(), state);
+        }
+
+        if (_version != expectedVersion)
+        {
+            throw new InvalidOperationException("FloatingNumberAggregator was modified during ForEachActive enumeration.");
         }
     }
 
@@ -251,7 +254,7 @@ public sealed class FloatingNumberAggregator
                     var updated = existing.ToSnapshot().ToEntry();
                     existing.CachedEntry = updated;
                     _slots[i] = existing;
-                    _entriesCacheDirty = true;
+                    _version++;
                     EnforceSpatialClusterCap(mergedPos, excludeId: existing.Id, maxAllowedOther: _maxPerSpatialCluster - 1);
                     return updated;
                 }
@@ -337,7 +340,7 @@ public sealed class FloatingNumberAggregator
                 ref var slot = ref span[i];
                 slot.StyleOverride = MergeStyleOverride(slot.StyleOverride, styleOverride);
                 slot.CachedEntry = styled;
-                _entriesCacheDirty = true;
+                _version++;
                 break;
             }
         }
@@ -403,34 +406,26 @@ public sealed class FloatingNumberAggregator
             _slots.RemoveRange(write, _slots.Count - write);
         }
 
-        _entriesCacheDirty = true;
+        _version++;
     }
 
     /// <summary>清空全部活跃飘字。</summary>
     public void Clear()
     {
         _slots.Clear();
-        _entriesCache.Clear();
-        _entriesCacheDirty = false;
+        _version++;
     }
 
-    private void RebuildEntriesCache()
+    private FloatingTextEntry GetEntryAt(int index)
     {
-        _entriesCache.Clear();
         var span = CollectionsMarshal.AsSpan(_slots);
-        if (_entriesCache.Capacity < span.Length)
+        if ((uint)index >= (uint)span.Length)
         {
-            _entriesCache.Capacity = span.Length;
+            throw new ArgumentOutOfRangeException(nameof(index), index, "Index was out of range.");
         }
 
-        for (var i = 0; i < span.Length; i++)
-        {
-            ref var slot = ref span[i];
-            slot.CachedEntry ??= slot.ToSnapshot().ToEntry();
-            _entriesCache.Add(slot.CachedEntry);
-        }
-
-        _entriesCacheDirty = false;
+        ref var slot = ref span[index];
+        return slot.CachedEntry ??= slot.ToSnapshot().ToEntry();
     }
 
     private FloatingTextEntry AddEntry(
@@ -478,7 +473,7 @@ public sealed class FloatingNumberAggregator
             StyleOverride = default,
             CachedEntry = entry,
         });
-        _entriesCacheDirty = true;
+        _version++;
         return entry;
     }
 
@@ -507,7 +502,7 @@ public sealed class FloatingNumberAggregator
         while (count >= _maxPerTarget && oldestIndex >= 0)
         {
             _slots.RemoveAt(oldestIndex);
-            _entriesCacheDirty = true;
+            _version++;
             count--;
             oldestIndex = -1;
             for (var i = 0; i < _slots.Count; i++)
@@ -534,7 +529,7 @@ public sealed class FloatingNumberAggregator
                oldestIndex >= 0)
         {
             _slots.RemoveAt(oldestIndex);
-            _entriesCacheDirty = true;
+            _version++;
         }
     }
 
@@ -660,5 +655,34 @@ public sealed class FloatingNumberAggregator
         return Math.Abs(value - rounded) < 0.05
             ? rounded.ToString("0", CultureInfo.InvariantCulture)
             : value.ToString("0.0", CultureInfo.InvariantCulture);
+    }
+
+    private sealed class LiveEntriesView(FloatingNumberAggregator owner) : IReadOnlyList<FloatingTextEntry>
+    {
+        public int Count => owner._slots.Count;
+
+        public FloatingTextEntry this[int index] => owner.GetEntryAt(index);
+
+        public IEnumerator<FloatingTextEntry> GetEnumerator()
+        {
+            var expectedVersion = owner._version;
+            var count = owner._slots.Count;
+            for (var i = 0; i < count; i++)
+            {
+                if (owner._version != expectedVersion)
+                {
+                    throw new InvalidOperationException("FloatingNumberAggregator was modified during Entries enumeration.");
+                }
+
+                yield return owner.GetEntryAt(i);
+            }
+
+            if (owner._version != expectedVersion)
+            {
+                throw new InvalidOperationException("FloatingNumberAggregator was modified during Entries enumeration.");
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

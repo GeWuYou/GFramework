@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -14,7 +13,6 @@ using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
 using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Lobby;
-using GFramework.Networking.Steam.Loopback;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 using NUnit.Framework;
@@ -61,10 +59,10 @@ public sealed class Wave0SteamReliabilityTests
 
     /// <summary>
     ///     验证 <see cref="SteamPeerTransport{TEnvelope}" /> 通过 <see cref="ISteamSocketsBackend.IsDisposed" />
-    ///     识别非具体类后端与 <see cref="LoopbackSteamSocketsBackend" /> 的释放状态，并保持默认接口方法返回 <see langword="false" />。
+    ///     识别非具体类后端的释放状态，并保持默认接口方法返回 <see langword="false" />。
     /// </summary>
     [Test]
-    public void SocketsBackend_IsDisposed_ShouldWorkForCustomLoopbackAndDefaultInterfaceImplementations()
+    public void SocketsBackend_IsDisposed_ShouldWorkForCustomAndDefaultInterfaceImplementations()
     {
         var customBackend = new CustomDisposableSocketsBackend();
         using var transport = new SteamPeerTransport<string>(Utf8Codec, customBackend);
@@ -85,19 +83,6 @@ public sealed class Wave0SteamReliabilityTests
         ISteamSocketsBackend dimBackend = new MinimalDimSocketsBackend();
         Assert.That(dimBackend.IsDisposed, Is.False);
         dimBackend.Dispose();
-
-        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-sock-").FullName;
-        try
-        {
-            var loopbackBackend = new LoopbackSteamSocketsBackend(mockDir, 76561199000030002UL);
-            Assert.That(loopbackBackend.IsDisposed, Is.False);
-            loopbackBackend.Dispose();
-            Assert.That(loopbackBackend.IsDisposed, Is.True);
-        }
-        finally
-        {
-            TryDeleteDirectory(mockDir);
-        }
     }
 
     /// <summary>
@@ -227,139 +212,33 @@ public sealed class Wave0SteamReliabilityTests
     }
 
     /// <summary>
-    ///     验证 <see cref="ISteamPlatform.StoreStats" /> 在回环平台、空平台、未初始化原生平台与默认接口方法实现上行为一致。
+    ///     验证 <see cref="ISteamPlatform.StoreStats" /> 与
+    ///     <see cref="ISteamPlatform.CreateLobbyAsync(int, SteamLobbyVisibility, bool, IReadOnlyDictionary{string, string}, CancellationToken)" />
+    ///     默认接口方法在空平台、未初始化原生平台与最小接口实现上的纯内存契约。
     /// </summary>
+    /// <returns>异步测试任务。</returns>
     [Test]
-    public void StoreStats_ShouldReflectAvailabilityAcrossPlatformsAndDefaultInterfaceMethod()
+    public async Task StoreStatsAndCreateLobbyJoinableDim_ShouldFollowDefaultAndOfflineSemantics()
     {
         using var nullPlatform = new NullSteamPlatform();
         using var uninitializedSteam = new SteamworksPlatform();
-        using var loopback = new LoopbackSteamPlatform();
         using var minimalDim = new MinimalDimSteamPlatform();
         ISteamPlatform dimPlatform = minimalDim;
 
-        var loopbackBeforeInit = loopback.StoreStats();
-        loopback.Initialize();
-        var loopbackAfterInit = loopback.StoreStats();
-        loopback.Shutdown();
-        var loopbackAfterShutdown = loopback.StoreStats();
+        var dimCreated = await dimPlatform.CreateLobbyAsync(
+            4,
+            SteamLobbyVisibility.Public,
+            initiallyJoinable: false).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(nullPlatform.StoreStats(), Is.False);
             Assert.That(uninitializedSteam.StoreStats(), Is.False);
             Assert.That(dimPlatform.StoreStats(), Is.False);
-            Assert.That(loopbackBeforeInit, Is.False);
-            Assert.That(loopbackAfterInit, Is.True);
-            Assert.That(loopbackAfterShutdown, Is.False);
+            Assert.That(dimCreated.Success, Is.True);
+            Assert.That(minimalDim.JoinableCalls, Has.Count.EqualTo(1));
+            Assert.That(minimalDim.JoinableCalls[0], Is.EqualTo((777001UL, false)));
         });
-    }
-
-    /// <summary>
-    ///     验证 <see cref="ISteamPlatform.CreateLobbyAsync(int, SteamLobbyVisibility, bool, IReadOnlyDictionary{string, string}, CancellationToken)" />
-    ///     在 <c>initiallyJoinable = false</c> 时于返回前关闭加入许可，且默认接口方法重载同样自动调用 <c>SetLobbyJoinable(..., false)</c>。
-    /// </summary>
-    /// <returns>异步测试任务。</returns>
-    [Test]
-    public async Task CreateLobbyAsync_InitiallyJoinableFalse_ShouldBlockJoiningUntilReEnabled()
-    {
-        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-joinable-").FullName;
-        try
-        {
-            using var host = CreateInitializedLoopbackPeer(mockDir, 76561199000030301UL);
-            using var guest = CreateInitializedLoopbackPeer(mockDir, 76561199000030302UL);
-
-            var metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["phase"] = "preparing" };
-            var created = await host.CreateLobbyAsync(
-                4,
-                SteamLobbyVisibility.Public,
-                initiallyJoinable: false,
-                metadata).ConfigureAwait(false);
-            Assert.That(created.Success, Is.True);
-            var lobbyId = created.Lobby!.LobbyId;
-
-            var publicWhileClosed = await guest.RequestPublicLobbiesAsync().ConfigureAwait(false);
-            var joinWhileClosed = await guest.JoinLobbyAsync(lobbyId).ConfigureAwait(false);
-
-            host.SetLobbyJoinable(lobbyId, joinable: true);
-            var joinAfterOpen = await guest.JoinLobbyAsync(lobbyId).ConfigureAwait(false);
-
-            using var dimPlatformImpl = new MinimalDimSteamPlatform();
-            ISteamPlatform dimPlatform = dimPlatformImpl;
-            var dimCreated = await dimPlatform.CreateLobbyAsync(
-                4,
-                SteamLobbyVisibility.Public,
-                initiallyJoinable: false).ConfigureAwait(false);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(created.Lobby.Metadata["phase"], Is.EqualTo("preparing"));
-                Assert.That(publicWhileClosed.Lobbies, Is.Empty);
-                Assert.That(joinWhileClosed.Success, Is.False);
-                Assert.That(joinAfterOpen.Success, Is.True);
-                Assert.That(dimCreated.Success, Is.True);
-                Assert.That(dimPlatformImpl.JoinableCalls, Has.Count.EqualTo(1));
-                Assert.That(dimPlatformImpl.JoinableCalls[0], Is.EqualTo((777001UL, false)));
-            });
-        }
-        finally
-        {
-            TryDeleteDirectory(mockDir);
-        }
-    }
-
-    /// <summary>
-    ///     验证建房或加房失败时完整保留调用方原有活跃大厅与 Rich Presence <c>connect</c> 字段，
-    ///     仅在新大厅成功建立或加入后才离开旧大厅。
-    /// </summary>
-    /// <returns>异步测试任务。</returns>
-    [Test]
-    public async Task LoopbackPlatform_FailedCreateOrJoin_ShouldPreservePreviousLobbyUntilNewLobbySucceeds()
-    {
-        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-preserve-").FullName;
-        try
-        {
-            using var hostA = CreateInitializedLoopbackPeer(mockDir, 76561199000030401UL);
-            using var hostB = CreateInitializedLoopbackPeer(mockDir, 76561199000030402UL);
-            using var guest = CreateInitializedLoopbackPeer(mockDir, 76561199000030403UL);
-
-            var lobbyA = (await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public).ConfigureAwait(false)).Lobby!.LobbyId;
-            var closedLobbyB = (await hostB.CreateLobbyAsync(4, SteamLobbyVisibility.Public, initiallyJoinable: false).ConfigureAwait(false)).Lobby!.LobbyId;
-
-            var invalidMeta = new Dictionary<string, string>(StringComparer.Ordinal) { [new string('k', 512)] = "too-long" };
-            var failedCreate = await hostA.CreateLobbyAsync(4, SteamLobbyVisibility.Public, invalidMeta).ConfigureAwait(false);
-            var failedJoinMissing = await hostA.JoinLobbyAsync(999999999999UL).ConfigureAwait(false);
-            var joinedA = await guest.JoinLobbyAsync(lobbyA).ConfigureAwait(false);
-            var failedJoinClosedB = await guest.JoinLobbyAsync(closedLobbyB).ConfigureAwait(false);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(failedCreate.Success, Is.False);
-                Assert.That(failedJoinMissing.Success, Is.False);
-                Assert.That(hostA.ActiveLobbyId, Is.EqualTo(lobbyA));
-                Assert.That(hostA.RichPresence["connect"], Does.Contain(lobbyA.ToString(CultureInfo.InvariantCulture)));
-                Assert.That(joinedA.Success, Is.True);
-                Assert.That(failedJoinClosedB.Success, Is.False);
-                Assert.That(guest.ActiveLobbyId, Is.EqualTo(lobbyA));
-                Assert.That(guest.IsLobbyMember(lobbyA, guest.LocalSteamId), Is.True);
-                Assert.That(guest.RichPresence["connect"], Does.Contain(lobbyA.ToString(CultureInfo.InvariantCulture)));
-            });
-
-            hostB.SetLobbyJoinable(closedLobbyB, joinable: true);
-            var switchedToB = await guest.JoinLobbyAsync(closedLobbyB).ConfigureAwait(false);
-            Assert.Multiple(() =>
-            {
-                Assert.That(switchedToB.Success, Is.True);
-                Assert.That(guest.ActiveLobbyId, Is.EqualTo(closedLobbyB));
-                Assert.That(guest.IsLobbyMember(lobbyA, guest.LocalSteamId), Is.False);
-                Assert.That(guest.IsLobbyMember(closedLobbyB, guest.LocalSteamId), Is.True);
-                Assert.That(guest.RichPresence["connect"], Does.Contain(closedLobbyB.ToString(CultureInfo.InvariantCulture)));
-            });
-        }
-        finally
-        {
-            TryDeleteDirectory(mockDir);
-        }
     }
 
     /// <summary>
@@ -367,7 +246,7 @@ public sealed class Wave0SteamReliabilityTests
     ///     且 <see cref="SteamworksPlatform.Shutdown" /> 会显式调用 <see cref="SteamworksRemoteStorage.Shutdown" />。
     /// </summary>
     [Test]
-    public void Platform_PreInitRichPresenceFlushAndRemoteStorageShutdown_ShouldExecute()
+    public void SteamworksPlatform_PreInitRichPresenceFlushAndRemoteStorageShutdown_ShouldExecute()
     {
         var flushed = new List<(string Key, string? Value)>();
         var shutdownCalls = 0;
@@ -392,12 +271,46 @@ public sealed class Wave0SteamReliabilityTests
             Assert.That(remoteStorage.ShutdownCallCount, Is.EqualTo(1));
             Assert.That(shutdownCalls, Is.EqualTo(1));
         });
+    }
 
-        using var loopback = new LoopbackSteamPlatform();
-        loopback.SetRichPresenceStatus("InMenu", "LoopbackPreInit");
-        Assert.That(loopback.RichPresence.ContainsKey("status"), Is.False);
-        loopback.Initialize();
-        Assert.That(loopback.RichPresence["status"], Is.EqualTo("InMenu: LoopbackPreInit"));
+    /// <summary>
+    ///     验证 <see cref="SteamworksRemoteStorage.Shutdown" /> 通过内部取消令牌立即取消在途后台远程存储操作，
+    ///     即使共享主线程调度器尚未重置也不会挂起，且后续排空不会执行已放弃的写入。
+    /// </summary>
+    [Test]
+    public void SteamworksRemoteStorage_Shutdown_ShouldCancelInFlightBackgroundOperationBeforeDispatcherReset()
+    {
+        var dispatcher = new SteamMainThreadDispatcher();
+        dispatcher.BindCurrentThread();
+        var backing = new InMemorySteamRemoteStorage();
+        var remote = new SteamworksRemoteStorage(
+            static () => true,
+            log: null,
+            mainThreadDispatcher: dispatcher,
+            operationTimeout: TimeSpan.FromSeconds(15),
+            innerOperations: backing);
+
+        var bgTask = Task.Run(() =>
+            Assert.Throws<IOException>(() => remote.WriteAllBytes("aborted.dat", [1, 2, 3])));
+        Assert.That(SpinWait.SpinUntil(() => dispatcher.PendingActionCount > 0, TimeSpan.FromSeconds(3)), Is.True);
+
+        // 仅调用 remote.Shutdown() 而不重置共享 dispatcher，验证内部取消令牌立即中止在途请求。
+        remote.Shutdown();
+        Assert.That(bgTask.Wait(TimeSpan.FromSeconds(3)), Is.True);
+        var captured = bgTask.GetAwaiter().GetResult();
+
+        dispatcher.Drain();
+        var wroteAfterShutdown = remote.WriteAllBytes("after.dat", [4, 5]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(remote.ShutdownCallCount, Is.EqualTo(1));
+            Assert.That(captured, Is.TypeOf<IOException>());
+            Assert.That(captured!.InnerException, Is.InstanceOf<OperationCanceledException>());
+            Assert.That(backing.FileExists("aborted.dat"), Is.False);
+            Assert.That(wroteAfterShutdown, Is.True);
+            Assert.That(backing.FileExists("after.dat"), Is.True);
+        });
     }
 
     /// <summary>
@@ -492,17 +405,6 @@ public sealed class Wave0SteamReliabilityTests
         return result;
     }
 
-    private static LoopbackSteamPlatform CreateInitializedLoopbackPeer(string mockDir, ulong steamId)
-    {
-        var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
-        {
-            MockDirectory = mockDir,
-            LocalSteamId = steamId,
-        });
-        platform.Initialize();
-        return platform;
-    }
-
     private static bool TryDecodeUtf8(
         ReadOnlySpan<byte> payload,
         [NotNullWhen(true)] out string? envelope,
@@ -511,14 +413,6 @@ public sealed class Wave0SteamReliabilityTests
         envelope = Encoding.UTF8.GetString(payload);
         error = null;
         return true;
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        if (Directory.Exists(path))
-        {
-            Directory.Delete(path, recursive: true);
-        }
     }
 
     private sealed class CustomDisposableSocketsBackend : ISteamSocketsBackend

@@ -21,6 +21,7 @@ namespace GFramework.Godot.Tests.UI;
 public sealed class Wave0UiAndInputFixesTests
 {
     private static readonly string[] SampleChoiceIds = ["display", "audio", "controls"];
+    private static readonly string[] ExpectedFirstOnly = ["First"];
 
     /// <summary>验证 <see cref="ToastQueueController.DismissByDedupeKey" /> 可按去重键精准撤回活跃、等待与退出占位条目并同步刷新懒缓存。</summary>
     [Test]
@@ -69,6 +70,63 @@ public sealed class Wave0UiAndInputFixesTests
             Assert.That(controller.ExitingCount, Is.Zero);
             Assert.That(controller.ExitingMessages, Is.Empty);
         });
+    }
+
+    /// <summary>验证预先缓存的 <see cref="ToastQueueController.ActiveMessages" />、<see cref="ToastQueueController.QueuedMessages" /> 与 <see cref="ToastQueueController.ExitingMessages" /> 引用实时反映后续入队、推进、撤回、晋升与清空。</summary>
+    [Test]
+    public void ToastQueueController_CachedMessageViews_ShouldReflectMutationsInRealTime()
+    {
+        var controller = new ToastQueueController(maxVisible: 1, defaultDurationSeconds: 1.0)
+        {
+            MaxQueuedItems = 2,
+            ExitHoldDurationSeconds = 0.5,
+        };
+        var activeView = controller.ActiveMessages;
+        var queuedView = controller.QueuedMessages;
+        var exitingView = controller.ExitingMessages;
+
+        var first = controller.Enqueue("First", ToastSeverity.Info, durationSeconds: 1.0)!;
+        var second = controller.Enqueue("Second", ToastSeverity.Warning, durationSeconds: 2.0)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(controller.ActiveMessages, Is.SameAs(activeView));
+            Assert.That(controller.QueuedMessages, Is.SameAs(queuedView));
+            Assert.That(controller.ExitingMessages, Is.SameAs(exitingView));
+            Assert.That(activeView, Has.Count.EqualTo(1));
+            Assert.That(activeView[0], Is.SameAs(first));
+            Assert.That(activeView.Select(static m => m.Text), Is.EqualTo(ExpectedFirstOnly));
+            Assert.That(queuedView, Has.Count.EqualTo(1));
+            Assert.That(queuedView[0], Is.SameAs(second));
+            Assert.That(exitingView, Is.Empty);
+        });
+
+        Assert.That(controller.Update(0.25), Is.False);
+        var updatedFirst = activeView[0];
+        Assert.That(updatedFirst.RemainingSeconds, Is.EqualTo(0.75).Within(0.001));
+        Assert.That(activeView[0], Is.SameAs(updatedFirst));
+
+        Assert.That(controller.Dismiss(first.Id), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(activeView, Is.Empty);
+            Assert.That(exitingView, Has.Count.EqualTo(1));
+            Assert.That(exitingView[0].Id, Is.EqualTo(first.Id));
+            Assert.That(queuedView, Has.Count.EqualTo(1));
+        });
+
+        Assert.That(controller.CompleteExitHold(first.Id), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(exitingView, Is.Empty);
+            Assert.That(queuedView, Is.Empty);
+            Assert.That(activeView, Has.Count.EqualTo(1));
+            Assert.That(activeView[0].Id, Is.EqualTo(second.Id));
+        });
+
+        controller.Clear();
+        Assert.That(activeView, Is.Empty);
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = activeView[0]);
     }
 
     /// <summary>验证 <see cref="ToastQueueController.TryGetExitingProgress" /> 按槽位索引返回归一化剩余进度并拒绝越界访问。</summary>
