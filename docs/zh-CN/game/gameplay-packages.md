@@ -109,7 +109,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 - **`EmbeddedRules`**：通过 `ReadBytes` 与零反射 NativeAOT `ReadJson<T>(..., JsonTypeInfo<T>)` 读取程序集内嵌规则资源。
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**：通过 `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按 30/60/120/144 Hz 屏幕自动推导帧预算降级与恢复阈值。
-- **`ZoomLodEvaluator` / `ZoomLodOptions` / `ZoomLodSnapshot`**：位于 `GFramework.Gameplay.Common.Display`，提供跨分辨率（720p/1080p/1440p/4K）归一化的四档滞回二维缩放 LOD 求值（`Close` / `Medium` / `Far` / `Strategic`），支持 `Auto` / `HighDetail` / `Performance` 偏好偏移与 `FrameBudgetGovernor.CurrentTier > 0` 帧率压力联动；在 Godot 侧可搭配 `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx(viewport)` 自动折算拉伸视口、独立 `SubViewport` 与无头哑渲染器高度。
+- **`ZoomLodEvaluator` / `ZoomLodOptions` / `ZoomLodSnapshot`**：位于 `GFramework.Gameplay.Common.Display`，提供跨分辨率（720p/1080p/1440p/4K）归一化的四档滞回二维缩放 LOD 求值（`Close` / `Medium` / `Far` / `Strategic`），支持 `Auto` / `HighDetail` / `Performance` 偏好偏移、`FrameBudgetGovernor.CurrentTier > 0` 帧率压力联动与 `MaxStrategicHeightRatio`（可选封顶战略概览边界的高度归一化倍率，确保高分屏在相机最小缩放处仍能稳定切入 `Strategic`）；在 Godot 侧可搭配 `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx(viewport)` 自动折算拉伸视口、独立 `SubViewport` 与无头哑渲染器高度。
 - **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，支持自定义数值函数（`BoundedExpressionFunctionResolver`）、字符串字面量参数函数（`BoundedExpressionStringFunctionResolver`）与静态语法预算校验 `TryValidate(expression, out error)`，防止畸形模组公式打爆栈或 CPU。
 - **`SlashCommandRegistry`**：斜杠命令解析与自动补全注册表，支持隐藏命令（`IsHidden`）与参数补全（`ArgumentCompleter`）。
 

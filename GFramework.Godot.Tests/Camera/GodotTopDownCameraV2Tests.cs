@@ -330,4 +330,45 @@ public sealed class GodotTopDownCameraV2Tests
             Assert.That(middleDelta, Is.EqualTo(new Vector2(18f, -8f)));
         });
     }
+
+    /// <summary>
+    ///     验证键盘平移失步自愈、右键拖拽跨 <c>_Input</c>/<c>_UnhandledInput</c> 消费判定、右键待触发抑制边缘滚动、
+    ///     非限窗窗口矩形包含校验及滚轮 GUI 阻断过滤规则。
+    /// </summary>
+    [Test]
+    public void InputReconciliationAndEdgePanGuards_Should_PreventStickyDriftAndSwallowedWheel()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                GodotTopDownCamera2D.ResolvePanActionPressed(actionPressed: true, hasWindowFocus: true, hasKeyBindingsOnly: true, hasHeldBoundKey: true),
+                Is.True);
+            Assert.That(
+                GodotTopDownCamera2D.ResolvePanActionPressed(actionPressed: true, hasWindowFocus: true, hasKeyBindingsOnly: true, hasHeldBoundKey: false),
+                Is.False);
+            Assert.That(
+                GodotTopDownCamera2D.ResolvePanActionPressed(actionPressed: true, hasWindowFocus: false, hasKeyBindingsOnly: true, hasHeldBoundKey: true),
+                Is.False);
+            Assert.That(
+                GodotTopDownCamera2D.ResolvePanActionPressed(actionPressed: true, hasWindowFocus: true, hasKeyBindingsOnly: false, hasHeldBoundKey: false),
+                Is.True);
+
+            Assert.That(GodotTopDownCamera2D.ShouldConsumeRightDragRelease(wasRightDragging: false, consumedReleaseFrame: 42, currentFrame: 42), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldConsumeRightDragRelease(wasRightDragging: false, consumedReleaseFrame: 41, currentFrame: 42), Is.False);
+            Assert.That(GodotTopDownCamera2D.ShouldConsumeRightDragRelease(wasRightDragging: true, consumedReleaseFrame: ulong.MaxValue, currentFrame: 42), Is.True);
+
+            Assert.That(GodotTopDownCamera2D.IsActiveDragSuppressingEdgePan(middleDragging: false, rightPending: true, rightDragging: false), Is.True);
+            Assert.That(GodotTopDownCamera2D.IsActiveDragSuppressingEdgePan(middleDragging: false, rightPending: false, rightDragging: false), Is.False);
+
+            Assert.That(GodotTopDownCamera2D.IsScreenPointInsideWindowRect(new Vector2I(100, 100), new Vector2I(0, 0), new Vector2I(1920, 1080)), Is.True);
+            Assert.That(GodotTopDownCamera2D.IsScreenPointInsideWindowRect(new Vector2I(1920, 500), new Vector2I(0, 0), new Vector2I(1920, 1080)), Is.False);
+            Assert.That(GodotTopDownCamera2D.IsScreenPointInsideWindowRect(new Vector2I(-1, 500), new Vector2I(0, 0), new Vector2I(1920, 1080)), Is.False);
+            Assert.That(GodotTopDownCamera2D.IsScreenPointInsideWindowRect(new Vector2I(100, 100), new Vector2I(0, 0), new Vector2I(0, 1080)), Is.False);
+
+            Assert.That(GodotTopDownCamera2D.ShouldBlockWheelForHoveredGui(Control.MouseFilterEnum.Stop), Is.True);
+            Assert.That(GodotTopDownCamera2D.ShouldBlockWheelForHoveredGui(Control.MouseFilterEnum.Pass), Is.False);
+            Assert.That(GodotTopDownCamera2D.ShouldBlockWheelForHoveredGui(Control.MouseFilterEnum.Ignore), Is.False);
+            Assert.That(GodotTopDownCamera2D.ShouldBlockWheelForHoveredGui(null), Is.False);
+        });
+    }
 }

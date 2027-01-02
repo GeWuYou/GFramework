@@ -552,6 +552,7 @@ generated: true
 | 属性 | `float FramePressureThresholdBias { get; init; }` | 获取或设置外部帧率压力（如 `FrameBudgetGovernor.CurrentTier` 大于 0）生效时的附加阈值偏移（默认 `0.10f`）。 |
 | 属性 | `float HighDetailThresholdBias { get; init; }` | 获取或设置 `ZoomLodMode.HighDetail` 模式的阈值偏移（负值表示更晚降级，默认 `-0.15f`）。 |
 | 属性 | `float HysteresisMargin { get; init; }` | 获取或设置升降级滞回死区半宽（等效缩放单位，默认 `0.04f`），避免镜头临界抖动导致闪档。 |
+| 属性 | `float MaxStrategicHeightRatio { get; init; }` | 获取或设置 `ZoomLodTier.Far` 与 `ZoomLodTier.Strategic` 边界求值时允许应用的最大视口高度归一化倍率 （默认 `0f` 表示不封顶并沿用完整分辨率归一化；设为正值如 `1.0f` 时，可防止高分屏在相机最小缩放处因高度倍率放大而无法进入战略概览档位）。 |
 | 属性 | `float MediumToFarThreshold { get; init; }` | 获取或设置 `ZoomLodTier.Medium` 与 `ZoomLodTier.Far` 的分界等效缩放（默认 `0.48f`）。 |
 | 属性 | `float PerformanceThresholdBias { get; init; }` | 获取或设置 `ZoomLodMode.Performance` 模式的阈值偏移（正值表示更早降级，默认 `0.12f`）。 |
 | 属性 | `float ReferenceViewportHeightPx { get; init; }` | 获取或设置用于跨分辨率归一化等效缩放的基准视口高度（像素，默认 `1080f`）。 |

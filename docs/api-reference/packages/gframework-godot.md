@@ -1191,10 +1191,13 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName HandleManualPanFollowCancellation` | Cached name for the 'HandleManualPanFollowCancellation' method. |
 | Field | `static readonly StringName HandleMouseButton` | Cached name for the 'HandleMouseButton' method. |
 | Field | `static readonly StringName HandleMouseMotion` | Cached name for the 'HandleMouseMotion' method. |
+| Field | `static readonly StringName IsActiveDragSuppressingEdgePan` | Cached name for the 'IsActiveDragSuppressingEdgePan' method. |
 | Field | `static readonly StringName IsExternallySuppressed` | Cached name for the 'IsExternallySuppressed' method. |
 | Field | `static readonly StringName IsHoveringBlockingGui` | Cached name for the 'IsHoveringBlockingGui' method. |
+| Field | `static readonly StringName IsLiveWindowFocusedWithCursorInside` | Cached name for the 'IsLiveWindowFocusedWithCursorInside' method. |
 | Field | `static readonly StringName IsModifierSuppressed` | Cached name for the 'IsModifierSuppressed' method. |
 | Field | `static readonly StringName IsPanInputPressed` | Cached name for the 'IsPanInputPressed' method. |
+| Field | `static readonly StringName IsScreenPointInsideWindowRect` | Cached name for the 'IsScreenPointInsideWindowRect' method. |
 | Field | `static readonly StringName OnSmoothPanTweenFinished` | Cached name for the 'OnSmoothPanTweenFinished' method. |
 | Field | `static readonly StringName OnWindowFocusExited` | Cached name for the 'OnWindowFocusExited' method. |
 | Field | `static readonly StringName OnWindowMouseEntered` | Cached name for the 'OnWindowMouseEntered' method. |
@@ -1203,6 +1206,9 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ReadCurrentKeyboardModifiers` | Cached name for the 'ReadCurrentKeyboardModifiers' method. |
 | Field | `static readonly StringName ReadEventModifiers` | Cached name for the 'ReadEventModifiers' method. |
 | Field | `static readonly StringName ReconcileStickyDragState` | Cached name for the 'ReconcileStickyDragState' method. |
+| Field | `static readonly StringName ReleasePanActionIfPressed` | Cached name for the 'ReleasePanActionIfPressed' method. |
+| Field | `static readonly StringName ReleasePanActions` | Cached name for the 'ReleasePanActions' method. |
+| Field | `static readonly StringName ResolvePanActionPressed` | Cached name for the 'ResolvePanActionPressed' method. |
 | Field | `static readonly StringName SanitizeMarginPx` | Cached name for the 'SanitizeMarginPx' method. |
 | Field | `static readonly StringName SetCameraImmediate` | Cached name for the 'SetCameraImmediate' method. |
 | Field | `static readonly StringName SetFollowTarget` | Cached name for the 'SetFollowTarget' method. |
@@ -1210,6 +1216,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName SetInputBlocked` | Cached name for the 'SetInputBlocked' method. |
 | Field | `static readonly StringName SetProbeWindowState` | Cached name for the 'SetProbeWindowState' method. |
 | Field | `static readonly StringName SetSpeedScales` | Cached name for the 'SetSpeedScales' method. |
+| Field | `static readonly StringName ShouldConsumeRightDragRelease` | Cached name for the 'ShouldConsumeRightDragRelease' method. |
 | Field | `static readonly StringName ShouldHandleActiveDragMotionInInput` | Cached name for the 'ShouldHandleActiveDragMotionInInput' method. |
 | Field | `static readonly StringName ShouldIgnoreWheelInput` | Cached name for the 'ShouldIgnoreWheelInput' method. |
 | Field | `static readonly StringName ShouldSuppressEdgePan` | Cached name for the 'ShouldSuppressEdgePan' method. |
@@ -1238,6 +1245,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _boundWindow` | Cached name for the '_boundWindow' field. |
+| Field | `static readonly StringName _consumedRightDragReleaseFrame` | Cached name for the '_consumedRightDragReleaseFrame' field. |
 | Field | `static readonly StringName _edgePanCooldownRemaining` | Cached name for the '_edgePanCooldownRemaining' field. |
 | Field | `static readonly StringName _edgePanEnabled` | Cached name for the '_edgePanEnabled' field. |
 | Field | `static readonly StringName _edgePanHoldTime` | Cached name for the '_edgePanHoldTime' field. |

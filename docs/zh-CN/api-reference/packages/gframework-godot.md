@@ -1285,10 +1285,13 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | 字段 | `static readonly StringName HandleManualPanFollowCancellation` | — |
 | 字段 | `static readonly StringName HandleMouseButton` | — |
 | 字段 | `static readonly StringName HandleMouseMotion` | — |
+| 字段 | `static readonly StringName IsActiveDragSuppressingEdgePan` | — |
 | 字段 | `static readonly StringName IsExternallySuppressed` | — |
 | 字段 | `static readonly StringName IsHoveringBlockingGui` | — |
+| 字段 | `static readonly StringName IsLiveWindowFocusedWithCursorInside` | — |
 | 字段 | `static readonly StringName IsModifierSuppressed` | — |
 | 字段 | `static readonly StringName IsPanInputPressed` | — |
+| 字段 | `static readonly StringName IsScreenPointInsideWindowRect` | — |
 | 字段 | `static readonly StringName OnSmoothPanTweenFinished` | — |
 | 字段 | `static readonly StringName OnWindowFocusExited` | — |
 | 字段 | `static readonly StringName OnWindowMouseEntered` | — |
@@ -1297,6 +1300,9 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | 字段 | `static readonly StringName ReadCurrentKeyboardModifiers` | — |
 | 字段 | `static readonly StringName ReadEventModifiers` | — |
 | 字段 | `static readonly StringName ReconcileStickyDragState` | — |
+| 字段 | `static readonly StringName ReleasePanActionIfPressed` | — |
+| 字段 | `static readonly StringName ReleasePanActions` | — |
+| 字段 | `static readonly StringName ResolvePanActionPressed` | — |
 | 字段 | `static readonly StringName SanitizeMarginPx` | — |
 | 字段 | `static readonly StringName SetCameraImmediate` | — |
 | 字段 | `static readonly StringName SetFollowTarget` | — |
@@ -1304,6 +1310,7 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | 字段 | `static readonly StringName SetInputBlocked` | — |
 | 字段 | `static readonly StringName SetProbeWindowState` | — |
 | 字段 | `static readonly StringName SetSpeedScales` | — |
+| 字段 | `static readonly StringName ShouldConsumeRightDragRelease` | — |
 | 字段 | `static readonly StringName ShouldHandleActiveDragMotionInInput` | — |
 | 字段 | `static readonly StringName ShouldIgnoreWheelInput` | — |
 | 字段 | `static readonly StringName ShouldSuppressEdgePan` | — |
@@ -1330,6 +1337,7 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName _boundWindow` | — |
+| 字段 | `static readonly StringName _consumedRightDragReleaseFrame` | — |
 | 字段 | `static readonly StringName _edgePanCooldownRemaining` | — |
 | 字段 | `static readonly StringName _edgePanEnabled` | — |
 | 字段 | `static readonly StringName _edgePanHoldTime` | — |

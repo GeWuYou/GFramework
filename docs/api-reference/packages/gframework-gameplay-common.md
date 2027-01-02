@@ -506,6 +506,7 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `float FramePressureThresholdBias { get; init; }` | — |
 | Property | `float HighDetailThresholdBias { get; init; }` | — |
 | Property | `float HysteresisMargin { get; init; }` | — |
+| Property | `float MaxStrategicHeightRatio { get; init; }` | — |
 | Property | `float MediumToFarThreshold { get; init; }` | — |
 | Property | `float PerformanceThresholdBias { get; init; }` | — |
 | Property | `float ReferenceViewportHeightPx { get; init; }` | — |
