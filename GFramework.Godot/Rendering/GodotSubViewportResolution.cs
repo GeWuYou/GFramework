@@ -33,8 +33,8 @@ public static class GodotSubViewportResolution
     /// <param name="viewport">使用独立渲染尺寸的子视口。</param>
     /// <param name="minPixels">每轴渲染像素下限，至少为 2。</param>
     /// <param name="maxPixels">每轴渲染像素上限，不小于 <paramref name="minPixels" />。</param>
-    /// <param name="requestedMsaa2D">可选 2D MSAA 等级（通过 <see cref="GodotMsaaProbe.ResolveSafeMsaa" /> 按渲染后端安全夹取；为空时不修改）。</param>
-    /// <param name="requestedMsaa3D">可选 3D MSAA 等级（通过 <see cref="GodotMsaaProbe.ResolveSafeMsaa" /> 按渲染后端安全夹取；为空时不修改）。</param>
+    /// <param name="requestedMsaa2D">可选 2D MSAA 等级（通过 <see cref="GodotMsaaProbe.ResolveSafeMsaa2D" /> 按渲染后端安全夹取；为空时不修改）。</param>
+    /// <param name="requestedMsaa3D">可选 3D MSAA 等级（通过 <see cref="GodotMsaaProbe.ResolveSafeMsaa3D" /> 按渲染后端安全夹取；为空时不修改）。</param>
     /// <exception cref="ArgumentOutOfRangeException">渲染像素下限小于 2，或上限小于下限。</exception>
     public static void Sync(
         Control host,
@@ -117,10 +117,10 @@ public static class GodotSubViewportResolution
         bool isHeadless = false)
     {
         var safe2D = requestedMsaa2D.HasValue
-            ? GodotMsaaProbe.ResolveSafeMsaa(requestedMsaa2D.Value, renderingMethod, isHeadless)
+            ? GodotMsaaProbe.ResolveSafeMsaa2D(requestedMsaa2D.Value, renderingMethod, isHeadless)
             : (Viewport.Msaa?)null;
         var safe3D = requestedMsaa3D.HasValue
-            ? GodotMsaaProbe.ResolveSafeMsaa(requestedMsaa3D.Value, renderingMethod, isHeadless)
+            ? GodotMsaaProbe.ResolveSafeMsaa3D(requestedMsaa3D.Value, renderingMethod, isHeadless)
             : (Viewport.Msaa?)null;
         return (safe2D, safe3D);
     }
