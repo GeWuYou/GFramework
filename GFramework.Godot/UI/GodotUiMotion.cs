@@ -324,7 +324,62 @@ public static class GodotUiMotion
     }
 
     /// <summary>
-    ///     为支持折叠/展开的裁剪面板执行弹性弹簧展开或收起动画（自动同步自动换行标签宽度并尊重减少动态偏好）。
+    ///     解析折叠面板展开补间的起始裁剪高度；当宿主或内容在展开前处于隐藏态时强制归零，
+    ///     避免回落读取隐藏前残留的旧布局 <c>Size.Y</c> 导致展开跳过淡入或直接瞬开。
+    /// </summary>
+    /// <param name="wasHidden">展开前宿主容器或内容控件是否处于隐藏态。</param>
+    /// <param name="customMinHeight">展开前宿主容器的 <c>CustomMinimumSize.Y</c>。</param>
+    /// <param name="currentSizeHeight">展开前宿主容器的 <c>Size.Y</c>。</param>
+    /// <returns>非负有限的展开起始裁剪高度（像素）。</returns>
+    internal static float ResolveCollapsibleExpandStartHeight(
+        bool wasHidden,
+        float customMinHeight,
+        float currentSizeHeight)
+    {
+        if (wasHidden)
+        {
+            return 0f;
+        }
+
+        if (float.IsFinite(customMinHeight) && customMinHeight > 0.5f)
+        {
+            return customMinHeight;
+        }
+
+        return float.IsFinite(currentSizeHeight) && currentSizeHeight > 0f
+            ? currentSizeHeight
+            : 0f;
+    }
+
+    /// <summary>
+    ///     解析折叠面板收起补间的起始裁剪高度；当宿主或内容已处于隐藏态时归零，避免触发幽灵收起动画。
+    /// </summary>
+    /// <param name="wasHidden">收起前宿主容器或内容控件是否已处于隐藏态。</param>
+    /// <param name="customMinHeight">收起前宿主容器的 <c>CustomMinimumSize.Y</c>。</param>
+    /// <param name="currentSizeHeight">收起前宿主容器的 <c>Size.Y</c>。</param>
+    /// <returns>非负有限的收起起始裁剪高度（像素）。</returns>
+    internal static float ResolveCollapsibleCollapseStartHeight(
+        bool wasHidden,
+        float customMinHeight,
+        float currentSizeHeight)
+    {
+        if (wasHidden)
+        {
+            return 0f;
+        }
+
+        if (float.IsFinite(currentSizeHeight) && currentSizeHeight > 0.5f)
+        {
+            return currentSizeHeight;
+        }
+
+        return float.IsFinite(customMinHeight) && customMinHeight > 0f
+            ? customMinHeight
+            : 0f;
+    }
+
+    /// <summary>
+    ///     为支持折叠/展开的裁剪面板执行弹性弹簧展开或收起动画（自动同步自动换行标签宽度、隐藏态从零高度起步并尊重减少动态偏好）。
     /// </summary>
     /// <param name="owner">用于创建 <see cref="Tween" /> 的入树宿主节点。</param>
     /// <param name="clipHost">负责高度裁剪的外层容器（通常开启 <c>ClipContents</c>）。</param>
@@ -365,7 +420,8 @@ public static class GodotUiMotion
             content.Scale = restingScale;
         }
 
-        if (reducedMotion || GlobalReducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
+        var wasHidden = !clipHost.Visible || !content.Visible;
+        if (reducedMotion || GlobalReducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree() || (!expand && wasHidden))
         {
             SnapCollapsibleState(clipHost, content, expand, restingModulate);
             state.Reset();
@@ -377,11 +433,11 @@ public static class GodotUiMotion
         activeTween = tween;
         if (expand)
         {
-            ConfigureExpandCollapsibleTween(tween, clipHost, content, restingModulate, slideOffsetY, onCompleted);
+            ConfigureExpandCollapsibleTween(tween, clipHost, content, wasHidden, restingModulate, slideOffsetY, onCompleted);
         }
         else
         {
-            ConfigureCollapseCollapsibleTween(tween, clipHost, content, restingModulate, slideOffsetY, settleBounceTarget, onCompleted);
+            ConfigureCollapseCollapsibleTween(tween, clipHost, content, wasHidden, restingModulate, slideOffsetY, settleBounceTarget, onCompleted);
         }
 
         TrackTween(state, tween);
@@ -450,13 +506,17 @@ public static class GodotUiMotion
         Tween tween,
         Control clipHost,
         Control content,
+        bool wasHidden,
         Color restingModulate,
         float slideOffsetY,
         Action? onCompleted)
     {
         var preservedMinX = clipHost.CustomMinimumSize.X;
+        var prevMinY = clipHost.CustomMinimumSize.Y;
+        var prevSizeY = clipHost.Size.Y;
         var targetH = PrepareCollapsibleContent(clipHost, content);
-        var startH = MathF.Max(0f, clipHost.CustomMinimumSize.Y > 0.5f ? clipHost.CustomMinimumSize.Y : clipHost.Size.Y);
+        var startH = ResolveCollapsibleExpandStartHeight(wasHidden, prevMinY, prevSizeY);
+        clipHost.CustomMinimumSize = new Vector2(preservedMinX, startH);
         if (startH < 1f)
         {
             content.Modulate = restingModulate with
@@ -500,13 +560,15 @@ public static class GodotUiMotion
         Tween tween,
         Control clipHost,
         Control content,
+        bool wasHidden,
         Color restingModulate,
         float slideOffsetY,
         Control? settleBounceTarget,
         Action? onCompleted)
     {
         var preservedMinX = clipHost.CustomMinimumSize.X;
-        var startH = MathF.Max(0f, clipHost.Size.Y > 0.5f ? clipHost.Size.Y : clipHost.CustomMinimumSize.Y);
+        var startH = ResolveCollapsibleCollapseStartHeight(wasHidden, clipHost.CustomMinimumSize.Y, clipHost.Size.Y);
+        clipHost.CustomMinimumSize = new Vector2(preservedMinX, startH);
         tween.SetParallel(parallel: true);
         tween.TweenMethod(Callable.From<float>(h =>
         {

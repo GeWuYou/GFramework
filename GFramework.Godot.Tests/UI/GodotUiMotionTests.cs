@@ -252,6 +252,33 @@ public sealed class GodotUiMotionTests
         });
     }
 
+    /// <summary>
+    ///     验证折叠面板展开与收起起始高度解析：隐藏态展开始终从 <c>0</c> 起步（忽略残留 <c>Size.Y</c> 与 <c>CustomMinimumSize.Y</c>），
+    ///     可见态中途反向展开保留当前裁剪高度，非有限或负值安全归零。
+    /// </summary>
+    [Test]
+    public void CollapsibleStartHeightHelpers_Should_ZeroHiddenHostsAndPreserveMidTransitionHeight()
+    {
+        Assert.Multiple(() =>
+        {
+            // 隐藏态展开：即使残留旧 Size.Y 或 CustomMinimumSize.Y，也必须从 0 起步。
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: true, customMinHeight: 0f, currentSizeHeight: 120f), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: true, customMinHeight: 80f, currentSizeHeight: 120f), Is.Zero);
+
+            // 可见态展开（如收起中途反向展开）：优先沿用 CustomMinimumSize.Y，其次回落当前 Size.Y。
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: false, customMinHeight: 65f, currentSizeHeight: 90f), Is.EqualTo(65f));
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: false, customMinHeight: 0f, currentSizeHeight: 90f), Is.EqualTo(90f));
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: false, customMinHeight: float.NaN, currentSizeHeight: float.PositiveInfinity), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveCollapsibleExpandStartHeight(wasHidden: false, customMinHeight: -10f, currentSizeHeight: -5f), Is.Zero);
+
+            // 收起起始高度：隐藏态归零；可见态优先取 Size.Y，其次回落 CustomMinimumSize.Y。
+            Assert.That(GodotUiMotion.ResolveCollapsibleCollapseStartHeight(wasHidden: true, customMinHeight: 80f, currentSizeHeight: 120f), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveCollapsibleCollapseStartHeight(wasHidden: false, customMinHeight: 0f, currentSizeHeight: 120f), Is.EqualTo(120f));
+            Assert.That(GodotUiMotion.ResolveCollapsibleCollapseStartHeight(wasHidden: false, customMinHeight: 80f, currentSizeHeight: 0f), Is.EqualTo(80f));
+            Assert.That(GodotUiMotion.ResolveCollapsibleCollapseStartHeight(wasHidden: false, customMinHeight: float.NaN, currentSizeHeight: -1f), Is.Zero);
+        });
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
         AttachWeakTargetWithProductionCallback(
