@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from gframework_game_tools import __version__
 from gframework_game_tools import config as gft_config
 from gframework_game_tools import gate_cli
 from gframework_game_tools.ui_layout_guards import UiLayoutGuardConfig, check_ui_layout_guards
@@ -17,6 +18,7 @@ class UiLayoutCollapsibleGuardTests(unittest.TestCase):
     """Verify UIL007 static detection, allowlist/ignore handling, and TOML/CLI wiring."""
 
     def test_uil007_disabled_by_default_and_flags_raw_collapsible_calls_when_enabled(self) -> None:
+        self.assertEqual(__version__, "2.5.1")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             panel = root / "game" / "ui" / "Panel.cs"
