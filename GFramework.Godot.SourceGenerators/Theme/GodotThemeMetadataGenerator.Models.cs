@@ -19,7 +19,8 @@ public sealed partial class GodotThemeMetadataGenerator
         EquatableArray<ThemeVariationEntry> Variations,
         EquatableArray<string> Colors,
         EquatableArray<string> Constants,
-        EquatableArray<string> FontSizes);
+        EquatableArray<string> FontSizes,
+        EquatableArray<string> Fonts);
 
     private readonly record struct GodotThemeCapabilities(
         bool HasGodotNode,

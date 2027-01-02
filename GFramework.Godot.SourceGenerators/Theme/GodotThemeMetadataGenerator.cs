@@ -12,8 +12,8 @@ namespace GFramework.Godot.SourceGenerators.Theme;
 
 /// <summary>
 ///     读取消费项目 <c>AdditionalFiles</c> 中的 Godot <c>Theme</c> <c>.tres</c> 资源，
-///     在编译期生成强类型 <c>ThemeVariations</c>、<c>ThemeColors</c>、<c>ThemeConstants</c>
-///     与 <c>ThemeFontSizes</c> 访问常量，消除 UI 代码中的魔法字符串。
+///     在编译期生成强类型 <c>ThemeVariations</c>、<c>ThemeColors</c>、<c>ThemeConstants</c>、
+///     <c>ThemeFontSizes</c> 与 <c>ThemeFonts</c> 访问常量，消除 UI 代码中的魔法字符串。
 /// </summary>
 [Generator]
 public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
@@ -83,26 +83,38 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         EquatableArray<ThemeResourceParseResult> themeResults,
         ThemeConfigSelection? configuredTheme)
     {
-        if (!capabilities.HasGodotNode || themeResults.IsDefaultOrEmpty)
+        if (!capabilities.HasGodotNode)
         {
             return;
         }
 
-        var selectedResult = SelectPrimaryTheme(themeResults, configuredTheme);
+        var configuredPath = configuredTheme?.ConfiguredPath;
+        var hasConfiguredTheme = !string.IsNullOrWhiteSpace(configuredPath);
+        if (themeResults.IsDefaultOrEmpty)
+        {
+            if (hasConfiguredTheme)
+            {
+                ReportConfiguredThemeNotFound(context, configuredPath);
+            }
+
+            return;
+        }
+
+        var ordered = OrderThemeResults(themeResults);
+        var selectedResult = SelectPrimaryTheme(ordered, configuredTheme);
         if (!selectedResult.HasValue)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                GodotThemeDiagnostics.ConfiguredThemeNotFound,
-                Location.None,
-                configuredTheme?.ConfiguredPath ?? string.Empty));
+            ReportConfiguredThemeNotFound(context, configuredPath);
             return;
         }
 
         var selected = selectedResult.Value;
-        if (selected.Variations.IsDefaultOrEmpty &&
-            selected.Colors.IsDefaultOrEmpty &&
-            selected.Constants.IsDefaultOrEmpty &&
-            selected.FontSizes.IsDefaultOrEmpty)
+        if (!hasConfiguredTheme && ordered.Length > 1)
+        {
+            ReportMultipleThemesAmbiguity(context, ordered, selected.FilePath);
+        }
+
+        if (!HasAnyMetadata(selected))
         {
             return;
         }
@@ -112,6 +124,44 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             "GFramework_Godot_Generated_ThemeMetadata.g.cs",
             SourceText.From(source, Encoding.UTF8));
     }
+
+    private static ThemeResourceParseResult[] OrderThemeResults(EquatableArray<ThemeResourceParseResult> themeResults)
+    {
+        return
+        [
+            .. themeResults
+                .OrderBy(static r => r.FilePath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static r => r.FilePath, StringComparer.Ordinal),
+        ];
+    }
+
+    private static void ReportConfiguredThemeNotFound(SourceProductionContext context, string? configuredPath)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(
+            GodotThemeDiagnostics.ConfiguredThemeNotFound,
+            Location.None,
+            configuredPath ?? string.Empty));
+    }
+
+    private static void ReportMultipleThemesAmbiguity(
+        SourceProductionContext context,
+        ThemeResourceParseResult[] ordered,
+        string selectedPath)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(
+            GodotThemeDiagnostics.MultipleThemesWithoutConfiguration,
+            Location.None,
+            ordered.Length.ToString(CultureInfo.InvariantCulture),
+            selectedPath,
+            string.Join(", ", ordered.Select(static r => r.FilePath))));
+    }
+
+    private static bool HasAnyMetadata(ThemeResourceParseResult selected) =>
+        !selected.Variations.IsDefaultOrEmpty ||
+        !selected.Colors.IsDefaultOrEmpty ||
+        !selected.Constants.IsDefaultOrEmpty ||
+        !selected.FontSizes.IsDefaultOrEmpty ||
+        !selected.Fonts.IsDefaultOrEmpty;
 
     private static string BuildThemeMetadataSource(
         SourceProductionContext context,
@@ -146,23 +196,27 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             selected.FontSizes.Select(static f => (f, (string?)null)),
             "FontSize",
             GodotThemeDiagnostics.ThemeTokenIdentifierCollision);
+        var fontMembers = BuildMembers(
+            context,
+            selected.FilePath,
+            "ThemeFonts",
+            selected.Fonts.Select(static f => (f, (string?)null)),
+            "Font",
+            GodotThemeDiagnostics.ThemeTokenIdentifierCollision);
 
         return GenerateThemeMetadataSource(
             variationMembers,
             colorMembers,
             constantMembers,
             fontSizeMembers,
+            fontMembers,
             hasStringName);
     }
 
     private static ThemeResourceParseResult? SelectPrimaryTheme(
-        EquatableArray<ThemeResourceParseResult> results,
+        ThemeResourceParseResult[] ordered,
         ThemeConfigSelection? configuredTheme)
     {
-        var ordered = results
-            .OrderBy(static r => r.FilePath, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
         if (configuredTheme is { } selection && !string.IsNullOrWhiteSpace(selection.ConfiguredPath))
         {
             return MatchConfiguredTheme(ordered, selection);
