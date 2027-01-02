@@ -109,6 +109,13 @@ public sealed class Wave1AnalyzersTests
                     [LocalizationArity(0)] public const string One = "items.one";
                     [LocalizationArity(1)] public const string Many = "items.many";
                 }
+                public static partial class Alerts
+                {
+                    [LocalizationArity(3)] public const string SummaryOne = "alerts.summary_one";
+                    [LocalizationArity(3)] public const string SummaryMany = "alerts.summary_many";
+                    [LocalizationArity(3)] public const string DetailedOne = "alerts.detailed_one";
+                    [LocalizationArity(1)] public const string CompactMany = "alerts.compact_many";
+                }
                 public const string Unannotated = "misc.unannotated";
             }
         }
@@ -323,6 +330,90 @@ public sealed class Wave1AnalyzersTests
         }
         """;
 
+    private const string CustomPluralLocalizationTestSource = """
+        using GFramework.Core.Abstractions.Localization;
+        using GFramework.Godot.Generated;
+
+        namespace SampleUi;
+
+        public static class CustomText
+        {
+            public static string Get(string key, params object?[] args) => key;
+            public static string Fmt(string key, string name, int score, params object?[] rest) => key;
+            public static string GetPlural(string singularKey, string pluralKey, int count, params object?[] args) => singularKey;
+            public static string TrN(string singularKey, string pluralKey, ulong count, params object?[] args) => singularKey;
+        }
+
+        public static class CustomLocalizationExtensions
+        {
+            public static string Format(this ILocalizationService loc, string key, params object?[] args) => loc.Get(key, args);
+
+            public static string Format(
+                this ILocalizationService loc,
+                string singularKey,
+                string pluralKey,
+                int count,
+                params object?[] args) => loc.GetPlural(singularKey, pluralKey, count, args);
+
+            public static string FormatPlural(
+                this ILocalizationService loc,
+                string singularKey,
+                string pluralKey,
+                long count,
+                params object?[] args) => loc.GetPlural(singularKey, pluralKey, count, args);
+        }
+
+        public sealed class CustomLocalizationService : ILocalizationService
+        {
+            public string Get(string? key, params object?[] arguments) => key ?? string.Empty;
+            public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments) => singularKey;
+            public bool TryGet(string key, out string text)
+            {
+                text = key;
+                return true;
+            }
+            public bool HasKey(string key) => true;
+            public string Format(string key, params object?[] args) => key;
+            public string Format(string singularKey, string pluralKey, int count, params object?[] args) => singularKey;
+        }
+
+        public sealed class ForecastBanner
+        {
+            public void Render(ILocalizationService loc, CustomLocalizationService customLoc, int count, ulong bigCount, object?[] dynamicArgs)
+            {
+                // Single-key helper with fixed (string, int) + params must NOT be misclassified as plural
+                _ = CustomText.Fmt(LocalizationKeys.Hud.Hp, "hero", count);
+                _ = CustomText.Fmt(LocalizationKeys.Alerts.SummaryOne, "hero", count, "extra");
+                _ = CustomText.Fmt(LocalizationKeys.Hud.Hp, "hero", count, dynamicArgs);
+
+                // Valid custom plural calls (named Plural, explicit plural methods, Format extension overload, ulong.MaxValue)
+                _ = CustomText.GetPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north", "group");
+                _ = CustomText.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1);
+                _ = CustomText.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1, 1);
+                _ = CustomText.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2, 2);
+                _ = CustomText.GetPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, dynamicArgs);
+                _ = CustomText.TrN(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, bigCount, bigCount, "east", "unit");
+                _ = CustomText.TrN(LocalizationKeys.Alerts.DetailedOne, LocalizationKeys.Alerts.CompactMany, ulong.MaxValue, ulong.MaxValue);
+                _ = CustomText.TrN(LocalizationKeys.Alerts.DetailedOne, LocalizationKeys.Alerts.CompactMany, ulong.MaxValue, 1, 2, 3);
+                _ = loc.Format(LocalizationKeys.Hud.Hp, 10, 20);
+                _ = loc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "south", "fleet");
+                _ = customLoc.Format(LocalizationKeys.Hud.Hp, 10, 20);
+                _ = customLoc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north", "wing");
+                _ = loc.FormatPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "west", "squad");
+                _ = loc.FormatPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1);
+
+                // Mismatched calls (expected diagnostics: 7)
+                _ = CustomText.Fmt(LocalizationKeys.Hud.Hp, "hero", count, "too_many");
+                _ = CustomText.GetPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north");
+                _ = CustomText.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2);
+                _ = CustomText.TrN(LocalizationKeys.Alerts.DetailedOne, LocalizationKeys.Alerts.CompactMany, ulong.MaxValue, 1, 2);
+                _ = loc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "south");
+                _ = customLoc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north");
+                _ = loc.FormatPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "west");
+            }
+        }
+        """;
+
     private const string AsyncVoidTestSource = """
         using System;
         using System.Threading.Tasks;
@@ -519,6 +610,43 @@ public sealed class Wave1AnalyzersTests
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 0 format argument(s), but 2 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 1 format argument(s), but 0 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 2 format argument(s), but 3 supplied"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <c>GF_Godot_008</c> classifies custom static and extension plural helpers (both
+    ///     <c>*Plural*</c> methods in <c>gframework_godot.localization_methods</c> and explicitly configured
+    ///     <c>gframework_godot.localization_plural_methods</c> overloads such as <c>Format</c>/<c>TrN</c>), preserves
+    ///     full-range <see langword="ulong" /> constant counts, and never misclassifies single-key helpers with fixed
+    ///     arguments plus trailing <see langword="params" />.
+    /// </summary>
+    [Test]
+    public async Task LocalizationArityAnalyzer_ClassifiesCustomPluralHelpersWithParamsAndExtensions()
+    {
+        const string editorConfig = """
+            root = true
+
+            [*.cs]
+            gframework_godot.localization_methods = Get, Fmt, GetPlural, FormatPlural
+            gframework_godot.localization_plural_methods = TrN, Format
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotLocalizationArityAnalyzer>(
+            [
+                ("stubs/Localization.g.cs", GFrameworkTestStubs.LocalizationStubs),
+                ("stubs/LocalizationKeys.g.cs", LocalizationArityStubs),
+                ("ForecastBanner.cs", CustomPluralLocalizationTestSource),
+            ],
+            editorConfig).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(7));
+            Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.LocalizationFormatArityMismatch));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 2 format argument(s), but 3 supplied"));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 3 format argument(s), but 2 supplied"));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 1 format argument(s), but 0 supplied"));
+            Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 1 format argument(s), but 2 supplied"));
         });
     }
 

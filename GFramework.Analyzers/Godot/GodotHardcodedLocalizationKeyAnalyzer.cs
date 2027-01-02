@@ -300,29 +300,33 @@ public sealed class GodotHardcodedLocalizationKeyAnalyzer : DiagnosticAnalyzer
         }
 
         var options = optionsProvider.GetOptions(tree);
-        ImmutableHashSet<string> resolved;
-        if (!options.TryGetValue(AnalyzerOptionKeys.LocalizationMethods, out var rawMethods)
-            || string.IsNullOrWhiteSpace(rawMethods))
-        {
-            resolved = [];
-        }
-        else
-        {
-            var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
-            foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
-            {
-                var trimmed = token.Trim();
-                if (trimmed.Length > 0)
-                {
-                    builder.Add(trimmed);
-                }
-            }
-
-            resolved = builder.ToImmutable();
-        }
+        var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        AddConfiguredMethods(options, AnalyzerOptionKeys.LocalizationMethods, builder);
+        AddConfiguredMethods(options, AnalyzerOptionKeys.LocalizationPluralMethods, builder);
+        var resolved = builder.Count == 0 ? [] : builder.ToImmutable();
 
         customMethodsCache.TryAdd(tree, resolved);
         return resolved;
+    }
+
+    private static void AddConfiguredMethods(
+        AnalyzerConfigOptions options,
+        string optionKey,
+        ImmutableHashSet<string>.Builder builder)
+    {
+        if (!options.TryGetValue(optionKey, out var rawMethods) || string.IsNullOrWhiteSpace(rawMethods))
+        {
+            return;
+        }
+
+        foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = token.Trim();
+            if (trimmed.Length > 0)
+            {
+                builder.Add(trimmed);
+            }
+        }
     }
 
     private static bool TryExtractStringLiteral(IOperation operation, out string literal, out Location location)
