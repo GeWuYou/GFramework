@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 468 |
+| Documented Types | 469 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -25,7 +25,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 50 |
+| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 51 |
 | [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 8 |
 | [`GFramework.Godot.Content`](#ns-gframework-godot-content) | 4 |
 | [`GFramework.Godot.Coroutine`](#ns-gframework-godot-coroutine) | 9 |
@@ -265,6 +265,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string CueId { get; init; }` | — |
 | Property | `string VoiceGroup { get; init; }` | — |
 | Property | `string? BusOverride { get; init; }` | — |
+| Property | `string? Tag { get; init; }` | — |
 | Property | `ulong MinIntervalMsec { get; init; }` | — |
 
 ### `AudioDualVoiceCrossfader` {#type-gframework-godot-audio-audiodualvoicecrossfader}
@@ -278,8 +279,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string? ActiveTargetTrack { get; }` | — |
 | Property | `string? PendingGapTrack { get; }` | — |
 | Property | `string? RequestedTrack { get; }` | — |
+| Method | `float ComputeMidpointSeekSeconds(float targetLengthSeconds)` | — |
+| Method | `float ComputePhaseAlignedSeekSeconds(float sourcePositionSeconds, float targetLengthSeconds, float crossfadeDurationSeconds, bool offsetByHalfCrossfade)` | — |
+| Method | `float NormalizeSeekSeconds(float seekSeconds, float targetLengthSeconds)` | — |
+| Method | `void RequestTrack(string? trackId, BgmSeekMode seekMode, float targetGainDb, float? fadeSeconds, float? seekSeconds)` | — |
 | Method | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
 | Method | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
+| Method | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds, float? seekSeconds, BgmSeekMode seekMode)` | — |
 | Method | `void Reset()` | — |
 | Method | `void Update(float deltaSeconds)` | — |
 
@@ -317,6 +323,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `AudioPlaybackRecord[] GetSince(long sinceSequence)` | — |
 | Method | `AudioPlaybackRecord[] Snapshot()` | — |
 | Method | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason)` | — |
+| Method | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason, string? bus, int priority, string? tag)` | — |
 | Method | `void Clear(bool resetSequence)` | — |
 | Method | `void Resize(int capacity)` | — |
 
@@ -334,10 +341,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float Pan { get; init; }` | — |
 | Property | `float PitchScale { get; init; }` | — |
 | Property | `int ChannelIndex { get; init; }` | — |
+| Property | `int Priority { get; init; }` | — |
 | Property | `long Sequence { get; init; }` | — |
 | Property | `string CueId { get; init; }` | — |
 | Property | `string VoiceGroup { get; init; }` | — |
+| Property | `string? Bus { get; init; }` | — |
 | Property | `string? OutcomeReason { get; init; }` | — |
+| Property | `string? Tag { get; init; }` | — |
 | Property | `ulong TimestampMsec { get; init; }` | — |
 
 ### `AudioPlaybackTelemetry` {#type-gframework-godot-audio-audioplaybacktelemetry}
@@ -374,6 +384,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, AudioSpatialOptions? options)` | — |
+| Method | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, float cameraZoom, AudioSpatialOptions? options)` | — |
+| Method | `float SanitizeCameraZoom(float cameraZoom)` | — |
+| Field | `const float MaxCameraZoom` | — |
+| Field | `const float MinCameraZoom` | — |
 
 ### `AudioSpatialOptions` {#type-gframework-godot-audio-audiospatialoptions}
 
@@ -490,6 +504,16 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `string GetChannelDefaultBus(int channelIndex)` | — |
 | Method | `void Reset()` | — |
 
+### `BgmSeekMode` {#type-gframework-godot-audio-bgmseekmode}
+
+`public enum BgmSeekMode`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `FromStart` | — |
+| Field | `MatchActivePhase` | — |
+| Field | `TrackMidpoint` | — |
+
 ### `BgmTransitionMode` {#type-gframework-godot-audio-bgmtransitionmode}
 
 `public enum BgmTransitionMode`
@@ -539,6 +563,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `AudioPlaybackHistoryBuffer PlaybackHistory { get; }` | — |
 | Property | `AudioPlaybackTelemetry Telemetry { get; }` | — |
 | Property | `AudioStreamPlayer? AmbientPlayer { get; }` | — |
+| Property | `bool IsDummyAudioDriver { get; }` | — |
 | Property | `bool IsMuted { get; }` | — |
 | Property | `bool IsPlaybackSuppressed { get; set; }` | — |
 | Property | `bool IsPlaybackSuspended { get; }` | — |
@@ -551,11 +576,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool HasAmbient(string trackId)` | — |
 | Method | `bool HasBgm(string trackId)` | — |
 | Method | `bool HasSfx(string cueId)` | — |
+| Method | `bool IsDummyDriverName(string? driverName)` | — |
 | Method | `bool PlayCue(string cueId, AudioCueOptions? options)` | — |
 | Method | `bool PlayCue(string cueId, AudioCueOptions? options, float pitchScaleBias)` | — |
 | Method | `bool PlayCue(string cueId, float gainDbOffset, ulong? minIntervalOverride, string? busOverride)` | — |
 | Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, AudioCueOptions? cueOptions)` | — |
 | Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, float gainDbOffset)` | — |
+| Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, float cameraZoom, AudioSpatialOptions? spatialOptions, AudioCueOptions? cueOptions)` | — |
 | Method | `bool PlaySfx(AudioCuePlayRequest request)` | — |
 | Method | `bool PlaySfx(string cueId, string voiceGroup, ulong minIntervalMsec, float gainDb, float pitchJitter, int priority, string? busOverride)` | — |
 | Method | `bool RegisterAmbientDefinition(AudioTrackDefinition definition, Func<string, AudioStream?>? streamLoader)` | — |
@@ -565,6 +592,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)` | — |
 | Method | `bool TryLoadAmbient(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
 | Method | `bool TryLoadBgm(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
+| Method | `bool TryPlayPreview(string cueId, string? busOverride, float gainDb, ulong minIntervalMsec, string? voiceGroup, bool allowWhenDummyDriver)` | — |
 | Method | `bool UnregisterBusEffectsController(GodotAudioBusEffectsController? controller)` | — |
 | Method | `int EndFrame()` | — |
 | Method | `int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds)` | — |
@@ -593,7 +621,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void SetAmbient(string channel, string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | — |
 | Method | `void SetAmbient(string? trackId, float targetGainDb)` | — |
 | Method | `void SetAmbient(string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | — |
+| Method | `void SetBgm(string? trackId, BgmSeekMode seekMode, float targetGainDb, float? fadeSeconds, float? seekSeconds, AudioTrackGainMode gainMode)` | — |
 | Method | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
+| Method | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds, float? seekSeconds, BgmSeekMode seekMode)` | — |
 | Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
 | Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
 | Method | `void SetMuted(bool muted)` | — |
@@ -606,6 +636,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Event | `event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted` | — |
 | Event | `event EventHandler<AudioMuteChangedEventArgs>? MuteChanged` | — |
 | Event | `event EventHandler<AudioVoiceDispatchedEventArgs>? VoiceDispatched` | — |
+| Field | `const string DummyDriverName` | — |
+| Field | `const ulong DefaultPreviewMinIntervalMsec` | — |
 
 ### `GodotAudioService.GodotInternal` {#type-gframework-godot-audio-godotaudioservice-godotinternal}
 
@@ -633,6 +665,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ApplyFadeChannelVolume` | Cached name for the 'ApplyFadeChannelVolume' method. |
 | Field | `static readonly StringName ApplyInitialSuspensionState` | Cached name for the 'ApplyInitialSuspensionState' method. |
 | Field | `static readonly StringName BeginFrame` | Cached name for the 'BeginFrame' method. |
+| Field | `static readonly StringName BuildPreviewThrottleKey` | Cached name for the 'BuildPreviewThrottleKey' method. |
 | Field | `static readonly StringName CancelVoiceFadeForChannel` | Cached name for the 'CancelVoiceFadeForChannel' method. |
 | Field | `static readonly StringName ComputePanOffsetX` | Cached name for the 'ComputePanOffsetX' method. |
 | Field | `static readonly StringName ComputeUnscaledDeltaSeconds` | Cached name for the 'ComputeUnscaledDeltaSeconds' method. |
@@ -654,6 +687,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName InitializeMasterMuteState` | Cached name for the 'InitializeMasterMuteState' method. |
 | Field | `static readonly StringName InitializePools` | Cached name for the 'InitializePools' method. |
 | Field | `static readonly StringName InitializeSpatial2DPool` | Cached name for the 'InitializeSpatial2DPool' method. |
+| Field | `static readonly StringName IsDummyDriverName` | Cached name for the 'IsDummyDriverName' method. |
 | Field | `static readonly StringName IsFadeChannelPlaying` | Cached name for the 'IsFadeChannelPlaying' method. |
 | Field | `static readonly StringName IsSpatialChannelInGroup` | Cached name for the 'IsSpatialChannelInGroup' method. |
 | Field | `static readonly StringName IsStreamLooping` | Cached name for the 'IsStreamLooping' method. |
@@ -683,6 +717,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ShouldUseSpatialPanning` | Cached name for the 'ShouldUseSpatialPanning' method. |
 | Field | `static readonly StringName Shutdown` | Cached name for the 'Shutdown' method. |
 | Field | `static readonly StringName StartAmbientOnPlayer` | Cached name for the 'StartAmbientOnPlayer' method. |
+| Field | `static readonly StringName StartMusicVoiceInternal` | Cached name for the 'StartMusicVoiceInternal' method. |
 | Field | `static readonly StringName StopAllAmbientChannels` | Cached name for the 'StopAllAmbientChannels' method. |
 | Field | `static readonly StringName StopAmbient` | Cached name for the 'StopAmbient' method. |
 | Field | `static readonly StringName StopAmbientPlayer` | Cached name for the 'StopAmbientPlayer' method. |
@@ -699,6 +734,8 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ToggleMute` | Cached name for the 'ToggleMute' method. |
 | Field | `static readonly StringName TryLoadAmbient` | Cached name for the 'TryLoadAmbient' method. |
 | Field | `static readonly StringName TryLoadBgm` | Cached name for the 'TryLoadBgm' method. |
+| Field | `static readonly StringName TryPlayPreview` | Cached name for the 'TryPlayPreview' method. |
+| Field | `static readonly StringName TryReadAudioDriverName` | Cached name for the 'TryReadAudioDriverName' method. |
 | Field | `static readonly StringName UpdateStreamLivenessWatchdog` | Cached name for the 'UpdateStreamLivenessWatchdog' method. |
 | Field | `static readonly StringName UpdateVoiceFades` | Cached name for the 'UpdateVoiceFades' method. |
 
@@ -725,6 +762,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _warnedDisabledSpatialPan` | Cached name for the '_warnedDisabledSpatialPan' field. |
 | Field | `static readonly StringName AdmittedCueCount` | Cached name for the 'AdmittedCueCount' property. |
 | Field | `static readonly StringName AmbientPlayer` | Cached name for the 'AmbientPlayer' property. |
+| Field | `static readonly StringName IsDummyAudioDriver` | Cached name for the 'IsDummyAudioDriver' property. |
 | Field | `static readonly StringName IsMuted` | Cached name for the 'IsMuted' property. |
 | Field | `static readonly StringName IsPlaybackSuppressed` | Cached name for the 'IsPlaybackSuppressed' property. |
 | Field | `static readonly StringName IsPlaybackSuspended` | Cached name for the 'IsPlaybackSuspended' property. |
@@ -870,8 +908,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `float GetTrackLengthSeconds(string trackId)` | — |
+| Method | `float GetVoicePlaybackPosition(int slot)` | — |
 | Method | `void SetVoiceVolumeDb(int slot, float volumeDb)` | — |
 | Method | `void StartVoice(int slot, string trackId, float initialVolumeDb)` | — |
+| Method | `void StartVoice(int slot, string trackId, float initialVolumeDb, float seekSeconds)` | — |
 | Method | `void StopVoice(int slot)` | — |
 
 ### `ModalPartial` {#type-gframework-godot-audio-modalpartial}
@@ -1023,8 +1064,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotTopDownCamera2D()` | — |
 | Property | `bool EdgePanEnabled { get; set; }` | — |
 | Property | `bool EdgePanSuppressed { get; set; }` | — |
+| Property | `bool HasHeadlessCoordinateOverride { get; }` | — |
 | Property | `bool HasSmoothPanTween { get; }` | — |
 | Property | `bool IsDragging { get; }` | — |
+| Property | `bool IsFollowingTarget { get; }` | — |
 | Property | `bool IsInputBlocked { get; }` | — |
 | Property | `bool IsMouseInWindow { get; }` | — |
 | Property | `float CurrentMinZoom { get; }` | — |
@@ -1034,11 +1077,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float TargetZoom { get; }` | — |
 | Property | `float ZoomSpeedScale { get; }` | — |
 | Property | `GodotTopDownCameraOptions Options { get; set; }` | — |
+| Property | `Node2D? FollowTargetNode { get; }` | — |
 | Property | `Rect2 WorldBounds { get; }` | — |
+| Property | `Vector2? FollowTargetWorldPosition { get; }` | — |
+| Property | `Vector2? InjectedMousePosition { get; }` | — |
+| Property | `Vector2? InjectedViewportSize { get; }` | — |
 | Method | `bool IsModifierSuppressed(CameraInputModifiers activeModifiers, CameraInputModifiers globalSuppressModifiers, CameraInputModifiers actionSuppressModifiers)` | — |
 | Method | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | — |
 | Method | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | — |
 | Method | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | — |
+| Method | `bool TryResolveEffectiveMousePosition(bool hasLiveViewport, Vector2 liveMousePosition, Vector2? injectedMousePosition, out Vector2 resolvedMousePosition)` | — |
 | Method | `CameraInputModifiers CombineModifiers(bool ctrlPressed, bool altPressed, bool shiftPressed, bool metaPressed)` | — |
 | Method | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | — |
 | Method | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | — |
@@ -1048,10 +1096,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `TopDownCameraProbeSnapshot CaptureProbeSnapshot()` | — |
 | Method | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | — |
 | Method | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds, bool hasActiveSmoothPanTween)` | — |
+| Method | `ValueTuple<Vector2, float, float, bool> StepDeterministicFrameWithFollowAndHud(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, Vector2? followTargetWorld, Vector2? injectedViewportSize, Vector2? injectedMousePosition, bool isInputBlocked, bool edgePanEnabled)` | — |
 | Method | `ValueTuple<Vector2, float, float, float> StepDeterministicFrame(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, CameraInputModifiers activeModifiers, bool isInputBlocked, bool isTextInputFocused, float panSpeedScale, float edgePanCooldownRemaining)` | — |
 | Method | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | — |
+| Method | `Vector2 ClampPositionWithHudMargins(Vector2 position, Rect2 worldBounds, float paddingPx, float zoom, float marginLeftPx, float marginTopPx, float marginRightPx, float marginBottomPx)` | — |
 | Method | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | — |
 | Method | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | — |
+| Method | `Vector2 ComputeHudCompensatedCameraPosition(Vector2 focusWorld, float zoom, float marginLeftPx, float marginTopPx, float marginRightPx, float marginBottomPx)` | — |
+| Method | `Vector2 ResolveEffectiveViewportSize(Vector2 liveViewportSize, Vector2? injectedViewportSize)` | — |
+| Method | `Vector2 StepFollowPosition(Vector2 currentPosition, Vector2 targetPosition, float smoothSpeed, float deadzonePx, float deltaSeconds)` | — |
 | Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
@@ -1061,18 +1114,27 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void _UnhandledInput(InputEvent event)` | Inherited documentation. |
 | Method | `void ApplyShake(Vector2 offset, float rotationRadians)` | — |
 | Method | `void ApplyShakeOffset(Vector2 offset)` | — |
+| Method | `void CancelDrag()` | — |
 | Method | `void CancelSmoothPan()` | — |
 | Method | `void CenterAtWorld(Vector2 worldPos)` | — |
 | Method | `void CenterAtWorld(Vector2 worldPos, float edgePanCooldownSeconds)` | — |
+| Method | `void CenterAtWorldWithHudCompensation(Vector2 focusWorld, float edgePanCooldownSeconds)` | — |
+| Method | `void ClearFollowTarget()` | — |
+| Method | `void ClearHeadlessCoordinateOverride()` | — |
 | Method | `void FrameMap(Rect2 worldBounds, Vector2 focusWorld, float? initialZoom)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SetCameraImmediate(Vector2 worldPos, float zoom)` | — |
+| Method | `void SetFollowTarget(Node2D? target, Vector2 offset)` | — |
+| Method | `void SetFollowWorldPosition(Vector2? worldPosition, Vector2 offset)` | — |
+| Method | `void SetHeadlessCoordinateOverride(Vector2? viewportSize, Vector2? mousePosition)` | — |
+| Method | `void SetHudMargins(float leftPx, float topPx, float rightPx, float bottomPx)` | — |
 | Method | `void SetInputBlocked(bool blocked)` | — |
 | Method | `void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport)` | — |
 | Method | `void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)` | — |
 | Method | `void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)` | — |
 | Method | `void SmoothPanToWorld(Vector2 worldPos, float durationSeconds)` | — |
+| Method | `void SmoothPanToWorldWithHudCompensation(Vector2 focusWorld, float durationSeconds)` | — |
 | Method | `void TriggerEdgePanCooldown(float cooldownSeconds)` | — |
 | Method | `void UpdateWorldBounds(Rect2 worldBounds)` | — |
 
@@ -1107,18 +1169,26 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ApplyShake` | Cached name for the 'ApplyShake' method. |
 | Field | `static readonly StringName ApplyShakeOffset` | Cached name for the 'ApplyShakeOffset' method. |
 | Field | `static readonly StringName BindWindow` | Cached name for the 'BindWindow' method. |
+| Field | `static readonly StringName CancelDrag` | Cached name for the 'CancelDrag' method. |
 | Field | `static readonly StringName CancelSmoothPan` | Cached name for the 'CancelSmoothPan' method. |
 | Field | `static readonly StringName CenterAtWorld` | Cached name for the 'CenterAtWorld' method. |
+| Field | `static readonly StringName CenterAtWorldWithHudCompensation` | Cached name for the 'CenterAtWorldWithHudCompensation' method. |
 | Field | `static readonly StringName ClampDeltaSeconds` | Cached name for the 'ClampDeltaSeconds' method. |
 | Field | `static readonly StringName ClampPosition` | Cached name for the 'ClampPosition' method. |
+| Field | `static readonly StringName ClampPositionWithHudMargins` | Cached name for the 'ClampPositionWithHudMargins' method. |
 | Field | `static readonly StringName ClampToBounds` | Cached name for the 'ClampToBounds' method. |
 | Field | `static readonly StringName ClearDragState` | Cached name for the 'ClearDragState' method. |
+| Field | `static readonly StringName ClearFollowTarget` | Cached name for the 'ClearFollowTarget' method. |
+| Field | `static readonly StringName ClearHeadlessCoordinateOverride` | Cached name for the 'ClearHeadlessCoordinateOverride' method. |
 | Field | `static readonly StringName CombineModifiers` | Cached name for the 'CombineModifiers' method. |
 | Field | `static readonly StringName ComputeCursorAnchoredZoomPosition` | Cached name for the 'ComputeCursorAnchoredZoomPosition' method. |
 | Field | `static readonly StringName ComputeEdgePanVector` | Cached name for the 'ComputeEdgePanVector' method. |
+| Field | `static readonly StringName ComputeHudCompensatedCameraPosition` | Cached name for the 'ComputeHudCompensatedCameraPosition' method. |
 | Field | `static readonly StringName ComputePostJumpCooldownRemaining` | Cached name for the 'ComputePostJumpCooldownRemaining' method. |
 | Field | `static readonly StringName GetCachedActionName` | Cached name for the 'GetCachedActionName' method. |
+| Field | `static readonly StringName GetEffectiveViewportSize` | Cached name for the 'GetEffectiveViewportSize' method. |
 | Field | `static readonly StringName GetVisibleWorldRect` | Cached name for the 'GetVisibleWorldRect' method. |
+| Field | `static readonly StringName HandleManualPanFollowCancellation` | Cached name for the 'HandleManualPanFollowCancellation' method. |
 | Field | `static readonly StringName HandleMouseButton` | Cached name for the 'HandleMouseButton' method. |
 | Field | `static readonly StringName HandleMouseMotion` | Cached name for the 'HandleMouseMotion' method. |
 | Field | `static readonly StringName IsExternallySuppressed` | Cached name for the 'IsExternallySuppressed' method. |
@@ -1133,7 +1203,10 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ReadCurrentKeyboardModifiers` | Cached name for the 'ReadCurrentKeyboardModifiers' method. |
 | Field | `static readonly StringName ReadEventModifiers` | Cached name for the 'ReadEventModifiers' method. |
 | Field | `static readonly StringName ReconcileStickyDragState` | Cached name for the 'ReconcileStickyDragState' method. |
+| Field | `static readonly StringName SanitizeMarginPx` | Cached name for the 'SanitizeMarginPx' method. |
 | Field | `static readonly StringName SetCameraImmediate` | Cached name for the 'SetCameraImmediate' method. |
+| Field | `static readonly StringName SetFollowTarget` | Cached name for the 'SetFollowTarget' method. |
+| Field | `static readonly StringName SetHudMargins` | Cached name for the 'SetHudMargins' method. |
 | Field | `static readonly StringName SetInputBlocked` | Cached name for the 'SetInputBlocked' method. |
 | Field | `static readonly StringName SetProbeWindowState` | Cached name for the 'SetProbeWindowState' method. |
 | Field | `static readonly StringName SetSpeedScales` | Cached name for the 'SetSpeedScales' method. |
@@ -1144,12 +1217,15 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ShouldSuppressSmoothZoom` | Cached name for the 'ShouldSuppressSmoothZoom' method. |
 | Field | `static readonly StringName SmoothMoveAndZoom` | Cached name for the 'SmoothMoveAndZoom' method. |
 | Field | `static readonly StringName SmoothPanToWorld` | Cached name for the 'SmoothPanToWorld' method. |
+| Field | `static readonly StringName SmoothPanToWorldWithHudCompensation` | Cached name for the 'SmoothPanToWorldWithHudCompensation' method. |
 | Field | `static readonly StringName StepExponentialZoom` | Cached name for the 'StepExponentialZoom' method. |
+| Field | `static readonly StringName StepFollowPosition` | Cached name for the 'StepFollowPosition' method. |
 | Field | `static readonly StringName SyncTargetZoom` | Cached name for the 'SyncTargetZoom' method. |
 | Field | `static readonly StringName TriggerEdgePanCooldown` | Cached name for the 'TriggerEdgePanCooldown' method. |
 | Field | `static readonly StringName UnbindWindow` | Cached name for the 'UnbindWindow' method. |
 | Field | `static readonly StringName UpdateEdgePan` | Cached name for the 'UpdateEdgePan' method. |
 | Field | `static readonly StringName UpdateSmoothZoom` | Cached name for the 'UpdateSmoothZoom' method. |
+| Field | `static readonly StringName UpdateTargetFollow` | Cached name for the 'UpdateTargetFollow' method. |
 | Field | `static readonly StringName UpdateWorldBounds` | Cached name for the 'UpdateWorldBounds' method. |
 
 ### `GodotTopDownCamera2D.PropertyName` {#type-gframework-godot-camera-godottopdowncamera2d-propertyname}
@@ -1166,6 +1242,8 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _edgePanEnabled` | Cached name for the '_edgePanEnabled' field. |
 | Field | `static readonly StringName _edgePanHoldTime` | Cached name for the '_edgePanHoldTime' field. |
 | Field | `static readonly StringName _edgePanSuppressed` | Cached name for the '_edgePanSuppressed' field. |
+| Field | `static readonly StringName _followOffset` | Cached name for the '_followOffset' field. |
+| Field | `static readonly StringName _followTargetNode` | Cached name for the '_followTargetNode' field. |
 | Field | `static readonly StringName _hasMouseMovedInViewport` | Cached name for the '_hasMouseMovedInViewport' field. |
 | Field | `static readonly StringName _hasTargetZoom` | Cached name for the '_hasTargetZoom' field. |
 | Field | `static readonly StringName _inputBlocked` | Cached name for the '_inputBlocked' field. |
@@ -1188,8 +1266,11 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName EdgePanEnabled` | Cached name for the 'EdgePanEnabled' property. |
 | Field | `static readonly StringName EdgePanHoldTime` | Cached name for the 'EdgePanHoldTime' property. |
 | Field | `static readonly StringName EdgePanSuppressed` | Cached name for the 'EdgePanSuppressed' property. |
+| Field | `static readonly StringName FollowTargetNode` | Cached name for the 'FollowTargetNode' property. |
+| Field | `static readonly StringName HasHeadlessCoordinateOverride` | Cached name for the 'HasHeadlessCoordinateOverride' property. |
 | Field | `static readonly StringName HasSmoothPanTween` | Cached name for the 'HasSmoothPanTween' property. |
 | Field | `static readonly StringName IsDragging` | Cached name for the 'IsDragging' property. |
+| Field | `static readonly StringName IsFollowingTarget` | Cached name for the 'IsFollowingTarget' property. |
 | Field | `static readonly StringName IsInputBlocked` | Cached name for the 'IsInputBlocked' property. |
 | Field | `static readonly StringName IsMouseInWindow` | Cached name for the 'IsMouseInWindow' property. |
 | Field | `static readonly StringName PanSpeedScale` | Cached name for the 'PanSpeedScale' property. |
@@ -1214,6 +1295,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotTopDownCameraOptions()` | — |
+| Property | `bool CancelFollowOnManualPan { get; set; }` | — |
 | Property | `bool IgnoreWheelOverGui { get; set; }` | — |
 | Property | `bool SmoothZoomEnabled { get; set; }` | — |
 | Property | `bool SuppressEdgePanOverGui { get; set; }` | — |
@@ -1230,6 +1312,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float EdgePanMarginPx { get; set; }` | — |
 | Property | `float EdgePanRampSeconds { get; set; }` | — |
 | Property | `float EdgePanSpeed { get; set; }` | — |
+| Property | `float FollowDeadzonePx { get; set; }` | — |
+| Property | `float FollowSmoothSpeed { get; set; }` | — |
+| Property | `float HudMarginBottomPx { get; set; }` | — |
+| Property | `float HudMarginLeftPx { get; set; }` | — |
+| Property | `float HudMarginRightPx { get; set; }` | — |
+| Property | `float HudMarginTopPx { get; set; }` | — |
 | Property | `float KeyboardPanSpeed { get; set; }` | — |
 | Property | `float MaxDeltaSeconds { get; set; }` | — |
 | Property | `float MaxZoom { get; set; }` | — |

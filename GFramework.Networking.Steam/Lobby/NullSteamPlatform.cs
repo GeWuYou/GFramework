@@ -10,6 +10,7 @@ using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
+using GFramework.Networking.Steam.Ugc;
 
 namespace GFramework.Networking.Steam.Lobby;
 
@@ -66,6 +67,9 @@ public sealed class NullSteamPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public ISteamLeaderboardClient Leaderboards => NullSteamLeaderboardClient.Instance;
+
+    /// <inheritdoc />
+    public ISteamUgcClient Ugc => NullSteamUgcClient.Instance;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested

@@ -58,8 +58,8 @@ def _write_pcm16_wav(
 
 
 class VersionAndPluginRuleTests(unittest.TestCase):
-    def test_version_is_2_4_0(self) -> None:
-        self.assertEqual(__version__, "2.4.1")
+    def test_version_is_2_5_0(self) -> None:
+        self.assertEqual(__version__, "2.5.0")
 
     def test_ui_chrome_gate_register_and_extra_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

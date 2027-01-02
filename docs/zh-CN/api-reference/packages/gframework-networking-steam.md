@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Networking.Steam` |
 | 程序集 | `GFramework.Networking.Steam` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 6 |
-| 已记录类型数 | 57 |
+| 命名空间数 | 7 |
+| 已记录类型数 | 68 |
 
 ## 命名空间索引 {#namespaces}
 
@@ -27,6 +27,7 @@ generated: true
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
 | [`GFramework.Networking.Steam.Storage`](#ns-gframework-networking-steam-storage) | 7 |
 | [`GFramework.Networking.Steam.Transport`](#ns-gframework-networking-steam-transport) | 11 |
+| [`GFramework.Networking.Steam.Ugc`](#ns-gframework-networking-steam-ugc) | 11 |
 
 ## `GFramework.Networking.Steam.Leaderboards` {#ns-gframework-networking-steam-leaderboards}
 
@@ -248,6 +249,7 @@ generated: true
 | 属性 | `bool IsMockMode { get; }` | 获取当前是否运行在显式激活的本地回环模拟模式。 |
 | 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 获取当前平台关联的 Steam 排行榜客户端入口（默认回退为空实现以保持 4.x 向后兼容）。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 获取当前平台关联的 Steam Cloud（Remote Storage）底层存储访问入口。 |
+| 属性 | `ISteamUgcClient Ugc { get; }` | 获取当前平台关联的 Steam Workshop / UGC 客户端入口（默认回退为空实现以保持向后兼容）。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 获取描述当前可用性或离线降级原因的结构化本地化提示。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 获取最近一次初始化失败的结构化分类。 |
 | 属性 | `string DiagnosticsMode { get; }` | 获取简短诊断模式标识（`native`、`mock` 或 `disabled`）。 |
@@ -309,6 +311,7 @@ generated: true
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ISteamUgcClient Ugc { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string DiagnosticsMode { get; }` | 继承自基类或接口文档。 |
@@ -627,6 +630,7 @@ Steam 联机大厅的可见性策略。
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ISteamUgcClient Ugc { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string DiagnosticsMode { get; }` | 继承自基类或接口文档。 |
@@ -718,7 +722,9 @@ Steam 联机大厅的可见性策略。
 | 属性 | `IReadOnlySet<string> SyncedAchievements { get; }` | 获取本地已记录同步的 Steam 成就 API 名称集合，供自动化测试断言。 |
 | 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ISteamUgcClient Ugc { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
+| 属性 | `LoopbackDirectoryUgcClient MockUgc { get; }` | 获取可预置条目与内容文件的本地目录回环 UGC 模拟实例，供自动化测试断言。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string DiagnosticsMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string InitFailureDetail { get; }` | 继承自基类或接口文档。 |
@@ -1042,11 +1048,13 @@ Steam 联机大厅的可见性策略。
 | 属性 | `string EndpointAddress { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool JoinHost(ulong hostSteamId, int virtualPort)` | 作为客机向目标房主的 64 位 SteamID 发起对等连接。 返回：连接请求成功提交返回 `true`。 |
 | 方法 | `bool StartHost(ulong localSteamId, int maxClients, int virtualPort)` | 启动房主监听，接受来自远端 Steam 对等体的入站连接。 返回：监听创建成功返回 `true`。 |
+| 方法 | `bool TryCapturePeerDiagnostics(int peerId, out PeerTransportDiagnosticsSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetPeerDiagnostics(int peerId, out SteamConnectionDiagnostics diagnostics)` | 尝试获取指定对等体底层 SDR 连接的实时发送队列积压、延迟与吞吐诊断快照。 返回：成功获取实时诊断信息返回 `true`；否则返回 `false`。 |
 | 方法 | `bool TryGetPeerSteamId(int peerId, out ulong steamId)` | 尝试获取指定已连接对等体关联的 64 位 SteamID。 返回：目标对等体当前处于已连接状态且存在非零 SteamID 记录时返回 `true`；否则返回 `false`。 |
 | 方法 | `bool TryReconnect()` | 继承自基类或接口文档。 |
 | 方法 | `PeerSendResult TryBroadcast(TEnvelope envelope, ICollection<PeerSendOutcome> outcomes, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `PeerSendResult TrySend(TEnvelope envelope, int targetPeerId, bool reliable)` | 继承自基类或接口文档。 |
+| 方法 | `PeerTransportDiagnosticsSnapshot CaptureTransportDiagnostics()` | 继承自基类或接口文档。 |
 | 方法 | `void Close()` | 仅关闭当前活跃套接字，保留客机重连目标与 Steam 房间归属；永久退房与后端释放由 `SteamPeerTransport<T>.Dispose()` 负责。 |
 | 方法 | `void DisconnectPeer(int peerId, bool force)` | 继承自基类或接口文档。 |
 | 方法 | `void DisconnectPeerAfterFlush(int peerId)` | 继承自基类或接口文档。 |
@@ -1086,6 +1094,7 @@ Steam 联机大厅的可见性策略。
 | 属性 | `LocalizedMessage ConnectTimeoutDetail { get; init; }` | 获取或初始化客户端建连超时时的默认结构化本地化说明。 |
 | 属性 | `LocalizedMessage HostDisconnectedDetail { get; init; }` | 获取或初始化客户端已连入后与主机断开时的默认结构化本地化说明。 |
 | 属性 | `LocalizedMessage PeerDisconnectedDetail { get; init; }` | 获取或初始化主机检测到远程对等体断开时的默认结构化本地化说明。 |
+| 属性 | `TimeProvider? TimeProvider { get; init; }` | 获取或初始化用于记录诊断时间戳（最近心跳与最近收包时间）的可选时钟提供器； 默认 `null` 表示使用 `TimeProvider.System`。 |
 
 ### `SteamRelayNetworkAvailability` {#type-gframework-networking-steam-transport-steamrelaynetworkavailability}
 
@@ -1200,3 +1209,207 @@ Steam 联机大厅的可见性策略。
 | 方法 | `void ReceiveMessages(uint connection, int maxMessages, Action<byte[]> onPayload)` | 继承自基类或接口文档。 |
 | 字段 | `const int DefaultMaxMessageSizeBytes` | 单条入站原生消息允许拷贝到托管堆的默认最大字节数（1 MiB）。 |
 | 字段 | `const int DefaultMaxMessagesPerReceive` | 单次 `SteamworksSocketsBackend.ReceiveMessages(uint, Action<byte[]>)` 轮询默认允许提取的最大原生报文条数。 |
+
+## `GFramework.Networking.Steam.Ugc` {#ns-gframework-networking-steam-ugc}
+
+### `ISteamUgcClient` {#type-gframework-networking-steam-ugc-isteamugcclient}
+
+`public interface ISteamUgcClient`
+
+引擎无关的 Steam Workshop / UGC 客户端契约：封装已订阅条目列表、安装信息查询、条目详情查询、 订阅/退订、下载以及安全的内容目录枚举与文件读取能力。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsAvailable { get; }` | 获取当前 UGC 客户端后端是否可用。 |
+| 方法 | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | 尝试查询指定工坊条目的本地安装目录、磁盘占用与时间戳快照。 返回：条目已安装且成功读取安装目录信息时返回 `true`；否则返回 `false`。 |
+| 方法 | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | 枚举已安装工坊条目内容目录下的相对文件路径列表（使用正斜杠分隔），并校验子目录无路径穿越。 返回：按序排列的条目内相对路径只读列表；不可用、未安装、子目录非法或不存在时返回空列表。 |
+| 方法 | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | 获取当前用户已订阅的 64 位工坊条目 ID 列表；平台不可用时返回空列表。 返回：按确定性顺序排列的已订阅条目 ID 只读列表。 |
+| 方法 | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | 安全读取已安装工坊条目内容目录内指定相对路径文件的原始字节，并拒绝任何路径穿越或符号链接越界。 返回：包含读取字节或结构化失败分类的读取结果。 |
+| 方法 | `SteamUgcItemState GetItemState(ulong publishedFileId)` | 获取指定工坊条目当前的按位状态标志；平台不可用或条目 ID 为 0 时返回 `SteamUgcItemState.None`。 返回：条目的按位状态标志。 |
+| 方法 | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | 触发并异步等待指定 Steam Workshop 条目的内容下载完成。 返回：包含下载结果与结构化失败分类的异步任务。 |
+| 方法 | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 异步订阅指定 Steam Workshop 条目。 返回：包含订阅结果与结构化失败分类的异步任务。 |
+| 方法 | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 异步取消订阅指定 Steam Workshop 条目。 返回：包含退订结果与结构化失败分类的异步任务。 |
+| 方法 | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | 按 64 位工坊条目 ID 列表异步查询条目元数据详情。 返回：包含查询结果与结构化失败分类的异步任务。 |
+
+### `LoopbackDirectoryUgcClient` {#type-gframework-networking-steam-ugc-loopbackdirectoryugcclient}
+
+`public sealed class LoopbackDirectoryUgcClient`
+
+基于本地目录的零 Steam 依赖 `ISteamUgcClient` 测试与离线模拟实现。
+
+> 每个工坊条目映射到 `<RootDirectory>/<PublishedFileId>/` 子目录，支持通过 `LoopbackDirectoryUgcClient.SeedItem(ulong, string, string, IReadOnlyDictionary<string, byte[]>, IReadOnlyList<string>, bool, bool, bool, ulong?)` 预置内容或在磁盘上直接准备条目文件夹，并在全部路径枚举与文件读取操作中严格校验路径穿越与符号链接越界。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `LoopbackDirectoryUgcClient(string rootDirectory, Func<bool>? availabilityProbe, ulong defaultOwnerSteamId)` | 使用指定根目录创建本地目录回环 UGC 客户端实例。 |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 属性 | `string RootDirectory { get; }` | 获取本地回环 UGC 根目录的绝对路径。 |
+| 方法 | `bool SetItemLocallyDisabled(ulong publishedFileId, bool disabled)` | 设置指定本地回环条目的本地禁用状态（用于测试 `LoopbackDirectoryUgcClient.GetSubscribedItemIds(bool)` 的过滤行为）。 返回：条目存在并更新成功返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcItemState GetItemState(ulong publishedFileId)` | 继承自基类或接口文档。 |
+| 方法 | `string SeedItem(ulong publishedFileId, string title, string description, IReadOnlyDictionary<string, byte[]>? files, IReadOnlyList<string>? tags, bool subscribed, bool installed, bool disabledLocally, ulong? ownerSteamId)` | 在本地目录中预置或更新一个模拟工坊条目及其内容文件，供自动化测试或离线开发使用。 返回：预置条目的本地目录绝对路径。 |
+| 方法 | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+
+### `NullSteamUgcClient` {#type-gframework-networking-steam-ugc-nullsteamugcclient}
+
+`public sealed class NullSteamUgcClient`
+
+禁用或非 Steam 环境下使用的空操作 `ISteamUgcClient` 实现。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 属性 | `NullSteamUgcClient Instance { get; }` | 获取全局共享的空 UGC 客户端单例。 |
+| 方法 | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcItemState GetItemState(ulong publishedFileId)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+
+### `SteamUgcContentReadResult` {#type-gframework-networking-steam-ugc-steamugccontentreadresult}
+
+`public sealed class SteamUgcContentReadResult`
+
+封装从已安装 Steam Workshop / UGC 条目内容目录读取单个文件的结构化结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamUgcContentReadResult(bool Success, ulong PublishedFileId, string RelativePath, byte[]? Content, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | 封装从已安装 Steam Workshop / UGC 条目内容目录读取单个文件的结构化结果。 |
+| 属性 | `bool Success { get; init; }` | 读取成功时为 `true`；路径非法、未安装、缺失或发生 I/O 错误时为 `false`。 |
+| 属性 | `byte[]? Content { get; init; }` | 读取成功的原始字节内容；失败时为 `null`。 |
+| 属性 | `SteamUgcFailureKind FailureKind { get; init; }` | 失败时的结构化分类；成功时为 `SteamUgcFailureKind.None`。 |
+| 属性 | `string RelativePath { get; init; }` | 规范化或请求的条目内相对路径。 |
+| 属性 | `string? ErrorMessage { get; init; }` | 可选诊断错误信息；成功时为 `null`。 |
+| 属性 | `ulong PublishedFileId { get; init; }` | 目标 64 位工坊条目唯一标识。 |
+
+### `SteamUgcFailureKind` {#type-gframework-networking-steam-ugc-steamugcfailurekind}
+
+`public enum SteamUgcFailureKind`
+
+表示 Steam Workshop / UGC 操作的结构化失败分类，供调用方按类型区分离线、缺失、未安装、路径非法或超时等错误。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `AccessDenied` | 无权限访问指定工坊条目或本地目录。 |
+| 字段 | `Cancelled` | 操作被外部取消令牌或平台关闭流程取消。 |
+| 字段 | `InvalidRequest` | 请求参数非法（例如条目 ID 为 0、空查询列表或包含非法路径穿越片段）。 |
+| 字段 | `IoFailure` | Steamworks 远端或本地文件系统发生 I/O 错误。 |
+| 字段 | `None` | 操作成功，无失败原因。 |
+| 字段 | `NotFound` | 指定的工坊条目或条目内文件不存在。 |
+| 字段 | `NotInstalled` | 指定的工坊条目尚未下载或安装到本地目录。 |
+| 字段 | `Timeout` | 等待 Steamworks 异步回调超出操作时限。 |
+| 字段 | `Unavailable` | Steam UGC 服务当前不可用或平台尚未初始化。 |
+| 字段 | `Unknown` | 未归类的其他错误。 |
+
+### `SteamUgcItemDetails` {#type-gframework-networking-steam-ugc-steamugcitemdetails}
+
+`public sealed class SteamUgcItemDetails`
+
+封装单个 Steam Workshop / UGC 条目的不可变元数据与本地状态详情。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamUgcItemDetails(ulong PublishedFileId, string Title, string Description, ulong OwnerSteamId, IReadOnlyList<string> Tags, DateTimeOffset? CreatedAtUtc, DateTimeOffset? UpdatedAtUtc, ulong TotalFileSizeBytes, SteamUgcItemState State, string? InstallDirectory)` | 封装单个 Steam Workshop / UGC 条目的不可变元数据与本地状态详情。 |
+| 属性 | `DateTimeOffset? CreatedAtUtc { get; init; }` | 条目创建 UTC 时间；未知时为 `null`。 |
+| 属性 | `DateTimeOffset? UpdatedAtUtc { get; init; }` | 条目最后更新 UTC 时间；未知时为 `null`。 |
+| 属性 | `IReadOnlyList<string> Tags { get; init; }` | 条目关联的标签只读列表。 |
+| 属性 | `SteamUgcItemState State { get; init; }` | 条目当前的按位状态标志。 |
+| 属性 | `string Description { get; init; }` | 条目描述正文。 |
+| 属性 | `string Title { get; init; }` | 条目标题。 |
+| 属性 | `string? InstallDirectory { get; init; }` | 条目本地安装目录绝对路径；未安装时为 `null`。 |
+| 属性 | `ulong OwnerSteamId { get; init; }` | 条目作者的 64 位 SteamID。 |
+| 属性 | `ulong PublishedFileId { get; init; }` | 64 位工坊条目唯一标识。 |
+| 属性 | `ulong TotalFileSizeBytes { get; init; }` | 条目内容总字节大小。 |
+
+### `SteamUgcItemInstallInfo` {#type-gframework-networking-steam-ugc-steamugciteminstallinfo}
+
+`public readonly struct SteamUgcItemInstallInfo`
+
+封装单个 Steam Workshop / UGC 条目的本地安装目录、磁盘占用与时间戳快照。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamUgcItemInstallInfo(ulong PublishedFileId, bool IsInstalled, string InstallDirectory, ulong SizeOnDiskBytes, DateTimeOffset? UpdatedAtUtc, SteamUgcItemState State)` | 封装单个 Steam Workshop / UGC 条目的本地安装目录、磁盘占用与时间戳快照。 |
+| 属性 | `bool IsInstalled { get; init; }` | 条目内容是否已完整安装到本地目录。 |
+| 属性 | `DateTimeOffset? UpdatedAtUtc { get; init; }` | 条目最后安装或更新的 UTC 时间戳；未知时为 `null`。 |
+| 属性 | `SteamUgcItemState State { get; init; }` | 条目当前的按位状态标志。 |
+| 属性 | `string InstallDirectory { get; init; }` | 条目内容根目录的本地绝对路径；未安装时为空字符串。 |
+| 属性 | `ulong PublishedFileId { get; init; }` | 64 位工坊条目唯一标识。 |
+| 属性 | `ulong SizeOnDiskBytes { get; init; }` | 条目在本地磁盘上占用的字节数。 |
+
+### `SteamUgcItemState` {#type-gframework-networking-steam-ugc-steamugcitemstate}
+
+`public enum SteamUgcItemState`
+
+表示 Steam Workshop / UGC 条目的按位状态标志，镜像原生 `EItemState` 语义且不向调用方暴露原生类型。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `DisabledLocally` | 条目已在本地被用户禁用。 |
+| 字段 | `Downloading` | 条目内容当前正在下载。 |
+| 字段 | `DownloadPending` | 条目已排队等待下载。 |
+| 字段 | `Installed` | 条目内容已安装到本地磁盘。 |
+| 字段 | `LegacyItem` | 条目为旧版 Steam Cloud / Legacy Workshop 格式。 |
+| 字段 | `NeedsUpdate` | 已安装内容存在可用更新。 |
+| 字段 | `None` | 条目未订阅、未安装且无进行中的下载。 |
+| 字段 | `Subscribed` | 当前用户已订阅该工坊条目。 |
+
+### `SteamUgcOperationResult` {#type-gframework-networking-steam-ugc-steamugcoperationresult}
+
+`public readonly struct SteamUgcOperationResult`
+
+封装单个 Steam Workshop / UGC 订阅、退订或下载操作的结构化结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamUgcOperationResult(bool Success, ulong PublishedFileId, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | 封装单个 Steam Workshop / UGC 订阅、退订或下载操作的结构化结果。 |
+| 属性 | `bool Success { get; init; }` | 操作成功完成时为 `true`；否则为 `false`。 |
+| 属性 | `SteamUgcFailureKind FailureKind { get; init; }` | 失败时的结构化分类；成功时为 `SteamUgcFailureKind.None`。 |
+| 属性 | `string? ErrorMessage { get; init; }` | 可选诊断错误信息；成功时为 `null`。 |
+| 属性 | `ulong PublishedFileId { get; init; }` | 目标 64 位工坊条目唯一标识。 |
+| 方法 | `SteamUgcOperationResult Failed(ulong publishedFileId, SteamUgcFailureKind failureKind, string? errorMessage)` | 创建表示失败的工坊操作结果。 返回：失败结果值对象。 |
+| 方法 | `SteamUgcOperationResult Succeeded(ulong publishedFileId)` | 创建表示成功的工坊操作结果。 返回：成功结果值对象。 |
+
+### `SteamUgcQueryResult` {#type-gframework-networking-steam-ugc-steamugcqueryresult}
+
+`public sealed class SteamUgcQueryResult`
+
+封装一次 Steam Workshop / UGC 条目详情查询的不可变结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamUgcQueryResult(bool Success, IReadOnlyList<SteamUgcItemDetails> Items, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | 封装一次 Steam Workshop / UGC 条目详情查询的不可变结果。 |
+| 属性 | `bool Success { get; init; }` | 查询成功完成时为 `true`；否则为 `false`。 |
+| 属性 | `IReadOnlyList<SteamUgcItemDetails> Items { get; init; }` | 查询返回的不可变条目详情集合；失败时为空列表。 |
+| 属性 | `SteamUgcFailureKind FailureKind { get; init; }` | 失败时的结构化分类；成功时为 `SteamUgcFailureKind.None`。 |
+| 属性 | `string? ErrorMessage { get; init; }` | 可选诊断错误信息；成功时为 `null`。 |
+
+### `SteamworksUgcClient` {#type-gframework-networking-steam-ugc-steamworksugcclient}
+
+`public sealed class SteamworksUgcClient`
+
+生产环境 Steamworks Workshop / UGC 客户端实现（基于 `Steamworks.SteamUGC` 与 `CallResult<T>`）， 通过 `SteamMainThreadDispatcher` 保证原生 Steamworks 调用的主线程亲和性，并在未初始化、无 Steam 运行时、 参数非法或超时时安全返回结构化失败或空结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamworksUgcClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | 创建生产环境 Steamworks UGC 客户端实例。 |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 方法 | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | 继承自基类或接口文档。 |
+| 方法 | `SteamUgcItemState GetItemState(ulong publishedFileId)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |

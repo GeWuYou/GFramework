@@ -10,6 +10,7 @@ using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
+using GFramework.Networking.Steam.Ugc;
 
 namespace GFramework.Networking.Steam.Lobby;
 
@@ -81,6 +82,9 @@ public interface ISteamPlatform : IDisposable
 
     /// <summary>获取当前平台关联的 Steam 排行榜客户端入口（默认回退为空实现以保持 4.x 向后兼容）。</summary>
     ISteamLeaderboardClient Leaderboards => NullSteamLeaderboardClient.Instance;
+
+    /// <summary>获取当前平台关联的 Steam Workshop / UGC 客户端入口（默认回退为空实现以保持向后兼容）。</summary>
+    ISteamUgcClient Ugc => NullSteamUgcClient.Instance;
 
     /// <summary>当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。</summary>
     event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;

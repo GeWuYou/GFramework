@@ -192,6 +192,8 @@ public sealed partial class SteamPeerTransport<TEnvelope>
             return;
         }
 
+        RecordPacketReceivedTelemetry(connection);
+
         if (!_activeDrainEnforceBudget)
         {
             DeliverPacket(_activeDrainSenderPeerId, payload);
@@ -229,6 +231,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
     private void HandleDeferredInboundOverflow(uint connection)
     {
         _deferredInbound.Remove(connection);
+        RemoveConnectionTelemetry(connection);
         if (_isHost)
         {
             if (!_connToPeer.Remove(connection, out var peerId))

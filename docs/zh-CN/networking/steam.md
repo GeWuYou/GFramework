@@ -3,7 +3,7 @@ title: "Steam 联机、大厅与平台能力"
 description: "通过引擎无关的 GeWuYou.GFramework.Networking.Steam 接入 Steamworks SDR 对等传输、大厅成员事件与聊天、Steam Cloud、统计成就、SDR 就绪检测与非破坏性 Rich Presence。"
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
 host: ".NET 10; Godot 4.8 (.NET 10)"
-key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
+key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "IPeerTransportDiagnostics", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "ISteamUgcClient", "SteamworksUgcClient", "LoopbackDirectoryUgcClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
 
@@ -182,7 +182,8 @@ flowchart LR
 - **重连自动顶替旧句柄**：当同一远端 SteamID 在主机还没检测到旧连接超时前就发起重连，主机会在 `maxClients` 满员检查之前，先以原因码 `1004` / `superseded_by_reconnect` 驱逐该 SteamID 的旧待握手或已连接句柄（若已连接会先派发 `PeerDisconnected` 与 `Disconnected`），避免满房会话因旧连接占坑而误报 `1001` / `room_full`。
 - **底层 SDR 参数调优**：通过 `SteamPeerTransportOptions` 按需配置 `SendBufferSizeBytes`、`SendRateMinBytesPerSecond`、`SendRateMaxBytesPerSecond`、`TimeoutInitialMs`、`TimeoutConnectedMs`、`MaxPacketsPerPoll`（默认 `256`）与 `MaxDeferredInboundPacketsPerPeer`（默认 `512`，超出上限断开连接防止入站洪泛）。
 - **实时诊断与 SteamID 反查**：
-  - `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics diagnostics)`：实时读取 `PingMs`、`PendingReliableBytes`、`PendingUnreliableBytes`、`OutBytesPerSecond`、`InBytesPerSecond`、`LocalConnectionQuality`、`RemoteConnectionQuality`；
+  - `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransportDiagnostics`：可通过 `TryCapturePeerDiagnostics(peerId, out PeerTransportDiagnosticsSnapshot)` 与 `CaptureTransportDiagnostics()` 采集引擎无关的 RTT、EWMA 抖动、丢包率、发送队列深度、待发字节、吞吐速率与最近心跳/收包时间；
+  - 原有 `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics diagnostics)` 保持 100% 兼容，继续提供底层 SDR 队列与链路质量原始字段；
   - `TryGetPeerSteamId(peerId, out ulong steamId)`：主机模式传入远端 `peerId`，客机模式传入 `NetworkingConstants.HostPeerId`，获取已连接对等体的非零 64 位 SteamID（未连接、已驱逐或未知对等体返回 `false` 与 `0`）；
   - 发送失败时 `PacketSendFailed` 上报精确错误码（如 `steam_limit_exceeded`），断连时 `Disconnected` / `PeerDisconnected` 的 `TransportErrorCode` 与 `DiagnosticReason` 可直接记入排障日志。
 
@@ -360,6 +361,24 @@ var entries = await platform.Leaderboards.QueryEntriesAsync(
 ```
 
 - **默认实现**：`ISteamPlatform.Leaderboards` 提供默认接口实现（返回 `NullSteamLeaderboardClient.Instance`），自定义 `ISteamPlatform` 实现可按需覆写。
+
+## Steam 创意工坊 / UGC（`ISteamUgcClient`） {#ugc}
+
+通过 `ISteamPlatform.Ugc` 统一访问 Steam 创意工坊订阅列表、安装信息、详情查询与安全内容目录读取：生产环境绑定 `SteamworksUgcClient`，本地回环平台绑定 `LoopbackDirectoryUgcClient`，非 Steam 降级环境回退为 `NullSteamUgcClient`：
+
+- **安全离线降级**：未初始化或无 Steam 运行时环境时，`SteamworksUgcClient` 返回空集合与明确的 `SteamUgcFailureKind.Unavailable` 结构化失败，绝不崩溃。
+- **零 Steam 本地目录回环（`LoopbackDirectoryUgcClient`）**：按 `<RootDirectory>/<PublishedFileId>/` 映射条目，支持 `SeedItem(...)` 与手工目录，并在 `ListContentFiles` / `ReadContentFile` 中严格防御 `..` 路径穿越与符号链接越界。
+
+```csharp
+using GFramework.Networking.Steam.Ugc;
+
+var subscribedIds = platform.Ugc.GetSubscribedItemIds();
+if (subscribedIds.Count > 0 && platform.Ugc.TryGetItemInstallInfo(subscribedIds[0], out var info))
+{
+    var files = platform.Ugc.ListContentFiles(info.PublishedFileId);
+    var manifest = platform.Ugc.ReadContentFile(info.PublishedFileId, "manifest.json");
+}
+```
 
 ## 零 GC 池化二进制编解码器 {#binary-codec}
 

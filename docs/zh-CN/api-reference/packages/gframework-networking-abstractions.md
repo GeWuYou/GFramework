@@ -15,14 +15,14 @@ generated: true
 | 程序集 | `GFramework.Networking.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 2 |
-| 已记录类型数 | 23 |
+| 已记录类型数 | 25 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Networking.Abstractions.Authority`](#ns-gframework-networking-abstractions-authority) | 7 |
-| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 16 |
+| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 18 |
 
 ## `GFramework.Networking.Abstractions.Authority` {#ns-gframework-networking-abstractions-authority}
 
@@ -223,6 +223,19 @@ generated: true
 | 事件 | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | 当单个出站报文因 `IPacketCodec<T>.TryEncode(T, ref byte[], ref string)` 返回 `false` 而编码失败，或被底层传输拒绝发送时触发，避免因报文超限等常见失败直接打断宿主轮询主循环。 |
 | 事件 | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | 当已连接对等体掉线、主机断开、建连失败或建连超时时触发。 |
 
+### `IPeerTransportDiagnostics` {#type-gframework-networking-abstractions-transport-ipeertransportdiagnostics}
+
+`public interface IPeerTransportDiagnostics`
+
+可选的传输层实时诊断能力契约，提供零反射、纯托管的单对等体与传输汇总诊断快照。
+
+> 与 `IPeerConnectionStatus` 相同，轮询驱动的传输实现应在宿主轮询线程上查询本接口， 且不得因诊断查询改变连接生命周期状态或抛出未处理的底层网络异常。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `bool TryCapturePeerDiagnostics(int peerId, out PeerTransportDiagnosticsSnapshot snapshot)` | 尝试捕获指定已连接对等体的实时传输诊断快照。 返回：目标对等体当前在线且成功采集快照时返回 `true`；否则返回 `false`。 |
+| 方法 | `PeerTransportDiagnosticsSnapshot CaptureTransportDiagnostics()` | 捕获当前传输实例的汇总诊断快照：客户端已连接时反映到主机的链路状态，主机已连接时聚合所有在线对等体指标。 返回：表示当前传输状态的诊断快照。 |
+
 ### `NetworkingConstants` {#type-gframework-networking-abstractions-transport-networkingconstants}
 
 `public static class NetworkingConstants`
@@ -378,6 +391,27 @@ generated: true
 | 属性 | `string? Error { get; init; }` | 首条错误码或原因说明；成功时为 `null`。 |
 | 方法 | `PeerSendResult EncodeFailed(string? error)` | 创建编码失败结果。 返回：编码失败的发送结果。 |
 | 方法 | `PeerSendResult NotSent(string? error)` | 获取未激活或无可达目标时的空结果。 |
+
+### `PeerTransportDiagnosticsSnapshot` {#type-gframework-networking-abstractions-transport-peertransportdiagnosticssnapshot}
+
+`public readonly struct PeerTransportDiagnosticsSnapshot`
+
+封装单个对等连接或整个传输实例的纯托管实时诊断快照，用于在游戏循环与监控界面中观测延迟、抖动、丢包、发送队列积压与心跳活跃度。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerTransportDiagnosticsSnapshot(int PeerId, PeerConnectionState ConnectionState, double? RoundTripTimeMs, double? JitterMs, double? PacketLossRatio, int SendQueueDepth, long PendingSendBytes, double OutBytesPerSecond, double InBytesPerSecond, DateTimeOffset? LastHeartbeatUtc, DateTimeOffset? LastPacketReceivedUtc)` | 封装单个对等连接或整个传输实例的纯托管实时诊断快照，用于在游戏循环与监控界面中观测延迟、抖动、丢包、发送队列积压与心跳活跃度。 |
+| 属性 | `DateTimeOffset? LastHeartbeatUtc { get; init; }` | 最近一次观察到心跳或状态保活的 UTC 时间；尚未记录时为 `null`。 |
+| 属性 | `DateTimeOffset? LastPacketReceivedUtc { get; init; }` | 最近一次收到入站报文的 UTC 时间；尚未收包时为 `null`。 |
+| 属性 | `double InBytesPerSecond { get; init; }` | 当前入站吞吐速率（字节/秒，非负）。 |
+| 属性 | `double OutBytesPerSecond { get; init; }` | 当前出站吞吐速率（字节/秒，非负）。 |
+| 属性 | `double? JitterMs { get; init; }` | 估算的往返延迟抖动（毫秒）；尚无足够样本或不可用时为 `null`。 |
+| 属性 | `double? PacketLossRatio { get; init; }` | 估算的丢包率，范围 `[0.0, 1.0]`；不可用时为 `null`。 |
+| 属性 | `double? RoundTripTimeMs { get; init; }` | 测得的往返延迟（毫秒）；底层未提供或尚无样本时为 `null`。 |
+| 属性 | `int PeerId { get; init; }` | 目标对等体标识；客户端到主机连接为 `NetworkingConstants.HostPeerId`，主机侧远端客机为对应对等体标识， 传输级汇总快照或尚未连接时为 `0`。 |
+| 属性 | `int SendQueueDepth { get; init; }` | 当前排队等待发送的出站报文数量（非负；底层仅报告待发字节时为 `0`）。 |
+| 属性 | `long PendingSendBytes { get; init; }` | 当前排队等待发送或等待确认的出站字节数（非负）。 |
+| 属性 | `PeerConnectionState ConnectionState { get; init; }` | 当前观察到的传输连接状态。 |
 
 ### `TransportDisconnectedEventArgs` {#type-gframework-networking-abstractions-transport-transportdisconnectedeventargs}
 

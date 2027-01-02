@@ -54,4 +54,12 @@ public readonly record struct AudioCuePlayRequest(
     {
         get; init;
     }
+
+    /// <summary>
+    ///     可选的调用方诊断或分类标签（例如 <c>"preview"</c>），将随请求保留至帧批派发并写入播放历史记录。
+    /// </summary>
+    public string? Tag
+    {
+        get; init;
+    }
 }

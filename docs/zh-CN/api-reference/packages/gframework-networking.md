@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Networking` |
 | 程序集 | `GFramework.Networking` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 4 |
-| 已记录类型数 | 18 |
+| 命名空间数 | 5 |
+| 已记录类型数 | 30 |
 
 ## 命名空间索引 {#namespaces}
 
@@ -23,6 +23,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Networking.Authority`](#ns-gframework-networking-authority) | 6 |
 | [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 6 |
+| [`GFramework.Networking.Reliability`](#ns-gframework-networking-reliability) | 12 |
 | [`GFramework.Networking.Replication`](#ns-gframework-networking-replication) | 2 |
 | [`GFramework.Networking.Transport`](#ns-gframework-networking-transport) | 4 |
 
@@ -285,6 +286,208 @@ generated: true
 | 方法 | `void WriteZigZag64(long value)` | 对 64 位有符号整数执行 ZigZag 映射后以 LEB128 变长编码写入。 |
 | 字段 | `const int DefaultInitialCapacity` | 默认初始池化缓冲区字节容量。 |
 | 字段 | `const int DefaultMaxCapacity` | 默认单报文最大允许写入字节上限（4 MiB），防止异常载荷导致内存耗尽。 |
+
+## `GFramework.Networking.Reliability` {#ns-gframework-networking-reliability}
+
+### `AutoReconnectDecision` {#type-gframework-networking-reliability-autoreconnectdecision}
+
+`public readonly struct AutoReconnectDecision`
+
+封装 `AutoReconnectPolicy.ScheduleNextAttempt(PeerDisconnectReason?)` 产出的单次重试调度裁决。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AutoReconnectDecision(bool ShouldRetry, int AttemptNumber, TimeSpan Delay, AutoReconnectState State)` | 封装 `AutoReconnectPolicy.ScheduleNextAttempt(PeerDisconnectReason?)` 产出的单次重试调度裁决。 |
+| 属性 | `AutoReconnectState State { get; init; }` | 调度后的策略状态。 |
+| 属性 | `bool ShouldRetry { get; init; }` | 允许继续自动重连时为 `true`；已停止、已耗尽或断连不可恢复时为 `false`。 |
+| 属性 | `int AttemptNumber { get; init; }` | 本次调度对应的 1 起始重试编号；拒绝重试时为当前累计重试次数。 |
+| 属性 | `TimeSpan Delay { get; init; }` | 本次需等待的退避延迟（已包含抖动与上限钳位）；拒绝重试时为 `TimeSpan.Zero`。 |
+
+### `AutoReconnectPolicy` {#type-gframework-networking-reliability-autoreconnectpolicy}
+
+`public sealed class AutoReconnectPolicy`
+
+实现指数退避、可注入确定性抖动、最大重试上限与稳定在线冷却重置的自动重连策略状态机。
+
+> 本类型仅负责退避与重试预算决策，不直接操作套接字或自动发起网络调用；建议与 `PeerReconnectCoordinator` 组合使用以协调底层建连与快照恢复阶段。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AutoReconnectPolicy(AutoReconnectPolicyOptions? options, Func<double>? jitterProvider, TimeProvider? timeProvider)` | 使用指定配置、可选确定性抖动源与可选时钟提供器创建自动重连策略实例。 |
+| 属性 | `AutoReconnectState State { get; }` | 获取当前自动重连状态。 |
+| 属性 | `int AttemptCount { get; }` | 获取当前周期内已调度的累计重试次数。 |
+| 属性 | `int RemainingAttempts { get; }` | 获取当前周期内剩余允许的重试次数。 |
+| 属性 | `TimeSpan RemainingBackoff { get; }` | 获取当前退避窗口剩余等待时长；非 `AutoReconnectState.WaitingBackoff` 状态时为 `TimeSpan.Zero`。 |
+| 属性 | `TimeSpan? CurrentDelay { get; }` | 获取最近一次调度生成的退避延迟；尚未调度或已重置时为 `null`。 |
+| 方法 | `AutoReconnectDecision ScheduleNextAttempt(PeerDisconnectReason? reason)` | 按当前状态与可选断连原因调度下一次自动重连。 返回：包含是否继续重试、尝试编号、本次退避时长与新状态的裁决。 |
+| 方法 | `bool Advance(double deltaSeconds)` | 以秒数推进退避倒计时；仅在本次调用恰好将状态从 `AutoReconnectState.WaitingBackoff` 推进至 `AutoReconnectState.Attempting` 时返回 `true`。 返回：退避刚到期并允许发起重连时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool Advance(TimeSpan delta)` | 推进退避倒计时；仅在本次调用恰好将状态从 `AutoReconnectState.WaitingBackoff` 推进至 `AutoReconnectState.Attempting` 时返回 `true`。 返回：退避刚到期并允许发起重连时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryResetCooldownIfStable()` | 基于单调时钟检查连接稳定在线时长是否已达到冷却重置阈值；达到后自动清零重试计数与当前退避记录。 返回：本次调用触发了冷却重置时返回 `true`；否则返回 `false`。 |
+| 方法 | `void NotifyConnected()` | 通知策略底层连接已恢复；若配置的稳定重置时长为 0 则立即清零重试计数，否则开始稳定在线冷却计时。 |
+| 方法 | `void Reset()` | 完全重置策略状态、重试计数与计时器，恢复到初始 `AutoReconnectState.Idle` 状态。 |
+| 方法 | `void Stop()` | 主动停止后续自动重连调度，直至显式调用 `AutoReconnectPolicy.Reset()`。 |
+
+### `AutoReconnectPolicyOptions` {#type-gframework-networking-reliability-autoreconnectpolicyoptions}
+
+`public sealed class AutoReconnectPolicyOptions`
+
+配置 `AutoReconnectPolicy` 的指数退避、抖动比例、最大重试次数与稳定连接冷却重置时长。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `AutoReconnectPolicyOptions()` | — |
+| 属性 | `double BackoffMultiplier { get; init; }` | 获取或初始化每次失败后的指数退避倍率（必须为有限值且大于等于 1.0，默认 2.0）。 |
+| 属性 | `double JitterRatio { get; init; }` | 获取或初始化对称抖动比例（必须在 `[0.0, 1.0]` 范围内，默认 0.2，表示在 `±20%` 范围内抖动并钳位到 `[0, MaxDelay]`）。 |
+| 属性 | `int MaxAttempts { get; init; }` | 获取或初始化连续失败允许的最大重连次数（必须大于等于 0，默认 5；设为 0 表示禁用自动重连）。 |
+| 属性 | `TimeSpan BaseDelay { get; init; }` | 获取或初始化首次重连的基础退避延迟（必须大于 `TimeSpan.Zero`，默认 1 秒）。 |
+| 属性 | `TimeSpan MaxDelay { get; init; }` | 获取或初始化单次退避延迟上限（必须大于等于 `AutoReconnectPolicyOptions.BaseDelay`，默认 30 秒）。 |
+| 属性 | `TimeSpan StableConnectionResetDuration { get; init; }` | 获取或初始化重连成功后持续稳定在线多长时间即自动清零重试计数与退避阶梯（必须大于等于 `TimeSpan.Zero`，默认 30 秒）。 |
+
+### `AutoReconnectState` {#type-gframework-networking-reliability-autoreconnectstate}
+
+`public enum AutoReconnectState`
+
+表示 `AutoReconnectPolicy` 当前所处的自动重连状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Attempting` | 退避已到期，等待调用方执行本次重连并反馈成功或再次失败。 |
+| 字段 | `Exhausted` | 已耗尽允许的最大重试次数，不再调度后续重连。 |
+| 字段 | `Idle` | 未处于退避或尝试状态（例如已连接或尚未调度重连）。 |
+| 字段 | `Stopped` | 因主动停止或不可恢复断连而终止自动重连，直至显式重置。 |
+| 字段 | `WaitingBackoff` | 正在等待本次退避倒计时到期。 |
+
+### `BackpressureAction` {#type-gframework-networking-reliability-backpressureaction}
+
+`public enum BackpressureAction`
+
+表示基于发送队列与待发字节水位产出的背压可控降级建议。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `DisconnectProtection` | 积压突破断开保护上限，建议主动断开滞后对等体或回退全量同步以保护主机与内存。 |
+| 字段 | `DropNonCritical` | 积压持续攀升，建议丢弃不可靠或非关键同步报文仅保留关键指令与可靠状态。 |
+| 字段 | `Normal` | 发送队列与待发字节处于健康水位，正常发送全部报文。 |
+| 字段 | `Throttle` | 触发高水位背压，建议降低快照或状态同步发送频率。 |
+
+### `PeerBackpressureController` {#type-gframework-networking-reliability-peerbackpressurecontroller}
+
+`public sealed class PeerBackpressureController`
+
+基于在途消息数与待发字节双维度低/高水位迟滞阈值的对等背压控制器，输出稳定且防抖动的可控降级建议。
+
+> 任一维度触及更高水位时立即升级降级建议；仅当消息数与待发字节两个维度同时回落到对应迟滞低水位以下时才逐步解除背压， 避免在阈值附近频繁在正常与限流之间抖动切换。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerBackpressureController(PeerBackpressureOptions? options)` | 使用指定水位配置创建背压控制器实例。 |
+| 属性 | `PeerBackpressureState CurrentState { get; }` | 获取最近一次评估产出的背压状态快照。 |
+| 方法 | `PeerBackpressureState Update(int inFlightMessages, long pendingSendBytes)` | 根据当前在途消息数与待发字节数更新背压状态机并返回最新降级建议。 返回：更新后的背压状态快照。 |
+| 方法 | `PeerBackpressureState Update(PeerTransportDiagnosticsSnapshot diagnostics)` | 使用 `PeerTransportDiagnosticsSnapshot` 中的发送队列深度与待发字节数更新背压状态机。 返回：更新后的背压状态快照。 |
+| 方法 | `void Reset()` | 将背压控制器重置回 `BackpressureAction.Normal` 初始状态。 |
+
+### `PeerBackpressureOptions` {#type-gframework-networking-reliability-peerbackpressureoptions}
+
+`public sealed class PeerBackpressureOptions`
+
+配置 `PeerBackpressureController` 的消息数与待发字节迟滞水位及分级降级阈值。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerBackpressureOptions()` | — |
+| 属性 | `int DisconnectMessages { get; init; }` | 获取或初始化触发 `BackpressureAction.DisconnectProtection` 的在途消息数上限（必须大于等于 `PeerBackpressureOptions.DropNonCriticalMessages`，默认 512）。 |
+| 属性 | `int DropNonCriticalMessages { get; init; }` | 获取或初始化触发 `BackpressureAction.DropNonCritical` 的在途消息数阈值（必须大于等于 `PeerBackpressureOptions.HighWatermarkMessages`，默认 256）。 |
+| 属性 | `int HighWatermarkMessages { get; init; }` | 获取或初始化触发 `BackpressureAction.Throttle` 的在途消息数高水位（必须大于 `PeerBackpressureOptions.LowWatermarkMessages`，默认 128）。 |
+| 属性 | `int LowWatermarkMessages { get; init; }` | 获取或初始化退出背压回到 `BackpressureAction.Normal` 的在途消息数低水位（非负，默认 32）。 |
+| 属性 | `long DisconnectBytes { get; init; }` | 获取或初始化触发 `BackpressureAction.DisconnectProtection` 的待发字节上限（必须大于等于 `PeerBackpressureOptions.DropNonCriticalBytes`，默认 1 MiB）。 |
+| 属性 | `long DropNonCriticalBytes { get; init; }` | 获取或初始化触发 `BackpressureAction.DropNonCritical` 的待发字节阈值（必须大于等于 `PeerBackpressureOptions.HighWatermarkBytes`，默认 512 KiB）。 |
+| 属性 | `long HighWatermarkBytes { get; init; }` | 获取或初始化触发 `BackpressureAction.Throttle` 的待发字节高水位（必须大于 `PeerBackpressureOptions.LowWatermarkBytes`，默认 256 KiB）。 |
+| 属性 | `long LowWatermarkBytes { get; init; }` | 获取或初始化退出背压回到 `BackpressureAction.Normal` 的待发字节低水位（非负，默认 64 KiB）。 |
+
+### `PeerBackpressureState` {#type-gframework-networking-reliability-peerbackpressurestate}
+
+`public readonly struct PeerBackpressureState`
+
+封装 `PeerBackpressureController` 在某次水位观测后的背压状态与降级建议。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerBackpressureState(BackpressureAction Action, int InFlightMessages, long PendingSendBytes)` | 封装 `PeerBackpressureController` 在某次水位观测后的背压状态与降级建议。 |
+| 属性 | `BackpressureAction Action { get; init; }` | 当前建议采取的背压降级动作。 |
+| 属性 | `bool IsPressured { get; }` | 获取当前是否处于任何背压降级状态。 |
+| 属性 | `bool ShouldDisconnect { get; }` | 获取当前是否已触发断开保护建议。 |
+| 属性 | `bool ShouldDropNonCritical { get; }` | 获取当前是否建议丢弃不可靠或非关键报文。 |
+| 属性 | `int InFlightMessages { get; init; }` | 本次观测的在途或排队消息数量。 |
+| 属性 | `long PendingSendBytes { get; init; }` | 本次观测的待发送字节数。 |
+
+### `PeerHeartbeatMonitor` {#type-gframework-networking-reliability-peerheartbeatmonitor}
+
+`public sealed class PeerHeartbeatMonitor`
+
+支持可注入时钟的确定性对等心跳监控器：负责心跳发送调度、疑似失联/超时判定与防倒退 RTT/抖动样本追踪。
+
+> 面向单线程轮询循环设计。内部经过时长全部基于单调时间戳（`TimeProvider.GetTimestamp()`）计算， 仅在快照展示字段记录 UTC 壁钟时间，避免系统校时向前或向后跳变导致误超时、负 RTT 或 `TimeSpan` 溢出。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerHeartbeatMonitor(PeerHeartbeatOptions? options, TimeProvider? timeProvider)` | 使用指定配置与可选时钟提供器创建心跳监控器实例。 |
+| 属性 | `double? JitterMs { get; }` | 获取估算的往返延迟抖动（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `double? LastRttMs { get; }` | 获取当前测得的最近一次往返延迟样本（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `double? SmoothedRttMs { get; }` | 获取 EWMA 平滑后的往返延迟（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `long LastAcknowledgedSequence { get; }` | 获取最近一次确认的心跳序号；尚未确认时为 `0`。 |
+| 属性 | `long LastSentSequence { get; }` | 获取最近一次发出的心跳序号；尚未发出时为 `0`。 |
+| 方法 | `bool RecordHeartbeatReceived(long? acknowledgedSequence)` | 记录收到对端心跳响应或保活报文；若携带与在途探测匹配的 `acknowledgedSequence` 则同步更新 RTT 与抖动统计。 返回：当成功匹配在途序号并记录新 RTT 样本时返回 `true`；仅刷新活跃时间时返回 `false`。 |
+| 方法 | `bool TryConsumeDueHeartbeat(out long sequence)` | 检查当前是否已到达心跳发送时机；若已到期则分配下一个单调递增序号并记录发送时间。 返回：应立即发送一次心跳返回 `true`；否则返回 `false`。 |
+| 方法 | `PeerHeartbeatSnapshot CaptureSnapshot()` | 捕获当前心跳监控器的完整只读诊断快照。 返回：包含健康状态、序号、RTT、抖动与时间戳的不可变快照。 |
+| 方法 | `PeerHeartbeatStatus Evaluate()` | 按当前单调时钟评估对端健康状态。 返回：当前的心跳健康状态。 |
+| 方法 | `void RecordActivity()` | 记录收到任意业务入站报文以刷新对端活跃时间，不改动心跳确认序号与 RTT 统计。 |
+| 方法 | `void Reset()` | 重置心跳状态与样本统计，并以当前单调时钟重新锚定计时起点。 |
+
+### `PeerHeartbeatOptions` {#type-gframework-networking-reliability-peerheartbeatoptions}
+
+`public sealed class PeerHeartbeatOptions`
+
+配置 `PeerHeartbeatMonitor` 的发送周期、疑似失联阈值、超时阈值与 RTT 平滑参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerHeartbeatOptions()` | — |
+| 属性 | `double RttSmoothingFactor { get; init; }` | 获取或初始化指数加权移动平均（EWMA）RTT 平滑因子（必须在 `(0, 1]` 内，默认 0.25）。 |
+| 属性 | `int MaxTrackedPendingPings { get; init; }` | 获取或初始化最多保留的未确认在途心跳序号记录数（必须大于等于 1，默认 64）。 |
+| 属性 | `TimeSpan Interval { get; init; }` | 获取或初始化心跳发送间隔（必须大于 `TimeSpan.Zero`，默认 2 秒）。 |
+| 属性 | `TimeSpan SuspectThreshold { get; init; }` | 获取或初始化进入 `PeerHeartbeatStatus.Suspect` 状态的静默时长阈值（必须大于 `TimeSpan.Zero`，默认 5 秒）。 |
+| 属性 | `TimeSpan TimeoutThreshold { get; init; }` | 获取或初始化进入 `PeerHeartbeatStatus.TimedOut` 状态的静默时长阈值（必须大于等于 `PeerHeartbeatOptions.SuspectThreshold`，默认 10 秒）。 |
+
+### `PeerHeartbeatSnapshot` {#type-gframework-networking-reliability-peerheartbeatsnapshot}
+
+`public readonly struct PeerHeartbeatSnapshot`
+
+封装 `PeerHeartbeatMonitor` 当前的健康状态、心跳序号、RTT/抖动样本与最近通信时间快照。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PeerHeartbeatSnapshot(PeerHeartbeatStatus Status, long LastSentSequence, long LastAcknowledgedSequence, double? LastRttMs, double? SmoothedRttMs, double? JitterMs, TimeSpan TimeSinceLastReceive, DateTimeOffset? LastSentUtc, DateTimeOffset? LastReceivedUtc)` | 封装 `PeerHeartbeatMonitor` 当前的健康状态、心跳序号、RTT/抖动样本与最近通信时间快照。 |
+| 属性 | `DateTimeOffset? LastReceivedUtc { get; init; }` | 最近一次收到心跳或活跃报文的 UTC 时间；尚未收到时为 `null`。 |
+| 属性 | `DateTimeOffset? LastSentUtc { get; init; }` | 最近一次发出心跳的 UTC 时间；尚未发出时为 `null`。 |
+| 属性 | `double? JitterMs { get; init; }` | 估算的往返延迟抖动（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `double? LastRttMs { get; init; }` | 最近一次测得的往返延迟样本（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `double? SmoothedRttMs { get; init; }` | EWMA 平滑后的往返延迟（毫秒）；尚无样本时为 `null`。 |
+| 属性 | `long LastAcknowledgedSequence { get; init; }` | 最近一次确认的心跳序号；尚未确认时为 `0`。 |
+| 属性 | `long LastSentSequence { get; init; }` | 最近一次发出的心跳序号；尚未发出时为 `0`。 |
+| 属性 | `PeerHeartbeatStatus Status { get; init; }` | 当前心跳健康状态。 |
+| 属性 | `TimeSpan TimeSinceLastReceive { get; init; }` | 自上次收到心跳或活跃报文以来经过的防倒退单调时长。 |
+
+### `PeerHeartbeatStatus` {#type-gframework-networking-reliability-peerheartbeatstatus}
+
+`public enum PeerHeartbeatStatus`
+
+表示对等连接心跳健康度评估结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Healthy` | 对端在预期窗口内有活跃响应或收包，链路健康。 |
+| 字段 | `Suspect` | 超过疑似失联阈值但尚未超时，适合触发界面告警或探测重试。 |
+| 字段 | `TimedOut` | 超过超时阈值仍未收到任何响应，判定对端已失联。 |
 
 ## `GFramework.Networking.Replication` {#ns-gframework-networking-replication}
 

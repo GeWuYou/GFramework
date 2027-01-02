@@ -17,7 +17,7 @@ Engine-independent peer transport, packet codec, and host seat authority contrac
 | Assembly | `GFramework.Networking.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 2 |
-| Documented Types | 23 |
+| Documented Types | 25 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking-abstractions) or IDE IntelliSense for those XML notes.
@@ -28,7 +28,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Networking.Abstractions.Authority`](#ns-gframework-networking-abstractions-authority) | 7 |
-| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 16 |
+| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 18 |
 
 ## `GFramework.Networking.Abstractions.Authority` {#ns-gframework-networking-abstractions-authority}
 
@@ -203,6 +203,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Event | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | — |
 | Event | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | — |
 
+### `IPeerTransportDiagnostics` {#type-gframework-networking-abstractions-transport-ipeertransportdiagnostics}
+
+`public interface IPeerTransportDiagnostics`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool TryCapturePeerDiagnostics(int peerId, out PeerTransportDiagnosticsSnapshot snapshot)` | — |
+| Method | `PeerTransportDiagnosticsSnapshot CaptureTransportDiagnostics()` | — |
+
 ### `NetworkingConstants` {#type-gframework-networking-abstractions-transport-networkingconstants}
 
 `public static class NetworkingConstants`
@@ -336,6 +345,25 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string? Error { get; init; }` | — |
 | Method | `PeerSendResult EncodeFailed(string? error)` | — |
 | Method | `PeerSendResult NotSent(string? error)` | — |
+
+### `PeerTransportDiagnosticsSnapshot` {#type-gframework-networking-abstractions-transport-peertransportdiagnosticssnapshot}
+
+`public readonly struct PeerTransportDiagnosticsSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerTransportDiagnosticsSnapshot(int PeerId, PeerConnectionState ConnectionState, double? RoundTripTimeMs, double? JitterMs, double? PacketLossRatio, int SendQueueDepth, long PendingSendBytes, double OutBytesPerSecond, double InBytesPerSecond, DateTimeOffset? LastHeartbeatUtc, DateTimeOffset? LastPacketReceivedUtc)` | — |
+| Property | `DateTimeOffset? LastHeartbeatUtc { get; init; }` | — |
+| Property | `DateTimeOffset? LastPacketReceivedUtc { get; init; }` | — |
+| Property | `double InBytesPerSecond { get; init; }` | — |
+| Property | `double OutBytesPerSecond { get; init; }` | — |
+| Property | `double? JitterMs { get; init; }` | — |
+| Property | `double? PacketLossRatio { get; init; }` | — |
+| Property | `double? RoundTripTimeMs { get; init; }` | — |
+| Property | `int PeerId { get; init; }` | — |
+| Property | `int SendQueueDepth { get; init; }` | — |
+| Property | `long PendingSendBytes { get; init; }` | — |
+| Property | `PeerConnectionState ConnectionState { get; init; }` | — |
 
 ### `TransportDisconnectedEventArgs` {#type-gframework-networking-abstractions-transport-transportdisconnectedeventargs}
 

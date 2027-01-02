@@ -121,4 +121,41 @@ public sealed class GodotTopDownCameraOptions
         get;
         set;
     }
+
+    /// <summary>获取或设置目标跟随模式下的平滑指数追踪速率（默认 <c>10f</c>；非正数时立即吸附至目标位置）。</summary>
+    public float FollowSmoothSpeed { get; set; } = 10f;
+
+    /// <summary>获取或设置目标跟随模式下的世界空间径向死区半径（像素，默认 <c>4f</c>），用于滤除微小抖动。</summary>
+    public float FollowDeadzonePx { get; set; } = 4f;
+
+    /// <summary>获取或设置玩家手动拖拽或键盘平移时是否自动解除目标跟随（默认 <see langword="true" />）。</summary>
+    public bool CancelFollowOnManualPan { get; set; } = true;
+
+    /// <summary>获取或设置左侧常驻 HUD 遮挡边距（屏幕像素，默认 <c>0f</c>），用于聚焦偏移补偿与边界夹取扩展。</summary>
+    public float HudMarginLeftPx
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置顶部常驻 HUD 遮挡边距（屏幕像素，默认 <c>0f</c>），用于聚焦偏移补偿与边界夹取扩展。</summary>
+    public float HudMarginTopPx
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置右侧常驻 HUD 遮挡边距（屏幕像素，默认 <c>0f</c>），用于聚焦偏移补偿与边界夹取扩展。</summary>
+    public float HudMarginRightPx
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置底部常驻 HUD 遮挡边距（屏幕像素，默认 <c>0f</c>），用于聚焦偏移补偿与边界夹取扩展。</summary>
+    public float HudMarginBottomPx
+    {
+        get;
+        set;
+    }
 }

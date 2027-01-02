@@ -16,8 +16,8 @@ Engine-independent host seat authority, packet framing codecs, and loopback tran
 | NuGet Package | `GeWuYou.GFramework.Networking` |
 | Assembly | `GFramework.Networking` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 4 |
-| Documented Types | 18 |
+| Namespaces | 5 |
+| Documented Types | 30 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking) or IDE IntelliSense for those XML notes.
@@ -29,6 +29,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Networking.Authority`](#ns-gframework-networking-authority) | 6 |
 | [`GFramework.Networking.Codec`](#ns-gframework-networking-codec) | 6 |
+| [`GFramework.Networking.Reliability`](#ns-gframework-networking-reliability) | 12 |
 | [`GFramework.Networking.Replication`](#ns-gframework-networking-replication) | 2 |
 | [`GFramework.Networking.Transport`](#ns-gframework-networking-transport) | 4 |
 
@@ -253,6 +254,178 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void WriteZigZag64(long value)` | — |
 | Field | `const int DefaultInitialCapacity` | — |
 | Field | `const int DefaultMaxCapacity` | — |
+
+## `GFramework.Networking.Reliability` {#ns-gframework-networking-reliability}
+
+### `AutoReconnectDecision` {#type-gframework-networking-reliability-autoreconnectdecision}
+
+`public readonly struct AutoReconnectDecision`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AutoReconnectDecision(bool ShouldRetry, int AttemptNumber, TimeSpan Delay, AutoReconnectState State)` | — |
+| Property | `AutoReconnectState State { get; init; }` | — |
+| Property | `bool ShouldRetry { get; init; }` | — |
+| Property | `int AttemptNumber { get; init; }` | — |
+| Property | `TimeSpan Delay { get; init; }` | — |
+
+### `AutoReconnectPolicy` {#type-gframework-networking-reliability-autoreconnectpolicy}
+
+`public sealed class AutoReconnectPolicy`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AutoReconnectPolicy(AutoReconnectPolicyOptions? options, Func<double>? jitterProvider, TimeProvider? timeProvider)` | — |
+| Property | `AutoReconnectState State { get; }` | — |
+| Property | `int AttemptCount { get; }` | — |
+| Property | `int RemainingAttempts { get; }` | — |
+| Property | `TimeSpan RemainingBackoff { get; }` | — |
+| Property | `TimeSpan? CurrentDelay { get; }` | — |
+| Method | `AutoReconnectDecision ScheduleNextAttempt(PeerDisconnectReason? reason)` | — |
+| Method | `bool Advance(double deltaSeconds)` | — |
+| Method | `bool Advance(TimeSpan delta)` | — |
+| Method | `bool TryResetCooldownIfStable()` | — |
+| Method | `void NotifyConnected()` | — |
+| Method | `void Reset()` | — |
+| Method | `void Stop()` | — |
+
+### `AutoReconnectPolicyOptions` {#type-gframework-networking-reliability-autoreconnectpolicyoptions}
+
+`public sealed class AutoReconnectPolicyOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AutoReconnectPolicyOptions()` | — |
+| Property | `double BackoffMultiplier { get; init; }` | — |
+| Property | `double JitterRatio { get; init; }` | — |
+| Property | `int MaxAttempts { get; init; }` | — |
+| Property | `TimeSpan BaseDelay { get; init; }` | — |
+| Property | `TimeSpan MaxDelay { get; init; }` | — |
+| Property | `TimeSpan StableConnectionResetDuration { get; init; }` | — |
+
+### `AutoReconnectState` {#type-gframework-networking-reliability-autoreconnectstate}
+
+`public enum AutoReconnectState`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Attempting` | — |
+| Field | `Exhausted` | — |
+| Field | `Idle` | — |
+| Field | `Stopped` | — |
+| Field | `WaitingBackoff` | — |
+
+### `BackpressureAction` {#type-gframework-networking-reliability-backpressureaction}
+
+`public enum BackpressureAction`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `DisconnectProtection` | — |
+| Field | `DropNonCritical` | — |
+| Field | `Normal` | — |
+| Field | `Throttle` | — |
+
+### `PeerBackpressureController` {#type-gframework-networking-reliability-peerbackpressurecontroller}
+
+`public sealed class PeerBackpressureController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerBackpressureController(PeerBackpressureOptions? options)` | — |
+| Property | `PeerBackpressureState CurrentState { get; }` | — |
+| Method | `PeerBackpressureState Update(int inFlightMessages, long pendingSendBytes)` | — |
+| Method | `PeerBackpressureState Update(PeerTransportDiagnosticsSnapshot diagnostics)` | — |
+| Method | `void Reset()` | — |
+
+### `PeerBackpressureOptions` {#type-gframework-networking-reliability-peerbackpressureoptions}
+
+`public sealed class PeerBackpressureOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerBackpressureOptions()` | — |
+| Property | `int DisconnectMessages { get; init; }` | — |
+| Property | `int DropNonCriticalMessages { get; init; }` | — |
+| Property | `int HighWatermarkMessages { get; init; }` | — |
+| Property | `int LowWatermarkMessages { get; init; }` | — |
+| Property | `long DisconnectBytes { get; init; }` | — |
+| Property | `long DropNonCriticalBytes { get; init; }` | — |
+| Property | `long HighWatermarkBytes { get; init; }` | — |
+| Property | `long LowWatermarkBytes { get; init; }` | — |
+
+### `PeerBackpressureState` {#type-gframework-networking-reliability-peerbackpressurestate}
+
+`public readonly struct PeerBackpressureState`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerBackpressureState(BackpressureAction Action, int InFlightMessages, long PendingSendBytes)` | — |
+| Property | `BackpressureAction Action { get; init; }` | — |
+| Property | `bool IsPressured { get; }` | — |
+| Property | `bool ShouldDisconnect { get; }` | — |
+| Property | `bool ShouldDropNonCritical { get; }` | — |
+| Property | `int InFlightMessages { get; init; }` | — |
+| Property | `long PendingSendBytes { get; init; }` | — |
+
+### `PeerHeartbeatMonitor` {#type-gframework-networking-reliability-peerheartbeatmonitor}
+
+`public sealed class PeerHeartbeatMonitor`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerHeartbeatMonitor(PeerHeartbeatOptions? options, TimeProvider? timeProvider)` | — |
+| Property | `double? JitterMs { get; }` | — |
+| Property | `double? LastRttMs { get; }` | — |
+| Property | `double? SmoothedRttMs { get; }` | — |
+| Property | `long LastAcknowledgedSequence { get; }` | — |
+| Property | `long LastSentSequence { get; }` | — |
+| Method | `bool RecordHeartbeatReceived(long? acknowledgedSequence)` | — |
+| Method | `bool TryConsumeDueHeartbeat(out long sequence)` | — |
+| Method | `PeerHeartbeatSnapshot CaptureSnapshot()` | — |
+| Method | `PeerHeartbeatStatus Evaluate()` | — |
+| Method | `void RecordActivity()` | — |
+| Method | `void Reset()` | — |
+
+### `PeerHeartbeatOptions` {#type-gframework-networking-reliability-peerheartbeatoptions}
+
+`public sealed class PeerHeartbeatOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerHeartbeatOptions()` | — |
+| Property | `double RttSmoothingFactor { get; init; }` | — |
+| Property | `int MaxTrackedPendingPings { get; init; }` | — |
+| Property | `TimeSpan Interval { get; init; }` | — |
+| Property | `TimeSpan SuspectThreshold { get; init; }` | — |
+| Property | `TimeSpan TimeoutThreshold { get; init; }` | — |
+
+### `PeerHeartbeatSnapshot` {#type-gframework-networking-reliability-peerheartbeatsnapshot}
+
+`public readonly struct PeerHeartbeatSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerHeartbeatSnapshot(PeerHeartbeatStatus Status, long LastSentSequence, long LastAcknowledgedSequence, double? LastRttMs, double? SmoothedRttMs, double? JitterMs, TimeSpan TimeSinceLastReceive, DateTimeOffset? LastSentUtc, DateTimeOffset? LastReceivedUtc)` | — |
+| Property | `DateTimeOffset? LastReceivedUtc { get; init; }` | — |
+| Property | `DateTimeOffset? LastSentUtc { get; init; }` | — |
+| Property | `double? JitterMs { get; init; }` | — |
+| Property | `double? LastRttMs { get; init; }` | — |
+| Property | `double? SmoothedRttMs { get; init; }` | — |
+| Property | `long LastAcknowledgedSequence { get; init; }` | — |
+| Property | `long LastSentSequence { get; init; }` | — |
+| Property | `PeerHeartbeatStatus Status { get; init; }` | — |
+| Property | `TimeSpan TimeSinceLastReceive { get; init; }` | — |
+
+### `PeerHeartbeatStatus` {#type-gframework-networking-reliability-peerheartbeatstatus}
+
+`public enum PeerHeartbeatStatus`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Healthy` | — |
+| Field | `Suspect` | — |
+| Field | `TimedOut` | — |
 
 ## `GFramework.Networking.Replication` {#ns-gframework-networking-replication}
 

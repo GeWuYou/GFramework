@@ -177,6 +177,45 @@ public static partial class GodotVisualShaders
 
         /// <summary>实例化图集网格行列数 <c>(columns, rows)</c>（<c>atlas_grid</c>）。</summary>
         public const string AtlasGrid = "atlas_grid";
+
+        /// <summary>是否翻转图集局部纵轴 UV（<c>uv_flip_y</c>）。</summary>
+        public const string UvFlipY = "uv_flip_y";
+
+        /// <summary>实例化图集单元防渗色像素内缩量（<c>atlas_inset_px</c>）。</summary>
+        public const string AtlasInsetPx = "atlas_inset_px";
+
+        /// <summary>去饱和度混合系数（<c>desaturate_amount</c>）。</summary>
+        public const string DesaturateAmount = "desaturate_amount";
+
+        /// <summary>屏幕空间背景采样纹理（<c>screen_texture</c>）。</summary>
+        public const string ScreenTexture = "screen_texture";
+
+        /// <summary>屏幕空间磨砂模糊像素半径（<c>blur_radius_px</c>）。</summary>
+        public const string BlurRadiusPx = "blur_radius_px";
+
+        /// <summary>磨砂背景亮度乘子（<c>backdrop_brightness</c>）。</summary>
+        public const string BackdropBrightness = "backdrop_brightness";
+
+        /// <summary>圆角矩形 SDF 裁切区域像素尺寸（<c>rect_size_px</c>）。</summary>
+        public const string RectSizePx = "rect_size_px";
+
+        /// <summary>圆角矩形 SDF 圆角像素半径（<c>corner_radius_px</c>）。</summary>
+        public const string CornerRadiusPx = "corner_radius_px";
+
+        /// <summary>圆角矩形内描边像素宽度（<c>border_width_px</c>）。</summary>
+        public const string BorderWidthPx = "border_width_px";
+
+        /// <summary>圆角矩形内描边颜色（<c>border_color</c>）。</summary>
+        public const string BorderColor = "border_color";
+
+        /// <summary>像素网格对齐溶解的块尺寸（单位：纹素；<c>pixel_block_size</c>）。</summary>
+        public const string PixelBlockSize = "pixel_block_size";
+
+        /// <summary>方向性溶解梯度向量（<c>dissolve_direction</c>）。</summary>
+        public const string DissolveDirection = "dissolve_direction";
+
+        /// <summary>方向性溶解梯度权重（<c>directional_weight</c>）。</summary>
+        public const string DirectionalWeight = "directional_weight";
     }
 
     /// <summary>
@@ -350,5 +389,44 @@ public static partial class GodotVisualShaders
 
         /// <summary><see cref="UniformNames.AtlasGrid" /> 对应的缓存 <see cref="StringName" />。</summary>
         public static readonly StringName AtlasGrid = new(UniformNames.AtlasGrid);
+
+        /// <summary><see cref="UniformNames.UvFlipY" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName UvFlipY = new(UniformNames.UvFlipY);
+
+        /// <summary><see cref="UniformNames.AtlasInsetPx" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName AtlasInsetPx = new(UniformNames.AtlasInsetPx);
+
+        /// <summary><see cref="UniformNames.DesaturateAmount" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName DesaturateAmount = new(UniformNames.DesaturateAmount);
+
+        /// <summary><see cref="UniformNames.ScreenTexture" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName ScreenTexture = new(UniformNames.ScreenTexture);
+
+        /// <summary><see cref="UniformNames.BlurRadiusPx" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName BlurRadiusPx = new(UniformNames.BlurRadiusPx);
+
+        /// <summary><see cref="UniformNames.BackdropBrightness" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName BackdropBrightness = new(UniformNames.BackdropBrightness);
+
+        /// <summary><see cref="UniformNames.RectSizePx" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName RectSizePx = new(UniformNames.RectSizePx);
+
+        /// <summary><see cref="UniformNames.CornerRadiusPx" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName CornerRadiusPx = new(UniformNames.CornerRadiusPx);
+
+        /// <summary><see cref="UniformNames.BorderWidthPx" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName BorderWidthPx = new(UniformNames.BorderWidthPx);
+
+        /// <summary><see cref="UniformNames.BorderColor" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName BorderColor = new(UniformNames.BorderColor);
+
+        /// <summary><see cref="UniformNames.PixelBlockSize" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName PixelBlockSize = new(UniformNames.PixelBlockSize);
+
+        /// <summary><see cref="UniformNames.DissolveDirection" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName DissolveDirection = new(UniformNames.DissolveDirection);
+
+        /// <summary><see cref="UniformNames.DirectionalWeight" /> 对应的缓存 <see cref="StringName" />。</summary>
+        public static readonly StringName DirectionalWeight = new(UniformNames.DirectionalWeight);
     }
 }

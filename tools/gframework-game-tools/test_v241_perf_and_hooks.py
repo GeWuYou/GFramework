@@ -45,8 +45,8 @@ def _pid_alive(pid: int) -> bool:
 
 
 class V241PerfAndHooksTests(unittest.TestCase):
-    def test_version_is_2_4_1_and_dotnet_detection(self) -> None:
-        self.assertEqual(__version__, "2.4.1")
+    def test_version_is_2_5_0_and_dotnet_detection(self) -> None:
+        self.assertEqual(__version__, "2.5.0")
         self.assertTrue(dev_cli._is_dotnet_invocation(["dotnet", "build"]))
         self.assertTrue(dev_cli._is_dotnet_invocation(["/home/user/.dotnet/dotnet", "restore"]))
         self.assertTrue(dev_cli._is_dotnet_invocation(["C:/Program Files/dotnet/dotnet.exe", "vstest"]))

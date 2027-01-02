@@ -16,8 +16,8 @@ Engine-independent Steamworks peer transport, lobby platform, native library res
 | NuGet Package | `GeWuYou.GFramework.Networking.Steam` |
 | Assembly | `GFramework.Networking.Steam` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 6 |
-| Documented Types | 57 |
+| Namespaces | 7 |
+| Documented Types | 68 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking-steam) or IDE IntelliSense for those XML notes.
@@ -33,6 +33,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
 | [`GFramework.Networking.Steam.Storage`](#ns-gframework-networking-steam-storage) | 7 |
 | [`GFramework.Networking.Steam.Transport`](#ns-gframework-networking-steam-transport) | 11 |
+| [`GFramework.Networking.Steam.Ugc`](#ns-gframework-networking-steam-ugc) | 11 |
 
 ## `GFramework.Networking.Steam.Leaderboards` {#ns-gframework-networking-steam-leaderboards}
 
@@ -222,6 +223,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsMockMode { get; }` | — |
 | Property | `ISteamLeaderboardClient Leaderboards { get; }` | — |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | — |
+| Property | `ISteamUgcClient Ugc { get; }` | — |
 | Property | `LocalizedMessage StatusNotice { get; }` | — |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | — |
 | Property | `string DiagnosticsMode { get; }` | — |
@@ -281,6 +283,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
+| Property | `ISteamUgcClient Ugc { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |
 | Property | `string DiagnosticsMode { get; }` | Inherited documentation. |
@@ -561,6 +564,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
+| Property | `ISteamUgcClient Ugc { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |
 | Property | `string DiagnosticsMode { get; }` | Inherited documentation. |
@@ -648,7 +652,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `IReadOnlySet<string> SyncedAchievements { get; }` | — |
 | Property | `ISteamLeaderboardClient Leaderboards { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
+| Property | `ISteamUgcClient Ugc { get; }` | Inherited documentation. |
 | Property | `LocalizedMessage StatusNotice { get; }` | Inherited documentation. |
+| Property | `LoopbackDirectoryUgcClient MockUgc { get; }` | — |
 | Property | `SteamInitFailureKind InitFailureKind { get; }` | Inherited documentation. |
 | Property | `string DiagnosticsMode { get; }` | Inherited documentation. |
 | Property | `string InitFailureDetail { get; }` | Inherited documentation. |
@@ -934,11 +940,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string EndpointAddress { get; }` | Inherited documentation. |
 | Method | `bool JoinHost(ulong hostSteamId, int virtualPort)` | — |
 | Method | `bool StartHost(ulong localSteamId, int maxClients, int virtualPort)` | — |
+| Method | `bool TryCapturePeerDiagnostics(int peerId, out PeerTransportDiagnosticsSnapshot snapshot)` | Inherited documentation. |
 | Method | `bool TryGetPeerDiagnostics(int peerId, out SteamConnectionDiagnostics diagnostics)` | — |
 | Method | `bool TryGetPeerSteamId(int peerId, out ulong steamId)` | — |
 | Method | `bool TryReconnect()` | Inherited documentation. |
 | Method | `PeerSendResult TryBroadcast(TEnvelope envelope, ICollection<PeerSendOutcome> outcomes, bool reliable)` | Inherited documentation. |
 | Method | `PeerSendResult TrySend(TEnvelope envelope, int targetPeerId, bool reliable)` | Inherited documentation. |
+| Method | `PeerTransportDiagnosticsSnapshot CaptureTransportDiagnostics()` | Inherited documentation. |
 | Method | `void Close()` | — |
 | Method | `void DisconnectPeer(int peerId, bool force)` | Inherited documentation. |
 | Method | `void DisconnectPeerAfterFlush(int peerId)` | Inherited documentation. |
@@ -976,6 +984,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `LocalizedMessage ConnectTimeoutDetail { get; init; }` | — |
 | Property | `LocalizedMessage HostDisconnectedDetail { get; init; }` | — |
 | Property | `LocalizedMessage PeerDisconnectedDetail { get; init; }` | — |
+| Property | `TimeProvider? TimeProvider { get; init; }` | — |
 
 ### `SteamRelayNetworkAvailability` {#type-gframework-networking-steam-transport-steamrelaynetworkavailability}
 
@@ -1075,3 +1084,183 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void ReceiveMessages(uint connection, int maxMessages, Action<byte[]> onPayload)` | Inherited documentation. |
 | Field | `const int DefaultMaxMessageSizeBytes` | — |
 | Field | `const int DefaultMaxMessagesPerReceive` | — |
+
+## `GFramework.Networking.Steam.Ugc` {#ns-gframework-networking-steam-ugc}
+
+### `ISteamUgcClient` {#type-gframework-networking-steam-ugc-isteamugcclient}
+
+`public interface ISteamUgcClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsAvailable { get; }` | — |
+| Method | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | — |
+| Method | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | — |
+| Method | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | — |
+| Method | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | — |
+| Method | `SteamUgcItemState GetItemState(ulong publishedFileId)` | — |
+| Method | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | — |
+
+### `LoopbackDirectoryUgcClient` {#type-gframework-networking-steam-ugc-loopbackdirectoryugcclient}
+
+`public sealed class LoopbackDirectoryUgcClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `LoopbackDirectoryUgcClient(string rootDirectory, Func<bool>? availabilityProbe, ulong defaultOwnerSteamId)` | — |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Property | `string RootDirectory { get; }` | — |
+| Method | `bool SetItemLocallyDisabled(ulong publishedFileId, bool disabled)` | — |
+| Method | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | Inherited documentation. |
+| Method | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | Inherited documentation. |
+| Method | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | Inherited documentation. |
+| Method | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | Inherited documentation. |
+| Method | `SteamUgcItemState GetItemState(ulong publishedFileId)` | Inherited documentation. |
+| Method | `string SeedItem(ulong publishedFileId, string title, string description, IReadOnlyDictionary<string, byte[]>? files, IReadOnlyList<string>? tags, bool subscribed, bool installed, bool disabledLocally, ulong? ownerSteamId)` | — |
+| Method | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | Inherited documentation. |
+
+### `NullSteamUgcClient` {#type-gframework-networking-steam-ugc-nullsteamugcclient}
+
+`public sealed class NullSteamUgcClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Property | `NullSteamUgcClient Instance { get; }` | — |
+| Method | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | Inherited documentation. |
+| Method | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | Inherited documentation. |
+| Method | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | Inherited documentation. |
+| Method | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | Inherited documentation. |
+| Method | `SteamUgcItemState GetItemState(ulong publishedFileId)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | Inherited documentation. |
+
+### `SteamUgcContentReadResult` {#type-gframework-networking-steam-ugc-steamugccontentreadresult}
+
+`public sealed class SteamUgcContentReadResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamUgcContentReadResult(bool Success, ulong PublishedFileId, string RelativePath, byte[]? Content, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | — |
+| Property | `bool Success { get; init; }` | — |
+| Property | `byte[]? Content { get; init; }` | — |
+| Property | `SteamUgcFailureKind FailureKind { get; init; }` | — |
+| Property | `string RelativePath { get; init; }` | — |
+| Property | `string? ErrorMessage { get; init; }` | — |
+| Property | `ulong PublishedFileId { get; init; }` | — |
+
+### `SteamUgcFailureKind` {#type-gframework-networking-steam-ugc-steamugcfailurekind}
+
+`public enum SteamUgcFailureKind`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AccessDenied` | — |
+| Field | `Cancelled` | — |
+| Field | `InvalidRequest` | — |
+| Field | `IoFailure` | — |
+| Field | `None` | — |
+| Field | `NotFound` | — |
+| Field | `NotInstalled` | — |
+| Field | `Timeout` | — |
+| Field | `Unavailable` | — |
+| Field | `Unknown` | — |
+
+### `SteamUgcItemDetails` {#type-gframework-networking-steam-ugc-steamugcitemdetails}
+
+`public sealed class SteamUgcItemDetails`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamUgcItemDetails(ulong PublishedFileId, string Title, string Description, ulong OwnerSteamId, IReadOnlyList<string> Tags, DateTimeOffset? CreatedAtUtc, DateTimeOffset? UpdatedAtUtc, ulong TotalFileSizeBytes, SteamUgcItemState State, string? InstallDirectory)` | — |
+| Property | `DateTimeOffset? CreatedAtUtc { get; init; }` | — |
+| Property | `DateTimeOffset? UpdatedAtUtc { get; init; }` | — |
+| Property | `IReadOnlyList<string> Tags { get; init; }` | — |
+| Property | `SteamUgcItemState State { get; init; }` | — |
+| Property | `string Description { get; init; }` | — |
+| Property | `string Title { get; init; }` | — |
+| Property | `string? InstallDirectory { get; init; }` | — |
+| Property | `ulong OwnerSteamId { get; init; }` | — |
+| Property | `ulong PublishedFileId { get; init; }` | — |
+| Property | `ulong TotalFileSizeBytes { get; init; }` | — |
+
+### `SteamUgcItemInstallInfo` {#type-gframework-networking-steam-ugc-steamugciteminstallinfo}
+
+`public readonly struct SteamUgcItemInstallInfo`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamUgcItemInstallInfo(ulong PublishedFileId, bool IsInstalled, string InstallDirectory, ulong SizeOnDiskBytes, DateTimeOffset? UpdatedAtUtc, SteamUgcItemState State)` | — |
+| Property | `bool IsInstalled { get; init; }` | — |
+| Property | `DateTimeOffset? UpdatedAtUtc { get; init; }` | — |
+| Property | `SteamUgcItemState State { get; init; }` | — |
+| Property | `string InstallDirectory { get; init; }` | — |
+| Property | `ulong PublishedFileId { get; init; }` | — |
+| Property | `ulong SizeOnDiskBytes { get; init; }` | — |
+
+### `SteamUgcItemState` {#type-gframework-networking-steam-ugc-steamugcitemstate}
+
+`public enum SteamUgcItemState`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `DisabledLocally` | — |
+| Field | `Downloading` | — |
+| Field | `DownloadPending` | — |
+| Field | `Installed` | — |
+| Field | `LegacyItem` | — |
+| Field | `NeedsUpdate` | — |
+| Field | `None` | — |
+| Field | `Subscribed` | — |
+
+### `SteamUgcOperationResult` {#type-gframework-networking-steam-ugc-steamugcoperationresult}
+
+`public readonly struct SteamUgcOperationResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamUgcOperationResult(bool Success, ulong PublishedFileId, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | — |
+| Property | `bool Success { get; init; }` | — |
+| Property | `SteamUgcFailureKind FailureKind { get; init; }` | — |
+| Property | `string? ErrorMessage { get; init; }` | — |
+| Property | `ulong PublishedFileId { get; init; }` | — |
+| Method | `SteamUgcOperationResult Failed(ulong publishedFileId, SteamUgcFailureKind failureKind, string? errorMessage)` | — |
+| Method | `SteamUgcOperationResult Succeeded(ulong publishedFileId)` | — |
+
+### `SteamUgcQueryResult` {#type-gframework-networking-steam-ugc-steamugcqueryresult}
+
+`public sealed class SteamUgcQueryResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamUgcQueryResult(bool Success, IReadOnlyList<SteamUgcItemDetails> Items, SteamUgcFailureKind FailureKind, string? ErrorMessage)` | — |
+| Property | `bool Success { get; init; }` | — |
+| Property | `IReadOnlyList<SteamUgcItemDetails> Items { get; init; }` | — |
+| Property | `SteamUgcFailureKind FailureKind { get; init; }` | — |
+| Property | `string? ErrorMessage { get; init; }` | — |
+
+### `SteamworksUgcClient` {#type-gframework-networking-steam-ugc-steamworksugcclient}
+
+`public sealed class SteamworksUgcClient`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SteamworksUgcClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | — |
+| Property | `bool IsAvailable { get; }` | Inherited documentation. |
+| Method | `bool TryGetItemInstallInfo(ulong publishedFileId, out SteamUgcItemInstallInfo installInfo)` | Inherited documentation. |
+| Method | `IReadOnlyList<string> ListContentFiles(ulong publishedFileId, string? relativeSubdirectory)` | Inherited documentation. |
+| Method | `IReadOnlyList<ulong> GetSubscribedItemIds(bool includeLocallyDisabled)` | Inherited documentation. |
+| Method | `SteamUgcContentReadResult ReadContentFile(ulong publishedFileId, string relativePath)` | Inherited documentation. |
+| Method | `SteamUgcItemState GetItemState(ulong publishedFileId)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> DownloadItemAsync(ulong publishedFileId, bool highPriority, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> SubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcOperationResult> UnsubscribeItemAsync(ulong publishedFileId, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamUgcQueryResult> QueryItemsAsync(IReadOnlyList<ulong> publishedFileIds, CancellationToken cancellationToken)` | Inherited documentation. |

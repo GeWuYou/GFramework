@@ -12,6 +12,7 @@ using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Native;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
+using GFramework.Networking.Steam.Ugc;
 using Steamworks;
 
 namespace GFramework.Networking.Steam.Lobby;
@@ -33,6 +34,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly SteamMainThreadDispatcher _mainThreadDispatcher = new();
     private readonly SteamworksRemoteStorage _remoteStorage;
     private readonly SteamworksLeaderboardClient _leaderboards;
+    private readonly SteamworksUgcClient _ugc;
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -70,6 +72,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _setNativeRichPresence = setNativeRichPresence ?? (static (key, value) => SteamFriends.SetRichPresence(key, value));
         _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log, _mainThreadDispatcher, _options.LobbyOperationTimeout);
         _leaderboards = new SteamworksLeaderboardClient(() => IsAvailable, _options.LobbyOperationTimeout, Log, _mainThreadDispatcher);
+        _ugc = new SteamworksUgcClient(() => IsAvailable, _options.LobbyOperationTimeout, Log, _mainThreadDispatcher);
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
     }
 
@@ -111,6 +114,9 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public ISteamLeaderboardClient Leaderboards => _leaderboards;
+
+    /// <inheritdoc />
+    public ISteamUgcClient Ugc => _ugc;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
@@ -475,6 +481,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         DrainMainThreadActions();
         DisposeActiveBackends();
         _leaderboards.Shutdown();
+        _ugc.Shutdown();
         _remoteStorage.Shutdown();
         DisposePendingCallsAndCallbacks();
         _initialized = false;

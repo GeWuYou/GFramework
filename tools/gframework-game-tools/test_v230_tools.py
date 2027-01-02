@@ -715,8 +715,8 @@ class ExtraRulesAndPromotedStaticGatesTests(unittest.TestCase):
                 self.assertEqual(rc_drift, 1)
                 self.assertFalse(json.loads(out_drift)["inSync"])
 
-    def test_version_is_2_4_0(self) -> None:
-        self.assertEqual(__version__, "2.4.1")
+    def test_version_is_2_5_0(self) -> None:
+        self.assertEqual(__version__, "2.5.0")
 
     def test_positional_backward_compatibility_for_extended_dataclasses(self) -> None:
         # Full v2.3.x positional constructor compatibility for UiThemeGateConfig (all 14 pre-v2.4.0 args)

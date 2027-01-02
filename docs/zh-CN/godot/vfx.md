@@ -3,7 +3,7 @@ title: "Godot 视觉特效、打击感编排与着色器"
 description: "使用独立可选包 GeWuYou.GFramework.Godot.Vfx 接入精灵图集清单、动作节拍编排、靶桩沙盒、局部顿帧、平方创伤震屏、预算化特效池、零 SDK 分层网格立绘、gl_compatibility 着色器与工作台 A/B 快照。"
 packages: ["GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "PixelRegionAnimator", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "DirectionalKickSpring", "CombatFeelCoordinator", "VfxBudgetPool", "GodotVfxService", "GodotSprite2DPool", "GodotSprite2DPoolOptions", "VfxCoordinateSpace", "GodotBurstVfxInstance", "GodotMultiMesh2DBuffer", "ProceduralVfxTextureFactory", "FloatingNumberAggregator", "GodotWorldTextOverlay", "FloatingTextStyleOverride", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
+key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "PixelRegionAnimator", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "DirectionalKickSpring", "CombatFeelCoordinator", "VfxBudgetPool", "GodotVfxService", "GodotSprite2DPool", "GodotSprite2DPoolOptions", "VfxCoordinateSpace", "GodotBurstVfxInstance", "GodotMultiMesh2DBuffer", "GodotPingPongBlurBuffer", "GodotVisualAssetRegistry", "ProceduralVfxTextureFactory", "FloatingNumberAggregator", "GodotWorldTextOverlay", "FloatingTextStyleOverride", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
 difficulty: "intermediate"
 ---
 
@@ -78,6 +78,11 @@ dummy.Step(step.ScaledDeltaSeconds);
 - `CreateSteppedNormalMetallicMaterial()`：阶梯 2D 法线贴图漫反射、金属高光，以及用于检验体积明暗关系的 `clay_mode` 灰模调试开关。
 - `CreateDualBufferPaletteFxMaterial()`：面向像素或程序化特效的 1D 调色板渐变重映射与加法自发光双通道材质。
 - `CreatePortraitGlintMaterial()`：面向分层立绘的冷暖自适应扫光高光材质。
+- `CreateAtlas2DInstancedMaterial()`：基于 `INSTANCE_CUSTOM` 的二维 `(col, row)` 图集实例化材质，支持单实例水平镜像、受击闪白、`uv_flip_y` 与去饱和。
+- `CreateScreenSpaceAcrylicBlurMaterial()`：基于单层 `hint_screen_texture` 的屏幕空间 Kawase 亚克力磨砂模糊，支持圆角矩形 SDF 裁切与细边框高光。
+- `CreatePixelGridDissolveMaterial()`：严格锁定 `1.0 / TEXTURE_PIXEL_SIZE` 纹素网格的硬边像素溶解，支持整数 `pixel_block_size`、方向性消散与 `region_uv_rect` 图集子区域。
+
+上述材质可与 **`GodotPingPongBlurBuffer`**（双 `SubViewport` 乒乓 Kawase 模糊缓冲，内置纯托管尺寸/通道调度与零 RID 泄漏 `Dispose()`）及 **`GodotVisualAssetRegistry<TAsset>`**（线程安全视觉资源缓存，支持路径别名、缺失回退占位、有界 LRU 淘汰与所有权安全释放）组合使用。
 
 ```csharp
 using GFramework.Godot.Vfx.Pooling;
@@ -136,7 +141,7 @@ var currentPhase = portrait.Phase;
 ## 飘字密度治理与打击感开关 {#floating-text-and-feel}
 
 - **`FloatingNumberAggregator` & `GodotWorldTextOverlay`**：配置 `MaxPerTarget`、`MaxPerSpatialCluster`（配合 `SpatialClusterRadiusPx`）与确定性黄金角径向分离 `RadialSeparationPx`，即使在高频合并命中下也能保持飘字清晰不重叠；热路径渲染可通过值类型 `FloatingTextSnapshot` 搭配 `ForEachActive`（内置重入修改守卫）与 `CopyActiveTo(Span<FloatingTextSnapshot>)` 实现稳态零分配读取；在 `GodotWorldTextOverlay` 上开启 `UseScreenSpaceProjection = true` 可将飘字投影到 1:1 整像素屏幕空间避免缩放发糊，开启 `DrawOutline = true` 可绘制 4 向高对比描边。
-- **`CombatFeelCoordinator`**：可通过 `HitstopEnabled = false` 独立关闭顿帧而保留震屏，并在 `TriggerImpact(..., maxTraumaCap: 0.45f)` 中为轻微受击指定创伤上限（不会推高超限也不会削弱已有更高创伤）。
+- **`CombatFeelCoordinator`**：可通过 `HitstopEnabled = false` 独立关闭顿帧而保留震屏，在 `TriggerImpact(..., maxTraumaCap: 0.45f)` 中为轻微受击指定创伤上限（不会推高超限也不会削弱已有更高创伤），通过 `RequestImmediateKick(...)` 注入零帧延迟方向性位移回弹，并通过 `DensityAttenuationCurve` 自定义高密衰减曲线。
 
 ## 视效工作台快照
 

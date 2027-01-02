@@ -45,8 +45,8 @@ def _write_valid_mp3(path: Path) -> None:
 
 
 class AudioGateSchemaAlignmentTests(unittest.TestCase):
-    def test_version_is_2_4_0(self) -> None:
-        self.assertEqual(__version__, "2.4.1")
+    def test_version_is_2_5_0(self) -> None:
+        self.assertEqual(__version__, "2.5.0")
 
     def test_canonical_audiocuecatalog_schema_with_cueid_bgm_and_ambient_passes_orphan_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,7 +3,7 @@ title: "Networking"
 description: "Compose zero-reflection packet codecs, host seat authority, client reconnect coordination, Godot ENet LAN transport, and Steamworks lobbies with SDR peer transport."
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "AuthoritativePeerReplicationTracker", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPeerTransportDiagnostics", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "PeerHeartbeatMonitor", "AutoReconnectPolicy", "PeerBackpressureController", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "AuthoritativePeerReplicationTracker", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "LoopbackSteamPlatform", "ISteamUgcClient", "LoopbackDirectoryUgcClient"]
 difficulty: "advanced"
 ---
 
@@ -34,10 +34,10 @@ flowchart TD
 
 | NuGet package | Target framework | Responsibility |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `net10.0` | Transport and authority contracts: `IPeerTransport<TEnvelope>`, `IPeerBroadcastReport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
-| `GeWuYou.GFramework.Networking` | `net10.0` | Host authority and codecs: `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `AuthoritativePeerReplicationTracker`, packet codecs, and `InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Networking.Abstractions` | `net10.0` | Transport and authority contracts: `IPeerTransport<TEnvelope>`, `IPeerBroadcastReport<TEnvelope>`, `IPeerTransportDiagnostics`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
+| `GeWuYou.GFramework.Networking` | `net10.0` | Host authority, reliability, and codecs: `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `PeerHeartbeatMonitor`, `AutoReconnectPolicy`, `PeerBackpressureController`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `AuthoritativePeerReplicationTracker`, packet codecs, and `InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | Godot LAN transport: isolated `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and UDP beacon discovery `GodotLanDiscovery<TBeacon>` |
-| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | Engine-independent Steam runtime: `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `LoopbackSteamPlatform`, `NullSteamPlatform`, `SteamCloudStorage`, and SDR / Rich Presence helpers |
+| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | Engine-independent Steam runtime: `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `LoopbackSteamPlatform`, `NullSteamPlatform`, `SteamCloudStorage`, `ISteamUgcClient` (`SteamworksUgcClient` / `LoopbackDirectoryUgcClient`), and SDR / Rich Presence helpers |
 
 ## When to use (and when not to) {#when-to-use}
 
