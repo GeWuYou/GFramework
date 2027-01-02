@@ -11,6 +11,68 @@ namespace GFramework.Godot.Audio;
 public partial class GodotAudioService
 {
     /// <summary>
+    ///     结合当前 2D 相机缩放倍率计算缩放感知的距离衰减与声像，并合并可选 <see cref="AudioCueOptions" /> 后播放音效。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="worldPosition">声源世界坐标。</param>
+    /// <param name="listenerPosition">听者世界坐标。</param>
+    /// <param name="cameraZoom">当前 2D 相机缩放倍率（正有限值按 <c>1 / cameraZoom</c> 缩放有效听距与声像半宽）。</param>
+    /// <param name="spatialOptions">可选空间衰减配置。</param>
+    /// <param name="cueOptions">可选单次音效播放覆写选项。</param>
+    /// <returns>未被空间剔除且成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCueAt(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        float cameraZoom,
+        AudioSpatialOptions? spatialOptions = null,
+        AudioCueOptions? cueOptions = null)
+    {
+        var spatial = AudioSpatialCalculator.Compute(
+            worldPosition.X,
+            worldPosition.Y,
+            listenerPosition.X,
+            listenerPosition.Y,
+            cameraZoom,
+            spatialOptions);
+        var effectiveSpatialOptions = _options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled
+            ? BuildZoomScaledSpatialOptions(spatialOptions, _options.Spatial2DMaxDistance, cameraZoom)
+            : spatialOptions;
+        return DispatchComputedSpatialCue(cueId, worldPosition, listenerPosition, spatial, effectiveSpatialOptions, cueOptions);
+    }
+
+    internal static AudioSpatialOptions? BuildZoomScaledSpatialOptions(
+        AudioSpatialOptions? spatialOptions,
+        float fallbackMaxDistance,
+        float cameraZoom)
+    {
+        var safeZoom = AudioSpatialCalculator.SanitizeCameraZoom(cameraZoom);
+        if (MathF.Abs(safeZoom - 1f) <= 0.0001f)
+        {
+            return spatialOptions;
+        }
+
+        var invZoom = 1f / safeZoom;
+        var baseMax = spatialOptions is not null && float.IsFinite(spatialOptions.MaxDistance) && spatialOptions.MaxDistance > 0f
+            ? spatialOptions.MaxDistance
+            : (float.IsFinite(fallbackMaxDistance) && fallbackMaxDistance > 0f ? fallbackMaxDistance : 2000f);
+        var baseRef = spatialOptions is not null && float.IsFinite(spatialOptions.ReferenceDistance) && spatialOptions.ReferenceDistance > 0f
+            ? spatialOptions.ReferenceDistance
+            : 120f;
+        var basePanHalf = spatialOptions is not null && float.IsFinite(spatialOptions.PanHalfWidth) && spatialOptions.PanHalfWidth > 0f
+            ? spatialOptions.PanHalfWidth
+            : 720f;
+        return new AudioSpatialOptions
+        {
+            ReferenceDistance = baseRef * invZoom,
+            MaxDistance = baseMax * invZoom,
+            MaxAttenuationDb = spatialOptions?.MaxAttenuationDb ?? 18f,
+            PanHalfWidth = basePanHalf * invZoom,
+            CullBeyondMaxDistance = spatialOptions?.CullBeyondMaxDistance ?? false,
+        };
+    }
+
+    /// <summary>
     ///     基于 2D 声源与听者坐标计算距离衰减与声像，并合并可选 <see cref="AudioCueOptions" /> 后播放音效。
     /// </summary>
     /// <param name="cueId">音效标识键。</param>
@@ -32,9 +94,29 @@ public partial class GodotAudioService
             listenerPosition.X,
             listenerPosition.Y,
             spatialOptions);
+        return DispatchComputedSpatialCue(cueId, worldPosition, listenerPosition, spatial, spatialOptions, cueOptions);
+    }
+
+    private bool DispatchComputedSpatialCue(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialResult spatial,
+        AudioSpatialOptions? spatialOptions,
+        AudioCueOptions? cueOptions)
+    {
         if (spatial.IsCulled)
         {
-            RecordRejectedPlay(cueId, cueOptions?.VoiceGroup ?? _catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Combat), cueOptions?.GainDb ?? 0f, spatial.Pan, isSpatial2D: _options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled, "spatial_culled");
+            RecordRejectedPlay(
+                cueId,
+                cueOptions?.VoiceGroup ?? _catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Combat),
+                cueOptions?.GainDb ?? 0f,
+                spatial.Pan,
+                isSpatial2D: _options.Spatial2DPoolMode != Spatial2DPoolMode.Disabled,
+                "spatial_culled",
+                cueOptions?.BusOverride,
+                cueOptions?.Priority ?? 0,
+                _activePlaybackTag);
             return false;
         }
 
@@ -285,15 +367,10 @@ public partial class GodotAudioService
         }
 
         CancelVoiceFadeForChannel(channel);
-        RecordAdmittedPlay(
-            request.CueId,
-            request.VoiceGroup,
-            channel,
-            effectiveGainDb,
-            pitchScale,
-            spatial.Pan,
-            isSpatial2D: true,
-            suppressed);
+        var effectiveBus = string.IsNullOrWhiteSpace(request.BusOverride)
+            ? _voicePool.GetChannelDefaultBus(channel)
+            : request.BusOverride;
+        RecordAdmittedPlay(request.CueId, request.VoiceGroup, channel, effectiveGainDb, pitchScale, spatial.Pan, isSpatial2D: true, suppressed, effectiveBus, request.Priority, _activePlaybackTag ?? "spatial2d");
         return true;
     }
 

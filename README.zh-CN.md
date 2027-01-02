@@ -60,7 +60,7 @@
 | **核心基座与测试（NativeAOT）** | `GeWuYou.GFramework.Core`（组合根、事件总线、HFSM 分层状态机、协程、本地化、对象池、资源租约）· `GeWuYou.GFramework.Cqrs`（请求、通知、流与可观测性管道）· `GeWuYou.GFramework.Testing`（测试脚手架与确定性替身）· 对应 `.Abstractions` 契约包 |
 | **游戏系统与独立玩法包** | `GeWuYou.GFramework.Game`（版本化存档、`SaveCatalogStore`、`GuardedSaveWorkflow`、`SettingsModel<UnifiedSettingsDataRepository>`、内容包、作用域存储、场景与 UI 路由）· `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
 | **Godot 4.8、ECS 与联机适配** | **`GeWuYou.GFramework.Godot.All`**（Godot 4.8 / `net10.0` 一站式聚合包）· `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、111 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.4.1`（`gft` CLI） |
+| **编译期与开发工具** | 各模块 `.SourceGenerators`（通过 `RegisterPostInitializationOutput` 零运行时 DLL）· `GeWuYou.GFramework.Analyzers`（含 8 项自动修复、111 条 `GF_*` 规则、`GodotGameStrict` / `GodotStrict` / `CoreAot` 预设与 NuGet AI 技能）· `gframework-game-tools 2.5.0`（`gft` CLI） |
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 

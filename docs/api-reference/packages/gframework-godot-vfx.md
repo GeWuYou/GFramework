@@ -17,7 +17,7 @@ Opt-in Godot 4.8 VFX, sprite-sheet manifest, act choreography, hitstop/camera-tr
 | Assembly | `GFramework.Godot.Vfx` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 8 |
-| Documented Types | 92 |
+| Documented Types | 94 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-vfx) or IDE IntelliSense for those XML notes.
@@ -31,7 +31,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Vfx.Pooling`](#ns-gframework-godot-vfx-pooling) | 22 |
 | [`GFramework.Godot.Vfx.Portraits`](#ns-gframework-godot-vfx-portraits) | 23 |
 | [`GFramework.Godot.Vfx.Preview`](#ns-gframework-godot-vfx-preview) | 1 |
-| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 11 |
+| [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 13 |
 | [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 3 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
 | [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 14 |
@@ -168,9 +168,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float KickOffsetY { get; }` | — |
 | Property | `float ScreenShakeScale { get; set; }` | — |
 | Property | `float Trauma { get; }` | — |
+| Property | `Func<float, float>? DensityAttenuationCurve { get; set; }` | — |
 | Method | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | — |
 | Method | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount, float? externalDensity)` | — |
+| Method | `float EvaluateDensityScale(float density)` | — |
 | Method | `void RequestDirectionalKick(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | — |
+| Method | `void RequestImmediateKick(float directionX, float directionY, float displacementPixels, float stiffnessOmega, float maxOffsetPx, bool suppressWhenReducedMotion)` | — |
 | Method | `void Reset()` | — |
 | Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight)` | — |
 | Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight, float? maxTraumaCap)` | — |
@@ -199,6 +202,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float OffsetX { get; }` | — |
 | Property | `float OffsetY { get; }` | — |
 | Method | `ValueTuple<float, float> Step(double deltaSeconds)` | — |
+| Method | `void AddDisplacement(float directionX, float directionY, float displacementPixels, float stiffnessOmega, float maxOffsetPx)` | — |
 | Method | `void AddImpulse(float directionX, float directionY, float impulsePixelsPerSecond, float stiffnessOmega, float maxOffsetPx)` | — |
 | Method | `void Reset()` | — |
 
@@ -1053,6 +1057,54 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void Push(Transform2D transform, Color? color, Color? customData)` | — |
 | Method | `void TrimExcess()` | — |
 
+### `GodotPingPongBlurBuffer` {#type-gframework-godot-vfx-rendering-godotpingpongblurbuffer}
+
+`public sealed class GodotPingPongBlurBuffer`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotPingPongBlurBuffer(int downsampleFactor, int iterations, float baseBlurOffset, int minDimension, int maxDimension)` | — |
+| Property | `bool IsAttached { get; }` | — |
+| Property | `bool IsDisposed { get; }` | — |
+| Property | `float BaseBlurOffset { get; }` | — |
+| Property | `int DownsampleFactor { get; }` | — |
+| Property | `int Iterations { get; }` | — |
+| Property | `int MaxDimension { get; }` | — |
+| Property | `int MinDimension { get; }` | — |
+| Property | `Vector2I CurrentBufferSize { get; }` | — |
+| Property | `ViewportTexture? OutputTexture { get; }` | — |
+| Method | `bool EnsureSize(Vector2I sourceSize)` | — |
+| Method | `bool ShouldResizeBuffer(Vector2I currentSize, Vector2I desiredSize)` | — |
+| Method | `ValueTuple<int, float>[] ComputeDualKawaseSchedule(int iterations, float baseOffset, float stepIncrement)` | — |
+| Method | `Vector2I ComputeBufferSize(Vector2I sourceSize, int downsampleFactor, int minDimension, int maxDimension)` | — |
+| Method | `ViewportTexture? Execute(Texture2D? sourceTexture, Vector2I? sourceSizeOverride)` | — |
+| Method | `void Attach(Node hostParent, Vector2I initialSourceSize)` | — |
+| Method | `void Dispose()` | — |
+
+### `GodotVisualAssetRegistry<TAsset>` {#type-gframework-godot-vfx-rendering-godotvisualassetregistry-1}
+
+`public sealed class GodotVisualAssetRegistry<TAsset>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotVisualAssetRegistry(Func<string, TAsset?>? loader, Func<string, TAsset>? fallbackFactory, Action<TAsset>? disposer, int maxEntries, IEqualityComparer<string>? comparer)` | — |
+| Property | `bool IsDisposed { get; }` | — |
+| Property | `int Count { get; }` | — |
+| Property | `int MaxEntries { get; }` | — |
+| Property | `long EvictionCount { get; }` | — |
+| Property | `long FallbackCount { get; }` | — |
+| Property | `long HitCount { get; }` | — |
+| Property | `long MissCount { get; }` | — |
+| Method | `bool ContainsKey(string key)` | — |
+| Method | `bool Invalidate(string key)` | — |
+| Method | `bool TryGet(string key, out TAsset? asset)` | — |
+| Method | `int InvalidateFallbacks()` | — |
+| Method | `TAsset? GetOrLoad(string key, bool ownsLoadedLifetime)` | — |
+| Method | `void Clear()` | — |
+| Method | `void Dispose()` | — |
+| Method | `void Register(string key, TAsset asset, bool ownsLifetime)` | — |
+| Method | `void RegisterPath(string key, string resourcePath)` | — |
+
 ### `HollowRingMeshData` {#type-gframework-godot-vfx-rendering-hollowringmeshdata}
 
 `public sealed class HollowRingMeshData`
@@ -1095,6 +1147,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `ShaderMaterial CreateAtlas2DInstancedMaterial()` | — |
 | Method | `ShaderMaterial CreateDualBufferPaletteFxMaterial()` | — |
 | Method | `ShaderMaterial CreateDualKawaseBlurMaterial()` | — |
 | Method | `ShaderMaterial CreateDualLayerGlowMaterial()` | — |
@@ -1102,10 +1155,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `ShaderMaterial CreateHitFlashDissolveMaterial()` | — |
 | Method | `ShaderMaterial CreateInstancedAtlasRimFlashMaterial()` | — |
 | Method | `ShaderMaterial CreatePaletteMaskMaterial()` | — |
+| Method | `ShaderMaterial CreatePixelGridDissolveMaterial()` | — |
 | Method | `ShaderMaterial CreatePortraitGlintAdditiveMaterial()` | — |
 | Method | `ShaderMaterial CreatePortraitGlintMaterial()` | — |
+| Method | `ShaderMaterial CreateScreenSpaceAcrylicBlurMaterial()` | — |
 | Method | `ShaderMaterial CreateSteppedNormalMetallicMaterial()` | — |
 | Method | `void ClearShaderCache()` | — |
+| Field | `const string Atlas2DInstancedShaderCode` | — |
 | Field | `const string DualBufferPaletteFxShaderCode` | — |
 | Field | `const string DualKawaseBlurShaderCode` | — |
 | Field | `const string DualLayerAdditiveGlowShaderCode` | — |
@@ -1113,8 +1169,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `const string HitFlashDissolveShaderCode` | — |
 | Field | `const string InstancedAtlasRimFlashShaderCode` | — |
 | Field | `const string PaletteMaskSwapShaderCode` | — |
+| Field | `const string PixelGridDissolveShaderCode` | — |
 | Field | `const string PortraitGlintAdditiveShaderCode` | — |
 | Field | `const string PortraitGlintShaderCode` | — |
+| Field | `const string ScreenSpaceAcrylicBlurShaderCode` | — |
 | Field | `const string SteppedNormalMetallicShaderCode` | — |
 
 ### `GodotVisualShaders.UniformNames` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniformnames}
@@ -1126,15 +1184,24 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `const string AccentColor` | — |
 | Field | `const string AmbientColor` | — |
 | Field | `const string AtlasGrid` | — |
+| Field | `const string AtlasInsetPx` | — |
+| Field | `const string BackdropBrightness` | — |
 | Field | `const string BiomeColor` | — |
 | Field | `const string BiomeStrength` | — |
 | Field | `const string BlurOffset` | — |
+| Field | `const string BlurRadiusPx` | — |
+| Field | `const string BorderColor` | — |
+| Field | `const string BorderWidthPx` | — |
 | Field | `const string ClayMode` | — |
 | Field | `const string CoolTint` | — |
 | Field | `const string CoreColor` | — |
 | Field | `const string CoreRadius` | — |
+| Field | `const string CornerRadiusPx` | — |
+| Field | `const string DesaturateAmount` | — |
 | Field | `const string DiffuseSteps` | — |
+| Field | `const string DirectionalWeight` | — |
 | Field | `const string DissolveAmount` | — |
+| Field | `const string DissolveDirection` | — |
 | Field | `const string DissolveEdgeColor` | — |
 | Field | `const string DissolveEdgeWidth` | — |
 | Field | `const string FactionColor` | — |
@@ -1160,13 +1227,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `const string NormalStrength` | — |
 | Field | `const string PaletteRamp` | — |
 | Field | `const string PassMode` | — |
+| Field | `const string PixelBlockSize` | — |
 | Field | `const string PrimaryColor` | — |
 | Field | `const string PulseAmount` | — |
 | Field | `const string PulseSpeed` | — |
+| Field | `const string RectSizePx` | — |
 | Field | `const string RegionUvRect` | — |
 | Field | `const string RimColor` | — |
 | Field | `const string RimStrength` | — |
 | Field | `const string RimWidthPx` | — |
+| Field | `const string ScreenTexture` | — |
 | Field | `const string SecondaryColor` | — |
 | Field | `const string Shininess` | — |
 | Field | `const string Softness` | — |
@@ -1177,6 +1247,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `const string UseNoiseTexture` | — |
 | Field | `const string UseNormalMap` | — |
 | Field | `const string UsePaletteRamp` | — |
+| Field | `const string UvFlipY` | — |
 | Field | `const string WarmTint` | — |
 
 ### `GodotVisualShaders.Uniforms` {#type-gframework-godot-vfx-shaders-godotvisualshaders-uniforms}
@@ -1188,15 +1259,24 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `static readonly StringName AccentColor` | — |
 | Field | `static readonly StringName AmbientColor` | — |
 | Field | `static readonly StringName AtlasGrid` | — |
+| Field | `static readonly StringName AtlasInsetPx` | — |
+| Field | `static readonly StringName BackdropBrightness` | — |
 | Field | `static readonly StringName BiomeColor` | — |
 | Field | `static readonly StringName BiomeStrength` | — |
 | Field | `static readonly StringName BlurOffset` | — |
+| Field | `static readonly StringName BlurRadiusPx` | — |
+| Field | `static readonly StringName BorderColor` | — |
+| Field | `static readonly StringName BorderWidthPx` | — |
 | Field | `static readonly StringName ClayMode` | — |
 | Field | `static readonly StringName CoolTint` | — |
 | Field | `static readonly StringName CoreColor` | — |
 | Field | `static readonly StringName CoreRadius` | — |
+| Field | `static readonly StringName CornerRadiusPx` | — |
+| Field | `static readonly StringName DesaturateAmount` | — |
 | Field | `static readonly StringName DiffuseSteps` | — |
+| Field | `static readonly StringName DirectionalWeight` | — |
 | Field | `static readonly StringName DissolveAmount` | — |
+| Field | `static readonly StringName DissolveDirection` | — |
 | Field | `static readonly StringName DissolveEdgeColor` | — |
 | Field | `static readonly StringName DissolveEdgeWidth` | — |
 | Field | `static readonly StringName FactionColor` | — |
@@ -1222,13 +1302,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `static readonly StringName NormalStrength` | — |
 | Field | `static readonly StringName PaletteRamp` | — |
 | Field | `static readonly StringName PassMode` | — |
+| Field | `static readonly StringName PixelBlockSize` | — |
 | Field | `static readonly StringName PrimaryColor` | — |
 | Field | `static readonly StringName PulseAmount` | — |
 | Field | `static readonly StringName PulseSpeed` | — |
+| Field | `static readonly StringName RectSizePx` | — |
 | Field | `static readonly StringName RegionUvRect` | — |
 | Field | `static readonly StringName RimColor` | — |
 | Field | `static readonly StringName RimStrength` | — |
 | Field | `static readonly StringName RimWidthPx` | — |
+| Field | `static readonly StringName ScreenTexture` | — |
 | Field | `static readonly StringName SecondaryColor` | — |
 | Field | `static readonly StringName Shininess` | — |
 | Field | `static readonly StringName Softness` | — |
@@ -1239,6 +1322,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Field | `static readonly StringName UseNoiseTexture` | — |
 | Field | `static readonly StringName UseNormalMap` | — |
 | Field | `static readonly StringName UsePaletteRamp` | — |
+| Field | `static readonly StringName UvFlipY` | — |
 | Field | `static readonly StringName WarmTint` | — |
 
 ## `GFramework.Godot.Vfx.Sprites` {#ns-gframework-godot-vfx-sprites}

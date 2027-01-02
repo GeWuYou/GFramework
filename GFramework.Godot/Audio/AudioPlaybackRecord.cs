@@ -33,4 +33,26 @@ public readonly record struct AudioPlaybackRecord(
     bool IsSpatial2D,
     bool PlaybackSuppressed,
     bool Admitted,
-    string? OutcomeReason = null);
+    string? OutcomeReason = null)
+{
+    /// <summary>获取可选目标音频总线名称（如 <c>"SFX"</c>、<c>"UI"</c>）。</summary>
+    public string? Bus
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取可选请求优先级（数值越高抢占优先级越高）。</summary>
+    public int Priority
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取可选调用方诊断或分类标签（如 <c>"preview"</c>、<c>"spatial2d"</c>）。</summary>
+    public string? Tag
+    {
+        get;
+        init;
+    }
+}

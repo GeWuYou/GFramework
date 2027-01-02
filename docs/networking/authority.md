@@ -3,7 +3,7 @@ title: "Host seat authority, codecs, and state sync"
 description: "Build a resilient host-authoritative multiplayer core with HostSeatAuthority, PeerSeatRateLimiter, SeatCommandSequenceGuard, reconnect coordinators, zero-reflection codecs, and replication tracking."
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking"]
 host: "any-dotnet"
-key_apis: ["HostSeatAuthority", "HostSeatAuthorityOptions", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "ReconnectGraceWindow", "PeerReconnectCoordinator", "JsonPacketCodec<TEnvelope>", "DelegatePacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "AuthoritativePeerReplicationTracker", "IPeerBroadcastReport<TEnvelope>"]
+key_apis: ["HostSeatAuthority", "HostSeatAuthorityOptions", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "ReconnectGraceWindow", "PeerReconnectCoordinator", "PeerHeartbeatMonitor", "AutoReconnectPolicy", "PeerBackpressureController", "IPeerTransportDiagnostics", "JsonPacketCodec<TEnvelope>", "DelegatePacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "AuthoritativePeerReplicationTracker", "IPeerBroadcastReport<TEnvelope>"]
 difficulty: "advanced"
 ---
 
@@ -413,6 +413,62 @@ public sealed class HostReplicationLoop<TEnvelope>
 ::: info Use a separate outcomes list for nested broadcasts
 `TryBroadcast` clears the provided `outcomes` list on every call. If a `PacketSendFailed` handler starts another broadcast, pass a separate `List<PeerSendOutcome>` for the nested call. Remember that a successful submission only means the local transport accepted the packet; use application-level acknowledgments (`RecordAck`) to confirm remote receipt.
 :::
+
+## Reliability primitives: heartbeat, auto-reconnect, and backpressure {#reliability-primitives}
+
+`GFramework.Networking.Reliability` adds three deterministic, clock-injectable building blocks that pair with `IPeerTransportDiagnostics` (`PeerTransportDiagnosticsSnapshot`) without pulling in engine or socket dependencies:
+
+- **`PeerHeartbeatMonitor`**: Schedules periodic heartbeat pings (`TryConsumeDueHeartbeat`), tracks EWMA RTT and RFC 3550 jitter on `RecordHeartbeatReceived(sequence)`, and classifies peer silence into `Healthy`, `Suspect`, and `TimedOut` while guarding against wall-clock rollbacks and `TimeSpan` overflow.
+- **`AutoReconnectPolicy`**: Drives exponential backoff (`BaseDelay`, `MaxDelay`, `BackoffMultiplier`), deterministic injectable jitter, maximum retry budgets, immediate termination on non-recoverable `PeerDisconnectReason` values, and stable-connection cooldown resets (`NotifyConnected` / `TryResetCooldownIfStable`).
+- **`PeerBackpressureController`**: Evaluates dual-dimension hysteresis watermarks (in-flight message count and pending send bytes) to emit `Normal`, `Throttle`, `DropNonCritical`, or `DisconnectProtection` guidance—directly accepting `PeerTransportDiagnosticsSnapshot` from any `IPeerTransportDiagnostics` transport.
+
+```csharp
+using System;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Reliability;
+
+public sealed class PeerHealthController
+{
+    private readonly PeerHeartbeatMonitor _heartbeat = new(new PeerHeartbeatOptions
+    {
+        Interval = TimeSpan.FromSeconds(2),
+        SuspectThreshold = TimeSpan.FromSeconds(5),
+        TimeoutThreshold = TimeSpan.FromSeconds(10),
+    });
+
+    private readonly AutoReconnectPolicy _reconnect = new(new AutoReconnectPolicyOptions
+    {
+        BaseDelay = TimeSpan.FromSeconds(1),
+        MaxDelay = TimeSpan.FromSeconds(16),
+        MaxAttempts = 5,
+    });
+
+    private readonly PeerBackpressureController _backpressure = new();
+
+    public BackpressureAction SamplePeer(IPeerTransportDiagnostics diagnostics, int peerId)
+    {
+        if (diagnostics.TryCapturePeerDiagnostics(peerId, out var snapshot))
+        {
+            return _backpressure.Update(snapshot).Action;
+        }
+
+        return BackpressureAction.Normal;
+    }
+
+    public AutoReconnectDecision OnDisconnected(PeerDisconnectReason reason)
+        => _reconnect.ScheduleNextAttempt(reason);
+
+    public PeerHeartbeatStatus PollHeartbeat(Action<long> sendPing)
+    {
+        if (_heartbeat.TryConsumeDueHeartbeat(out var sequence))
+        {
+            sendPing(sequence);
+        }
+
+        return _heartbeat.Evaluate();
+    }
+}
+```
 
 ## Common pitfalls {#common-pitfalls}
 

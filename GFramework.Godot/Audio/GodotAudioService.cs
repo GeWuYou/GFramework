@@ -846,6 +846,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         _bgmBank.Clear();
         _ambientBank.Clear();
         _busNameCache.Clear();
+        _previewLastPlayedMsec.Clear();
+        _activePlaybackTag = null;
         _catalog.ResetSelectionState();
     }
 

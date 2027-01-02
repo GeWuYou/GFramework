@@ -12,7 +12,7 @@ import platform
 import subprocess
 import sys
 
-from . import __version__, ai_discovery, ai_editor, ai_sync, dev_cli, gate_cli, runtime, toolchain
+from . import __version__, ai_discovery, ai_editor, ai_sync, dev_cli, gate_cli, runtime, test_runners, toolchain, windows_pe_icon
 from .config import ConfigError, GameToolsConfig, discover_config_path, load_config
 from .localization import LocalizationConfigError
 from .toolchain import ToolError
@@ -25,6 +25,7 @@ _OPTIONAL_CONFIG_COMMANDS = frozenset({
     "check-docs",
     "bake-ui-chrome",
     "edition-strip",
+    "stamp-pe-icon",
     "auto-tag",
     "api",
     "ai",
@@ -118,6 +119,21 @@ def build_parser() -> argparse.ArgumentParser:
     ns.add_argument("--port", type=int, default=0, help="UDP port (0 allocates an ephemeral localhost port)")
     ns.add_argument("--resolution", default="1280x720")
     ns.add_argument("--timeout", type=int, default=180)
+    ns.add_argument(
+        "--steam-mock",
+        action="store_true",
+        help="run paired host/client with GFramework Steam loopback mock arguments and shared state directory",
+    )
+    ns.add_argument(
+        "--steam-mock-dir",
+        type=Path,
+        default=None,
+        help="optional shared directory for --steam-mock state (auto-created temp dir when omitted)",
+    )
+    ns.add_argument("--host-steam-id", type=int, default=test_runners.DEFAULT_STEAM_MOCK_HOST_ID)
+    ns.add_argument("--client-steam-id", type=int, default=test_runners.DEFAULT_STEAM_MOCK_CLIENT_ID)
+    ns.add_argument("--host-user", default=test_runners.DEFAULT_STEAM_MOCK_HOST_USER)
+    ns.add_argument("--client-user", default=test_runners.DEFAULT_STEAM_MOCK_CLIENT_USER)
 
     chk = sub.add_parser("check", help="run all enabled gates, extra hooks, and build/test/import/smoke pipeline")
     chk.add_argument("--release", action="store_true", help="include release-only gates and ExportRelease restores")
@@ -147,16 +163,32 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--pe-version", "--file-version", dest="pe_version", default=None)
     ex.add_argument("--informational-version", default=None)
     ex.add_argument("--release-build", action="store_true")
+    ex.add_argument("--pe-icon", default=None, help="override [export].windows_pe_icon .ico path (or res:// path) for Windows PE stamping")
+    ex.add_argument("--pe-icon-dry-run", action="store_true", help="validate Windows PE .exe and .ico without invoking rcedit")
+    ex.add_argument("--skip-pe-icon", action="store_true", help="skip configured [export].windows_pe_icon post-export hook")
     ex.add_argument("--timeout", type=int, default=600)
 
     exs = sub.add_parser("export-smoke", help="verify exported artifact layout and run headless opening smoke")
     exs.add_argument("--artifact", type=Path, required=True)
     exs.add_argument("--timeout", type=int, default=180)
 
-    rn = sub.add_parser("run", help="launch foreground game preview")
+    rn = sub.add_parser("run", help="launch foreground game preview (supports --coop dual-window local co-op)")
     rn.add_argument("--headless", action="store_true")
     rn.add_argument("--resolution", default="1280x720")
     rn.add_argument("--timeout", type=int, default=0)
+    rn.add_argument("--coop", action="store_true", help="launch paired local host + client co-op preview windows")
+    rn.add_argument("--port", type=int, default=0, help="UDP port for --coop (0 allocates an ephemeral localhost port)")
+    rn.add_argument("--steam-mock", action="store_true", help="enable GFramework Steam loopback mock arguments")
+    rn.add_argument("--steam-mock-dir", type=Path, default=None, help="optional shared mock directory for --steam-mock")
+    rn.add_argument("--host-arg", action="append", dest="host_args", default=None)
+    rn.add_argument("--client-arg", action="append", dest="client_args", default=None)
+    rn.add_argument("--host-position", default=None, help="optional X,Y window position for --coop host (default: 40,60)")
+    rn.add_argument("--client-position", default=None, help="optional X,Y window position for --coop client (default: auto side-by-side)")
+    rn.add_argument("--client-delay", type=float, default=0.5, help="seconds to wait after spawning host before spawning client in --coop mode")
+    rn.add_argument("--host-steam-id", type=int, default=test_runners.DEFAULT_STEAM_MOCK_HOST_ID)
+    rn.add_argument("--client-steam-id", type=int, default=test_runners.DEFAULT_STEAM_MOCK_CLIENT_ID)
+    rn.add_argument("--host-user", default=test_runners.DEFAULT_STEAM_MOCK_HOST_USER)
+    rn.add_argument("--client-user", default=test_runners.DEFAULT_STEAM_MOCK_CLIENT_USER)
 
     ed = sub.add_parser("editor", help="open project in pinned Godot editor (supports --ai bridge)")
     ed.add_argument("--ai", action="store_true", help="enable checkout-isolated pinned Godot AI editor bridge")
@@ -255,6 +287,17 @@ def build_parser() -> argparse.ArgumentParser:
     es.add_argument("--out-dir", type=Path, required=True)
     es.add_argument("--config", "--policy", dest="policy", type=Path, default=None)
     es.add_argument("--json", action="store_true")
+
+    spi = sub.add_parser("stamp-pe-icon", help="validate and stamp a Windows PE .exe icon via rcedit (supports --dry-run)")
+    spi.add_argument("--exe", type=Path, required=True, help="target exported Windows PE executable (.exe)")
+    spi.add_argument("--ico", default=None, help="source .ico path (or res:// path; defaults to [export].windows_pe_icon)")
+    spi.add_argument("--rcedit", default=None, help="rcedit binary name or path (defaults to [export].windows_pe_icon_rcedit)")
+    spi.add_argument("--wine", default=None, help="optional wine binary when invoking Windows rcedit.exe on POSIX")
+    spi.add_argument("--on-missing", choices=("warn", "skip", "error"), default=None)
+    spi.add_argument("--required-sizes", default=None, help="comma-separated square .ico sizes (empty string disables size check)")
+    spi.add_argument("--dry-run", action="store_true")
+    spi.add_argument("--timeout", type=int, default=60)
+    spi.add_argument("--json", action="store_true")
 
     at = sub.add_parser("auto-tag", help="calculate SemVer tag from Conventional Commits and optionally tag via GitHub or local Git")
     at.add_argument("--revision", default="HEAD")
@@ -524,6 +567,48 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             policy=args.policy,
             as_json=args.json,
         )
+    if cmd == "stamp-pe-icon":
+        effective_root = cfg.root if cfg is not None else (args.root_override or Path.cwd()).resolve()
+        godot_dir = cfg.project.godot_project_dir if cfg is not None else "game"
+        icon_spec = args.ico if args.ico is not None else (cfg.export.windows_pe_icon if cfg is not None else None)
+        if not icon_spec:
+            raise ToolError("stamp-pe-icon requires --ico (or [export].windows_pe_icon in game_tools.toml).")
+        resolved_ico = windows_pe_icon.resolve_icon_path(effective_root, godot_dir, icon_spec)
+        rcedit_bin = args.rcedit if args.rcedit is not None else (
+            cfg.export.windows_pe_icon_rcedit if cfg is not None else "rcedit"
+        )
+        on_missing = args.on_missing if args.on_missing is not None else (
+            cfg.export.windows_pe_icon_on_missing if cfg is not None else "warn"
+        )
+        req_sizes = (
+            windows_pe_icon._parse_required_sizes(args.required_sizes)
+            if args.required_sizes is not None
+            else (cfg.export.windows_pe_icon_required_sizes if cfg is not None else windows_pe_icon.DEFAULT_REQUIRED_ICO_SIZES)
+        )
+        resolved_exe = (
+            args.exe.expanduser().resolve()
+            if args.exe.is_absolute()
+            else (effective_root / args.exe).resolve()
+        )
+        result = windows_pe_icon.stamp_windows_pe_icon(
+            resolved_exe,
+            resolved_ico,
+            rcedit_bin=rcedit_bin,
+            wine_bin=args.wine,
+            required_ico_sizes=req_sizes,
+            dry_run=args.dry_run,
+            on_missing_rcedit=on_missing,
+            timeout=args.timeout,
+        )
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            frames_str = ", ".join(f"{w}x{h}" for w, h in result.ico_frames)
+            print(
+                f"WindowsPeIcon [{result.status}]: {result.exe_path} ({result.pe_format}/{result.pe_arch}) "
+                f"<- {result.ico_path} [{frames_str}]"
+            )
+        return 0
     if cmd == "auto-tag":
         at_argv: list[str] = ["--revision", args.revision]
         if args.root_override is not None:
@@ -624,6 +709,12 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             port=args.port,
             resolution=args.resolution,
             timeout=args.timeout,
+            steam_mock=args.steam_mock,
+            steam_mock_dir=args.steam_mock_dir,
+            host_steam_id=args.host_steam_id,
+            client_steam_id=args.client_steam_id,
+            host_user=args.host_user,
+            client_user=args.client_user,
         )
     if cmd == "check":
         only_steps = tuple(s.strip() for s in args.only.split(",") if s.strip())
@@ -644,7 +735,25 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
     if cmd == "export-smoke":
         return dev_cli.run_export_smoke(cfg, args.artifact, args.timeout)
     if cmd == "run":
-        return dev_cli.run_game(cfg, headless=args.headless, resolution=args.resolution, timeout=args.timeout)
+        return dev_cli.run_game(
+            cfg,
+            headless=args.headless,
+            resolution=args.resolution,
+            timeout=args.timeout,
+            coop=args.coop,
+            port=args.port,
+            steam_mock=args.steam_mock,
+            steam_mock_dir=args.steam_mock_dir,
+            host_args=tuple(args.host_args or ()),
+            client_args=tuple(args.client_args or ()),
+            host_position=args.host_position,
+            client_position=args.client_position,
+            client_delay=args.client_delay,
+            host_steam_id=args.host_steam_id,
+            client_steam_id=args.client_steam_id,
+            host_user=args.host_user,
+            client_user=args.client_user,
+        )
     if cmd == "editor":
         return dev_cli.run_editor(
             cfg,

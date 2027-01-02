@@ -35,7 +35,10 @@ public partial class GodotAudioService
                     isSpatial2D: false,
                     playbackSuppressed: IsPlaybackSuppressed || IsMuted,
                     admitted: false,
-                    "frame_deduplicated");
+                    "frame_deduplicated",
+                    request.BusOverride,
+                    request.Priority,
+                    _activePlaybackTag);
             }
 
             return kept;
@@ -48,7 +51,7 @@ public partial class GodotAudioService
     {
         if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "unregistered");
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "unregistered", request.BusOverride, request.Priority, _activePlaybackTag);
             return false;
         }
 
@@ -59,13 +62,13 @@ public partial class GodotAudioService
 
         if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbOffset))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "voice_pool_rejected");
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "voice_pool_rejected", request.BusOverride, request.Priority, _activePlaybackTag);
             return false;
         }
 
         if (!TryResolveStream(request.CueId, out var stream))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "missing_stream");
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "missing_stream", request.BusOverride, request.Priority, _activePlaybackTag);
             return false;
         }
 
@@ -82,7 +85,21 @@ public partial class GodotAudioService
         }
 
         CancelVoiceFadeForChannel(channel);
-        RecordAdmittedPlay(request.CueId, request.VoiceGroup, channel, effectiveGainDb, pitchScale, pan, useSpatialPan, suppressed);
+        var effectiveBus = string.IsNullOrWhiteSpace(request.BusOverride)
+            ? _voicePool.GetChannelDefaultBus(channel)
+            : request.BusOverride;
+        RecordAdmittedPlay(
+            request.CueId,
+            request.VoiceGroup,
+            channel,
+            effectiveGainDb,
+            pitchScale,
+            pan,
+            useSpatialPan,
+            suppressed,
+            effectiveBus,
+            request.Priority,
+            _activePlaybackTag);
         return true;
     }
 
@@ -100,7 +117,7 @@ public partial class GodotAudioService
             return true;
         }
 
-        RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, pan, isSpatial2D, "frame_deduplicated");
+        RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, pan, isSpatial2D, "frame_deduplicated", request.BusOverride, request.Priority, _activePlaybackTag);
         return false;
     }
 
@@ -120,7 +137,10 @@ public partial class GodotAudioService
         float pitchScale,
         float pan,
         bool isSpatial2D,
-        bool suppressed)
+        bool suppressed,
+        string? bus = null,
+        int priority = 0,
+        string? tag = null)
     {
         AdmittedCueCount++;
         _telemetry.RecordAdmitted(voiceGroup, CountActiveSfxVoices());
@@ -134,7 +154,10 @@ public partial class GodotAudioService
             isSpatial2D,
             suppressed,
             admitted: true,
-            "admitted");
+            "admitted",
+            bus,
+            priority,
+            tag);
         CueAdmitted?.Invoke(this, new AudioCueAdmittedEventArgs(
             cueId,
             voiceGroup,
@@ -176,7 +199,10 @@ public partial class GodotAudioService
         float gainDb,
         float pan,
         bool isSpatial2D,
-        string reason)
+        string reason,
+        string? bus = null,
+        int priority = 0,
+        string? tag = null)
     {
         _telemetry.RecordRejected();
         RecordPlaybackHistory(
@@ -189,7 +215,10 @@ public partial class GodotAudioService
             isSpatial2D,
             playbackSuppressed: IsPlaybackSuppressed || IsMuted,
             admitted: false,
-            reason);
+            reason,
+            bus,
+            priority,
+            tag);
     }
 
     private void RecordPlaybackHistory(
@@ -202,7 +231,10 @@ public partial class GodotAudioService
         bool isSpatial2D,
         bool playbackSuppressed,
         bool admitted,
-        string reason)
+        string reason,
+        string? bus = null,
+        int priority = 0,
+        string? tag = null)
     {
         if (!_playbackHistory.IsEnabled)
         {
@@ -220,7 +252,10 @@ public partial class GodotAudioService
             isSpatial2D,
             playbackSuppressed,
             admitted,
-            reason);
+            reason,
+            bus,
+            priority,
+            tag);
     }
 
     /// <summary>
@@ -429,17 +464,17 @@ public partial class GodotAudioService
         float? fadeSeconds = null,
         BgmTransitionMode mode = BgmTransitionMode.Crossfade,
         float gapSeconds = 0f,
-        float? fadeOutSeconds = null)
-    {
-        var effectiveTrack = !string.IsNullOrWhiteSpace(trackId) && _bgmBank.ContainsKey(trackId)
-            ? trackId
-            : null;
-        var definition = effectiveTrack is not null && _catalog.TryGetBgmDefinition(effectiveTrack, out var bgmDef)
-            ? bgmDef
-            : null;
-        var effectiveGainDb = ResolveEffectiveTrackGainDb(targetGainDb, definition, gainMode);
-        _crossfader?.RequestTrack(effectiveTrack, effectiveGainDb, fadeSeconds, mode, gapSeconds, fadeOutSeconds);
-    }
+        float? fadeOutSeconds = null) =>
+        SetBgm(
+            trackId,
+            targetGainDb,
+            gainMode,
+            fadeSeconds,
+            mode,
+            gapSeconds,
+            fadeOutSeconds,
+            seekSeconds: null,
+            BgmSeekMode.FromStart);
 
     /// <summary>
     ///     平滑切换背景环境音铺底；传入 <see langword="null" /> 或未注册音轨将淡出至静音。
@@ -748,29 +783,8 @@ public partial class GodotAudioService
     }
 
     /// <inheritdoc />
-    void IAudioMusicVoiceSink.StartVoice(int slot, string trackId, float initialVolumeDb)
-    {
-        if (slot < 0 || slot >= _musicPlayers.Length || !_bgmBank.TryGetValue(trackId, out var stream))
-        {
-            return;
-        }
-
-        var player = _musicPlayers[slot];
-        if (!GodotObject.IsInstanceValid(player))
-        {
-            return;
-        }
-
-        _ = _catalog.TryGetBgmDefinition(trackId, out var bgmDef);
-        player.Bus = ResolveBusName(ResolveTrackBusName(_options.MusicBusName, bgmDef));
-        player.Stream = stream;
-        player.VolumeDb = initialVolumeDb;
-        if (!IsPlaybackSuppressed)
-        {
-            player.Play();
-            ApplyInitialSuspensionState(player);
-        }
-    }
+    void IAudioMusicVoiceSink.StartVoice(int slot, string trackId, float initialVolumeDb) =>
+        StartMusicVoiceInternal(slot, trackId, initialVolumeDb, seekSeconds: 0f);
 
     /// <inheritdoc />
     void IAudioMusicVoiceSink.SetVoiceVolumeDb(int slot, float volumeDb)

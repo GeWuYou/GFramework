@@ -822,7 +822,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Viewport and Camera2D state.")]
     public Rect2 GetVisibleWorldRect()
     {
-        var vpSize = GetViewportRect().Size;
+        var vpSize = GetEffectiveViewportSize();
         var safeZoomX = MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
         var safeZoomY = MathF.Max(_options.AbsoluteMinZoom, Zoom.Y);
         var worldSize = new Vector2(vpSize.X / safeZoomX, vpSize.Y / safeZoomY);
@@ -906,6 +906,7 @@ public partial class GodotTopDownCamera2D : Camera2D
             if (arrowDir != Vector2.Zero)
             {
                 CancelSmoothPan();
+                HandleManualPanFollowCancellation();
                 _edgePanHoldTime = 0f;
                 Position += arrowDir.Normalized() * (_options.KeyboardPanSpeed * _panSpeedScale / MathF.Max(_minZoom, Zoom.X)) * dt;
                 ClampToBounds();
@@ -913,7 +914,11 @@ public partial class GodotTopDownCamera2D : Camera2D
             }
         }
 
-        UpdateEdgePan(dt, externalSuppressed);
+        var pannedByEdge = UpdateEdgePan(dt, externalSuppressed);
+        if (!pannedByEdge)
+        {
+            UpdateTargetFollow(dt);
+        }
     }
 
     /// <inheritdoc />
@@ -1113,7 +1118,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         {
             Position = ComputeCursorAnchoredZoomPosition(
                 Position,
-                GetViewportRect().Size,
+                GetEffectiveViewportSize(),
                 _zoomAnchorScreenPosition,
                 currentZoom,
                 nextZoom);
@@ -1215,12 +1220,12 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
-    private void UpdateEdgePan(float dt, bool externalSuppressed)
+    private bool UpdateEdgePan(float dt, bool externalSuppressed)
     {
         if (_edgePanCooldownRemaining > 0f)
         {
             _edgePanHoldTime = 0f;
-            return;
+            return false;
         }
 
         var hoveringGui = IsHoveringBlockingGui();
@@ -1237,28 +1242,30 @@ public partial class GodotTopDownCamera2D : Camera2D
             _rightDragging)
         {
             _edgePanHoldTime = 0f;
-            return;
+            return false;
         }
 
-        var window = GetWindow();
-        if (window is null || !GodotObject.IsInstanceValid(window) || !window.HasFocus())
+        if (!_injectedMousePosition.HasValue)
+        {
+            var window = GetWindow();
+            if (window is null || !GodotObject.IsInstanceValid(window) || !window.HasFocus())
+            {
+                _edgePanHoldTime = 0f;
+                return false;
+            }
+        }
+
+        if (!TryGetEffectiveMousePosition(out var mousePosition))
         {
             _edgePanHoldTime = 0f;
-            return;
+            return false;
         }
 
-        var viewport = GetViewport();
-        if (viewport is null || !GodotObject.IsInstanceValid(viewport))
-        {
-            _edgePanHoldTime = 0f;
-            return;
-        }
-
-        var edgeVec = ComputeEdgePanVector(viewport.GetMousePosition(), GetViewportRect().Size, _options.EdgePanMarginPx);
+        var edgeVec = ComputeEdgePanVector(mousePosition, GetEffectiveViewportSize(), _options.EdgePanMarginPx);
         if (edgeVec == Vector2.Zero)
         {
             _edgePanHoldTime = 0f;
-            return;
+            return false;
         }
 
         var rampDuration = MathF.Max(0.01f, _options.EdgePanRampSeconds);
@@ -1266,8 +1273,10 @@ public partial class GodotTopDownCamera2D : Camera2D
         var ramp = Math.Clamp(_edgePanHoldTime / rampDuration, 0.25f, 1f);
         var len = edgeVec.Length();
         var scaled = len > 1f ? edgeVec / len : edgeVec;
+        HandleManualPanFollowCancellation();
         Position += scaled * (_options.EdgePanSpeed * _panSpeedScale * ramp / MathF.Max(_minZoom, Zoom.X)) * dt;
         ClampToBounds();
+        return true;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse button events.")]
@@ -1377,6 +1386,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         if (didPan)
         {
             CancelSmoothPan();
+            HandleManualPanFollowCancellation();
             Position -= screenDelta / MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
             ClampToBounds();
             GetViewport()?.SetInputAsHandled();
@@ -1404,7 +1414,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         if (_options.ZoomTowardCursor && MathF.Abs(next - oldZoom) > 0.0001f)
         {
             CancelSmoothPan();
-            Position = ComputeCursorAnchoredZoomPosition(Position, GetViewportRect().Size, cursorScreenPosition, oldZoom, next);
+            Position = ComputeCursorAnchoredZoomPosition(Position, GetEffectiveViewportSize(), cursorScreenPosition, oldZoom, next);
         }
 
         Zoom = new Vector2(next, next);
@@ -1413,7 +1423,15 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
-    private void ClampToBounds() => Position = ClampPosition(Position, _worldBounds, _options.BoundsPaddingPx);
+    private void ClampToBounds() => Position = ClampPositionWithHudMargins(
+        Position,
+        _worldBounds,
+        _options.BoundsPaddingPx,
+        MathF.Max(_options.AbsoluteMinZoom, Zoom.X),
+        _options.HudMarginLeftPx,
+        _options.HudMarginTopPx,
+        _options.HudMarginRightPx,
+        _options.HudMarginBottomPx);
 
     [ExcludeFromCodeCoverage(Justification = "Allocates Godot NodePath in live Godot runtime.")]
     private static class CachedPaths

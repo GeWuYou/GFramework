@@ -3,7 +3,7 @@ title: "主机席位权威、编解码与状态同步"
 description: "使用 HostSeatAuthority、PeerSeatRateLimiter、SeatCommandSequenceGuard、重连协调器、零反射编解码器与复制追踪器构建稳健的主机权威联机内核。"
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking"]
 host: "any-dotnet"
-key_apis: ["HostSeatAuthority", "HostSeatAuthorityOptions", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "ReconnectGraceWindow", "PeerReconnectCoordinator", "JsonPacketCodec<TEnvelope>", "DelegatePacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "AuthoritativePeerReplicationTracker", "IPeerBroadcastReport<TEnvelope>"]
+key_apis: ["HostSeatAuthority", "HostSeatAuthorityOptions", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "ReconnectGraceWindow", "PeerReconnectCoordinator", "PeerHeartbeatMonitor", "AutoReconnectPolicy", "PeerBackpressureController", "IPeerTransportDiagnostics", "JsonPacketCodec<TEnvelope>", "DelegatePacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "AuthoritativePeerReplicationTracker", "IPeerBroadcastReport<TEnvelope>"]
 difficulty: "advanced"
 ---
 
@@ -413,6 +413,62 @@ public sealed class HostReplicationLoop<TEnvelope>
 ::: info 嵌套广播注意独立列表
 `TryBroadcast` 每次调用都会先清空传入的 `outcomes` 列表。如果你在 `PacketSendFailed` 回调里又触发了一次嵌套广播，务必为嵌套调用传入另一个独立的 `List<PeerSendOutcome>`。此外，本地提交成功只表示传输层接收了报文，是否已到达远端仍由应用层 `RecordAck` 确认。
 :::
+
+## 联机可靠性原语：心跳、自动重连与背压 {#reliability-primitives}
+
+`GFramework.Networking.Reliability` 提供三套零引擎依赖、支持注入确定性时钟的纯 C# 可靠性组件，可与 `IPeerTransportDiagnostics`（`PeerTransportDiagnosticsSnapshot`）直接联动：
+
+- **`PeerHeartbeatMonitor`**：负责心跳发送调度（`TryConsumeDueHeartbeat`）、在 `RecordHeartbeatReceived(sequence)` 时计算 EWMA RTT 与抖动样本，并按静默时长评估 `Healthy` / `Suspect` / `TimedOut`，内部防御时钟倒退与时间溢出。
+- **`AutoReconnectPolicy`**：提供指数退避（`BaseDelay` / `MaxDelay` / `BackoffMultiplier`）、可注入确定性抖动、最大重试预算、遇到不可恢复 `PeerDisconnectReason` 立即停止以及稳定在线后的冷却重置（`NotifyConnected` / `TryResetCooldownIfStable`）。
+- **`PeerBackpressureController`**：基于在途消息数与待发字节双维度低/高水位迟滞阈值，输出 `Normal` / `Throttle` / `DropNonCritical` / `DisconnectProtection` 分级降级建议，可直接消费任意 `IPeerTransportDiagnostics` 实现采出的诊断快照。
+
+```csharp
+using System;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Reliability;
+
+public sealed class PeerHealthController
+{
+    private readonly PeerHeartbeatMonitor _heartbeat = new(new PeerHeartbeatOptions
+    {
+        Interval = TimeSpan.FromSeconds(2),
+        SuspectThreshold = TimeSpan.FromSeconds(5),
+        TimeoutThreshold = TimeSpan.FromSeconds(10),
+    });
+
+    private readonly AutoReconnectPolicy _reconnect = new(new AutoReconnectPolicyOptions
+    {
+        BaseDelay = TimeSpan.FromSeconds(1),
+        MaxDelay = TimeSpan.FromSeconds(16),
+        MaxAttempts = 5,
+    });
+
+    private readonly PeerBackpressureController _backpressure = new();
+
+    public BackpressureAction SamplePeer(IPeerTransportDiagnostics diagnostics, int peerId)
+    {
+        if (diagnostics.TryCapturePeerDiagnostics(peerId, out var snapshot))
+        {
+            return _backpressure.Update(snapshot).Action;
+        }
+
+        return BackpressureAction.Normal;
+    }
+
+    public AutoReconnectDecision OnDisconnected(PeerDisconnectReason reason)
+        => _reconnect.ScheduleNextAttempt(reason);
+
+    public PeerHeartbeatStatus PollHeartbeat(Action<long> sendPing)
+    {
+        if (_heartbeat.TryConsumeDueHeartbeat(out var sequence))
+        {
+            sendPing(sequence);
+        }
+
+        return _heartbeat.Evaluate();
+    }
+}
+```
 
 ## 常见踩坑 {#common-pitfalls}
 

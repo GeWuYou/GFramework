@@ -23,11 +23,15 @@ public sealed class AudioDualVoiceCrossfader
     private float _mixTargetGainDb;
     private float _requestedGainDb;
     private float? _requestedFadeSeconds;
+    private float? _requestedSeekSeconds;
+    private BgmSeekMode _requestedSeekMode;
     private float _fadeProgress = 1f;
     private float _fadeDuration;
     private string? _pendingGapTrack;
     private float _pendingGapGainDb;
     private float? _pendingGapFadeInSeconds;
+    private float? _pendingGapSeekSeconds;
+    private BgmSeekMode _pendingGapSeekMode;
     private float _pendingGapRemainingSeconds;
 
     /// <summary>
@@ -80,6 +84,73 @@ public sealed class AudioDualVoiceCrossfader
     public string? PendingGapTrack => _pendingGapTrack;
 
     /// <summary>
+    ///     将起始定位秒数归一化至目标音轨有效时长范围内（纯托管静态辅助，便于单元测试）。
+    /// </summary>
+    /// <param name="seekSeconds">期望起始秒数。</param>
+    /// <param name="targetLengthSeconds">目标音轨总时长（秒；非正数表示未知长度，直接保留非负定位）。</param>
+    /// <returns>归一化后的非负起始秒数。</returns>
+    public static float NormalizeSeekSeconds(float seekSeconds, float targetLengthSeconds)
+    {
+        if (!float.IsFinite(seekSeconds) || seekSeconds <= 0f)
+        {
+            return 0f;
+        }
+
+        if (!float.IsFinite(targetLengthSeconds) || targetLengthSeconds <= 0f)
+        {
+            return seekSeconds;
+        }
+
+        var wrapped = seekSeconds % targetLengthSeconds;
+        if (!float.IsFinite(wrapped) || wrapped < 0f || wrapped >= targetLengthSeconds)
+        {
+            return 0f;
+        }
+
+        return wrapped;
+    }
+
+    /// <summary>
+    ///     计算目标音轨的中点切入定位秒数（<c>targetLengthSeconds * 0.5</c>；时长未知或非正数时返回 <c>0f</c>）。
+    /// </summary>
+    /// <param name="targetLengthSeconds">目标音轨总时长（秒）。</param>
+    /// <returns>目标音轨中点秒数。</returns>
+    public static float ComputeMidpointSeekSeconds(float targetLengthSeconds)
+    {
+        if (!float.IsFinite(targetLengthSeconds) || targetLengthSeconds <= 0f)
+        {
+            return 0f;
+        }
+
+        return targetLengthSeconds * 0.5f;
+    }
+
+    /// <summary>
+    ///     根据当前活跃源音轨播放进度计算相位对齐的目标起始秒数（可选加上半段交叉淡入淡出偏移以对齐交叉中点节拍）。
+    /// </summary>
+    /// <param name="sourcePositionSeconds">源音轨当前播放位置（秒）。</param>
+    /// <param name="targetLengthSeconds">目标音轨总时长（秒；非正数时不取模）。</param>
+    /// <param name="crossfadeDurationSeconds">可选交叉淡入淡出时长（秒）；配合 <paramref name="offsetByHalfCrossfade" /> 对齐交叉中点。</param>
+    /// <param name="offsetByHalfCrossfade">为 <see langword="true" /> 时额外前移半个交叉淡变时长；为 <see langword="false" /> 时直接对齐当前相位。</param>
+    /// <returns>归一化后的非负起始秒数。</returns>
+    public static float ComputePhaseAlignedSeekSeconds(
+        float sourcePositionSeconds,
+        float targetLengthSeconds,
+        float crossfadeDurationSeconds = 0f,
+        bool offsetByHalfCrossfade = false)
+    {
+        if (!float.IsFinite(sourcePositionSeconds) || sourcePositionSeconds < 0f)
+        {
+            return 0f;
+        }
+
+        var halfFade = offsetByHalfCrossfade && float.IsFinite(crossfadeDurationSeconds) && crossfadeDurationSeconds > 0f
+            ? crossfadeDurationSeconds * 0.5f
+            : 0f;
+        return NormalizeSeekSeconds(sourcePositionSeconds + halfFade, targetLengthSeconds);
+    }
+
+    /// <summary>
     ///     请求切换到目标音轨或淡出至静音（<paramref name="trackId" /> 为 <see langword="null" /> 或空白）。
     /// </summary>
     /// <param name="trackId">目标音轨标识键；为空表示淡出停止。</param>
@@ -87,6 +158,30 @@ public sealed class AudioDualVoiceCrossfader
     /// <param name="fadeSeconds">可选自定义过渡时长（秒）；为 <see langword="null" /> 时使用默认配置。</param>
     public void RequestTrack(string? trackId, float targetGainDb = 0f, float? fadeSeconds = null) =>
         RequestTrack(trackId, targetGainDb, fadeSeconds, BgmTransitionMode.Crossfade, gapSeconds: 0f, fadeOutSeconds: null);
+
+    /// <summary>
+    ///     使用指定定位模式（如相位对齐或中点切入）请求交叉淡入淡出切换到目标音轨。
+    /// </summary>
+    /// <param name="trackId">目标音轨标识键；为空表示淡出停止。</param>
+    /// <param name="seekMode">新音轨起始定位策略。</param>
+    /// <param name="targetGainDb">目标音轨稳态分贝增益（dB），默认 <c>0f</c>。</param>
+    /// <param name="fadeSeconds">可选交叉淡变时长（秒）；为空时使用默认配置。</param>
+    /// <param name="seekSeconds">可选显式起始秒数；非空时优先于 <paramref name="seekMode" />。</param>
+    public void RequestTrack(
+        string? trackId,
+        BgmSeekMode seekMode,
+        float targetGainDb = 0f,
+        float? fadeSeconds = null,
+        float? seekSeconds = null) =>
+        RequestTrack(
+            trackId,
+            targetGainDb,
+            fadeSeconds,
+            BgmTransitionMode.Crossfade,
+            gapSeconds: 0f,
+            fadeOutSeconds: null,
+            seekSeconds,
+            seekMode);
 
     /// <summary>
     ///     按指定过渡模式请求切换音轨；选择 <see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 时将先淡出旧曲并留出静默间隙，再平滑淡入目标曲目。
@@ -103,24 +198,56 @@ public sealed class AudioDualVoiceCrossfader
         float? fadeSeconds,
         BgmTransitionMode mode,
         float gapSeconds = 0f,
-        float? fadeOutSeconds = null)
+        float? fadeOutSeconds = null) =>
+        RequestTrack(
+            trackId,
+            targetGainDb,
+            fadeSeconds,
+            mode,
+            gapSeconds,
+            fadeOutSeconds,
+            seekSeconds: null,
+            BgmSeekMode.FromStart);
+
+    /// <summary>
+    ///     按指定过渡模式与起始定位策略请求切换音轨。
+    /// </summary>
+    /// <param name="trackId">目标音轨标识键；为空表示淡出停止。</param>
+    /// <param name="targetGainDb">目标音轨稳态分贝增益（dB）。</param>
+    /// <param name="fadeSeconds">目标曲目淡入或交叉淡变时长（秒）；为空时使用默认配置。</param>
+    /// <param name="mode">切换过渡模式。</param>
+    /// <param name="gapSeconds"><see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 模式下的静默留白时长（秒）。</param>
+    /// <param name="fadeOutSeconds"><see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 模式下的旧曲淡出时长（秒）；为空时使用默认停止淡出时长。</param>
+    /// <param name="seekSeconds">可选显式起始定位秒数；提供有效非负值时覆盖 <paramref name="seekMode" />。</param>
+    /// <param name="seekMode">未指定显式定位时使用的自动定位策略。</param>
+    public void RequestTrack(
+        string? trackId,
+        float targetGainDb,
+        float? fadeSeconds,
+        BgmTransitionMode mode,
+        float gapSeconds,
+        float? fadeOutSeconds,
+        float? seekSeconds,
+        BgmSeekMode seekMode = BgmSeekMode.FromStart)
     {
         var normalized = string.IsNullOrWhiteSpace(trackId) ? null : trackId;
         var safeGain = float.IsFinite(targetGainDb) ? targetGainDb : 0f;
         RequestedTrack = normalized;
         _requestedGainDb = safeGain;
         _requestedFadeSeconds = fadeSeconds;
+        _requestedSeekSeconds = seekSeconds;
+        _requestedSeekMode = seekMode;
 
         if (mode == BgmTransitionMode.FadeOutGapFadeIn && normalized is not null)
         {
-            RequestGapTransition(normalized, safeGain, fadeSeconds, gapSeconds, fadeOutSeconds);
+            RequestGapTransition(normalized, safeGain, fadeSeconds, gapSeconds, fadeOutSeconds, seekSeconds, seekMode);
             return;
         }
 
         ClearPendingGap();
         if (NeedsTransition(normalized, safeGain))
         {
-            StartTransition(normalized, safeGain, fadeSeconds);
+            StartTransition(normalized, safeGain, fadeSeconds, seekSeconds, seekMode);
         }
     }
 
@@ -129,13 +256,15 @@ public sealed class AudioDualVoiceCrossfader
         float targetGainDb,
         float? fadeInSeconds,
         float gapSeconds,
-        float? fadeOutSeconds)
+        float? fadeOutSeconds,
+        float? seekSeconds,
+        BgmSeekMode seekMode)
     {
         if (string.Equals(_mixTarget, targetTrack, StringComparison.Ordinal) && _pendingGapTrack is null)
         {
             if (MathF.Abs(_mixTargetGainDb - targetGainDb) > GainChangeEpsilon)
             {
-                StartTransition(targetTrack, targetGainDb, fadeInSeconds);
+                StartTransition(targetTrack, targetGainDb, fadeInSeconds, seekSeconds, seekMode);
             }
 
             return;
@@ -144,11 +273,18 @@ public sealed class AudioDualVoiceCrossfader
         _pendingGapTrack = targetTrack;
         _pendingGapGainDb = targetGainDb;
         _pendingGapFadeInSeconds = fadeInSeconds;
+        _pendingGapSeekSeconds = seekSeconds;
+        _pendingGapSeekMode = seekMode;
         _pendingGapRemainingSeconds = float.IsFinite(gapSeconds) && gapSeconds > 0f ? gapSeconds : 0f;
 
         if (HasAnyActiveVoice() || _mixTarget is not null)
         {
-            StartTransition(trackId: null, 0f, fadeOutSeconds ?? _defaultStopFadeSeconds);
+            StartTransition(
+                trackId: null,
+                0f,
+                fadeOutSeconds ?? _defaultStopFadeSeconds,
+                seekSeconds: null,
+                BgmSeekMode.FromStart);
         }
         else if (_pendingGapRemainingSeconds <= 0f)
         {
@@ -174,6 +310,8 @@ public sealed class AudioDualVoiceCrossfader
         _pendingGapTrack = null;
         _pendingGapGainDb = 0f;
         _pendingGapFadeInSeconds = null;
+        _pendingGapSeekSeconds = null;
+        _pendingGapSeekMode = BgmSeekMode.FromStart;
         _pendingGapRemainingSeconds = 0f;
     }
 
@@ -182,10 +320,12 @@ public sealed class AudioDualVoiceCrossfader
         var track = _pendingGapTrack;
         var gain = _pendingGapGainDb;
         var fadeIn = _pendingGapFadeInSeconds;
+        var seekSeconds = _pendingGapSeekSeconds;
+        var seekMode = _pendingGapSeekMode;
         ClearPendingGap();
         if (track is not null)
         {
-            StartTransition(track, gain, fadeIn);
+            StartTransition(track, gain, fadeIn, seekSeconds, seekMode);
         }
     }
 
@@ -252,7 +392,12 @@ public sealed class AudioDualVoiceCrossfader
 
         if (NeedsTransition(RequestedTrack, _requestedGainDb))
         {
-            StartTransition(RequestedTrack, _requestedGainDb, _requestedFadeSeconds);
+            StartTransition(
+                RequestedTrack,
+                _requestedGainDb,
+                _requestedFadeSeconds,
+                _requestedSeekSeconds,
+                _requestedSeekMode);
         }
     }
 
@@ -266,6 +411,8 @@ public sealed class AudioDualVoiceCrossfader
         _mixTargetGainDb = 0f;
         _requestedGainDb = 0f;
         _requestedFadeSeconds = null;
+        _requestedSeekSeconds = null;
+        _requestedSeekMode = BgmSeekMode.FromStart;
         _fadeProgress = 1f;
         _fadeDuration = 0f;
         ClearPendingGap();
@@ -288,9 +435,14 @@ public sealed class AudioDualVoiceCrossfader
         return targetTrack is not null && MathF.Abs(_mixTargetGainDb - targetGainDb) > GainChangeEpsilon;
     }
 
-    private void StartTransition(string? trackId, float targetGainDb, float? fadeSeconds)
+    private void StartTransition(
+        string? trackId,
+        float targetGainDb,
+        float? fadeSeconds,
+        float? seekSeconds,
+        BgmSeekMode seekMode)
     {
-        var nextSlot = ResolveTargetSlot(trackId);
+        var nextSlot = ResolveTargetSlot(trackId, seekSeconds, seekMode);
         if (trackId is not null && nextSlot < 0)
         {
             return;
@@ -315,7 +467,7 @@ public sealed class AudioDualVoiceCrossfader
         }
     }
 
-    private int ResolveTargetSlot(string? trackId)
+    private int ResolveTargetSlot(string? trackId, float? seekSeconds, BgmSeekMode seekMode)
     {
         if (trackId is null)
         {
@@ -334,10 +486,74 @@ public sealed class AudioDualVoiceCrossfader
             return -1;
         }
 
+        var resolvedSeek = ResolveStartSeekSeconds(trackId, seekSeconds, seekMode);
         _voiceTracks[free] = trackId;
         _currentVolumesDb[free] = _silentDb;
-        _sink.StartVoice(free, trackId, _silentDb);
+        if (resolvedSeek > 0f)
+        {
+            _sink.StartVoice(free, trackId, _silentDb, resolvedSeek);
+        }
+        else
+        {
+            _sink.StartVoice(free, trackId, _silentDb);
+        }
+
         return free;
+    }
+
+    private float ResolveStartSeekSeconds(string trackId, float? explicitSeekSeconds, BgmSeekMode seekMode)
+    {
+        var targetLength = _sink.GetTrackLengthSeconds(trackId);
+        if (explicitSeekSeconds is { } seek)
+        {
+            return NormalizeSeekSeconds(seek, targetLength);
+        }
+
+        if (seekMode == BgmSeekMode.TrackMidpoint)
+        {
+            return ComputeMidpointSeekSeconds(targetLength);
+        }
+
+        if (seekMode == BgmSeekMode.MatchActivePhase)
+        {
+            var activeSlot = FindPrimaryActiveVoiceSlot();
+            if (activeSlot < 0)
+            {
+                return 0f;
+            }
+
+            var sourcePosition = _sink.GetVoicePlaybackPosition(activeSlot);
+            return ComputePhaseAlignedSeekSeconds(sourcePosition, targetLength);
+        }
+
+        return 0f;
+    }
+
+    private int FindPrimaryActiveVoiceSlot()
+    {
+        if (_mixTarget is not null)
+        {
+            for (var i = 0; i < VoiceCount; i++)
+            {
+                if (string.Equals(_voiceTracks[i], _mixTarget, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+        }
+
+        var bestSlot = -1;
+        var bestDb = float.NegativeInfinity;
+        for (var i = 0; i < VoiceCount; i++)
+        {
+            if (_voiceTracks[i] is not null && _currentVolumesDb[i] > bestDb)
+            {
+                bestDb = _currentVolumesDb[i];
+                bestSlot = i;
+            }
+        }
+
+        return bestSlot;
     }
 
     private void SnapToTarget(int targetSlot, float targetGainDb)

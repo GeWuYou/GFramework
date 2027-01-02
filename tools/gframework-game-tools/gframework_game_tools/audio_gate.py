@@ -1,7 +1,7 @@
 # Copyright (c) 2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pure-stdlib WAV/OGG/MP3 acoustic, spectral FFT, ledger, opt-in LUFS & manifest gate (AUD001..AUD009)."""
+"""Pure-stdlib WAV/OGG/MP3 acoustic, spectral FFT, onset, variant consistency, ledger, opt-in LUFS & manifest gate (AUD001..AUD011)."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,8 @@ import shutil
 import struct
 import subprocess
 import sys
+
+from . import audio_analysis
 
 AUDIO_SUFFIXES = (".wav", ".ogg", ".mp3")
 _WAVE_FORMAT_PCM = 0x0001
@@ -74,6 +76,16 @@ class AudioGateConfig:
     max_integrated_lufs: float | None = None
     max_true_peak_dbtp: float | None = None
     ffmpeg_missing_behavior: str = "skip"
+    # Optional AUD010 leading-silence / attack onset latency check (disabled when max_onset_ms is None)
+    max_onset_ms: float | None = None
+    onset_threshold_ratio: float = 0.05
+    onset_threshold_dbfs: float | None = None
+    onset_skip_patterns: tuple[str, ...] = ()
+    # Optional AUD011 multi-variant spectral & loudness consistency check
+    check_variant_consistency: bool = False
+    max_variant_centroid_ratio: float | None = 2.0
+    max_variant_band_l1: float | None = 0.6
+    max_variant_rms_spread_db: float | None = 6.0
 
 
 AudioRuleFn = Callable[[Path, AudioGateConfig], Iterable[AudioDiagnostic]]
@@ -258,8 +270,14 @@ def _radix2_fft(signal: Sequence[float]) -> list[complex]:
     return out
 
 
-def compute_wav_spectral_metrics(mono: Sequence[float], sample_rate: int) -> dict[str, float]:
-    """Compute spectral centroid (Hz), narrowband energy ratio, tail click delta, and loop seam metrics."""
+def compute_wav_spectral_metrics(
+    mono: Sequence[float],
+    sample_rate: int,
+    *,
+    onset_threshold_ratio: float = 0.05,
+    onset_threshold_dbfs: float | None = None,
+) -> dict[str, float]:
+    """Compute spectral centroid (Hz), 3-band ratios, narrowband ratio, onset latency, tail click, and loop seam metrics."""
     n_samples = len(mono)
     metrics: dict[str, float] = {
         "spectral_centroid_hz": 0.0,
@@ -267,9 +285,23 @@ def compute_wav_spectral_metrics(mono: Sequence[float], sample_rate: int) -> dic
         "tail_click_delta": 0.0,
         "loop_seam_rms_diff": 0.0,
         "loop_seam_jump": 0.0,
+        "onset_ms": 0.0,
+        "rms_dbfs": -120.0,
+        "band_low_ratio": 0.0,
+        "band_mid_ratio": 0.0,
+        "band_high_ratio": 0.0,
     }
     if n_samples == 0 or sample_rate <= 0:
         return metrics
+
+    rms = math.sqrt(sum(s * s for s in mono) / n_samples)
+    metrics["rms_dbfs"] = 20.0 * math.log10(rms) if rms > 1e-12 else -120.0
+    metrics["onset_ms"] = audio_analysis.compute_onset_ms(
+        mono,
+        sample_rate,
+        threshold_ratio=onset_threshold_ratio,
+        threshold_dbfs=onset_threshold_dbfs,
+    )
 
     # Pick largest power-of-two window <= min(4096, n_samples), centered on peak energy
     fft_n = 1
@@ -295,8 +327,12 @@ def compute_wav_spectral_metrics(mono: Sequence[float], sample_rate: int) -> dic
             band_lo = max(0, max_idx - 1)
             band_hi = min(len(powers), max_idx + 2)
             narrow_power = sum(powers[band_lo:band_hi])
+            low_r, mid_r, high_r = audio_analysis.compute_three_band_ratios(powers, bin_hz)
             metrics["spectral_centroid_hz"] = centroid
             metrics["narrowband_ratio"] = narrow_power / total_power
+            metrics["band_low_ratio"] = low_r
+            metrics["band_mid_ratio"] = mid_r
+            metrics["band_high_ratio"] = high_r
 
     # Tail click: peak amplitude in the final ~1ms window before EOF (detects abrupt un-faded cutoffs
     # without false-positiving on normal high-frequency carrier slope during a smooth fade-out).
@@ -315,57 +351,103 @@ def compute_wav_spectral_metrics(mono: Sequence[float], sample_rate: int) -> dic
     return metrics
 
 
+def _matches_any_pattern(rel: str, patterns: tuple[str, ...]) -> bool:
+    name = Path(rel).name
+    return any(fnmatch.fnmatchcase(rel, pat) or fnmatch.fnmatchcase(name, pat) for pat in patterns)
+
+
 def _inspect_wav_spectral(
     rel: str,
     samples: list[float],
     channels: int,
     sample_rate: int,
+    rms_dbfs: float,
     cfg: AudioGateConfig,
     diags: list[AudioDiagnostic],
-) -> None:
-    if not cfg.check_spectral_quality:
-        return
+) -> audio_analysis.WavAcousticProfile | None:
+    need_spectral = cfg.check_spectral_quality or cfg.check_variant_consistency
+    need_onset = cfg.max_onset_ms is not None
+    if not need_spectral and not need_onset:
+        return None
     mono = _downmix_mono(samples, channels)
-    metrics = compute_wav_spectral_metrics(mono, sample_rate)
-    centroid = metrics["spectral_centroid_hz"]
-    narrow = metrics["narrowband_ratio"]
-    tail_click = metrics["tail_click_delta"]
-    seam_rms = metrics["loop_seam_rms_diff"]
-
-    if cfg.min_spectral_centroid_hz is not None and centroid < cfg.min_spectral_centroid_hz:
-        diags.append(AudioDiagnostic(
-            rel,
-            "AUD007",
-            f"WAV spectral centroid {centroid:.1f}Hz is below minimum {cfg.min_spectral_centroid_hz:.1f}Hz.",
-        ))
-    if cfg.max_spectral_centroid_hz is not None and centroid > cfg.max_spectral_centroid_hz:
-        diags.append(AudioDiagnostic(
-            rel,
-            "AUD007",
-            f"WAV spectral centroid {centroid:.1f}Hz exceeds maximum {cfg.max_spectral_centroid_hz:.1f}Hz.",
-        ))
-    if cfg.max_narrowband_ratio is not None and narrow > cfg.max_narrowband_ratio:
-        diags.append(AudioDiagnostic(
-            rel,
-            "AUD007",
-            f"WAV narrowband energy ratio {narrow:.3f} exceeds maximum {cfg.max_narrowband_ratio:.3f} (piercing tonal spike).",
-        ))
-    if cfg.max_tail_click_delta is not None and tail_click > cfg.max_tail_click_delta:
-        diags.append(AudioDiagnostic(
-            rel,
-            "AUD007",
-            f"WAV tail click/discontinuity delta {tail_click:.4f} exceeds maximum {cfg.max_tail_click_delta:.4f}.",
-        ))
-    if cfg.max_loop_seam_rms_diff is not None:
-        is_loop = (not cfg.loop_path_patterns) or any(
-            fnmatch.fnmatchcase(rel, pat) for pat in cfg.loop_path_patterns
+    if need_spectral:
+        metrics = compute_wav_spectral_metrics(
+            mono,
+            sample_rate,
+            onset_threshold_ratio=cfg.onset_threshold_ratio,
+            onset_threshold_dbfs=cfg.onset_threshold_dbfs,
         )
-        if is_loop and seam_rms > cfg.max_loop_seam_rms_diff:
+        onset_ms = metrics["onset_ms"]
+    else:
+        metrics = {}
+        onset_ms = audio_analysis.compute_onset_ms(
+            mono,
+            sample_rate,
+            threshold_ratio=cfg.onset_threshold_ratio,
+            threshold_dbfs=cfg.onset_threshold_dbfs,
+        )
+
+    if cfg.max_onset_ms is not None and not _matches_any_pattern(rel, cfg.onset_skip_patterns):
+        if onset_ms > cfg.max_onset_ms:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD010",
+                f"WAV attack onset latency {onset_ms:.1f}ms exceeds maximum {cfg.max_onset_ms:.1f}ms (leading silence).",
+            ))
+
+    if cfg.check_spectral_quality:
+        centroid = metrics["spectral_centroid_hz"]
+        narrow = metrics["narrowband_ratio"]
+        tail_click = metrics["tail_click_delta"]
+        seam_rms = metrics["loop_seam_rms_diff"]
+
+        if cfg.min_spectral_centroid_hz is not None and centroid < cfg.min_spectral_centroid_hz:
             diags.append(AudioDiagnostic(
                 rel,
                 "AUD007",
-                f"WAV loop seam head/tail RMS diff {seam_rms:.4f} exceeds maximum {cfg.max_loop_seam_rms_diff:.4f}.",
+                f"WAV spectral centroid {centroid:.1f}Hz is below minimum {cfg.min_spectral_centroid_hz:.1f}Hz.",
             ))
+        if cfg.max_spectral_centroid_hz is not None and centroid > cfg.max_spectral_centroid_hz:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD007",
+                f"WAV spectral centroid {centroid:.1f}Hz exceeds maximum {cfg.max_spectral_centroid_hz:.1f}Hz.",
+            ))
+        if cfg.max_narrowband_ratio is not None and narrow > cfg.max_narrowband_ratio:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD007",
+                f"WAV narrowband energy ratio {narrow:.3f} exceeds maximum {cfg.max_narrowband_ratio:.3f} (piercing tonal spike).",
+            ))
+        if cfg.max_tail_click_delta is not None and tail_click > cfg.max_tail_click_delta:
+            diags.append(AudioDiagnostic(
+                rel,
+                "AUD007",
+                f"WAV tail click/discontinuity delta {tail_click:.4f} exceeds maximum {cfg.max_tail_click_delta:.4f}.",
+            ))
+        if cfg.max_loop_seam_rms_diff is not None:
+            is_loop = (not cfg.loop_path_patterns) or any(
+                fnmatch.fnmatchcase(rel, pat) for pat in cfg.loop_path_patterns
+            )
+            if is_loop and seam_rms > cfg.max_loop_seam_rms_diff:
+                diags.append(AudioDiagnostic(
+                    rel,
+                    "AUD007",
+                    f"WAV loop seam head/tail RMS diff {seam_rms:.4f} exceeds maximum {cfg.max_loop_seam_rms_diff:.4f}.",
+                ))
+
+    if not cfg.check_variant_consistency:
+        return None
+    return audio_analysis.WavAcousticProfile(
+        path=rel,
+        sample_rate=sample_rate,
+        rms_dbfs=rms_dbfs,
+        spectral_centroid_hz=metrics["spectral_centroid_hz"],
+        band_low_ratio=metrics["band_low_ratio"],
+        band_mid_ratio=metrics["band_mid_ratio"],
+        band_high_ratio=metrics["band_high_ratio"],
+        onset_ms=onset_ms,
+    )
 
 
 def _hash_file_chunked(path: Path) -> str:
@@ -535,12 +617,17 @@ def _check_ffmpeg_lufs(
     return analyzed, 0
 
 
-def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDiagnostic]) -> None:
+def _inspect_wav(
+    rel: str,
+    path: Path,
+    cfg: AudioGateConfig,
+    diags: list[AudioDiagnostic],
+) -> audio_analysis.WavAcousticProfile | None:
     try:
         audio_format, channels, sample_width, sample_rate, frame_count, frames = _read_wav_stream(path)
     except (ValueError, EOFError, OSError, struct.error) as exc:
         diags.append(AudioDiagnostic(rel, "AUD001", f"Invalid or unreadable WAV file: {exc}"))
-        return
+        return None
 
     if cfg.allowed_sample_rates and sample_rate not in cfg.allowed_sample_rates:
         diags.append(AudioDiagnostic(
@@ -570,11 +657,11 @@ def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDi
             samples = _decode_pcm_samples(frames, sample_width)
     except ValueError as exc:
         diags.append(AudioDiagnostic(rel, "AUD001", str(exc)))
-        return
+        return None
 
     if not samples:
         diags.append(AudioDiagnostic(rel, "AUD004", "WAV contains zero audio samples."))
-        return
+        return None
 
     peak = max(abs(s) for s in samples)
     mean = sum(samples) / len(samples)
@@ -599,7 +686,7 @@ def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDi
             "AUD004",
             f"WAV DC offset {mean:+.4f} exceeds allowed tolerance +/-{cfg.max_dc_offset:.4f}.",
         ))
-    _inspect_wav_spectral(rel, samples, channels, sample_rate, cfg, diags)
+    return _inspect_wav_spectral(rel, samples, channels, sample_rate, rms_dbfs, cfg, diags)
 
 
 def _inspect_compressed_header(rel: str, path: Path, diags: list[AudioDiagnostic]) -> None:
@@ -657,6 +744,7 @@ def _validate_manifest_section(
     entry_label: str,
     referenced_paths: set[str],
     diags: list[AudioDiagnostic],
+    variant_groups: list[tuple[str, list[str]]] | None = None,
 ) -> int:
     seen_ids: set[str] = set()
     for idx, entry in enumerate(entries):
@@ -694,15 +782,20 @@ def _validate_manifest_section(
             ))
             continue
 
+        resolved_group_paths: list[str] = []
         for raw_p in raw_paths:
             rel_asset, resolved_asset = _resolve_manifest_asset_path(root, cfg, raw_p)
             referenced_paths.add(rel_asset)
+            resolved_group_paths.append(rel_asset)
             if not resolved_asset.is_file():
                 diags.append(AudioDiagnostic(
                     cfg.manifest_path or "",
                     "AUD006",
                     f"{entry_label} '{entry_id or idx}' references missing audio file '{rel_asset}'.",
                 ))
+        if variant_groups is not None and len(resolved_group_paths) >= 2:
+            group_name = f"{section_name}.{entry_id or idx}"
+            variant_groups.append((group_name, resolved_group_paths))
 
     return len(entries)
 
@@ -712,6 +805,7 @@ def _check_manifest(
     cfg: AudioGateConfig,
     discovered_files: set[str],
     diags: list[AudioDiagnostic],
+    variant_groups: list[tuple[str, list[str]]] | None = None,
 ) -> tuple[int, int]:
     if not cfg.manifest_path:
         return 0, 0
@@ -776,6 +870,7 @@ def _check_manifest(
         "Cue",
         referenced_paths,
         diags,
+        variant_groups=variant_groups,
     )
     bgm_checked = _validate_manifest_section(
         root,
@@ -787,6 +882,7 @@ def _check_manifest(
         "Track",
         referenced_paths,
         diags,
+        variant_groups=variant_groups,
     )
     ambient_checked = _validate_manifest_section(
         root,
@@ -798,6 +894,7 @@ def _check_manifest(
         "Track",
         referenced_paths,
         diags,
+        variant_groups=variant_groups,
     )
 
     if cfg.flag_orphan_files:
@@ -814,11 +911,13 @@ def check_audio_gate(
     extra_rules: Mapping[str, AudioRuleFn] | Sequence[AudioRuleFn] | None = None,
     ffmpeg_runner: Callable[[list[str]], tuple[int, str]] | None = None,
 ) -> tuple[list[AudioDiagnostic], dict[str, int]]:
-    """Run AUD001..AUD009 acoustic, spectral FFT, SHA-256 ledger, opt-in LUFS, and manifest checks plus custom rules."""
+    """Run AUD001..AUD011 acoustic, spectral FFT, onset, variant consistency, ledger, opt-in LUFS, and manifest checks plus custom rules."""
     cfg = config or AudioGateConfig()
     diags: list[AudioDiagnostic] = []
     discovered: set[str] = set()
     oversized: set[str] = set()
+    wav_profiles: dict[str, audio_analysis.WavAcousticProfile] = {}
+    manifest_variant_groups: list[tuple[str, list[str]]] = []
     wav_checked = 0
 
     for base in cfg.audio_dirs:
@@ -847,11 +946,31 @@ def check_audio_gate(
                 continue
             if path.suffix.lower() == ".wav":
                 wav_checked += 1
-                _inspect_wav(rel, path, cfg, diags)
+                profile = _inspect_wav(rel, path, cfg, diags)
+                if profile is not None:
+                    wav_profiles[rel] = profile
             else:
                 _inspect_compressed_header(rel, path, diags)
 
-    cues_checked, tracks_checked = _check_manifest(root, cfg, discovered, diags)
+    cues_checked, tracks_checked = _check_manifest(
+        root,
+        cfg,
+        discovered,
+        diags,
+        variant_groups=manifest_variant_groups,
+    )
+    variant_groups_checked = 0
+    if cfg.check_variant_consistency and wav_profiles:
+        groups = audio_analysis.collect_variant_groups(wav_profiles, manifest_variant_groups)
+        variant_groups_checked = len(groups)
+        for v_path, v_msg in audio_analysis.evaluate_variant_consistency(
+            groups,
+            max_centroid_ratio=cfg.max_variant_centroid_ratio,
+            max_band_l1=cfg.max_variant_band_l1,
+            max_rms_spread_db=cfg.max_variant_rms_spread_db,
+        ):
+            diags.append(AudioDiagnostic(v_path, "AUD011", v_msg))
+
     ledger_checked = _check_sha256_ledger(root, cfg, discovered, oversized, diags)
     lufs_analyzed, ffmpeg_skipped = _check_ffmpeg_lufs(root, cfg, discovered, oversized, diags, ffmpeg_runner=ffmpeg_runner)
     custom_rules = _iter_custom_rules(extra_rules)
@@ -868,6 +987,7 @@ def check_audio_gate(
         "lufsFilesAnalyzed": lufs_analyzed,
         "ffmpegSkipped": ffmpeg_skipped,
         "customRulesExecuted": len(custom_rules),
+        "variantGroupsChecked": variant_groups_checked,
     }
     return diags, stats
 
@@ -880,6 +1000,14 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--godot-project-dir", type=str, default="game", help="Godot project directory for res:// resolution.")
     parser.add_argument("--manifest", type=str, default=None, help="Optional relative path to audio cue manifest JSON.")
     parser.add_argument("--flag-orphans", action="store_true", help="Flag discovered audio files absent from manifest.")
+    parser.add_argument("--max-onset-ms", type=float, default=None, help="Maximum allowed WAV attack onset latency in milliseconds (AUD010).")
+    parser.add_argument("--onset-threshold-ratio", type=float, default=0.05, help="Peak amplitude ratio for onset detection (default: 0.05).")
+    parser.add_argument("--onset-threshold-dbfs", type=float, default=None, help="Absolute dBFS threshold for onset detection (overrides ratio).")
+    parser.add_argument("--onset-skip-pattern", action="append", dest="onset_skip_patterns", default=None, help="Glob pattern(s) skipped from AUD010 onset checks.")
+    parser.add_argument("--check-variant-consistency", action="store_true", help="Enable AUD011 multi-variant spectral and loudness consistency checks.")
+    parser.add_argument("--max-variant-centroid-ratio", type=float, default=2.0, help="Max allowed spectral centroid ratio across sibling variants (default: 2.0).")
+    parser.add_argument("--max-variant-band-l1", type=float, default=0.6, help="Max allowed 3-band spectral L1 distance across sibling variants (default: 0.6).")
+    parser.add_argument("--max-variant-rms-spread-db", type=float, default=6.0, help="Max allowed RMS dBFS deviation across sibling variants (default: 6.0).")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON output.")
     args = parser.parse_args(argv)
 
@@ -888,6 +1016,14 @@ def cli_main(argv: list[str] | None = None) -> int:
         godot_project_dir=args.godot_project_dir,
         manifest_path=args.manifest,
         flag_orphan_files=args.flag_orphans,
+        max_onset_ms=args.max_onset_ms,
+        onset_threshold_ratio=args.onset_threshold_ratio,
+        onset_threshold_dbfs=args.onset_threshold_dbfs,
+        onset_skip_patterns=tuple(args.onset_skip_patterns or ()),
+        check_variant_consistency=args.check_variant_consistency,
+        max_variant_centroid_ratio=args.max_variant_centroid_ratio,
+        max_variant_band_l1=args.max_variant_band_l1,
+        max_variant_rms_spread_db=args.max_variant_rms_spread_db,
     )
     diags, stats = check_audio_gate(args.root.resolve(), cfg)
     if args.json:

@@ -17,6 +17,7 @@ using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
+using GFramework.Networking.Steam.Ugc;
 
 namespace GFramework.Networking.Steam.Loopback;
 
@@ -49,6 +50,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     private readonly HashSet<ulong> _pendingRollbackLobbies = [];
     private readonly InMemorySteamRemoteStorage _remoteStorage;
     private readonly InMemorySteamLeaderboardClient _leaderboards;
+    private readonly LoopbackDirectoryUgcClient _ugc;
     private readonly SteamRelayNetworkAvailability _initialRelayAvailability;
     private readonly ConcurrentDictionary<IDisposable, byte> _activeTransports = new();
     private readonly string? _simulatedGameLanguage;
@@ -98,6 +100,10 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             () => IsAvailable,
             () => LocalSteamId,
             () => LocalPersonaName);
+        _ugc = new LoopbackDirectoryUgcClient(
+            Path.Combine(_mockDir, "ugc"),
+            () => IsAvailable,
+            LocalSteamId);
         _initialRelayAvailability = resolved.SimulatedRelayAvailability;
         if (resolved.SubscribedAppIds is not null)
         {
@@ -155,8 +161,14 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     /// <inheritdoc />
     public ISteamLeaderboardClient Leaderboards => _leaderboards;
 
+    /// <inheritdoc />
+    public ISteamUgcClient Ugc => _ugc;
+
     /// <summary>获取可预置条目与好友集合的内存排行榜模拟实例，供自动化测试断言。</summary>
     public InMemorySteamLeaderboardClient MockLeaderboards => _leaderboards;
+
+    /// <summary>获取可预置条目与内容文件的本地目录回环 UGC 模拟实例，供自动化测试断言。</summary>
+    public LoopbackDirectoryUgcClient MockUgc => _ugc;
 
     /// <summary>获取等待后续持锁重试清理的回滚大厅数量（供自动化测试验证延迟清理契约）。</summary>
     internal int PendingRollbackLobbyCount => _pendingRollbackLobbies.Count;

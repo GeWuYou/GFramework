@@ -3,7 +3,7 @@ title: "Godot Audio Service & Procedural SFX"
 description: "Manage grouped voice pools, multi-variant manifests, procedural SFX, and 2D spatial attenuation with GodotAudioService, bind UI hover/focus/click audio via GodotUiAudioBinder, and sync volumes through GodotAudioSettings."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
+key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "BgmSeekMode", "AudioSpatialCalculator", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
 difficulty: "intermediate"
 ---
 
@@ -110,8 +110,8 @@ Instead of hardcoding dozens of `.wav` paths in C#, declare them in `audio_manif
 
 - Trigger cues with `PlayCue("WeaponFire")` (or via the engine-agnostic `IAudioCuePlayer.PlaySfx("WeaponFire", options)`) to get non-repeating variant selection, pitch/volume jitter, and rate limiting automatically.
 - On scene transitions or cutscene skips, call `FadeOutVoiceGroup(AudioVoiceGroups.Combat, fadeSeconds: 0.25f)` to smoothly fade out active voices (including matching 2D spatial voices) without hard pops.
-- `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` performs an equal-power crossfade by default, or pass `BgmTransitionMode.FadeOutGapFadeIn` for a fade-out → silence gap → fade-in transition.
-- **Per-frame deduplication, multi-channel ambience & playback telemetry**: Pair `AudioCueFrameDeduplicator` to coalesce simultaneous same-frame triggers, `AudioAmbientChannelManager` (`AudioTrackGainMode`) to layer independent ambient stems, `Spatial2DPoolMode` for 2D pool dispatch policy, and `AudioPlaybackHistoryBuffer` (`AudioPlaybackRecord`, `AudioVoiceDispatchedEventArgs`) for deterministic headless telemetry assertions.
+- `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` performs an equal-power crossfade by default, or pass `BgmTransitionMode.FadeOutGapFadeIn` for a fade-out → silence gap → fade-in transition. For seamless tempo-matched layers or non-intro re-entries, pass `BgmSeekMode.MatchActivePhase`, `BgmSeekMode.TrackMidpoint`, or an explicit `seekSeconds` via `SetBgm("combat_theme", BgmSeekMode.MatchActivePhase, fadeSeconds: 0.6f)`.
+- **Per-frame deduplication, multi-channel ambience & playback telemetry**: Pair `AudioCueFrameDeduplicator` to coalesce simultaneous same-frame triggers, `AudioAmbientChannelManager` (`AudioTrackGainMode`) to layer independent ambient stems, `Spatial2DPoolMode` for 2D pool dispatch policy, and `AudioPlaybackHistoryBuffer` (`AudioPlaybackRecord` with optional `Bus`, `Priority`, and `Tag` metadata, plus `AudioVoiceDispatchedEventArgs`) for deterministic headless telemetry assertions.
 
 ## Procedural synthesis & missing-asset fallback {#procedural-sfx}
 
@@ -276,6 +276,11 @@ public sealed class CombatAudioThrottle
     }
 }
 ```
+
+### Zoom-aware 2D spatial audio, Dummy driver detection & preview playback {#zoom-and-preview}
+
+- **Zoom-aware 2D attenuation (`AudioSpatialCalculator` & `PlayCueAt`)**: Pass the live 2D camera zoom to `AudioSpatialCalculator.Compute(srcX, srcY, listenerX, listenerY, cameraZoom, options)` (zero heap allocations in steady state) or `audio.PlayCueAt(cueId, worldPos, listenerPos, cameraZoom, spatialOptions, cueOptions)` so zooming out widens effective hearing range and stereo pan width by `1 / cameraZoom` instead of culling on-screen action.
+- **Dummy audio driver guard & settings slider preview (`IsDummyAudioDriver` / `TryPlayPreview`)**: Query `audio.IsDummyAudioDriver` (pure-managed helper `GodotAudioService.IsDummyDriverName(driverName)`) to detect `--audio-driver Dummy`, and call `audio.TryPlayPreview("ui.click", busOverride: "SFX", minIntervalMsec: 120)` when players drag volume sliders—automatically rate-limiting bursts, tagging history records with `"preview"`, and degrading safely without throwing when uninitialized or running on a Dummy driver.
 
 ## Common pitfalls {#pitfalls}
 

@@ -12,7 +12,8 @@ namespace GFramework.Networking.Steam.Transport;
 
 /// <summary>
 ///     基于 <see cref="ISteamSocketsBackend" /> 实现的引擎无关 Steam 对等传输状态机，实现
-///     <see cref="IPeerTransport{TEnvelope}" /> 与 <see cref="IPeerConnectionStatus" />。
+///     <see cref="IPeerTransport{TEnvelope}" />、<see cref="IPeerConnectionStatus" />、
+///     <see cref="IPeerBroadcastReport{TEnvelope}" /> 与 <see cref="IPeerTransportDiagnostics" />。
 /// </summary>
 /// <typeparam name="TEnvelope">在传输边界上收发的协议顶层信封类型。</typeparam>
 /// <remarks>
@@ -28,7 +29,7 @@ namespace GFramework.Networking.Steam.Transport;
 ///     </para>
 /// </remarks>
 public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
-    IPeerConnectionStatus, IPeerBroadcastReport<TEnvelope>
+    IPeerConnectionStatus, IPeerBroadcastReport<TEnvelope>, IPeerTransportDiagnostics
 {
     /// <summary>Steam 对等监听与拨号的默认虚拟端口索引。</summary>
     public const int DefaultVirtualPort = 0;
@@ -43,12 +44,14 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
     private readonly IPacketCodec<TEnvelope> _codec;
     private readonly ISteamSocketsBackend _backend;
     private readonly SteamPeerTransportOptions _options;
+    private readonly TimeProvider _timeProvider;
     private readonly Action? _onDisposed;
     private readonly Dictionary<uint, int> _connToPeer = [];
     private readonly Dictionary<int, uint> _peerToConn = [];
     private readonly Dictionary<uint, ulong> _connToSteamId = [];
     private readonly Dictionary<ulong, uint> _steamIdToConn = [];
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
+    private readonly Dictionary<uint, PeerConnectionTelemetry> _peerTelemetry = [];
     private readonly Dictionary<uint, double> _pendingConnections = [];
     private readonly List<uint> _pendingTimeoutScratch = [];
     private readonly Dictionary<uint, LinkedListNode<uint>> _evictedConnections = [];
@@ -105,6 +108,7 @@ public sealed partial class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnve
         _codec = codec;
         _backend = backend;
         _options = resolvedOptions;
+        _timeProvider = resolvedOptions.TimeProvider ?? TimeProvider.System;
         _onDisposed = onDisposed;
         _handleSocketEventCallback = HandleSocketEvent;
         _receivePayloadCallback = OnInboundPayloadReceived;

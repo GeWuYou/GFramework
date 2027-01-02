@@ -3,7 +3,7 @@ title: "Godot VFX, Choreography & Shaders"
 description: "Use opt-in GeWuYou.GFramework.Godot.Vfx for sprite-sheet manifests, act beat choreography, target-dummy sandboxes, hitstop, quadratic camera trauma, budgeted VFX pools, zero-SDK layered mesh portraits, gl_compatibility shaders, and workbench A/B snapshots."
 packages: ["GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "PixelRegionAnimator", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "DirectionalKickSpring", "CombatFeelCoordinator", "VfxBudgetPool", "GodotVfxService", "GodotSprite2DPool", "GodotSprite2DPoolOptions", "VfxCoordinateSpace", "GodotBurstVfxInstance", "GodotMultiMesh2DBuffer", "ProceduralVfxTextureFactory", "FloatingNumberAggregator", "GodotWorldTextOverlay", "FloatingTextStyleOverride", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
+key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "PixelRegionAnimator", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "DirectionalKickSpring", "CombatFeelCoordinator", "VfxBudgetPool", "GodotVfxService", "GodotSprite2DPool", "GodotSprite2DPoolOptions", "VfxCoordinateSpace", "GodotBurstVfxInstance", "GodotMultiMesh2DBuffer", "GodotPingPongBlurBuffer", "GodotVisualAssetRegistry", "ProceduralVfxTextureFactory", "FloatingNumberAggregator", "GodotWorldTextOverlay", "FloatingTextStyleOverride", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
 difficulty: "intermediate"
 ---
 
@@ -78,6 +78,11 @@ All materials created by `GodotVisualShaders` target the `gl_compatibility` rend
 - `CreateSteppedNormalMetallicMaterial()`: Stepped 2D normal-map diffuse, metallic specular, and a `clay_mode` gray-clay volume debug switch.
 - `CreateDualBufferPaletteFxMaterial()`: 1D palette-ramp remapping plus an additive glow channel for pixel or procedural VFX.
 - `CreatePortraitGlintMaterial()`: Warm/cool adaptive sweeping specular glint for layered portraits.
+- `CreateAtlas2DInstancedMaterial()`: 2D `(col, row)` atlas instancing via `INSTANCE_CUSTOM` with per-instance horizontal flip, hit flash, UV Y-flip toggle, and desaturation.
+- `CreateScreenSpaceAcrylicBlurMaterial()`: Single-pass `hint_screen_texture` Kawase frosted backdrop blur with optional rounded-rect SDF mask and inner border highlight.
+- `CreatePixelGridDissolveMaterial()`: Texel-grid-aligned hard-edge dissolve locked to `1.0 / TEXTURE_PIXEL_SIZE` with configurable `pixel_block_size`, directional bias, and atlas `region_uv_rect` support.
+
+Pair these with **`GodotPingPongBlurBuffer`** (dual-`SubViewport` Kawase ping-pong pipeline with pure-managed sizing/pass schedule and leak-free `Dispose()`) and **`GodotVisualAssetRegistry<TAsset>`** (thread-safe visual asset cache with path aliases, missing-asset fallback factory, bounded LRU eviction, and ownership-safe disposal).
 
 ```csharp
 using GFramework.Godot.Vfx.Pooling;
@@ -136,7 +141,7 @@ var currentPhase = portrait.Phase;
 ## Floating Number Density & Combat-Feel Controls {#floating-text-and-feel}
 
 - **`FloatingNumberAggregator` & `GodotWorldTextOverlay`**: Configure `MaxPerTarget`, `MaxPerSpatialCluster` (with `SpatialClusterRadiusPx`), and deterministic golden-angle `RadialSeparationPx` to prevent overlapping stacks even across merged hits; render hot paths with zero steady-state allocations via value-type `FloatingTextSnapshot`, `ForEachActive` (guarded against reentrant mutation), and `CopyActiveTo(Span<FloatingTextSnapshot>)`; enable `UseScreenSpaceProjection = true` on `GodotWorldTextOverlay` for crisp pixel-snapped screen-space rendering under camera zoom and `DrawOutline = true` for 4-way cardinal outlines.
-- **`CombatFeelCoordinator`**: Toggle `HitstopEnabled = false` to suppress hitstop independently of camera shake, and pass `maxTraumaCap` to `TriggerImpact(...)` so minor chip hits never exceed their ceiling or reduce a stronger active shake.
+- **`CombatFeelCoordinator`**: Toggle `HitstopEnabled = false` to suppress hitstop independently of camera shake, pass `maxTraumaCap` to `TriggerImpact(...)` so minor chip hits never exceed their ceiling or reduce a stronger active shake, inject zero-frame directional pushes via `RequestImmediateKick(...)`, and customize high-density falloff via `DensityAttenuationCurve`.
 
 ## Visual Workbench Snapshots
 

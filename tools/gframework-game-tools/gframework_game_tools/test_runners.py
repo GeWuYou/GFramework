@@ -4,7 +4,7 @@
 """Shared NUnit category test runners and dual-process headless networking smoke orchestration."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import os
 from pathlib import Path
 import re
@@ -14,10 +14,17 @@ import subprocess
 import tempfile
 import threading
 import time
+from typing import Any
 import xml.etree.ElementTree as ET
 
 from . import development
 from .toolchain import ToolError
+
+DEFAULT_STEAM_MOCK_HOST_ID = 76561198000000001
+DEFAULT_STEAM_MOCK_CLIENT_ID = 76561198000000002
+DEFAULT_STEAM_MOCK_HOST_USER = "MockHost"
+DEFAULT_STEAM_MOCK_CLIENT_USER = "MockClient"
+_POSITION_RE = re.compile(r"^\s*(-?\d+)\s*,\s*(-?\d+)\s*$")
 
 
 def verify_trx_executed_tests(trx_path: Path, suite_label: str, *, require_nonzero: bool = True) -> int:
@@ -182,6 +189,71 @@ def _start_log_pump(proc: subprocess.Popen[str], prefix: str, chunks: list[str],
     return thread
 
 
+def build_steam_mock_args(
+    existing_args: Sequence[str],
+    *,
+    mock_dir: Path,
+    user: str,
+    steam_id: int,
+) -> list[str]:
+    """Append canonical GFramework Steam loopback mock CLI arguments without duplicating explicit overrides."""
+    if steam_id <= 0:
+        raise ToolError(f"Steam mock SteamID must be a positive 64-bit integer (got {steam_id}).")
+    if not user or not user.strip():
+        raise ToolError("Steam mock persona name must not be empty.")
+    lowered = {arg.lower() for arg in existing_args}
+    result = list(existing_args)
+    if "--steam-mock" not in lowered:
+        result.append("--steam-mock")
+    if "--steam-mock-dir" not in lowered:
+        result.extend(["--steam-mock-dir", str(mock_dir)])
+    if "--steam-mock-user" not in lowered:
+        result.extend(["--steam-mock-user", user.strip()])
+    if "--steam-mock-steam-id" not in lowered:
+        result.extend(["--steam-mock-steam-id", str(steam_id)])
+    return result
+
+
+def build_steam_mock_env(
+    *,
+    mock_dir: Path,
+    user: str,
+    steam_id: int,
+) -> dict[str, str]:
+    """Return convenience environment variables mirroring canonical Steam loopback mock launch arguments."""
+    return {
+        "GFRAMEWORK_STEAM_MOCK": "1",
+        "GFRAMEWORK_STEAM_MOCK_DIR": str(mock_dir),
+        "GFRAMEWORK_STEAM_MOCK_USER": user.strip(),
+        "GFRAMEWORK_STEAM_MOCK_STEAM_ID": str(steam_id),
+    }
+
+
+def parse_window_position(raw: str) -> tuple[int, int]:
+    """Parse an ``X,Y`` integer window position string."""
+    match = _POSITION_RE.fullmatch(raw)
+    if not match:
+        raise ToolError(f"Window position must be X,Y integers (for example 40,60); got {raw!r}.")
+    return int(match.group(1)), int(match.group(2))
+
+
+def compute_coop_window_positions(
+    resolution: str,
+    *,
+    host_position: str | None = None,
+    client_position: str | None = None,
+    gap: int = 20,
+) -> tuple[str, str]:
+    """Compute side-by-side ``X,Y`` window positions for dual-window local co-op launches."""
+    width, _height = development.parse_resolution(resolution)
+    hx, hy = parse_window_position(host_position) if host_position is not None else (40, 60)
+    if client_position is not None:
+        cx, cy = parse_window_position(client_position)
+    else:
+        cx, cy = hx + width + max(0, gap), hy
+    return f"{hx},{hy}", f"{cx},{cy}"
+
+
 def run_dual_process_smoke(
     *,
     root: Path,
@@ -198,6 +270,8 @@ def run_dual_process_smoke(
     host_prefix: str = "host",
     client_prefix: str = "client",
     isolate_data_dirs: bool = True,
+    extra_host_env: dict[str, str] | None = None,
+    extra_client_env: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Run paired host/client headless native processes and verify exit codes, clean logs, and pass markers."""
     host_log.parent.mkdir(parents=True, exist_ok=True)
@@ -219,6 +293,10 @@ def run_dual_process_smoke(
         else:
             host_env = dict(environment)
             client_env = dict(environment)
+        if extra_host_env:
+            host_env.update(extra_host_env)
+        if extra_client_env:
+            client_env.update(extra_client_env)
 
         with host_log.open("w", encoding="utf-8") as hf, client_log.open("w", encoding="utf-8") as cf:
             host_proc = subprocess.Popen(
@@ -291,4 +369,141 @@ def run_dual_process_smoke(
         raise ToolError(f"{label} host ended without {host_marker}. See {host_log}")
     if client_marker not in client_text.splitlines():
         raise ToolError(f"{label} client ended without {client_marker}. See {client_log}")
+    return host_text, client_text
+
+
+def run_dual_process_session(
+    *,
+    root: Path,
+    environment: dict[str, str],
+    timeout: int,
+    label: str,
+    host_cmd: list[str],
+    client_cmd: list[str],
+    host_log: Path,
+    client_log: Path,
+    host_data_dir: Path | None = None,
+    client_data_dir: Path | None = None,
+    extra_host_env: dict[str, str] | None = None,
+    extra_client_env: dict[str, str] | None = None,
+    client_delay: float = 0.5,
+    error_line_re: re.Pattern[str] | None = None,
+    host_prefix: str = "host",
+    client_prefix: str = "client",
+    popen_fn: Callable[..., Any] | None = None,
+) -> tuple[str, str]:
+    """Run paired interactive host/client processes with coordinated teardown when either exits."""
+    host_log.parent.mkdir(parents=True, exist_ok=True)
+    client_log.parent.mkdir(parents=True, exist_ok=True)
+    session_kwargs = {"start_new_session": os.name != "nt"}
+    host_chunks: list[str] = []
+    client_chunks: list[str] = []
+    interrupted: BaseException | None = None
+    first_exited_role: str | None = None
+    first_rc: int | None = None
+    other_exited_rc: int | None = None
+    spawner = popen_fn or subprocess.Popen
+
+    host_env = dict(environment)
+    client_env = dict(environment)
+    if host_data_dir is not None:
+        host_data_dir.mkdir(parents=True, exist_ok=True)
+        host_env.update(XDG_DATA_HOME=str(host_data_dir), APPDATA=str(host_data_dir))
+    if client_data_dir is not None:
+        client_data_dir.mkdir(parents=True, exist_ok=True)
+        client_env.update(XDG_DATA_HOME=str(client_data_dir), APPDATA=str(client_data_dir))
+    if extra_host_env:
+        host_env.update(extra_host_env)
+    if extra_client_env:
+        client_env.update(extra_client_env)
+
+    with host_log.open("w", encoding="utf-8") as hf, client_log.open("w", encoding="utf-8") as cf:
+        host_proc = spawner(
+            host_cmd,
+            cwd=root,
+            env=host_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **session_kwargs,
+        )
+        host_reader = _start_log_pump(host_proc, host_prefix, host_chunks, hf)
+        client_proc = None
+        client_reader: threading.Thread | None = None
+        start = time.monotonic()
+        try:
+            delay_until = start + max(0.0, client_delay)
+            while time.monotonic() < delay_until:
+                if host_proc.poll() is not None:
+                    first_exited_role = "host"
+                    first_rc = host_proc.returncode
+                    break
+                if timeout and time.monotonic() - start >= timeout:
+                    raise subprocess.TimeoutExpired(host_cmd, timeout)
+                time.sleep(min(0.05, max(0.0, delay_until - time.monotonic())))
+
+            if first_exited_role is None:
+                client_proc = spawner(
+                    client_cmd,
+                    cwd=root,
+                    env=client_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    **session_kwargs,
+                )
+                client_reader = _start_log_pump(client_proc, client_prefix, client_chunks, cf)
+                while True:
+                    host_rc = host_proc.poll()
+                    client_rc = client_proc.poll()
+                    if host_rc is not None:
+                        first_exited_role = "host"
+                        first_rc = host_rc
+                        other_exited_rc = client_rc
+                        break
+                    if client_rc is not None:
+                        first_exited_role = "client"
+                        first_rc = client_rc
+                        other_exited_rc = host_rc
+                        break
+                    if timeout and time.monotonic() - start >= timeout:
+                        raise subprocess.TimeoutExpired(host_cmd, timeout)
+                    time.sleep(0.1)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            interrupted = error
+        finally:
+            if client_proc is not None:
+                terminate_process_tree(client_proc)
+            terminate_process_tree(host_proc)
+            host_reader.join(timeout=5)
+            if client_reader is not None:
+                client_reader.join(timeout=5)
+            if client_proc is not None and client_proc.stdout:
+                client_proc.stdout.close()
+            if host_proc.stdout:
+                host_proc.stdout.close()
+
+    host_text = "".join(host_chunks)
+    client_text = "".join(client_chunks)
+    if interrupted:
+        if isinstance(interrupted, KeyboardInterrupt):
+            raise ToolError(f"{label} interrupted; both native processes were stopped.") from interrupted
+        raise ToolError(f"{label} timed out after {timeout}s. See {host_log} and {client_log}") from interrupted
+    if first_exited_role == "host" and first_rc:
+        raise ToolError(f"{label} host failed with exit {first_rc}. See {host_log}")
+    if first_exited_role == "client" and first_rc:
+        raise ToolError(f"{label} client failed with exit {first_rc}. See {client_log}")
+    if other_exited_rc:
+        peer = "client" if first_exited_role == "host" else "host"
+        peer_log = client_log if peer == "client" else host_log
+        raise ToolError(f"{label} {peer} failed with exit {other_exited_rc}. See {peer_log}")
+    if error_line_re is not None:
+        if error_line_re.search(host_text):
+            raise ToolError(f"{label} host logged native errors. See {host_log}")
+        if error_line_re.search(client_text):
+            raise ToolError(f"{label} client logged native errors. See {client_log}")
     return host_text, client_text

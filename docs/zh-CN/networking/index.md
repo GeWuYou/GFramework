@@ -3,7 +3,7 @@ title: "网络"
 description: "按需组合零反射报文编解码、主机席位权威、客户端重连协调、Godot ENet 局域网传输以及 Steamworks 大厅与 SDR 对等通信。"
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "AuthoritativePeerReplicationTracker", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPeerTransportDiagnostics", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "PeerHeartbeatMonitor", "AutoReconnectPolicy", "PeerBackpressureController", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "AuthoritativePeerReplicationTracker", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "LoopbackSteamPlatform", "ISteamUgcClient", "LoopbackDirectoryUgcClient"]
 difficulty: "advanced"
 ---
 
@@ -34,10 +34,10 @@ flowchart TD
 
 | NuGet 包 | 目标框架 | 职责 |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `net10.0` | 传输与权威契约：`IPeerTransport<TEnvelope>`、`IPeerBroadcastReport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
-| `GeWuYou.GFramework.Networking` | `net10.0` | 主机权威与编解码：`HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`AuthoritativePeerReplicationTracker`、编解码器与 `InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Networking.Abstractions` | `net10.0` | 传输与权威契约：`IPeerTransport<TEnvelope>`、`IPeerBroadcastReport<TEnvelope>`、`IPeerTransportDiagnostics`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
+| `GeWuYou.GFramework.Networking` | `net10.0` | 主机权威、可靠性与编解码：`HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`PeerHeartbeatMonitor`、`AutoReconnectPolicy`、`PeerBackpressureController`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`AuthoritativePeerReplicationTracker`、编解码器与 `InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | Godot 局域网传输：隔离的 `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions` 与 UDP 信标发现 `GodotLanDiscovery<TBeacon>` |
-| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | 引擎无关 Steam 运行时：`SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`LoopbackSteamPlatform`、`NullSteamPlatform`、`SteamCloudStorage` 与 SDR/Rich Presence 助手 |
+| `GeWuYou.GFramework.Networking.Steam` | `net10.0` | 引擎无关 Steam 运行时：`SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`LoopbackSteamPlatform`、`NullSteamPlatform`、`SteamCloudStorage`、`ISteamUgcClient`（`SteamworksUgcClient` / `LoopbackDirectoryUgcClient`）与 SDR/Rich Presence 助手 |
 
 ## 何时使用与何时不必使用 {#when-to-use}
 

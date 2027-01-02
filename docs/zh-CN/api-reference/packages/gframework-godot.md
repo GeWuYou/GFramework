@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 468 |
+| 已记录类型数 | 469 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 50 |
+| [`GFramework.Godot.Audio`](#ns-gframework-godot-audio) | 51 |
 | [`GFramework.Godot.Camera`](#ns-gframework-godot-camera) | 8 |
 | [`GFramework.Godot.Content`](#ns-gframework-godot-content) | 4 |
 | [`GFramework.Godot.Coroutine`](#ns-gframework-godot-coroutine) | 9 |
@@ -304,8 +304,13 @@ generated: true
 | 属性 | `string? ActiveTargetTrack { get; }` | 获取当前正在过渡或已稳定的混音目标音轨。 |
 | 属性 | `string? PendingGapTrack { get; }` | 获取当前三拍式过渡中挂起等待静默留白结束后切入的音轨键；无挂起音轨时为 `null`。 |
 | 属性 | `string? RequestedTrack { get; }` | 获取调用方最新请求的目标音轨（即使双槽占满尚未开始过渡也会保留最新目标）。 |
+| 方法 | `float ComputeMidpointSeekSeconds(float targetLengthSeconds)` | 计算目标音轨的中点切入定位秒数（`targetLengthSeconds * 0.5`；时长未知或非正数时返回 `0f`）。 返回：目标音轨中点秒数。 |
+| 方法 | `float ComputePhaseAlignedSeekSeconds(float sourcePositionSeconds, float targetLengthSeconds, float crossfadeDurationSeconds, bool offsetByHalfCrossfade)` | 根据当前活跃源音轨播放进度计算相位对齐的目标起始秒数（可选加上半段交叉淡入淡出偏移以对齐交叉中点节拍）。 返回：归一化后的非负起始秒数。 |
+| 方法 | `float NormalizeSeekSeconds(float seekSeconds, float targetLengthSeconds)` | 将起始定位秒数归一化至目标音轨有效时长范围内（纯托管静态辅助，便于单元测试）。 返回：归一化后的非负起始秒数。 |
+| 方法 | `void RequestTrack(string? trackId, BgmSeekMode seekMode, float targetGainDb, float? fadeSeconds, float? seekSeconds)` | 使用指定定位模式（如相位对齐或中点切入）请求交叉淡入淡出切换到目标音轨。 |
 | 方法 | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds)` | 请求切换到目标音轨或淡出至静音（`trackId` 为 `null` 或空白）。 |
 | 方法 | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定过渡模式请求切换音轨；选择 `BgmTransitionMode.FadeOutGapFadeIn` 时将先淡出旧曲并留出静默间隙，再平滑淡入目标曲目。 |
+| 方法 | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds, float? seekSeconds, BgmSeekMode seekMode)` | 按指定过渡模式与起始定位策略请求切换音轨。 |
 | 方法 | `void Reset()` | 立即停止全部背景音乐声道并清空过渡状态。 |
 | 方法 | `void Update(float deltaSeconds)` | 推进交叉淡入淡出与静默留白进度并向接收端输出等功率分贝音量，必要时停止淡出完成的声道并续切挂起目标。 |
 
@@ -349,6 +354,7 @@ generated: true
 | 方法 | `AudioPlaybackRecord[] GetSince(long sinceSequence)` | 按时间从旧到新返回序列号严格大于 `sinceSequence` 的增量记录副本。 返回：新增记录数组。 |
 | 方法 | `AudioPlaybackRecord[] Snapshot()` | 按时间从旧到新返回缓冲区内保留的全部播放记录副本。 返回：按序列号升序排列的记录数组。 |
 | 方法 | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason)` | 写入一条音效播放历史记录（当缓冲区禁用时直接返回 `0` 且不分配内存）。 返回：分配的单调递增序列号；禁用时返回 `0`。 |
+| 方法 | `long Record(ulong timestampMsec, string cueId, string voiceGroup, int channelIndex, float effectiveGainDb, float pitchScale, float pan, bool isSpatial2D, bool playbackSuppressed, bool admitted, string? outcomeReason, string? bus, int priority, string? tag)` | 写入一条附带可选音频总线、优先级与分类标签的音效播放历史记录（当缓冲区禁用时直接返回 `0` 且不分配内存）。 返回：分配的单调递增序列号；禁用时返回 `0`。 |
 | 方法 | `void Clear(bool resetSequence)` | 清空当前保留的播放历史记录。 |
 | 方法 | `void Resize(int capacity)` | 调整历史缓冲区容量并清空既有缓冲内容。 |
 
@@ -368,10 +374,13 @@ generated: true
 | 属性 | `float Pan { get; init; }` | 归一化立体声声像偏移（`-1..+1`）。 |
 | 属性 | `float PitchScale { get; init; }` | 实际生效音高倍率。 |
 | 属性 | `int ChannelIndex { get; init; }` | 分配到的声道槽索引；未准入时为 `-1`。 |
+| 属性 | `int Priority { get; init; }` | 获取可选请求优先级（数值越高抢占优先级越高）。 |
 | 属性 | `long Sequence { get; init; }` | 单调递增记录序列号（从 1 开始）。 |
 | 属性 | `string CueId { get; init; }` | 音效标识键。 |
 | 属性 | `string VoiceGroup { get; init; }` | 命中的声道组名称。 |
+| 属性 | `string? Bus { get; init; }` | 获取可选目标音频总线名称（如 `"SFX"`、`"UI"`）。 |
 | 属性 | `string? OutcomeReason { get; init; }` | 可选结果说明标签（如 `"admitted"`、`"rejected"`、`"spatial_culled"`、`"frame_deduplicated"`）。 |
+| 属性 | `string? Tag { get; init; }` | 获取可选调用方诊断或分类标签（如 `"preview"`、`"spatial2d"`）。 |
 | 属性 | `ulong TimestampMsec { get; init; }` | 记录时刻的单调毫秒时间戳。 |
 
 ### `AudioPlaybackTelemetry` {#type-gframework-godot-audio-audioplaybacktelemetry}
@@ -415,7 +424,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, AudioSpatialOptions? options)` | 根据声源坐标与听者坐标计算 2D 距离衰减与水平立体声声像。 返回：包含增益偏移、声像与剔除标记的计算结果。 |
+| 方法 | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, AudioSpatialOptions? options)` | 根据声源坐标与听者坐标计算 2D 距离衰减与水平立体声声像（稳态零托管堆分配）。 返回：包含增益偏移、声像与剔除标记的计算结果。 |
+| 方法 | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, float cameraZoom, AudioSpatialOptions? options)` | 结合当前 2D 相机缩放倍率计算缩放感知的 2D 距离衰减与水平立体声声像（稳态零托管堆分配）： 相机拉远（`cameraZoom` 小于 `1`）时按 `1 / cameraZoom` 扩展有效听距与声像半宽， 避免视野变宽后屏幕内单位被过早剔除或硬拉至极左/极右声道；相机拉近时按比例收紧空间衰减与声像跨度。 返回：包含增益偏移、声像与剔除标记的计算结果。 |
+| 方法 | `float SanitizeCameraZoom(float cameraZoom)` | 规范化相机缩放倍率至安全正有限区间（无效或非正值回退至 `1f`）。 返回：夹取至 `[MinCameraZoom, MaxCameraZoom]` 的缩放倍率。 |
+| 字段 | `const float MaxCameraZoom` | 缩放感知空间衰减允许的最大相机缩放倍率夹取上限。 |
+| 字段 | `const float MinCameraZoom` | 缩放感知空间衰减允许的最小相机缩放倍率夹取下限。 |
 
 ### `AudioSpatialOptions` {#type-gframework-godot-audio-audiospatialoptions}
 
@@ -550,6 +563,18 @@ generated: true
 | 方法 | `string GetChannelDefaultBus(int channelIndex)` | 获取指定槽位配置的默认 Godot 音频总线名称。 返回：首选总线名称。 |
 | 方法 | `void Reset()` | 重置限流记录、轮询游标、声道优先级、音效标识与随机序列状态。 |
 
+### `BgmSeekMode` {#type-gframework-godot-audio-bgmseekmode}
+
+`public enum BgmSeekMode`
+
+指定切换背景音乐（BGM）时新音轨的起始定位（Seek）策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `FromStart` | 从音轨开头（`0` 秒）启动播放（默认行为）。 |
+| 字段 | `MatchActivePhase` | 对齐当前活跃旧音轨的实时播放进度（按目标音轨时长取模），适用于同拍速无缝变奏交叉淡入淡出。 |
+| 字段 | `TrackMidpoint` | 从目标音轨中点（`length * 0.5` 秒）切入，避免循环曲目或场景切换反复重听前奏。 |
+
 ### `BgmTransitionMode` {#type-gframework-godot-audio-bgmtransitionmode}
 
 `public enum BgmTransitionMode`
@@ -594,7 +619,7 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 
 `public class GodotAudioService`
 
-Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（含限流、优先级抢占、统一立体声声像与确定性音高抖动/偏移）、 清单驱动的多变体音效与 BGM/环境音库、双声道等功率 BGM 交叉淡入淡出、可选环境音铺底、全局主总线静音与无头/冒烟抑制模式。
+承载 `GodotAudioService` 的背景音乐起始定位（Seek / 相位对齐 / 中点切入）切换重载与声道定位探针实现。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -605,6 +630,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `AudioPlaybackHistoryBuffer PlaybackHistory { get; }` | 获取可选有界音频播放历史环形缓冲区（仅在 `GodotAudioServiceOptions.PlaybackHistoryCapacity` 大于 0 时记录条目）。 |
 | 属性 | `AudioPlaybackTelemetry Telemetry { get; }` | 获取音效播放遥测计数器（准入/拒绝次数、按组统计与峰值并发声道数）。 |
 | 属性 | `AudioStreamPlayer? AmbientPlayer { get; }` | 获取底层环境音铺底播放器实例（供派生子类进行频谱探测、自定义总线或混音钩子扩展）。 |
+| 属性 | `bool IsDummyAudioDriver { get; }` | 获取一个值，指示当前 Godot `AudioServer` 是否运行在无头虚拟音频驱动（`--audio-driver Dummy`）上。 |
 | 属性 | `bool IsMuted { get; }` | 获取当前主总线是否处于静音状态；节点初始化完成后实时对齐 `AudioServer.IsBusMute(int)`， 避免外部设置应用器直接修改主总线静音状态后读取到过期缓存。 |
 | 属性 | `bool IsPlaybackSuppressed { get; set; }` | 获取或设置是否抑制硬件播放输出（无头/冒烟模式下仍运行限流、准入事件与混音状态机）。 |
 | 属性 | `bool IsPlaybackSuspended { get; }` | 获取当前是否处于窗口失焦/挂起暂停状态（通过 `GodotAudioService.SetPlaybackSuspended(bool)` 切换全部活跃播放器的 `StreamPaused`）。 |
@@ -617,11 +643,13 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `bool HasAmbient(string trackId)` | 检查环境音库是否已注册指定音轨键。 返回：已注册时返回 `true`。 |
 | 方法 | `bool HasBgm(string trackId)` | 检查背景音乐库是否已注册指定音轨键。 返回：已注册时返回 `true`。 |
 | 方法 | `bool HasSfx(string cueId)` | 检查音效库是否已注册指定音效键。 返回：已注册时返回 `true`。 |
+| 方法 | `bool IsDummyDriverName(string? driverName)` | 判定给定音频驱动名称是否为 Godot 虚拟无声驱动（纯托管静态辅助，便于单元测试）。 返回：去空白后不区分大小写等于 `"Dummy"` 时返回 `true`。 |
 | 方法 | `bool PlayCue(string cueId, AudioCueOptions? options)` | 按音效清单目录中的默认策略播放音效，并合并可选单次覆写参数（不与旧版 `GodotAudioService.PlaySfx(string, string, ulong, float, float, int, string)` 产生单参重载冲突）。 返回：成功准入时返回 `true`。 |
 | 方法 | `bool PlayCue(string cueId, AudioCueOptions? options, float pitchScaleBias)` | 按音效清单目录中的默认策略播放音效，合并可选单次覆写参数并附加加性音高倍率偏移。 返回：成功准入时返回 `true`。 |
 | 方法 | `bool PlayCue(string cueId, float gainDbOffset, ulong? minIntervalOverride, string? busOverride)` | 使用清单默认策略播放指定标识音效，并显式传入附加增益偏移与可选限流/总线覆写。 返回：成功准入时返回 `true`。 |
 | 方法 | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, AudioCueOptions? cueOptions)` | 基于 2D 声源与听者坐标计算距离衰减与声像，并合并可选 `AudioCueOptions` 后播放音效。 返回：未被空间剔除且成功准入时返回 `true`。 |
 | 方法 | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, float gainDbOffset)` | 基于 2D 声源与听者坐标计算距离衰减与声像后，按清单策略播放音效。 启用 2D 空间池时在对应逻辑 `GodotAudioServiceOptions.VoiceGroups` 预算内渲染左右声像； 否则通过标准池应用距离分贝衰减，并把夹取后的声像透传给 `GodotAudioService.CueAdmitted` 与 `GodotAudioService.OnVoiceDispatched(AudioStreamPlayer, AudioCuePlayRequest)`。 返回：未被空间剔除且成功准入时返回 `true`。 |
+| 方法 | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, float cameraZoom, AudioSpatialOptions? spatialOptions, AudioCueOptions? cueOptions)` | 结合当前 2D 相机缩放倍率计算缩放感知的距离衰减与声像，并合并可选 `AudioCueOptions` 后播放音效。 返回：未被空间剔除且成功准入时返回 `true`。 |
 | 方法 | `bool PlaySfx(AudioCuePlayRequest request)` | 通过完整请求对象在对应声道组中播放一条已注册音效（多变体音效自动无连续重复轮选， 并在启用 2D 空间声像池且 `AudioCuePlayRequest.Pan` 非零时在同声道组预算内渲染立体声声像）。 返回：通过限流与声道分配时返回 `true`；未注册、被限流或被高优先级占满时返回 `false`。 |
 | 方法 | `bool PlaySfx(string cueId, string voiceGroup, ulong minIntervalMsec, float gainDb, float pitchJitter, int priority, string? busOverride)` | 使用便捷参数在指定声道组中播放一条已注册音效。 返回：成功准入时返回 `true`。 |
 | 方法 | `bool RegisterAmbientDefinition(AudioTrackDefinition definition, Func<string, AudioStream?>? streamLoader)` | 注册单条清单环境音轨定义并尝试按候选路径加载第一条可用音频流（按需自动开启 OGG/MP3/WAV 循环）。 返回：成功加载并注册音频流时返回 `true`。 |
@@ -631,6 +659,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)` | 返回实际登记的音频流；返回值指示是否使用外部资源。 返回：是否成功使用外部资源。 |
 | 方法 | `bool TryLoadAmbient(string trackId, bool enableLoop, params string[] candidatePaths)` | 按顺序尝试从候选资源路径加载一条环境底噪音轨并注册到环境音库（可选自动开启 OGG/MP3/WAV 循环）。 返回：成功加载并注册时返回 `true`。 |
 | 方法 | `bool TryLoadBgm(string trackId, bool enableLoop, params string[] candidatePaths)` | 按顺序尝试从候选资源路径加载一条背景音乐流并注册到音轨库（可选自动开启 OGG/MP3/WAV 循环）。 返回：成功加载并注册时返回 `true`。 |
+| 方法 | `bool TryPlayPreview(string cueId, string? busOverride, float gainDb, ulong minIntervalMsec, string? voiceGroup, bool allowWhenDummyDriver)` | 以安全限流方式试听指定音效（适用于设置页滑块拖动、音频测试按钮与编辑器预览）： 未初始化、未注册、处于最小间隔冷却内或在默认虚拟音频驱动下自动静默降级返回 `false`，不抛异常。 返回：试听请求成功准入时返回 `true`；被降级或限流时返回 `false`。 |
 | 方法 | `bool UnregisterBusEffectsController(GodotAudioBusEffectsController? controller)` | 从当前音频服务的自动清理列表中注销指定总线效果控制器（不立即释放该控制器）。 返回：成功注销返回 `true`。 |
 | 方法 | `int EndFrame()` | 结束当前去重批处理作用域并在最外层关闭时按优先级降序冲刷派发所有去重后的胜出音效。 返回：本次冲刷提交调度的去重胜出条目数量。 |
 | 方法 | `int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds)` | 平滑淡出并停止指定声道组中所有正在播放的音效通道（含伴随 2D 空间音效声道，适用于切场或跳过过场时消除突兀截断）。 返回：受到淡出或停止影响的活跃通道数量。 |
@@ -659,7 +688,9 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `void SetAmbient(string channel, string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | 在指定命名环境音通道上平滑切换环境音轨（支持多层并行环境音，例如天气、场景氛围与背景人声）； 传入 `null` 或未注册音轨将平滑淡出该通道。 |
 | 方法 | `void SetAmbient(string? trackId, float targetGainDb)` | 平滑切换背景环境音铺底；传入 `null` 或未注册音轨将淡出至静音。 |
 | 方法 | `void SetAmbient(string? trackId, float targetGainDb, AudioTrackGainMode gainMode)` | 按指定增益合成模式平滑切换主环境音铺底；传入 `null` 或未注册音轨将淡出至静音。 |
+| 方法 | `void SetBgm(string? trackId, BgmSeekMode seekMode, float targetGainDb, float? fadeSeconds, float? seekSeconds, AudioTrackGainMode gainMode)` | 使用指定定位模式（如相位对齐或音轨中点切入）交叉淡入淡出切换背景音乐。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定增益合成模式与过渡模式切换背景音乐。 |
+| 方法 | `void SetBgm(string? trackId, float targetGainDb, AudioTrackGainMode gainMode, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds, float? seekSeconds, BgmSeekMode seekMode)` | 按指定增益合成模式、过渡模式与起始定位策略切换背景音乐。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | 平滑交叉淡入淡出切换到目标背景音乐；传入 `null` 或未注册音轨将淡出至静音。 |
 | 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | 按指定过渡模式切换背景音乐（支持等功率交叉淡入或淡出-静默留白-淡入三拍式过渡）。 |
 | 方法 | `void SetMuted(bool muted)` | 设置全局主总线静音状态并在变化时触发 `GodotAudioService.MuteChanged`； 写入前先核对 `AudioServer.IsBusMute(int)` 实时状态，确保外部修改主总线静音后仍可准确覆盖。 |
@@ -672,6 +703,8 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 事件 | `event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted` | 当某条音效请求通过限流与声道分配时触发（包括抑制播放模式）。 |
 | 事件 | `event EventHandler<AudioMuteChangedEventArgs>? MuteChanged` | 当全局静音状态变化时触发。 |
 | 事件 | `event EventHandler<AudioVoiceDispatchedEventArgs>? VoiceDispatched` | 当标准声道或 2D 空间声道完成底层播放器派发并开始播放时统一触发。 |
+| 字段 | `const string DummyDriverName` | Godot 无头虚拟音频驱动的标准名称（`"Dummy"`）。 |
+| 字段 | `const ulong DefaultPreviewMinIntervalMsec` | 默认试听限流最小间隔（毫秒），防止拖动音量滑块时高频叠音。 |
 
 ### `GodotAudioService.GodotInternal` {#type-gframework-godot-audio-godotaudioservice-godotinternal}
 
@@ -697,6 +730,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ApplyFadeChannelVolume` | — |
 | 字段 | `static readonly StringName ApplyInitialSuspensionState` | — |
 | 字段 | `static readonly StringName BeginFrame` | — |
+| 字段 | `static readonly StringName BuildPreviewThrottleKey` | — |
 | 字段 | `static readonly StringName CancelVoiceFadeForChannel` | — |
 | 字段 | `static readonly StringName ComputePanOffsetX` | — |
 | 字段 | `static readonly StringName ComputeUnscaledDeltaSeconds` | — |
@@ -718,6 +752,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName InitializeMasterMuteState` | — |
 | 字段 | `static readonly StringName InitializePools` | — |
 | 字段 | `static readonly StringName InitializeSpatial2DPool` | — |
+| 字段 | `static readonly StringName IsDummyDriverName` | — |
 | 字段 | `static readonly StringName IsFadeChannelPlaying` | — |
 | 字段 | `static readonly StringName IsSpatialChannelInGroup` | — |
 | 字段 | `static readonly StringName IsStreamLooping` | — |
@@ -747,6 +782,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ShouldUseSpatialPanning` | — |
 | 字段 | `static readonly StringName Shutdown` | — |
 | 字段 | `static readonly StringName StartAmbientOnPlayer` | — |
+| 字段 | `static readonly StringName StartMusicVoiceInternal` | — |
 | 字段 | `static readonly StringName StopAllAmbientChannels` | — |
 | 字段 | `static readonly StringName StopAmbient` | — |
 | 字段 | `static readonly StringName StopAmbientPlayer` | — |
@@ -763,6 +799,8 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ToggleMute` | — |
 | 字段 | `static readonly StringName TryLoadAmbient` | — |
 | 字段 | `static readonly StringName TryLoadBgm` | — |
+| 字段 | `static readonly StringName TryPlayPreview` | — |
+| 字段 | `static readonly StringName TryReadAudioDriverName` | — |
 | 字段 | `static readonly StringName UpdateStreamLivenessWatchdog` | — |
 | 字段 | `static readonly StringName UpdateVoiceFades` | — |
 
@@ -773,6 +811,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _activePlaybackTag` | — |
 | 字段 | `static readonly StringName _ambientPlayer` | — |
 | 字段 | `static readonly StringName _hasExplicitMuteRequest` | — |
 | 字段 | `static readonly StringName _initialized` | — |
@@ -787,6 +826,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName _warnedDisabledSpatialPan` | — |
 | 字段 | `static readonly StringName AdmittedCueCount` | — |
 | 字段 | `static readonly StringName AmbientPlayer` | — |
+| 字段 | `static readonly StringName IsDummyAudioDriver` | — |
 | 字段 | `static readonly StringName IsMuted` | — |
 | 字段 | `static readonly StringName IsPlaybackSuppressed` | — |
 | 字段 | `static readonly StringName IsPlaybackSuspended` | — |
@@ -944,8 +984,11 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 方法 | `float GetTrackLengthSeconds(string trackId)` | 查询指定已注册音轨的总时长（秒）；未知或未注册时返回 `0f`。 返回：音轨总时长（秒）。 |
+| 方法 | `float GetVoicePlaybackPosition(int slot)` | 读取指定播放槽的当前播放位置（秒）；未播放或未实现定位探测时返回 `0f`。 返回：当前播放进度（秒）。 |
 | 方法 | `void SetVoiceVolumeDb(int slot, float volumeDb)` | 更新指定播放槽的当前分贝音量。 |
 | 方法 | `void StartVoice(int slot, string trackId, float initialVolumeDb)` | 在指定播放槽启动目标音轨并设置初始分贝音量。 |
+| 方法 | `void StartVoice(int slot, string trackId, float initialVolumeDb, float seekSeconds)` | 在指定播放槽从给定秒数定位启动目标音轨并设置初始分贝音量（默认接口方法回退至从头启动，保持既有实现二进制兼容）。 |
 | 方法 | `void StopVoice(int slot)` | 停止并清空指定播放槽。 |
 
 ### `ModalPartial` {#type-gframework-godot-audio-modalpartial}
@@ -1117,8 +1160,10 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 构造函数 | `GodotTopDownCamera2D()` | — |
 | 属性 | `bool EdgePanEnabled { get; set; }` | 获取或设置是否启用屏幕边缘滚动。 |
 | 属性 | `bool EdgePanSuppressed { get; set; }` | 获取或设置是否临时抑制边缘滚动（例如鼠标悬停在 HUD 面板上时）。 |
+| 属性 | `bool HasHeadlessCoordinateOverride { get; }` | 获取一个值，指示当前是否启用了无头视口或鼠标坐标覆盖注入。 |
 | 属性 | `bool HasSmoothPanTween { get; }` | 获取当前是否存在正在运行的平滑运镜补间（只读探测属性）。 |
 | 属性 | `bool IsDragging { get; }` | 获取当前是否正处于中键或右键拖拽平移状态（只读探测属性）。 |
+| 属性 | `bool IsFollowingTarget { get; }` | 获取一个值，指示相机当前是否处于有效目标跟随模式（节点跟随或世界坐标跟随）。 |
 | 属性 | `bool IsInputBlocked { get; }` | 获取当前相机输入是否处于阻塞状态（只读探测属性）。 |
 | 属性 | `bool IsMouseInWindow { get; }` | 获取指针当前是否位于窗口内（只读探测属性）。 |
 | 属性 | `float CurrentMinZoom { get; }` | 获取当前世界边界对应的自适应最小缩放倍率。 |
@@ -1128,11 +1173,16 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `float TargetZoom { get; }` | 获取平滑滚轮缩放当前追踪的目标缩放倍率（只读探测属性）。 |
 | 属性 | `float ZoomSpeedScale { get; }` | 获取当前生效的缩放速度倍率（只读探测属性，便于测试与诊断）。 |
 | 属性 | `GodotTopDownCameraOptions Options { get; set; }` | 获取或设置相机行为参数选项。 |
+| 属性 | `Node2D? FollowTargetNode { get; }` | 获取当前绑定的有效跟随节点；未绑定或节点已释放时为 `null`。 |
 | 属性 | `Rect2 WorldBounds { get; }` | 获取当前世界边界矩形。 |
+| 属性 | `Vector2? FollowTargetWorldPosition { get; }` | 获取当前目标跟随期望的世界坐标（含偏移）；无有效跟随目标时为 `null`。 |
+| 属性 | `Vector2? InjectedMousePosition { get; }` | 获取当前注入的无头鼠标屏幕坐标；未注入时为 `null`。 |
+| 属性 | `Vector2? InjectedViewportSize { get; }` | 获取当前注入的无头视口像素尺寸；未注入时为 `null`。 |
 | 方法 | `bool IsModifierSuppressed(CameraInputModifiers activeModifiers, CameraInputModifiers globalSuppressModifiers, CameraInputModifiers actionSuppressModifiers)` | 判定当前按下的修饰键集合是否命中全局或单类操作的修饰键抑制配置（纯托管静态方法，便于单元测试）。 返回：命中任意已配置的抑制修饰键时返回 `true`。 |
 | 方法 | `bool ShouldSuppressEdgePan(bool isInputBlocked, bool edgePanEnabled, bool edgePanSuppressed, bool isHoveringBlockingGui, bool suppressOverGui, bool externalGateSuppressed)` | 判定当前帧是否应抑制屏幕边缘滚动（纯托管静态方法，便于单元测试）。 返回：应抑制边缘滚动时返回 `true`。 |
 | 方法 | `bool ShouldSuppressKeyboardPan(bool isInputBlocked, bool isTextInputFocused, bool suppressWhenTextFocused, bool externalGateSuppressed)` | 判定当前帧是否应抑制键盘平移（纯托管静态方法，便于单元测试）。 返回：应抑制键盘平移时返回 `true`。 |
 | 方法 | `bool ShouldSuppressSmoothZoom(bool isInputBlocked, bool externalGateSuppressed)` | 判定当前帧是否应抑制平滑滚轮缩放（纯托管静态方法，便于单元测试）。 返回：输入阻塞或外部抑制闸门激活时返回 `true`。 |
+| 方法 | `bool TryResolveEffectiveMousePosition(bool hasLiveViewport, Vector2 liveMousePosition, Vector2? injectedMousePosition, out Vector2 resolvedMousePosition)` | 解析当前生效的鼠标屏幕坐标：若配置了有效无头注入坐标则优先返回，否则在持有有效实时视口时返回实时坐标（纯托管静态方法）。 返回：解析到有效坐标时返回 `true`。 |
 | 方法 | `CameraInputModifiers CombineModifiers(bool ctrlPressed, bool altPressed, bool shiftPressed, bool metaPressed)` | 将四个布尔修饰键状态组合为 `CameraInputModifiers` 位标志（纯托管静态辅助）。 返回：组合后的修饰键位标志。 |
 | 方法 | `float ClampDeltaSeconds(double deltaSeconds, float maxDeltaSeconds)` | 夹取帧时间增量以防止断点恢复或长卡顿造成相机位置与缩放瞬移（纯托管静态方法，便于单元测试）。 返回：非负且不超过上限的帧时间增量。 |
 | 方法 | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | 按世界像素跨度计算自适应最小缩放下限（纯托管静态方法，便于单元测试）。 返回：位于 `[AbsoluteMinZoom, DefaultMinZoom]` 之间的缩放下限。 |
@@ -1142,10 +1192,15 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `TopDownCameraProbeSnapshot CaptureProbeSnapshot()` | 捕获当前相机状态的不可变探测快照（供集成测试与调试覆盖层原子读取）。 返回：相机探测快照。 |
 | 方法 | `ValueTuple<bool, bool, bool> ResolveStickyDragState(bool middleDragging, bool rightPending, bool rightDragging, bool isMiddlePressed, bool isRightPressed, bool hasWindowFocus)` | 结合窗口焦点状态与实时鼠标按键物理状态消除粘滞拖拽（纯托管静态方法，便于单元测试）。 返回：修正后的拖拽状态三元组。 |
 | 方法 | `ValueTuple<float, float, bool> ResolveSmoothZoomFrame(float currentZoom, float targetZoom, bool useCursorAnchor, bool isInputBlocked, bool externalGateSuppressed, float minZoom, float maxZoom, float smoothZoomSpeed, float deltaSeconds, bool hasActiveSmoothPanTween)` | 评估单帧平滑滚轮缩放状态推进结果（纯托管静态方法，便于单元测试）： 当正在执行脚本运镜/缩放补间（`hasActiveSmoothPanTween` 为 `true`）时， 保留脚本目标缩放且不推进滚轮平滑缩放（即使当前处于输入阻塞态，也不会用中间帧缩放覆盖脚本目标）； 当无活跃补间且输入阻塞或外部抑制闸门激活时，立即冻结当前缩放并将排队中的目标缩放吸附回 `currentZoom`、 清除光标锚点标志，防止打开模态弹窗后镜头在背后继续缩放或漂移。 返回：包含本帧输出缩放 `NextZoom`、更新后目标缩放 `NextTargetZoom` 以及是否保留光标锚点 `KeepCursorAnchor` 的三元组。 |
+| 方法 | `ValueTuple<Vector2, float, float, bool> StepDeterministicFrameWithFollowAndHud(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, Vector2? followTargetWorld, Vector2? injectedViewportSize, Vector2? injectedMousePosition, bool isInputBlocked, bool edgePanEnabled)` | 无引擎确定性单帧推进探针扩展版（纯托管静态方法）：支持目标跟随、HUD 边距补偿夹取与无头注入光标边缘滚动。 返回：推进后的位置、缩放、目标缩放与本帧是否维持目标跟随。 |
 | 方法 | `ValueTuple<Vector2, float, float, float> StepDeterministicFrame(Vector2 position, float zoom, float targetZoom, Rect2 worldBounds, GodotTopDownCameraOptions? options, double deltaSeconds, Vector2 keyboardDirection, CameraInputModifiers activeModifiers, bool isInputBlocked, bool isTextInputFocused, float panSpeedScale, float edgePanCooldownRemaining)` | 无引擎确定性相机单帧推进探针（纯托管静态方法）：串联帧间隔夹取、跳转冷却衰减、平滑缩放、 修饰键抑制感知的键盘平移以及边界夹取，供单元测试与确定性回放验证完整运动契约。 返回：推进后的位置、缩放、目标缩放与剩余冷却时间。 |
 | 方法 | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | 将世界坐标夹取到含留白的世界边界内（纯托管静态方法，便于单元测试）。 返回：夹取后的世界坐标。 |
+| 方法 | `Vector2 ClampPositionWithHudMargins(Vector2 position, Rect2 worldBounds, float paddingPx, float zoom, float marginLeftPx, float marginTopPx, float marginRightPx, float marginBottomPx)` | 将相机世界坐标夹取到同时包含基础留白与四侧 HUD 遮挡扩展的世界边界内，确保玩家总能将地图边缘拖出 HUD 遮挡区（纯托管静态方法）。 返回：夹取后的相机世界坐标。 |
 | 方法 | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | 计算以屏幕光标为锚点从 `oldZoom` 缩放到 `newZoom` 后的新相机中心世界坐标， 使光标指向的世界点在缩放前后保持同一屏幕位置（纯托管静态方法，便于单元测试）。 返回：保持光标世界锚点不变的新相机世界坐标。 |
 | 方法 | `Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)` | 根据鼠标位置与视口尺寸计算归一化边缘滚动方向向量（纯托管静态方法，便于单元测试）。 返回：各分量在 `[-1, 1]` 范围内的边缘推力向量。 |
+| 方法 | `Vector2 ComputeHudCompensatedCameraPosition(Vector2 focusWorld, float zoom, float marginLeftPx, float marginTopPx, float marginRightPx, float marginBottomPx)` | 计算经四侧 HUD 遮挡边距补偿后的相机中心世界坐标，使 `focusWorld` 精确落于无遮挡视口区域的几何中心（纯托管静态方法）。 返回：补偿 HUD 遮挡后的相机世界坐标。 |
+| 方法 | `Vector2 ResolveEffectiveViewportSize(Vector2 liveViewportSize, Vector2? injectedViewportSize)` | 解析当前生效的视口尺寸：若配置了有效无头注入尺寸则优先返回，否则回退至实时视口尺寸（纯托管静态方法）。 返回：生效的视口像素尺寸。 |
+| 方法 | `Vector2 StepFollowPosition(Vector2 currentPosition, Vector2 targetPosition, float smoothSpeed, float deadzonePx, float deltaSeconds)` | 使用帧率无关指数阻尼与径向死区推进目标跟随相机位置（纯托管静态方法，便于单元测试）。 返回：推进后的相机世界坐标。 |
 | 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
@@ -1155,18 +1210,27 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 方法 | `void _UnhandledInput(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void ApplyShake(Vector2 offset, float rotationRadians)` | 应用外部屏幕震动像素偏移与可选旋转弧度（可直接消费 `CameraShakeSample`）。 |
 | 方法 | `void ApplyShakeOffset(Vector2 offset)` | 应用外部屏幕震动偏移量（仅更新 `Camera2D.Offset`，不修改旋转角）。 |
+| 方法 | `void CancelDrag()` | 显式取消当前进行中的中键或右键拖拽状态并归零边缘滚动驻留坡道计时， 适用于快捷键切换工具模式、弹出模态界面或脚本接管运镜时防止粘滞拖拽。 |
 | 方法 | `void CancelSmoothPan()` | 立即取消正在进行的平滑运镜或缩放补间，并将目标缩放同步至当前缩放以避免回弹。 |
 | 方法 | `void CenterAtWorld(Vector2 worldPos)` | 将相机瞬间移动至目标世界坐标并夹取到边界内。 |
 | 方法 | `void CenterAtWorld(Vector2 worldPos, float edgePanCooldownSeconds)` | 将相机瞬间移动至目标世界坐标并夹取到边界内，同时可选触发一段跳转后边缘滚动冷却时间， 防止点击小地图或快捷键跳转时因指针停留在屏幕边缘而立即漂移。 |
+| 方法 | `void CenterAtWorldWithHudCompensation(Vector2 focusWorld, float edgePanCooldownSeconds)` | 将指定世界坐标瞬间居中到扣除四侧 HUD 边距后的可见视口中心，并夹取到含 HUD 边距扩展的边界内。 |
+| 方法 | `void ClearFollowTarget()` | 解除当前所有节点或世界坐标跟随目标。 |
+| 方法 | `void ClearHeadlessCoordinateOverride()` | 清除所有无头视口与鼠标坐标注入覆盖，恢复读取实时 Godot 视口与指针状态。 |
 | 方法 | `void FrameMap(Rect2 worldBounds, Vector2 focusWorld, float? initialZoom)` | 按新世界边界初始化相机位置与默认缩放。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SetCameraImmediate(Vector2 worldPos, float zoom)` | 立即设置相机世界坐标与缩放倍率。 |
+| 方法 | `void SetFollowTarget(Node2D? target, Vector2 offset)` | 绑定一个 `Node2D` 作为平滑跟随目标；传入 `null` 将解除跟随。 |
+| 方法 | `void SetFollowWorldPosition(Vector2? worldPosition, Vector2 offset)` | 绑定一个由模拟层每帧更新的世界坐标作为平滑跟随目标（适用于非节点或 ECS 实体）；传入 `null` 解除跟随。 |
+| 方法 | `void SetHeadlessCoordinateOverride(Vector2? viewportSize, Vector2? mousePosition)` | 注入确定性无头视口尺寸与可选鼠标屏幕坐标，使 `--headless` 或自动化测试无需依赖 OS 窗口光标即可驱动边缘滚动、 光标锚点缩放与可见世界矩形查询。 |
+| 方法 | `void SetHudMargins(float leftPx, float topPx, float rightPx, float bottomPx)` | 设置四侧 HUD 遮挡安全边距（屏幕像素，非负有限值生效），并在节点位于场景树内时重新夹取边界。 |
 | 方法 | `void SetInputBlocked(bool blocked)` | 设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态）。 |
 | 方法 | `void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport)` | 确定性注入窗口指针状态（供无头或自动化集成测试在不移动系统光标的前提下测试边缘滚动）。 |
 | 方法 | `void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)` | 设置平移与缩放速度倍率（夹取至 `[0.5, 2.0]`）。 |
 | 方法 | `void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)` | 平滑同步平移并缩放至目标世界坐标与缩放倍率。 |
 | 方法 | `void SmoothPanToWorld(Vector2 worldPos, float durationSeconds)` | 平滑缓动平移至目标世界坐标（玩家手动平移或拖拽会自动中止）。 |
+| 方法 | `void SmoothPanToWorldWithHudCompensation(Vector2 focusWorld, float durationSeconds)` | 平滑缓动运镜，使指定世界坐标落入扣除四侧 HUD 边距后的可见视口中心。 |
 | 方法 | `void TriggerEdgePanCooldown(float cooldownSeconds)` | 手动触发一段边缘滚动抑制冷却并重置边缘坡道计时。 |
 | 方法 | `void UpdateWorldBounds(Rect2 worldBounds)` | 动态更新世界边界与自适应最小缩放，不重置当前视角位置与缩放比例。 |
 
@@ -1199,18 +1263,26 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ApplyShake` | — |
 | 字段 | `static readonly StringName ApplyShakeOffset` | — |
 | 字段 | `static readonly StringName BindWindow` | — |
+| 字段 | `static readonly StringName CancelDrag` | — |
 | 字段 | `static readonly StringName CancelSmoothPan` | — |
 | 字段 | `static readonly StringName CenterAtWorld` | — |
+| 字段 | `static readonly StringName CenterAtWorldWithHudCompensation` | — |
 | 字段 | `static readonly StringName ClampDeltaSeconds` | — |
 | 字段 | `static readonly StringName ClampPosition` | — |
+| 字段 | `static readonly StringName ClampPositionWithHudMargins` | — |
 | 字段 | `static readonly StringName ClampToBounds` | — |
 | 字段 | `static readonly StringName ClearDragState` | — |
+| 字段 | `static readonly StringName ClearFollowTarget` | — |
+| 字段 | `static readonly StringName ClearHeadlessCoordinateOverride` | — |
 | 字段 | `static readonly StringName CombineModifiers` | — |
 | 字段 | `static readonly StringName ComputeCursorAnchoredZoomPosition` | — |
 | 字段 | `static readonly StringName ComputeEdgePanVector` | — |
+| 字段 | `static readonly StringName ComputeHudCompensatedCameraPosition` | — |
 | 字段 | `static readonly StringName ComputePostJumpCooldownRemaining` | — |
 | 字段 | `static readonly StringName GetCachedActionName` | — |
+| 字段 | `static readonly StringName GetEffectiveViewportSize` | — |
 | 字段 | `static readonly StringName GetVisibleWorldRect` | — |
+| 字段 | `static readonly StringName HandleManualPanFollowCancellation` | — |
 | 字段 | `static readonly StringName HandleMouseButton` | — |
 | 字段 | `static readonly StringName HandleMouseMotion` | — |
 | 字段 | `static readonly StringName IsExternallySuppressed` | — |
@@ -1225,7 +1297,10 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ReadCurrentKeyboardModifiers` | — |
 | 字段 | `static readonly StringName ReadEventModifiers` | — |
 | 字段 | `static readonly StringName ReconcileStickyDragState` | — |
+| 字段 | `static readonly StringName SanitizeMarginPx` | — |
 | 字段 | `static readonly StringName SetCameraImmediate` | — |
+| 字段 | `static readonly StringName SetFollowTarget` | — |
+| 字段 | `static readonly StringName SetHudMargins` | — |
 | 字段 | `static readonly StringName SetInputBlocked` | — |
 | 字段 | `static readonly StringName SetProbeWindowState` | — |
 | 字段 | `static readonly StringName SetSpeedScales` | — |
@@ -1236,12 +1311,15 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName ShouldSuppressSmoothZoom` | — |
 | 字段 | `static readonly StringName SmoothMoveAndZoom` | — |
 | 字段 | `static readonly StringName SmoothPanToWorld` | — |
+| 字段 | `static readonly StringName SmoothPanToWorldWithHudCompensation` | — |
 | 字段 | `static readonly StringName StepExponentialZoom` | — |
+| 字段 | `static readonly StringName StepFollowPosition` | — |
 | 字段 | `static readonly StringName SyncTargetZoom` | — |
 | 字段 | `static readonly StringName TriggerEdgePanCooldown` | — |
 | 字段 | `static readonly StringName UnbindWindow` | — |
 | 字段 | `static readonly StringName UpdateEdgePan` | — |
 | 字段 | `static readonly StringName UpdateSmoothZoom` | — |
+| 字段 | `static readonly StringName UpdateTargetFollow` | — |
 | 字段 | `static readonly StringName UpdateWorldBounds` | — |
 
 ### `GodotTopDownCamera2D.PropertyName` {#type-gframework-godot-camera-godottopdowncamera2d-propertyname}
@@ -1256,6 +1334,8 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName _edgePanEnabled` | — |
 | 字段 | `static readonly StringName _edgePanHoldTime` | — |
 | 字段 | `static readonly StringName _edgePanSuppressed` | — |
+| 字段 | `static readonly StringName _followOffset` | — |
+| 字段 | `static readonly StringName _followTargetNode` | — |
 | 字段 | `static readonly StringName _hasMouseMovedInViewport` | — |
 | 字段 | `static readonly StringName _hasTargetZoom` | — |
 | 字段 | `static readonly StringName _inputBlocked` | — |
@@ -1278,8 +1358,11 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 字段 | `static readonly StringName EdgePanEnabled` | — |
 | 字段 | `static readonly StringName EdgePanHoldTime` | — |
 | 字段 | `static readonly StringName EdgePanSuppressed` | — |
+| 字段 | `static readonly StringName FollowTargetNode` | — |
+| 字段 | `static readonly StringName HasHeadlessCoordinateOverride` | — |
 | 字段 | `static readonly StringName HasSmoothPanTween` | — |
 | 字段 | `static readonly StringName IsDragging` | — |
+| 字段 | `static readonly StringName IsFollowingTarget` | — |
 | 字段 | `static readonly StringName IsInputBlocked` | — |
 | 字段 | `static readonly StringName IsMouseInWindow` | — |
 | 字段 | `static readonly StringName PanSpeedScale` | — |
@@ -1304,6 +1387,7 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotTopDownCameraOptions()` | — |
+| 属性 | `bool CancelFollowOnManualPan { get; set; }` | 获取或设置玩家手动拖拽或键盘平移时是否自动解除目标跟随（默认 `true`）。 |
 | 属性 | `bool IgnoreWheelOverGui { get; set; }` | 获取或设置当鼠标悬停在任意可交互 GUI 控件上时是否忽略滚轮缩放（默认 `true`）。 |
 | 属性 | `bool SmoothZoomEnabled { get; set; }` | 获取或设置是否启用滚轮平滑指数缩放过渡（默认 `true`；设为 `false` 时立即跳变缩放）。 |
 | 属性 | `bool SuppressEdgePanOverGui { get; set; }` | 获取或设置当鼠标悬停在可拦截鼠标的 GUI 控件上时是否抑制边缘滚动（默认 `true`）。 |
@@ -1320,6 +1404,12 @@ Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（
 | 属性 | `float EdgePanMarginPx { get; set; }` | 获取或设置触发边缘滚动的视口边距厚度（像素，默认 `22f`）。 |
 | 属性 | `float EdgePanRampSeconds { get; set; }` | 获取或设置边缘滚动从起步加速到全速的坡道时长（秒，默认 `0.10f`）。 |
 | 属性 | `float EdgePanSpeed { get; set; }` | 获取或设置屏幕边缘滚动基准速度（像素/秒，默认 `680f`）。 |
+| 属性 | `float FollowDeadzonePx { get; set; }` | 获取或设置目标跟随模式下的世界空间径向死区半径（像素，默认 `4f`），用于滤除微小抖动。 |
+| 属性 | `float FollowSmoothSpeed { get; set; }` | 获取或设置目标跟随模式下的平滑指数追踪速率（默认 `10f`；非正数时立即吸附至目标位置）。 |
+| 属性 | `float HudMarginBottomPx { get; set; }` | 获取或设置底部常驻 HUD 遮挡边距（屏幕像素，默认 `0f`），用于聚焦偏移补偿与边界夹取扩展。 |
+| 属性 | `float HudMarginLeftPx { get; set; }` | 获取或设置左侧常驻 HUD 遮挡边距（屏幕像素，默认 `0f`），用于聚焦偏移补偿与边界夹取扩展。 |
+| 属性 | `float HudMarginRightPx { get; set; }` | 获取或设置右侧常驻 HUD 遮挡边距（屏幕像素，默认 `0f`），用于聚焦偏移补偿与边界夹取扩展。 |
+| 属性 | `float HudMarginTopPx { get; set; }` | 获取或设置顶部常驻 HUD 遮挡边距（屏幕像素，默认 `0f`），用于聚焦偏移补偿与边界夹取扩展。 |
 | 属性 | `float KeyboardPanSpeed { get; set; }` | 获取或设置方向键平移基准速度（像素/秒，默认 `620f`）。 |
 | 属性 | `float MaxDeltaSeconds { get; set; }` | 获取或设置 `_Process` 帧增量上限（秒，默认 `0.05f`），防止卡顿或断点恢复时产生相机瞬移。 |
 | 属性 | `float MaxZoom { get; set; }` | 获取或设置最大放大倍率（默认 `2.0f`）。 |
