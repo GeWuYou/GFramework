@@ -62,6 +62,9 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
     }
 
     /// <inheritdoc />
+    public bool IsDisposed => _disposed;
+
+    /// <inheritdoc />
     public uint CreateListenSocket(int virtualPort)
     {
         CloseAll();

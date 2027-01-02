@@ -154,7 +154,14 @@ Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 
         if (!IsAvailable)
         {
             return Task.FromResult(new SteamLeaderboardQueryResult(
-Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable."));
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                "Steam leaderboard service is unavailable.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.Unavailable,
+            });
         }
 
         lock (_gate)
@@ -212,7 +219,14 @@ Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 
         if (!_boards.TryGetValue(request.LeaderboardName, out var board))
         {
             return new SteamLeaderboardQueryResult(
-Success: false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                $"Leaderboard '{request.LeaderboardName}' was not found.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.NotFound,
+            };
         }
 
         var ranked = BuildRankedEntries(board, request.MaxDetailCount);

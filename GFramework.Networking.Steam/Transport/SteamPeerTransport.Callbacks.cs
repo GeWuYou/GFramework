@@ -38,7 +38,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         }
 
         if (socketEvent.ListenSocketHandle == 0 &&
-            !_pendingConnections.Contains(socketEvent.ConnectionHandle) &&
+            !_pendingConnections.ContainsKey(socketEvent.ConnectionHandle) &&
             !_connToPeer.ContainsKey(socketEvent.ConnectionHandle) &&
             !_evictedConnections.ContainsKey(socketEvent.ConnectionHandle))
         {
@@ -63,7 +63,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
     private void HandleHostConnecting(SteamSocketEvent socketEvent)
     {
         var connectionHandle = socketEvent.ConnectionHandle;
-        if (_connToPeer.ContainsKey(connectionHandle) || _pendingConnections.Contains(connectionHandle))
+        if (_connToPeer.ContainsKey(connectionHandle) || _pendingConnections.ContainsKey(connectionHandle))
         {
             return;
         }
@@ -90,8 +90,50 @@ public sealed partial class SteamPeerTransport<TEnvelope>
             return;
         }
 
-        _pendingConnections.Add(connectionHandle);
+        _pendingConnections[connectionHandle] = 0.0;
         TrackConnectionSteamId(connectionHandle, socketEvent.RemoteSteamId);
+    }
+
+    private void EvictTimedOutPendingConnections(double deltaSeconds)
+    {
+        if (_pendingConnections.Count == 0 || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
+        {
+            return;
+        }
+
+        _pendingTimeoutScratch.Clear();
+        foreach (var handle in _pendingConnections.Keys)
+        {
+            _pendingTimeoutScratch.Add(handle);
+        }
+
+        try
+        {
+            for (var index = 0; index < _pendingTimeoutScratch.Count; index++)
+            {
+                var handle = _pendingTimeoutScratch[index];
+                if (!_pendingConnections.TryGetValue(handle, out var elapsed))
+                {
+                    continue;
+                }
+
+                elapsed += deltaSeconds;
+                if (elapsed < _options.PendingHandshakeTimeoutSeconds)
+                {
+                    _pendingConnections[handle] = elapsed;
+                    continue;
+                }
+
+                _pendingConnections.Remove(handle);
+                TrackEvictedConnection(handle);
+                UntrackConnectionSteamId(handle);
+                _backend.CloseConnection(handle, 1002, "connect_timeout", enableLinger: false);
+            }
+        }
+        finally
+        {
+            _pendingTimeoutScratch.Clear();
+        }
     }
 
     private bool TryEvictStaleConnectionForSteamId(SteamSocketEvent socketEvent)
@@ -257,19 +299,20 @@ public sealed partial class SteamPeerTransport<TEnvelope>
 
     private void RaiseHostPeerDisconnected(int peerId, int? transportErrorCode, string? diagnosticReason)
     {
+        var disconnectReason = MapTransportDisconnectReason(transportErrorCode, PeerDisconnectReason.PeerDisconnected);
         var detail = _options.PeerDisconnectedDetail;
         PeerDisconnected?.Invoke(
             this,
             new PeerDisconnectedEventArgs(
                 peerId,
-                PeerDisconnectReason.PeerDisconnected,
+                disconnectReason,
                 detail,
                 transportErrorCode,
                 diagnosticReason));
         Disconnected?.Invoke(
             this,
             new TransportDisconnectedEventArgs(
-                PeerDisconnectReason.PeerDisconnected,
+                disconnectReason,
                 detail,
                 peerId,
                 transportErrorCode,
@@ -337,9 +380,14 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         // 即使断连前冲刷报文期间业务回调抛错，也必须发出客机断连通知以免上层停留在已连接态。
         if (shouldNotify)
         {
-            var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
-            var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;
             var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
+            var fallbackReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
+            var disconnectReason = MapTransportDisconnectReason(transportErrorCode, fallbackReason);
+            var detail = disconnectReason == PeerDisconnectReason.ConnectTimeout
+                ? _options.ConnectTimeoutDetail
+                : wasConnected
+                    ? _options.HostDisconnectedDetail
+                    : _options.ConnectFailedDetail;
             var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
             Disconnected?.Invoke(
                 this,
@@ -355,6 +403,21 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         {
             ExceptionDispatchInfo.Capture(drainException).Throw();
         }
+    }
+
+    private static PeerDisconnectReason MapTransportDisconnectReason(
+        int? transportErrorCode,
+        PeerDisconnectReason fallback)
+    {
+        return transportErrorCode switch
+        {
+            1001 => PeerDisconnectReason.RoomFull,
+            1002 => PeerDisconnectReason.ConnectTimeout,
+            1003 => PeerDisconnectReason.AcceptFailed,
+            1004 => PeerDisconnectReason.SupersededByReconnect,
+            1005 => PeerDisconnectReason.InboundQueueOverflow,
+            _ => fallback,
+        };
     }
 
     private int AllocatePeerId()
@@ -395,7 +458,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
             _backend.CloseConnection(conn, 1000, "transport_closed", enableLinger: false);
         }
 
-        foreach (var pending in _pendingConnections.ToArray())
+        foreach (var pending in _pendingConnections.Keys.ToArray())
         {
             _backend.CloseConnection(pending, 1000, "transport_closed", enableLinger: false);
         }
@@ -406,6 +469,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         _steamIdToConn.Clear();
         _deferredInbound.Clear();
         _pendingConnections.Clear();
+        _pendingTimeoutScratch.Clear();
         _evictedConnections.Clear();
         _evictedOrder.Clear();
         _pendingLocalDisconnects.Clear();

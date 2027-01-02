@@ -18,6 +18,12 @@ public sealed class SteamPeerTransportOptions
     public double ConnectTimeoutSeconds { get; init; } = 12.0;
 
     /// <summary>
+    ///     获取或初始化主机侧已接受但尚未完成握手的半开入站连接超时秒数（必须为有限正数，默认 15 秒；
+    ///     超时后主机将驱逐该半开句柄并释放并发名额，避免永久占用 <c>MaxClients</c> 席位）。
+    /// </summary>
+    public double PendingHandshakeTimeoutSeconds { get; init; } = 15.0;
+
+    /// <summary>
     ///     获取或初始化不可靠报文自动升级为可靠传输的字节阈值（必须大于等于 0，默认 1200 字节）。
     /// </summary>
     public int ReliableUpgradeThresholdBytes { get; init; } = NetworkingConstants.DefaultReliableUpgradeThresholdBytes;
@@ -134,6 +140,14 @@ public sealed class SteamPeerTransportOptions
                 nameof(options),
                 options.ConnectTimeoutSeconds,
                 "ConnectTimeoutSeconds must be finite and positive.");
+        }
+
+        if (!double.IsFinite(options.PendingHandshakeTimeoutSeconds) || options.PendingHandshakeTimeoutSeconds <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.PendingHandshakeTimeoutSeconds,
+                "PendingHandshakeTimeoutSeconds must be finite and positive.");
         }
 
         if (options.ReliableUpgradeThresholdBytes < 0)

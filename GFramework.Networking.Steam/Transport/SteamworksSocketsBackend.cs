@@ -110,10 +110,8 @@ public sealed class SteamworksSocketsBackend : ISteamSocketsBackend
         _native = native ?? throw new ArgumentNullException(nameof(native));
     }
 
-    /// <summary>
-    ///     获取后端是否已被释放并禁止继续调用原生套接字接口。
-    /// </summary>
-    internal bool IsDisposed => _disposed;
+    /// <inheritdoc />
+    public bool IsDisposed => _disposed;
 
     /// <summary>
     ///     将 Steamworks 回调层收到的连接状态变更压入本后端事件队列。

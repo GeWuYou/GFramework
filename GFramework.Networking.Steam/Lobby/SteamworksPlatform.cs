@@ -24,6 +24,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 {
     private readonly SteamPlatformOptions _options;
     private readonly Action _shutdownSteamApi;
+    private readonly Action<string, string?> _setNativeRichPresence;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
     private readonly Dictionary<SteamworksSocketsBackend, Action> _activeTransportClosers = [];
     private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
@@ -53,15 +54,20 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     }
 
     /// <summary>
-    ///     使用可替换的原生关闭委托创建平台实例，供纯内存单元测试验证关闭顺序与后端失效语义。
+    ///     使用可替换的原生关闭委托创建平台实例，供纯内存单元测试验证关闭顺序、预初始化状态冲刷与后端失效语义。
     /// </summary>
     /// <param name="options">可选平台配置项。</param>
     /// <param name="shutdownSteamApi">在资源清理完成后调用的底层关闭动作。</param>
-    internal SteamworksPlatform(SteamPlatformOptions? options, Action shutdownSteamApi)
+    /// <param name="setNativeRichPresence">可选的底层 Rich Presence 写入委托；留空时调用原生 <c>SteamFriends.SetRichPresence</c>。</param>
+    internal SteamworksPlatform(
+        SteamPlatformOptions? options,
+        Action shutdownSteamApi,
+        Action<string, string?>? setNativeRichPresence = null)
     {
         _options = options ?? new SteamPlatformOptions();
         SteamPlatformOptions.Validate(_options);
         _shutdownSteamApi = shutdownSteamApi ?? throw new ArgumentNullException(nameof(shutdownSteamApi));
+        _setNativeRichPresence = setNativeRichPresence ?? (static (key, value) => SteamFriends.SetRichPresence(key, value));
         _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log, _mainThreadDispatcher, _options.LobbyOperationTimeout);
         _leaderboards = new SteamworksLeaderboardClient(() => IsAvailable, _options.LobbyOperationTimeout, Log, _mainThreadDispatcher);
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
@@ -156,6 +162,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             // 绑定初始化所在主线程，确保后续异步大厅超时/释放清理始终回到主线程执行原生 Steamworks 调用。
             _mainThreadDispatcher.BindCurrentThread();
             _initialized = true;
+            FlushPendingRichPresenceStatus();
             InitFailureKind = SteamInitFailureKind.None;
             InitFailureDetail = string.Empty;
             StatusNotice = LocalizedMessage.Of(_options.ReadyNoticeKey, LocalPersonaName);
@@ -201,7 +208,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
         try
         {
-            SteamFriends.SetRichPresence("status", _richPresenceStatus);
+            _setNativeRichPresence("status", _richPresenceStatus);
         }
         catch (Exception ex)
         {
@@ -468,6 +475,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         DrainMainThreadActions();
         DisposeActiveBackends();
         _leaderboards.Shutdown();
+        _remoteStorage.Shutdown();
         DisposePendingCallsAndCallbacks();
         _initialized = false;
         _mainThreadDispatcher.Reset();
@@ -525,9 +533,27 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     {
         _mainThreadDispatcher.BindCurrentThread();
         _initialized = true;
+        FlushPendingRichPresenceStatus();
         if (activeBackend is not null)
         {
             _activeBackends.Add(activeBackend);
+        }
+    }
+
+    private void FlushPendingRichPresenceStatus()
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(_richPresenceStatus))
+        {
+            return;
+        }
+
+        try
+        {
+            _setNativeRichPresence("status", _richPresenceStatus);
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] FlushPendingRichPresenceStatus ignored error: {ex.Message}");
         }
     }
 

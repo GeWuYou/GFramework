@@ -344,7 +344,7 @@ public sealed class SteamPeerTransportHardeningTests
         Assert.Multiple(() =>
         {
             Assert.That(disconnected, Is.Not.Null);
-            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.HostDisconnected));
+            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.InboundQueueOverflow));
             Assert.That(disconnected.TransportErrorCode, Is.EqualTo(1005));
             Assert.That(disconnected.DiagnosticReason, Is.EqualTo("inbound_queue_overflow"));
             Assert.That(backend.ClosedConnections, Does.Contain((2u, 1005, "inbound_queue_overflow")));

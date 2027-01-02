@@ -21,9 +21,18 @@ public sealed partial class SteamworksPlatform
     private const int LobbyDataValueBufferSize = 8192;
 
     /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default) =>
+        CreateLobbyAsync(maxMembers, visibility, initiallyJoinable: true, metadata, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<SteamLobbyOperationResult> CreateLobbyAsync(
         int maxMembers,
         SteamLobbyVisibility visibility,
+        bool initiallyJoinable,
         IReadOnlyDictionary<string, string>? metadata = null,
         CancellationToken cancellationToken = default)
     {
@@ -42,13 +51,11 @@ public sealed partial class SteamworksPlatform
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyCreateFailedKey));
         }
 
-        LeaveCurrentLobby();
-
         var clampedMembers = Math.Clamp(maxMembers, 2, _options.MaxLobbyMembers);
         var operationToken = LobbyOwnershipCoordinator.BeginOperation();
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callResult = CallResult<LobbyCreated_t>.Create((payload, ioFailure) =>
-            CompleteLobbyCreation(payload, ioFailure, clampedMembers, metadata, operationToken, completion));
+            CompleteLobbyCreation(payload, ioFailure, clampedMembers, initiallyJoinable, metadata, operationToken, completion));
 
         TrackCallResult(callResult);
         try
@@ -92,8 +99,6 @@ public sealed partial class SteamworksPlatform
         {
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
-
-        LeaveCurrentLobby();
 
         var operationToken = LobbyOwnershipCoordinator.BeginOperation();
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -346,6 +351,7 @@ public sealed partial class SteamworksPlatform
         LobbyCreated_t payload,
         bool ioFailure,
         int clampedMembers,
+        bool initiallyJoinable,
         IReadOnlyDictionary<string, string>? metadata,
         LobbyOperationToken operationToken,
         TaskCompletionSource<SteamLobbyOperationResult> completion)
@@ -364,6 +370,11 @@ public sealed partial class SteamworksPlatform
             return;
         }
 
+        if (!initiallyJoinable)
+        {
+            SteamMatchmaking.SetLobbyJoinable(new CSteamID(lobbyId), bLobbyJoinable: false);
+        }
+
         var copiedMetadata = CopyMetadata(metadata);
         if (!TryApplyLobbyMetadata(lobbyId, copiedMetadata))
         {
@@ -379,7 +390,7 @@ public sealed partial class SteamworksPlatform
             return;
         }
 
-        if (displacedLobbyId != 0)
+        if (displacedLobbyId != 0 && displacedLobbyId != lobbyId)
         {
             SteamMatchmaking.LeaveLobby(new CSteamID(displacedLobbyId));
         }
@@ -422,7 +433,7 @@ public sealed partial class SteamworksPlatform
             return;
         }
 
-        if (displacedLobbyId != 0)
+        if (displacedLobbyId != 0 && displacedLobbyId != joinedId)
         {
             SteamMatchmaking.LeaveLobby(new CSteamID(displacedLobbyId));
         }

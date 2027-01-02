@@ -18,4 +18,10 @@ public sealed record SteamLeaderboardQueryResult(
     string LeaderboardName,
     IReadOnlyList<SteamLeaderboardEntry> Entries,
     int TotalEntryCount,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null)
+{
+    /// <summary>
+    ///     获取或初始化查询失败时的结构化分类；查询成功时为 <see cref="SteamLeaderboardFailureKind.None" />。
+    /// </summary>
+    public SteamLeaderboardFailureKind FailureKind { get; init; } = SteamLeaderboardFailureKind.None;
+}

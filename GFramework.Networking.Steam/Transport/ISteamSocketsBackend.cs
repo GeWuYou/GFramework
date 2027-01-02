@@ -12,6 +12,11 @@ namespace GFramework.Networking.Steam.Transport;
 public interface ISteamSocketsBackend : IDisposable
 {
     /// <summary>
+    ///     获取当前套接字后端是否已释放并禁止继续访问底层连接或监听句柄。
+    /// </summary>
+    bool IsDisposed => false;
+
+    /// <summary>
     ///     在指定虚拟端口创建对等监听套接字，失败时返回 0。
     /// </summary>
     /// <param name="virtualPort">监听虚拟端口索引。</param>

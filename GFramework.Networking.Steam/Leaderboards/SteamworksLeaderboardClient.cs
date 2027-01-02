@@ -199,7 +199,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
         try
         {
-            var handle = await ResolveHandleAsync(
+            var (handle, _) = await ResolveHandleAsync(
                     request.LeaderboardName,
                     request.CreateIfMissing,
                     request.SortMethod,
@@ -238,13 +238,24 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
 
         if (!IsAvailable)
         {
-            return new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable.");
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Unavailable,
+                "Steam leaderboard service is unavailable.");
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                SteamLeaderboardFailureKind.Cancelled,
+                "Steam leaderboard query was cancelled.");
+        }
+
+        var shutdownToken = CaptureShutdownToken();
         try
         {
-            var handle = await ResolveHandleAsync(
+            var (handle, failureKind) = await ResolveHandleAsync(
                     request.LeaderboardName,
                     createIfMissing: false,
                     SteamLeaderboardSortMethod.Descending,
@@ -253,25 +264,56 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 .ConfigureAwait(false);
             if (!handle.HasValue)
             {
-                return new SteamLeaderboardQueryResult(
-                    Success: false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
+                return CreateHandleResolutionFailure(request.LeaderboardName, failureKind);
             }
 
             return await ExecuteQueryAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            return new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard query timed out or was cancelled.");
+            var isCancelled = cancellationToken.IsCancellationRequested || shutdownToken.IsCancellationRequested;
+            return CreateQueryFailure(
+                request.LeaderboardName,
+                isCancelled ? SteamLeaderboardFailureKind.Cancelled : SteamLeaderboardFailureKind.Timeout,
+                isCancelled ? "Steam leaderboard query was cancelled." : "Steam leaderboard query timed out.");
         }
         catch (Exception ex)
         {
             _log?.Invoke($"[Steam] QueryEntriesAsync('{request.LeaderboardName}') failed: {ex.Message}");
-            return new SteamLeaderboardQueryResult(Success: false, request.LeaderboardName, [], 0, ex.Message);
+            return CreateQueryFailure(request.LeaderboardName, SteamLeaderboardFailureKind.Unknown, ex.Message);
         }
     }
 
-    private async Task<SteamLeaderboard_t?> ResolveHandleAsync(
+    private static SteamLeaderboardQueryResult CreateHandleResolutionFailure(
+        string leaderboardName,
+        SteamLeaderboardFailureKind failureKind)
+    {
+        var failureMessage = failureKind switch
+        {
+            SteamLeaderboardFailureKind.Unavailable => "Steam leaderboard service is unavailable.",
+            SteamLeaderboardFailureKind.IoFailure => "Steamworks I/O failure while resolving leaderboard handle.",
+            _ => $"Leaderboard '{leaderboardName}' was not found.",
+        };
+        return CreateQueryFailure(leaderboardName, failureKind, failureMessage);
+    }
+
+    private static SteamLeaderboardQueryResult CreateQueryFailure(
+        string leaderboardName,
+        SteamLeaderboardFailureKind failureKind,
+        string errorMessage)
+    {
+        return new SteamLeaderboardQueryResult(
+            Success: false,
+            leaderboardName,
+            [],
+            0,
+            errorMessage)
+        {
+            FailureKind = failureKind,
+        };
+    }
+
+    private async Task<(SteamLeaderboard_t? Handle, SteamLeaderboardFailureKind FailureKind)> ResolveHandleAsync(
         string leaderboardName,
         bool createIfMissing,
         SteamLeaderboardSortMethod sortMethod,
@@ -280,23 +322,31 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
     {
         if (_handleCache.TryGetValue(leaderboardName, out var cached))
         {
-            return cached;
+            return (cached, SteamLeaderboardFailureKind.None);
         }
 
-        var resolved = await ExecuteSteamCallAsync<LeaderboardFindResult_t, SteamLeaderboard_t?>(
+        var resolved = await ExecuteSteamCallAsync<LeaderboardFindResult_t, (SteamLeaderboard_t? Handle, SteamLeaderboardFailureKind FailureKind)>(
             () => createIfMissing
                 ? SteamUserStats.FindOrCreateLeaderboard(leaderboardName, MapSortMethod(sortMethod), MapDisplayType(displayType))
                 : SteamUserStats.FindLeaderboard(leaderboardName),
-            static (payload, ioFailure) => ioFailure || payload.m_bLeaderboardFound == 0
-                ? null
-                : payload.m_hSteamLeaderboard,
-            unavailableResult: null,
-            invalidCallResult: null,
+            static (payload, ioFailure) =>
+            {
+                if (ioFailure)
+                {
+                    return (null, SteamLeaderboardFailureKind.IoFailure);
+                }
+
+                return payload.m_bLeaderboardFound == 0
+                    ? (null, SteamLeaderboardFailureKind.NotFound)
+                    : (payload.m_hSteamLeaderboard, SteamLeaderboardFailureKind.None);
+            },
+            unavailableResult: (null, SteamLeaderboardFailureKind.Unavailable),
+            invalidCallResult: (null, SteamLeaderboardFailureKind.IoFailure),
             cancellationToken).ConfigureAwait(false);
 
-        if (resolved.HasValue)
+        if (resolved.Handle.HasValue)
         {
-            _handleCache[leaderboardName] = resolved.Value;
+            _handleCache[leaderboardName] = resolved.Handle.Value;
         }
 
         return resolved;
@@ -354,7 +404,14 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 if (ioFailure)
                 {
                     return new SteamLeaderboardQueryResult(
-                        Success: false, request.LeaderboardName, [], 0, "Steamworks I/O failure while downloading leaderboard entries.");
+                        Success: false,
+                        request.LeaderboardName,
+                        [],
+                        0,
+                        "Steamworks I/O failure while downloading leaderboard entries.")
+                    {
+                        FailureKind = SteamLeaderboardFailureKind.IoFailure,
+                    };
                 }
 
                 var entries = ReadDownloadedEntries(payload, request.MaxDetailCount);
@@ -362,9 +419,23 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
                 return new SteamLeaderboardQueryResult(Success: true, request.LeaderboardName, entries, totalCount);
             },
             unavailableResult: new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable."),
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                "Steam leaderboard service is unavailable.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.Unavailable,
+            },
             invalidCallResult: new SteamLeaderboardQueryResult(
-                Success: false, request.LeaderboardName, [], 0, "Steamworks returned an invalid API call handle for leaderboard query."),
+                Success: false,
+                request.LeaderboardName,
+                [],
+                0,
+                "Steamworks returned an invalid API call handle for leaderboard query.")
+            {
+                FailureKind = SteamLeaderboardFailureKind.IoFailure,
+            },
             cancellationToken);
     }
 

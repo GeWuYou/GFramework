@@ -42,4 +42,19 @@ public enum PeerDisconnectReason
     ///     本地主动关闭传输连接。
     /// </summary>
     ClosedLocally = 6,
+
+    /// <summary>
+    ///     原连接被同一远端标识发起的新重连会话替代并主动驱逐。
+    /// </summary>
+    SupersededByReconnect = 7,
+
+    /// <summary>
+    ///     单个连接的延迟入站报文队列超出容量上限而被强制断开。
+    /// </summary>
+    InboundQueueOverflow = 8,
+
+    /// <summary>
+    ///     主机底层套接字接受该入站连接请求失败。
+    /// </summary>
+    AcceptFailed = 9,
 }

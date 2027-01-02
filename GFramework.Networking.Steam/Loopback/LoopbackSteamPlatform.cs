@@ -54,6 +54,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
     private ulong _activeLobbyId;
     private int _lastSeenChatMessageId;
+    private string? _pendingRichPresenceStatus;
     private SteamRelayNetworkStatus _relayStatus = SteamRelayNetworkStatus.Unavailable;
     private bool _initialized;
     private bool _disposed;
@@ -203,6 +204,11 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         Directory.CreateDirectory(_mockDir);
         _initialized = true;
+        if (!string.IsNullOrWhiteSpace(_pendingRichPresenceStatus))
+        {
+            _richPresence["status"] = _pendingRichPresenceStatus;
+        }
+
         _relayStatus = CreateSimulatedRelayStatus(_initialRelayAvailability, "Loopback SDR ready.");
         StatusNotice = LocalizedMessage.Of(_platformOptions.MockReadyNoticeKey, LocalPersonaName);
         _platformOptions.Log?.Invoke(
@@ -229,12 +235,19 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     /// <inheritdoc />
     public void SetRichPresenceStatus(string statusKey, string? detail = null)
     {
-        if (!IsAvailable || string.IsNullOrWhiteSpace(statusKey))
+        if (string.IsNullOrWhiteSpace(statusKey))
         {
             return;
         }
 
-        _richPresence["status"] = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+        var formatted = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+        _pendingRichPresenceStatus = formatted;
+        if (!IsAvailable)
+        {
+            return;
+        }
+
+        _richPresence["status"] = formatted;
     }
 
     /// <inheritdoc />
@@ -368,6 +381,15 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         int maxMembers,
         SteamLobbyVisibility visibility,
         IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default) =>
+        CreateLobbyAsync(maxMembers, visibility, initiallyJoinable: true, metadata, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        bool initiallyJoinable,
+        IReadOnlyDictionary<string, string>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsAvailable)
@@ -385,11 +407,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyCreateFailedKey)));
         }
 
-        if (_activeLobbyId != 0)
-        {
-            LeaveLobby(_activeLobbyId);
-        }
-
+        var previousLobbyId = _activeLobbyId;
         var clampedMax = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
         var copiedMetadata = CopyMetadata(metadata);
         ulong lobbyId;
@@ -403,7 +421,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
                     var record = new MockLobbyRecord(
                         allocatedId,
                         LocalSteamId,
-                        Joinable: true,
+                        Joinable: initiallyJoinable,
                         clampedMax,
                         visibility,
                         [LocalSteamId],
@@ -417,6 +435,11 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyTimeoutKey)));
+        }
+
+        if (previousLobbyId != 0 && previousLobbyId != lobbyId)
+        {
+            LeaveLobbyCore(previousLobbyId);
         }
 
         _activeLobbyId = lobbyId;
@@ -447,11 +470,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyTimeoutKey)));
         }
 
-        if (_activeLobbyId != 0 && _activeLobbyId != lobbyId)
-        {
-            LeaveLobby(_activeLobbyId);
-        }
-
+        var previousLobbyId = _activeLobbyId;
         SteamLobbyOperationResult joinResult;
         try
         {
@@ -468,6 +487,11 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         if (joinResult.Success)
         {
+            if (previousLobbyId != 0 && previousLobbyId != lobbyId)
+            {
+                LeaveLobbyCore(previousLobbyId);
+            }
+
             _activeLobbyId = lobbyId;
             CaptureJoinedLobbyBaseline(lobbyId);
             _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";

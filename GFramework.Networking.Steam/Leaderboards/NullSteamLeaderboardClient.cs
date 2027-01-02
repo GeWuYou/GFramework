@@ -51,6 +51,9 @@ public sealed class NullSteamLeaderboardClient : ISteamLeaderboardClient
             LeaderboardName: request.LeaderboardName,
             Entries: [],
             TotalEntryCount: 0,
-            ErrorMessage: "Steam leaderboard service is unavailable."));
+            ErrorMessage: "Steam leaderboard service is unavailable.")
+        {
+            FailureKind = SteamLeaderboardFailureKind.Unavailable,
+        });
     }
 }

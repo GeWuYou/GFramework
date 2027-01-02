@@ -126,6 +126,25 @@ public sealed partial class SteamworksPlatform
     }
 
     /// <inheritdoc />
+    public bool StoreStats()
+    {
+        if (!IsAvailable)
+        {
+            return false;
+        }
+
+        try
+        {
+            return SteamUserStats.StoreStats();
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] StoreStats ignored error: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public bool GetAchievement(string achievementId, out bool achieved)
     {
         if (!IsAvailable || string.IsNullOrWhiteSpace(achievementId))
