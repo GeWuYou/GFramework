@@ -216,7 +216,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Width { get; }` | — |
 | Method | `bool IsExplored(int x, int y)` | — |
 | Method | `bool IsVisible(int x, int y)` | — |
+| Method | `bool MarkExplored(int x, int y)` | — |
+| Method | `bool TryMarkVisible(int x, int y, out bool newlyExplored)` | — |
 | Method | `GridVisibilityMaskState CaptureState()` | — |
+| Method | `int RevealExploredCircle(float cx, float cy, float radius)` | — |
+| Method | `int RevealExploredCircle(GridPoint origin, int radius)` | — |
+| Method | `int RevealExploredRect(GridRect rect)` | — |
 | Method | `VisibilityCellState GetState(int x, int y)` | — |
 | Method | `void BeginFrame()` | — |
 | Method | `void MarkVisible(int x, int y)` | — |

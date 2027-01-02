@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Vfx` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 8 |
-| 已记录类型数 | 91 |
+| 已记录类型数 | 92 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-vfx)或 IDE IntelliSense。
@@ -32,7 +32,7 @@ generated: true
 | [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 11 |
 | [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 3 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 13 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 14 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -1431,15 +1431,18 @@ generated: true
 | 构造函数 | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond, int maxPerTarget, int maxPerSpatialCluster, float spatialClusterRadiusPx, float radialSeparationPx)` | 使用完整密度控制与防重叠参数初始化飘字聚合器。 |
 | 属性 | `float RadialSeparationPx { get; set; }` | 获取或设置重叠飘字的确定性径向分离基础半径（像素；`0f` 表示不偏移）。 |
 | 属性 | `float SpatialClusterRadiusPx { get; set; }` | 获取或设置局部空间聚簇检测半径（像素，默认 `36f`）。 |
+| 属性 | `int Count { get; }` | 获取当前活跃飘字条数（零堆分配）。 |
 | 属性 | `int MaxPerSpatialCluster { get; set; }` | 获取或设置局部空间聚簇内允许同时保留的最大飘字条目数（`0` 表示不限制）。 |
 | 属性 | `int MaxPerTarget { get; set; }` | 获取或设置单个非零目标允许同时保留的最大飘字条目数（`0` 表示不限制）。 |
-| 属性 | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | 获取当前活跃飘字列表只读视图。 |
+| 属性 | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | 获取当前活跃飘字列表的实时只读视图（按槽位懒缓存条目，热路径请优先使用 `FloatingNumberAggregator.ForEachActive<T>(Action<FloatingTextSnapshot, TMethod>, TMethod)` 或 `FloatingNumberAggregator.CopyActiveTo(Span<FloatingTextSnapshot>)`）。 |
 | 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条数值飘字；若存在同一 `targetId` 与 `category` 且仍在合并窗内，则累加数值并刷新寿命。 返回：新增或合并后的飘字条目。 |
 | 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条携带单条目弹性过冲与描边样式覆写的数值飘字。 返回：新增或合并后并应用样式覆写的飘字条目。 |
 | 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | 推送一条纯文本状态飘字（不参与数值合并，如“闪避”、“免疫”）。 返回：新增的飘字条目。 |
 | 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds)` | 推送一条携带单条目弹性过冲与描边样式覆写的纯文本状态飘字。 返回：新增并应用样式覆写的飘字条目。 |
+| 方法 | `int CopyActiveTo(Span<FloatingTextSnapshot> destination)` | 将当前活跃飘字快照零分配复制到目标切片中，返回实际写入条数。 返回：实际写入到 `destination` 的条目数量。 |
 | 方法 | `void Clear()` | 清空全部活跃飘字。 |
-| 方法 | `void Update(double deltaSeconds, bool reducedMotion)` | 按帧增量推进全部飘字的上升位移与寿命并回收已过期条目。 |
+| 方法 | `void ForEachActive<TState>(Action<FloatingTextSnapshot, TState> visitor, TState state)` | 零堆分配遍历全部当前活跃飘字快照；遍历期间禁止修改集合。 |
+| 方法 | `void Update(double deltaSeconds, bool reducedMotion)` | 按帧增量原地推进全部飘字的上升位移与寿命并回收已过期条目（稳态零堆分配）。 |
 
 ### `FloatingTextEntry` {#type-gframework-godot-vfx-text-floatingtextentry}
 
@@ -1472,6 +1475,30 @@ generated: true
 | 属性 | `string DisplayText { get; init; }` | 最终渲染文本。 |
 | 属性 | `Vector2 WorldPosition { get; init; }` | 当前世界坐标。 |
 | 方法 | `FloatingTextEntry WithStyleOverride(FloatingTextStyleOverride styleOverride)` | 基于指定 `FloatingTextStyleOverride` 生成应用了单条目样式覆写的新条目副本。 返回：应用覆写后的新 `FloatingTextEntry`。 |
+
+### `FloatingTextSnapshot` {#type-gframework-godot-vfx-text-floatingtextsnapshot}
+
+`public readonly struct FloatingTextSnapshot`
+
+表示一条世界空间飘字的零分配只读值类型快照，用于热路径遍历与渲染避免逐帧堆分配。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `FloatingTextSnapshot(long Id, long TargetId, string Category, double Amount, string DisplayText, Vector2 WorldPosition, Color Color, float Scale, double AgeSeconds, double LifetimeSeconds, FloatingTextStyleOverride StyleOverride)` | 表示一条世界空间飘字的零分配只读值类型快照，用于热路径遍历与渲染避免逐帧堆分配。 |
+| 属性 | `Color Color { get; init; }` | 文字颜色。 |
+| 属性 | `double AgeSeconds { get; init; }` | 已存活时长（秒）。 |
+| 属性 | `double Amount { get; init; }` | 当前累计数值。 |
+| 属性 | `double LifetimeSeconds { get; init; }` | 总存活时长（秒）。 |
+| 属性 | `float Alpha { get; }` | 获取当前建议不透明度（尾部 30% 线性淡出）。 |
+| 属性 | `float NormalizedAge { get; }` | 获取归一化生命周期进度（`[0, 1]`）。 |
+| 属性 | `float Scale { get; init; }` | 文字缩放倍率。 |
+| 属性 | `FloatingTextStyleOverride StyleOverride { get; init; }` | 可选单条目弹性过冲与描边覆写参数。 |
+| 属性 | `long Id { get; init; }` | 单调递增唯一标识。 |
+| 属性 | `long TargetId { get; init; }` | 可选目标实体标识。 |
+| 属性 | `string Category { get; init; }` | 飘字语义分类。 |
+| 属性 | `string DisplayText { get; init; }` | 最终渲染文本。 |
+| 属性 | `Vector2 WorldPosition { get; init; }` | 当前世界坐标。 |
+| 方法 | `FloatingTextEntry ToEntry()` | 转换为兼容既有只读列表契约的 `FloatingTextEntry` 实例。 返回：对应的 `FloatingTextEntry`。 |
 
 ### `FloatingTextStyleOverride` {#type-gframework-godot-vfx-text-floatingtextstyleoverride}
 

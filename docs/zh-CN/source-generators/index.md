@@ -51,7 +51,7 @@ flowchart LR
 | `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net10.0`） | 基于特性的 `IPrioritized` 自动实现 | [优先级属性生成器](./priority-generator.md) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | 任意 .NET（`net10.0`） | 从 `*.schema.json` 生成强类型配置类、配置表与 `GeneratedConfigCatalog`，并支持 `[GenerateSettingsData]`（`GF_SettingsData_001..006`） | [Schema 配置生成器](./schema-config-generator.md) |
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | 任意 .NET（`net10.0`） | 程序集级 CQRS 处理器注册表与零反射调用描述符 | [CQRS 处理器注册表生成器](./cqrs-handler-registry-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot` 与 `AudioBusLayout` 生成 `AutoLoads`、`InputActions`、`LayerNames` 与 `AudioBuses` | [Godot 项目元数据生成器](./godot-project-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot`、`AudioBusLayout` 与 `Theme` `.tres` 生成 `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses` 及 `ThemeVariations` / `ThemeColors` / `ThemeConstants` / `ThemeFontSizes` / `ThemeFonts` | [Godot 项目元数据生成器](./godot-project-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `.po` 目录生成强类型 `LocalizationKeys` 与参数受检的 `TypedLocalizationAccessor` | [PO 本地化生成器](./po-localization-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 解析 `.tscn` 生成强类型懒缓存 `Nodes` 访问器（`[SceneTree]`） | [场景树访问器生成器](./scene-tree-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 编译期 `GetNode` / `GetNodeOrNull` 字段注入与 `.tscn` 存在性/类型校验 | [节点查找生成器](./get-node-generator.md) |

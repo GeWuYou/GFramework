@@ -168,13 +168,21 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `GodotDebugConsoleOverlay()` | — |
 | Property | `bool IsOpen { get; }` | — |
+| Property | `Control? InputShieldPanel { get; }` | — |
+| Property | `HBoxContainer? HeaderRow { get; }` | — |
 | Property | `IReadOnlyList<string> CommandHistory { get; }` | — |
 | Property | `IReadOnlyList<string> LogLines { get; }` | — |
+| Property | `ItemList? SuggestionList { get; }` | — |
+| Property | `LineEdit? InputEdit { get; }` | — |
+| Property | `PanelContainer? ConsolePanel { get; }` | — |
+| Property | `RichTextLabel? OutputView { get; }` | — |
 | Method | `bool IsGamepadToggleChordTriggered(JoyButton pressedButton, JoyButton primaryButton, JoyButton secondaryButton, Func<JoyButton, bool> isButtonHeld)` | — |
 | Method | `string ApplySuggestionText(string? currentInput, GodotDebugConsoleSuggestion suggestion)` | — |
 | Method | `string FormatBuiltInHelpText(SlashCommandRegistry? registry, Func<SlashCommandDefinition, bool>? visibilityFilter, string? topic)` | — |
 | Method | `string GetPlainTextLog()` | — |
 | Method | `Task<SlashCommandResult> SubmitCommandAsync(string rawInput)` | — |
+| Method | `void _EnterTree()` | Inherited documentation. |
+| Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
@@ -182,10 +190,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void _UnhandledInput(InputEvent event)` | Inherited documentation. |
 | Method | `void _UnhandledKeyInput(InputEvent event)` | Inherited documentation. |
 | Method | `void AppendLine(string message, string hexColor)` | — |
+| Method | `void ApplyConsoleTheme()` | — |
 | Method | `void ApplyLabels(GodotDebugConsoleLabels labels)` | — |
 | Method | `void ClearOutput()` | — |
 | Method | `void Close()` | — |
 | Method | `void Configure(GodotDebugConsoleOptions options)` | — |
+| Method | `void OnConsoleBuilt()` | — |
 | Method | `void Open()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
@@ -212,6 +222,8 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
@@ -220,9 +232,11 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _UnhandledKeyInput` | Cached name for the '_UnhandledKeyInput' method. |
 | Field | `static readonly StringName AcceptSelectedSuggestion` | Cached name for the 'AcceptSelectedSuggestion' method. |
 | Field | `static readonly StringName AppendLine` | Cached name for the 'AppendLine' method. |
+| Field | `static readonly StringName ApplyConsoleTheme` | Cached name for the 'ApplyConsoleTheme' method. |
 | Field | `static readonly StringName ApplyIncrementalOutputUpdate` | Cached name for the 'ApplyIncrementalOutputUpdate' method. |
 | Field | `static readonly StringName ApplyPanelStyle` | Cached name for the 'ApplyPanelStyle' method. |
 | Field | `static readonly StringName ApplyQuickDockSlot` | Cached name for the 'ApplyQuickDockSlot' method. |
+| Field | `static readonly StringName BindControlSignals` | Cached name for the 'BindControlSignals' method. |
 | Field | `static readonly StringName BuildHeaderRow` | Cached name for the 'BuildHeaderRow' method. |
 | Field | `static readonly StringName BuildInputEdit` | Cached name for the 'BuildInputEdit' method. |
 | Field | `static readonly StringName BuildOutputView` | Cached name for the 'BuildOutputView' method. |
@@ -247,6 +261,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName IsPointInsideConsolePanel` | Cached name for the 'IsPointInsideConsolePanel' method. |
 | Field | `static readonly StringName MoveSuggestionSelection` | Cached name for the 'MoveSuggestionSelection' method. |
 | Field | `static readonly StringName NavigateHistory` | Cached name for the 'NavigateHistory' method. |
+| Field | `static readonly StringName OnConsoleBuilt` | Cached name for the 'OnConsoleBuilt' method. |
 | Field | `static readonly StringName OnCopyPressed` | Cached name for the 'OnCopyPressed' method. |
 | Field | `static readonly StringName OnExportPressed` | Cached name for the 'OnExportPressed' method. |
 | Field | `static readonly StringName OnInputSubmitted` | Cached name for the 'OnInputSubmitted' method. |
@@ -259,6 +274,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ShouldConsumeOpenInput` | Cached name for the 'ShouldConsumeOpenInput' method. |
 | Field | `static readonly StringName ShouldConsumeOpenMouseButton` | Cached name for the 'ShouldConsumeOpenMouseButton' method. |
 | Field | `static readonly StringName Toggle` | Cached name for the 'Toggle' method. |
+| Field | `static readonly StringName UnbindControlSignals` | Cached name for the 'UnbindControlSignals' method. |
 
 ### `GodotDebugConsoleOverlay.PropertyName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-propertyname}
 
@@ -275,18 +291,27 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _closeButton` | Cached name for the '_closeButton' field. |
 | Field | `static readonly StringName _copyButton` | Cached name for the '_copyButton' field. |
 | Field | `static readonly StringName _exportButton` | Cached name for the '_exportButton' field. |
+| Field | `static readonly StringName _headerRow` | Cached name for the '_headerRow' field. |
 | Field | `static readonly StringName _historyCursor` | Cached name for the '_historyCursor' field. |
 | Field | `static readonly StringName _historyDraft` | Cached name for the '_historyDraft' field. |
 | Field | `static readonly StringName _inputEdit` | Cached name for the '_inputEdit' field. |
+| Field | `static readonly StringName _inputShield` | Cached name for the '_inputShield' field. |
 | Field | `static readonly StringName _mountedQuickDock` | Cached name for the '_mountedQuickDock' field. |
 | Field | `static readonly StringName _outputView` | Cached name for the '_outputView' field. |
 | Field | `static readonly StringName _outputViewDirty` | Cached name for the '_outputViewDirty' field. |
 | Field | `static readonly StringName _panel` | Cached name for the '_panel' field. |
 | Field | `static readonly StringName _previousFocusOwner` | Cached name for the '_previousFocusOwner' field. |
 | Field | `static readonly StringName _quickDockHost` | Cached name for the '_quickDockHost' field. |
+| Field | `static readonly StringName _signalsBound` | Cached name for the '_signalsBound' field. |
 | Field | `static readonly StringName _suggestionList` | Cached name for the '_suggestionList' field. |
 | Field | `static readonly StringName _titleLabel` | Cached name for the '_titleLabel' field. |
+| Field | `static readonly StringName ConsolePanel` | Cached name for the 'ConsolePanel' property. |
+| Field | `static readonly StringName HeaderRow` | Cached name for the 'HeaderRow' property. |
+| Field | `static readonly StringName InputEdit` | Cached name for the 'InputEdit' property. |
+| Field | `static readonly StringName InputShieldPanel` | Cached name for the 'InputShieldPanel' property. |
 | Field | `static readonly StringName IsOpen` | Cached name for the 'IsOpen' property. |
+| Field | `static readonly StringName OutputView` | Cached name for the 'OutputView' property. |
+| Field | `static readonly StringName SuggestionList` | Cached name for the 'SuggestionList' property. |
 
 ### `GodotDebugConsoleOverlay.SignalName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-signalname}
 

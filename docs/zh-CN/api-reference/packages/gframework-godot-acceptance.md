@@ -188,13 +188,21 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `GodotDebugConsoleOverlay()` | — |
 | 属性 | `bool IsOpen { get; }` | 获取控制台当前是否处于打开状态。 |
+| 属性 | `Control? InputShieldPanel { get; }` | 获取输入拦截全屏遮罩节点（在视觉树构建完成后可用）。 |
+| 属性 | `HBoxContainer? HeaderRow { get; }` | 获取控制台标题与工具按钮行容器（在视觉树构建完成后可用）。 |
 | 属性 | `IReadOnlyList<string> CommandHistory { get; }` | 获取当前历史命令列表只读视图。 |
 | 属性 | `IReadOnlyList<string> LogLines { get; }` | 获取当前缓冲的纯文本日志行只读视图。 |
+| 属性 | `ItemList? SuggestionList { get; }` | 获取控制台命令补全列表控件（在视觉树构建完成后可用）。 |
+| 属性 | `LineEdit? InputEdit { get; }` | 获取控制台命令输入框控件（在视觉树构建完成后可用）。 |
+| 属性 | `PanelContainer? ConsolePanel { get; }` | 获取控制台主体面板容器（在视觉树构建完成后可用）。 |
+| 属性 | `RichTextLabel? OutputView { get; }` | 获取控制台日志富文本输出控件（在视觉树构建完成后可用）。 |
 | 方法 | `bool IsGamepadToggleChordTriggered(JoyButton pressedButton, JoyButton primaryButton, JoyButton secondaryButton, Func<JoyButton, bool> isButtonHeld)` | 判定手柄按键事件是否命中控制台切换单键或双键组合（纯托管可测试辅助）。 返回：命中切换组合时返回 `true`。 |
 | 方法 | `string ApplySuggestionText(string? currentInput, GodotDebugConsoleSuggestion suggestion)` | 在保留用户输入命令前缀（包括前导 `/` 与已输入的命令及前序参数）的前提下应用补全建议（纯托管可测试辅助）。 返回：应用补全后的完整命令行文本。 |
 | 方法 | `string FormatBuiltInHelpText(SlashCommandRegistry? registry, Func<SlashCommandDefinition, bool>? visibilityFilter, string? topic)` | 生成内置 `/help` 命令的帮助文本，自动合并内置命令与 `registry` 中可见命令（纯托管可测试辅助）。 返回：格式化后的帮助文本。 |
 | 方法 | `string GetPlainTextLog()` | 返回所有缓冲日志拼接而成的纯文本。 返回：按换行符拼接的日志文本。 |
 | 方法 | `Task<SlashCommandResult> SubmitCommandAsync(string rawInput)` | 提交并执行一行斜杠命令（可由 UI 回车或自动化验收脚本直接调用）。 返回：结构化命令执行结果。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
@@ -202,10 +210,12 @@ generated: true
 | 方法 | `void _UnhandledInput(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void _UnhandledKeyInput(InputEvent event)` | 继承自基类或接口文档。 |
 | 方法 | `void AppendLine(string message, string hexColor)` | 向控制台输出一行带十六进制颜色的文本并写入纯文本环形缓冲。 |
+| 方法 | `void ApplyConsoleTheme()` | 当控制台完成构建或调用 `GodotDebugConsoleOverlay.Configure(GodotDebugConsoleOptions)` 刷新样式后调用； 子类可覆写此钩子统一应用主题变体与自定义外观。 |
 | 方法 | `void ApplyLabels(GodotDebugConsoleLabels labels)` | 更新控制台的可本地化文案（例如在语言切换回调中调用）。 |
 | 方法 | `void ClearOutput()` | 清空控制台输出缓冲区与视图。 |
 | 方法 | `void Close()` | 关闭控制台并恢复打开前的控件焦点。 |
 | 方法 | `void Configure(GodotDebugConsoleOptions options)` | 使用新选项配置控制台，并刷新面板样式、快捷停靠插槽、文案与导出按钮可用状态。 |
+| 方法 | `void OnConsoleBuilt()` | 当控制台内置视觉树构建完成后调用；子类可覆写此钩子挂载自定义补全浮窗、额外按钮或布局调整。 |
 | 方法 | `void Open()` | 打开控制台并聚焦命令行输入框。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
@@ -230,6 +240,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
 | 字段 | `static readonly StringName _Input` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName _Ready` | — |
@@ -238,9 +250,11 @@ generated: true
 | 字段 | `static readonly StringName _UnhandledKeyInput` | — |
 | 字段 | `static readonly StringName AcceptSelectedSuggestion` | — |
 | 字段 | `static readonly StringName AppendLine` | — |
+| 字段 | `static readonly StringName ApplyConsoleTheme` | — |
 | 字段 | `static readonly StringName ApplyIncrementalOutputUpdate` | — |
 | 字段 | `static readonly StringName ApplyPanelStyle` | — |
 | 字段 | `static readonly StringName ApplyQuickDockSlot` | — |
+| 字段 | `static readonly StringName BindControlSignals` | — |
 | 字段 | `static readonly StringName BuildHeaderRow` | — |
 | 字段 | `static readonly StringName BuildInputEdit` | — |
 | 字段 | `static readonly StringName BuildOutputView` | — |
@@ -265,6 +279,7 @@ generated: true
 | 字段 | `static readonly StringName IsPointInsideConsolePanel` | — |
 | 字段 | `static readonly StringName MoveSuggestionSelection` | — |
 | 字段 | `static readonly StringName NavigateHistory` | — |
+| 字段 | `static readonly StringName OnConsoleBuilt` | — |
 | 字段 | `static readonly StringName OnCopyPressed` | — |
 | 字段 | `static readonly StringName OnExportPressed` | — |
 | 字段 | `static readonly StringName OnInputSubmitted` | — |
@@ -277,6 +292,7 @@ generated: true
 | 字段 | `static readonly StringName ShouldConsumeOpenInput` | — |
 | 字段 | `static readonly StringName ShouldConsumeOpenMouseButton` | — |
 | 字段 | `static readonly StringName Toggle` | — |
+| 字段 | `static readonly StringName UnbindControlSignals` | — |
 
 ### `GodotDebugConsoleOverlay.PropertyName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-propertyname}
 
@@ -291,18 +307,27 @@ generated: true
 | 字段 | `static readonly StringName _closeButton` | — |
 | 字段 | `static readonly StringName _copyButton` | — |
 | 字段 | `static readonly StringName _exportButton` | — |
+| 字段 | `static readonly StringName _headerRow` | — |
 | 字段 | `static readonly StringName _historyCursor` | — |
 | 字段 | `static readonly StringName _historyDraft` | — |
 | 字段 | `static readonly StringName _inputEdit` | — |
+| 字段 | `static readonly StringName _inputShield` | — |
 | 字段 | `static readonly StringName _mountedQuickDock` | — |
 | 字段 | `static readonly StringName _outputView` | — |
 | 字段 | `static readonly StringName _outputViewDirty` | — |
 | 字段 | `static readonly StringName _panel` | — |
 | 字段 | `static readonly StringName _previousFocusOwner` | — |
 | 字段 | `static readonly StringName _quickDockHost` | — |
+| 字段 | `static readonly StringName _signalsBound` | — |
 | 字段 | `static readonly StringName _suggestionList` | — |
 | 字段 | `static readonly StringName _titleLabel` | — |
+| 字段 | `static readonly StringName ConsolePanel` | — |
+| 字段 | `static readonly StringName HeaderRow` | — |
+| 字段 | `static readonly StringName InputEdit` | — |
+| 字段 | `static readonly StringName InputShieldPanel` | — |
 | 字段 | `static readonly StringName IsOpen` | — |
+| 字段 | `static readonly StringName OutputView` | — |
+| 字段 | `static readonly StringName SuggestionList` | — |
 
 ### `GodotDebugConsoleOverlay.SignalName` {#type-gframework-godot-acceptance-godotdebugconsoleoverlay-signalname}
 

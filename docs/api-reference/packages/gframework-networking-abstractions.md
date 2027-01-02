@@ -17,7 +17,7 @@ Engine-independent peer transport, packet codec, and host seat authority contrac
 | Assembly | `GFramework.Networking.Abstractions` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 2 |
-| Documented Types | 22 |
+| Documented Types | 23 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-networking-abstractions) or IDE IntelliSense for those XML notes.
@@ -28,7 +28,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Networking.Abstractions.Authority`](#ns-gframework-networking-abstractions-authority) | 7 |
-| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 15 |
+| [`GFramework.Networking.Abstractions.Transport`](#ns-gframework-networking-abstractions-transport) | 16 |
 
 ## `GFramework.Networking.Abstractions.Authority` {#ns-gframework-networking-abstractions-authority}
 
@@ -257,13 +257,24 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Field | `AcceptFailed` | — |
 | Field | `ClosedLocally` | — |
 | Field | `ConnectFailed` | — |
 | Field | `ConnectTimeout` | — |
 | Field | `HostDisconnected` | — |
+| Field | `InboundQueueOverflow` | — |
 | Field | `PeerDisconnected` | — |
 | Field | `RoomFull` | — |
+| Field | `SupersededByReconnect` | — |
 | Field | `Unknown` | — |
+
+### `PeerDisconnectReasonExtensions` {#type-gframework-networking-abstractions-transport-peerdisconnectreasonextensions}
+
+`public static class PeerDisconnectReasonExtensions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool IsRecoverable(PeerDisconnectReason reason)` | — |
 
 ### `PeerMessageDecodeFailedEventArgs` {#type-gframework-networking-abstractions-transport-peermessagedecodefailedeventargs}
 

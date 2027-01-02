@@ -148,15 +148,23 @@ public static partial class AudioBuses
     public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
 }
 
-// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes（将 Theme .tres 加入 AdditionalFiles 或开启 GFrameworkAutoIncludeGodotResources=true 时生成）
+// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes / ThemeFonts
+// （将 Theme .tres 加入 AdditionalFiles 或开启 GFrameworkAutoIncludeGodotResources=true 时生成；
+//   其中颜色/常量/字号/字体令牌识别 ThemeTokens、UiPalette、UiSpacing、UiTypography 与 UiFonts 类型节）
 public static partial class ThemeVariations
 {
     public const string PrimaryButtonName = "PrimaryButton";
     public static readonly global::Godot.StringName PrimaryButton = new(PrimaryButtonName);
 }
+
+public static partial class ThemeFonts
+{
+    public const string DisplayName = "display";
+    public static readonly global::Godot.StringName Display = new(DisplayName);
+}
 ```
 
-要启用主题元数据生成，请在 `.csproj` 中显式引入主题资源（如 `<AdditionalFiles Include="presentation\game_theme.tres" />`）或开启 `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`。当 `project.godot` 配置了 `[gui] theme/custom` 时，生成器会严格匹配对应主题文件并在缺失时报告 `GF_GodotTheme_003` 警告，不会静默回退到无关主题。
+要启用主题元数据生成，请在 `.csproj` 中显式引入主题资源（如 `<AdditionalFiles Include="presentation\game_theme.tres" />`）或开启 `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`。生成器从 `ThemeTokens`、`UiPalette`、`UiSpacing`、`UiTypography` 与 `UiFonts` 令牌节提取 `colors`、`constants`、`font_sizes` 与 `fonts` 键名，并仅在存在字体条目时生成 `ThemeFonts`。当 `project.godot` 配置了 `[gui] theme/custom` 时，生成器会严格匹配对应主题文件，未匹配到（含 `AdditionalFiles` 中不存在任何 `Theme` `.tres`）时报告 `GF_GodotTheme_003` 警告而不静默回退；若未配置 `theme/custom` 但检测到多个 `Theme` `.tres`，则会报告 `GF_GodotTheme_004` 歧义警告并按路径字典序确定性选用首个主题。
 
 在[适配 Godot InputMap](../godot/input.md) 时直接引用 `InputActions` 常量；若代码可能在无活跃 `SceneTree` 的环境（如单元测试或工具脚本）中执行，请优先使用 `AutoLoads.TryGetAudioHub(out var hub)`。
 
@@ -192,7 +200,8 @@ public static partial class ThemeVariations
 | `GF_GodotProject_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
 | `GF_GodotTheme_001` | Warning | 多个主题变体名称归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题变体以消除歧义 |
 | `GF_GodotTheme_002` | Warning | 多个主题令牌键名归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题令牌键以消除歧义 |
-| `GF_GodotTheme_003` | Warning | `project.godot` 配置的 `[gui] theme/custom` 未匹配任何 `AdditionalFiles` 中的 `Theme` `.tres` | 将目标主题 `.tres` 加入 `<AdditionalFiles>` 或修正 `theme/custom` 路径 |
+| `GF_GodotTheme_003` | Warning | `project.godot` 配置的 `[gui] theme/custom` 未匹配任何 `AdditionalFiles` 中的 `Theme` `.tres`（含无主题资源场景） | 将目标主题 `.tres` 加入 `<AdditionalFiles>` 或修正 `theme/custom` 路径 |
+| `GF_GodotTheme_004` | Warning | 未配置 `[gui] theme/custom` 且 `AdditionalFiles` 中存在多个 `Theme` `.tres`，已按路径字典序确定性选用首个主题 | 在 `project.godot` 配置 `[gui] theme/custom` 或仅将主主题加入 `<AdditionalFiles>` |
 
 ## 相关文档 {#related}
 

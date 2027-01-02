@@ -236,7 +236,12 @@ generated: true
 | 属性 | `int Width { get; }` | 获取遮罩宽度。 |
 | 方法 | `bool IsExplored(int x, int y)` | 判断指定坐标是否曾经探索过（含当前可见）。 返回：已探索或当前可见返回 `true`。 |
 | 方法 | `bool IsVisible(int x, int y)` | 判断指定坐标在当前帧是否实时可见。 返回：当前可见返回 `true`。 |
+| 方法 | `bool MarkExplored(int x, int y)` | 以 `O(1)` 零分配仅将单个坐标标记为已探索（不改变当前帧的实时可见状态）。 返回：若该坐标此前未探索且本次首次转为已探索返回 `true`；越界或已探索返回 `false`。 |
+| 方法 | `bool TryMarkVisible(int x, int y, out bool newlyExplored)` | 尝试标记单个坐标在当前帧可见（并永久记录为已探索），同时输出该格是否首次由未探索转为已探索。 返回：坐标位于边界内并成功标记返回 `true`；越界返回 `false`。 |
 | 方法 | `GridVisibilityMaskState CaptureState()` | 导出当前全部单元格的三态可见性快照以便序列化存档。 导出结果与内部代际计数器无关，后续修改遮罩不会影响已捕获的快照副本。 返回：包含尺寸与行主序单元格状态副本的可序列化快照。 |
+| 方法 | `int RevealExploredCircle(float cx, float cy, float radius)` | 将指定浮点圆心与精确欧氏半径覆盖的圆盘区域标记为已探索（不赋予实时可见视野，零堆分配）。 返回：本次调用中新探索的格子总数。 |
+| 方法 | `int RevealExploredCircle(GridPoint origin, int radius)` | 将指定整数圆心与半径覆盖的欧氏圆盘区域标记为已探索（不赋予实时可见视野，零堆分配）。 返回：本次调用中新探索的格子总数。 |
+| 方法 | `int RevealExploredRect(GridRect rect)` | 将指定矩形区域与遮罩边界交集内的所有格标记为已探索（不赋予实时可见视野）。 返回：本次调用中新探索的格子总数。 |
 | 方法 | `VisibilityCellState GetState(int x, int y)` | 获取指定坐标当前的三态可见性；越界返回 `VisibilityCellState.Unexplored`。 返回：三态可见性枚举。 |
 | 方法 | `void BeginFrame()` | 开启新一帧视野计算：将上一帧所有 `VisibilityCellState.Visible` 格以 `O(1)` 语义降级为 `VisibilityCellState.Explored`。 |
 | 方法 | `void MarkVisible(int x, int y)` | 标记单个坐标在当前帧可见（并永久记录为已探索）。 |

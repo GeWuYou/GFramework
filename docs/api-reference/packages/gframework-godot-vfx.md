@@ -17,7 +17,7 @@ Opt-in Godot 4.8 VFX, sprite-sheet manifest, act choreography, hitstop/camera-tr
 | Assembly | `GFramework.Godot.Vfx` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 8 |
-| Documented Types | 91 |
+| Documented Types | 92 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-vfx) or IDE IntelliSense for those XML notes.
@@ -34,7 +34,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Vfx.Rendering`](#ns-gframework-godot-vfx-rendering) | 11 |
 | [`GFramework.Godot.Vfx.Shaders`](#ns-gframework-godot-vfx-shaders) | 3 |
 | [`GFramework.Godot.Vfx.Sprites`](#ns-gframework-godot-vfx-sprites) | 5 |
-| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 13 |
+| [`GFramework.Godot.Vfx.Text`](#ns-gframework-godot-vfx-text) | 14 |
 
 ## `GFramework.Godot.Vfx.Choreography` {#ns-gframework-godot-vfx-choreography}
 
@@ -1330,6 +1330,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond, int maxPerTarget, int maxPerSpatialCluster, float spatialClusterRadiusPx, float radialSeparationPx)` | — |
 | Property | `float RadialSeparationPx { get; set; }` | — |
 | Property | `float SpatialClusterRadiusPx { get; set; }` | — |
+| Property | `int Count { get; }` | — |
 | Property | `int MaxPerSpatialCluster { get; set; }` | — |
 | Property | `int MaxPerTarget { get; set; }` | — |
 | Property | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | — |
@@ -1337,7 +1338,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | — |
 | Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | — |
 | Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, FloatingTextStyleOverride styleOverride, float scale, double lifetimeSeconds)` | — |
+| Method | `int CopyActiveTo(Span<FloatingTextSnapshot> destination)` | — |
 | Method | `void Clear()` | — |
+| Method | `void ForEachActive<TState>(Action<FloatingTextSnapshot, TState> visitor, TState state)` | — |
 | Method | `void Update(double deltaSeconds, bool reducedMotion)` | — |
 
 ### `FloatingTextEntry` {#type-gframework-godot-vfx-text-floatingtextentry}
@@ -1369,6 +1372,28 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string DisplayText { get; init; }` | — |
 | Property | `Vector2 WorldPosition { get; init; }` | — |
 | Method | `FloatingTextEntry WithStyleOverride(FloatingTextStyleOverride styleOverride)` | — |
+
+### `FloatingTextSnapshot` {#type-gframework-godot-vfx-text-floatingtextsnapshot}
+
+`public readonly struct FloatingTextSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FloatingTextSnapshot(long Id, long TargetId, string Category, double Amount, string DisplayText, Vector2 WorldPosition, Color Color, float Scale, double AgeSeconds, double LifetimeSeconds, FloatingTextStyleOverride StyleOverride)` | — |
+| Property | `Color Color { get; init; }` | — |
+| Property | `double AgeSeconds { get; init; }` | — |
+| Property | `double Amount { get; init; }` | — |
+| Property | `double LifetimeSeconds { get; init; }` | — |
+| Property | `float Alpha { get; }` | — |
+| Property | `float NormalizedAge { get; }` | — |
+| Property | `float Scale { get; init; }` | — |
+| Property | `FloatingTextStyleOverride StyleOverride { get; init; }` | — |
+| Property | `long Id { get; init; }` | — |
+| Property | `long TargetId { get; init; }` | — |
+| Property | `string Category { get; init; }` | — |
+| Property | `string DisplayText { get; init; }` | — |
+| Property | `Vector2 WorldPosition { get; init; }` | — |
+| Method | `FloatingTextEntry ToEntry()` | — |
 
 ### `FloatingTextStyleOverride` {#type-gframework-godot-vfx-text-floatingtextstyleoverride}
 

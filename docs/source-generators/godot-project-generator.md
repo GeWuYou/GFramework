@@ -148,15 +148,23 @@ public static partial class AudioBuses
     public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
 }
 
-// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes (emitted when a Theme .tres is in AdditionalFiles or GFrameworkAutoIncludeGodotResources=true)
+// ThemeVariations / ThemeColors / ThemeConstants / ThemeFontSizes / ThemeFonts
+// (emitted when a Theme .tres is in AdditionalFiles or GFrameworkAutoIncludeGodotResources=true;
+//  token keys are extracted from ThemeTokens, UiPalette, UiSpacing, UiTypography, and UiFonts sections)
 public static partial class ThemeVariations
 {
     public const string PrimaryButtonName = "PrimaryButton";
     public static readonly global::Godot.StringName PrimaryButton = new(PrimaryButtonName);
 }
+
+public static partial class ThemeFonts
+{
+    public const string DisplayName = "display";
+    public static readonly global::Godot.StringName Display = new(DisplayName);
+}
 ```
 
-To enable theme metadata generation, include your Theme `.tres` file in `<AdditionalFiles Include="presentation\game_theme.tres" />` or set `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`. When `[gui] theme/custom` is declared in `project.godot`, the generator matches that configured theme explicitly and reports `GF_GodotTheme_003` instead of silently falling back to an unrelated theme.
+To enable theme metadata generation, include your Theme `.tres` file in `<AdditionalFiles Include="presentation\game_theme.tres" />` or set `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`. The generator reads `colors`, `constants`, `font_sizes`, and `fonts` entries under `ThemeTokens`, `UiPalette`, `UiSpacing`, `UiTypography`, and `UiFonts` sections, emitting `ThemeFonts` only when font entries are declared. When `[gui] theme/custom` is declared in `project.godot`, the generator matches that configured theme explicitly and reports `GF_GodotTheme_003` (including when no `Theme` `.tres` exists in `AdditionalFiles`) instead of silently falling back; when `theme/custom` is omitted and multiple `Theme` `.tres` files are present, it reports `GF_GodotTheme_004` and deterministically selects the first file in path order.
 
 Use the generated constants in [Godot InputMap integration](../godot/input.md) and call `AutoLoads.TryGetAudioHub(out var hub)` when code may execute outside an active `SceneTree` (such as unit tests or early tool scripts).
 
@@ -192,7 +200,8 @@ Godot's Project Settings editor writes changes to `project.godot` on disk. Rebui
 | `GF_GodotProject_008` | Warning | Multiple audio bus names normalized to the same identifier; numeric suffix appended | Rename one of the audio buses to avoid ambiguity |
 | `GF_GodotTheme_001` | Warning | Multiple theme variation names normalized to the same identifier; numeric suffix appended | Rename one of the conflicting variations |
 | `GF_GodotTheme_002` | Warning | Multiple theme token keys normalized to the same identifier; numeric suffix appended | Rename one of the conflicting token keys |
-| `GF_GodotTheme_003` | Warning | Configured `project.godot` `[gui] theme/custom` matched no `Theme` `.tres` in `AdditionalFiles` | Include the configured `.tres` in `<AdditionalFiles>` or fix `theme/custom` |
+| `GF_GodotTheme_003` | Warning | Configured `project.godot` `[gui] theme/custom` matched no `Theme` `.tres` in `AdditionalFiles` (including empty lists) | Include the configured `.tres` in `<AdditionalFiles>` or fix `theme/custom` |
+| `GF_GodotTheme_004` | Warning | Multiple `Theme` `.tres` resources found without `[gui] theme/custom`; deterministically selected the first by path order | Set `[gui] theme/custom` in `project.godot` or include only the primary theme in `<AdditionalFiles>` |
 
 ## Related pages {#related}
 
