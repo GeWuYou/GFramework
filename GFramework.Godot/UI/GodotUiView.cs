@@ -276,16 +276,23 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         {
             var isValid = GodotObject.IsInstanceValid(Control);
             var isQueuedForDeletion = isValid && Control.IsQueuedForDeletion();
+            var isInsideTree = isValid && Control.IsInsideTree();
             _ = TryDisposeControl(
                 _ownsControl,
                 isValid,
                 isQueuedForDeletion,
+                isInsideTree,
                 restoreAuthoredInput: RestoreAuthoredInput,
                 hideControl: () => Control.Visible = false,
                 queueFreeControl: () =>
                 {
                     _input.Clear();
                     Control.QueueFree();
+                },
+                freeControlImmediately: () =>
+                {
+                    _input.Clear();
+                    Control.Free();
                 });
             if (_ownsControl)
             {
@@ -317,11 +324,44 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         bool isQueuedForDeletion,
         Action restoreAuthoredInput,
         Action hideControl,
-        Action queueFreeControl)
+        Action queueFreeControl) =>
+        TryDisposeControl(
+            ownsControl,
+            isValid,
+            isQueuedForDeletion,
+            isInsideTree: true,
+            restoreAuthoredInput,
+            hideControl,
+            queueFreeControl,
+            freeControlImmediately: queueFreeControl);
+
+    /// <summary>
+    ///     根据所有权、节点存活状态与在树状态执行视图释放决策（纯托管可测试辅助）：
+    ///     非托管控件恢复原始输入属性并隐藏且不释放；托管控件在树内时执行 <c>QueueFree</c>，离树孤儿节点立即执行 <c>Free</c> 防止退出泄漏。
+    /// </summary>
+    /// <param name="ownsControl">视图是否拥有底层控件释放权。</param>
+    /// <param name="isValid">底层原生实例当前是否有效。</param>
+    /// <param name="isQueuedForDeletion">底层原生实例是否已加入删除队列。</param>
+    /// <param name="isInsideTree">底层原生实例当前是否仍在场景树内。</param>
+    /// <param name="restoreAuthoredInput">恢复非托管控件原始输入属性（<c>MouseFilter</c>/<c>FocusMode</c>）的回调。</param>
+    /// <param name="hideControl">隐藏非托管控件的回调。</param>
+    /// <param name="queueFreeControl">将仍在树内的托管控件加入删除队列的回调。</param>
+    /// <param name="freeControlImmediately">立即释放离树孤儿托管控件的回调。</param>
+    /// <returns>实际触发了原生控件释放时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    internal static bool TryDisposeControl(
+        bool ownsControl,
+        bool isValid,
+        bool isQueuedForDeletion,
+        bool isInsideTree,
+        Action restoreAuthoredInput,
+        Action hideControl,
+        Action queueFreeControl,
+        Action freeControlImmediately)
     {
         ArgumentNullException.ThrowIfNull(restoreAuthoredInput);
         ArgumentNullException.ThrowIfNull(hideControl);
         ArgumentNullException.ThrowIfNull(queueFreeControl);
+        ArgumentNullException.ThrowIfNull(freeControlImmediately);
 
         if (!ownsControl)
         {
@@ -336,7 +376,15 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
 
         if (isValid && !isQueuedForDeletion)
         {
-            queueFreeControl();
+            if (isInsideTree)
+            {
+                queueFreeControl();
+            }
+            else
+            {
+                freeControlImmediately();
+            }
+
             return true;
         }
 
@@ -350,15 +398,42 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
     /// <param name="isQueuedForDeletion">控件是否已加入删除队列。</param>
     /// <param name="queueFreeControl">执行延迟释放的回调。</param>
     /// <returns>实际触发释放返回 <see langword="true" />。</returns>
-    internal static bool TryDisposeUnusedControl(bool isValid, bool isQueuedForDeletion, Action queueFreeControl)
+    internal static bool TryDisposeUnusedControl(bool isValid, bool isQueuedForDeletion, Action queueFreeControl) =>
+        TryDisposeUnusedControl(isValid, isQueuedForDeletion, isInsideTree: true, queueFreeControl, freeControlImmediately: queueFreeControl);
+
+    /// <summary>
+    ///     根据在树状态安全释放从未打开但由框架托管的预创建保留控件（纯托管可测试辅助）：
+    ///     在树内调用 <c>QueueFree</c>，离树孤儿控件立即调用 <c>Free</c> 避免关停时发生 <c>ObjectDB</c> 泄漏。
+    /// </summary>
+    /// <param name="isValid">控件实例是否有效。</param>
+    /// <param name="isQueuedForDeletion">控件是否已加入删除队列。</param>
+    /// <param name="isInsideTree">控件当前是否仍在场景树内。</param>
+    /// <param name="queueFreeControl">对在树控件执行延迟释放的回调。</param>
+    /// <param name="freeControlImmediately">对离树孤儿控件执行立即释放的回调。</param>
+    /// <returns>实际触发释放返回 <see langword="true" />。</returns>
+    internal static bool TryDisposeUnusedControl(
+        bool isValid,
+        bool isQueuedForDeletion,
+        bool isInsideTree,
+        Action queueFreeControl,
+        Action freeControlImmediately)
     {
         ArgumentNullException.ThrowIfNull(queueFreeControl);
+        ArgumentNullException.ThrowIfNull(freeControlImmediately);
         if (!isValid || isQueuedForDeletion)
         {
             return false;
         }
 
-        queueFreeControl();
+        if (isInsideTree)
+        {
+            queueFreeControl();
+        }
+        else
+        {
+            freeControlImmediately();
+        }
+
         return true;
     }
 

@@ -566,7 +566,13 @@ public static class GodotUiRegistrationExtensions
     {
         var isValid = GodotObject.IsInstanceValid(instance);
         var isQueuedForDeletion = isValid && instance.IsQueuedForDeletion();
-        _ = GodotUiView.TryDisposeUnusedControl(isValid, isQueuedForDeletion, instance.QueueFree);
+        var isInsideTree = isValid && instance.IsInsideTree();
+        _ = GodotUiView.TryDisposeUnusedControl(
+            isValid,
+            isQueuedForDeletion,
+            isInsideTree,
+            instance.QueueFree,
+            instance.Free);
         return ValueTask.CompletedTask;
     }
 

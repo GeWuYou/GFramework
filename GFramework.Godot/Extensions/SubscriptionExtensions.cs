@@ -18,14 +18,56 @@ public static class SubscriptionExtensions
     {
         ArgumentNullException.ThrowIfNull(subscription);
         ArgumentNullException.ThrowIfNull(node);
+        return DisposeWhenNodeExitsCore(
+            subscription,
+            () => GodotObject.IsInstanceValid(node),
+            handler => node.TreeExiting += handler,
+            handler => node.TreeExiting -= handler);
+    }
+
+    /// <summary>
+    ///     纯托管节点退树订阅解绑核心（便于单元测试覆盖已释放节点的安全解绑路径）。
+    /// </summary>
+    /// <param name="subscription">待托管的订阅句柄。</param>
+    /// <param name="isNodeValid">判定底层节点原生实例是否仍有效的谓词。</param>
+    /// <param name="subscribe">挂载退树回调的委托。</param>
+    /// <param name="unsubscribe">移除退树回调的委托。</param>
+    /// <returns>可幂等释放的组合订阅句柄。</returns>
+    internal static IDisposable DisposeWhenNodeExitsCore(
+        IDisposable subscription,
+        Func<bool> isNodeValid,
+        Action<Action> subscribe,
+        Action<Action> unsubscribe)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        ArgumentNullException.ThrowIfNull(isNodeValid);
+        ArgumentNullException.ThrowIfNull(subscribe);
+        ArgumentNullException.ThrowIfNull(unsubscribe);
+
+        if (!isNodeValid())
+        {
+            subscription.Dispose();
+            return new Subscription(static () => { });
+        }
+
         Subscription? lifetime = null;
         void Detach() => lifetime!.Dispose();
+        Action detach = Detach;
         lifetime = new Subscription(() =>
         {
-            node.TreeExiting -= Detach;
-            subscription.Dispose();
+            try
+            {
+                if (isNodeValid())
+                {
+                    unsubscribe(detach);
+                }
+            }
+            finally
+            {
+                subscription.Dispose();
+            }
         });
-        node.TreeExiting += Detach;
+        subscribe(detach);
         return lifetime;
     }
 }
