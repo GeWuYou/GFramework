@@ -189,6 +189,43 @@ public sealed class Wave1TestingUtilitiesTests
     }
 
     /// <summary>
+    ///     验证插值表达式中的比较运算符、对齐逗号以及顶层比较与泛型实参在显式提供 JSON 元数据时不会误报 <c>AOT003</c>。
+    /// </summary>
+    [Test]
+    public void ReflectionGate_InterpolatedComparisonsAndGenericArgsWithMetadata_Should_Pass()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Text.Json;
+
+            namespace Sample.Domain;
+
+            public sealed class SafeJsonArgSplittingService
+            {
+                public string FormatInterpolatedComparisonSafe(int x) =>
+                    JsonSerializer.Serialize($"{x < 0}", SampleJsonContext.Default.String);
+
+                public string FormatInterpolatedAlignmentSafe(int x) =>
+                    JsonSerializer.Serialize($"{x,10}", SampleJsonContext.Default.String);
+
+                public string FormatRawInterpolatedComparisonSafe(int x) =>
+                    JsonSerializer.Serialize($$'''v={{x < 0}}''', SampleJsonContext.Default.String);
+
+                public string FormatTopLevelComparisonSafe(int x) =>
+                    JsonSerializer.Serialize(x < 0, SampleJsonContext.Default.Boolean);
+
+                public string FormatGenericArgSafe() =>
+                    JsonSerializer.Serialize(new Dictionary<string, int>(), SampleJsonContext.Default.NestedMap);
+            }
+            """;
+
+        var normalizedSource = source.Replace("'''", "\"\"\"", StringComparison.Ordinal);
+        var report = ReflectionGateContractAssert.EvaluateSource("Domain/SafeJsonArgSplittingService.cs", normalizedSource);
+
+        Assert.That(report.Passed, Is.True, report.FormatSummary());
+    }
+
+    /// <summary>
     ///     验证文件白名单、路径前缀白名单、按规则细粒度豁免以及宿主层预设配置均按预期生效。
     /// </summary>
     [Test]

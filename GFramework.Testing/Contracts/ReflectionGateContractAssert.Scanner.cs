@@ -70,11 +70,12 @@ public static partial class ReflectionGateContractAssert
                 case '}':
                     braceDepth = Math.Max(0, braceDepth - 1);
                     break;
-                case '<':
+                case '<' when parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 &&
+                              IsBalancedGenericTypeArgumentList(argsSlice, i):
                     angleDepth++;
                     break;
-                case '>':
-                    angleDepth = Math.Max(0, angleDepth - 1);
+                case '>' when parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 && angleDepth > 0:
+                    angleDepth--;
                     break;
                 case ',' when parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 && angleDepth == 0:
                     AddTrimmedIfNonEmpty(result, argsSlice.AsSpan(start, i - start));
@@ -86,6 +87,43 @@ public static partial class ReflectionGateContractAssert
         AddTrimmedIfNonEmpty(result, argsSlice.AsSpan(start));
         return result;
     }
+
+    private static bool IsBalancedGenericTypeArgumentList(string text, int openAngleIndex)
+    {
+        var depth = 0;
+        for (var i = openAngleIndex; i < text.Length; i++)
+        {
+            var ch = text[i];
+            if (ch == '<')
+            {
+                depth++;
+                continue;
+            }
+
+            if (ch == '>')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (!IsGenericTypeArgumentChar(ch))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsGenericTypeArgumentChar(char ch) =>
+        char.IsLetterOrDigit(ch) ||
+        char.IsWhiteSpace(ch) ||
+        ch is '_' or '.' or ',' or '?' or '[' or ']' or '(' or ')' or ':' or '@' or '*';
 
     private static void AddTrimmedIfNonEmpty(List<string> list, ReadOnlySpan<char> slice)
     {
@@ -260,10 +298,15 @@ public static partial class ReflectionGateContractAssert
             if (source[index] == '{')
             {
                 var braceRun = CountConsecutiveChars(source, index, '{');
-                MaskCountSpaces(source, buffer, ref index, braceRun);
                 if (braceRun >= dollarCount)
                 {
+                    MaskCountSpaces(source, buffer, ref index, braceRun - 1);
+                    buffer[index++] = '{';
                     ScanInterpolationHole(source, buffer, ref index, dollarCount);
+                }
+                else
+                {
+                    MaskCountSpaces(source, buffer, ref index, braceRun);
                 }
 
                 continue;
@@ -368,13 +411,14 @@ public static partial class ReflectionGateContractAssert
         var ch = source[index];
         if (ch == '{')
         {
-            buffer[index++] = ' ';
-            if (index < source.Length && source[index] == '{')
+            if (index + 1 < source.Length && source[index + 1] == '{')
             {
+                buffer[index++] = ' ';
                 buffer[index++] = ' ';
                 return true;
             }
 
+            buffer[index++] = '{';
             ScanInterpolationHole(source, buffer, ref index, closingBraceCount: 1);
             return true;
         }
@@ -418,7 +462,8 @@ public static partial class ReflectionGateContractAssert
 
             if (ch == '}' && braceDepth == 0 && HasConsecutiveChars(source, index, '}', closingBraceCount))
             {
-                MaskCountSpaces(source, buffer, ref index, closingBraceCount);
+                buffer[index++] = '}';
+                MaskCountSpaces(source, buffer, ref index, closingBraceCount - 1);
                 return;
             }
 
@@ -437,7 +482,8 @@ public static partial class ReflectionGateContractAssert
         {
             if (HasConsecutiveChars(source, index, '}', closingBraceCount))
             {
-                MaskCountSpaces(source, buffer, ref index, closingBraceCount);
+                buffer[index++] = '}';
+                MaskCountSpaces(source, buffer, ref index, closingBraceCount - 1);
                 return;
             }
 

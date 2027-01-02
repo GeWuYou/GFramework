@@ -85,7 +85,8 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
         var owningMethod = blockContext.OwningSymbol as IMethodSymbol;
         var blockSubscriptions = new ConcurrentBag<PendingSubscription>();
         var blockUnsubscriptions = new ConcurrentBag<PendingUnsubscription>();
-        var localReceivers = new ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding>(SymbolEqualityComparer.Default);
+        var blockCalls = new ConcurrentBag<IInvocationOperation>();
+        var localReceivers = new ConcurrentDictionary<ILocalSymbol, ReceiverBinding>(SymbolEqualityComparer.Default);
 
         blockContext.RegisterOperationAction(
             ctx => TrackFieldInitializer(ctx, state),
@@ -110,12 +111,12 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
         if (owningMethod is not null)
         {
             blockContext.RegisterOperationAction(
-                ctx => TrackSameTypeInvocation(ctx, owningMethod, state),
+                ctx => TrackSameTypeInvocation(ctx, state, blockCalls),
                 OperationKind.Invocation);
         }
 
         blockContext.RegisterOperationBlockEndAction(_ =>
-            FinalizeBlockEvents(state, blockSubscriptions, blockUnsubscriptions, localReceivers, symbols));
+            FinalizeBlockEvents(owningMethod, state, blockSubscriptions, blockUnsubscriptions, blockCalls, localReceivers, symbols));
     }
 
     private static void TrackFieldInitializer(
@@ -138,7 +139,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
     private static void TrackLocalReceiverInit(
         OperationAnalysisContext context,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers)
     {
         if (context.Operation is IVariableDeclaratorOperation { Initializer.Value: { } value } declarator
             && TryCreateLocalReceiverBinding(value, symbols, out var binding)
@@ -151,7 +152,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
     private static void TrackPatternReceiverInit(
         OperationAnalysisContext context,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers)
     {
         if (context.Operation is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } pattern
             && pattern.Parent is IIsPatternOperation isPattern
@@ -166,7 +167,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
         OperationAnalysisContext context,
         NodeTypeSubscriptionState state,
         ExternalEventSymbols symbols,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers)
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers)
     {
         if (context.Operation is not ISimpleAssignmentOperation assignment)
         {
@@ -191,15 +192,17 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
             }
             else if (value is IParameterReferenceOperation paramRef)
             {
-                state.ParameterFieldAliases.TryAdd(paramRef.Parameter, fieldRef.Field.OriginalDefinition);
+                state.ParameterFieldAliases.TryAdd(
+                    paramRef.Parameter.OriginalDefinition,
+                    fieldRef.Field.OriginalDefinition);
             }
         }
     }
 
     private static void TrackSameTypeInvocation(
         OperationAnalysisContext context,
-        IMethodSymbol caller,
-        NodeTypeSubscriptionState state)
+        NodeTypeSubscriptionState state,
+        ConcurrentBag<IInvocationOperation> blockCalls)
     {
         if (context.Operation is not IInvocationOperation invocation)
         {
@@ -209,7 +212,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
         var callee = invocation.TargetMethod.OriginalDefinition;
         if (SymbolEqualityComparer.Default.Equals(callee.ContainingType, state.NodeType))
         {
-            state.SameTypeCalls.Add((caller.OriginalDefinition, callee));
+            blockCalls.Add(invocation);
         }
     }
 
@@ -259,10 +262,12 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
     }
 
     private static void FinalizeBlockEvents(
+        IMethodSymbol? owningMethod,
         NodeTypeSubscriptionState state,
         ConcurrentBag<PendingSubscription> blockSubscriptions,
         ConcurrentBag<PendingUnsubscription> blockUnsubscriptions,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentBag<IInvocationOperation> blockCalls,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols)
     {
         foreach (var pending in blockSubscriptions)
@@ -307,6 +312,28 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
                 state.MethodUnsubscriptions.Add((unsub.OwningMethod, key));
             }
         }
+
+        if (owningMethod is not null)
+        {
+            RecordSameTypeCallEdges(owningMethod.OriginalDefinition, blockCalls, localReceivers, symbols, state);
+        }
+    }
+
+    private static void RecordSameTypeCallEdges(
+        IMethodSymbol caller,
+        ConcurrentBag<IInvocationOperation> blockCalls,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
+        ExternalEventSymbols symbols,
+        NodeTypeSubscriptionState state)
+    {
+        foreach (var invocation in blockCalls)
+        {
+            var bindings = BuildCallParameterBindings(invocation, localReceivers, symbols);
+            state.SameTypeCalls.Add(new SameTypeCallEdge(
+                caller,
+                invocation.TargetMethod.OriginalDefinition,
+                bindings));
+        }
     }
 
     private static void ReportLeakedSubscriptions(
@@ -349,66 +376,76 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer : Diagnos
             result.Add(CanonicalizeSubscriptionKey(entry.Key, state));
         }
 
-        var teardownMethods = CollectReachableTeardownMethods(state);
-        foreach (var (method, key) in state.MethodUnsubscriptions)
-        {
-            if (teardownMethods.Contains(method))
-            {
-                result.Add(CanonicalizeSubscriptionKey(key, state));
-            }
-        }
-
+        var unsubsByMethod = GroupUnsubscriptionsByMethod(state);
+        var adjacency = GroupCallEdgesByCaller(state);
+        CollectTeardownUnsubscriptions(state, unsubsByMethod, adjacency, result);
         return result;
     }
 
-    private static HashSet<IMethodSymbol> CollectReachableTeardownMethods(NodeTypeSubscriptionState state)
+    private static void CollectTeardownUnsubscriptions(
+        NodeTypeSubscriptionState state,
+        Dictionary<IMethodSymbol, List<EventSubscriptionKey>> unsubsByMethod,
+        Dictionary<IMethodSymbol, List<SameTypeCallEdge>> adjacency,
+        HashSet<EventSubscriptionKey> result)
     {
-        var adjacency = new Dictionary<IMethodSymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
-        foreach (var (caller, callee) in state.SameTypeCalls)
+        const int maxContextsPerMethod = 32;
+        var visited = new HashSet<MethodCallContext>();
+        var visitCounts = new Dictionary<IMethodSymbol, int>(SymbolEqualityComparer.Default);
+        var queue = new Queue<MethodCallContext>();
+
+        EnqueueTeardownRoots(state.NodeType, visited, visitCounts, queue);
+
+        while (queue.Count > 0)
         {
-            if (!adjacency.TryGetValue(caller, out var callees))
+            var current = queue.Dequeue();
+            if (unsubsByMethod.TryGetValue(current.Method, out var methodUnsubs))
             {
-                callees = [];
-                adjacency.Add(caller, callees);
+                foreach (var rawKey in methodUnsubs)
+                {
+                    var substituted = SubstituteReceiver(rawKey, current.ParamBindings);
+                    result.Add(CanonicalizeSubscriptionKey(substituted, state));
+                }
             }
 
-            callees.Add(callee);
+            if (!adjacency.TryGetValue(current.Method, out var edges))
+            {
+                continue;
+            }
+
+            foreach (var edge in edges)
+            {
+                var nextEnv = ResolveCalleeParamBindings(edge.ParameterBindings, current.ParamBindings, state);
+                var nextContext = new MethodCallContext(edge.Callee, nextEnv);
+                var count = visitCounts.TryGetValue(edge.Callee, out var existing) ? existing : 0;
+                if (count < maxContextsPerMethod && visited.Add(nextContext))
+                {
+                    visitCounts[edge.Callee] = count + 1;
+                    queue.Enqueue(nextContext);
+                }
+            }
         }
+    }
 
-        var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-        var queue = new Queue<IMethodSymbol>();
-
-        foreach (var member in state.NodeType.GetMembers())
+    private static void EnqueueTeardownRoots(
+        INamedTypeSymbol nodeType,
+        HashSet<MethodCallContext> visited,
+        Dictionary<IMethodSymbol, int> visitCounts,
+        Queue<MethodCallContext> queue)
+    {
+        foreach (var member in nodeType.GetMembers())
         {
             if (member is IMethodSymbol method
                 && (string.Equals(method.Name, "_ExitTree", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Dispose", StringComparison.Ordinal)))
             {
                 var original = method.OriginalDefinition;
-                if (visited.Add(original))
+                var rootContext = new MethodCallContext(original, []);
+                if (visited.Add(rootContext))
                 {
-                    queue.Enqueue(original);
+                    visitCounts[original] = 1;
+                    queue.Enqueue(rootContext);
                 }
             }
         }
-
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            if (!adjacency.TryGetValue(current, out var callees))
-            {
-                continue;
-            }
-
-            foreach (var callee in callees)
-            {
-                if (visited.Add(callee))
-                {
-                    queue.Enqueue(callee);
-                }
-            }
-        }
-
-        return visited;
     }
 }

@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using GFramework.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -18,24 +20,24 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
     private static bool TryCreateLocalReceiverBinding(
         IOperation value,
         ExternalEventSymbols symbols,
-        out LocalReceiverBinding? binding)
+        out ReceiverBinding? binding)
     {
         var unwrapped = UnwrapInstanceOperation(value);
         if (unwrapped is not null && TryGetViewportOrTreeKind(unwrapped, symbols, out var kind))
         {
-            binding = new LocalReceiverBinding(kind, receiverSymbol: null);
+            binding = new ReceiverBinding(kind, receiverSymbol: null);
             return true;
         }
 
         if (unwrapped is IFieldReferenceOperation fieldRef)
         {
-            binding = new LocalReceiverBinding(ReceiverKind.MemberSymbol, fieldRef.Field.OriginalDefinition);
+            binding = new ReceiverBinding(ReceiverKind.MemberSymbol, fieldRef.Field.OriginalDefinition);
             return true;
         }
 
         if (unwrapped is IPropertyReferenceOperation propRef)
         {
-            binding = new LocalReceiverBinding(ReceiverKind.MemberSymbol, propRef.Property.OriginalDefinition);
+            binding = new ReceiverBinding(ReceiverKind.MemberSymbol, propRef.Property.OriginalDefinition);
             return true;
         }
 
@@ -43,9 +45,63 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
         return false;
     }
 
+    private static ImmutableArray<ParameterReceiverBinding> BuildCallParameterBindings(
+        IInvocationOperation invocation,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
+        ExternalEventSymbols symbols)
+    {
+        ImmutableArray<ParameterReceiverBinding>.Builder? builder = null;
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.IsImplicit || argument.Parameter is null)
+            {
+                continue;
+            }
+
+            if (TryResolveArgumentReceiverBinding(argument.Value, localReceivers, symbols, out var binding)
+                && binding is not null)
+            {
+                builder ??= ImmutableArray.CreateBuilder<ParameterReceiverBinding>();
+                builder.Add(new ParameterReceiverBinding(argument.Parameter.OriginalDefinition, binding));
+            }
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static bool TryResolveArgumentReceiverBinding(
+        IOperation value,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
+        ExternalEventSymbols symbols,
+        out ReceiverBinding? binding)
+    {
+        var unwrapped = UnwrapInstanceOperation(value);
+        if (unwrapped is null)
+        {
+            binding = null;
+            return false;
+        }
+
+        if (TryResolveViewportOrTreeReceiver(unwrapped, localReceivers, symbols, allowViewportTypeFallback: true, out var vtKind))
+        {
+            binding = new ReceiverBinding(vtKind, receiverSymbol: null);
+            return true;
+        }
+
+        binding = unwrapped switch
+        {
+            IFieldReferenceOperation fieldRef => new ReceiverBinding(ReceiverKind.MemberSymbol, fieldRef.Field.OriginalDefinition),
+            IPropertyReferenceOperation propRef => new ReceiverBinding(ReceiverKind.MemberSymbol, propRef.Property.OriginalDefinition),
+            IParameterReferenceOperation paramRef => new ReceiverBinding(ReceiverKind.Parameter, paramRef.Parameter.OriginalDefinition),
+            ILocalReferenceOperation localRef when localReceivers.TryGetValue(localRef.Local, out var aliased) => aliased,
+            _ => null,
+        };
+        return binding is not null;
+    }
+
     private static EventSubscriptionKey BuildUnsubscriptionKey(
         PendingUnsubscription unsub,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols)
     {
         var (receiverKind, receiverSymbol) = ResolveUnsubscriptionReceiver(unsub.EventReference, localReceivers, symbols);
@@ -55,7 +111,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
 
     private static (ReceiverKind Kind, ISymbol? Symbol) ResolveUnsubscriptionReceiver(
         IEventReferenceOperation eventRef,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols)
     {
         if (eventRef.Event.IsStatic)
@@ -81,14 +137,14 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
             ILocalReferenceOperation localRef => localReceivers.TryGetValue(localRef.Local, out var binding)
                 ? (binding.Kind, binding.ReceiverSymbol)
                 : (ReceiverKind.Local, localRef.Local),
-            IParameterReferenceOperation paramRef => (ReceiverKind.Parameter, paramRef.Parameter),
+            IParameterReferenceOperation paramRef => (ReceiverKind.Parameter, paramRef.Parameter.OriginalDefinition),
             _ => (ReceiverKind.Unknown, null),
         };
     }
 
     private static bool TryClassifyExternalSubscription(
         IEventReferenceOperation eventRef,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols,
         out ReceiverKind receiverKind,
         out ISymbol? receiverSymbol,
@@ -125,7 +181,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
 
     private static bool TryResolveViewportOrTreeReceiver(
         IOperation instance,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols,
         bool allowViewportTypeFallback,
         out ReceiverKind kind)
@@ -192,7 +248,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
 
     private static bool IsInjectedExternalServiceReceiver(
         IOperation instance,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         ExternalEventSymbols symbols,
         out ReceiverKind receiverKind,
         out ISymbol? receiverSymbol,
@@ -220,7 +276,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
             }
 
             receiverKind = ReceiverKind.Parameter;
-            receiverSymbol = paramRef.Parameter;
+            receiverSymbol = paramRef.Parameter.OriginalDefinition;
             return true;
         }
 
@@ -236,7 +292,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
     private static bool TryClassifyMemberOrLocalExternalReceiver(
         IOperation instance,
         ITypeSymbol receiverType,
-        ConcurrentDictionary<ILocalSymbol, LocalReceiverBinding> localReceivers,
+        ConcurrentDictionary<ILocalSymbol, ReceiverBinding> localReceivers,
         out ReceiverKind receiverKind,
         out ISymbol? receiverSymbol,
         out IFieldSymbol? concreteFieldSymbol)
@@ -301,9 +357,118 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
             IFieldReferenceOperation fieldRef => (HandlerKind.Symbol, fieldRef.Field.OriginalDefinition),
             IPropertyReferenceOperation propRef => (HandlerKind.Symbol, propRef.Property.OriginalDefinition),
             ILocalReferenceOperation localRef => (HandlerKind.Symbol, localRef.Local),
-            IParameterReferenceOperation paramRef => (HandlerKind.Symbol, paramRef.Parameter),
+            IParameterReferenceOperation paramRef => (HandlerKind.Symbol, paramRef.Parameter.OriginalDefinition),
             _ => (HandlerKind.Unknown, null),
         };
+    }
+
+    private static Dictionary<IMethodSymbol, List<EventSubscriptionKey>> GroupUnsubscriptionsByMethod(
+        NodeTypeSubscriptionState state)
+    {
+        var grouped = new Dictionary<IMethodSymbol, List<EventSubscriptionKey>>(SymbolEqualityComparer.Default);
+        foreach (var (method, key) in state.MethodUnsubscriptions)
+        {
+            if (!grouped.TryGetValue(method, out var list))
+            {
+                list = [];
+                grouped.Add(method, list);
+            }
+
+            list.Add(key);
+        }
+
+        return grouped;
+    }
+
+    private static Dictionary<IMethodSymbol, List<SameTypeCallEdge>> GroupCallEdgesByCaller(
+        NodeTypeSubscriptionState state)
+    {
+        var grouped = new Dictionary<IMethodSymbol, List<SameTypeCallEdge>>(SymbolEqualityComparer.Default);
+        foreach (var edge in state.SameTypeCalls)
+        {
+            if (!grouped.TryGetValue(edge.Caller, out var list))
+            {
+                list = [];
+                grouped.Add(edge.Caller, list);
+            }
+
+            list.Add(edge);
+        }
+
+        return grouped;
+    }
+
+    private static ImmutableArray<ParameterReceiverBinding> ResolveCalleeParamBindings(
+        ImmutableArray<ParameterReceiverBinding> edgeBindings,
+        ImmutableArray<ParameterReceiverBinding> callerBindings,
+        NodeTypeSubscriptionState state)
+    {
+        if (edgeBindings.IsEmpty)
+        {
+            return [];
+        }
+
+        var builder = ImmutableArray.CreateBuilder<ParameterReceiverBinding>(edgeBindings.Length);
+        foreach (var binding in edgeBindings)
+        {
+            var resolved = ResolveBindingInCallerEnv(binding.Receiver, callerBindings, state);
+            builder.Add(new ParameterReceiverBinding(binding.Parameter, resolved));
+        }
+
+        return builder.ToImmutable();
+    }
+
+    private static ReceiverBinding ResolveBindingInCallerEnv(
+        ReceiverBinding binding,
+        ImmutableArray<ParameterReceiverBinding> callerBindings,
+        NodeTypeSubscriptionState state)
+    {
+        if (binding.Kind != ReceiverKind.Parameter || binding.ReceiverSymbol is not IParameterSymbol paramSymbol)
+        {
+            return binding;
+        }
+
+        foreach (var callerBinding in callerBindings)
+        {
+            if (SymbolEqualityComparer.Default.Equals(callerBinding.Parameter, paramSymbol))
+            {
+                return callerBinding.Receiver;
+            }
+        }
+
+        if (state.ParameterFieldAliases.TryGetValue(paramSymbol, out var aliasedField))
+        {
+            return new ReceiverBinding(ReceiverKind.MemberSymbol, aliasedField);
+        }
+
+        return binding;
+    }
+
+    private static EventSubscriptionKey SubstituteReceiver(
+        EventSubscriptionKey key,
+        ImmutableArray<ParameterReceiverBinding> paramBindings)
+    {
+        if (key.ReceiverKind != ReceiverKind.Parameter
+            || key.ReceiverSymbol is not IParameterSymbol paramSymbol
+            || paramBindings.IsEmpty)
+        {
+            return key;
+        }
+
+        foreach (var binding in paramBindings)
+        {
+            if (SymbolEqualityComparer.Default.Equals(binding.Parameter, paramSymbol))
+            {
+                return new EventSubscriptionKey(
+                    key.EventOriginal,
+                    binding.Receiver.Kind,
+                    binding.Receiver.ReceiverSymbol,
+                    key.HandlerKind,
+                    key.HandlerSymbol);
+            }
+        }
+
+        return key;
     }
 
     private static EventSubscriptionKey CanonicalizeSubscriptionKey(
@@ -445,11 +610,132 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
         Anonymous = 3,
     }
 
-    private sealed class LocalReceiverBinding(ReceiverKind kind, ISymbol? receiverSymbol)
+    private sealed class ReceiverBinding(ReceiverKind kind, ISymbol? receiverSymbol) : IEquatable<ReceiverBinding>
     {
         public ReceiverKind Kind { get; } = kind;
 
         public ISymbol? ReceiverSymbol { get; } = receiverSymbol;
+
+        public bool Equals(ReceiverBinding? other)
+        {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
+            return other is not null
+                   && Kind == other.Kind
+                   && SymbolEqualityComparer.Default.Equals(ReceiverSymbol, other.ReceiverSymbol);
+        }
+
+        public override bool Equals(object? obj) => obj is ReceiverBinding other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                var hash = 17;
+                hash = (hash * 31) + (int)Kind;
+                hash = (hash * 31) + (ReceiverSymbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(ReceiverSymbol));
+                return hash;
+            }
+        }
+    }
+
+    private sealed class ParameterReceiverBinding(IParameterSymbol parameter, ReceiverBinding receiver)
+        : IEquatable<ParameterReceiverBinding>
+    {
+        public IParameterSymbol Parameter { get; } = parameter;
+
+        public ReceiverBinding Receiver { get; } = receiver;
+
+        public bool Equals(ParameterReceiverBinding? other)
+        {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
+            return other is not null
+                   && SymbolEqualityComparer.Default.Equals(Parameter, other.Parameter)
+                   && Receiver.Equals(other.Receiver);
+        }
+
+        public override bool Equals(object? obj) => obj is ParameterReceiverBinding other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                var hash = 17;
+                hash = (hash * 31) + SymbolEqualityComparer.Default.GetHashCode(Parameter);
+                hash = (hash * 31) + Receiver.GetHashCode();
+                return hash;
+            }
+        }
+    }
+
+    private sealed class SameTypeCallEdge(
+        IMethodSymbol caller,
+        IMethodSymbol callee,
+        ImmutableArray<ParameterReceiverBinding> parameterBindings)
+    {
+        public IMethodSymbol Caller { get; } = caller;
+
+        public IMethodSymbol Callee { get; } = callee;
+
+        public ImmutableArray<ParameterReceiverBinding> ParameterBindings { get; } = parameterBindings;
+    }
+
+    private sealed class MethodCallContext(
+        IMethodSymbol method,
+        ImmutableArray<ParameterReceiverBinding> paramBindings) : IEquatable<MethodCallContext>
+    {
+        public IMethodSymbol Method { get; } = method;
+
+        public ImmutableArray<ParameterReceiverBinding> ParamBindings { get; } = paramBindings;
+
+        public bool Equals(MethodCallContext? other)
+        {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
+            if (other is null
+                || !SymbolEqualityComparer.Default.Equals(Method, other.Method)
+                || ParamBindings.Length != other.ParamBindings.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < ParamBindings.Length; i++)
+            {
+                if (!ParamBindings[i].Equals(other.ParamBindings[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public override bool Equals(object? obj) => obj is MethodCallContext other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                var hash = 17;
+                hash = (hash * 31) + SymbolEqualityComparer.Default.GetHashCode(Method);
+                for (var i = 0; i < ParamBindings.Length; i++)
+                {
+                    hash = (hash * 31) + ParamBindings[i].GetHashCode();
+                }
+
+                return hash;
+            }
+        }
     }
 
     private sealed class EventSubscriptionKey(
@@ -562,7 +848,7 @@ public sealed partial class GodotExternalEventSubscriptionLeakAnalyzer
 
         public ConcurrentDictionary<EventSubscriptionKey, byte> ScopeUnsubscribedKeys { get; } = new();
 
-        public ConcurrentBag<(IMethodSymbol Caller, IMethodSymbol Callee)> SameTypeCalls { get; } = [];
+        public ConcurrentBag<SameTypeCallEdge> SameTypeCalls { get; } = [];
 
         public ConcurrentDictionary<IFieldSymbol, byte> SelfInstantiatedFields
         {
