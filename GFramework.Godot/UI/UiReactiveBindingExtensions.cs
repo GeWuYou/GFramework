@@ -232,7 +232,29 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(label);
-        return BindLocalizedCore(scope, localization, label, key, text => label.Text = text);
+        return BindLocalizedCore(scope, localization, label, key, text => label.Text = text, argumentsProvider: null);
+    }
+
+    /// <summary>
+    ///     将本地化键与动态格式化参数提供器绑定至 <see cref="Label.Text" />，在首次挂载、语言切换及保留视图重入树时重新求值参数并在 UI 线程刷新。
+    /// </summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="label">目标标签控件。</param>
+    /// <param name="key">本地化键。</param>
+    /// <param name="argumentsProvider">每次刷新时提供复合格式化参数的委托。</param>
+    /// <returns>当前订阅作用域。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Label.Text property.")]
+    public static UiSubscriptionScope BindLocalizedText(
+        this UiSubscriptionScope scope,
+        ILocalizationService localization,
+        Label label,
+        string key,
+        Func<object?[]> argumentsProvider)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(argumentsProvider);
+        return BindLocalizedCore(scope, localization, label, key, text => label.Text = text, argumentsProvider);
     }
 
     /// <summary>以零装箱方式将本地化键绑定至 <see cref="Button.Text" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
@@ -249,7 +271,80 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(button);
-        return BindLocalizedCore(scope, localization, button, key, text => button.Text = text);
+        return BindLocalizedCore(scope, localization, button, key, text => button.Text = text, argumentsProvider: null);
+    }
+
+    /// <summary>
+    ///     将本地化键与动态格式化参数提供器绑定至 <see cref="Button.Text" />，在首次挂载、语言切换及保留视图重入树时重新求值参数并在 UI 线程刷新。
+    /// </summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="button">目标按钮控件。</param>
+    /// <param name="key">本地化键。</param>
+    /// <param name="argumentsProvider">每次刷新时提供复合格式化参数的委托。</param>
+    /// <returns>当前订阅作用域。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Button.Text property.")]
+    public static UiSubscriptionScope BindLocalizedText(
+        this UiSubscriptionScope scope,
+        ILocalizationService localization,
+        Button button,
+        string key,
+        Func<object?[]> argumentsProvider)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        ArgumentNullException.ThrowIfNull(argumentsProvider);
+        return BindLocalizedCore(scope, localization, button, key, text => button.Text = text, argumentsProvider);
+    }
+
+    /// <summary>以零装箱方式将本地化键绑定至 <see cref="RichTextLabel.Text" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="richTextLabel">目标富文本标签控件。</param>
+    /// <param name="key">本地化键。</param>
+    /// <returns>当前订阅作用域。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot RichTextLabel.Text property.")]
+    public static UiSubscriptionScope BindLocalizedText(
+        this UiSubscriptionScope scope,
+        ILocalizationService localization,
+        RichTextLabel richTextLabel,
+        string key)
+    {
+        ArgumentNullException.ThrowIfNull(richTextLabel);
+        return BindLocalizedCore(
+            scope,
+            localization,
+            richTextLabel,
+            key,
+            text => richTextLabel.Text = text,
+            argumentsProvider: null);
+    }
+
+    /// <summary>
+    ///     将本地化键与动态格式化参数提供器绑定至 <see cref="RichTextLabel.Text" />，在首次挂载、语言切换及保留视图重入树时重新求值参数并在 UI 线程刷新。
+    /// </summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="richTextLabel">目标富文本标签控件。</param>
+    /// <param name="key">本地化键。</param>
+    /// <param name="argumentsProvider">每次刷新时提供复合格式化参数的委托。</param>
+    /// <returns>当前订阅作用域。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot RichTextLabel.Text property.")]
+    public static UiSubscriptionScope BindLocalizedText(
+        this UiSubscriptionScope scope,
+        ILocalizationService localization,
+        RichTextLabel richTextLabel,
+        string key,
+        Func<object?[]> argumentsProvider)
+    {
+        ArgumentNullException.ThrowIfNull(richTextLabel);
+        ArgumentNullException.ThrowIfNull(argumentsProvider);
+        return BindLocalizedCore(
+            scope,
+            localization,
+            richTextLabel,
+            key,
+            text => richTextLabel.Text = text,
+            argumentsProvider);
     }
 
     /// <summary>以零装箱方式将本地化键绑定至 <see cref="Control.TooltipText" />，语言切换与保留视图重入树时自动在 UI 线程刷新。</summary>
@@ -266,7 +361,29 @@ public static class UiReactiveBindingExtensions
         string key)
     {
         ArgumentNullException.ThrowIfNull(control);
-        return BindLocalizedCore(scope, localization, control, key, text => control.TooltipText = text);
+        return BindLocalizedCore(scope, localization, control, key, text => control.TooltipText = text, argumentsProvider: null);
+    }
+
+    /// <summary>
+    ///     将本地化键与动态格式化参数提供器绑定至 <see cref="Control.TooltipText" />，语言切换与保留视图重入树时自动在 UI 线程刷新。
+    /// </summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="control">目标控件。</param>
+    /// <param name="key">本地化键。</param>
+    /// <param name="argumentsProvider">每次刷新时提供复合格式化参数的委托。</param>
+    /// <returns>当前订阅作用域。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control.TooltipText property.")]
+    public static UiSubscriptionScope BindLocalizedTooltip(
+        this UiSubscriptionScope scope,
+        ILocalizationService localization,
+        Control control,
+        string key,
+        Func<object?[]> argumentsProvider)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(argumentsProvider);
+        return BindLocalizedCore(scope, localization, control, key, text => control.TooltipText = text, argumentsProvider);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Dispatches live Godot Control property updates on UI thread.")]
@@ -363,25 +480,52 @@ public static class UiReactiveBindingExtensions
         ILocalizationService localization,
         GodotObject target,
         string key,
-        Action<string> applyText)
+        Action<string> applyText,
+        Func<object?[]>? argumentsProvider) =>
+        BindLocalizedTargetCore(
+            scope,
+            localization,
+            () => GodotObject.IsInstanceValid(target),
+            key,
+            applyText,
+            argumentsProvider);
+
+    /// <summary>
+    ///     提供可无原生引擎测试的响应式本地化绑定核心（含动态参数求值、语言切换刷新与离树/重绑生命周期管理）。
+    /// </summary>
+    /// <param name="scope">生命周期订阅作用域。</param>
+    /// <param name="localization">本地化服务。</param>
+    /// <param name="isAlive">目标对象存活探测委托。</param>
+    /// <param name="key">本地化翻译键。</param>
+    /// <param name="applyText">写入本地化文本的回调。</param>
+    /// <param name="argumentsProvider">可选动态格式化参数提供器。</param>
+    /// <returns>当前订阅作用域。</returns>
+    internal static UiSubscriptionScope BindLocalizedTargetCore(
+        UiSubscriptionScope scope,
+        ILocalizationService localization,
+        Func<bool> isAlive,
+        string key,
+        Action<string> applyText,
+        Func<object?[]>? argumentsProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(localization);
+        ArgumentNullException.ThrowIfNull(isAlive);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(applyText);
 
         return scope.AddRebindable(() =>
         {
             var gate = new UiDispatchGate();
-            var initial = ResolveText(localization, key);
+            var initial = ResolveText(localization, key, argumentsProvider);
             void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
             {
-                var updated = ResolveText(localization, key);
-                gate.Dispatch(target, () => applyText(updated));
+                var updated = ResolveText(localization, key, argumentsProvider);
+                gate.Dispatch(isAlive, () => applyText(updated));
             }
 
             localization.LocaleChanged += OnLocaleChanged;
-            gate.Dispatch(target, () => applyText(initial));
+            gate.Dispatch(isAlive, () => applyText(initial));
             return new ActionDisposable(() =>
             {
                 gate.Cancel();
@@ -390,8 +534,18 @@ public static class UiReactiveBindingExtensions
         });
     }
 
-    private static string ResolveText(ILocalizationService localization, string key) =>
-        localization.TryGet(key, out var text) ? text : localization.Get(key);
+    private static string ResolveText(
+        ILocalizationService localization,
+        string key,
+        Func<object?[]>? argumentsProvider)
+    {
+        if (argumentsProvider is not null)
+        {
+            return localization.Get(key, argumentsProvider() ?? []);
+        }
+
+        return localization.TryGet(key, out var text) ? text : localization.Get(key);
+    }
 
     /// <summary>
     ///     记录订阅建立时的宿主 UI 线程与同步上下文，以单调递增序号保证较早排队的跨线程推送不会覆盖更新的同步 UI 写入，

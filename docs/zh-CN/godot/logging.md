@@ -3,7 +3,7 @@ title: "输出到 Godot 控制台"
 description: "通过 GodotLog 与 GodotLoggerOptions 将标准 Microsoft.Extensions.Logging（ILoggerFactory 与 ILogger<T>）接入 Godot 控制台。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotLog", "GodotLog.Provider", "GodotLog.Configure", "GodotLog.CreateLogger", "GodotLog.Shutdown", "GodotLoggerOptions", "GodotLoggerMode"]
+key_apis: ["GodotLog", "GodotLog.Provider", "GodotLog.Configure", "GodotLog.CreateLogger", "GodotLog.Shutdown", "GodotLoggerOptions", "GodotLoggerMode", "GodotDiagnosticsRuntime", "GodotDiagnosticsRuntimeOptions", "GodotFailureOverlay"]
 difficulty: "beginner"
 ---
 
@@ -52,6 +52,28 @@ logger.LogInformation("宿主已初始化，配置文件：{ConfigPath}", GodotL
 ::: tip 尽早在编辑器中验证输出
 初次配置后，建议在 Godot 编辑器中分别触发一条 `LogInformation` 和一条带异常的 `LogError`，确认日志级别、分类名、颜色与异常堆栈正确显示在输出与调试器错误面板中。
 :::
+
+## 一站式运行时诊断与主题感知错误覆盖层 {#diagnostics-runtime}
+
+使用 `GFramework.Godot.Diagnostics.GodotDiagnosticsRuntime` 可通过单个 `IDisposable` 入口一次性完成以下运行时诊断接线：`GodotLog.Provider`（经非拥有适配器包装，释放运行时 `ILoggerFactory` 不会误销毁进程级日志提供器）、全局未处理异常与未观察任务异常捕获（`GodotDiagnosticsCoordinator`）、可选 `GodotHostLifecycle.FailureObserved` 故障转发以及主题感知的 `GodotFailureOverlay`：
+
+```csharp
+using GFramework.Godot.Diagnostics;
+using Godot;
+
+var diagnostics = new GodotDiagnosticsRuntime(new GodotDiagnosticsRuntimeOptions
+{
+    RootDirectory = ProjectSettings.GlobalizePath("user://"),
+    AppVersion = "1.0.0",
+    AttachGlobalCrashHandlers = true,
+});
+RegisterOwnedDisposable(diagnostics);
+diagnostics.AttachHostLifecycle(Lifecycle);
+diagnostics.AttachFailureOverlay(this);
+```
+
+- **主题感知的 `GodotFailureOverlay`**：按"显式 `ThemeTokens` &gt; 活动窗口/项目 `Theme`（经 `GodotThemeTokens.FromTheme(...)` 解析，支持 `PanelThemeTypeVariation` 复用主题面板变体）&gt; `GodotThemeTokens.CreateDefaultDark()` 优雅降级"的顺序解析颜色、边框、圆角与字号，无硬编码内联色值耦合。
+- **主线程安全**：后台线程触发的 `AppDomain` / `TaskScheduler` 异常立即落盘崩溃报告并写日志，同时通过 `Callable.CallDeferred` 安全切回 Godot 主线程展示错误覆盖层。
 
 ## 下一步
 

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
+using GFramework.Godot.UI;
 
 namespace GFramework.Godot.Diagnostics;
 
@@ -20,8 +21,13 @@ public partial class GodotFailureOverlay : CanvasLayer
     private const int DefaultOverlayLayer = 125;
 
     private GodotFailureOverlayLabels _labels = new();
+    private GodotThemeTokens? _themeTokens;
+    private string _themeTokenType = "ThemeTokens";
+    private StringName? _panelThemeTypeVariation;
     private string _currentSummary = string.Empty;
     private string _currentReportText = string.Empty;
+    private ColorRect? _backdrop;
+    private PanelContainer? _panel;
     private Label? _titleLabel;
     private Label? _subtitleLabel;
     private Label? _summaryLabel;
@@ -77,6 +83,69 @@ public partial class GodotFailureOverlay : CanvasLayer
             _labels = value ?? throw new ArgumentNullException(nameof(value));
             ApplyLabels();
         }
+    }
+
+    /// <summary>
+    ///     获取或设置显式主题设计令牌；为 <see langword="null" /> 时自动从当前窗口或项目 <see cref="Theme" /> 读取令牌，
+    ///     并在缺失时优雅降级为 <see cref="GodotThemeTokens.CreateDefaultDark" />。
+    /// </summary>
+    public GodotThemeTokens? ThemeTokens
+    {
+        get => _themeTokens;
+        set
+        {
+            _themeTokens = value;
+            ApplyThemeTokens();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置从活动 <see cref="Theme" /> 解析自定义令牌时使用的类型段名称（默认 <c>"ThemeTokens"</c>）。
+    /// </summary>
+    public string ThemeTokenType
+    {
+        get => _themeTokenType;
+        set
+        {
+            _themeTokenType = string.IsNullOrWhiteSpace(value) ? "ThemeTokens" : value.Trim();
+            ApplyThemeTokens();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置可选的主面板主题变体名称；非空且活动 <see cref="Theme" /> 定义了对应 <c>panel</c> 样式盒时，
+    ///     将复用该主题变体而非写入内联样式盒覆写。
+    /// </summary>
+    public StringName? PanelThemeTypeVariation
+    {
+        get => _panelThemeTypeVariation;
+        set
+        {
+            _panelThemeTypeVariation = value;
+            ApplyThemeTokens();
+        }
+    }
+
+    /// <summary>
+    ///     按优先级解析致命错误覆盖层生效的主题设计令牌（纯托管可测试辅助）：
+    ///     显式 <paramref name="explicitTokens" /> &gt; 活动主题 <paramref name="themeReader" /> &gt; 默认深色令牌回退。
+    /// </summary>
+    /// <param name="explicitTokens">调用方显式指定的主题令牌。</param>
+    /// <param name="themeReader">可选的活动主题令牌读取器。</param>
+    /// <returns>合并解析后的生效 <see cref="GodotThemeTokens" /> 实例。</returns>
+    public static GodotThemeTokens ResolveEffectiveThemeTokens(
+        GodotThemeTokens? explicitTokens,
+        GodotThemeTokenReader? themeReader = null)
+    {
+        if (explicitTokens is not null)
+        {
+            return explicitTokens;
+        }
+
+        var fallback = GodotThemeTokens.CreateDefaultDark();
+        return themeReader is not null
+            ? GodotThemeTokens.FromReader(themeReader, fallback)
+            : fallback;
     }
 
     /// <summary>获取当前是否正在展示致命错误覆盖层。</summary>
@@ -164,6 +233,7 @@ public partial class GodotFailureOverlay : CanvasLayer
         ProcessMode = ProcessModeEnum.Always;
         Visible = false;
         BuildVisualTree();
+        ApplyThemeTokens();
         BindSignals();
         ApplyLabels();
         RefreshRenderedContent();
@@ -210,14 +280,15 @@ public partial class GodotFailureOverlay : CanvasLayer
 
     private void BuildVisualTree()
     {
-        var backdrop = new ColorRect
+        var defaultTokens = GodotThemeTokens.CreateDefaultDark();
+        _backdrop = new ColorRect
         {
             Name = "FailureBackdrop",
-            Color = new Color(0.03f, 0.04f, 0.06f, 0.90f),
+            Color = defaultTokens.OverlayScrim,
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        backdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        AddChild(backdrop);
+        _backdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_backdrop);
 
         var center = new CenterContainer
         {
@@ -225,17 +296,16 @@ public partial class GodotFailureOverlay : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
         center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        backdrop.AddChild(center);
+        _backdrop.AddChild(center);
 
-        var panel = new PanelContainer
+        _panel = new PanelContainer
         {
             Name = "FailurePanel",
             CustomMinimumSize = new Vector2(680f, 420f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        panel.AddThemeStyleboxOverride("panel", CreateDefaultPanelStyle());
-        center.AddChild(panel);
-        panel.AddChild(BuildContentColumn());
+        center.AddChild(_panel);
+        _panel.AddChild(BuildContentColumn());
     }
 
     private VBoxContainer BuildContentColumn()
@@ -248,16 +318,12 @@ public partial class GodotFailureOverlay : CanvasLayer
         column.AddThemeConstantOverride("separation", 10);
 
         _titleLabel = new Label();
-        _titleLabel.AddThemeFontSizeOverride("font_size", 22);
-        _titleLabel.AddThemeColorOverride("font_color", new Color(0.97f, 0.56f, 0.52f, 1f));
         column.AddChild(_titleLabel);
 
         _subtitleLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _subtitleLabel.AddThemeColorOverride("font_color", new Color(0.84f, 0.88f, 0.92f, 0.95f));
         column.AddChild(_subtitleLabel);
 
         _summaryLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _summaryLabel.AddThemeColorOverride("font_color", new Color(0.98f, 0.85f, 0.56f, 1f));
         column.AddChild(_summaryLabel);
 
         _detailsEdit = new TextEdit
@@ -272,11 +338,89 @@ public partial class GodotFailureOverlay : CanvasLayer
         column.AddChild(_detailsEdit);
 
         _statusLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _statusLabel.AddThemeColorOverride("font_color", new Color(0.65f, 0.90f, 0.86f, 1f));
         column.AddChild(_statusLabel);
 
         column.AddChild(BuildActionRow());
         return column;
+    }
+
+    private void ApplyThemeTokens()
+    {
+        var activeTheme = ResolveActiveTheme();
+        var tokens = ResolveRuntimeThemeTokens(activeTheme);
+
+        if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))
+        {
+            _backdrop.Color = tokens.OverlayScrim;
+        }
+
+        ApplyPanelTheme(activeTheme, tokens);
+        if (_titleLabel is not null && GodotObject.IsInstanceValid(_titleLabel))
+        {
+            _titleLabel.AddThemeFontSizeOverride("font_size", tokens.FontSizeSubtitle);
+            _titleLabel.AddThemeColorOverride("font_color", tokens.Danger);
+        }
+
+        if (_subtitleLabel is not null && GodotObject.IsInstanceValid(_subtitleLabel))
+        {
+            _subtitleLabel.AddThemeColorOverride("font_color", tokens.TextMuted);
+        }
+
+        if (_summaryLabel is not null && GodotObject.IsInstanceValid(_summaryLabel))
+        {
+            _summaryLabel.AddThemeColorOverride("font_color", tokens.Warning);
+        }
+
+        if (_statusLabel is not null && GodotObject.IsInstanceValid(_statusLabel))
+        {
+            _statusLabel.AddThemeColorOverride("font_color", tokens.Success);
+        }
+    }
+
+    private void ApplyPanelTheme(Theme? activeTheme, GodotThemeTokens tokens)
+    {
+        if (_panel is null || !GodotObject.IsInstanceValid(_panel))
+        {
+            return;
+        }
+
+        if (_panelThemeTypeVariation is { IsEmpty: false } variation)
+        {
+            _panel.ThemeTypeVariation = variation;
+            if (activeTheme is not null && activeTheme.HasStylebox("panel", variation))
+            {
+                _panel.RemoveThemeStyleboxOverride("panel");
+                return;
+            }
+        }
+        else
+        {
+            _panel.ThemeTypeVariation = new StringName();
+        }
+
+        _panel.AddThemeStyleboxOverride("panel", CreateDefaultPanelStyle(tokens));
+    }
+
+    private Theme? ResolveActiveTheme()
+    {
+        if (IsInsideTree() && GetWindow() is { Theme: { } windowTheme })
+        {
+            return windowTheme;
+        }
+
+        return ThemeDB.GetProjectTheme();
+    }
+
+    private GodotThemeTokens ResolveRuntimeThemeTokens(Theme? activeTheme)
+    {
+        if (_themeTokens is not null)
+        {
+            return _themeTokens;
+        }
+
+        return activeTheme is not null
+            ? GodotThemeTokens.FromTheme(activeTheme, _themeTokenType, GodotThemeTokens.CreateDefaultDark())
+            : GodotThemeTokens.CreateDefaultDark();
     }
 
     private HBoxContainer BuildActionRow()
@@ -489,19 +633,19 @@ public partial class GodotFailureOverlay : CanvasLayer
         }
     }
 
-    private static StyleBoxFlat CreateDefaultPanelStyle()
+    private static StyleBoxFlat CreateDefaultPanelStyle(GodotThemeTokens tokens)
     {
         var style = new StyleBoxFlat
         {
-            BgColor = new Color(0.08f, 0.09f, 0.12f, 0.98f),
-            BorderColor = new Color(0.75f, 0.30f, 0.28f, 0.90f),
-            ContentMarginLeft = 20f,
-            ContentMarginRight = 20f,
-            ContentMarginTop = 18f,
-            ContentMarginBottom = 18f,
+            BgColor = tokens.Surface,
+            BorderColor = tokens.Danger,
+            ContentMarginLeft = tokens.PaddingLg,
+            ContentMarginRight = tokens.PaddingLg,
+            ContentMarginTop = tokens.PaddingLg,
+            ContentMarginBottom = tokens.PaddingLg,
         };
-        style.SetBorderWidthAll(2);
-        style.SetCornerRadiusAll(6);
+        style.SetBorderWidthAll(Math.Max(1, tokens.FocusBorderWidth));
+        style.SetCornerRadiusAll(Math.Max(0, tokens.RadiusMd));
         return style;
     }
 }

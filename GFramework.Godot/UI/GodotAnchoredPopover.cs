@@ -32,6 +32,15 @@ public partial class GodotAnchoredPopover : PanelContainer
     /// <summary>获取或设置浮层相对于锚点的首选停靠方向与空间不足时的翻转策略（默认 <see cref="PopoverPlacement.BelowOrAbove" />）。</summary>
     public PopoverPlacement Placement { get; set; } = PopoverPlacement.BelowOrAbove;
 
+    /// <summary>
+    ///     获取或设置可选的 HUD 避让矩形注册表；非空时在即时布局与延迟二次夹取完成后自动避开已注册的常驻 HUD 区域（默认 <see langword="null" />）。
+    /// </summary>
+    public HudAvoidRectRegistry? AvoidRegistry
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取或设置是否在点击浮层外部区域时自动关闭（默认 <see langword="true" />；不影响取消键/手柄 B 关闭）。</summary>
     public bool DismissOnOutsideClick { get; set; } = true;
 
@@ -239,9 +248,51 @@ public partial class GodotAnchoredPopover : PanelContainer
                 Placement,
                 ViewportMargin,
                 AnchorGap);
+        placed = ApplyHudAvoidance(placed, viewportRect, ViewportInsets, ViewportMargin, AvoidRegistry);
         Position = placed.Position;
         Size = placed.Size;
         OnAfterAnchoredLayout();
+    }
+
+    /// <summary>
+    ///     在锚定浮层完成视口夹取后，若配置了 <see cref="HudAvoidRectRegistry" /> 则在保留逐边安全区约束的前提下执行 HUD 避让（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="placedRect">已完成基础翻转与视口夹取的候选矩形。</param>
+    /// <param name="viewportRect">逻辑视口矩形。</param>
+    /// <param name="viewportInsets">可选逐边安全留白。</param>
+    /// <param name="viewportMargin">统一安全留白。</param>
+    /// <param name="avoidRegistry">可选 HUD 避让矩形注册表；为空时原样返回。</param>
+    /// <returns>应用避让后的最终矩形。</returns>
+    internal static Rect2 ApplyHudAvoidance(
+        Rect2 placedRect,
+        Rect2 viewportRect,
+        SafeAreaInsets? viewportInsets,
+        float viewportMargin,
+        HudAvoidRectRegistry? avoidRegistry)
+    {
+        if (avoidRegistry is null)
+        {
+            return placedRect;
+        }
+
+        var safeMargin = float.IsFinite(viewportMargin) ? MathF.Max(0f, viewportMargin) : 8f;
+        var effectiveViewport = viewportRect;
+        if (viewportInsets is { } insets)
+        {
+            // 按实际逐边 ViewportInsets 收缩安全区后再向外补偿 safeMargin，
+            // 使 ResolveAvoidedRect 在保持 obstacle 间距为 safeMargin 的同时严格按实际逐边 Insets 夹取视口边界。
+            var insetLeft = Math.Max(0, insets.Left);
+            var insetTop = Math.Max(0, insets.Top);
+            var insetRight = Math.Max(0, insets.Right);
+            var insetBottom = Math.Max(0, insets.Bottom);
+            var safeWidth = MathF.Max(0f, viewportRect.Size.X - insetLeft - insetRight);
+            var safeHeight = MathF.Max(0f, viewportRect.Size.Y - insetTop - insetBottom);
+            effectiveViewport = new Rect2(
+                viewportRect.Position + new Vector2(insetLeft - safeMargin, insetTop - safeMargin),
+                new Vector2(safeWidth + (safeMargin * 2f), safeHeight + (safeMargin * 2f)));
+        }
+
+        return avoidRegistry.ResolveAvoidedRect(placedRect, effectiveViewport, safeMargin);
     }
 
     /// <summary>在即时布局与延迟二次夹取完成后调用的扩展点（供子类执行 HUD 避让等最终位置微调）。</summary>

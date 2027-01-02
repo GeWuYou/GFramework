@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 89 |
+| 已记录类型数 | 107 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -29,7 +29,7 @@ generated: true
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
 | [`GFramework.Game.Data`](#ns-gframework-game-data) | 38 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
-| [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
+| [`GFramework.Game.Input`](#ns-gframework-game-input) | 7 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
@@ -37,7 +37,7 @@ generated: true
 | [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 9 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
-| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
+| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 18 |
 
 ## `GFramework.Game.Config` {#ns-gframework-game-config}
 
@@ -1005,6 +1005,42 @@ generated: true
 | 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
 | 方法 | `void Update(InputDeviceContext context)` | 使用新的宿主设备上下文覆盖当前状态。 |
 
+### `InputPromptTokenExpander` {#type-gframework-game-input-inputprompttokenexpander}
+
+`public sealed class InputPromptTokenExpander`
+
+零引擎、零反射、无正则表达式分配的输入提示符令牌展开器： 单趟线性扫描本地化模板文本并将 `{action:<name>}`（或自定义分隔符与前缀） 展开为当前输入设备的可读键标或富文本提示标签；支持双分隔符与反斜杠转义、安全处理嵌套分隔符与未知动作回退。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `InputPromptTokenExpander(InputPromptTokenOptions? options)` | 使用指定或默认配置初始化输入提示符令牌展开器。 |
+| 属性 | `InputPromptTokenExpander Default { get; }` | 获取使用默认 `{action:<name>}` 语法的共享展开器实例。 |
+| 属性 | `string CloseDelimiter { get; }` | 获取当前生效的结束分隔符。 |
+| 属性 | `string OpenDelimiter { get; }` | 获取当前生效的起始分隔符。 |
+| 属性 | `string TokenPrefix { get; }` | 获取当前生效的动作令牌前缀。 |
+| 方法 | `string Expand(string? template, Func<string, string?> actionResolver)` | 使用无设备上下文参数的动作解析回调展开模板中的输入提示符令牌。 返回：展开后的最终展示文本。 |
+| 方法 | `string Expand(string? template, IInputBindingStore bindingStore, IInputDeviceTracker deviceTracker, Func<InputBindingDescriptor, InputDeviceContext, string?>? bindingFormatter)` | 结合 `IInputBindingStore` 与 `IInputDeviceTracker` 展开模板中的输入提示符令牌。 返回：展开后的最终展示文本。 |
+| 方法 | `string Expand(string? template, IInputBindingStore bindingStore, InputDeviceContext? deviceContext, Func<InputBindingDescriptor, InputDeviceContext, string?>? bindingFormatter)` | 直接从 `IInputBindingStore` 按目标设备上下文选择最佳绑定并展开模板中的输入提示符令牌。 返回：展开后的最终展示文本。 |
+| 方法 | `string Expand(string? template, InputDeviceContext? deviceContext, Func<string, InputDeviceContext, string?> actionResolver)` | 使用指定设备上下文与动作解析回调展开模板中的输入提示符令牌。 返回：展开后的最终展示文本；模板为空或 `null` 时返回空字符串。 |
+| 方法 | `string Expand(string? template, InputDeviceKind deviceKind, Func<string, InputDeviceKind, string?> actionResolver)` | 使用指定输入设备族与动作解析回调展开模板中的输入提示符令牌。 返回：展开后的最终展示文本。 |
+
+### `InputPromptTokenOptions` {#type-gframework-game-input-inputprompttokenoptions}
+
+`public sealed class InputPromptTokenOptions`
+
+配置 `InputPromptTokenExpander` 识别和展开输入动作提示占位符的语法、装饰器与安全回退策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `InputPromptTokenOptions()` | — |
+| 属性 | `bool PrefixCaseSensitive { get; set; }` | 获取或设置令牌前缀匹配是否区分大小写（默认 `false`）。 |
+| 属性 | `Func<string, string, InputDeviceContext, string>? PromptDecorator { get; set; }` | 获取或设置将已解析的键帽或手柄短标签包装为可读展示或富文本标签（例如 `[b][E][/b]`）的可选装饰回调； 参数依次为 `(动作名, 解析后的短标签, 当前设备上下文)`。 |
+| 属性 | `Func<string, string>? UnknownActionFallbackFactory { get; set; }` | 获取或设置动作未找到或解析为空时的动态回退文本工厂； 优先级高于 `InputPromptTokenOptions.UnknownActionFallback`，两者均为空时原样保留原始占位符。 |
+| 属性 | `string CloseDelimiter { get; set; }` | 获取或设置占位符结束分隔符（默认 `"}"`）。 |
+| 属性 | `string OpenDelimiter { get; set; }` | 获取或设置占位符起始分隔符（默认 `"{"`）。 |
+| 属性 | `string TokenPrefix { get; set; }` | 获取或设置动作令牌前缀（默认 `"action:"`，构成 `{action:<name>}`）。 |
+| 属性 | `string? UnknownActionFallback { get; set; }` | 获取或设置动作未找到或解析为空时的固定回退文本； 为 `null` 且未设置 `InputPromptTokenOptions.UnknownActionFallbackFactory` 时原样保留原始占位符。 |
+
 ### `UiInputActionMap` {#type-gframework-game-input-uiinputactionmap}
 
 `public sealed class UiInputActionMap`
@@ -1593,6 +1629,244 @@ generated: true
 | 方法 | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.UI` {#ns-gframework-game-ui}
+
+### `CollectionFilterPaginator` {#type-gframework-game-ui-collectionfilterpaginator}
+
+`public static class CollectionFilterPaginator`
+
+`CollectionFilterPaginator<T>` 的非泛型分页数学辅助入口。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `int CalculateTotalPages(int itemCount, int pageSize)` | 计算给定条目总数与每页条数对应的总页数。 返回：总页数；当 `itemCount` 小于等于 `0` 时返回 `0`。 |
+| 方法 | `int ClampPageIndex(int pageIndex, int totalPages)` | 将目标 0 基页码夹取至合法区间 `[0, Max(0, totalPages - 1)]`。 返回：合法的 0 基页码。 |
+
+### `CollectionFilterPaginator<T>` {#type-gframework-game-ui-collectionfilterpaginator-1}
+
+`public sealed class CollectionFilterPaginator<T>`
+
+纯 C# 集合过滤与分页状态机： 管理原始数据集合、可选过滤谓词、页大小、总页数计算与页码越界自动夹取， 在筛选条件变更、数据刷新或每页条数调整后始终保持页码与当前页切片处于合法一致状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CollectionFilterPaginator(int pageSize)` | 初始化集合过滤与分页状态机。 |
+| 属性 | `bool HasNextPage { get; }` | 获取当前页是否存在下一页。 |
+| 属性 | `bool HasPreviousPage { get; }` | 获取当前页是否存在上一页。 |
+| 属性 | `bool IsEmpty { get; }` | 获取过滤结果是否为空。 |
+| 属性 | `int CurrentPage { get; }` | 获取当前页的 0 基索引（过滤结果为空时恒为 `0`）。 |
+| 属性 | `int CurrentPageNumber { get; }` | 获取适合 UI 显示的 1 基页码（过滤结果为空时返回 `0`）。 |
+| 属性 | `int FilteredCount { get; }` | 获取应用当前过滤谓词后的条目总数。 |
+| 属性 | `int PageSize { get; }` | 获取每页展示的最大条数。 |
+| 属性 | `int TotalItems { get; }` | 获取原始未过滤数据源的条目总数。 |
+| 属性 | `int TotalPages { get; }` | 获取根据 `CollectionFilterPaginator<T>.FilteredCount` 与 `CollectionFilterPaginator<T>.PageSize` 计算得到的总页数。 |
+| 属性 | `IReadOnlyList<T> CurrentPageItems { get; }` | 获取当前页条目的只读切片视图（实时反映后续翻页与过滤变更）。 |
+| 属性 | `IReadOnlyList<T> FilteredItems { get; }` | 获取过滤后的完整只读视图（实时反映后续状态变更）。 |
+| 方法 | `bool FirstPage()` | 跳转到第一页。 返回：页码发生变化返回 `true`。 |
+| 方法 | `bool GoToPage(int pageIndex)` | 跳转到指定 0 基页码（自动夹取至合法页码范围）。 返回：若当前页码发生实际变化则返回 `true`。 |
+| 方法 | `bool LastPage()` | 跳转到最后一页。 返回：页码发生变化返回 `true`。 |
+| 方法 | `bool NextPage()` | 前进到下一页。 返回：成功翻页返回 `true`。 |
+| 方法 | `bool PreviousPage()` | 返回上一页。 返回：成功翻页返回 `true`。 |
+| 方法 | `IReadOnlyList<T> GetCurrentPageSlice()` | 返回当前页条目的只读视图。 返回：当前页切片。 |
+| 方法 | `void ClearFilter(bool resetToFirstPage)` | 清除当前过滤谓词并恢复展示全部数据。 |
+| 方法 | `void CopyCurrentPageTo(IList<T> destination)` | 将当前页条目复制到调用方提供的目标列表，便于零额外分配的 UI 同步循环。 |
+| 方法 | `void Refresh()` | 重新对当前数据源执行过滤谓词与分页夹取（适用于原地修改元素属性后主动刷新）。 |
+| 方法 | `void SetFilter(Func<T, bool>? predicate, bool resetToFirstPage)` | 设置或替换过滤谓词并重新计算过滤结果与当前页切片。 |
+| 方法 | `void SetPageSize(int pageSize)` | 调整每页展示条数并自动夹取当前页码。 |
+| 方法 | `void SetSource(IEnumerable<T> items)` | 替换底层数据源、重新应用当前过滤谓词并夹取当前页码。 |
+| 事件 | `event EventHandler? Changed` | 当数据源、过滤条件、每页条数或当前页码发生变化并完成状态重算时触发。 |
+
+### `DockedCardAnchor` {#type-gframework-game-ui-dockedcardanchor}
+
+`public enum DockedCardAnchor`
+
+停靠检查卡片的首选停靠锚位策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `AnchorTarget` | 优先停靠于指定目标矩形旁，空间不足或被 HUD 遮挡时自动翻边与避让。 |
+| 字段 | `BottomCenter` | 停靠于安全区底部居中。 |
+| 字段 | `BottomLeft` | 停靠于安全区左下角。 |
+| 字段 | `BottomRight` | 停靠于安全区右下角。 |
+| 字段 | `MiddleLeft` | 停靠于安全区左侧居中。 |
+| 字段 | `MiddleRight` | 停靠于安全区右侧居中。 |
+| 字段 | `TopCenter` | 停靠于安全区顶部居中。 |
+| 字段 | `TopLeft` | 停靠于安全区左上角。 |
+| 字段 | `TopRight` | 停靠于安全区右上角。 |
+
+### `DockedCardLayoutRequest` {#type-gframework-game-ui-dockedcardlayoutrequest}
+
+`public sealed class DockedCardLayoutRequest`
+
+停靠卡片布局求解请求。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DockedCardLayoutRequest(UiLayoutSize CardSize, UiLayoutRect ViewportRect)` | 停靠卡片布局求解请求。 |
+| 属性 | `bool ClampSizeToViewport { get; init; }` | 获取或设置是否将超出安全区宽高的卡片尺寸同步夹取到安全区内部（默认 `false`）。 |
+| 属性 | `DockedCardAnchor Anchor { get; init; }` | 获取或设置首选停靠锚位（默认 `DockedCardAnchor.BottomRight`）。 |
+| 属性 | `float ObstacleGap { get; init; }` | 获取或设置卡片与避让障碍物或目标锚点之间的最小间距（像素，默认 `8f`）。 |
+| 属性 | `IReadOnlyList<UiLayoutRect>? AvoidRects { get; init; }` | 获取或设置需要避让的常驻 HUD 或障碍矩形集合。 |
+| 属性 | `UiLayoutInsets SafeInsets { get; init; }` | 获取或设置四边视口安全留白（默认四边 `12f`）。 |
+| 属性 | `UiLayoutRect ViewportRect { get; init; }` | 当前逻辑视口矩形。 |
+| 属性 | `UiLayoutRect? TargetRect { get; init; }` | 获取或设置当 `DockedCardLayoutRequest.Anchor` 为 `DockedCardAnchor.AnchorTarget` 时的目标锚点矩形。 |
+| 属性 | `UiLayoutSize CardSize { get; init; }` | 待停靠卡片的逻辑尺寸。 |
+
+### `DockedCardLayoutResult` {#type-gframework-game-ui-dockedcardlayoutresult}
+
+`public readonly struct DockedCardLayoutResult`
+
+停靠卡片布局求解结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `DockedCardLayoutResult(UiLayoutRect Rect, float OverlapArea, bool WasShifted)` | 停靠卡片布局求解结果。 |
+| 属性 | `bool WasShifted { get; init; }` | 是否因障碍物避让偏离了初始首选停靠位置。 |
+| 属性 | `float OverlapArea { get; init; }` | 最终落点与所有避让矩形的剩余重叠面积（理想无遮挡时为 `0`）。 |
+| 属性 | `UiLayoutRect Rect { get; init; }` | 最终停靠并避让后的卡片矩形。 |
+
+### `DockedCardLayoutSolver` {#type-gframework-game-ui-dockedcardlayoutsolver}
+
+`public static class DockedCardLayoutSolver`
+
+纯 C# 停靠卡片与 HUD 避让布局求解器（无引擎依赖）： 在逻辑视口安全区内计算首选停靠位置，并针对任意常驻 HUD 避让矩形集合进行确定性位移探测， 在无真实重叠优先、满足 `DockedCardLayoutRequest.ObstacleGap` 间距次之、距首选落点最近兜底的准则下选出稳定落点。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `DockedCardLayoutResult Solve(DockedCardLayoutRequest request)` | 根据请求计算停靠卡片的安全视口落点与 HUD 避让结果。 返回：包含最终矩形、剩余真实重叠面积与是否发生避让偏移的 `DockedCardLayoutResult`。 |
+
+### `UiLayoutInsets` {#type-gframework-game-ui-uilayoutinsets}
+
+`public readonly struct UiLayoutInsets`
+
+纯托管四边安全留白值类型。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiLayoutInsets(float Left, float Top, float Right, float Bottom)` | 纯托管四边安全留白值类型。 |
+| 属性 | `float Bottom { get; init; }` | 底部留白。 |
+| 属性 | `float Left { get; init; }` | 左侧留白。 |
+| 属性 | `float Right { get; init; }` | 右侧留白。 |
+| 属性 | `float Top { get; init; }` | 顶部留白。 |
+| 方法 | `UiLayoutInsets Uniform(float margin)` | 创建四边相等的安全留白。 返回：四边均为 `margin` 的留白结构。 |
+
+### `UiLayoutRect` {#type-gframework-game-ui-uilayoutrect}
+
+`public readonly struct UiLayoutRect`
+
+纯托管二维布局矩形值类型（无引擎依赖，供无头 UI 布局求解器复用）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiLayoutRect(float X, float Y, float Width, float Height)` | 纯托管二维布局矩形值类型（无引擎依赖，供无头 UI 布局求解器复用）。 |
+| 属性 | `bool IsEmpty { get; }` | 获取矩形是否为空或非正面积。 |
+| 属性 | `float Bottom { get; }` | 获取底边界 Y 坐标。 |
+| 属性 | `float Height { get; init; }` | 高度。 |
+| 属性 | `float Right { get; }` | 获取右边界 X 坐标。 |
+| 属性 | `float Width { get; init; }` | 宽度。 |
+| 属性 | `float X { get; init; }` | 左上角 X 坐标。 |
+| 属性 | `float Y { get; init; }` | 左上角 Y 坐标。 |
+| 方法 | `bool Intersects(UiLayoutRect other)` | 判断当前矩形是否与另一个矩形存在正面积交集。 返回：相交且交集面积大于 0 时返回 `true`。 |
+| 方法 | `float IntersectionArea(UiLayoutRect other)` | 计算当前矩形与另一个矩形的交集面积。 返回：非负交集面积（像素平方）。 |
+
+### `UiLayoutSize` {#type-gframework-game-ui-uilayoutsize}
+
+`public readonly struct UiLayoutSize`
+
+纯托管二维布局尺寸值类型。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiLayoutSize(float Width, float Height)` | 纯托管二维布局尺寸值类型。 |
+| 属性 | `float Height { get; init; }` | 高度。 |
+| 属性 | `float Width { get; init; }` | 宽度。 |
+
+### `UiListAddEntry<TKey>` {#type-gframework-game-ui-uilistaddentry-1}
+
+`public readonly struct UiListAddEntry<TKey>`
+
+表示列表增量 diff 中需要新创建或从节点池取出的项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiListAddEntry(TKey Key, int NewIndex)` | 表示列表增量 diff 中需要新创建或从节点池取出的项。 |
+| 属性 | `int NewIndex { get; init; }` | 该项在目标序列中的索引位置。 |
+| 属性 | `TKey Key { get; init; }` | 项的唯一键。 |
+
+### `UiListDiffPlan<TKey>` {#type-gframework-game-ui-uilistdiffplan-1}
+
+`public sealed class UiListDiffPlan<TKey>`
+
+表示 `UiListDiffPlanner<T>` 生成的确定性列表增量更新计划： 包含移除列表、新增列表、复用列表、最小相对重排移动列表与目标键顺序。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool HasChanges { get; }` | 获取本次 diff 是否包含任何结构或顺序变更。 |
+| 属性 | `bool OrderChanged { get; }` | 获取复用项之间是否发生了相对顺序重排。 |
+| 属性 | `IReadOnlyList<TKey> TargetOrder { get; }` | 获取更新完成后的目标键顺序快照。 |
+| 属性 | `IReadOnlyList<UiListAddEntry<TKey>> Added { get; }` | 获取本次更新需要新增的项集合（按新索引升序）。 |
+| 属性 | `IReadOnlyList<UiListMoveEntry<TKey>> Reordered { get; }` | 获取在保留相对有序最长子序列（LIS）后仍需重排移动的复用项集合（按目标索引升序）。 纯粹在头部或中间插入/删除元素不会将未改变相对顺序的既有项误判为重排。 |
+| 属性 | `IReadOnlyList<UiListRemoveEntry<TKey>> Removed { get; }` | 获取本次更新需要移除的项集合（按旧索引升序）。 |
+| 属性 | `IReadOnlyList<UiListReuseEntry<TKey>> Reused { get; }` | 获取本次更新可原地复用的既有项集合（按新索引升序）。 |
+
+### `UiListDiffPlanner` {#type-gframework-game-ui-uilistdiffplanner}
+
+`public static class UiListDiffPlanner`
+
+`UiListDiffPlanner<T>` 的静态便捷入口。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `UiListDiffPlan<TKey> Plan<TKey>(IReadOnlyList<TKey> previousKeys, IReadOnlyList<TKey> nextKeys, IEqualityComparer<TKey>? comparer)` | 计算两个键序列之间的确定性列表增量更新计划。 返回：增量更新计划。 |
+
+### `UiListDiffPlanner<TKey>` {#type-gframework-game-ui-uilistdiffplanner-1}
+
+`public sealed class UiListDiffPlanner<TKey>`
+
+纯 C# 确定性键值列表增量 diff 规划器（零反射、AOT 兼容）： 比较旧键序列与新键序列，规划最小化的移除、新增、复用与基于最长递增子序列（LIS）的重排操作， 供对象池化列表控件增量同步子节点，避免整表销毁重建。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiListDiffPlanner(IEqualityComparer<TKey>? comparer)` | 纯 C# 确定性键值列表增量 diff 规划器（零反射、AOT 兼容）： 比较旧键序列与新键序列，规划最小化的移除、新增、复用与基于最长递增子序列（LIS）的重排操作， 供对象池化列表控件增量同步子节点，避免整表销毁重建。 |
+| 属性 | `IEqualityComparer<TKey> Comparer { get; }` | 获取当前规划器使用的键比较器。 |
+| 方法 | `UiListDiffPlan<TKey> Plan(IReadOnlyList<TKey> previousKeys, IReadOnlyList<TKey> nextKeys)` | 计算从 `previousKeys` 迁移到 `nextKeys` 的确定性增量更新计划。 返回：包含移除、新增、复用与最小重排步骤的 `UiListDiffPlan<T>`。 |
+
+### `UiListMoveEntry<TKey>` {#type-gframework-game-ui-uilistmoveentry-1}
+
+`public readonly struct UiListMoveEntry<TKey>`
+
+表示列表增量 diff 中因相对顺序变化而需要重新排位移动的复用项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiListMoveEntry(TKey Key, int FromIndex, int ToIndex)` | 表示列表增量 diff 中因相对顺序变化而需要重新排位移动的复用项。 |
+| 属性 | `int FromIndex { get; init; }` | 该项在旧序列中的原始索引。 |
+| 属性 | `int ToIndex { get; init; }` | 该项在目标序列中的目标索引。 |
+| 属性 | `TKey Key { get; init; }` | 项的唯一键。 |
+
+### `UiListRemoveEntry<TKey>` {#type-gframework-game-ui-uilistremoveentry-1}
+
+`public readonly struct UiListRemoveEntry<TKey>`
+
+表示列表增量 diff 中需要卸载或归还对象池的移除项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiListRemoveEntry(TKey Key, int PreviousIndex)` | 表示列表增量 diff 中需要卸载或归还对象池的移除项。 |
+| 属性 | `int PreviousIndex { get; init; }` | 该项在旧序列中的索引位置。 |
+| 属性 | `TKey Key { get; init; }` | 项的唯一键。 |
+
+### `UiListReuseEntry<TKey>` {#type-gframework-game-ui-uilistreuseentry-1}
+
+`public readonly struct UiListReuseEntry<TKey>`
+
+表示列表增量 diff 中保留并复用的既有项及其新旧索引映射。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiListReuseEntry(TKey Key, int PreviousIndex, int NewIndex)` | 表示列表增量 diff 中保留并复用的既有项及其新旧索引映射。 |
+| 属性 | `int NewIndex { get; init; }` | 该项在新序列中的索引位置。 |
+| 属性 | `int PreviousIndex { get; init; }` | 该项在旧序列中的索引位置。 |
+| 属性 | `TKey Key { get; init; }` | 项的唯一键。 |
 
 ### `UiRegistry` {#type-gframework-game-ui-uiregistry}
 

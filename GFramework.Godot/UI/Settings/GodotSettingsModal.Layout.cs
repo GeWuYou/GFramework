@@ -36,9 +36,7 @@ public sealed partial class GodotSettingsModal
             beforeCancel: HandleStackCancel);
 
         var root = Ui.VBox(_spec.RootBoxVariation, expandFill: true).AddTo(_shell.Card);
-        _titleLabel = Ui.Label(_spec.TitleVariation, HorizontalAlignment.Center)
-            .WithName("SettingsTitle")
-            .AddTo(root);
+        BuildHeader(root);
         _spec.HeaderSlotBuilder?.Invoke(root);
 
         _tabBar = new SegmentedChoiceBar(
@@ -47,6 +45,8 @@ public sealed partial class GodotSettingsModal
             .WithName("SettingsTabBarRow")
             .AddTo(root);
 
+        BuildStatusBanner(root);
+
         _bodyPanel = Ui.Panel(_spec.BodyPanelVariation, expandFill: true)
             .WithName("SettingsTabBodyPanel")
             .AddTo(root);
@@ -54,6 +54,63 @@ public sealed partial class GodotSettingsModal
         BuildFooter(root);
         _shell.Scope.OnViewportResized(this, ClampLayoutToViewport);
         AttachAudioIfConfigured();
+    }
+
+    private void BuildHeader(VBoxContainer root)
+    {
+        if (!_spec.ShowHeaderCloseButton)
+        {
+            _titleLabel = Ui.Label(_spec.TitleVariation, HorizontalAlignment.Center)
+                .WithName("SettingsTitle")
+                .AddTo(root);
+            return;
+        }
+
+        var headerRow = new HBoxContainer
+        {
+            Name = "SettingsHeaderRow",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        var balanceSpacer = new Control
+        {
+            Name = "SettingsHeaderSpacer",
+            CustomMinimumSize = new Vector2(36f, 0f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _titleLabel = Ui.Label(_spec.TitleVariation, HorizontalAlignment.Center)
+            .WithName("SettingsTitle");
+        _titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+
+        _headerCloseButton = Ui.Button(
+            _spec.HeaderCloseButtonVariation ?? _spec.SecondaryButtonVariation,
+            minSize: new Vector2(36f, 36f))
+            .WithName("SettingsHeaderCloseButton");
+        _headerCloseButton.Text = _texts.HeaderClose?.Invoke() ?? "×";
+
+        headerRow.AddChild(balanceSpacer);
+        headerRow.AddChild(_titleLabel);
+        headerRow.AddChild(_headerCloseButton);
+        root.AddChild(headerRow);
+    }
+
+    private void BuildStatusBanner(VBoxContainer root)
+    {
+        if (!_spec.ShowStatusBanner)
+        {
+            return;
+        }
+
+        _statusBannerPanel = Ui.Panel(_spec.StatusBannerVariation ?? _spec.BodyPanelVariation)
+            .WithName("SettingsStatusBanner")
+            .AddTo(root);
+        _statusBannerPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _statusBannerPanel.Visible = false;
+
+        _statusBannerLabel = Ui.Label(variation: null, HorizontalAlignment.Left)
+            .WithName("SettingsStatusBannerLabel")
+            .AddTo(_statusBannerPanel);
+        _statusBannerLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _statusBannerLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
     }
 
     private void BuildFooter(VBoxContainer root)
@@ -107,6 +164,11 @@ public sealed partial class GodotSettingsModal
             GodotUiAudioBinder.MarkCustomClick(_closeButton);
         }
 
+        if (_headerCloseButton is not null)
+        {
+            GodotUiAudioBinder.MarkCustomClick(_headerCloseButton);
+        }
+
         GodotUiAudioBinder.AttachTree(this, (cueId, _) => _spec.AudioCuePlayer.PlaySfx(cueId));
     }
 
@@ -127,6 +189,7 @@ public sealed partial class GodotSettingsModal
         _resetAllButton?.Pressed += OnResetAllPressed;
         _revertButton?.Pressed += OnRevertPressed;
         _closeButton?.Pressed += OnClosePressed;
+        _headerCloseButton?.Pressed += OnClosePressed;
         _applyButton?.Pressed += OnApplyPressed;
 
         _resetConfirm.StateChanged += OnResetConfirmStateChanged;
@@ -149,6 +212,7 @@ public sealed partial class GodotSettingsModal
         UnwireButton(_resetAllButton, OnResetAllPressed);
         UnwireButton(_revertButton, OnRevertPressed);
         UnwireButton(_closeButton, OnClosePressed);
+        UnwireButton(_headerCloseButton, OnClosePressed);
         UnwireButton(_applyButton, OnApplyPressed);
 
         _resetConfirm.StateChanged -= OnResetConfirmStateChanged;
@@ -313,10 +377,34 @@ public sealed partial class GodotSettingsModal
             _closeButton.Text = _texts.Close?.Invoke() ?? "Close";
         }
 
+        if (_headerCloseButton is not null && GodotObject.IsInstanceValid(_headerCloseButton))
+        {
+            _headerCloseButton.Text = _texts.HeaderClose?.Invoke() ?? "×";
+            _headerCloseButton.TooltipText = _texts.Close?.Invoke() ?? "Close";
+        }
+
         if (_applyButton is not null && GodotObject.IsInstanceValid(_applyButton))
         {
             _applyButton.Text = _texts.Apply?.Invoke() ?? "Save";
         }
+
+        RefreshStatusBanner();
+    }
+
+    private void RefreshStatusBanner()
+    {
+        if (_statusBannerPanel is null || !GodotObject.IsInstanceValid(_statusBannerPanel) ||
+            _statusBannerLabel is null || !GodotObject.IsInstanceValid(_statusBannerLabel))
+        {
+            return;
+        }
+
+        var effective = !string.IsNullOrWhiteSpace(_statusMessage)
+            ? _statusMessage
+            : _texts.DefaultStatusMessage?.Invoke();
+        var hasMessage = !string.IsNullOrWhiteSpace(effective);
+        _statusBannerLabel.Text = hasMessage ? effective! : string.Empty;
+        _statusBannerPanel.Visible = hasMessage;
     }
 
     private void RefreshResetButtonPresentation()
@@ -368,6 +456,11 @@ public sealed partial class GodotSettingsModal
         if (_closeButton is not null && GodotObject.IsInstanceValid(_closeButton))
         {
             _closeButton.Disabled = busy;
+        }
+
+        if (_headerCloseButton is not null && GodotObject.IsInstanceValid(_headerCloseButton))
+        {
+            _headerCloseButton.Disabled = busy;
         }
 
         _tabBar?.SetAllDisabled(busy);
@@ -430,10 +523,10 @@ public sealed partial class GodotSettingsModal
             var args = _texts.UnsavedConfirmArgs();
             var options = _spec.ConfirmDialogOptionsFactory?.Invoke() ?? new GodotConfirmDialogOptions
             {
-                PanelThemeTypeVariation = _spec.PanelVariation?.ToString(),
-                ConfirmButtonThemeTypeVariation = _spec.PrimaryButtonVariation?.ToString(),
-                SecondaryButtonThemeTypeVariation = _spec.DangerButtonVariation?.ToString(),
-                CancelButtonThemeTypeVariation = _spec.SecondaryButtonVariation?.ToString(),
+                PanelThemeTypeVariationName = _spec.PanelVariation,
+                ConfirmButtonThemeTypeVariationName = _spec.PrimaryButtonVariation,
+                SecondaryButtonThemeTypeVariationName = _spec.DangerButtonVariation,
+                CancelButtonThemeTypeVariationName = _spec.SecondaryButtonVariation,
                 AudioCuePlayer = _spec.AudioCuePlayer,
                 OpenCueId = _spec.ClickCueId,
                 ConfirmCueId = _spec.ClickCueId,
@@ -704,6 +797,78 @@ public sealed partial class GodotSettingsModal
         {
             button.Pressed -= handler;
         }
+    }
+
+    private int ResolveShoulderInputDirection(InputEvent @event)
+    {
+        if (@event.IsEcho())
+        {
+            return 0;
+        }
+
+        var prevAction = ResolveOptionalActionName(_spec.PreviousTabAction, ref _previousTabActionName);
+        var nextAction = ResolveOptionalActionName(_spec.NextTabAction, ref _nextTabActionName);
+
+        var isPrev = (prevAction is not null && @event.IsActionPressed(prevAction)) ||
+                     @event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.LeftShoulder };
+        var isNext = (nextAction is not null && @event.IsActionPressed(nextAction)) ||
+                     @event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.RightShoulder };
+        return ResolveShoulderTabDirection(isPrev, isNext);
+    }
+
+    private static StringName? ResolveOptionalActionName(string? actionName, ref StringName? cache)
+    {
+        if (string.IsNullOrWhiteSpace(actionName))
+        {
+            return null;
+        }
+
+        return cache ??= new StringName(actionName);
+    }
+
+    private bool HasActiveOptionPopupOrRebindListening(out bool isRebindListening)
+    {
+        isRebindListening = false;
+        if (_bodyPanel is null || !GodotObject.IsInstanceValid(_bodyPanel))
+        {
+            return false;
+        }
+
+        var stack = new Stack<Node>();
+        stack.Push(_bodyPanel);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (!GodotObject.IsInstanceValid(current))
+            {
+                continue;
+            }
+
+            if (current is OptionButton option && option.IsVisibleInTree())
+            {
+                var popup = option.GetPopup();
+                if (popup is not null && GodotObject.IsInstanceValid(popup) && popup.Visible)
+                {
+                    return true;
+                }
+            }
+            else if (current is PopupMenu { Visible: true })
+            {
+                return true;
+            }
+            else if (current is GodotRebindRow { IsListening: true })
+            {
+                isRebindListening = true;
+            }
+
+            var childCount = current.GetChildCount();
+            for (var i = 0; i < childCount; i++)
+            {
+                stack.Push(current.GetChild(i));
+            }
+        }
+
+        return false;
     }
 
     private static void AddIfValid(List<Control> list, Control? control)

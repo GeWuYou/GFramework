@@ -3,7 +3,7 @@ title: "Compose a Godot Host"
 description: "Start GFramework services on the Godot main thread, manage graceful shutdown with GodotGameHost, and run isolated acceptance tests."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotDiagnosticsRuntime", "GodotAcceptance", "ModalTightnessAuditOptions", "UiBorderAuditOptions", "FormWidthAuditOptions"]
 difficulty: "intermediate"
 ---
 
@@ -42,6 +42,7 @@ During `_Ready`, `GodotGameHost` automatically:
 - Disables `GetTree().AutoAcceptQuit` and subscribes `GetWindow().CloseRequested` to `RequestQuit`.
 - Applies `GodotThemeSync.ApplyWindowTheme(GetWindow(), Theme, SyncDefaultThemeFallback)` when a `Theme` is assigned, synchronizing `ThemeDB` fallback fonts so `CanvasLayer` overlays and popups keep the project's font instead of falling back to Godot's built-in font.
 - Creates a `SynchronizationContextGameDispatcher` bound to the Godot main thread and a borrowed `GodotUiRoot`, then launches `OnHostStartupAsync(Dispatcher)`.
+- Exposes `ObserveNonFatalUiAction` (sync and async overloads) to observe non-fatal UI callbacks without writing `async void` or triggering fatal host shutdown, and `RegisterOwnedDisposable` / `RegisterOwnedNode` for idempotent reverse-order cleanup during graceful shutdown or `_ExitTree`.
 
 ```csharp
 using System.Threading.Tasks;
@@ -152,7 +153,8 @@ var exitCode = await GodotAcceptance.RunAsync(
     timeout: TimeSpan.FromSeconds(15)).ConfigureAwait(true);
 ```
 
-- **Isolation triggers**: `IsIsolated` becomes `true` automatically when `--smoke`, `--capture`, `--capture-dir`, or any project-specific `additionalFlags` are passed in user arguments.
+- **Isolation triggers & non-throwing parsing**: `IsIsolated` becomes `true` automatically when `--smoke`, `--capture`, `--capture-dir`, or any project-specific `additionalFlags` are passed in user arguments. Use `GodotAcceptance.TryParse(...)` for non-throwing validation with blank-value rejection (unless `AcceptanceFlagSpec.AllowBlankValue = true`) and mutually-exclusive flag groups (`AcceptanceFlagSpec.ExclusiveGroup` or explicit group collections).
+- **4 Runtime UI Audit Option Suites**: Pair `GodotUiReadabilityProbe` (`UiReadabilityOptions.CreateDesktopStandard()` / `CreateCompactViewport()` / `CreateStrictAccessibility()`, including `MinLineHeightRatio`), `ModalTightnessAudit` (`ModalTightnessAuditOptions`), `UiBorderAuditProbe` (`UiBorderAuditOptions` with corner-radius and sibling-overlap checks), and `FormWidthAudit` (`FormWidthAuditOptions` / `FormRowWidthMetrics` with column-alignment drift checks), each with a `FormatDiagnostics(...)` formatter.
 - **Storage & serializer parity**: `CreateStorage()` returns an `InMemoryStorage` when isolated or `GodotFileStorage` in normal runs. Pass the same `ISerializer` (`CreateStorage(serializer)`) whenever settings or typed save repositories perform typed reads/writes.
 - **Audio suppression**: Call `ConfigureAudio(audioService)` before mounting `GodotAudioService` so isolated runs suppress playback cleanly.
 - **Timeouts & rendering**: `RunAsync` records timeouts and unhandled exceptions on `GodotHostLifecycle` and returns the resulting exit code; test delegates must honor the supplied `CancellationToken`. Use `WaitFramesAsync` in headless smoke runs and `CaptureAsync` only in a rendered display environment (such as a virtual framebuffer), where it waits for `RenderingServer.FramePostDraw` and verifies PNG output.
@@ -178,8 +180,9 @@ Continue with the [minimal Godot integration tutorial](../tutorials/godot-integr
 | `GodotRuntimeOptions` | `GFramework.Godot.Host` | Composition root | Declaratively toggles and configures `GodotUiInputBridge` (`WireUiInputBridge`, `UiInputBridge`). |
 | `IGodotUiInputBridgeAccessor` | `GFramework.Godot.Host` | Thread-safe read | Provides typed DI access (`Current`, `IsAttached`) to the runtime-attached `GodotUiInputBridge`. |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot main thread | Static helper; applies window theme and `ThemeDB` fallback font. |
-| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot main thread | Caller disposes storage returned by `CreateStorage(...)`. |
+| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot main thread | Non-throwing `TryParse`, exclusive flag groups, blank-value rejection; caller disposes storage from `CreateStorage(...)`. |
 | `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot main thread | Executes scripted dev probes, captures, UI audits, and state dumps into a `GodotDevScriptReport`. |
+| `ModalTightnessAuditOptions` / `UiBorderAuditOptions` / `FormWidthAuditOptions` / `UiReadabilityOptions` | `GFramework.Godot.Acceptance` | Pure managed / Godot main thread | Preset option suites (`CreateDefault`, `CreateCompactViewport`, `CreateStrict` / `CreateHighDpi` / `CreateStrictAccessibility`) with structured `FormatDiagnostics(...)`. |
 
 ## Next Steps
 

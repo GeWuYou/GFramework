@@ -1,12 +1,13 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.IO;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Storage;
 using GFramework.Godot.Audio;
 using GFramework.Godot.Storage;
-using System.IO;
 
 namespace GFramework.Godot.Acceptance;
 
@@ -22,6 +23,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
 
     private readonly string[] _arguments;
     private readonly AcceptanceFlagSpec[] _registeredSpecs;
+    private Dictionary<string, AcceptanceFlagSpec> _activeSpecLookup;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
     /// <param name="arguments">宿主用户参数。</param>
@@ -45,6 +47,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
         _arguments = (string[])arguments.Clone();
         _registeredSpecs = [.. flagSpecs.Where(static spec => spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))];
         var initialSpecs = BuildSpecLookup(specs: null);
+        _activeSpecLookup = initialSpecs;
         IsIsolated = initialSpecs.Values.Any(spec => spec.TriggersIsolation && Has(spec.Flag));
     }
 
@@ -58,11 +61,90 @@ public sealed class GodotAcceptance : IAcceptanceContext
     public IReadOnlyList<string> Arguments => _arguments;
 
     /// <inheritdoc />
-    public AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs = null)
+    public AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs = null) =>
+        ValidateArguments(specs, exclusiveGroups: null);
+
+    /// <summary>
+    ///     按已声明的标志规格与可选互斥参数组校验当前命令行参数，检测未知标志、重复标志、缺失或空白值、
+    ///     非法孤立位置参数以及互斥参数冲突。
+    /// </summary>
+    /// <param name="specs">宿主声明的附加标志规格集合（内置 <c>--smoke</c>/<c>--capture</c>/<c>--capture-dir</c> 会自动合并）。</param>
+    /// <param name="exclusiveGroups">附加的互斥参数组集合；同一组内最多允许出现一个标志。</param>
+    /// <returns>结构化校验结果。</returns>
+    public AcceptanceValidationResult ValidateArguments(
+        IEnumerable<AcceptanceFlagSpec>? specs,
+        IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)
     {
         var lookup = BuildSpecLookup(specs);
+        Volatile.Write(ref _activeSpecLookup, lookup);
         var errors = new List<string>();
         var seenFlags = new HashSet<string>(StringComparer.Ordinal);
+        var seenOrder = new List<string>();
+
+        ValidateTokens(lookup, seenFlags, seenOrder, errors);
+        ValidateExclusiveGroups(lookup, exclusiveGroups, seenFlags, seenOrder, errors);
+
+        return new AcceptanceValidationResult(errors.Count == 0, errors);
+    }
+
+    /// <summary>
+    ///     无异常解析并校验验收命令行参数；参数数组为 <see langword="null" /> 或存在未知标志、缺失/空白参数值、重复标志或互斥冲突时返回
+    ///     <see langword="false" /> 并通过 <paramref name="validation" /> 输出完整诊断错误。
+    /// </summary>
+    /// <param name="arguments">宿主用户命令行参数数组。</param>
+    /// <param name="acceptance">校验通过时输出已构造的 <see cref="GodotAcceptance" /> 实例；失败时为 <see langword="null" />。</param>
+    /// <param name="validation">命令行参数校验结果。</param>
+    /// <returns>全部参数合法时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    public static bool TryParse(
+        string[]? arguments,
+        out GodotAcceptance? acceptance,
+        out AcceptanceValidationResult validation) =>
+        TryParse(arguments, flagSpecs: null, out acceptance, out validation, exclusiveGroups: null);
+
+    /// <summary>
+    ///     使用自定义标志规格与可选互斥参数组无异常解析并校验验收命令行参数。
+    /// </summary>
+    /// <param name="arguments">宿主用户命令行参数数组。</param>
+    /// <param name="flagSpecs">除内置验收标志外附加的验收标志规格集合。</param>
+    /// <param name="acceptance">校验通过时输出已构造的 <see cref="GodotAcceptance" /> 实例；失败时为 <see langword="null" />。</param>
+    /// <param name="validation">命令行参数校验结果。</param>
+    /// <param name="exclusiveGroups">附加的互斥参数组集合；同一组内最多允许出现一个标志。</param>
+    /// <returns>全部参数合法时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    public static bool TryParse(
+        string[]? arguments,
+        IEnumerable<AcceptanceFlagSpec>? flagSpecs,
+        out GodotAcceptance? acceptance,
+        out AcceptanceValidationResult validation,
+        IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups = null)
+    {
+        if (arguments is null)
+        {
+            acceptance = null;
+            validation = new AcceptanceValidationResult(
+                IsValid: false,
+                ["Acceptance arguments array must not be null."]);
+            return false;
+        }
+
+        var normalizedSpecs = flagSpecs is null ? [] : flagSpecs.ToArray();
+        var candidate = new GodotAcceptance(arguments, normalizedSpecs);
+        validation = candidate.ValidateArguments(normalizedSpecs, exclusiveGroups);
+        if (validation.IsValid)
+        {
+            acceptance = candidate;
+            return true;
+        }
+
+        acceptance = null;
+        return false;
+    }
+
+    private void ValidateTokens(
+        Dictionary<string, AcceptanceFlagSpec> lookup,
+        HashSet<string> seenFlags,
+        List<string> seenOrder,
+        List<string> errors)
+    {
         for (var i = 0; i < _arguments.Length; i++)
         {
             var token = _arguments[i];
@@ -87,21 +169,141 @@ public sealed class GodotAcceptance : IAcceptanceContext
             {
                 errors.Add($"Duplicate acceptance flag '{token}'.");
             }
+            else
+            {
+                seenOrder.Add(token);
+            }
 
             if (spec.RequiresValue)
             {
-                if (i + 1 >= _arguments.Length || _arguments[i + 1].StartsWith("--", StringComparison.Ordinal))
-                {
-                    errors.Add($"Flag '{token}' requires a value.");
-                }
-                else
-                {
-                    i++;
-                }
+                ValidateRequiredValue(token, spec, ref i, errors);
             }
         }
+    }
 
-        return new AcceptanceValidationResult(errors.Count == 0, errors);
+    private void ValidateRequiredValue(
+        string flag,
+        AcceptanceFlagSpec spec,
+        ref int index,
+        List<string> errors)
+    {
+        if (index + 1 >= _arguments.Length)
+        {
+            errors.Add($"Flag '{flag}' requires a value.");
+            return;
+        }
+
+        var next = _arguments[index + 1];
+        if (next is not null && next.StartsWith("--", StringComparison.Ordinal))
+        {
+            errors.Add($"Flag '{flag}' requires a value.");
+            return;
+        }
+
+        index++;
+        if (!spec.AllowBlankValue && string.IsNullOrWhiteSpace(next))
+        {
+            errors.Add($"Flag '{flag}' requires a non-blank value.");
+        }
+    }
+
+    private static void ValidateExclusiveGroups(
+        Dictionary<string, AcceptanceFlagSpec> lookup,
+        IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups,
+        HashSet<string> seenFlags,
+        List<string> seenOrder,
+        List<string> errors)
+    {
+        var allGroups = CollectExclusiveGroups(lookup, exclusiveGroups);
+        for (var g = 0; g < allGroups.Count; g++)
+        {
+            var (groupName, groupFlags) = allGroups[g];
+            if (groupFlags.Count < 2)
+            {
+                continue;
+            }
+
+            var matched = new List<string>();
+            for (var i = 0; i < seenOrder.Count; i++)
+            {
+                if (seenFlags.Contains(seenOrder[i]) && groupFlags.Contains(seenOrder[i]))
+                {
+                    matched.Add(seenOrder[i]);
+                }
+            }
+
+            if (matched.Count > 1)
+            {
+                var formatted = string.Join(", ", matched.Select(static f => $"'{f}'"));
+                errors.Add($"Mutually exclusive flags {formatted} (group '{groupName}') cannot be combined.");
+            }
+        }
+    }
+
+    private static List<(string Name, HashSet<string> Flags)> CollectExclusiveGroups(
+        Dictionary<string, AcceptanceFlagSpec> lookup,
+        IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)
+    {
+        var namedGroups = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var spec in lookup.Values)
+        {
+            if (string.IsNullOrWhiteSpace(spec.ExclusiveGroup))
+            {
+                continue;
+            }
+
+            var groupName = spec.ExclusiveGroup.Trim();
+            if (!namedGroups.TryGetValue(groupName, out var flags))
+            {
+                flags = new HashSet<string>(StringComparer.Ordinal);
+                namedGroups[groupName] = flags;
+            }
+
+            flags.Add(spec.Flag);
+        }
+
+        var allGroups = new List<(string Name, HashSet<string> Flags)>(namedGroups.Count);
+        foreach (var (name, flags) in namedGroups)
+        {
+            allGroups.Add((name, flags));
+        }
+
+        AppendExplicitExclusiveGroups(exclusiveGroups, allGroups);
+        return allGroups;
+    }
+
+    private static void AppendExplicitExclusiveGroups(
+        IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups,
+        List<(string Name, HashSet<string> Flags)> allGroups)
+    {
+        if (exclusiveGroups is null)
+        {
+            return;
+        }
+
+        var autoIndex = 0;
+        foreach (var group in exclusiveGroups)
+        {
+            if (group is null)
+            {
+                continue;
+            }
+
+            autoIndex++;
+            var flags = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var flag in group)
+            {
+                if (!string.IsNullOrWhiteSpace(flag))
+                {
+                    flags.Add(flag.Trim());
+                }
+            }
+
+            if (flags.Count > 1)
+            {
+                allGroups.Add((string.Create(CultureInfo.InvariantCulture, $"exclusive#{autoIndex}"), flags));
+            }
+        }
     }
 
     private Dictionary<string, AcceptanceFlagSpec> BuildSpecLookup(IEnumerable<AcceptanceFlagSpec>? specs)
@@ -139,6 +341,10 @@ public sealed class GodotAcceptance : IAcceptanceContext
             {
                 RequiresValue = existing.RequiresValue || spec.RequiresValue,
                 TriggersIsolation = existing.TriggersIsolation || spec.TriggersIsolation,
+                ExclusiveGroup = !string.IsNullOrWhiteSpace(spec.ExclusiveGroup)
+                    ? spec.ExclusiveGroup
+                    : existing.ExclusiveGroup,
+                AllowBlankValue = existing.AllowBlankValue || spec.AllowBlankValue,
             };
             return;
         }
@@ -166,14 +372,33 @@ public sealed class GodotAcceptance : IAcceptanceContext
     /// <returns>按大小写精确匹配的结果。</returns>
     public bool Has(string flag) => Array.IndexOf(_arguments, flag) >= 0;
 
-    /// <summary>读取紧邻参数的值，缺少值返回空。</summary>
+    /// <summary>读取紧邻参数的值，缺少值或值为空白（除非标志显式允许空白值）时返回 <see langword="null" />。</summary>
     /// <param name="flag">完整参数名。</param>
-    /// <returns>首个匹配后的值，缺失时为空。</returns>
+    /// <returns>首个匹配后的值，缺失或为空白时返回 <see langword="null" />。</returns>
     public string? Value(string flag)
     {
+        if (string.IsNullOrWhiteSpace(flag))
+        {
+            return null;
+        }
+
         var index = Array.IndexOf(_arguments, flag) + 1;
-        return index > 0 && index < _arguments.Length && !_arguments[index].StartsWith("--", StringComparison.Ordinal)
-            ? _arguments[index] : null;
+        if (index <= 0 || index >= _arguments.Length)
+        {
+            return null;
+        }
+
+        var candidate = _arguments[index];
+        if (candidate is null || candidate.StartsWith("--", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var lookup = Volatile.Read(ref _activeSpecLookup);
+        var allowBlank = lookup.TryGetValue(flag, out var spec) && spec.AllowBlankValue;
+        return !allowBlank && string.IsNullOrWhiteSpace(candidate)
+            ? null
+            : candidate;
     }
 
     /// <summary>创建当前模式的存储，调用者负责回收。</summary>

@@ -72,10 +72,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             Text = title,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
-        if (!string.IsNullOrWhiteSpace(_options.SectionHeaderVariation))
-        {
-            label.ThemeTypeVariation = _options.SectionHeaderVariation;
-        }
+        ApplyThemeVariation(label, _options.SectionHeaderVariation, _options.SectionHeaderVariationName);
 
         return label;
     }
@@ -238,10 +235,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             VerticalAlignment = VerticalAlignment.Center,
             TooltipText = tooltip ?? string.Empty,
         };
-        if (!string.IsNullOrWhiteSpace(_options.RowLabelVariation))
-        {
-            titleLabel.ThemeTypeVariation = _options.RowLabelVariation;
-        }
+        ApplyThemeVariation(titleLabel, _options.RowLabelVariation, _options.RowLabelVariationName);
 
         row.AddChild(titleLabel);
         row.AddChild(editorControl);
@@ -294,10 +288,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
             VerticalAlignment = VerticalAlignment.Center,
             TooltipText = tooltip ?? string.Empty,
         };
-        if (!string.IsNullOrWhiteSpace(_options.RowLabelVariation))
-        {
-            titleLabel.ThemeTypeVariation = _options.RowLabelVariation;
-        }
+        ApplyThemeVariation(titleLabel, _options.RowLabelVariation, _options.RowLabelVariationName);
 
         Label? subtitleLabel = null;
         if (string.IsNullOrWhiteSpace(subtitle))
@@ -313,7 +304,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             };
-            labelColumn.AddThemeConstantOverride("separation", 2);
+            ApplyLabelColumnStyle(labelColumn);
             subtitleLabel = new Label
             {
                 Text = subtitle,
@@ -321,10 +312,7 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 TooltipText = tooltip ?? string.Empty,
             };
-            if (!string.IsNullOrWhiteSpace(_options.SubtitleLabelVariation))
-            {
-                subtitleLabel.ThemeTypeVariation = _options.SubtitleLabelVariation;
-            }
+            ApplyThemeVariation(subtitleLabel, _options.SubtitleLabelVariation, _options.SubtitleLabelVariationName);
 
             labelColumn.AddChild(titleLabel);
             labelColumn.AddChild(subtitleLabel);
@@ -511,12 +499,37 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
         return option;
     }
 
+    /// <summary>
+    ///     判定副标题标签列容器是否应回退写入内联 <c>separation=2</c> 常量覆写（纯托管可测试辅助）：
+    ///     仅当配置了标签列容器变体（<see cref="SettingsRowFactoryOptions.LabelColumnVariation" /> 或
+    ///     <see cref="SettingsRowFactoryOptions.LabelColumnVariationName" />）时跳过内联覆写，
+    ///     保持仅配置 <see cref="SettingsRowFactoryOptions.SubtitleLabelVariation" /> 时的 v5.x 布局兼容。
+    /// </summary>
+    /// <param name="labelColumnVariation">标签列容器字符串变体名称。</param>
+    /// <param name="hasLabelColumnVariationName">是否配置了非空标签列容器 <see cref="StringName" /> 变体。</param>
+    /// <returns>未配置标签列容器变体、需要应用默认内联 <c>separation=2</c> 时返回 <see langword="true" />。</returns>
+    internal static bool ShouldApplyInlineSubtitleSeparation(
+        string? labelColumnVariation,
+        bool hasLabelColumnVariationName) =>
+        !hasLabelColumnVariationName &&
+        string.IsNullOrWhiteSpace(labelColumnVariation);
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
+    private void ApplyLabelColumnStyle(VBoxContainer labelColumn)
+    {
+        var hasColumnName = HasNonEmptyStringName(_options.LabelColumnVariationName);
+        ApplyThemeVariation(labelColumn, _options.LabelColumnVariation, _options.LabelColumnVariationName);
+        if (ShouldApplyInlineSubtitleSeparation(_options.LabelColumnVariation, hasColumnName))
+        {
+            labelColumn.AddThemeConstantOverride("separation", 2);
+        }
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
     private void ApplyRowContainerStyle(HBoxContainer row)
     {
-        if (!string.IsNullOrWhiteSpace(_options.RowContainerVariation))
+        if (ApplyThemeVariation(row, _options.RowContainerVariation, _options.RowContainerVariationName))
         {
-            row.ThemeTypeVariation = _options.RowContainerVariation;
             return;
         }
 
@@ -526,12 +539,33 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
     private void ApplyEditorContainerStyle(HBoxContainer editorBox)
     {
-        if (!string.IsNullOrWhiteSpace(_options.EditorContainerVariation))
+        if (ApplyThemeVariation(editorBox, _options.EditorContainerVariation, _options.EditorContainerVariationName))
         {
-            editorBox.ThemeTypeVariation = _options.EditorContainerVariation;
             return;
         }
 
         editorBox.AddThemeConstantOverride("separation", Math.Max(4, _options.RowSeparation / 2));
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live Godot StringName native state.")]
+    private static bool HasNonEmptyStringName(StringName? variationName) =>
+        variationName is not null && !variationName.IsEmpty;
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control ThemeTypeVariation.")]
+    private static bool ApplyThemeVariation(Control control, string? textVariation, StringName? nameVariation)
+    {
+        if (HasNonEmptyStringName(nameVariation))
+        {
+            control.ThemeTypeVariation = nameVariation!;
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(textVariation))
+        {
+            control.ThemeTypeVariation = textVariation;
+            return true;
+        }
+
+        return false;
     }
 }

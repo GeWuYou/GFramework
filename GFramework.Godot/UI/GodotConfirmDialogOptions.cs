@@ -98,6 +98,55 @@ public sealed class GodotConfirmDialogOptions
         set;
     }
 
+    /// <summary>获取或设置对话框面板的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="PanelThemeTypeVariation" />）。</summary>
+    public StringName? PanelThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="TitleThemeTypeVariation" />）。</summary>
+    public StringName? TitleThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置正文标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="MessageThemeTypeVariation" />）。</summary>
+    public StringName? MessageThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置普通确认按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ConfirmButtonThemeTypeVariation" />）。</summary>
+    public StringName? ConfirmButtonThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置危险确认按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="DestructiveButtonThemeTypeVariation" />）。</summary>
+    public StringName? DestructiveButtonThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置取消按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="CancelButtonThemeTypeVariation" />）。</summary>
+    public StringName? CancelButtonThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置三态对话框次级操作按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="SecondaryButtonThemeTypeVariation" />）。</summary>
+    public StringName? SecondaryButtonThemeTypeVariationName
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取或设置通过 <see cref="GodotConfirmDialog.ShowStandaloneAsync" /> 弹出时的独立 <see cref="CanvasLayer.Layer" />（默认 <c>100</c>）。</summary>
     public int StandaloneLayer { get; set; } = 100;
 
@@ -147,12 +196,51 @@ public sealed class GodotConfirmDialogOptions
         DestructiveButtonThemeTypeVariation = DestructiveButtonThemeTypeVariation,
         CancelButtonThemeTypeVariation = CancelButtonThemeTypeVariation,
         SecondaryButtonThemeTypeVariation = SecondaryButtonThemeTypeVariation,
+        PanelThemeTypeVariationName = PanelThemeTypeVariationName,
+        TitleThemeTypeVariationName = TitleThemeTypeVariationName,
+        MessageThemeTypeVariationName = MessageThemeTypeVariationName,
+        ConfirmButtonThemeTypeVariationName = ConfirmButtonThemeTypeVariationName,
+        DestructiveButtonThemeTypeVariationName = DestructiveButtonThemeTypeVariationName,
+        CancelButtonThemeTypeVariationName = CancelButtonThemeTypeVariationName,
+        SecondaryButtonThemeTypeVariationName = SecondaryButtonThemeTypeVariationName,
         StandaloneLayer = StandaloneLayer,
         StandaloneScrimColor = StandaloneScrimColor,
         DismissOnScrimClick = DismissOnScrimClick,
         CustomizeControls = CustomizeControls,
         CustomizeDialogControls = CustomizeDialogControls,
     };
+
+    /// <summary>
+    ///     创建当前选项的浅拷贝并应用非空强类型 <see cref="StringName" /> 主题变体（如源生成的 <c>ThemeVariations.*</c>），
+    ///     不修改原实例与全局默认预设。
+    /// </summary>
+    /// <param name="panel">可选面板主题变体。</param>
+    /// <param name="title">可选标题标签主题变体。</param>
+    /// <param name="message">可选正文标签主题变体。</param>
+    /// <param name="confirmButton">可选普通确认按钮主题变体。</param>
+    /// <param name="destructiveButton">可选危险确认按钮主题变体。</param>
+    /// <param name="cancelButton">可选取消按钮主题变体。</param>
+    /// <param name="secondaryButton">可选次级按钮主题变体。</param>
+    /// <returns>应用了指定主题变体的新 <see cref="GodotConfirmDialogOptions" /> 实例。</returns>
+    public GodotConfirmDialogOptions WithThemeVariations(
+        StringName? panel = null,
+        StringName? title = null,
+        StringName? message = null,
+        StringName? confirmButton = null,
+        StringName? destructiveButton = null,
+        StringName? cancelButton = null,
+        StringName? secondaryButton = null)
+    {
+        var copy = Clone();
+        copy.PanelThemeTypeVariationName = panel ?? copy.PanelThemeTypeVariationName;
+        copy.TitleThemeTypeVariationName = title ?? copy.TitleThemeTypeVariationName;
+        copy.MessageThemeTypeVariationName = message ?? copy.MessageThemeTypeVariationName;
+        copy.ConfirmButtonThemeTypeVariationName = confirmButton ?? copy.ConfirmButtonThemeTypeVariationName;
+        copy.DestructiveButtonThemeTypeVariationName = destructiveButton ?? copy.DestructiveButtonThemeTypeVariationName;
+        copy.CancelButtonThemeTypeVariationName = cancelButton ?? copy.CancelButtonThemeTypeVariationName;
+        copy.SecondaryButtonThemeTypeVariationName = secondaryButton ?? copy.SecondaryButtonThemeTypeVariationName;
+        return copy;
+    }
 
     /// <summary>
     ///     基于指定 <see cref="GodotThemeTokens" /> 构造可复用的确认对话框默认选项预设。

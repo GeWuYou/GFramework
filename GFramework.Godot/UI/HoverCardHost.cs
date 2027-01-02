@@ -41,13 +41,6 @@ public sealed partial class HoverCardHost : GodotAnchoredPopover
     /// <summary>获取内部纯托管延迟显示状态机。</summary>
     public HoverCardDelayController DelayController => _controller;
 
-    /// <summary>获取或设置可选的 HUD 避让矩形注册表；非空时在即时与延迟布局完成后自动避开已注册 HUD 区域。</summary>
-    public HudAvoidRectRegistry? AvoidRegistry
-    {
-        get;
-        set;
-    }
-
     /// <inheritdoc />
     public override void _EnterTree()
     {
@@ -109,9 +102,6 @@ public sealed partial class HoverCardHost : GodotAnchoredPopover
         Dismiss();
     }
 
-    /// <inheritdoc />
-    protected override void OnAfterAnchoredLayout() => ApplyHudAvoidanceIfConfigured();
-
     private void EnsureHostSignalsWired()
     {
         if (_hostSignalsWired)
@@ -163,34 +153,6 @@ public sealed partial class HoverCardHost : GodotAnchoredPopover
 
         binding.Populate();
         ShowAnchoredTo(binding.Anchor);
-    }
-
-    private void ApplyHudAvoidanceIfConfigured()
-    {
-        if (AvoidRegistry is null || !Visible || !IsInsideTree())
-        {
-            return;
-        }
-
-        var viewportRect = GodotUiLayoutMeasure.ResolveLogicalViewportRect(this);
-        var safeMargin = float.IsFinite(ViewportMargin) ? MathF.Max(0f, ViewportMargin) : 8f;
-        var effectiveViewport = viewportRect;
-        if (ViewportInsets is { } insets)
-        {
-            var extraLeft = MathF.Max(0f, insets.Left - safeMargin);
-            var extraTop = MathF.Max(0f, insets.Top - safeMargin);
-            var extraRight = MathF.Max(0f, insets.Right - safeMargin);
-            var extraBottom = MathF.Max(0f, insets.Bottom - safeMargin);
-            effectiveViewport = new Rect2(
-                viewportRect.Position + new Vector2(extraLeft, extraTop),
-                new Vector2(
-                    MathF.Max(0f, viewportRect.Size.X - extraLeft - extraRight),
-                    MathF.Max(0f, viewportRect.Size.Y - extraTop - extraBottom)));
-        }
-
-        var current = new Rect2(Position, Size);
-        var avoided = AvoidRegistry.ResolveAvoidedRect(current, effectiveViewport, safeMargin);
-        Position = avoided.Position;
     }
 
     private sealed record TriggerBinding(Control Anchor, Action Populate);

@@ -91,13 +91,13 @@ public partial class GodotRebindRow : VBoxContainer
         _options = options ?? new GodotRebindRowOptions();
 
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        if (ShouldApplyInlineSeparation(_options.ThemeTypeVariation))
+        if (ShouldApplyInlineSeparation(_options.ThemeTypeVariation, HasNonEmptyStringName(_options.ThemeTypeVariationName)))
         {
             AddThemeConstantOverride("separation", 6);
         }
         else
         {
-            ThemeTypeVariation = _options.ThemeTypeVariation!;
+            ApplyVariationAndName(this, _options.ThemeTypeVariation, _options.ThemeTypeVariationName, nodeName: null);
         }
 
         var (mainRow, actionLabel, bindingButton, resetButton) = BuildMainRow(displayLabel);
@@ -467,7 +467,14 @@ public partial class GodotRebindRow : VBoxContainer
     /// <param name="containerVariation">容器主题变体名称。</param>
     /// <returns>未配置变体需要写入默认内联间距时返回 <see langword="true" />。</returns>
     internal static bool ShouldApplyInlineSeparation(string? containerVariation) =>
-        string.IsNullOrWhiteSpace(containerVariation);
+        ShouldApplyInlineSeparation(containerVariation, hasContainerVariationName: false);
+
+    /// <summary>判定容器未配置字符串或强类型 <see cref="StringName" /> 主题变体时是否应回退写入默认内联 <c>separation</c> 常量覆写（纯托管可测试辅助）。</summary>
+    /// <param name="containerVariation">容器字符串主题变体名称。</param>
+    /// <param name="hasContainerVariationName">是否配置了非空 <see cref="StringName" /> 主题变体。</param>
+    /// <returns>均未配置变体、需要写入默认内联间距时返回 <see langword="true" />。</returns>
+    internal static bool ShouldApplyInlineSeparation(string? containerVariation, bool hasContainerVariationName) =>
+        !hasContainerVariationName && string.IsNullOrWhiteSpace(containerVariation);
 
     /// <summary>解析当前监听状态对应的绑定按钮主题变体名称（纯托管可测试辅助）。</summary>
     /// <param name="isListening">是否处于监听输入状态。</param>
@@ -618,13 +625,13 @@ public partial class GodotRebindRow : VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        if (ShouldApplyInlineSeparation(_options.MainRowThemeTypeVariation))
+        if (ShouldApplyInlineSeparation(_options.MainRowThemeTypeVariation, HasNonEmptyStringName(_options.MainRowThemeTypeVariationName)))
         {
             mainRow.AddThemeConstantOverride("separation", 10);
         }
         else
         {
-            mainRow.ThemeTypeVariation = _options.MainRowThemeTypeVariation!;
+            ApplyVariationAndName(mainRow, _options.MainRowThemeTypeVariation, _options.MainRowThemeTypeVariationName, nodeName: null);
         }
 
         var actionLabel = new Label
@@ -633,13 +640,21 @@ public partial class GodotRebindRow : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        ApplyVariationAndName(actionLabel, _options.ActionLabelThemeTypeVariation, _options.ActionLabelName);
+        ApplyVariationAndName(
+            actionLabel,
+            _options.ActionLabelThemeTypeVariation,
+            _options.ActionLabelThemeTypeVariationName,
+            _options.ActionLabelName);
 
         var bindingButton = new Button
         {
             CustomMinimumSize = _options.BindingButtonMinSize ?? new Vector2(160f, 0f),
         };
-        ApplyVariationAndName(bindingButton, _options.BindingButtonThemeTypeVariation, _options.BindingButtonName);
+        ApplyVariationAndName(
+            bindingButton,
+            _options.BindingButtonThemeTypeVariation,
+            _options.BindingButtonThemeTypeVariationName,
+            _options.BindingButtonName);
         bindingButton.Pressed += OnBindingButtonPressed;
 
         var resetButton = new Button
@@ -651,7 +666,11 @@ public partial class GodotRebindRow : VBoxContainer
             resetButton.CustomMinimumSize = resetMinSize;
         }
 
-        ApplyVariationAndName(resetButton, _options.ResetButtonThemeTypeVariation, _options.ResetButtonName);
+        ApplyVariationAndName(
+            resetButton,
+            _options.ResetButtonThemeTypeVariation,
+            _options.ResetButtonThemeTypeVariationName,
+            _options.ResetButtonName);
         resetButton.Pressed += ResetToDefault;
 
         mainRow.AddChild(actionLabel);
@@ -668,13 +687,13 @@ public partial class GodotRebindRow : VBoxContainer
             Visible = false,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        if (ShouldApplyInlineSeparation(_options.ConflictBarThemeTypeVariation))
+        if (ShouldApplyInlineSeparation(_options.ConflictBarThemeTypeVariation, HasNonEmptyStringName(_options.ConflictBarThemeTypeVariationName)))
         {
             bar.AddThemeConstantOverride("separation", 8);
         }
         else
         {
-            bar.ThemeTypeVariation = _options.ConflictBarThemeTypeVariation!;
+            ApplyVariationAndName(bar, _options.ConflictBarThemeTypeVariation, _options.ConflictBarThemeTypeVariationName, nodeName: null);
         }
 
         var label = new Label
@@ -682,20 +701,20 @@ public partial class GodotRebindRow : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
-        ApplyVariationAndName(label, _options.ConflictLabelThemeTypeVariation, nodeName: null);
+        ApplyVariationAndName(label, _options.ConflictLabelThemeTypeVariation, _options.ConflictLabelThemeTypeVariationName, nodeName: null);
 
         var confirmButton = new Button
         {
             Text = _options.SwapConfirmText,
         };
-        ApplyVariationAndName(confirmButton, _options.ConfirmButtonThemeTypeVariation, nodeName: null);
+        ApplyVariationAndName(confirmButton, _options.ConfirmButtonThemeTypeVariation, _options.ConfirmButtonThemeTypeVariationName, nodeName: null);
         confirmButton.Pressed += ConfirmConflictSwap;
 
         var cancelButton = new Button
         {
             Text = _options.CancelText,
         };
-        ApplyVariationAndName(cancelButton, _options.CancelButtonThemeTypeVariation, nodeName: null);
+        ApplyVariationAndName(cancelButton, _options.CancelButtonThemeTypeVariation, _options.CancelButtonThemeTypeVariationName, nodeName: null);
         cancelButton.Pressed += CancelConflict;
 
         bar.AddChild(label);
@@ -709,13 +728,19 @@ public partial class GodotRebindRow : VBoxContainer
     {
         var current = _bindingButton.ThemeTypeVariation;
         var currentName = current is not null && !current.IsEmpty ? current.ToString() : null;
+        var configuredNormal = ResolveVariationText(
+            _options.BindingButtonThemeTypeVariation,
+            _options.BindingButtonThemeTypeVariationName);
+        var configuredListening = ResolveVariationText(
+            _options.ListeningThemeTypeVariation,
+            _options.ListeningThemeTypeVariationName);
         var (nextApplied, nextCaptured, targetVariation) = ComputeListeningVariationTransition(
             isListening,
             _isListeningVariationApplied,
             currentName,
             _capturedNormalBindingVariation,
-            _options.BindingButtonThemeTypeVariation,
-            _options.ListeningThemeTypeVariation);
+            configuredNormal,
+            configuredListening);
 
         _isListeningVariationApplied = nextApplied;
         _capturedNormalBindingVariation = nextCaptured;
@@ -729,9 +754,19 @@ public partial class GodotRebindRow : VBoxContainer
             : targetVariation;
     }
 
-    private static void ApplyVariationAndName(Control control, string? variation, string? nodeName)
+    private static bool HasNonEmptyStringName(StringName? variationName) =>
+        variationName is not null && !variationName.IsEmpty;
+
+    private static string? ResolveVariationText(string? textVariation, StringName? nameVariation) =>
+        HasNonEmptyStringName(nameVariation) ? nameVariation!.ToString() : textVariation;
+
+    private static void ApplyVariationAndName(Control control, string? variation, StringName? variationName, string? nodeName)
     {
-        if (!string.IsNullOrWhiteSpace(variation))
+        if (HasNonEmptyStringName(variationName))
+        {
+            control.ThemeTypeVariation = variationName!;
+        }
+        else if (!string.IsNullOrWhiteSpace(variation))
         {
             control.ThemeTypeVariation = variation;
         }

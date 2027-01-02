@@ -198,6 +198,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
     /// <inheritdoc />
     public override void _ExitTree()
     {
+        ReleaseOwnedResources();
         DetachHostSubscriptions();
     }
 
@@ -414,20 +415,57 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
         }
     }
 
-    private async Task PerformShutdownAsync()
+    private Task PerformShutdownAsync()
     {
+        return RunShutdownCoreAsync(
+            Lifecycle,
+            OnHostShutdownAsync,
+            () => GodotObject.IsInstanceValid(UiRoot) ? DetachUiRootAsync() : Task.CompletedTask,
+            ReleaseOwnedResources,
+            DetachHostSubscriptions);
+    }
+
+    /// <summary>
+    ///     纯托管可测试的停机核心：在释放自有资源（如诊断运行时）与退订宿主事件之前，
+    ///     先将停机钩子或 UI 回收抛出的异常交给 <see cref="GodotHostLifecycle.ObserveAsync" />，
+    ///     确保故障观测者可先记录崩溃且避免误标正常退出。
+    /// </summary>
+    internal static async Task RunShutdownCoreAsync(
+        GodotHostLifecycle lifecycle,
+        Func<Task> onHostShutdownAsync,
+        Func<Task> detachUiRootAsync,
+        Action releaseOwnedResources,
+        Action detachHostSubscriptions)
+    {
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        ArgumentNullException.ThrowIfNull(onHostShutdownAsync);
+        ArgumentNullException.ThrowIfNull(detachUiRootAsync);
+        ArgumentNullException.ThrowIfNull(releaseOwnedResources);
+        ArgumentNullException.ThrowIfNull(detachHostSubscriptions);
+
         try
         {
-            await OnHostShutdownAsync().ConfigureAwait(true);
+            await onHostShutdownAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            await lifecycle.ObserveAsync(() => Task.FromException(ex)).ConfigureAwait(true);
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(UiRoot))
+            try
             {
-                await DetachUiRootAsync().ConfigureAwait(true);
+                await detachUiRootAsync().ConfigureAwait(true);
             }
-
-            DetachHostSubscriptions();
+            catch (Exception ex)
+            {
+                await lifecycle.ObserveAsync(() => Task.FromException(ex)).ConfigureAwait(true);
+            }
+            finally
+            {
+                releaseOwnedResources();
+                detachHostSubscriptions();
+            }
         }
     }
 

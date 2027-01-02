@@ -72,6 +72,15 @@ public partial class GodotTooltipOverlay : CanvasLayer
     /// <summary>获取或设置提示框与锚点控件之间的间距（像素，默认 <c>6f</c>）。</summary>
     public float AnchorGap { get; set; } = 6f;
 
+    /// <summary>
+    ///     获取或设置可选的 HUD 避让矩形注册表；非空时在提示框完成整像素定位后自动避开已注册的常驻 HUD 区域（默认 <see langword="null" />）。
+    /// </summary>
+    public HudAvoidRectRegistry? AvoidRegistry
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取或设置面板主题类型变体名称。</summary>
     public string? PanelThemeTypeVariation
     {
@@ -1113,14 +1122,48 @@ public partial class GodotTooltipOverlay : CanvasLayer
             viewportRect = GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, new Vector2(1280f, 720f));
         }
 
-        var placed = TooltipHoverStateMachine.ComputeSnappedRect(
+        var placed = ComputePlacedRect(
             StateMachine.ActiveAnchor,
             contentSize,
             viewportRect,
             ViewportMargin,
-            AnchorGap);
+            AnchorGap,
+            AvoidRegistry);
         _panel.Position = placed.Position;
         _panel.Size = placed.Size;
+    }
+
+    /// <summary>
+    ///     计算提示框经过视口整像素对齐与可选 <see cref="HudAvoidRectRegistry" /> HUD 避让后的最终矩形（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="anchorRect">锚点控件全局矩形。</param>
+    /// <param name="contentSize">提示框测量尺寸。</param>
+    /// <param name="viewportRect">逻辑视口矩形。</param>
+    /// <param name="viewportMargin">距视口边缘的安全留白（像素）。</param>
+    /// <param name="anchorGap">与锚点之间的间距（像素）。</param>
+    /// <param name="avoidRegistry">可选 HUD 避让矩形注册表；为空时直接返回整像素对齐结果。</param>
+    /// <returns>最终应应用的提示框全局矩形。</returns>
+    internal static Rect2 ComputePlacedRect(
+        Rect2 anchorRect,
+        Vector2 contentSize,
+        Rect2 viewportRect,
+        float viewportMargin,
+        float anchorGap,
+        HudAvoidRectRegistry? avoidRegistry)
+    {
+        var placed = TooltipHoverStateMachine.ComputeSnappedRect(
+            anchorRect,
+            contentSize,
+            viewportRect,
+            viewportMargin,
+            anchorGap);
+        if (avoidRegistry is null)
+        {
+            return placed;
+        }
+
+        var safeMargin = float.IsFinite(viewportMargin) ? MathF.Max(0f, viewportMargin) : 8f;
+        return avoidRegistry.ResolveAvoidedRect(placed, viewportRect, safeMargin);
     }
 
     /// <summary>记录自动悬停轮询最近一次派发的提示目标与内容快照，用于跨帧变更去重。</summary>

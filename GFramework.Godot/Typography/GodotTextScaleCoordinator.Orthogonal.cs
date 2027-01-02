@@ -121,6 +121,41 @@ public sealed class GodotTextScaleCoordinator<TSizeTier, TFontRole, TPreset>(
         _inner.ApplyWithFontProvider(control, baseFontSize, fontProvider: () => _fontRoleResolver?.Invoke(fontRole), minSize, maxSize);
     }
 
+    /// <summary>为单个控件记录 1.0x 基准像素字号并随全局缩放系数自动同步（弱引用追踪，不泄漏已释放控件）。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void ApplyBaseSize(
+        Control control,
+        int baseFontSize,
+        int minSize = 10,
+        int maxSize = 96) =>
+        _inner.ApplyBaseSize(control, baseFontSize, minSize, maxSize);
+
+    /// <summary>为单个控件记录 1.0x 基准像素字号与正交字体角色，并随全局缩放系数自动同步。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="fontRole">字体家族角色。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void ApplyBaseSize(
+        Control control,
+        int baseFontSize,
+        TFontRole fontRole,
+        int minSize = 10,
+        int maxSize = 96) =>
+        Apply(control, baseFontSize, fontRole, minSize, maxSize);
+
+    /// <summary>尝试查询本协调器为指定控件记录的自定义 1.0x 基准像素字号。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">查找到的基准像素字号。</param>
+    /// <returns>若该控件已登记自定义基准像素字号则返回 <see langword="true" />。</returns>
+    public bool TryGetBaseSize(Control control, out int baseFontSize) =>
+        _inner.TryGetBaseSize(control, out baseFontSize);
+
     /// <summary>
     ///     注册活跃 <see cref="Theme" /> 上指定主题类型的特殊字号属性与字号阶梯同步。
     /// </summary>

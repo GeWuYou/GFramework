@@ -3,7 +3,7 @@ title: "Input bindings and UI actions"
 description: "Store rebindable player actions with conflict swapping, persist delta overrides cleanly, and dispatch semantic UI actions."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 10"
-key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
+key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "InputPromptTokenExpander", "InputPromptTokenOptions", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
 difficulty: "intermediate"
 ---
 
@@ -62,6 +62,14 @@ Avoid serializing the entire `ExportSnapshot()` into player settings if future g
 | `ImportSnapshot(snapshot)` | Replaces the full binding set with `snapshot` | Full profile reset or deterministic test setup |
 | `ResetAction(name)` / `ResetAll()` | Restores one action or all actions back to the constructor defaults | "Restore defaults" buttons in settings UI |
 
+## Expanding `{action:<name>}` Prompt Tokens {#prompt-token-expander}
+
+Use `InputPromptTokenExpander` (`GFramework.Game.Input`) to expand `{action:<name>}` placeholders inside localized prompt strings with zero engine dependencies, zero reflection, and zero regex allocations:
+
+- **Configurable syntax & rich-text decoration**: Customize `OpenDelimiter`, `CloseDelimiter`, `TokenPrefix`, `PrefixCaseSensitive`, `PromptDecorator` (for BBCode or keycap badge wrapping), and `UnknownActionFallback` / `UnknownActionFallbackFactory` via `InputPromptTokenOptions`.
+- **Safe escaping & nesting**: Supports <code v-pre>{{...}}</code> doubled delimiters and `\{...}` backslash escaping, preserves standard `{0}` composite format holes untouched, safely skips malformed outer tokens around nested inner tokens, and falls back without throwing for unknown actions.
+- **Direct store + device integration**: Call `Expand(template, bindingStore, deviceTracker)` to resolve bindings for the active `InputDeviceKind` automatically.
+
 ## Mapping logical actions to UI actions
 
 Map logical input actions to semantic `UiInputAction` values (such as confirm, cancel, navigate up/down/left/right) via `IUiInputActionMap` / `UiInputActionMap`, and route them to the active UI stack using `IUiInputDispatcher` / `UiInputDispatcher`. This lets pages and modal dialogs react identically to keyboard and gamepad navigation without coupling views to physical keys.
@@ -78,6 +86,7 @@ Map logical input actions to semantic `UiInputAction` values (such as confirm, c
 | `InputBindingStore` | `GFramework.Game.Input` | Default `IInputBindingStore` with scoped rebinding, conflict swapping, delta overrides, and `BindingsChanged` | Not thread-safe; access on host input/UI thread |
 | `InputRebindOptions` | `GFramework.Game.Abstractions.Input` | Restricts `AllowedActions`, `IsReserved`, and `SingleBindingPerAction` | Captured at `InputBindingStore` construction |
 | `InputRebindResult` | `GFramework.Game.Abstractions.Input` | Reports `Changed`, `ActionName`, `SwappedActionName`, `PreviousBinding`, `NewBinding` | Returned by `TrySetPrimaryBinding` |
+| `InputPromptTokenExpander` | `GFramework.Game.Input` | Zero-regex, reflection-free `{action:<name>}` token expander with escaping, fallback, and rich-text decoration | Stateless & thread-safe once constructed |
 | `IUiInputDispatcher` | `GFramework.Game.Abstractions.Input` | Dispatches semantic `UiInputAction` events into `IUiService` | Bridges input adapters to UI navigation |
 
 ## Next steps

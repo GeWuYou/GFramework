@@ -157,7 +157,10 @@ public sealed class GodotModalShell : IDisposable
                 () => _onDismissRequested?.Invoke(),
                 _spec.DismissOnCancel,
                 _beforeCancel,
-                _spec.PauseGroup);
+                _spec.PauseGroup)
+            {
+                FocusRootResolver = () => GodotObject.IsInstanceValid(_host) ? _host : null,
+            };
             if (_stackCoordinator.Push(entry))
             {
                 _registeredEntry = entry;

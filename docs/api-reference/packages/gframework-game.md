@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 89 |
+| Documented Types | 107 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -29,7 +29,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
 | [`GFramework.Game.Data`](#ns-gframework-game-data) | 38 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
-| [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
+| [`GFramework.Game.Input`](#ns-gframework-game-input) | 7 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
 | [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
@@ -37,7 +37,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 9 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
 | [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 3 |
-| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
+| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 18 |
 
 ## `GFramework.Game.Config` {#ns-gframework-game-config}
 
@@ -924,6 +924,38 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
 | Method | `void Update(InputDeviceContext context)` | — |
 
+### `InputPromptTokenExpander` {#type-gframework-game-input-inputprompttokenexpander}
+
+`public sealed class InputPromptTokenExpander`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InputPromptTokenExpander(InputPromptTokenOptions? options)` | — |
+| Property | `InputPromptTokenExpander Default { get; }` | — |
+| Property | `string CloseDelimiter { get; }` | — |
+| Property | `string OpenDelimiter { get; }` | — |
+| Property | `string TokenPrefix { get; }` | — |
+| Method | `string Expand(string? template, Func<string, string?> actionResolver)` | — |
+| Method | `string Expand(string? template, IInputBindingStore bindingStore, IInputDeviceTracker deviceTracker, Func<InputBindingDescriptor, InputDeviceContext, string?>? bindingFormatter)` | — |
+| Method | `string Expand(string? template, IInputBindingStore bindingStore, InputDeviceContext? deviceContext, Func<InputBindingDescriptor, InputDeviceContext, string?>? bindingFormatter)` | — |
+| Method | `string Expand(string? template, InputDeviceContext? deviceContext, Func<string, InputDeviceContext, string?> actionResolver)` | — |
+| Method | `string Expand(string? template, InputDeviceKind deviceKind, Func<string, InputDeviceKind, string?> actionResolver)` | — |
+
+### `InputPromptTokenOptions` {#type-gframework-game-input-inputprompttokenoptions}
+
+`public sealed class InputPromptTokenOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InputPromptTokenOptions()` | — |
+| Property | `bool PrefixCaseSensitive { get; set; }` | — |
+| Property | `Func<string, string, InputDeviceContext, string>? PromptDecorator { get; set; }` | — |
+| Property | `Func<string, string>? UnknownActionFallbackFactory { get; set; }` | — |
+| Property | `string CloseDelimiter { get; set; }` | — |
+| Property | `string OpenDelimiter { get; set; }` | — |
+| Property | `string TokenPrefix { get; set; }` | — |
+| Property | `string? UnknownActionFallback { get; set; }` | — |
+
 ### `UiInputActionMap` {#type-gframework-game-input-uiinputactionmap}
 
 `public sealed class UiInputActionMap`
@@ -1474,6 +1506,212 @@ Applies and persists settings through an explicitly supplied model. Notification
 | Method | `Task<T> ReadAsync<T>(string key, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ## `GFramework.Game.UI` {#ns-gframework-game-ui}
+
+### `CollectionFilterPaginator` {#type-gframework-game-ui-collectionfilterpaginator}
+
+`public static class CollectionFilterPaginator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `int CalculateTotalPages(int itemCount, int pageSize)` | — |
+| Method | `int ClampPageIndex(int pageIndex, int totalPages)` | — |
+
+### `CollectionFilterPaginator<T>` {#type-gframework-game-ui-collectionfilterpaginator-1}
+
+`public sealed class CollectionFilterPaginator<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CollectionFilterPaginator(int pageSize)` | — |
+| Property | `bool HasNextPage { get; }` | — |
+| Property | `bool HasPreviousPage { get; }` | — |
+| Property | `bool IsEmpty { get; }` | — |
+| Property | `int CurrentPage { get; }` | — |
+| Property | `int CurrentPageNumber { get; }` | — |
+| Property | `int FilteredCount { get; }` | — |
+| Property | `int PageSize { get; }` | — |
+| Property | `int TotalItems { get; }` | — |
+| Property | `int TotalPages { get; }` | — |
+| Property | `IReadOnlyList<T> CurrentPageItems { get; }` | — |
+| Property | `IReadOnlyList<T> FilteredItems { get; }` | — |
+| Method | `bool FirstPage()` | — |
+| Method | `bool GoToPage(int pageIndex)` | — |
+| Method | `bool LastPage()` | — |
+| Method | `bool NextPage()` | — |
+| Method | `bool PreviousPage()` | — |
+| Method | `IReadOnlyList<T> GetCurrentPageSlice()` | — |
+| Method | `void ClearFilter(bool resetToFirstPage)` | — |
+| Method | `void CopyCurrentPageTo(IList<T> destination)` | — |
+| Method | `void Refresh()` | — |
+| Method | `void SetFilter(Func<T, bool>? predicate, bool resetToFirstPage)` | — |
+| Method | `void SetPageSize(int pageSize)` | — |
+| Method | `void SetSource(IEnumerable<T> items)` | — |
+| Event | `event EventHandler? Changed` | — |
+
+### `DockedCardAnchor` {#type-gframework-game-ui-dockedcardanchor}
+
+`public enum DockedCardAnchor`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AnchorTarget` | — |
+| Field | `BottomCenter` | — |
+| Field | `BottomLeft` | — |
+| Field | `BottomRight` | — |
+| Field | `MiddleLeft` | — |
+| Field | `MiddleRight` | — |
+| Field | `TopCenter` | — |
+| Field | `TopLeft` | — |
+| Field | `TopRight` | — |
+
+### `DockedCardLayoutRequest` {#type-gframework-game-ui-dockedcardlayoutrequest}
+
+`public sealed class DockedCardLayoutRequest`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DockedCardLayoutRequest(UiLayoutSize CardSize, UiLayoutRect ViewportRect)` | — |
+| Property | `bool ClampSizeToViewport { get; init; }` | — |
+| Property | `DockedCardAnchor Anchor { get; init; }` | — |
+| Property | `float ObstacleGap { get; init; }` | — |
+| Property | `IReadOnlyList<UiLayoutRect>? AvoidRects { get; init; }` | — |
+| Property | `UiLayoutInsets SafeInsets { get; init; }` | — |
+| Property | `UiLayoutRect ViewportRect { get; init; }` | — |
+| Property | `UiLayoutRect? TargetRect { get; init; }` | — |
+| Property | `UiLayoutSize CardSize { get; init; }` | — |
+
+### `DockedCardLayoutResult` {#type-gframework-game-ui-dockedcardlayoutresult}
+
+`public readonly struct DockedCardLayoutResult`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `DockedCardLayoutResult(UiLayoutRect Rect, float OverlapArea, bool WasShifted)` | — |
+| Property | `bool WasShifted { get; init; }` | — |
+| Property | `float OverlapArea { get; init; }` | — |
+| Property | `UiLayoutRect Rect { get; init; }` | — |
+
+### `DockedCardLayoutSolver` {#type-gframework-game-ui-dockedcardlayoutsolver}
+
+`public static class DockedCardLayoutSolver`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `DockedCardLayoutResult Solve(DockedCardLayoutRequest request)` | — |
+
+### `UiLayoutInsets` {#type-gframework-game-ui-uilayoutinsets}
+
+`public readonly struct UiLayoutInsets`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiLayoutInsets(float Left, float Top, float Right, float Bottom)` | — |
+| Property | `float Bottom { get; init; }` | — |
+| Property | `float Left { get; init; }` | — |
+| Property | `float Right { get; init; }` | — |
+| Property | `float Top { get; init; }` | — |
+| Method | `UiLayoutInsets Uniform(float margin)` | — |
+
+### `UiLayoutRect` {#type-gframework-game-ui-uilayoutrect}
+
+`public readonly struct UiLayoutRect`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiLayoutRect(float X, float Y, float Width, float Height)` | — |
+| Property | `bool IsEmpty { get; }` | — |
+| Property | `float Bottom { get; }` | — |
+| Property | `float Height { get; init; }` | — |
+| Property | `float Right { get; }` | — |
+| Property | `float Width { get; init; }` | — |
+| Property | `float X { get; init; }` | — |
+| Property | `float Y { get; init; }` | — |
+| Method | `bool Intersects(UiLayoutRect other)` | — |
+| Method | `float IntersectionArea(UiLayoutRect other)` | — |
+
+### `UiLayoutSize` {#type-gframework-game-ui-uilayoutsize}
+
+`public readonly struct UiLayoutSize`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiLayoutSize(float Width, float Height)` | — |
+| Property | `float Height { get; init; }` | — |
+| Property | `float Width { get; init; }` | — |
+
+### `UiListAddEntry<TKey>` {#type-gframework-game-ui-uilistaddentry-1}
+
+`public readonly struct UiListAddEntry<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiListAddEntry(TKey Key, int NewIndex)` | — |
+| Property | `int NewIndex { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
+
+### `UiListDiffPlan<TKey>` {#type-gframework-game-ui-uilistdiffplan-1}
+
+`public sealed class UiListDiffPlan<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool HasChanges { get; }` | — |
+| Property | `bool OrderChanged { get; }` | — |
+| Property | `IReadOnlyList<TKey> TargetOrder { get; }` | — |
+| Property | `IReadOnlyList<UiListAddEntry<TKey>> Added { get; }` | — |
+| Property | `IReadOnlyList<UiListMoveEntry<TKey>> Reordered { get; }` | — |
+| Property | `IReadOnlyList<UiListRemoveEntry<TKey>> Removed { get; }` | — |
+| Property | `IReadOnlyList<UiListReuseEntry<TKey>> Reused { get; }` | — |
+
+### `UiListDiffPlanner` {#type-gframework-game-ui-uilistdiffplanner}
+
+`public static class UiListDiffPlanner`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `UiListDiffPlan<TKey> Plan<TKey>(IReadOnlyList<TKey> previousKeys, IReadOnlyList<TKey> nextKeys, IEqualityComparer<TKey>? comparer)` | — |
+
+### `UiListDiffPlanner<TKey>` {#type-gframework-game-ui-uilistdiffplanner-1}
+
+`public sealed class UiListDiffPlanner<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiListDiffPlanner(IEqualityComparer<TKey>? comparer)` | — |
+| Property | `IEqualityComparer<TKey> Comparer { get; }` | — |
+| Method | `UiListDiffPlan<TKey> Plan(IReadOnlyList<TKey> previousKeys, IReadOnlyList<TKey> nextKeys)` | — |
+
+### `UiListMoveEntry<TKey>` {#type-gframework-game-ui-uilistmoveentry-1}
+
+`public readonly struct UiListMoveEntry<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiListMoveEntry(TKey Key, int FromIndex, int ToIndex)` | — |
+| Property | `int FromIndex { get; init; }` | — |
+| Property | `int ToIndex { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
+
+### `UiListRemoveEntry<TKey>` {#type-gframework-game-ui-uilistremoveentry-1}
+
+`public readonly struct UiListRemoveEntry<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiListRemoveEntry(TKey Key, int PreviousIndex)` | — |
+| Property | `int PreviousIndex { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
+
+### `UiListReuseEntry<TKey>` {#type-gframework-game-ui-uilistreuseentry-1}
+
+`public readonly struct UiListReuseEntry<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiListReuseEntry(TKey Key, int PreviousIndex, int NewIndex)` | — |
+| Property | `int NewIndex { get; init; }` | — |
+| Property | `int PreviousIndex { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
 
 ### `UiRegistry` {#type-gframework-game-ui-uiregistry}
 

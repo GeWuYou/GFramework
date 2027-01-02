@@ -201,4 +201,68 @@ public sealed class UiReadabilityOptions
     ///     自动换行文本控件垂直裁切判定容差（像素，默认 <c>2f</c>）。
     /// </summary>
     public float CollapsedLabelVerticalClipTolerancePx { get; set; } = 2f;
+
+    /// <summary>
+    ///     可选的多行文本最小行高/字号比下限（例如 <c>1.12f</c>）；启用后若有效行高比低于该值将上报 <c>line_height_too_tight</c> 告警。
+    /// </summary>
+    public float? MinLineHeightRatio
+    {
+        get;
+        set;
+    }
+
+    /// <summary>创建标准默认可读性探针配置（保持向后兼容默认阈值）。</summary>
+    /// <returns>默认配置实例。</returns>
+    public static UiReadabilityOptions CreateDefault() => new();
+
+    /// <summary>创建面向常规 1080p 桌面画面的可读性审计预设（启用最小字号、WCAG 4.5 对比度、行高比与自动换行坍塌检测）。</summary>
+    /// <returns>桌面标准预设实例。</returns>
+    public static UiReadabilityOptions CreateDesktopStandard() => new()
+    {
+        MinButtonWidth = 32f,
+        MinButtonHeight = 28f,
+        MinWcagContrast = 4.5,
+        CriticalWcagContrast = 3.0,
+        MinFontSizePx = 12,
+        MaxTextLineLengthChars = 120,
+        MinLineHeightRatio = 1.12f,
+        CheckCollapsedWrappedLabels = true,
+    };
+
+    /// <summary>创建面向 720p / 1280×800 与高字号缩放视口的紧凑画面可读性预设（同时开启 HUD 占屏上限、边框与按钮九宫格检查）。</summary>
+    /// <returns>紧凑视口预设实例。</returns>
+    public static UiReadabilityOptions CreateCompactViewport() => new()
+    {
+        MinButtonWidth = 32f,
+        MinButtonHeight = 28f,
+        MinWcagContrast = 4.5,
+        CriticalWcagContrast = 3.0,
+        MinFontSizePx = 12,
+        MaxHudCoveragePercent = 35.0,
+        MaxTextLineLengthChars = 100,
+        MinLineHeightRatio = 1.12f,
+        CheckSubpixelSafeBorders = true,
+        CheckButtonChromeFit = true,
+        CheckCollapsedWrappedLabels = true,
+    };
+
+    /// <summary>创建面向 CI 严格无障碍门禁的全量可读性预设（强制焦点可见、禁止空白按钮文案、WCAG AA 对比度与完整几何检查）。</summary>
+    /// <returns>严格无障碍预设实例。</returns>
+    public static UiReadabilityOptions CreateStrictAccessibility() => new()
+    {
+        OverlapThreshold = 0.08f,
+        MinButtonWidth = 36f,
+        MinButtonHeight = 32f,
+        MinWcagContrast = 4.5,
+        CriticalWcagContrast = 3.0,
+        MinFontSizePx = 14,
+        MaxHudCoveragePercent = 32.0,
+        MaxTextLineLengthChars = 90,
+        MinLineHeightRatio = 1.15f,
+        RequireFocusVisibleOnInteractive = true,
+        DisallowEmptyInteractiveLabels = true,
+        CheckSubpixelSafeBorders = true,
+        CheckButtonChromeFit = true,
+        CheckCollapsedWrappedLabels = true,
+    };
 }

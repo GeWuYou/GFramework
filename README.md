@@ -64,6 +64,13 @@ Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou
 
 All runtime and `.Abstractions` packages target `net10.0` (Godot packages target Godot 4.8 `.NET` / `net10.0`); Roslyn source generators and analyzers target `netstandard2.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
 
+### Architecture Paradigm & Optional Maintenance-Frozen Layer
+
+- **Headless Core First-Class Paradigm**: Put domain rules, simulation state, persistence, and gameplay math in pure `.NET 10` (`Core`, `Gameplay.*`, `Game`, `Networking`) with zero engine dependencies so deterministic NUnit tests run directly without launching Godot; keep Godot (`Godot` / `Godot.Acceptance`) as a thin host presentation shell.
+- **12 Optional Maintenance-Frozen Packages**: `GeWuYou.GFramework` (umbrella shell), `Core.SourceGenerators`, `Cqrs` / `Cqrs.Abstractions` / `Cqrs.SourceGenerators`, `Ecs.Arch` / `Ecs.Arch.Abstractions`, `Game.Yaml`, `Godot.Yaml`, `Game.Modding`, `Game.Harmony`, and `Godot.Testing`.
+- **5 Optional Maintenance-Frozen Node Generators**: `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, `[AutoLoad]`, and `[AutoRegisterExportedCollections]`.
+- All 12 packages and 5 node generators remain published, tested, and fully retained throughout `v5.x` with no breaking removals; active feature work focuses on the headless Core / Gameplay / Data stack, thin Godot host/UI/Acceptance tooling, analyzers, and one-way asset metadata generators.
+
 ## Quick start
 
 For a Godot 4.8 C# project, start with one package:

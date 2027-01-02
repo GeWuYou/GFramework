@@ -3,7 +3,7 @@ title: "输入绑定与 UI 动作"
 description: "以作用域保护与冲突互换管理可重绑动作，通过差量覆盖安全持久化玩家改键，并将输入转换为语义 UI 动作。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 10"
-key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
+key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "InputPromptTokenExpander", "InputPromptTokenOptions", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
 difficulty: "intermediate"
 ---
 
@@ -62,6 +62,14 @@ var result = store.TrySetPrimaryBinding(
 | `ImportSnapshot(snapshot)` | 用 `snapshot` 完整替换当前全部绑定 | 完整配置还原或确定性单元测试 |
 | `ResetAction(name)` / `ResetAll()` | 将单个或全部动作恢复为构造时的默认绑定 | 设置界面的“恢复默认键位”按钮 |
 
+## 展开 `{action:<name>}` 输入提示令牌 {#prompt-token-expander}
+
+使用 `InputPromptTokenExpander`（`GFramework.Game.Input`）在纯 C# 层零反射、零正则分配地展开本地化文案中的 `{action:<name>}` 输入提示占位符：
+
+- **可配置语法与富文本装饰**：通过 `InputPromptTokenOptions` 自定义 `OpenDelimiter`、`CloseDelimiter`、`TokenPrefix`、`PrefixCaseSensitive`、`PromptDecorator`（例如包装为 BBCode 键帽或手柄徽章）以及 `UnknownActionFallback` / `UnknownActionFallbackFactory`。
+- **安全转义与嵌套处理**：支持 <code v-pre>{{...}}</code> 双分隔符与 `\{...}` 反斜杠转义，原样保留 `{0}` 等复合格式化占位符，遇到嵌套或未闭合占位符与未知动作时安全回退不抛异常。
+- **直接联动绑定存储与设备追踪器**：调用 `Expand(template, bindingStore, deviceTracker)` 即可按当前活跃 `InputDeviceKind` 自动挑选对应设备绑定。
+
 ## 将逻辑动作映射为语义 UI 动作
 
 通过 `IUiInputActionMap` / `UiInputActionMap` 将逻辑动作映射为 `UiInputAction`（如确认、取消/返回、上下左右导航），并借助 `IUiInputDispatcher` / `UiInputDispatcher` 派发至当前活动 UI 栈。页面与模态对话框因此能够统一响应键盘与手柄导航，无需直接依赖物理键位。
@@ -78,6 +86,7 @@ var result = store.TrySetPrimaryBinding(
 | `InputBindingStore` | `GFramework.Game.Input` | 默认 `IInputBindingStore` 实现，支持作用域重绑、冲突互换、差量覆盖与 `BindingsChanged` | 非线程安全；在宿主输入/UI 线程访问 |
 | `InputRebindOptions` | `GFramework.Game.Abstractions.Input` | 限定 `AllowedActions`、`IsReserved` 与 `SingleBindingPerAction` | 在构造 `InputBindingStore` 时捕获 |
 | `InputRebindResult` | `GFramework.Game.Abstractions.Input` | 报告 `Changed`、`ActionName`、`SwappedActionName`、`PreviousBinding` 与 `NewBinding` | 由 `TrySetPrimaryBinding` 返回 |
+| `InputPromptTokenExpander` | `GFramework.Game.Input` | 零正则、零反射的 `{action:<name>}` 提示令牌展开器，支持转义、安全回退与富文本装饰 | 构造后无状态且线程安全 |
 | `IUiInputDispatcher` | `GFramework.Game.Abstractions.Input` | 将语义 `UiInputAction` 分发至 `IUiService` | 衔接输入适配层与 UI 导航 |
 
 ## 下一步

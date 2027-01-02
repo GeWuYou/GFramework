@@ -3,7 +3,7 @@ title: "Adapt Godot InputMap"
 description: "Rebind, swap, reset, track active devices, and persist Godot InputMap actions with GodotInputBindingStore."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache"]
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache", "GodotInputPromptFormatter", "GodotLocalizedControlBinder", "UiReactiveBindingExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -92,6 +92,8 @@ var prompt = labelCache.SubstituteActionTokens(
     compact: true);
 ```
 
+- **Cross-device `{action:<name>}` prompt formatting & live localized controls**: Bridge `InputMap` or `IInputBindingStore` + `GodotInputDeviceHysteresisTracker` to the headless `InputPromptTokenExpander` via `GodotInputPromptFormatter` (`FormatInputEvent`, `FormatBinding`, `FormatAction`, `ExpandPrompt`) to format `InputEventKey`, `InputEventMouseButton`, `InputEventJoypadButton`, and `InputEventJoypadMotion` consistently across keyboard, Xbox, PlayStation, and Nintendo styles. Pair with `GodotLocalizedControlBinder` (`Func<string>` dynamic key/text overloads with automatic `TreeExited` suspend and idempotent `TreeEntered` re-subscribe + refresh) or `UiReactiveBindingExtensions.BindLocalizedText` (including `RichTextLabel` and `Func<object?[]>` dynamic formatting arguments) so prompts stay synchronized across locale switches and retained view re-entry.
+
 ## Key APIs & Contracts
 
 | Type | Namespace | Threading | Responsibility |
@@ -102,6 +104,7 @@ var prompt = labelCache.SubstituteActionTokens(
 | `GodotKeyFormatting` | `GFramework.Godot.Input` | Pure managed | Compact keycap, chord, and mouse formatting (`FormatKey`, `FormatKeyCombo`, `FormatMouseButton`) and modifier/system-key checks. |
 | `GodotImeKeyHelper` | `GFramework.Godot.Input` | Pure managed | Detects IME composition key events so shortcuts do not misfire during text input. |
 | `GodotInputActionLabelCache` | `GFramework.Godot.Input` | Pure managed | Caches formatted primary action labels and invalidates automatically on `BindingsChanged`. |
+| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot main thread (live `InputMap` / `GodotInputBindingStore`) / Pure managed (in-memory `InputBindingStore`) | Bridges `InputMap`, `GodotInputBindingStore`, or `IInputBindingStore` and device trackers to `InputPromptTokenExpander` across keyboard, Xbox, PlayStation, and Nintendo styles. |
 
 ## Next Steps
 
