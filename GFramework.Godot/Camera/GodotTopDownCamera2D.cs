@@ -658,7 +658,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         _zoomSpeedScale = Math.Clamp(zoomSpeedScale, 0.5f, 2.0f);
     }
 
-    /// <summary>设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态，并在首次进入阻塞时清理失步的平移动作）。</summary>
+    /// <summary>设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态，并在首次进入阻塞时仅清理已失步的键盘平移动作，不干扰其他调用方仍按住的共享输入）。</summary>
     /// <param name="blocked">是否阻塞。</param>
     public void SetInputBlocked(bool blocked)
     {
@@ -669,7 +669,7 @@ public partial class GodotTopDownCamera2D : Camera2D
             ClearDragState();
             if (enteredBlocked)
             {
-                ReleaseStalePanActions(forceReleaseWhenUnfocused: true);
+                ReleaseStalePanActions(forceReleaseWhenUnfocused: false);
             }
         }
     }
@@ -1630,24 +1630,15 @@ public partial class GodotTopDownCamera2D : Camera2D
             return false;
         }
 
-        var hovered = GetViewport()?.GuiGetHoveredControl();
-        if (hovered is null)
+        for (var current = GetViewport()?.GuiGetHoveredControl(); current is not null; current = current.GetParent() as Control)
         {
-            return false;
-        }
-
-        Span<Control.MouseFilterEnum> chain = stackalloc Control.MouseFilterEnum[32];
-        var count = 0;
-        for (var current = hovered; current is not null && count < chain.Length; current = current.GetParent() as Control)
-        {
-            chain[count++] = current.MouseFilter;
-            if (current.MouseFilter == Control.MouseFilterEnum.Stop)
+            if (ShouldBlockWheelForHoveredGuiChain([current.MouseFilter]))
             {
-                break;
+                return true;
             }
         }
 
-        return ShouldBlockWheelForHoveredGuiChain(chain[..count]);
+        return false;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]

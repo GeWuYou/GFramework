@@ -380,6 +380,14 @@ public sealed class GodotTopDownCameraV2Tests
                     hasKeyBindingsOnly: false,
                     hasHeldBoundKey: false),
                 Is.True);
+            Assert.That(
+                GodotTopDownCamera2D.ResolvePanActionPressed(
+                    actionPressed: false,
+                    hasWindowFocus: true,
+                    wasTriggeredByKeyboard: true,
+                    hasKeyBindingsOnly: true,
+                    hasHeldBoundKey: true),
+                Is.False);
         });
     }
 
