@@ -435,7 +435,7 @@ class AiDiscoveryAndSyncV221Tests(unittest.TestCase):
         self.assertIn("GeWuYou.GFramework.Ecs.Arch", when_not_section)
 
     def test_package_version_is_2_5_0(self) -> None:
-        self.assertEqual(__version__, "2.5.0")
+        self.assertEqual(__version__, "2.5.1")
 
 
 if __name__ == "__main__":

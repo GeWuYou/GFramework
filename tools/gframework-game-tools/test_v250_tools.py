@@ -148,11 +148,11 @@ def _make_minimal_config(root: Path, extra_toml: str = "") -> config_models.Game
 
 class VersionAndCompatibilityV250Tests(unittest.TestCase):
     def test_version_is_2_5_0_and_cli_reports_it(self) -> None:
-        self.assertEqual(__version__, "2.5.0")
+        self.assertEqual(__version__, "2.5.1")
         rc, out, err = _run_cli(["version", "--json"])
         self.assertEqual(rc, 0, err)
         payload = json.loads(out)
-        self.assertEqual(payload["version"], "2.5.0")
+        self.assertEqual(payload["version"], "2.5.1")
 
     def test_positional_dataclass_compatibility_preserved(self) -> None:
         ag = audio_gate.AudioGateConfig(("game/assets/audio",), "game/assets/audio/cues.json")

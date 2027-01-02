@@ -10,7 +10,7 @@ Install the prebuilt wheel attached to a GFramework GitHub Release (or build loc
 
 ```bash
 # Install from a downloaded GitHub Release wheel
-python3 -m pip install --no-deps gframework_game_tools-2.5.0-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.5.1-py3-none-any.whl
 
 # Or install directly from this directory in editable mode
 python3 -m pip install -e tools/gframework-game-tools
@@ -95,7 +95,7 @@ provider = "github"
 - **AI Discovery & Editor Bridge**: `gft api search <query>`, `gft api show <TypeOrMember> [--signatures]` (shorthand: `gft api <TypeOrMember>`),
   `gft ai sync [--check] [--offline]`, `gft ai-editor {install,status,call}`
 
-## Included Python Modules (`2.5.0`)
+## Included Python Modules (`2.5.1`)
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
@@ -116,7 +116,7 @@ All Python modules under `gframework_game_tools` remain directly importable for 
 - `po_codec`, `localization`, `localization_ref_check`, `localization_hygiene`, `font_glyph_check`:
   Multi-domain `.po` management, static C# (including `$@"` verbatim interpolated)/JSON/scene/YAML key/arity verification, orphan `.po`, hardcoded CJK & declarative banned `.po` pattern hygiene (`L10N201`–`L10N204`), and font glyph checks.
 - `png_io`, `ui_theme_gate`, `ui_chrome_gate`, `bake_ui_chrome`, `ui_layout_guards`, `audio_gate`, `audio_analysis`, `edition_strip`:
-  Stdlib PNG codec, UI theme (`THEME001`–`THEME003`, `UIT001`–`UIT012`), chrome parity/pixel-craft/border-floor/mipmap (`UIB001`–`UIB011`), layout/scroll-padding/tween/modal-input (`UIL001`–`UIL006`, `UIM001`–`UIM003`) gates, procedural 9-slice chrome baker, acoustic/FFT-spectral/onset-latency/variant-spectral-consistency/SHA-256-ledger/opt-in-LUFS audio gate (`AUD001`–`AUD011`),
+  Stdlib PNG codec, UI theme (`THEME001`–`THEME003`, `UIT001`–`UIT012`), chrome parity/pixel-craft/border-floor/mipmap (`UIB001`–`UIB011`), layout/scroll-padding/tween/collapsible-host/modal-input (`UIL001`–`UIL007`, `UIM001`–`UIM003`) gates, procedural 9-slice chrome baker, acoustic/FFT-spectral/onset-latency/variant-spectral-consistency/SHA-256-ledger/opt-in-LUFS audio gate (`AUD001`–`AUD011`),
   and JSON/`.po`/`.pck` allowlist stripping.
 
 ## Development & Legacy Vendoring
@@ -127,5 +127,5 @@ Run the full test suite locally:
 python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
 ```
 
-Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.5.0` remains
+Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.5.1` remains
 available for repositories migrating from vendored copies to the standard wheel distribution.
