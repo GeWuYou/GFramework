@@ -681,6 +681,65 @@ public sealed class Wave1GodotUiPrimitivesTests
         Assert.That(harness.MoveCount, Is.Zero);
     }
 
+    /// <summary>
+    ///     验证 <c>maxPoolSize: 0</c> 且 <c>destroyRow</c> 为延迟帧末释放（模拟 Godot <c>QueueFree</c>）时，
+    ///     退场行会在任何 <c>moveRow</c> 之前先通过 <c>detachRow</c> 移出容器，确保 <c>[a, b, c, d] -&gt; [b, d, c]</c> 后顺序严格为 <c>[b, d, c]</c>。
+    /// </summary>
+    [Test]
+    public void PooledListEngine_ZeroPoolWithDeferredDestroy_ShouldDetachRetiringRowBeforeReorder()
+    {
+        var containerChildren = new List<FakeRow>();
+        var deferredDestroyQueue = new List<FakeRow>();
+        var created = 0;
+        var moveCount = 0;
+
+        using var engine = new PooledListEngine<string, string, FakeRow>(
+            keySelector: static key => key,
+            createRow: () => new FakeRow(++created),
+            bindRow: static (row, key, index) =>
+            {
+                row.BoundKey = key;
+                row.BoundIndex = index;
+            },
+            resetRow: null,
+            attachRow: row => containerChildren.Add(row),
+            detachRow: row => containerChildren.Remove(row),
+            moveRow: (row, targetIndex) =>
+            {
+                moveCount++;
+                var current = containerChildren.IndexOf(row);
+                containerChildren.RemoveAt(current);
+                containerChildren.Insert(targetIndex, row);
+            },
+            destroyRow: row =>
+            {
+                row.Destroyed = true;
+                deferredDestroyQueue.Add(row);
+            },
+            isRowValid: static row => !row.Destroyed,
+            keyComparer: StringComparer.Ordinal,
+            maxPoolSize: 0);
+
+        _ = engine.Sync(["a", "b", "c", "d"]);
+        moveCount = 0;
+
+        _ = engine.Sync(["b", "d", "c"]);
+
+        // 模拟 Godot 帧末冲洗 QueueFree：若 a 未在 moveRow 前被 detach，则此刻顺序会错位为 [d, b, c]。
+        for (var i = 0; i < deferredDestroyQueue.Count; i++)
+        {
+            containerChildren.Remove(deferredDestroyQueue[i]);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(moveCount, Is.EqualTo(1));
+            Assert.That(deferredDestroyQueue, Has.Count.EqualTo(1));
+            Assert.That(containerChildren.Select(static r => r.BoundKey), Is.EqualTo(["b", "d", "c"]));
+            Assert.That(engine.ActiveKeys, Is.EqualTo(["b", "d", "c"]));
+        });
+    }
+
     /// <summary>验证静态 <see cref="GodotTextScaleCoordinator.ApplyScaledSettings{TControl, TSettings}" /> 克隆共享设置资源一次并在后续缩放中原地更新。</summary>
     [Test]
     public void GodotTextScaleCoordinator_ApplyScaledSettings_ShouldCloneSharedSettingsOnceAndRescale()

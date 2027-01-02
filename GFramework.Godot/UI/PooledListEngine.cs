@@ -243,6 +243,7 @@ internal sealed class PooledListEngine<TKey, TItem, TRow> : IDisposable
             }
             finally
             {
+                _detachRow(row);
                 _destroyRow(row);
             }
         }
@@ -424,6 +425,8 @@ internal sealed class PooledListEngine<TKey, TItem, TRow> : IDisposable
             return;
         }
 
+        // 先从宿主容器卸载退场行，确保后续基于 _activeKeys 的最小移动索引与容器实际子节点索引严格一致（即便 maxPoolSize == 0 或采用延迟 QueueFree）。
+        _detachRow(row);
         if (_resetRow is not null)
         {
             try
@@ -432,7 +435,7 @@ internal sealed class PooledListEngine<TKey, TItem, TRow> : IDisposable
             }
             catch
             {
-                // resetRow 抛出异常后该行状态不可信，严禁回收入池复用，立即销毁避免游离或残留可见节点。
+                // resetRow 抛出异常后该行状态不可信，严禁回收入池复用，立即销毁避免游离或残留节点。
                 _destroyRow(row);
                 throw;
             }
@@ -440,7 +443,6 @@ internal sealed class PooledListEngine<TKey, TItem, TRow> : IDisposable
 
         if (_pool.Count < _maxPoolSize)
         {
-            _detachRow(row);
             _pool.Push(row);
             return;
         }

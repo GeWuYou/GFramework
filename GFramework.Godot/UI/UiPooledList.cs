@@ -140,7 +140,7 @@ public sealed class UiPooledList<TKey, TItem, TRow> : IDisposable
         }
     }
 
-    private static void DestroyRowSafely(TRow row)
+    private void DestroyRowSafely(TRow row)
     {
         if (!GodotObject.IsInstanceValid(row) || row.IsQueuedForDeletion())
         {
@@ -148,7 +148,13 @@ public sealed class UiPooledList<TKey, TItem, TRow> : IDisposable
         }
 
         row.Visible = false;
-        if (row.IsInsideTree())
+        var wasInTree = row.IsInsideTree();
+        if (row.GetParent() is { } parent && GodotObject.IsInstanceValid(parent))
+        {
+            parent.RemoveChild(row);
+        }
+
+        if (wasInTree || (GodotObject.IsInstanceValid(_container) && _container.IsInsideTree()))
         {
             row.QueueFree();
         }
