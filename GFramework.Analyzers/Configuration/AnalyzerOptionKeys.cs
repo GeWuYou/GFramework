@@ -73,6 +73,14 @@ public static class AnalyzerOptionKeys
     public const string LocalizationMethods = "gframework_godot.localization_methods";
 
     /// <summary>
+    ///     Optional comma-separated list of project plural helper method names (for example <c>TrN, Format</c>)
+    ///     whose <c>(singularKey, pluralKey, integralCount, ...)</c> overloads should be explicitly classified as
+    ///     dual-key plural calls by <c>GF_Godot_008</c> (and checked for hardcoded keys by <c>GF_Godot_005</c>).
+    ///     Prefer commas in <c>.editorconfig</c> because semicolons begin inline comments.
+    /// </summary>
+    public const string LocalizationPluralMethods = "gframework_godot.localization_plural_methods";
+
+    /// <summary>
     ///     Enables or disables the compile-time reflection gate (<c>GF_Reflect_001</c>) for matching files.
     /// </summary>
     public const string ForbidReflection = "gframework_reflection.forbid_reflection";

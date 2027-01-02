@@ -17,7 +17,8 @@ namespace GFramework.Analyzers.Godot;
 /// <summary>
 ///     Validates localization format argument counts against <c>[LocalizationArity(N)]</c> metadata attached to
 ///     generated <c>LocalizationKeys</c> constants on <c>ILocalizationService.Get</c>/<c>Format</c>/<c>GetPlural</c>
-///     and configured <c>gframework_godot.localization_methods</c> helpers (<c>GF_Godot_008</c>). Dynamic
+///     and configured <c>gframework_godot.localization_methods</c> /
+///     <c>gframework_godot.localization_plural_methods</c> helpers (<c>GF_Godot_008</c>). Dynamic
 ///     <c>object[]</c> variables whose element count cannot be determined statically are silently allowed.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -68,7 +69,7 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         var localizationServiceType = startContext.Compilation.GetTypeByMetadataName(
             "GFramework.Core.Abstractions.Localization.ILocalizationService");
         var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
-        var customMethodsCache = new ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>>();
+        var customMethodsCache = new ConcurrentDictionary<SyntaxTree, CustomLocalizationMethodSets>();
 
         startContext.RegisterOperationAction(
             ctx => AnalyzeInvocation(ctx, arityIndex, localizationServiceType, generatedTreeCache, customMethodsCache),
@@ -91,7 +92,7 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         LocalizationArityIndex arityIndex,
         INamedTypeSymbol? localizationServiceType,
         ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
-        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
+        ConcurrentDictionary<SyntaxTree, CustomLocalizationMethodSets> customMethodsCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -105,7 +106,7 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var customMethods = GetCustomLocalizationMethods(tree, optionsProvider, customMethodsCache);
+        var customMethods = GetCustomLocalizationMethodSets(tree, optionsProvider, customMethodsCache);
         if (!TryClassifyCall(invocation.TargetMethod, localizationServiceType, customMethods, out var callShape))
         {
             return;
@@ -169,8 +170,9 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
                         && TryResolveKeyArity(pluralArg.Value, arityIndex, out pluralKey, out pluralArity);
 
         var countArg = FindArgumentByOrdinal(invocation, callShape.SecondKeyOrdinal + 1);
-        var constCount = 0L;
-        var hasConstCount = countArg is not null && TryReadConstantIntegral(countArg.Value, out constCount);
+        var isConstSingular = false;
+        var hasConstCount = countArg is not null
+                            && TryEvaluateConstantCountIsSingular(countArg.Value, out isConstSingular);
 
         if (hasSingular && hasPlural)
         {
@@ -182,16 +184,16 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
                 pluralKey,
                 pluralArity,
                 hasConstCount,
-                constCount,
+                isConstSingular,
                 suppliedCount);
             return;
         }
 
-        if (hasSingular && (!hasConstCount || constCount == 1) && suppliedCount < singularArity)
+        if (hasSingular && (!hasConstCount || isConstSingular) && suppliedCount < singularArity)
         {
             ReportArityMismatch(context, invocation, singularKey, singularArity, suppliedCount);
         }
-        else if (hasPlural && (!hasConstCount || constCount != 1) && suppliedCount < pluralArity)
+        else if (hasPlural && (!hasConstCount || !isConstSingular) && suppliedCount < pluralArity)
         {
             ReportArityMismatch(context, invocation, pluralKey, pluralArity, suppliedCount);
         }
@@ -205,14 +207,14 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         string pluralKey,
         int pluralArity,
         bool hasConstCount,
-        long constCount,
+        bool isConstSingular,
         int suppliedCount)
     {
         var maxArity = Math.Max(singularArity, pluralArity);
         if (hasConstCount)
         {
-            var selectedArity = constCount == 1 ? singularArity : pluralArity;
-            var selectedKey = constCount == 1 ? singularKey : pluralKey;
+            var selectedArity = isConstSingular ? singularArity : pluralArity;
+            var selectedKey = isConstSingular ? singularKey : pluralKey;
             if (suppliedCount != selectedArity && suppliedCount != maxArity)
             {
                 ReportArityMismatch(context, invocation, selectedKey, selectedArity, suppliedCount);
@@ -243,43 +245,43 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
             suppliedCount));
     }
 
-    private static bool TryReadConstantIntegral(IOperation operation, out long result)
+    private static bool TryEvaluateConstantCountIsSingular(IOperation operation, out bool isSingular)
     {
         var constant = operation.ConstantValue;
         if (!constant.HasValue || constant.Value is null)
         {
-            result = 0;
+            isSingular = false;
             return false;
         }
 
         switch (constant.Value)
         {
-            case long l:
-                result = l;
-                return true;
-            case int i:
-                result = i;
-                return true;
-            case short s:
-                result = s;
-                return true;
             case sbyte sb:
-                result = sb;
+                isSingular = sb == 1;
                 return true;
             case byte b:
-                result = b;
+                isSingular = b == 1;
+                return true;
+            case short s:
+                isSingular = s == 1;
                 return true;
             case ushort us:
-                result = us;
+                isSingular = us == 1;
+                return true;
+            case int i:
+                isSingular = i == 1;
                 return true;
             case uint ui:
-                result = ui;
+                isSingular = ui == 1;
                 return true;
-            case ulong ul when ul <= long.MaxValue:
-                result = (long)ul;
+            case long l:
+                isSingular = l == 1;
+                return true;
+            case ulong ul:
+                isSingular = ul == 1;
                 return true;
             default:
-                result = 0;
+                isSingular = false;
                 return false;
         }
     }
@@ -287,7 +289,7 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
     private static bool TryClassifyCall(
         IMethodSymbol method,
         INamedTypeSymbol? localizationServiceType,
-        ImmutableHashSet<string> customMethods,
+        CustomLocalizationMethodSets customMethods,
         out LocalizationCallShape callShape)
     {
         var original = method.OriginalDefinition;
@@ -310,19 +312,33 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
             && localizationServiceType is not null
             && SymbolAnalysisHelper.DerivesFromOrImplements(parameters[0].Type, localizationServiceType))
         {
+            if (TryClassifyCustomPluralMethod(method, keyOrdinal: 1, customMethods, out callShape))
+            {
+                return true;
+            }
+
             if (TryClassifyServiceMember(name, parameters, keyOrdinal: 1, out callShape))
             {
                 return true;
             }
 
-            if (customMethods.Contains(name) && TryClassifyCustomMethod(method, keyOrdinal: 1, out callShape))
+            if (customMethods.SingleOrNamedPlural.Contains(name)
+                && IsEligibleCustomMethod(method, keyOrdinal: 1))
             {
+                callShape = new LocalizationCallShape(keyOrdinal: 1, secondKeyOrdinal: -1, formatStartOrdinal: 2);
                 return true;
             }
         }
 
-        if (customMethods.Contains(name) && TryClassifyCustomMethod(method, keyOrdinal: 0, out callShape))
+        if (TryClassifyCustomPluralMethod(method, keyOrdinal: 0, customMethods, out callShape))
         {
+            return true;
+        }
+
+        if (customMethods.SingleOrNamedPlural.Contains(name)
+            && IsEligibleCustomMethod(method, keyOrdinal: 0))
+        {
+            callShape = new LocalizationCallShape(keyOrdinal: 0, secondKeyOrdinal: -1, formatStartOrdinal: 1);
             return true;
         }
 
@@ -330,49 +346,39 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool TryClassifyCustomMethod(
+    private static bool TryClassifyCustomPluralMethod(
         IMethodSymbol method,
         int keyOrdinal,
+        CustomLocalizationMethodSets customMethods,
         out LocalizationCallShape callShape)
     {
-        if (!IsEligibleCustomMethod(method, keyOrdinal))
+        var name = method.Name;
+        var isExplicitPlural = customMethods.ExplicitPlural.Contains(name)
+                               || (customMethods.SingleOrNamedPlural.Contains(name)
+                                   && name.IndexOf("Plural", StringComparison.OrdinalIgnoreCase) >= 0);
+        if (!isExplicitPlural
+            || !IsEligibleCustomMethod(method, keyOrdinal)
+            || !HasPluralParameterShape(method.Parameters, keyOrdinal))
         {
             callShape = default;
             return false;
         }
 
-        var parameters = method.Parameters;
-        if (IsCustomPluralSignature(method.Name, parameters, keyOrdinal))
-        {
-            callShape = new LocalizationCallShape(
-                keyOrdinal,
-                secondKeyOrdinal: keyOrdinal + 1,
-                formatStartOrdinal: keyOrdinal + 3);
-            return true;
-        }
-
         callShape = new LocalizationCallShape(
             keyOrdinal,
-            secondKeyOrdinal: -1,
-            formatStartOrdinal: keyOrdinal + 1);
+            secondKeyOrdinal: keyOrdinal + 1,
+            formatStartOrdinal: keyOrdinal + 3);
         return true;
     }
 
-    private static bool IsCustomPluralSignature(
-        string methodName,
+    private static bool HasPluralParameterShape(
         ImmutableArray<IParameterSymbol> parameters,
         int keyOrdinal)
     {
-        if (parameters.Length < keyOrdinal + 3
-            || !IsKeyParameterType(parameters[keyOrdinal].Type)
-            || !IsKeyParameterType(parameters[keyOrdinal + 1].Type)
-            || !IsIntegralParameterType(parameters[keyOrdinal + 2].Type))
-        {
-            return false;
-        }
-
-        return methodName.IndexOf("Plural", StringComparison.OrdinalIgnoreCase) >= 0
-               || (parameters.Length == keyOrdinal + 4 && parameters[keyOrdinal + 3].IsParams);
+        return parameters.Length >= keyOrdinal + 3
+               && IsKeyParameterType(parameters[keyOrdinal].Type)
+               && IsKeyParameterType(parameters[keyOrdinal + 1].Type)
+               && IsIntegralParameterType(parameters[keyOrdinal + 2].Type);
     }
 
     private static bool TryClassifyServiceMember(
@@ -475,6 +481,18 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
             }
 
             var arg = FindArgumentByOrdinal(invocation, i);
+            if (i == parameters.Length - 1 && param.IsParams)
+            {
+                if (!TryCountArrayOrParamsArgument(arg, out var trailingCount))
+                {
+                    suppliedCount = 0;
+                    return false;
+                }
+
+                count += trailingCount;
+                continue;
+            }
+
             if (arg is not null && !arg.IsImplicit && arg.ArgumentKind != ArgumentKind.DefaultValue)
             {
                 count++;
@@ -629,10 +647,10 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static ImmutableHashSet<string> GetCustomLocalizationMethods(
+    private static CustomLocalizationMethodSets GetCustomLocalizationMethodSets(
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
-        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
+        ConcurrentDictionary<SyntaxTree, CustomLocalizationMethodSets> customMethodsCache)
     {
         if (customMethodsCache.TryGetValue(tree, out var cached))
         {
@@ -640,29 +658,42 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
         }
 
         var options = optionsProvider.GetOptions(tree);
-        ImmutableHashSet<string> resolved;
-        if (!options.TryGetValue(AnalyzerOptionKeys.LocalizationMethods, out var rawMethods)
-            || string.IsNullOrWhiteSpace(rawMethods))
-        {
-            resolved = [];
-        }
-        else
-        {
-            var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
-            foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
-            {
-                var trimmed = token.Trim();
-                if (trimmed.Length > 0)
-                {
-                    builder.Add(trimmed);
-                }
-            }
-
-            resolved = builder.ToImmutable();
-        }
+        var singleOrNamedPlural = ParseMethodNameSet(options, AnalyzerOptionKeys.LocalizationMethods);
+        var explicitPlural = ParseMethodNameSet(options, AnalyzerOptionKeys.LocalizationPluralMethods);
+        var resolved = new CustomLocalizationMethodSets(singleOrNamedPlural, explicitPlural);
 
         customMethodsCache.TryAdd(tree, resolved);
         return resolved;
+    }
+
+    private static ImmutableHashSet<string> ParseMethodNameSet(AnalyzerConfigOptions options, string optionKey)
+    {
+        if (!options.TryGetValue(optionKey, out var rawMethods) || string.IsNullOrWhiteSpace(rawMethods))
+        {
+            return [];
+        }
+
+        var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = token.Trim();
+            if (trimmed.Length > 0)
+            {
+                builder.Add(trimmed);
+            }
+        }
+
+        return builder.ToImmutable();
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct CustomLocalizationMethodSets(
+        ImmutableHashSet<string> singleOrNamedPlural,
+        ImmutableHashSet<string> explicitPlural)
+    {
+        public ImmutableHashSet<string> SingleOrNamedPlural { get; } = singleOrNamedPlural;
+
+        public ImmutableHashSet<string> ExplicitPlural { get; } = explicitPlural;
     }
 
     [StructLayout(LayoutKind.Auto)]
