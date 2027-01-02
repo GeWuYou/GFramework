@@ -363,9 +363,17 @@ public sealed class Wave1AnalyzersTests
                 params object?[] args) => loc.GetPlural(singularKey, pluralKey, count, args);
         }
 
+        public sealed class CustomLocalizationService : ILocalizationService
+        {
+            public string Get(string key, params object?[] args) => key;
+            public string GetPlural(string singularKey, string pluralKey, long count, params object?[] args) => singularKey;
+            public string Format(string key, params object?[] args) => key;
+            public string Format(string singularKey, string pluralKey, int count, params object?[] args) => singularKey;
+        }
+
         public sealed class ForecastBanner
         {
-            public void Render(ILocalizationService loc, int count, ulong bigCount, object?[] dynamicArgs)
+            public void Render(ILocalizationService loc, CustomLocalizationService customLoc, int count, ulong bigCount, object?[] dynamicArgs)
             {
                 // Single-key helper with fixed (string, int) + params must NOT be misclassified as plural
                 _ = CustomText.Fmt(LocalizationKeys.Hud.Hp, "hero", count);
@@ -383,15 +391,18 @@ public sealed class Wave1AnalyzersTests
                 _ = CustomText.TrN(LocalizationKeys.Alerts.DetailedOne, LocalizationKeys.Alerts.CompactMany, ulong.MaxValue, 1, 2, 3);
                 _ = loc.Format(LocalizationKeys.Hud.Hp, 10, 20);
                 _ = loc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "south", "fleet");
+                _ = customLoc.Format(LocalizationKeys.Hud.Hp, 10, 20);
+                _ = customLoc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north", "wing");
                 _ = loc.FormatPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "west", "squad");
                 _ = loc.FormatPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 1);
 
-                // Mismatched calls (expected diagnostics: 6)
+                // Mismatched calls (expected diagnostics: 7)
                 _ = CustomText.Fmt(LocalizationKeys.Hud.Hp, "hero", count, "too_many");
                 _ = CustomText.GetPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north");
                 _ = CustomText.GetPlural(LocalizationKeys.Items.One, LocalizationKeys.Items.Many, 2);
                 _ = CustomText.TrN(LocalizationKeys.Alerts.DetailedOne, LocalizationKeys.Alerts.CompactMany, ulong.MaxValue, 1, 2);
                 _ = loc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "south");
+                _ = customLoc.Format(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "north");
                 _ = loc.FormatPlural(LocalizationKeys.Alerts.SummaryOne, LocalizationKeys.Alerts.SummaryMany, count, count, "west");
             }
         }
@@ -624,7 +635,7 @@ public sealed class Wave1AnalyzersTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(diagnostics, Has.Length.EqualTo(6));
+            Assert.That(diagnostics, Has.Length.EqualTo(7));
             Assert.That(diagnostics.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.LocalizationFormatArityMismatch));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 2 format argument(s), but 3 supplied"));
             Assert.That(diagnostics.Select(static d => d.GetMessage()), Has.Some.Contains("expects 3 format argument(s), but 2 supplied"));

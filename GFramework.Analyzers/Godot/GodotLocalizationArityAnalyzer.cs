@@ -301,6 +301,11 @@ public sealed class GodotLocalizationArityAnalyzer : DiagnosticAnalyzer
             && containingType is not null
             && SymbolAnalysisHelper.DerivesFromOrImplements(containingType, localizationServiceType))
         {
+            if (TryClassifyCustomPluralMethod(method, keyOrdinal: 0, customMethods, out callShape))
+            {
+                return true;
+            }
+
             if (TryClassifyServiceMember(name, parameters, keyOrdinal: 0, out callShape))
             {
                 return true;
