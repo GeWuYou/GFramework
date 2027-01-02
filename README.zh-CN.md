@@ -64,6 +64,13 @@
 
 所有运行时与 `.Abstractions` 包均面向 `net10.0`（Godot 4.8 适配包面向 `net10.0`）；Roslyn 源码生成器与分析器面向 `netstandard2.0`。完整选包矩阵见[安装与选包](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html)。
 
+### 架构范式与可选维护冻结层说明
+
+- **纯无头 Core 一等公民范式**：核心状态、玩法规则、持久化与联机模型放在零引擎依赖的纯 `.NET 10` 层（`Core`、`Gameplay.*`、`Game`、`Networking`），可直接运行确定性 NUnit 单元测试；Godot（`Godot` / `Godot.Acceptance`）仅作薄宿主展示壳与输入/渲染/验收适配层。
+- **12 个可选维护冻结包**：`GeWuYou.GFramework`（聚合壳）、`Core.SourceGenerators`、`Cqrs` / `Cqrs.Abstractions` / `Cqrs.SourceGenerators`、`Ecs.Arch` / `Ecs.Arch.Abstractions`、`Game.Yaml`、`Godot.Yaml`、`Game.Modding`、`Game.Harmony` 与 `Godot.Testing`。
+- **5 个可选维护冻结节点生成器**：`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`[AutoLoad]` 与 `[AutoRegisterExportedCollections]`。
+- 上述 12 个包与 5 个节点生成器在 `v5.x` 周期内均继续保留、持续测试且不做破坏性移除，定位为按需选用的稳定维护扩展层；活跃演进聚焦于无头 Core / Gameplay / Data 基座、薄 Godot 宿主/UI/验收工具链、编译期分析器与单向资产元数据生成器。
+
 ## 快速起步
 
 如果你正在开发 Godot 4.8 C# 游戏，只需一行安装聚合包：

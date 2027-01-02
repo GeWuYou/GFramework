@@ -471,9 +471,8 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             CustomMinimumSize = new Vector2(minWidth, 0f),
             MouseFilter = MouseFilterEnum.Stop,
         };
-        if (!string.IsNullOrWhiteSpace(_options.PanelThemeTypeVariation))
+        if (ApplyThemeVariation(panel, _options.PanelThemeTypeVariation, _options.PanelThemeTypeVariationName))
         {
-            panel.ThemeTypeVariation = _options.PanelThemeTypeVariation;
             if (_options.PanelStyle is not null)
             {
                 panel.AddThemeStyleboxOverride("panel", _options.PanelStyle);
@@ -545,10 +544,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             HorizontalAlignment = HorizontalAlignment.Left,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
-        if (!string.IsNullOrWhiteSpace(_options.TitleThemeTypeVariation))
-        {
-            label.ThemeTypeVariation = _options.TitleThemeTypeVariation;
-        }
+        _ = ApplyThemeVariation(label, _options.TitleThemeTypeVariation, _options.TitleThemeTypeVariationName);
 
         return label;
     }
@@ -563,10 +559,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             CustomMinimumSize = new Vector2(MathF.Max(220f, wrapWidth), 0f),
         };
-        if (!string.IsNullOrWhiteSpace(_options.MessageThemeTypeVariation))
-        {
-            label.ThemeTypeVariation = _options.MessageThemeTypeVariation;
-        }
+        _ = ApplyThemeVariation(label, _options.MessageThemeTypeVariation, _options.MessageThemeTypeVariationName);
 
         return label;
     }
@@ -580,7 +573,12 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         };
         row.AddThemeConstantOverride("separation", 10);
 
-        cancelButton = CreateActionButton(_args.CancelText, "CancelButton", _options.CancelButtonThemeTypeVariation, ConfirmDialogChoice.Cancelled);
+        cancelButton = CreateActionButton(
+            _args.CancelText,
+            "CancelButton",
+            _options.CancelButtonThemeTypeVariation,
+            _options.CancelButtonThemeTypeVariationName,
+            ConfirmDialogChoice.Cancelled);
         if (_args.HideCancelButton)
         {
             cancelButton.Visible = false;
@@ -594,13 +592,22 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
                 _args.SecondaryText,
                 "SecondaryButton",
                 _options.SecondaryButtonThemeTypeVariation,
+                _options.SecondaryButtonThemeTypeVariationName,
                 ConfirmDialogChoice.Secondary);
         }
 
         var confirmVariation = _args.IsDestructive
             ? _options.DestructiveButtonThemeTypeVariation ?? _options.ConfirmButtonThemeTypeVariation
             : _options.ConfirmButtonThemeTypeVariation;
-        confirmButton = CreateActionButton(_args.ConfirmText, "ConfirmButton", confirmVariation, ConfirmDialogChoice.Confirmed);
+        var confirmVariationName = _args.IsDestructive
+            ? _options.DestructiveButtonThemeTypeVariationName ?? _options.ConfirmButtonThemeTypeVariationName
+            : _options.ConfirmButtonThemeTypeVariationName;
+        confirmButton = CreateActionButton(
+            _args.ConfirmText,
+            "ConfirmButton",
+            confirmVariation,
+            confirmVariationName,
+            ConfirmDialogChoice.Confirmed);
 
         row.AddChild(cancelButton);
         if (_secondaryButton is not null)
@@ -612,7 +619,12 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         return row;
     }
 
-    private Button CreateActionButton(string text, string name, string? themeVariation, ConfirmDialogChoice choice)
+    private Button CreateActionButton(
+        string text,
+        string name,
+        string? themeVariation,
+        StringName? themeVariationName,
+        ConfirmDialogChoice choice)
     {
         var button = new Button
         {
@@ -620,13 +632,27 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             Text = text,
             CustomMinimumSize = new Vector2(96f, 36f),
         };
-        if (!string.IsNullOrWhiteSpace(themeVariation))
-        {
-            button.ThemeTypeVariation = themeVariation;
-        }
+        _ = ApplyThemeVariation(button, themeVariation, themeVariationName);
 
         button.Pressed += () => _ = CompleteFromButtonAsync(choice);
         return button;
+    }
+
+    private static bool ApplyThemeVariation(Control control, string? textVariation, StringName? nameVariation)
+    {
+        if (nameVariation is not null && !nameVariation.IsEmpty)
+        {
+            control.ThemeTypeVariation = nameVariation;
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(textVariation))
+        {
+            control.ThemeTypeVariation = textVariation;
+            return true;
+        }
+
+        return false;
     }
 
     private async Task CompleteFromButtonAsync(ConfirmDialogChoice choice)

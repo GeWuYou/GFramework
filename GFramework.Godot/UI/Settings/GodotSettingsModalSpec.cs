@@ -77,4 +77,57 @@ public sealed record GodotSettingsModalSpec(
     bool EagerBuildSectionPages = true,
     Action<VBoxContainer>? HeaderSlotBuilder = null,
     Action<HBoxContainer>? FooterExtraSlotBuilder = null,
-    UiModalStackCoordinator? StackCoordinator = null);
+    UiModalStackCoordinator? StackCoordinator = null)
+{
+    /// <summary>获取或设置是否在顶部标题栏右侧显示快捷关闭按钮（默认 <see langword="false" />）。</summary>
+    public bool ShowHeaderCloseButton
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置是否在顶部分段栏与内容区之间显示状态提示横幅槽位（默认 <see langword="false" />）。</summary>
+    public bool ShowStatusBanner
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     获取或设置是否启用手柄肩键（LB/RB）或自定义翻页动作切换分类页签（默认 <see langword="false" />）；
+    ///     启用时自动检测并守卫打开中的 <see cref="OptionButton" /> / <see cref="PopupMenu" /> 弹窗与改键监听态，防止误切页签。
+    /// </summary>
+    public bool EnableShoulderTabSwitch
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置顶部快捷关闭按钮的主题类型变体（为空时回退至 <see cref="SecondaryButtonVariation" />）。</summary>
+    public StringName? HeaderCloseButtonVariation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置状态提示横幅容器的主题类型变体（为空时回退至 <see cref="BodyPanelVariation" />）。</summary>
+    public StringName? StatusBannerVariation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置可选的「上一页签」InputMap 动作名（为空时响应手柄 <see cref="JoyButton.LeftShoulder" />）。</summary>
+    public string? PreviousTabAction
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置可选的「下一页签」InputMap 动作名（为空时响应手柄 <see cref="JoyButton.RightShoulder" />）。</summary>
+    public string? NextTabAction
+    {
+        get;
+        init;
+    }
+}

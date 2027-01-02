@@ -180,7 +180,7 @@ public static class ScoreRouteRegistration
 
 | 类型 | 命名空间 | 线程要求 | 所有权与释放 |
 | --- | --- | --- | --- |
-| `GodotUiRoot` | `GFramework.Godot.UI` | Godot 主线程 | 由宿主挂载；释放节点前须先停止 `UiService`。 |
+| `GodotUiRoot` | `GFramework.Godot.UI` | Godot 主线程 | 由宿主挂载；释放节点前须先停止 `UiService`。`ClearPersistentOverlays(queueFree: true)` 对树内常驻覆盖层先隐藏再直接 `QueueFree()`（不提前 `RemoveChild`），对已离树节点立即 `Free()`，避免退场游离 ObjectDB 泄漏。 |
 | `GodotUiRootOptions` | `GFramework.Godot.UI` | Godot 主线程 | 配置模态遮罩颜色与点击遮罩关闭策略。 |
 | `GodotUiView` | `GFramework.Godot.UI` | Godot 主线程 | 持有单个 `Control` 租约；`DisposeAsync()` 调用 `QueueFree()`。 |
 | `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | 组合根登记（工厂在主线程执行） | 根类型不符或绑定抛错时自动释放游离节点。 |

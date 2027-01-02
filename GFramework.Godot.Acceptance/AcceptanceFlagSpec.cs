@@ -12,4 +12,23 @@ namespace GFramework.Godot.Acceptance;
 public sealed record AcceptanceFlagSpec(
     string Flag,
     bool RequiresValue = false,
-    bool TriggersIsolation = false);
+    bool TriggersIsolation = false)
+{
+    /// <summary>
+    ///     获取或设置可选的互斥参数组名称；属于同一非空互斥组的多个标志不能在同一命令行中同时出现。
+    /// </summary>
+    public string? ExclusiveGroup
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     获取或设置当 <see cref="RequiresValue" /> 为 <see langword="true" /> 时是否允许空白参数值（默认 <see langword="false" />，拒绝空串或纯空白值）。
+    /// </summary>
+    public bool AllowBlankValue
+    {
+        get;
+        init;
+    }
+}

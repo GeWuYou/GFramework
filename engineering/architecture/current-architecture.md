@@ -65,3 +65,10 @@ YAML 保留泛型提交委托，配置表提供非泛型键存在能力；独立
 ## 独立规则包与工具
 
 Gameplay.Timing、Gameplay.Grid 和 Gameplay.Common 可单独引用，无引擎、容器或生成器依赖。Core 经类型转发兼容既有时钟。Godot 组合根仍由 GameRuntimeModule 协调停止，宿主承担原生线程与生命周期。独立 Python 工具从 tools/gframework-game-tools 分发，编排器保留 `.NET` 编译服务器、按子进程隔离阶段一静态门禁并开放阶段三过滤与后置钩子，工程入口保留自身策略。
+
+## 纯无头 Core 范式与可选维护冻结层
+
+- **纯无头 Core 一等公民范式**：核心架构、玩法计算（`Gameplay.*`）、版本化存档（`Game`）与联机协议（`Networking`）保持零引擎依赖，直接在纯 `.NET 10` NUnit 测试中执行确定性验证；Godot 层（`Godot`、`Godot.Acceptance`）定位为薄宿主展示壳，负责场景树挂载、输入路由、主题渲染、一站式诊断运行时（`GodotDiagnosticsRuntime`）与运行期 UI 验收探针。
+- **12 个可选维护冻结包**：`GeWuYou.GFramework`（聚合壳）、`Core.SourceGenerators`、`Cqrs`、`Cqrs.Abstractions`、`Cqrs.SourceGenerators`、`Ecs.Arch`、`Ecs.Arch.Abstractions`、`Game.Yaml`、`Godot.Yaml`、`Game.Modding`、`Game.Harmony` 与 `Godot.Testing`。
+- **5 个可选维护冻结节点生成器**：`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`[AutoLoad]` 与 `[AutoRegisterExportedCollections]`。
+- **兼容与演进边界**：以上 12 个包与 5 个节点生成器全部继续保留并在 `v5.x` 保持向后兼容、不做破坏性移除，仅作为按需采用的可选维护扩展层；增量演进资源优先投入无头 Core/Gameplay/Data 基座、薄 Godot 宿主/UI/验收层、编译期分析器与单向资产元数据生成器。

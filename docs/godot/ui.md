@@ -180,7 +180,7 @@ Use [QuickStartSmoke](../../Samples/GodotIntegration/GettingStarted/QuickStartSm
 
 | Type | Namespace | Threading | Ownership & disposal |
 | --- | --- | --- | --- |
-| `GodotUiRoot` | `GFramework.Godot.UI` | Godot main thread | Mounted by host; stop `UiService` before freeing this root. |
+| `GodotUiRoot` | `GFramework.Godot.UI` | Godot main thread | Mounted by host; stop `UiService` before freeing this root. `ClearPersistentOverlays(queueFree: true)` hides and queues in-tree overlays without detaching first (and frees detached controls immediately) to avoid shutdown ObjectDB leaks. |
 | `GodotUiRootOptions` | `GFramework.Godot.UI` | Godot main thread | Configures modal shield tint and click-outside dismissal. |
 | `GodotUiView` | `GFramework.Godot.UI` | Godot main thread | Owns a single `Control` lease; `DisposeAsync()` calls `QueueFree()`. |
 | `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | Registered at composition root; factory runs on main thread | Frees detached nodes immediately if root type mismatches or binding throws. |

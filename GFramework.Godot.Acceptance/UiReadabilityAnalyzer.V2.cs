@@ -429,6 +429,45 @@ public static partial class UiReadabilityAnalyzer
         return Math.Clamp(1f - ((float)covered / total), 0f, 1f);
     }
 
+    /// <summary>
+    ///     检查多行文本控件的有效行高与字号比值是否低于可读性下限（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="nodePath">文本控件完整节点路径。</param>
+    /// <param name="fontSizePx">有效字号（像素）。</param>
+    /// <param name="lineHeightPx">有效行高（通常为字号与行间距之和，像素）。</param>
+    /// <param name="minLineHeightRatio">可选最小行高/字号比下限（如 <c>1.15f</c>）。</param>
+    /// <returns>发现行距过紧时返回告警条目；否则返回 <see langword="null" />。</returns>
+    public static UiReadabilityIssue? CheckLineHeightRatio(
+        string nodePath,
+        int fontSizePx,
+        float lineHeightPx,
+        float? minLineHeightRatio)
+    {
+        if (minLineHeightRatio is not { } minRatio ||
+            !float.IsFinite(minRatio) ||
+            minRatio <= 0f ||
+            fontSizePx <= 0 ||
+            !float.IsFinite(lineHeightPx))
+        {
+            return null;
+        }
+
+        var actualRatio = lineHeightPx / fontSizePx;
+        if (actualRatio + 0.001f >= minRatio)
+        {
+            return null;
+        }
+
+        var safePath = string.IsNullOrWhiteSpace(nodePath) ? "<unknown>" : nodePath;
+        return new UiReadabilityIssue(
+            "warning",
+            "line_height_too_tight",
+            safePath,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Label '{safePath}' line-height ratio {actualRatio:F2}x ({lineHeightPx:F1}px / {fontSizePx}px) is below minimum {minRatio:F2}x."));
+    }
+
     private static bool IsFractional(float value, float tolerancePx)
     {
         if (!float.IsFinite(value))

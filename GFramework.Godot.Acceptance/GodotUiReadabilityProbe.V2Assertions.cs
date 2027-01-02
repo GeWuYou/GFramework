@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text;
 
 namespace GFramework.Godot.Acceptance;
 
@@ -198,6 +199,64 @@ public static partial class GodotUiReadabilityProbe
                 options.MinWrappedLabelWidthPx,
                 options.CollapsedLabelVerticalClipTolerancePx,
                 issues);
+        }
+
+        if (options.MinLineHeightRatio is { } minLineHeightRatio)
+        {
+            AppendLineHeightIssues(labels, ignoredSubtrees, minLineHeightRatio, issues);
+        }
+    }
+
+    /// <summary>将 UI 可读性审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。</summary>
+    /// <param name="issues">审计返回的问题集合。</param>
+    /// <returns>人类可读的诊断报告文本。</returns>
+    public static string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)
+    {
+        ArgumentNullException.ThrowIfNull(issues);
+        if (issues.Count == 0)
+        {
+            return "GodotUiReadabilityProbe: PASS (0 issues)";
+        }
+
+        var sb = new StringBuilder(issues.Count * 80);
+        sb.Append(CultureInfo.InvariantCulture, $"GodotUiReadabilityProbe: {issues.Count} issue(s)");
+        for (var i = 0; i < issues.Count; i++)
+        {
+            var issue = issues[i];
+            sb.AppendLine();
+            sb.Append(CultureInfo.InvariantCulture, $"- [{issue.Severity}] ({issue.Category}) {issue.NodePath}: {issue.Message}");
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendLineHeightIssues(
+        List<Label> labels,
+        HashSet<string> ignoredSubtrees,
+        float minLineHeightRatio,
+        List<UiReadabilityIssue> issues)
+    {
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var label = labels[i];
+            if (IsInsideNamedSubtree(label, ignoredSubtrees) ||
+                string.IsNullOrWhiteSpace(label.Text) ||
+                label.GetLineCount() <= 1)
+            {
+                continue;
+            }
+
+            var fontSize = label.GetThemeFontSize("font_size");
+            var lineSpacing = label.GetThemeConstant("line_spacing");
+            var issue = UiReadabilityAnalyzer.CheckLineHeightRatio(
+                GetControlNodePath(label),
+                fontSize,
+                fontSize + lineSpacing,
+                minLineHeightRatio);
+            if (issue is not null)
+            {
+                issues.Add(issue);
+            }
         }
     }
 

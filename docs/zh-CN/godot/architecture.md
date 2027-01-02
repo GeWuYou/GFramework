@@ -3,7 +3,7 @@ title: "Godot 宿主装配"
 description: "在 Godot 主线程启动 GFramework 服务、使用 GodotGameHost 管理优雅退出，并运行隔离验收测试。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotAcceptance"]
+key_apis: ["GodotGameHost", "GodotHostLifecycle", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "IGodotUiInputBridgeAccessor", "GodotThemeSync", "GodotDiagnosticsRuntime", "GodotAcceptance", "ModalTightnessAuditOptions", "UiBorderAuditOptions", "FormWidthAuditOptions"]
 difficulty: "intermediate"
 ---
 
@@ -42,6 +42,7 @@ flowchart TD
 - 关闭 `GetTree().AutoAcceptQuit`，并将窗口 `CloseRequested` 信号连接到 `RequestQuit`。
 - 若节点设置了 `Theme`，调用 `GodotThemeSync.ApplyWindowTheme(GetWindow(), Theme, SyncDefaultThemeFallback)` 同步窗口主题及 `ThemeDB` 默认回退字体，防止 `CanvasLayer` 浮层或弹窗控件回退到引擎内置字体。
 - 创建绑定到 Godot 主线程的 `SynchronizationContextGameDispatcher` 与借出的 `GodotUiRoot`，然后启动 `OnHostStartupAsync(Dispatcher)`。
+- 提供 `ObserveNonFatalUiAction`（同步与异步重载）安全观测非致命 UI 回调，避免手写 `async void` 或误触发致命退出；同时提供 `RegisterOwnedDisposable` 与 `RegisterOwnedNode`，在优雅停机或 `_ExitTree` 时按登记逆序幂等释放托管资源与原生节点。
 
 ```csharp
 using System.Threading.Tasks;
@@ -152,7 +153,8 @@ var exitCode = await GodotAcceptance.RunAsync(
     timeout: TimeSpan.FromSeconds(15)).ConfigureAwait(true);
 ```
 
-- **隔离触发标志**：传入 `--smoke`、`--capture`、`--capture-dir` 或工程自定义的 `additionalFlags` 时，`IsIsolated` 自动为 `true`。
+- **隔离触发标志与无异常解析**：传入 `--smoke`、`--capture`、`--capture-dir` 或工程自定义的 `additionalFlags` 时，`IsIsolated` 自动为 `true`。可使用 `GodotAcceptance.TryParse(...)` 进行无异常解析，默认拒绝空白参数值（除非显式配置 `AcceptanceFlagSpec.AllowBlankValue = true`）并支持互斥参数组（`AcceptanceFlagSpec.ExclusiveGroup` 或显式互斥组集合）。
+- **4 套运行期 UI 探针配置选项集**：内置 `GodotUiReadabilityProbe`（`UiReadabilityOptions.CreateDesktopStandard()` / `CreateCompactViewport()` / `CreateStrictAccessibility()`，支持 `MinLineHeightRatio` 行高比）、`ModalTightnessAudit`（`ModalTightnessAuditOptions`）、`UiBorderAuditProbe`（`UiBorderAuditOptions`，含圆角裁剪与同层边框重叠）与 `FormWidthAudit`（`FormWidthAuditOptions` / `FormRowWidthMetrics`，含多行标签列宽对齐漂移），均配套 `FormatDiagnostics(...)` 诊断输出。
 - **存储与序列化器一致**：`CreateStorage()` 在隔离模式下返回 `InMemoryStorage`，常规模式下返回 `GodotFileStorage`。若设置模型或存档仓库需要类型化读写，请使用 `CreateStorage(serializer)` 传入相同的 `ISerializer`。
 - **音频静音**：在挂载 `GodotAudioService` 前调用 `ConfigureAudio(audioService)`，使隔离运行自动静默。
 - **超时与截图**：`RunAsync` 会将超时和未处理异常记录到 `GodotHostLifecycle` 并返回最终退出码，测试操作必须响应传入的 `CancellationToken`。纯无头自检使用 `WaitFramesAsync`；渲染截图需在带显示的隔离环境（如虚拟显示帧缓冲）中调用 `CaptureAsync`，它会等待 `RenderingServer.FramePostDraw` 并检查 PNG 写盘结果。
@@ -178,8 +180,9 @@ var exitCode = await GodotAcceptance.RunAsync(
 | `GodotRuntimeOptions` | `GFramework.Godot.Host` | 组合根配置阶段 | 声明式开关并配置 `GodotUiInputBridge`（`WireUiInputBridge`、`UiInputBridge`）。 |
 | `IGodotUiInputBridgeAccessor` | `GFramework.Godot.Host` | 线程安全只读 | 向依赖注入消费者提供运行时自动装配 `GodotUiInputBridge` 的强类型访问（`Current`、`IsAttached`）。 |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot 主线程 | 静态工具，同步窗口主题与 `ThemeDB` 默认字体回退。 |
-| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot 主线程 | 调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
+| `GodotAcceptance` | `GFramework.Godot.Acceptance` | Godot 主线程 | 支持无异常 `TryParse`、互斥参数组与空白值拒绝；调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
 | `GodotDevScriptRunner` | `GFramework.Godot.Acceptance` | Godot 主线程 | 按序执行开发探测脚本、截图、UI 审计与状态导出并写入 `GodotDevScriptReport`。 |
+| `ModalTightnessAuditOptions` / `UiBorderAuditOptions` / `FormWidthAuditOptions` / `UiReadabilityOptions` | `GFramework.Godot.Acceptance` | 纯托管 / Godot 主线程 | 4 套开箱即用的运行期 UI 审计预设选项集（`CreateDefault`、`CreateCompactViewport`、`CreateStrict` / `CreateHighDpi` / `CreateStrictAccessibility`）与 `FormatDiagnostics(...)`。 |
 
 ## 下一步
 

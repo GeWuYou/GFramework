@@ -3,7 +3,7 @@ title: "适配 Godot InputMap"
 description: "使用 GodotInputBindingStore 在原生 InputMap 上实现按键重绑、冲突交换、设备追踪、恢复默认与持久化。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache"]
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache", "GodotInputPromptFormatter", "GodotLocalizedControlBinder", "UiReactiveBindingExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -92,6 +92,8 @@ var prompt = labelCache.SubstituteActionTokens(
     compact: true);
 ```
 
+- **跨设备 `{action:<name>}` 提示格式化与保留控件本地化联动**：通过 `GodotInputPromptFormatter`（`FormatInputEvent`、`FormatBinding`、`FormatAction`、`ExpandPrompt`）将 Godot `InputMap` 或 `IInputBindingStore` + `GodotInputDeviceHysteresisTracker` 桥接到无头 `InputPromptTokenExpander`，统一格式化键盘、鼠标按键、手柄按键与手柄轴（兼容键盘 / Xbox / PlayStation / Nintendo 风格）。搭配 `GodotLocalizedControlBinder`（支持 `Func<string>` 动态键/文本重载，控件离树挂起、重入树自动幂等恢复订阅并立即刷新）或 `UiReactiveBindingExtensions.BindLocalizedText`（支持 `RichTextLabel` 与 `Func<object?[]>` 动态格式化参数），即可在语言切换与保留视图重入场景树时保持提示文案同步。
+
 ## 核心 API 与契约
 
 | 类型 | 命名空间 | 线程要求 | 职责 |
@@ -102,6 +104,7 @@ var prompt = labelCache.SubstituteActionTokens(
 | `GodotKeyFormatting` | `GFramework.Godot.Input` | 纯托管 | 紧凑键帽与组合键/鼠标标签格式化（`FormatKey`、`FormatKeyCombo`、`FormatMouseButton`）及修饰键/系统键判断。 |
 | `GodotImeKeyHelper` | `GFramework.Godot.Input` | 纯托管 | 识别 IME 输入法合成阶段事件，防止文本输入期间误触快捷键。 |
 | `GodotInputActionLabelCache` | `GFramework.Godot.Input` | 纯托管 | 缓存格式化后的主绑定键帽文本并在 `BindingsChanged` 时自动失效。 |
+| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot 主线程（原生 `InputMap`）/ 纯托管（存储模式） | 将 `InputMap` / `IInputBindingStore` 与活跃设备追踪器桥接到 `InputPromptTokenExpander`，统一输出键盘及 Xbox/PlayStation/Nintendo 短标签。 |
 
 ## 下一步
 

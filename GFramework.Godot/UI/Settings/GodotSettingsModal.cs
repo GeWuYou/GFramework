@@ -31,6 +31,12 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     private GodotSettingsModalTexts _texts;
     private GodotModalShell? _shell;
     private Label? _titleLabel;
+    private Button? _headerCloseButton;
+    private PanelContainer? _statusBannerPanel;
+    private Label? _statusBannerLabel;
+    private string? _statusMessage;
+    private StringName? _previousTabActionName;
+    private StringName? _nextTabActionName;
     private SegmentedChoiceBar? _tabBar;
     private PanelContainer? _bodyPanel;
     private Button? _resetAllButton;
@@ -120,6 +126,18 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     /// <summary>获取关闭按钮（在 <see cref="_Ready" /> 后可用）。</summary>
     public Button? CloseButton => _closeButton;
 
+    /// <summary>获取顶部标题栏快捷关闭按钮（在启用 <see cref="GodotSettingsModalSpec.ShowHeaderCloseButton" /> 且 <see cref="_Ready" /> 后可用）。</summary>
+    public Button? HeaderCloseButton => _headerCloseButton;
+
+    /// <summary>获取状态提示横幅面板（在启用 <see cref="GodotSettingsModalSpec.ShowStatusBanner" /> 且 <see cref="_Ready" /> 后可用）。</summary>
+    public PanelContainer? StatusBannerPanel => _statusBannerPanel;
+
+    /// <summary>获取状态提示横幅文案标签（在启用 <see cref="GodotSettingsModalSpec.ShowStatusBanner" /> 且 <see cref="_Ready" /> 后可用）。</summary>
+    public Label? StatusBannerLabel => _statusBannerLabel;
+
+    /// <summary>获取当前显式设置的状态提示横幅文案；为空时表示未设置或回退至默认状态文案。</summary>
+    public string? StatusMessage => _statusMessage;
+
     /// <summary>获取恢复默认按钮（在 <see cref="_Ready" /> 后且启用时可用）。</summary>
     public Button? ResetAllButton => _resetAllButton;
 
@@ -150,6 +168,17 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
     /// <summary>控制下一次 <see cref="CloseAsync" /> 是否自动回滚未保存草稿。</summary>
     /// <param name="revertDraft">为 <see langword="true" /> 时回滚未保存草稿。</param>
     public void SetNextCloseRevertDraft(bool revertDraft) => _revertDraftOnClose = revertDraft;
+
+    /// <summary>更新状态提示横幅文案；传入空或空白字符串时自动隐藏横幅（或回退至默认状态文案）。</summary>
+    /// <param name="message">要展示的状态提示文本，传入 <see langword="null" /> 或空白以清除。</param>
+    public void SetStatusMessage(string? message)
+    {
+        _statusMessage = string.IsNullOrWhiteSpace(message) ? null : message;
+        RefreshStatusBanner();
+    }
+
+    /// <summary>清空显式设置的状态提示横幅文案。</summary>
+    public void ClearStatusMessage() => SetStatusMessage(message: null);
 
     /// <summary>为设置弹窗绑定跨分组共享的 <see cref="SettingsDraftController{TDraft}" />。</summary>
     /// <typeparam name="TDraft">草稿快照类型。</typeparam>
@@ -263,6 +292,42 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
 
     /// <inheritdoc />
     public override void _Process(double delta) => _ = _resetConfirm.Step((float)delta);
+
+    /// <inheritdoc />
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!_spec.EnableShoulderTabSwitch || @event is null)
+        {
+            return;
+        }
+
+        var direction = ResolveShoulderInputDirection(@event);
+        if (direction == 0)
+        {
+            return;
+        }
+
+        var hasOpenPopup = HasActiveOptionPopupOrRebindListening(out var isRebindListening);
+        if (!ShouldAllowShoulderTabSwitch(
+                _spec.EnableShoulderTabSwitch,
+                IsVisibleInTree(),
+                _controller.IsBusy,
+                _unsavedDialogCts is not null,
+                hasOpenPopup,
+                isRebindListening,
+                _controller.Sections.Count,
+                direction))
+        {
+            return;
+        }
+
+        var nextIndex = ComputeNextShoulderTabIndex(_controller.ActiveIndex, _controller.Sections.Count, direction);
+        if (nextIndex >= 0 && nextIndex != _controller.ActiveIndex)
+        {
+            SelectTab(nextIndex);
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
 
     /// <inheritdoc />
     public override void _ExitTree()
@@ -426,4 +491,64 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
             reset();
         }
     }
+
+    /// <summary>
+    ///     判定当前状态下是否允许响应肩键/翻页动作切换设置页签（纯托管可测试辅助）：
+    ///     当存在打开中的 <see cref="OptionButton" /> / <see cref="PopupMenu" /> 弹出菜单或正在监听改键输入时强制阻止切换，避免误切页签。
+    /// </summary>
+    /// <param name="enableShoulderTabSwitch">规格是否启用了肩键切换。</param>
+    /// <param name="isVisibleInTree">设置弹窗当前是否可见在树。</param>
+    /// <param name="isBusy">控制器当前是否处于异步提交/回滚忙碌态。</param>
+    /// <param name="hasUnsavedDialogOpen">当前是否弹出着未保存更改确认弹窗。</param>
+    /// <param name="hasOpenOptionPopup">当前活动页签内是否存在展开中的下拉框弹出菜单。</param>
+    /// <param name="isRebindListening">当前是否存在处于按键监听态的 <see cref="GodotRebindRow" />。</param>
+    /// <param name="tabCount">当前注册的分类页签总数。</param>
+    /// <param name="direction">切换方向（负数表示上一页签，正数表示下一页签，0 表示无切换输入）。</param>
+    /// <returns>允许执行页签切换时返回 <see langword="true" />。</returns>
+    internal static bool ShouldAllowShoulderTabSwitch(
+        bool enableShoulderTabSwitch,
+        bool isVisibleInTree,
+        bool isBusy,
+        bool hasUnsavedDialogOpen,
+        bool hasOpenOptionPopup,
+        bool isRebindListening,
+        int tabCount,
+        int direction) =>
+        enableShoulderTabSwitch &&
+        isVisibleInTree &&
+        !isBusy &&
+        !hasUnsavedDialogOpen &&
+        !hasOpenOptionPopup &&
+        !isRebindListening &&
+        tabCount > 1 &&
+        direction != 0;
+
+    /// <summary>根据当前页签索引、总数与切换方向计算循环回绕后的目标页签索引（纯托管可测试辅助）。</summary>
+    /// <param name="currentIndex">当前页签索引。</param>
+    /// <param name="tabCount">页签总数。</param>
+    /// <param name="direction">切换方向（正数向右，负数向左）。</param>
+    /// <returns>目标页签索引；无页签或方向为 0 时返回 <c>-1</c>。</returns>
+    internal static int ComputeNextShoulderTabIndex(int currentIndex, int tabCount, int direction)
+    {
+        if (tabCount <= 0 || direction == 0)
+        {
+            return -1;
+        }
+
+        var normalized = Math.Clamp(currentIndex, 0, tabCount - 1);
+        var step = direction > 0 ? 1 : -1;
+        return (normalized + step + tabCount) % tabCount;
+    }
+
+    /// <summary>根据手柄肩键或自定义翻页动作触发标记解析切换方向（纯托管可测试辅助）。</summary>
+    /// <param name="isPreviousTriggered">是否触发上一页签输入。</param>
+    /// <param name="isNextTriggered">是否触发下一页签输入。</param>
+    /// <returns><c>-1</c> 表示上一页签，<c>+1</c> 表示下一页签，<c>0</c> 表示无切换或冲突。</returns>
+    internal static int ResolveShoulderTabDirection(bool isPreviousTriggered, bool isNextTriggered) =>
+        (isPreviousTriggered, isNextTriggered) switch
+        {
+            (true, false) => -1,
+            (false, true) => 1,
+            _ => 0,
+        };
 }

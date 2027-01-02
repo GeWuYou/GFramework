@@ -3,7 +3,7 @@ title: "Godot UI 输入与组件"
 description: "用 GodotUiInputBridge 解决手柄焦点恢复、控制器家族识别与动态按键字形，用 GodotSafeAreaContainer 适配异形屏，并组合多语言绑定、确认框、轻提示、浮层与无障碍动效。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "UiFocusPolicy", "GodotInputDeviceHysteresisTracker", "ControllerGlyphFamily", "GodotInputGlyphResolver", "GamepadStickMath", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeOptions", "GodotUiInputBridgeController", "UiFocusPolicy", "GodotInputDeviceHysteresisTracker", "ControllerGlyphFamily", "GodotInputGlyphResolver", "GamepadStickMath", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotDockedInspectorCard", "DockedCardLayoutSolver", "UiModalStackCoordinator", "UiListDiffPlanner", "CollectionFilterPaginator", "UiPooledList", "GodotUiMotion", "GodotButtonFeedback"]
 difficulty: "intermediate"
 ---
 
@@ -238,18 +238,18 @@ public static class ToastUsage
 
 ### 自动防越界锚定浮层（`GodotAnchoredPopover`） {#anchored-popover}
 
-用于技能详情卡、右键菜单、侧栏浮窗或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`。可通过 `Placement` 指定 `PopoverPlacement.BelowOrAbove`（默认）、`AboveOrBelow`、`LeftOrRight`（适合右侧栏向左弹出）或 `RightOrLeft`，并可选配置四边独立安全区 `ViewportInsets`（`SafeAreaInsets`）。调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会正确区分 `SubViewport` 与 `Window.ContentScaleFactor` 解析逻辑视口，沿指定轴自动翻转并钳制在安全区内。默认情况下外部滚轮滚动不会误关浮层（`DismissOnOutsideScroll = false`），且 `ui_cancel` / `Escape` / 手柄 B 关闭（`DismissOnCancel = true`）独立于 `DismissOnOutsideClick`。
+用于技能详情卡、右键菜单、侧栏浮窗或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`。可通过 `Placement` 指定 `PopoverPlacement.BelowOrAbove`（默认）、`AboveOrBelow`、`LeftOrRight`（适合右侧栏向左弹出）或 `RightOrLeft`，可选配置四边独立安全区 `ViewportInsets`（`SafeAreaInsets`），并可选绑定 `AvoidRegistry`（`HudAvoidRectRegistry`，默认 `null`）自动避让已注册常驻 HUD 区域。调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会正确区分 `SubViewport` 与 `Window.ContentScaleFactor` 解析逻辑视口，沿指定轴自动翻转并钳制在安全区内。默认情况下外部滚轮滚动不会误关浮层（`DismissOnOutsideScroll = false`），且 `ui_cancel` / `Escape` / 手柄 B 关闭（`DismissOnCancel = true`）独立于 `DismissOnOutsideClick`。
 
 ## 自动悬停提示、常驻玩法覆盖层与样式盒规格 {#tooltips-overlays-styleboxes}
 
-- **内置自动悬停提示（`GodotTooltipOverlay`）**：挂载 `GodotTooltipOverlay`（默认 `Layer = 100`）并通过 `AttachAutoHover(control, bodyProvider, titleProvider, useRichText)` 注册目标控件即可自动沿 `Viewport.GuiGetHoveredControl()` 祖先链触发提示，支持从锚点自动继承 `Theme`（或指定 `OverlayTheme`）、BBCode 富文本正文（`UseRichTextBody`）、可配置最小宽度（默认 `MinWidth = 0f` 不再强加 240px 下限），并在控件 `TreeExiting` 或释放句柄时自动解绑。
-- **常驻玩法覆盖层（`PersistentOverlay` 与 `GodotUiRoot`）**：为常驻 HUD 窗口路由声明 `UiRouteOptions { Kind = UiRouteKind.Window, PersistentOverlay = true }`（`UiRouteKind.Page` 路由禁用此项并会在注册或打开时抛出 `ArgumentException`），即可在玩法页面切换与默认 `IUiService.ClearAsync()` 期间保持存活，直到显式调用 `ClearAsync(includePersistentOverlays: true)` 或 `CloseAsync`。对于不走路由的轻量玩法 HUD，也可直接挂载到 `GodotUiRoot.AttachPersistentOverlay(control)` 并通过 `ClearPersistentOverlays()` 统一清理。
+- **内置自动悬停提示（`GodotTooltipOverlay`）**：挂载 `GodotTooltipOverlay`（默认 `Layer = 100`）并通过 `AttachAutoHover(control, bodyProvider, titleProvider, useRichText)` 注册目标控件即可自动沿 `Viewport.GuiGetHoveredControl()` 祖先链触发提示，支持从锚点自动继承 `Theme`（或指定 `OverlayTheme`）、BBCode 富文本正文（`UseRichTextBody`）、可配置最小宽度（默认 `MinWidth = 0f` 不再强加 240px 下限）、可选通过 `AvoidRegistry`（`HudAvoidRectRegistry`，默认 `null`）避让常驻 HUD 区域，并在控件 `TreeExiting` 或释放句柄时自动解绑。
+- **常驻玩法覆盖层（`PersistentOverlay` 与 `GodotUiRoot`）**：为常驻 HUD 窗口路由声明 `UiRouteOptions { Kind = UiRouteKind.Window, PersistentOverlay = true }`（`UiRouteKind.Page` 路由禁用此项并会在注册或打开时抛出 `ArgumentException`），即可在玩法页面切换与默认 `IUiService.ClearAsync()` 期间保持存活，直到显式调用 `ClearAsync(includePersistentOverlays: true)` 或 `CloseAsync`。对于不走路由的轻量玩法 HUD，也可直接挂载到 `GodotUiRoot.AttachPersistentOverlay(control)` 并通过 `ClearPersistentOverlays()` 统一清理（树内控件会先隐藏并保留父级直接 `QueueFree()`，杜绝退场游离 `ObjectDB` 泄漏；已离树控件立即 `Free()`）。
 - **扩展样式盒规格与量化缓存（`GodotStyleBoxSpec` / `GodotStyleBoxCache`）**：`GodotStyleBoxSpec` 补齐 `CornerDetail`、`DrawCenter` 与 `ExpandMargin*`，新增九宫格 `GodotStyleBoxTextureSpec`（切片边距、`RegionRect`、轴向拉伸）与 `GodotStyleBoxEmptySpec`，均可通过 `GodotStyleBoxCache.GetOrCreate(...)` 走有界 FIFO 量化缓存复用。
 - **方向焦点图连线（`GodotFocusHelper`）**：使用 `EnableVerticalFocusChain`、`EnableHorizontalFocusChain`、`WireHorizontalTabsAndFooter` 与 `WireVerticalActionsAndFooter` 为已入树或离线子树确定性连线邻居路径，并搭配事件驱动的 `AttachFocusScrollTracking(scrollContainer)`（监听 `Viewport.GuiFocusChanged`，零逐帧全树 DFS）。
 
 ## CJK 字体图集预热与排版协调 {#cjk-typography}
 
-将 `GodotLocaleFontStack` 与 `GodotTextScaleCoordinator` 双向绑定（`coordinator.BindFontStack(fontStack)`）即可统一多语言回退链与无障碍字号缩放：支持任意正整数基准像素字号（`ResolveSize(int)` / `Apply(control, baseFontSize)`）、`LabelSettings` 克隆一次隔离、`ConfirmDialogTitle` 与 `Window.title_font` 同步，以及可卸载的 `TreeExiting` 信号追踪。
+将 `GodotLocaleFontStack` 与 `GodotTextScaleCoordinator` 双向绑定（`coordinator.BindFontStack(fontStack)`）即可统一多语言回退链与无障碍字号缩放：支持任意正整数基准像素字号（`ResolveSize(int)` / `Apply(control, baseFontSize)` / `ApplyBaseSize(control, baseFontSize)`，底层以弱引用按控件记录基准字号并随全局缩放系数自动同步、不泄漏已释放控件）、`LabelSettings` 克隆一次隔离、`ConfirmDialogTitle` 与 `Window.title_font` 同步，以及可卸载的 `TreeExiting` 信号追踪。
 
 对于包含大量中文/日文/韩文字形的界面与世界空间文字，可使用 `GodotCjkFontAtlasManager` 消除首次光栅化卡顿并隔离 UI 与世界空间超采样：
 
@@ -369,8 +369,14 @@ public sealed partial class ExampleModal : Control
 
 - **关闭与释放所有权**：`GodotModalShell.OnOpen()` / `OnClose()` 成对维护焦点捕获/恢复与可选 `UiModalStackCoordinator` 栈条目（仅注销本外壳成功压栈的条目）；一次性视图在永久销毁时调用 `_shell.Dispose()`，保留型弹窗（`RegisterGodotRetained`）仅需在关闭时调用 `OnClose()`，其内部 `UiSubscriptionScope` 会在退树时解绑、重新入树时自动恢复可重绑订阅。
 - **零分配高频 HUD**：不要把 `BindableProperty<T>` 塞进纯 C# 确定性仿真核；将每帧快照推入 `UiDirtySlot<T>.Update(...)`，切语言或切字号时调用一次 `_dirty.InvalidateAll()` 即可。
-- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`GodotRebindRowGroup` 互斥按键监听协调器、`IGameSettingsSection<TDraft>.ResetTransientState` 页签瞬态复位、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板；对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号；`GodotUiView` 与 `RegisterGodotScene` 持有控件时会在树内调 `QueueFree()`、离树时自动改调 `Free()` 避免原生节点泄漏。
+- **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`GodotRebindRowGroup` 互斥按键监听协调器、`IGameSettingsSection<TDraft>.ResetTransientState` 页签瞬态复位、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板。可通过 `GodotSettingsModalSpec` 按需启用 `ShowHeaderCloseButton`、`ShowStatusBanner`（搭配 `SetStatusMessage` / `ClearStatusMessage`）与 `EnableShoulderTabSwitch`（自动守卫展开中的 `OptionButton` 弹窗与改键监听态），并通过 `*VariationName` 属性或 `WithThemeVariations(...)` 将源生成的 `StringName` 主题变体直接传入 `SettingsRowFactoryOptions`、`GodotConfirmDialogOptions` 与 `GodotRebindRowOptions`（配置标签列或副标题变体时自动跳过内联 `separation=2` 覆写）。对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号；`GodotUiView` 与 `RegisterGodotScene` 持有控件时会在树内调 `QueueFree()`、离树时自动改调 `Free()` 避免原生节点泄漏。
 - **共用工艺控件与验收审计探针**：使用 `CollapsibleSectionDrawer.Create(...)`、`HoverCardHost` + `HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` 构建一致交互，并在冒烟中运行 `GFramework.Godot.Acceptance` 内的 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit`。
+
+## 模态栈协调、对象池列表与停靠 HUD 避让 {#modal-stack-lists-docking}
+
+- **优先级、互斥组、防抖与焦点根模态栈（`UiModalStackCoordinator`）**：可在 `UiModalEntry` 上声明 `Priority`（高优先级置顶、同优先级维持 LIFO）、`ExclusivityGroup`（`Push` 自动关闭同组旧模态，或通过 `PushExclusive(entry, group)` 执行分组/全局互斥）、`ConfirmDebounceMs`（`IsInputDebounced(modalId)`）以及 `FocusRootResolver`（可直接将 `coordinator.ResolveActiveFocusRoot` 绑定至 `GodotUiInputBridgeOptions.FocusRootResolver`）。
+- **增量对象池列表与过滤分页（`UiListDiffPlanner<TKey>`、`CollectionFilterPaginator<T>`、`UiPooledList<TKey, TItem, TRow>`）**：使用纯 C# `CollectionFilterPaginator<T>` 完成集合过滤、总页数计算与页码越界夹取，再将当前页切片交给基于 `UiListDiffPlanner<TKey>`（LIS 最小重排）的 `UiPooledList<TKey, TItem, TRow>.Sync(items)` 复用与回收行节点，消除整表 `QueueFree()` 重建抖动。
+- **停靠检查卡（`DockedCardLayoutSolver` 与 `GodotDockedInspectorCard`）**：通过纯 C# `DockedCardLayoutSolver` 在视口安全区内求解边角或 `TargetAnchorRect` 停靠落点，并在 `GodotDockedInspectorCard` 上接入可选 `HudAvoidRectRegistry` 实现对小地图与常驻 HUD 栏的确定性避让。
 
 ## 常见踩坑 {#pitfalls}
 

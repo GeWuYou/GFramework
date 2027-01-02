@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace GFramework.Godot.Typography;
 
@@ -110,6 +111,57 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset>
         entry.ConfigureCustomBaseSize(baseFontSize, fontRole, minSize, maxSize);
         entry.AttachSignals(control);
         ApplyControlOverrides(control, entry, CurrentPreset);
+    }
+
+    /// <summary>
+    ///     为单个控件记录 1.0x 基准像素字号并立即按当前全局缩放倍率应用；
+    ///     底层通过 <see cref="ConditionalWeakTable{TKey, TValue}" /> 与弱引用追踪控件，
+    ///     在档位切换时自动重算字号并避免泄漏已释放控件。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void ApplyBaseSize(
+        Control control,
+        int baseFontSize,
+        int minSize = 10,
+        int maxSize = 96) =>
+        Apply(control, baseFontSize, fontRole: null, minSize, maxSize);
+
+    /// <summary>
+    ///     为单个控件记录 1.0x 基准像素字号与语义角色字体，并随全局缩放系数自动同步。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="fontRole">用于解析字体的语义角色。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void ApplyBaseSize(
+        Control control,
+        int baseFontSize,
+        TRole fontRole,
+        int minSize = 10,
+        int maxSize = 96) =>
+        Apply(control, baseFontSize, fontRole, minSize, maxSize);
+
+    /// <summary>尝试查询本协调器为指定控件记录的自定义 1.0x 基准像素字号。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">查找到的基准像素字号。</param>
+    /// <returns>若控件已通过 <see cref="ApplyBaseSize(Control, int, int, int)" /> 或自定义基准字号重载登记则返回 <see langword="true" />。</returns>
+    public bool TryGetBaseSize(Control control, out int baseFontSize)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (_controlEntries.TryGetValue(control, out var entry) && entry.UsesCustomBaseSize)
+        {
+            baseFontSize = entry.CustomBaseSize;
+            return true;
+        }
+
+        baseFontSize = 0;
+        return false;
     }
 
     /// <summary>

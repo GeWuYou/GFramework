@@ -18,4 +18,36 @@ public sealed record UiModalEntry(
     Action OnDismiss,
     bool DismissOnCancel = true,
     Func<bool>? BeforeCancel = null,
-    PauseGroup? PauseGroup = null);
+    PauseGroup? PauseGroup = null)
+{
+    /// <summary>获取或设置模态优先级（数值越高越靠近栈顶；同优先级按后进先出顺序排列，默认 <c>0</c>）。</summary>
+    public int Priority
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置可选互斥分组名称；非空时压入同组新模态会自动关闭该组内已存在的活跃模态。</summary>
+    public string? ExclusivityGroup
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置模态打开后的交互/确认防抖保护时长（毫秒，默认 <c>0</c> 表示不启用防抖）。</summary>
+    public int ConfirmDebounceMs
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的焦点根控件解析委托；供 <see cref="UiModalStackCoordinator.ResolveActiveFocusRoot" />
+    ///     与 <see cref="GodotUiInputBridgeOptions.FocusRootResolver" /> 联动解析当前栈顶活跃焦点子树。
+    /// </summary>
+    public Func<Control?>? FocusRootResolver
+    {
+        get;
+        init;
+    }
+}

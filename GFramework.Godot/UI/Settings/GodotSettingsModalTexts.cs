@@ -20,4 +20,19 @@ public sealed record GodotSettingsModalTexts(
     Func<string>? Revert = null,
     Func<string>? Apply = null,
     Func<string>? Close = null,
-    Func<ConfirmDialogArgs>? UnsavedConfirmArgs = null);
+    Func<ConfirmDialogArgs>? UnsavedConfirmArgs = null)
+{
+    /// <summary>获取或设置顶部快捷关闭按钮文案解析委托（为空时默认显示 <c>"×"</c>）。</summary>
+    public Func<string>? HeaderClose
+    {
+        get;
+        init;
+    }
+
+    /// <summary>获取或设置状态提示横幅默认空闲文案解析委托（在未通过 <see cref="GodotSettingsModal.SetStatusMessage" /> 覆写时使用）。</summary>
+    public Func<string>? DefaultStatusMessage
+    {
+        get;
+        init;
+    }
+}

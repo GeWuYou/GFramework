@@ -333,6 +333,7 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
         CurrentPreset = normalized;
 
         _fontStack?.SetTextScale(CurrentScaleFactor, applyToControls: applyToSceneTree);
+        GodotTextScaleCoordinator.SetGlobalScaleFactor(CurrentScaleFactor, applyToControls: applyToSceneTree);
 
         if (applyToSceneTree)
         {
@@ -382,6 +383,7 @@ public sealed partial class GodotTextScaleCoordinator<TRole, TPreset> : IDisposa
 /// </summary>
 public static class GodotTextScaleCoordinator
 {
+    private static readonly WeakBaseSizeRegistry<Control> GlobalBaseSizeRegistry = new();
     private static readonly string[] DefaultWindowTitleThemeTypeNames =
     [
         "Window",
@@ -389,8 +391,112 @@ public static class GodotTextScaleCoordinator
         "ConfirmationDialog",
     ];
 
+    /// <summary>获取全局基准字号追踪使用的当前缩放系数（默认 <c>1.0</c>，随 <see cref="SetGlobalScaleFactor" /> 与协调器档位同步更新）。</summary>
+    public static float GlobalScaleFactor => GlobalBaseSizeRegistry.ScaleFactor;
+
+    /// <summary>获取通过静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 追踪的当前存活控件数量。</summary>
+    public static int TrackedBaseSizeControlCount =>
+        GlobalBaseSizeRegistry.GetTrackedCount(isAlive: null);
+
     /// <summary>获取默认同步 <c>title_font</c> / <c>title_font_size</c> 的主题控件类型名称字符串列表（纯托管可测）。</summary>
     public static IReadOnlyList<string> DefaultWindowTitleTypes => DefaultWindowTitleThemeTypeNames;
+
+    /// <summary>
+    ///     为指定控件记录 1.0x 基准像素字号并立即按 <see cref="GlobalScaleFactor" /> 应用缩放后的字号覆写；
+    ///     底层通过弱引用追踪控件，在全局缩放系数变化时自动重算所有存活控件，且绝不阻止已释放控件被垃圾回收。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">1.0x 基准像素字号（必须大于 0）。</param>
+    /// <param name="minSize">允许的最小像素字号（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">允许的最大像素字号（默认 <c>96</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    public static void ApplyBaseSize(
+        Control control,
+        int baseFontSize,
+        int minSize = 10,
+        int maxSize = 96)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentOutOfRangeException.ThrowIfLessThan(baseFontSize, 1);
+
+        var scaledSize = GlobalBaseSizeRegistry.RegisterAndResolve(
+            control,
+            baseFontSize,
+            minSize,
+            maxSize,
+            IsLiveControl);
+        ApplyControlScaledFontSize(control, scaledSize);
+    }
+
+    /// <summary>尝试查询通过静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 为控件记录的 1.0x 基准像素字号。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="baseFontSize">查找到的基准像素字号。</param>
+    /// <returns>若该控件已登记基准字号则返回 <see langword="true" />。</returns>
+    public static bool TryGetBaseSize(Control control, out int baseFontSize) =>
+        GlobalBaseSizeRegistry.TryGetBaseSize(control, out baseFontSize);
+
+    /// <summary>显式注销单个控件的全局基准字号弱引用追踪。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <returns>成功移除返回 <see langword="true" />。</returns>
+    public static bool UnregisterBaseSize(Control control) =>
+        GlobalBaseSizeRegistry.Unregister(control);
+
+    /// <summary>
+    ///     更新 <see cref="GlobalScaleFactor" />，自动清理已回收或已释放的控件弱引用，并按需立即同步全部存活控件字号。
+    /// </summary>
+    /// <param name="scaleFactor">新的全局缩放系数（非有限或非正值回退为 <c>1.0</c>）。</param>
+    /// <param name="applyToControls">是否立即向所有存活 Godot 控件写入最新字号覆写（纯单元测试可传 <see langword="false" />）。</param>
+    public static void SetGlobalScaleFactor(float scaleFactor, bool applyToControls = true)
+    {
+        if (!applyToControls)
+        {
+            _ = GlobalBaseSizeRegistry.SetScaleFactor(scaleFactor, isAlive: null, applyFontSize: null);
+            return;
+        }
+
+        _ = GlobalBaseSizeRegistry.SetScaleFactor(
+            scaleFactor,
+            IsLiveControl,
+            ApplyControlScaledFontSize);
+    }
+
+    /// <summary>清空全局静态基准字号弱引用注册表并将 <see cref="GlobalScaleFactor" /> 复位为 <c>1.0</c>。</summary>
+    public static void ClearGlobalBaseSizeTracking() => GlobalBaseSizeRegistry.Clear();
+
+    [ExcludeFromCodeCoverage(Justification = "Inspects live GodotObject validity.")]
+    private static bool IsLiveControl(Control control) =>
+        GodotObject.IsInstanceValid(control) && !control.IsQueuedForDeletion();
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    private static void ApplyControlScaledFontSize(Control control, int fontSize)
+    {
+        if (!IsLiveControl(control))
+        {
+            return;
+        }
+
+        control.AddThemeFontSizeOverride(GlobalFontSizeKeys.FontSizeName, fontSize);
+        if (control is RichTextLabel)
+        {
+            for (var i = 0; i < GlobalFontSizeKeys.RichTextFontSizeNames.Length; i++)
+            {
+                control.AddThemeFontSizeOverride(GlobalFontSizeKeys.RichTextFontSizeNames[i], fontSize);
+            }
+        }
+    }
+
+    private static class GlobalFontSizeKeys
+    {
+        public static readonly StringName FontSizeName = new("font_size");
+        public static readonly StringName[] RichTextFontSizeNames =
+        [
+            new("normal_font_size"),
+            new("bold_font_size"),
+            new("italics_font_size"),
+            new("bold_italics_font_size"),
+            new("mono_font_size"),
+        ];
+    }
 
     /// <summary>
     ///     使用内置 <see cref="GodotFontRole" /> 与 <see cref="GodotTextScalePreset" /> 枚举创建默认文字缩放协调器，

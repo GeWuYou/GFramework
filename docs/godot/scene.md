@@ -3,7 +3,7 @@ title: "Mount Godot Scenes"
 description: "Connect PackedScene assets to SceneRouter, bind roots before mount, add transition curtains, and play startup splash sequences."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSceneRegistry", "GodotSceneFactory", "SceneBehaviorFactory", "GodotSceneTransitionCurtain", "GodotSplashOverlay", "GodotSplashSlide", "SplashSequenceController", "SplashPlaybackOptions"]
+key_apis: ["GodotSceneRegistry", "GodotSceneLoadingProgress", "GodotSceneFactory", "SceneBehaviorFactory", "GodotSceneTransitionCurtain", "GodotFadeTransitionCurtain", "GodotSplashOverlay", "GodotSplashSlide", "SplashSequenceController", "SplashPlaybackOptions"]
 difficulty: "intermediate"
 ---
 
@@ -47,9 +47,38 @@ return factory.Create<Control>(scene, sceneKey, static root =>
 
 The [native smoke sample](../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs) verifies pre-mount binding, root type mismatch diagnostics, automatic cleanup when binding throws, and key-based scene creation.
 
+## Async Scene Loading & Registration {#async-registration}
+
+Use `GodotSceneRegistry.RegisterGodotSceneAsync` (plain or strongly typed `<TNode>`) to load a `PackedScene` asynchronously through `GodotThreadedResourceLoader`, report monotonic progress via `IProgress<ISceneLoadingProgress>` (`GodotSceneLoadingProgress`), and commit the scene into the registry before emitting `IsCompleted = true`:
+
+```csharp
+using GFramework.Game.Abstractions.Scene;
+using GFramework.Godot.Data;
+using GFramework.Godot.Scene;
+using Godot;
+
+var loader = new GodotThreadedResourceLoader();
+var progress = new Progress<ISceneLoadingProgress>(p =>
+{
+    UpdateLoadingBar(p.SceneKey, p.Progress, p.IsCompleted);
+});
+
+await registry.RegisterGodotSceneAsync<Control>(
+    "arena",
+    "res://scenes/arena.tscn",
+    loader,
+    bind: static root => root.MouseFilter = Control.MouseFilterEnum.Ignore,
+    progress: progress,
+    cancellationToken: cancellationToken).ConfigureAwait(true);
+```
+
+- Duplicate keys fail fast with `ArgumentException` before launching a background resource load.
+- `IsCompleted = true` is emitted only after registration finishes, so listeners can route to `sceneKey` immediately upon completion.
+
 ## Scene Transition Curtain {#transition-curtain}
 
-Derive from `GFramework.Godot.Scene.GodotSceneTransitionCurtain` (`CanvasLayer`, implementing `ISceneTransitionCurtain`) to provide a full-screen transition curtain coordinated serially by `SceneTransitionCoordinator`:
+- For a zero-boilerplate solid-color fade curtain, use the built-in **`GodotFadeTransitionCurtain`** (`CanvasLayer` + full-rect `ColorRect`, default `OverlayLayer = 110`) with configurable `FadeColor`, `CloseDurationSeconds`, `OpenDurationSeconds`, and `UseReducedMotion`.
+- For custom transition visuals, derive from `GFramework.Godot.Scene.GodotSceneTransitionCurtain` (`CanvasLayer`, implementing `ISceneTransitionCurtain`) to provide a full-screen transition curtain coordinated serially by `SceneTransitionCoordinator`:
 
 ```mermaid
 sequenceDiagram
@@ -117,9 +146,11 @@ All public members of `GodotSceneFactory`, `GodotSceneTransitionCurtain`, and `G
 
 | Type | Namespace | Threading | Ownership / Disposal |
 | --- | --- | --- | --- |
-| `GodotSceneRegistry` | `GFramework.Godot.Scene` | Godot main thread | Stores `PackedScene` mappings and typed pre-mount binders. |
+| `GodotSceneRegistry` | `GFramework.Godot.Scene` | Godot main thread | Stores `PackedScene` mappings, typed pre-mount binders, and `RegisterGodotSceneAsync` progress-bridged loading. |
+| `GodotSceneLoadingProgress` | `GFramework.Godot.Scene` | Pure managed | Immutable `ISceneLoadingProgress` snapshot emitted during `RegisterGodotSceneAsync`. |
 | `GodotSceneFactory` | `GFramework.Godot.Scene` | Godot main thread | Instantiates scenes; reclaims failed instances automatically. |
-| `GodotSceneTransitionCurtain` | `GFramework.Godot.Scene` | Godot main thread | `CanvasLayer` child; restores input on failure, cancel, or `_ExitTree`. |
+| `GodotSceneTransitionCurtain` | `GFramework.Godot.Scene` | Godot main thread | `CanvasLayer` base; restores input on failure, cancel, or `_ExitTree`. |
+| `GodotFadeTransitionCurtain` | `GFramework.Godot.Scene` | Godot main thread | Ready-to-use `CanvasLayer` + `ColorRect` fade curtain (`DefaultOverlayLayer = 110`). |
 | `GodotSplashOverlay` | `GFramework.Godot.Scene` | Godot main thread | `CanvasLayer` (`DefaultLayer = 120`); queues slide controls for free on exit. |
 | `SplashSequenceController` | `GFramework.Godot.Scene` | Pure managed (testable engine-free) | Drives slide phase progression, skip cooldowns, and preview snapshots. |
 

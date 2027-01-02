@@ -158,7 +158,63 @@ public partial class GodotUiRoot : Node, IUiHost
         }
     }
 
-    /// <summary>从常驻玩法覆盖层卸载指定控件，并可选择立即调用 <see cref="Node.QueueFree" /> 释放。</summary>
+    /// <summary>描述常驻玩法覆盖层卸载或清理时的原生节点生命周期动作（纯托管可测试辅助枚举）。</summary>
+    internal enum PersistentOverlayCleanupMode
+    {
+        /// <summary>节点已失效、已在删除队列中或无需额外操作。</summary>
+        None,
+
+        /// <summary>仅从常驻覆盖层容器解绑，保留节点供调用方复用。</summary>
+        DetachOnly,
+
+        /// <summary>保留父子挂载关系、立即隐藏并阻断交互后调用 <see cref="Node.QueueFree" />，防止树退场前游离节点造成 ObjectDB 泄漏。</summary>
+        HideAndQueueFreeInTree,
+
+        /// <summary>节点已不在场景树中，立即调用 <see cref="GodotObject.Free" /> 避免延迟队列未冲洗导致游离 ObjectDB 泄漏。</summary>
+        FreeDetachedImmediately,
+    }
+
+    /// <summary>
+    ///     判定常驻覆盖层控件在清理或卸载时应执行的释放策略（纯托管可测试辅助）：
+    ///     当 <paramref name="queueFree" /> 为 <see langword="true" /> 且节点仍在场景树中时，严禁先 <c>RemoveChild</c> 再 <c>QueueFree</c>，
+    ///     以免场景树立即退场时游离节点未被级联销毁而产生 ObjectDB 泄漏。
+    /// </summary>
+    /// <param name="isValid">节点实例是否有效。</param>
+    /// <param name="isQueuedForDeletion">节点是否已处于延迟删除队列。</param>
+    /// <param name="isInsideTree">节点当前是否仍在场景树内。</param>
+    /// <param name="isParentedToPersistentLayer">节点当前是否挂载在常驻覆盖层容器下。</param>
+    /// <param name="queueFree">调用方是否请求释放该节点。</param>
+    /// <returns>应当执行的清理动作模式。</returns>
+    internal static PersistentOverlayCleanupMode ResolvePersistentOverlayCleanup(
+        bool isValid,
+        bool isQueuedForDeletion,
+        bool isInsideTree,
+        bool isParentedToPersistentLayer,
+        bool queueFree)
+    {
+        if (!isValid)
+        {
+            return PersistentOverlayCleanupMode.None;
+        }
+
+        if (!queueFree)
+        {
+            return isParentedToPersistentLayer
+                ? PersistentOverlayCleanupMode.DetachOnly
+                : PersistentOverlayCleanupMode.None;
+        }
+
+        if (isQueuedForDeletion)
+        {
+            return PersistentOverlayCleanupMode.None;
+        }
+
+        return isInsideTree
+            ? PersistentOverlayCleanupMode.HideAndQueueFreeInTree
+            : PersistentOverlayCleanupMode.FreeDetachedImmediately;
+    }
+
+    /// <summary>从常驻玩法覆盖层卸载指定控件，并可选择立即释放。</summary>
     /// <param name="overlay">目标常驻覆盖层控件。</param>
     /// <param name="queueFree">是否同时释放该控件节点（默认 <see langword="false" />）。</param>
     /// <returns>控件原先在追踪列表中返回 <see langword="true" />。</returns>
@@ -166,49 +222,54 @@ public partial class GodotUiRoot : Node, IUiHost
     {
         ArgumentNullException.ThrowIfNull(overlay);
         var removed = _persistentOverlays.Remove(overlay);
-        if (GodotObject.IsInstanceValid(overlay))
-        {
-            if (_persistentOverlayLayer is not null &&
-                GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
-                overlay.GetParent() == _persistentOverlayLayer)
-            {
-                _persistentOverlayLayer.RemoveChild(overlay);
-            }
-
-            if (queueFree && !overlay.IsQueuedForDeletion())
-            {
-                overlay.QueueFree();
-            }
-        }
-
+        CleanupPersistentOverlay(overlay, queueFree);
         return removed;
     }
 
     /// <summary>显式清空全部挂载于常驻玩法覆盖层的控件。</summary>
-    /// <param name="queueFree">是否为每个移除的控件调用 <see cref="Node.QueueFree" />（默认 <see langword="true" />）。</param>
+    /// <param name="queueFree">是否为每个移除的控件释放节点（默认 <see langword="true" />；树内节点保留父级并隐藏后 <see cref="Node.QueueFree" />，离树游离节点直接 <see cref="GodotObject.Free" />，避免 ObjectDB 泄漏）。</param>
     public void ClearPersistentOverlays(bool queueFree = true)
     {
-        var snapshot = _persistentOverlays.ToArray();
+        Control[] snapshot = [.. _persistentOverlays];
         _persistentOverlays.Clear();
         for (var i = 0; i < snapshot.Length; i++)
         {
-            var overlay = snapshot[i];
-            if (!GodotObject.IsInstanceValid(overlay))
-            {
-                continue;
-            }
+            CleanupPersistentOverlay(snapshot[i], queueFree);
+        }
+    }
 
-            if (_persistentOverlayLayer is not null &&
-                GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
-                overlay.GetParent() == _persistentOverlayLayer)
-            {
-                _persistentOverlayLayer.RemoveChild(overlay);
-            }
+    private void CleanupPersistentOverlay(Control overlay, bool queueFree)
+    {
+        var isValid = GodotObject.IsInstanceValid(overlay);
+        var isParented = isValid &&
+                         _persistentOverlayLayer is not null &&
+                         GodotObject.IsInstanceValid(_persistentOverlayLayer) &&
+                         overlay.GetParent() == _persistentOverlayLayer;
+        var mode = ResolvePersistentOverlayCleanup(
+            isValid,
+            isQueuedForDeletion: isValid && overlay.IsQueuedForDeletion(),
+            isInsideTree: isValid && overlay.IsInsideTree(),
+            isParentedToPersistentLayer: isParented,
+            queueFree);
 
-            if (queueFree && !overlay.IsQueuedForDeletion())
-            {
+        switch (mode)
+        {
+            case PersistentOverlayCleanupMode.DetachOnly:
+                _persistentOverlayLayer!.RemoveChild(overlay);
+                break;
+            case PersistentOverlayCleanupMode.HideAndQueueFreeInTree:
+                overlay.Visible = false;
+                overlay.MouseFilter = Control.MouseFilterEnum.Ignore;
                 overlay.QueueFree();
-            }
+                break;
+            case PersistentOverlayCleanupMode.FreeDetachedImmediately:
+                if (isParented)
+                {
+                    _persistentOverlayLayer!.RemoveChild(overlay);
+                }
+
+                overlay.Free();
+                break;
         }
     }
 

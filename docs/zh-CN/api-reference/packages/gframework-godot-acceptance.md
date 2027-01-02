@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot.Acceptance` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 38 |
+| 已记录类型数 | 42 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot-acceptance)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 38 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 42 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -38,9 +38,11 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `AcceptanceFlagSpec(string Flag, bool RequiresValue, bool TriggersIsolation)` | 声明验收或开发命令行标志的规格，供 `IAcceptanceContext.ValidateArguments(IEnumerable<AcceptanceFlagSpec>)` 校验拼写、缺失参数值与隔离触发规则。 |
+| 属性 | `bool AllowBlankValue { get; init; }` | 获取或设置当 `AcceptanceFlagSpec.RequiresValue` 为 `true` 时是否允许空白参数值（默认 `false`，拒绝空串或纯空白值）。 |
 | 属性 | `bool RequiresValue { get; init; }` | 指示该标志后是否必须紧跟一个非标志参数值。 |
 | 属性 | `bool TriggersIsolation { get; init; }` | 指示该标志是否代表隔离验收模式。 |
 | 属性 | `string Flag { get; init; }` | 完整标志名（例如 `"--smoke"` 或 `"--capture-dir"`）。 |
+| 属性 | `string? ExclusiveGroup { get; init; }` | 获取或设置可选的互斥参数组名称；属于同一非空互斥组的多个标志不能在同一命令行中同时出现。 |
 
 ### `AcceptanceValidationResult` {#type-gframework-godot-acceptance-acceptancevalidationresult}
 
@@ -85,6 +87,20 @@ generated: true
 | 属性 | `float BlankRatio { get; init; }` | 浮层内部未被内容矩形覆盖的留白面积占比（`[0, 1]`）。 |
 | 属性 | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | 检测到的几何异常问题列表。 |
 
+### `FormRowWidthMetrics` {#type-gframework-godot-acceptance-formrowwidthmetrics}
+
+`public readonly struct FormRowWidthMetrics`
+
+描述单条两列表单行的纯托管宽度度量快照，供 `FormWidthAudit.EvaluateFormRows(IReadOnlyList<FormRowWidthMetrics>, FormWidthAuditOptions)` 执行列宽对齐与溢出审计。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `FormRowWidthMetrics(string RowPath, float RowWidth, float LabelWidth, float EditorWidth)` | 描述单条两列表单行的纯托管宽度度量快照，供 `FormWidthAudit.EvaluateFormRows(IReadOnlyList<FormRowWidthMetrics>, FormWidthAuditOptions)` 执行列宽对齐与溢出审计。 |
+| 属性 | `float EditorWidth { get; init; }` | 右侧输入控件列实际宽度（像素）。 |
+| 属性 | `float LabelWidth { get; init; }` | 左侧标签列实际宽度（像素）。 |
+| 属性 | `float RowWidth { get; init; }` | 表单行总宽度（像素）。 |
+| 属性 | `string RowPath { get; init; }` | 表单行完整节点路径。 |
+
 ### `FormWidthAudit` {#type-gframework-godot-acceptance-formwidthaudit}
 
 `public static class FormWidthAudit`
@@ -93,8 +109,31 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateFormRows(IReadOnlyList<FormRowWidthMetrics> rows, FormWidthAuditOptions? options)` | 对同一表单内多条两列行的宽度预算与左侧标签列对齐一致性执行纯托管综合审计。 返回：发现的所有单行宽度问题与跨行标签列对齐漂移问题。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | 纯托管校验单条两列表单行的标签宽度、右侧控件宽度占比与行宽溢出情况。 返回：发现的所有表单行宽度预算问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, FormWidthAuditOptions? options)` | 使用结构化 `FormWidthAuditOptions` 纯托管校验单条两列表单行的宽度预算与溢出情况。 返回：发现的所有表单行宽度预算问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | 扫描场景子树内全部两列表单 `HBoxContainer` 行，校验标签与控件宽度预算。 返回：发现的所有表单宽度问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, FormWidthAuditOptions? options)` | 使用结构化 `FormWidthAuditOptions` 扫描场景子树内全部两列表单行，校验宽度预算与列宽对齐一致性。 返回：发现的所有表单宽度与对齐问题列表。 |
+| 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将表单宽度审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
+
+### `FormWidthAuditOptions` {#type-gframework-godot-acceptance-formwidthauditoptions}
+
+`public sealed class FormWidthAuditOptions`
+
+配置 `FormWidthAudit` 的表单标签最小宽度、输入控件占比上限、水平溢出容差与多行标签列对齐漂移阈值， 提供默认、紧凑视口与严格门禁三套预设。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `FormWidthAuditOptions()` | — |
+| 属性 | `bool CheckColumnAlignment { get; set; }` | 获取或设置是否检查同一表单内多行左侧标签列的宽度对齐漂移（默认 `true`）。 |
+| 属性 | `float HorizontalOverflowTolerancePx { get; set; }` | 获取或设置行内子控件总宽超出容器宽度的判定容差（像素，默认 `2f`）。 |
+| 属性 | `float MaxEditorWidthRatio { get; set; }` | 获取或设置右侧编辑控件占整行宽度的最大建议比例（默认 `0.72f`）。 |
+| 属性 | `float MaxLabelColumnDriftPx { get; set; }` | 获取或设置同一表单内各行左侧标签列宽允许的最大极差漂移（像素，默认 `16f`）。 |
+| 属性 | `float MinEditorWidthPx { get; set; }` | 获取或设置右侧交互控件最低可操作宽度（像素，默认 `44f`）。 |
+| 属性 | `float MinLabelWidthPx { get; set; }` | 获取或设置左侧标签最低可读宽度（像素，默认 `80f`）。 |
+| 方法 | `FormWidthAuditOptions CreateCompactViewport()` | 创建适用于 720p / 1280×800 与高缩放字号表单的紧凑视口预设。 返回：紧凑视口配置实例。 |
+| 方法 | `FormWidthAuditOptions CreateDefault()` | 创建标准默认表单列宽审计配置。 返回：默认配置实例。 |
+| 方法 | `FormWidthAuditOptions CreateStrict()` | 创建用于 CI 严格视觉门禁的表单列宽审计预设。 返回：严格模式配置实例。 |
 
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
@@ -109,11 +148,14 @@ generated: true
 | 属性 | `bool IsIsolated { get; }` | 是否启用内存存档与静音。 |
 | 属性 | `IReadOnlyList<string> Arguments { get; }` | 继承自基类或接口文档。 |
 | 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | 继承自基类或接口文档。 |
+| 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | 按已声明的标志规格与可选互斥参数组校验当前命令行参数，检测未知标志、重复标志、缺失或空白值、 非法孤立位置参数以及互斥参数冲突。 返回：结构化校验结果。 |
 | 方法 | `bool Has(string flag)` | 是否提供指定参数。 返回：按大小写精确匹配的结果。 |
+| 方法 | `bool TryParse(string[]? arguments, IEnumerable<AcceptanceFlagSpec>? flagSpecs, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | 使用自定义标志规格与可选互斥参数组无异常解析并校验验收命令行参数。 返回：全部参数合法时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryParse(string[]? arguments, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation)` | 无异常解析并校验验收命令行参数；发生空数组、未知标志、缺失/空白参数值、重复标志或互斥冲突时返回 `false` 并通过 `validation` 输出完整诊断错误。 返回：全部参数合法时返回 `true`；否则返回 `false`。 |
 | 方法 | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | 创建与当前验收模式匹配的诊断根目录作用域： 隔离模式下自动在系统临时目录下创建唯一隔离目录并于 `IDisposable.Dispose()` 时自动清理； 非隔离模式下复用指定目录（或 `user://` 全局路径）且默认不自动删除。 返回：受控生命周期的诊断根目录作用域。 |
 | 方法 | `IStorage CreateStorage()` | 创建当前模式的存储，调用者负责回收。 返回：仅处理原始快照的存储，类型化读写请使用序列化器重载。 |
 | 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或以 `user://` 为默认裸相对键根目录的文件存储，调用方负责释放。 |
-| 方法 | `string? Value(string flag)` | 读取紧邻参数的值，缺少值返回空。 返回：首个匹配后的值，缺失时为空。 |
+| 方法 | `string? Value(string flag)` | 读取紧邻参数的值，缺少值或值为空白（除非标志显式允许空白值）时返回 `null`。 返回：首个匹配后的值，缺失或为空白时返回 `null`。 |
 | 方法 | `Task CaptureAsync(Viewport viewport, string path, CancellationToken cancellationToken)` | 等待绘制，保存视口图像。仅适用于带渲染的隔离显示器。 返回：写入完成的任务。 |
 | 方法 | `Task WaitFramesAsync(Node node, int count, CancellationToken cancellationToken)` | 等待指定数量的处理帧。 返回：指定帧数结束时完成的任务。 |
 | 方法 | `Task<int> RunAsync(GodotHostLifecycle lifecycle, Func<CancellationToken, Task> test, TimeSpan timeout)` | 以超时令牌执行验收并通过宿主记录异常和非零退出码。 返回：宿主退出码，异常或超时为非零。 |
@@ -482,6 +524,7 @@ generated: true
 | 方法 | `IReadOnlyList<UiReadabilityIssue> AssertButtonChromeFit(Node root, float marginParityTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有可见交互按钮不存在九宫格/内容边距坍塌，且 `normal`/`hover`/`pressed`/`disabled` 样式边距保持一致。 返回：发现的所有按钮外观/边距异常问题列表；通过时为空列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> AssertNoCollapsedWrappedLabels(Node root, float minWrappedWidthPx, float verticalClipTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有开启自动换行的可见 `Label` 与 `RichTextLabel` 均未发生宽度坍塌或垂直内容裁切。 返回：发现的所有坍塌或垂直裁切问题列表；通过时为空列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> AssertSubpixelSafeBorders(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 断言子树内所有带边框的可见控件在当前缩放倍率下均满足整像素边框与边界对齐要求。 返回：发现的所有亚像素边框问题列表；通过时为空列表。 |
+| 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将 UI 可读性审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
 | 方法 | `string GetControlNodePath(Node node)` | 获取节点的完整场景树路径；若节点尚未入树则回退拼接祖先链路径，避免仅上报裸节点名导致难以定位。 返回：规范化的完整层级路径字符串。 |
 | 方法 | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | 将多画面审计结果序列化并写入目标目录下的 `audit_manifest.json`。 返回：落盘后的 `audit_manifest.json` 完整路径。 |
 | 方法 | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | 对指定节点子树与当前视口图像执行完整可读性检查并返回结构化条目。 返回：包含所有检测指标与问题列表的审计条目。 |
@@ -509,7 +552,29 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | 纯托管评估单个模态卡片的视口边距、越界裁切与内容留白占比。 返回：发现的所有紧致度或越界问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, ModalTightnessAuditOptions? options)` | 使用结构化 `ModalTightnessAuditOptions` 纯托管评估单个模态卡片的紧致度、占屏比例与内容覆盖率。 返回：发现的所有紧致度、占屏比例或越界问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | 使用结构化 `ModalTightnessAuditOptions` 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
+| 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将模态紧致度审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
+
+### `ModalTightnessAuditOptions` {#type-gframework-godot-acceptance-modaltightnessauditoptions}
+
+`public sealed class ModalTightnessAuditOptions`
+
+配置 `ModalTightnessAudit` 的视口安全边距、留白比例与占屏上限选项，并提供面向常规桌面、 紧凑视口（720p / 1280×800）与严格验收的预设工厂。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ModalTightnessAuditOptions()` | — |
+| 属性 | `float MaxBlankRatio { get; set; }` | 获取或设置模态卡片内部允许的最大空白占比（`0..1`，默认 `0.72f`）。 |
+| 属性 | `float MaxViewportHeightRatio { get; set; }` | 获取或设置模态卡片允许占据视口高度的最大比例（`0..1`，默认 `1.0f` 表示仅禁止越界）。 |
+| 属性 | `float MaxViewportWidthRatio { get; set; }` | 获取或设置模态卡片允许占据视口宽度的最大比例（`0..1`，默认 `1.0f` 表示仅禁止越界）。 |
+| 属性 | `float MinContentCoverageRatio { get; set; }` | 获取或设置模态卡片内可见内容覆盖面积的最低比例下限（`0..1`，默认 `0f` 表示关闭）。 |
+| 属性 | `float MinViewportMarginPx { get; set; }` | 获取或设置模态卡片四边距离视口边缘的最低建议留白（像素，默认 `16f`）。 |
+| 属性 | `IReadOnlyCollection<string> IgnoredControlNames { get; set; }` | 获取或设置扫描内容控件时跳过的节点名称集合。 |
+| 方法 | `ModalTightnessAuditOptions CreateCompactViewport()` | 创建适用于 720p / 1280×800 与大字号缩放场景的紧凑视口模态紧致度预设。 返回：紧凑视口配置实例。 |
+| 方法 | `ModalTightnessAuditOptions CreateDefault()` | 创建标准默认模态紧致度审计配置。 返回：默认配置实例。 |
+| 方法 | `ModalTightnessAuditOptions CreateStrict()` | 创建用于 CI 严格视觉门禁的高标准模态紧致度预设。 返回：严格模式配置实例。 |
 
 ### `UiAuditManifest` {#type-gframework-godot-acceptance-uiauditmanifest}
 
@@ -604,6 +669,30 @@ generated: true
 | 属性 | `string Title { get; init; }` | 用于人类审计报告的画面标题。 |
 | 属性 | `UiContrastSummary Contrast { get; init; }` | 画面前景与背景文字对比度汇总指标。 |
 
+### `UiBorderAuditOptions` {#type-gframework-godot-acceptance-uiborderauditoptions}
+
+`public sealed class UiBorderAuditOptions`
+
+配置 `UiBorderAuditProbe` 的边框缩放容差、圆角裁剪比例、九宫格与聚焦环开关及同层边框重叠阈值， 提供默认、高 DPI 与严格验收三套预设。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `UiBorderAuditOptions()` | — |
+| 属性 | `bool CheckButtonChromeFit { get; set; }` | 获取或设置是否检查按钮九宫格与状态边距一致性（默认 `true`）。 |
+| 属性 | `bool CheckCornerRadiusOverflow { get; set; }` | 获取或设置是否检查圆角半径越界或相邻圆角碰撞裁剪（默认 `true`）。 |
+| 属性 | `bool CheckFocusRingHollow { get; set; }` | 获取或设置是否检查按钮聚焦框为空心描边 `UIB006`（默认 `true`）。 |
+| 属性 | `bool CheckSiblingBorderOverlap { get; set; }` | 获取或设置是否检查同层相邻带边框面板的重叠冲突（默认 `true`）。 |
+| 属性 | `bool CheckSubpixelBorders { get; set; }` | 获取或设置是否检查亚像素边框与整像素位置对齐（默认 `true`）。 |
+| 属性 | `float ButtonMarginParityTolerancePx { get; set; }` | 获取或设置按钮多状态内容边距差异容差（像素，默认 `0.5f`）。 |
+| 属性 | `float ContentScaleFactor { get; set; }` | 获取或设置有效内容/像素缩放系数（默认 `1f`）。 |
+| 属性 | `float MaxCornerRadiusRatio { get; set; }` | 获取或设置单个圆角半径占控件最短边长的最大建议比例（默认 `0.5f`）。 |
+| 属性 | `float OverlapThreshold { get; set; }` | 获取或设置相邻边框面板触发重叠告警的交集面积占比阈值（默认 `0.05f`）。 |
+| 属性 | `float SubpixelTolerancePx { get; set; }` | 获取或设置亚像素边框与坐标整像素对齐容差（像素，默认 `0.01f`）。 |
+| 属性 | `IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; }` | 获取或设置跳过检查的子树节点名称集合。 |
+| 方法 | `UiBorderAuditOptions CreateDefault()` | 创建标准默认 UI 边框审计配置。 返回：默认配置实例。 |
+| 方法 | `UiBorderAuditOptions CreateHighDpi(float contentScaleFactor)` | 创建适用于高 DPI / 非整倍缩放显示环境的 UI 边框审计预设。 返回：高 DPI 配置实例。 |
+| 方法 | `UiBorderAuditOptions CreateStrict()` | 创建用于 CI 严格视觉门禁的 UI 边框审计预设。 返回：严格模式配置实例。 |
+
 ### `UiBorderAuditProbe` {#type-gframework-godot-acceptance-uiborderauditprobe}
 
 `public static class UiBorderAuditProbe`
@@ -612,8 +701,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | 使用结构化 `UiBorderAuditOptions` 对单个控件的边框、圆角裁剪、九宫格切片与聚焦环执行纯托管规则校验。 返回：发现的所有边框、圆角与九宫格问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | 对单个控件的边框、九宫格切片与聚焦环样式执行纯托管规则校验（覆盖亚像素边宽、九宫格坍塌与实心聚焦遮挡 `UIB006`）。 返回：发现的所有边框与九宫格问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | 检测同一渲染作用域内相邻带边框容器是否存在超出阈值的重叠冲突（纯托管可测试辅助）。 返回：发现的所有边框重叠问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 扫描场景子树内全部可见面板与按钮，综合检测亚像素边框、九宫格坍塌与实心聚焦框（`UIB006`）。 返回：发现的所有边框合规问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | 使用结构化 `UiBorderAuditOptions` 扫描场景子树内全部可见面板与按钮的边框、圆角、九宫格、聚焦环与重叠合规性。 返回：发现的所有边框合规问题列表。 |
+| 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将边框审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 
@@ -681,6 +774,7 @@ generated: true
 | 方法 | `IReadOnlyList<UiReadabilityIssue> ValidateButtonChromeFit(string nodePath, Vector2 buttonSize, UiBoxMargins normalContentMargins, UiBoxMargins? patchMargins, IReadOnlyDictionary<string, UiBoxMargins>? stateContentMargins, float marginParityTolerancePx)` | 检查按钮尺寸与九宫格贴图/内容边距是否发生坍塌，并校验 `normal` 与其它交互状态样式盒的边距一致性（纯托管可测试辅助）。 返回：发现的按钮边框/九宫格异常列表；通过时为空列表。 |
 | 方法 | `IReadOnlyList<ValueTuple<TTag, TTag, float>> FindOverlappingPairs<TTag>(IReadOnlyList<UiOverlapCandidate<TTag>> candidates, float overlapThreshold, Func<TTag, TTag, bool>? isExempt)` | 仅在同一渲染层/可见分组作用域键（`UiOverlapCandidate<T>.ScopeKey`）内部检测重叠超过阈值的控件对（纯托管可测试辅助）。 返回：命中的重叠对及其交集占比列表。 |
 | 方法 | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | 检查可见文本是否命中未本地化键名正则或禁用子串。 返回：命中的首个违规标记；未命中时返回 `null`。 |
+| 方法 | `UiReadabilityIssue? CheckLineHeightRatio(string nodePath, int fontSizePx, float lineHeightPx, float? minLineHeightRatio)` | 检查多行文本控件的有效行高与字号比值是否低于可读性下限（纯托管可测试辅助）。 返回：发现行距过紧时返回告警条目；否则返回 `null`。 |
 | 方法 | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | 统计抽样像素的亮度标准差、非黑像素占比与量化色数，用于判定渲染帧是否为空屏或纯黑屏。 返回：包含非空判定、亮度标准差、非黑比例与量化色数的元组。 |
 
 ### `UiReadabilityIssue` {#type-gframework-godot-acceptance-uireadabilityissue}
@@ -727,6 +821,7 @@ generated: true
 | 属性 | `float SubpixelBorderTolerancePx { get; set; }` | 亚像素边框与整像素坐标对齐判定的容差（像素，默认 `0.01f`）。 |
 | 属性 | `float TruncationTolerancePx { get; set; }` | 标签最小尺寸超过实际尺寸的截断判定容差，默认 `2f`。 |
 | 属性 | `float ViewportClipTolerancePx { get; set; }` | 视口边界裁切检测的像素容差，默认 `2f`。 |
+| 属性 | `float? MinLineHeightRatio { get; set; }` | 可选的多行文本最小行高/字号比下限（例如 `1.12f`）；启用后若有效行高比低于该值将上报 `line_height_too_tight` 告警。 |
 | 属性 | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | 可选的重叠检查候选控件过滤器；非空时替代默认叶控件集合以决定参与重叠检查的可见控件。 |
 | 属性 | `Func<Control, Control, bool>? OverlapExemption { get; set; }` | 可选的重叠豁免谓词；返回 `true` 时忽略指定两个控件之间的预期重叠（如容器背景与覆盖瓦片）。 |
 | 属性 | `int? MaxTextLineLengthChars { get; set; }` | 可选的未换行单行标签最大字符长度上限（如 `120`）；启用后超出上限的可见标签将上报 `line_too_long` 告警。 |
@@ -737,3 +832,7 @@ generated: true
 | 属性 | `IReadOnlyCollection<string> ModalScopeNames { get; set; }` | 按优先级顺序排列的模态覆盖层节点名称列表；匹配首个当前可见的模态子树，避免被遮挡底层控件产生误报。 |
 | 属性 | `IReadOnlyList<string> ForbiddenSubstrings { get; set; }` | 禁止出现在玩家可见文本中的原始子串列表（例如占位符或内部开发术语）。 |
 | 属性 | `IReadOnlyList<string> RawKeyRegexPatterns { get; set; }` | 用于检测未本地化原始键名的正则表达式列表（例如 `\bl10n\.[a-z0-9_.]+\b`）。 |
+| 方法 | `UiReadabilityOptions CreateCompactViewport()` | 创建面向 720p / 1280×800 与高字号缩放视口的紧凑画面可读性预设（同时开启 HUD 占屏上限、边框与按钮九宫格检查）。 返回：紧凑视口预设实例。 |
+| 方法 | `UiReadabilityOptions CreateDefault()` | 创建标准默认可读性探针配置（保持向后兼容默认阈值）。 返回：默认配置实例。 |
+| 方法 | `UiReadabilityOptions CreateDesktopStandard()` | 创建面向常规 1080p 桌面画面的可读性审计预设（启用最小字号、WCAG 4.5 对比度、行高比与自动换行坍塌检测）。 返回：桌面标准预设实例。 |
+| 方法 | `UiReadabilityOptions CreateStrictAccessibility()` | 创建面向 CI 严格无障碍门禁的全量可读性预设（强制焦点可见、禁止空白按钮文案、WCAG AA 对比度与完整几何检查）。 返回：严格无障碍预设实例。 |

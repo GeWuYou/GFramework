@@ -92,4 +92,73 @@ public sealed record SettingsRowFactoryOptions
     {
         get; init;
     }
+
+    /// <summary>获取或设置带副标题行左侧标签纵向容器的可选 <c>ThemeTypeVariation</c>；设置后不再调用内联 <c>AddThemeConstantOverride("separation", 2)</c>。</summary>
+    public string? LabelColumnVariation
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置分组小标题的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="SectionHeaderVariation" />）。</summary>
+    public StringName? SectionHeaderVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置行标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="RowLabelVariation" />）。</summary>
+    public StringName? RowLabelVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置行副标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="SubtitleLabelVariation" />；设置后跳过内联 <c>separation=2</c> 覆写）。</summary>
+    public StringName? SubtitleLabelVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置带副标题行左侧标签纵向容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="LabelColumnVariation" />；设置后跳过内联 <c>separation=2</c> 覆写）。</summary>
+    public StringName? LabelColumnVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置行容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="RowContainerVariation" />；设置后跳过内联间距覆写）。</summary>
+    public StringName? RowContainerVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置滑条编辑区容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="EditorContainerVariation" />；设置后跳过内联间距覆写）。</summary>
+    public StringName? EditorContainerVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     使用强类型 <see cref="StringName" />（如源生成的 <c>ThemeVariations.*</c>）派生新的选项副本，避免手动 <c>.ToString()</c> 转换。
+    /// </summary>
+    /// <param name="sectionHeader">可选分组小标题主题变体。</param>
+    /// <param name="rowLabel">可选行标题标签主题变体。</param>
+    /// <param name="subtitleLabel">可选副标题标签主题变体。</param>
+    /// <param name="labelColumn">可选副标题行标签列容器主题变体。</param>
+    /// <param name="rowContainer">可选行容器主题变体。</param>
+    /// <param name="editorContainer">可选编辑区容器主题变体。</param>
+    /// <returns>合并了指定 <see cref="StringName" /> 主题变体的新配置实例。</returns>
+    public SettingsRowFactoryOptions WithThemeVariations(
+        StringName? sectionHeader = null,
+        StringName? rowLabel = null,
+        StringName? subtitleLabel = null,
+        StringName? labelColumn = null,
+        StringName? rowContainer = null,
+        StringName? editorContainer = null) =>
+        this with
+        {
+            SectionHeaderVariationName = sectionHeader ?? SectionHeaderVariationName,
+            RowLabelVariationName = rowLabel ?? RowLabelVariationName,
+            SubtitleLabelVariationName = subtitleLabel ?? SubtitleLabelVariationName,
+            LabelColumnVariationName = labelColumn ?? LabelColumnVariationName,
+            RowContainerVariationName = rowContainer ?? RowContainerVariationName,
+            EditorContainerVariationName = editorContainer ?? EditorContainerVariationName,
+        };
 }

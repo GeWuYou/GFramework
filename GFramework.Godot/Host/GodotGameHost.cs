@@ -198,6 +198,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
     /// <inheritdoc />
     public override void _ExitTree()
     {
+        ReleaseOwnedResources();
         DetachHostSubscriptions();
     }
 
@@ -422,12 +423,18 @@ public abstract partial class GodotGameHost : Control, ISceneRoot, IGodotHostAct
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(UiRoot))
+            try
             {
-                await DetachUiRootAsync().ConfigureAwait(true);
+                if (GodotObject.IsInstanceValid(UiRoot))
+                {
+                    await DetachUiRootAsync().ConfigureAwait(true);
+                }
             }
-
-            DetachHostSubscriptions();
+            finally
+            {
+                ReleaseOwnedResources();
+                DetachHostSubscriptions();
+            }
         }
     }
 

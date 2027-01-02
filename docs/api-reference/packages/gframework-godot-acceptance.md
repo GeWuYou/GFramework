@@ -17,7 +17,7 @@ Runtime acceptance harness, dev script runner, UI readability probe, and debug c
 | Assembly | `GFramework.Godot.Acceptance` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 38 |
+| Documented Types | 42 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot-acceptance) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 38 |
+| [`GFramework.Godot.Acceptance`](#ns-gframework-godot-acceptance) | 42 |
 
 ## `GFramework.Godot.Acceptance` {#ns-gframework-godot-acceptance}
 
@@ -38,9 +38,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `AcceptanceFlagSpec(string Flag, bool RequiresValue, bool TriggersIsolation)` | — |
+| Property | `bool AllowBlankValue { get; init; }` | — |
 | Property | `bool RequiresValue { get; init; }` | — |
 | Property | `bool TriggersIsolation { get; init; }` | — |
 | Property | `string Flag { get; init; }` | — |
+| Property | `string? ExclusiveGroup { get; init; }` | — |
 
 ### `AcceptanceValidationResult` {#type-gframework-godot-acceptance-acceptancevalidationresult}
 
@@ -79,14 +81,47 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float BlankRatio { get; init; }` | — |
 | Property | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
 
+### `FormRowWidthMetrics` {#type-gframework-godot-acceptance-formrowwidthmetrics}
+
+`public readonly struct FormRowWidthMetrics`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FormRowWidthMetrics(string RowPath, float RowWidth, float LabelWidth, float EditorWidth)` | — |
+| Property | `float EditorWidth { get; init; }` | — |
+| Property | `float LabelWidth { get; init; }` | — |
+| Property | `float RowWidth { get; init; }` | — |
+| Property | `string RowPath { get; init; }` | — |
+
 ### `FormWidthAudit` {#type-gframework-godot-acceptance-formwidthaudit}
 
 `public static class FormWidthAudit`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateFormRows(IReadOnlyList<FormRowWidthMetrics> rows, FormWidthAuditOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateRow(string rowPath, float rowWidth, float labelWidth, float editorWidth, FormWidthAuditOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, float minLabelWidthPx, float maxEditorWidthRatio, float minEditorWidthPx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node formRoot, FormWidthAuditOptions? options)` | — |
+| Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
+
+### `FormWidthAuditOptions` {#type-gframework-godot-acceptance-formwidthauditoptions}
+
+`public sealed class FormWidthAuditOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FormWidthAuditOptions()` | — |
+| Property | `bool CheckColumnAlignment { get; set; }` | — |
+| Property | `float HorizontalOverflowTolerancePx { get; set; }` | — |
+| Property | `float MaxEditorWidthRatio { get; set; }` | — |
+| Property | `float MaxLabelColumnDriftPx { get; set; }` | — |
+| Property | `float MinEditorWidthPx { get; set; }` | — |
+| Property | `float MinLabelWidthPx { get; set; }` | — |
+| Method | `FormWidthAuditOptions CreateCompactViewport()` | — |
+| Method | `FormWidthAuditOptions CreateDefault()` | — |
+| Method | `FormWidthAuditOptions CreateStrict()` | — |
 
 ### `GodotAcceptance` {#type-gframework-godot-acceptance-godotacceptance}
 
@@ -99,7 +134,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool IsIsolated { get; }` | — |
 | Property | `IReadOnlyList<string> Arguments { get; }` | Inherited documentation. |
 | Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | Inherited documentation. |
+| Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | — |
 | Method | `bool Has(string flag)` | — |
+| Method | `bool TryParse(string[]? arguments, IEnumerable<AcceptanceFlagSpec>? flagSpecs, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | — |
+| Method | `bool TryParse(string[]? arguments, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation)` | — |
 | Method | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | — |
 | Method | `IStorage CreateStorage()` | — |
 | Method | `IStorage CreateStorage(ISerializer? serializer)` | — |
@@ -446,6 +484,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `IReadOnlyList<UiReadabilityIssue> AssertButtonChromeFit(Node root, float marginParityTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> AssertNoCollapsedWrappedLabels(Node root, float minWrappedWidthPx, float verticalClipTolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> AssertSubpixelSafeBorders(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
+| Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
 | Method | `string GetControlNodePath(Node node)` | — |
 | Method | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | — |
 | Method | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | — |
@@ -469,7 +508,27 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, ModalTightnessAuditOptions? options)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | — |
+| Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
+
+### `ModalTightnessAuditOptions` {#type-gframework-godot-acceptance-modaltightnessauditoptions}
+
+`public sealed class ModalTightnessAuditOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ModalTightnessAuditOptions()` | — |
+| Property | `float MaxBlankRatio { get; set; }` | — |
+| Property | `float MaxViewportHeightRatio { get; set; }` | — |
+| Property | `float MaxViewportWidthRatio { get; set; }` | — |
+| Property | `float MinContentCoverageRatio { get; set; }` | — |
+| Property | `float MinViewportMarginPx { get; set; }` | — |
+| Property | `IReadOnlyCollection<string> IgnoredControlNames { get; set; }` | — |
+| Method | `ModalTightnessAuditOptions CreateCompactViewport()` | — |
+| Method | `ModalTightnessAuditOptions CreateDefault()` | — |
+| Method | `ModalTightnessAuditOptions CreateStrict()` | — |
 
 ### `UiAuditManifest` {#type-gframework-godot-acceptance-uiauditmanifest}
 
@@ -554,14 +613,40 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string Title { get; init; }` | — |
 | Property | `UiContrastSummary Contrast { get; init; }` | — |
 
+### `UiBorderAuditOptions` {#type-gframework-godot-acceptance-uiborderauditoptions}
+
+`public sealed class UiBorderAuditOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `UiBorderAuditOptions()` | — |
+| Property | `bool CheckButtonChromeFit { get; set; }` | — |
+| Property | `bool CheckCornerRadiusOverflow { get; set; }` | — |
+| Property | `bool CheckFocusRingHollow { get; set; }` | — |
+| Property | `bool CheckSiblingBorderOverlap { get; set; }` | — |
+| Property | `bool CheckSubpixelBorders { get; set; }` | — |
+| Property | `float ButtonMarginParityTolerancePx { get; set; }` | — |
+| Property | `float ContentScaleFactor { get; set; }` | — |
+| Property | `float MaxCornerRadiusRatio { get; set; }` | — |
+| Property | `float OverlapThreshold { get; set; }` | — |
+| Property | `float SubpixelTolerancePx { get; set; }` | — |
+| Property | `IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; }` | — |
+| Method | `UiBorderAuditOptions CreateDefault()` | — |
+| Method | `UiBorderAuditOptions CreateHighDpi(float contentScaleFactor)` | — |
+| Method | `UiBorderAuditOptions CreateStrict()` | — |
+
 ### `UiBorderAuditProbe` {#type-gframework-godot-acceptance-uiborderauditprobe}
 
 `public static class UiBorderAuditProbe`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | — |
+| Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 
@@ -621,6 +706,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `IReadOnlyList<UiReadabilityIssue> ValidateButtonChromeFit(string nodePath, Vector2 buttonSize, UiBoxMargins normalContentMargins, UiBoxMargins? patchMargins, IReadOnlyDictionary<string, UiBoxMargins>? stateContentMargins, float marginParityTolerancePx)` | — |
 | Method | `IReadOnlyList<ValueTuple<TTag, TTag, float>> FindOverlappingPairs<TTag>(IReadOnlyList<UiOverlapCandidate<TTag>> candidates, float overlapThreshold, Func<TTag, TTag, bool>? isExempt)` | — |
 | Method | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | — |
+| Method | `UiReadabilityIssue? CheckLineHeightRatio(string nodePath, int fontSizePx, float lineHeightPx, float? minLineHeightRatio)` | — |
 | Method | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | — |
 
 ### `UiReadabilityIssue` {#type-gframework-godot-acceptance-uireadabilityissue}
@@ -663,6 +749,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float SubpixelBorderTolerancePx { get; set; }` | — |
 | Property | `float TruncationTolerancePx { get; set; }` | — |
 | Property | `float ViewportClipTolerancePx { get; set; }` | — |
+| Property | `float? MinLineHeightRatio { get; set; }` | — |
 | Property | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | — |
 | Property | `Func<Control, Control, bool>? OverlapExemption { get; set; }` | — |
 | Property | `int? MaxTextLineLengthChars { get; set; }` | — |
@@ -673,3 +760,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `IReadOnlyCollection<string> ModalScopeNames { get; set; }` | — |
 | Property | `IReadOnlyList<string> ForbiddenSubstrings { get; set; }` | — |
 | Property | `IReadOnlyList<string> RawKeyRegexPatterns { get; set; }` | — |
+| Method | `UiReadabilityOptions CreateCompactViewport()` | — |
+| Method | `UiReadabilityOptions CreateDefault()` | — |
+| Method | `UiReadabilityOptions CreateDesktopStandard()` | — |
+| Method | `UiReadabilityOptions CreateStrictAccessibility()` | — |

@@ -3,7 +3,7 @@ title: "挂载 Godot 场景"
 description: "将 PackedScene 资产接入 SceneRouter、在挂载前绑定根节点、配置转场帷幕以及播放启动开屏序列。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSceneRegistry", "GodotSceneFactory", "SceneBehaviorFactory", "GodotSceneTransitionCurtain", "GodotSplashOverlay", "GodotSplashSlide", "SplashSequenceController", "SplashPlaybackOptions"]
+key_apis: ["GodotSceneRegistry", "GodotSceneLoadingProgress", "GodotSceneFactory", "SceneBehaviorFactory", "GodotSceneTransitionCurtain", "GodotFadeTransitionCurtain", "GodotSplashOverlay", "GodotSplashSlide", "SplashSequenceController", "SplashPlaybackOptions"]
 difficulty: "intermediate"
 ---
 
@@ -47,9 +47,38 @@ return factory.Create<Control>(scene, sceneKey, static root =>
 
 [原生接入示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)完整覆盖了挂载前绑定、类型错误诊断、绑定抛错时释放实例以及按键创建场景。
 
+## 异步场景加载与注册 {#async-registration}
+
+使用 `GodotSceneRegistry.RegisterGodotSceneAsync`（无类型或强类型 `<TNode>` 重载）桥接 `GodotThreadedResourceLoader` 与引擎无关的 `IProgress<ISceneLoadingProgress>`（`GodotSceneLoadingProgress`），在后台加载 `PackedScene` 并仅于写入注册表完成后发出 `IsCompleted = true` 通知：
+
+```csharp
+using GFramework.Game.Abstractions.Scene;
+using GFramework.Godot.Data;
+using GFramework.Godot.Scene;
+using Godot;
+
+var loader = new GodotThreadedResourceLoader();
+var progress = new Progress<ISceneLoadingProgress>(p =>
+{
+    UpdateLoadingBar(p.SceneKey, p.Progress, p.IsCompleted);
+});
+
+await registry.RegisterGodotSceneAsync<Control>(
+    "arena",
+    "res://scenes/arena.tscn",
+    loader,
+    bind: static root => root.MouseFilter = Control.MouseFilterEnum.Ignore,
+    progress: progress,
+    cancellationToken: cancellationToken).ConfigureAwait(true);
+```
+
+- 重复注册相同键名会在发起异步资源加载前立即抛出 `ArgumentException` 快速失败。
+- `IsCompleted = true` 严格在场景写入注册表之后触发，监听者收到完成回调时可直接按 `sceneKey` 切换场景。
+
 ## 默认转场遮罩 {#transition-curtain}
 
-继承 `GFramework.Godot.Scene.GodotSceneTransitionCurtain`（继承 `CanvasLayer` 并实现 `ISceneTransitionCurtain`）即可提供全屏转场帷幕，由 `SceneTransitionCoordinator` 串行协调：
+- 如需零样板纯色淡入淡出转场，直接使用开箱即用的 **`GodotFadeTransitionCurtain`**（`CanvasLayer` + 全屏 `ColorRect`，默认 `OverlayLayer = 110`），可配置 `FadeColor`、`CloseDurationSeconds`、`OpenDurationSeconds` 与 `UseReducedMotion`。
+- 如需自定义转场视觉，继承 `GFramework.Godot.Scene.GodotSceneTransitionCurtain`（继承 `CanvasLayer` 并实现 `ISceneTransitionCurtain`）即可提供全屏转场帷幕，由 `SceneTransitionCoordinator` 串行协调：
 
 ```mermaid
 sequenceDiagram
@@ -117,9 +146,11 @@ await splash.PlayAsync(slides, options, onRevealStarting: StartMenuBgmFadeIn);
 
 | 类型 | 命名空间 | 线程要求 | 所有权与释放 |
 | --- | --- | --- | --- |
-| `GodotSceneRegistry` | `GFramework.Godot.Scene` | Godot 主线程 | 存储 `PackedScene` 映射与强类型挂载前绑定回调。 |
+| `GodotSceneRegistry` | `GFramework.Godot.Scene` | Godot 主线程 | 存储 `PackedScene` 映射、强类型挂载前绑定回调与 `RegisterGodotSceneAsync` 异步进度注册。 |
+| `GodotSceneLoadingProgress` | `GFramework.Godot.Scene` | 纯托管 | `RegisterGodotSceneAsync` 上报的不可变 `ISceneLoadingProgress` 进度快照。 |
 | `GodotSceneFactory` | `GFramework.Godot.Scene` | Godot 主线程 | 实例化场景；失败时自动释放新节点防止泄漏。 |
-| `GodotSceneTransitionCurtain` | `GFramework.Godot.Scene` | Godot 主线程 | `CanvasLayer` 子节点；异常、取消或 `_ExitTree` 自动恢复输入。 |
+| `GodotSceneTransitionCurtain` | `GFramework.Godot.Scene` | Godot 主线程 | `CanvasLayer` 抽象基类；异常、取消或 `_ExitTree` 自动恢复输入。 |
+| `GodotFadeTransitionCurtain` | `GFramework.Godot.Scene` | Godot 主线程 | 开箱即用的 `CanvasLayer` + `ColorRect` 淡入淡出转场幕布（默认层序 `110`）。 |
 | `GodotSplashOverlay` | `GFramework.Godot.Scene` | Godot 主线程 | `CanvasLayer`（`DefaultLayer = 120`）；切页或退出时自动释放临时控件。 |
 | `SplashSequenceController` | `GFramework.Godot.Scene` | 纯托管（可脱离引擎单测） | 驱动幻灯片阶段推进、跳过冷却与静帧预览快照。 |
 

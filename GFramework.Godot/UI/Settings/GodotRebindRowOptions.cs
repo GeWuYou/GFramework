@@ -135,4 +135,103 @@ public sealed record GodotRebindRowOptions
     {
         get; init;
     }
+
+    /// <summary>获取或设置整行根容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ThemeTypeVariation" />；设置后跳过内联间距覆写）。</summary>
+    public StringName? ThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置动作标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ActionLabelThemeTypeVariation" />）。</summary>
+    public StringName? ActionLabelThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置绑定按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="BindingButtonThemeTypeVariation" />）。</summary>
+    public StringName? BindingButtonThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置按键监听态下绑定按钮临时切换的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ListeningThemeTypeVariation" />）。</summary>
+    public StringName? ListeningThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置主行水平容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="MainRowThemeTypeVariation" />；设置后跳过内联间距覆写）。</summary>
+    public StringName? MainRowThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突确认栏水平容器的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ConflictBarThemeTypeVariation" />；设置后跳过内联间距覆写）。</summary>
+    public StringName? ConflictBarThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置重置按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ResetButtonThemeTypeVariation" />）。</summary>
+    public StringName? ResetButtonThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突提示标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ConflictLabelThemeTypeVariation" />）。</summary>
+    public StringName? ConflictLabelThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突确认按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="ConfirmButtonThemeTypeVariation" />）。</summary>
+    public StringName? ConfirmButtonThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或设置冲突取消按钮的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="CancelButtonThemeTypeVariation" />）。</summary>
+    public StringName? CancelButtonThemeTypeVariationName
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     使用强类型 <see cref="StringName" />（如源生成的 <c>ThemeVariations.*</c>）派生新的改键行选项副本，避免手动 <c>.ToString()</c> 转换。
+    /// </summary>
+    /// <param name="root">可选根容器主题变体。</param>
+    /// <param name="actionLabel">可选动作标题标签主题变体。</param>
+    /// <param name="bindingButton">可选绑定按钮主题变体。</param>
+    /// <param name="listening">可选监听态绑定按钮主题变体。</param>
+    /// <param name="mainRow">可选主行水平容器主题变体。</param>
+    /// <param name="conflictBar">可选冲突栏水平容器主题变体。</param>
+    /// <param name="resetButton">可选重置按钮主题变体。</param>
+    /// <param name="conflictLabel">可选冲突提示标签主题变体。</param>
+    /// <param name="confirmButton">可选冲突确认按钮主题变体。</param>
+    /// <param name="cancelButton">可选冲突取消按钮主题变体。</param>
+    /// <returns>合并了指定 <see cref="StringName" /> 主题变体的新选项实例。</returns>
+    public GodotRebindRowOptions WithThemeVariations(
+        StringName? root = null,
+        StringName? actionLabel = null,
+        StringName? bindingButton = null,
+        StringName? listening = null,
+        StringName? mainRow = null,
+        StringName? conflictBar = null,
+        StringName? resetButton = null,
+        StringName? conflictLabel = null,
+        StringName? confirmButton = null,
+        StringName? cancelButton = null) =>
+        this with
+        {
+            ThemeTypeVariationName = root ?? ThemeTypeVariationName,
+            ActionLabelThemeTypeVariationName = actionLabel ?? ActionLabelThemeTypeVariationName,
+            BindingButtonThemeTypeVariationName = bindingButton ?? BindingButtonThemeTypeVariationName,
+            ListeningThemeTypeVariationName = listening ?? ListeningThemeTypeVariationName,
+            MainRowThemeTypeVariationName = mainRow ?? MainRowThemeTypeVariationName,
+            ConflictBarThemeTypeVariationName = conflictBar ?? ConflictBarThemeTypeVariationName,
+            ResetButtonThemeTypeVariationName = resetButton ?? ResetButtonThemeTypeVariationName,
+            ConflictLabelThemeTypeVariationName = conflictLabel ?? ConflictLabelThemeTypeVariationName,
+            ConfirmButtonThemeTypeVariationName = confirmButton ?? ConfirmButtonThemeTypeVariationName,
+            CancelButtonThemeTypeVariationName = cancelButton ?? CancelButtonThemeTypeVariationName,
+        };
 }
