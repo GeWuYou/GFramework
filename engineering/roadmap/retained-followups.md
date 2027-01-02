@@ -63,10 +63,15 @@ Godot 精简入口、编辑器普通节点/页面模板与手写生命周期诊�
 
 ## Wave 4 / v6.0.0 Deferred Breaking Cleanups
 
-状态：planned（延后至下一主版本 `v6.0.0`，不在 `v5.x` 破坏二进制或行为兼容）。
+状态：planned（延后至下一主版本 `v6.0.0`，不在 `v5.x` 破坏二进制或行为兼容；按约半年节奏集中评估，目标评估窗口：`2027-07-01`）。
 
-- **存储默认根路径**：将 `GodotFileStorage` 的默认相对键根（`RelativeKeyRoot`）统一切换至 Godot 用户数据根（`user://`），消除未显式前缀时落入进程工作目录的风险。
-- **空间音频池默认模式**：将 `GodotAudioService` 的 `Spatial2DPoolMode` 默认值调整为 `Spatial2DPoolMode.LazyOnDemand`，并修正相关音量增益参数命名（`targetGainDb` -> `gainOffsetDb`）。
-- **存档目录强类型结果**：将 `SaveCatalogStore.SaveSlotAsync` 返回值由 `Task<bool>` 升级为 `Task<DocumentSaveResult>`，不再吞掉冲突/写盘失败状态。
-- **旧兼容层与空目录清理**：移除已弃用的重复输入/UI 兼容垫片，以及历史上残留的空 `GFramework.Core.SourceGenerators.Abstractions` / `GFramework.Godot.SourceGenerators.Abstractions` 目录。 <!-- freshness:ignore -->
-- **验收包与正式发行解耦**：将 `GFramework.Godot.Acceptance` 从消费端默认 Release 打包依赖中解耦（提供独立开发/验收接入或条件引用，避免调试控制台与探针进入正式发行包）。
+- **正向按需分包与 `GFramework.Godot.All` 瘦身**：将网络、VFX、验收等扩展能力转为按需可选依赖，并解耦调试控制台与无害导出启动烟测能力，防止调试台及开发期探针进入正式发行包。
+- **切断 `GFramework.Game.Yaml` 对 `GFramework.Game.Modding` 的硬依赖**：将 `ICodeModAdmission` 等准入契约下沉至抽象层，使仅消费 YAML 配置或文档能力的使用方不再被动拉入代码模组宿主依赖。
+- **零 DI 纯算法能力移出 `GFramework.Game`**：将不依赖容器与运行宿主的纯逻辑组件（如迁移图规划与内容包兼容账本等）迁移至零依赖核心子包，收窄轻量化消费方的依赖面。
+- **旧兼容层、废弃外壳与空目录清理**：移除已废弃的 `GodotSettingsShell`、历史 `[Obsolete]` 输入/UI 兼容垫片，以及历史上残留的空 `GFramework.Core.SourceGenerators.Abstractions` / `GFramework.Godot.SourceGenerators.Abstractions` 目录。 <!-- freshness:ignore -->
+- **分析器与生成器发布账本归档**：统一将各分析器与源码生成器项目中的 `AnalyzerReleases.Unshipped.md` 条目归档至 `AnalyzerReleases.Shipped.md`，对齐主版本基线。
+- **修正 `v5.x` 历史默认值与返回签名**：
+  - `GodotFileStorage` 默认相对键根（`RelativeKeyRoot`）统一切换至 Godot 用户数据根（`user://`），消除未显式前缀时落入进程工作目录的风险；
+  - `GodotAudioService` 的 `Spatial2DPoolMode` 默认值调整为 `Spatial2DPoolMode.LazyOnDemand`，并将音量增益参数命名由 `targetGainDb` 修正为 `gainOffsetDb`；
+  - `SaveCatalogStore.SaveSlotAsync` 返回值由 `Task<bool>` 升级为 `Task<DocumentSaveResult>`，不再吞掉冲突或写盘失败状态。
+- **评估 `GFramework.Godot` 模块化拆分与 `BuildVersionInfo` 独立包**：结合半年采用反馈评估 `GFramework.Godot` 按领域子模块拆分的可行性，以及将 `BuildVersionInfo` 与构建元信息目标抽离为无引擎依赖的独立包。
