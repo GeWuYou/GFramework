@@ -488,6 +488,14 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
             self.assertEqual(captured["extra_receipt_fields"], {"mode": "coop"})
 
     def test_run_coop_preserves_launch_path_on_macos_darwin(self) -> None:
+        # 1. Pure platform-detection check in isolation (never mutate global os.name around subprocesses)
+        with mock.patch.object(runtime.sys, "platform", "darwin"), mock.patch.object(runtime.os, "name", "posix"):
+            self.assertFalse(runtime.supports_owned_receipts())
+        with mock.patch.object(runtime.sys, "platform", "linux"), mock.patch.object(runtime.os, "name", "posix"):
+            self.assertTrue(runtime.supports_owned_receipts())
+        with mock.patch.object(runtime.sys, "platform", "win32"), mock.patch.object(runtime.os, "name", "nt"):
+            self.assertTrue(runtime.supports_owned_receipts())
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = _make_minimal_config(root)
@@ -497,14 +505,13 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
                 captured.update(kwargs)
                 return ("host-darwin\n", "client-darwin\n")
 
+            # 2. Portable CLI dispatch check when owned receipts are unavailable (e.g. macOS)
             with (
-                mock.patch.object(runtime.sys, "platform", "darwin"),
-                mock.patch.object(runtime.os, "name", "posix"),
+                mock.patch.object(runtime, "supports_owned_receipts", return_value=False),
                 mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {"PATH": "/usr/bin"})),
                 mock.patch.object(dev_cli, "_native_preflight", return_value=Path("/opt/godot")),
                 mock.patch.object(test_runners, "run_dual_process_session", side_effect=_fake_session),
             ):
-                self.assertFalse(runtime.supports_owned_receipts())
                 rc, _out, err = _run_cli([
                     "--config", str(cfg.config_path),
                     "run",
@@ -516,16 +523,16 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
             self.assertEqual(rc, 0, err)
             self.assertFalse(captured["track_runtime"])
 
-            # End-to-end dual-process execution on simulated darwin runs both host and client cleanly without receipts
+            # 3. Portable end-to-end dual-process execution using native host cleanup without runtime receipts
             with (
-                mock.patch.object(runtime.sys, "platform", "darwin"),
-                mock.patch.object(runtime.os, "name", "posix"),
+                mock.patch.object(runtime, "supports_owned_receipts", return_value=False),
+                mock.patch.object(runtime, "started") as started_mock,
             ):
                 host_out, client_out = test_runners.run_dual_process_session(
                     root=root,
                     environment={},
                     timeout=15,
-                    label="coop-darwin-e2e",
+                    label="coop-no-receipt-e2e",
                     host_cmd=[sys.executable, "-c", "import time; print('DARWIN_HOST', flush=True); time.sleep(0.2)"],
                     client_cmd=[sys.executable, "-c", "import time; print('DARWIN_CLIENT', flush=True); time.sleep(30)"],
                     host_log=root / "logs" / "darwin-host.log",
@@ -533,21 +540,21 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
                     client_delay=0.0,
                     track_runtime=runtime.supports_owned_receipts(),
                 )
+            started_mock.assert_not_called()
             self.assertIn("DARWIN_HOST", host_out)
             self.assertIn("DARWIN_CLIENT", client_out)
 
-            # Explicit track_runtime=True on darwin fails fast before spawning any process
+            # 4. Explicit track_runtime=True on an unsupported platform fails fast before spawning any process
             spawn_mock = mock.Mock()
             with (
-                mock.patch.object(runtime.sys, "platform", "darwin"),
-                mock.patch.object(runtime.os, "name", "posix"),
+                mock.patch.object(runtime, "supports_owned_receipts", return_value=False),
                 self.assertRaises(runtime.OwnershipError),
             ):
                 test_runners.run_dual_process_session(
                     root=root,
                     environment={},
                     timeout=5,
-                    label="coop-darwin-forced-runtime",
+                    label="coop-forced-runtime-unsupported",
                     host_cmd=[sys.executable, "-c", "pass"],
                     client_cmd=[sys.executable, "-c", "pass"],
                     host_log=root / "logs" / "h.log",
