@@ -463,6 +463,10 @@ def run_dual_process_session(
     max_buffer_chars: int = DEFAULT_SESSION_TAIL_CHARS,
 ) -> tuple[str, str]:
     """Run paired interactive host/client processes with runtime ownership registration and bounded log buffering."""
+    if track_runtime and not runtime.supports_owned_receipts():
+        raise runtime.OwnershipError(
+            "Owned native process receipts currently support Linux/WSL and Windows."
+        )
     host_log.parent.mkdir(parents=True, exist_ok=True)
     client_log.parent.mkdir(parents=True, exist_ok=True)
     session_kwargs = {"start_new_session": os.name != "nt"}

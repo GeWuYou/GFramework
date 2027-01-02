@@ -21,9 +21,11 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
     private const int DefaultMaxDimension = 2048;
 
     private BlurStage[] _stages = [];
+    private (int PassMode, float BlurOffset, Vector2I StageSize)[] _cachedPassPlan = [];
     private SubViewport? _lastOutputViewport;
     private Vector2I _currentSourceSize;
     private Vector2I _currentBufferSize;
+    private bool _hasCachedPassPlan;
     private bool _disposed;
 
     /// <summary>
@@ -245,6 +247,37 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
     }
 
     /// <summary>
+    ///     获取或按源尺寸惰性刷新缓存的多级通道计划（纯托管内部辅助：源尺寸不变时零分配复用同一数组引用）。
+    /// </summary>
+    /// <param name="sourceSize">当前源画面像素尺寸。</param>
+    /// <param name="rebuilt">本次调用是否因首次计算或源尺寸变化重建了通道计划。</param>
+    /// <returns>缓存的多级双 Kawase 通道计划数组。</returns>
+    internal (int PassMode, float BlurOffset, Vector2I StageSize)[] GetOrUpdateCachedPassPlan(
+        Vector2I sourceSize,
+        out bool rebuilt)
+    {
+        if (_hasCachedPassPlan && _currentSourceSize == sourceSize && _cachedPassPlan.Length == PassCount)
+        {
+            rebuilt = false;
+            return _cachedPassPlan;
+        }
+
+        _cachedPassPlan = ComputeDualKawasePassPlan(
+            sourceSize,
+            DownsampleFactor,
+            Iterations,
+            BaseBlurOffset,
+            stepIncrement: 1.0f,
+            MinDimension,
+            MaxDimension);
+        _currentSourceSize = sourceSize;
+        _currentBufferSize = _cachedPassPlan.Length > 0 ? _cachedPassPlan[0].StageSize : Vector2I.Zero;
+        _hasCachedPassPlan = true;
+        rebuilt = true;
+        return _cachedPassPlan;
+    }
+
+    /// <summary>
     ///     按序遍历完整多级通道计划并驱动单级执行回调（纯托管内部辅助，确保运行时与单元测试共享同一多级调度循环）。
     /// </summary>
     /// <param name="plan">完整多级通道计划。</param>
@@ -261,6 +294,31 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
         {
             var (passMode, blurOffset, stageSize) = plan[i];
             executePass(i, i - 1, passMode, blurOffset, stageSize);
+        }
+
+        return plan.Length;
+    }
+
+    /// <summary>
+    ///     按序遍历完整多级通道计划并透传泛型状态至无捕获静态回调（避免热路径闭包分配）。
+    /// </summary>
+    /// <typeparam name="TState">透传给单级执行回调的状态类型。</typeparam>
+    /// <param name="plan">完整多级通道计划。</param>
+    /// <param name="state">透传状态值。</param>
+    /// <param name="executePass">无捕获单级执行回调。</param>
+    /// <returns>实际执行的通道数量。</returns>
+    internal static int ExecuteScheduledPasses<TState>(
+        (int PassMode, float BlurOffset, Vector2I StageSize)[] plan,
+        TState state,
+        Action<TState, int, int, int, float, Vector2I> executePass)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(executePass);
+
+        for (var i = 0; i < plan.Length; i++)
+        {
+            var (passMode, blurOffset, stageSize) = plan[i];
+            executePass(state, i, i - 1, passMode, blurOffset, stageSize);
         }
 
         return plan.Length;
@@ -299,7 +357,7 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
     }
 
     /// <summary>
-    ///     按源画面尺寸惰性调整全部多级离屏缓冲尺寸；源尺寸未变化时零操作。
+    ///     按源画面尺寸惰性调整全部多级离屏缓冲尺寸；源尺寸未变化时零分配直接复用缓存计划。
     /// </summary>
     /// <param name="sourceSize">当前源画面像素尺寸。</param>
     /// <returns>实际发生了尺寸调整时返回 <see langword="true" />。</returns>
@@ -311,21 +369,8 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
             return false;
         }
 
-        var plan = ComputeDualKawasePassPlan(
-            sourceSize,
-            DownsampleFactor,
-            Iterations,
-            BaseBlurOffset,
-            stepIncrement: 1.0f,
-            MinDimension,
-            MaxDimension);
-        if (plan.Length != _stages.Length)
-        {
-            return false;
-        }
-
-        var desiredBase = plan[0].StageSize;
-        if (_currentSourceSize == sourceSize && !ShouldResizeBuffer(_currentBufferSize, desiredBase))
+        var plan = GetOrUpdateCachedPassPlan(sourceSize, out var rebuilt);
+        if (!rebuilt || plan.Length != _stages.Length)
         {
             return false;
         }
@@ -335,8 +380,6 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
             _stages[i].Viewport.Size = plan[i].StageSize;
         }
 
-        _currentSourceSize = sourceSize;
-        _currentBufferSize = desiredBase;
         return true;
     }
 
@@ -359,24 +402,19 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
             Math.Max(1, sourceTexture.GetHeight()));
         EnsureSize(sourceSize);
 
-        var plan = ComputeDualKawasePassPlan(
-            sourceSize,
-            DownsampleFactor,
-            Iterations,
-            BaseBlurOffset,
-            stepIncrement: 1.0f,
-            MinDimension,
-            MaxDimension);
+        var plan = GetOrUpdateCachedPassPlan(sourceSize, out _);
         LastExecutedPassCount = ExecuteScheduledPasses(
             plan,
-            (passIndex, inputStageIndex, passMode, blurOffset, _) =>
+            (_stages, sourceTexture),
+            static (state, passIndex, inputStageIndex, passMode, blurOffset, _) =>
             {
-                var stage = _stages[passIndex];
+                var (stages, srcTexture) = state;
+                var stage = stages[passIndex];
                 stage.Material.SetShaderParameter(GodotVisualShaders.Uniforms.PassMode, passMode);
                 stage.Material.SetShaderParameter(GodotVisualShaders.Uniforms.BlurOffset, blurOffset);
                 stage.Quad.Texture = inputStageIndex < 0
-                    ? sourceTexture
-                    : _stages[inputStageIndex].Viewport.GetTexture();
+                    ? srcTexture
+                    : stages[inputStageIndex].Viewport.GetTexture();
                 stage.Viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             });
 
@@ -400,6 +438,8 @@ public sealed class GodotPingPongBlurBuffer : IDisposable
         }
 
         _stages = [];
+        _cachedPassPlan = [];
+        _hasCachedPassPlan = false;
         _lastOutputViewport = null;
         _currentSourceSize = Vector2I.Zero;
         _currentBufferSize = Vector2I.Zero;

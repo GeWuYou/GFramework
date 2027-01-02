@@ -483,9 +483,79 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
             self.assertIn("--steam-mock", client_cmd)
             self.assertEqual(captured["host_data_dir"], root.resolve() / ".local" / "user-data-coop" / "host")
             self.assertEqual(captured["client_data_dir"], root.resolve() / ".local" / "user-data-coop" / "client")
-            self.assertTrue(captured["track_runtime"])
+            self.assertEqual(captured["track_runtime"], runtime.supports_owned_receipts())
             self.assertEqual(captured["runtime_kind"], "run")
             self.assertEqual(captured["extra_receipt_fields"], {"mode": "coop"})
+
+    def test_run_coop_preserves_launch_path_on_macos_darwin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_minimal_config(root)
+            captured: dict[str, object] = {}
+
+            def _fake_session(**kwargs):
+                captured.update(kwargs)
+                return ("host-darwin\n", "client-darwin\n")
+
+            with (
+                mock.patch.object(runtime.sys, "platform", "darwin"),
+                mock.patch.object(runtime.os, "name", "posix"),
+                mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {"PATH": "/usr/bin"})),
+                mock.patch.object(dev_cli, "_native_preflight", return_value=Path("/opt/godot")),
+                mock.patch.object(test_runners, "run_dual_process_session", side_effect=_fake_session),
+            ):
+                self.assertFalse(runtime.supports_owned_receipts())
+                rc, _out, err = _run_cli([
+                    "--config", str(cfg.config_path),
+                    "run",
+                    "--coop",
+                    "--resolution", "960x540",
+                    "--port", "42001",
+                    "--client-delay", "0",
+                ])
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(captured["track_runtime"])
+
+            # End-to-end dual-process execution on simulated darwin runs both host and client cleanly without receipts
+            with (
+                mock.patch.object(runtime.sys, "platform", "darwin"),
+                mock.patch.object(runtime.os, "name", "posix"),
+            ):
+                host_out, client_out = test_runners.run_dual_process_session(
+                    root=root,
+                    environment={},
+                    timeout=15,
+                    label="coop-darwin-e2e",
+                    host_cmd=[sys.executable, "-c", "import time; print('DARWIN_HOST', flush=True); time.sleep(0.2)"],
+                    client_cmd=[sys.executable, "-c", "import time; print('DARWIN_CLIENT', flush=True); time.sleep(30)"],
+                    host_log=root / "logs" / "darwin-host.log",
+                    client_log=root / "logs" / "darwin-client.log",
+                    client_delay=0.0,
+                    track_runtime=runtime.supports_owned_receipts(),
+                )
+            self.assertIn("DARWIN_HOST", host_out)
+            self.assertIn("DARWIN_CLIENT", client_out)
+
+            # Explicit track_runtime=True on darwin fails fast before spawning any process
+            spawn_mock = mock.Mock()
+            with (
+                mock.patch.object(runtime.sys, "platform", "darwin"),
+                mock.patch.object(runtime.os, "name", "posix"),
+                self.assertRaises(runtime.OwnershipError),
+            ):
+                test_runners.run_dual_process_session(
+                    root=root,
+                    environment={},
+                    timeout=5,
+                    label="coop-darwin-forced-runtime",
+                    host_cmd=[sys.executable, "-c", "pass"],
+                    client_cmd=[sys.executable, "-c", "pass"],
+                    host_log=root / "logs" / "h.log",
+                    client_log=root / "logs" / "c.log",
+                    track_runtime=True,
+                    popen_fn=spawn_mock,
+                )
+            spawn_mock.assert_not_called()
 
     def test_run_dual_process_session_stops_sibling_on_clean_exit_and_fails_on_crash_or_timeout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

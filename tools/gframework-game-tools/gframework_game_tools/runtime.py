@@ -116,6 +116,11 @@ def _linux_stat(path: Path) -> tuple[bytes, int, str]:
     return fields[0], int(fields[1]), fields[19].decode("ascii")
 
 
+def supports_owned_receipts() -> bool:
+    """Return True when this platform supports PID-reuse-safe owned process receipts."""
+    return os.name == "nt" or sys.platform.startswith("linux")
+
+
 def process_identity(pid: int, *, include_exited: bool = False) -> str | None:
     """Identify a particular process creation, protecting against PID reuse."""
     if os.name == "nt":

@@ -25,6 +25,8 @@ namespace GFramework.Godot.Vfx.Tests;
 [Category("Unit")]
 public sealed partial class Wave1VfxPrimitivesTests
 {
+    private static readonly int[] ExpectedFourPassIndices = [0, 1, 2, 3];
+
     private static readonly string[] Wave1Shaders =
     [
         GodotVisualShaders.Atlas2DInstancedShaderCode,
@@ -167,6 +169,37 @@ public sealed partial class Wave1VfxPrimitivesTests
             Assert.That(executed[3], Is.EqualTo((3, 2, 1, 2.0f, new Vector2I(480, 270))));
             Assert.That(executed[4], Is.EqualTo((4, 3, 1, 1.5f, new Vector2I(960, 540))));
             Assert.That(executed[5], Is.EqualTo((5, 4, 1, 1.0f, new Vector2I(960, 540))));
+        });
+    }
+
+    /// <summary>验证通道计划在源尺寸未变化时复用缓存数组引用（不重复重建），并在源尺寸变化时即时刷新。</summary>
+    [Test]
+    public void GodotPingPongBlurBuffer_CachedPassPlan_Should_ReuseOnSameSizeAndRefreshOnResize()
+    {
+        using var buffer = new GodotPingPongBlurBuffer(downsampleFactor: 2, iterations: 2, baseBlurOffset: 1.0f);
+        var plan1 = buffer.GetOrUpdateCachedPassPlan(new Vector2I(1920, 1080), out var rebuilt1);
+        var plan2 = buffer.GetOrUpdateCachedPassPlan(new Vector2I(1920, 1080), out var rebuilt2);
+        var plan3 = buffer.GetOrUpdateCachedPassPlan(new Vector2I(1280, 720), out var rebuilt3);
+        var plan4 = buffer.GetOrUpdateCachedPassPlan(new Vector2I(1280, 720), out var rebuilt4);
+
+        List<int> visitedIndices = [];
+        var executedCount = GodotPingPongBlurBuffer.ExecuteScheduledPasses(
+            plan4,
+            visitedIndices,
+            static (sink, passIndex, _, _, _, _) => sink.Add(passIndex));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rebuilt1, Is.True);
+            Assert.That(rebuilt2, Is.False);
+            Assert.That(plan2, Is.SameAs(plan1));
+            Assert.That(rebuilt3, Is.True);
+            Assert.That(plan3, Is.Not.SameAs(plan1));
+            Assert.That(plan3[0].StageSize, Is.EqualTo(new Vector2I(640, 360)));
+            Assert.That(rebuilt4, Is.False);
+            Assert.That(plan4, Is.SameAs(plan3));
+            Assert.That(executedCount, Is.EqualTo(4));
+            Assert.That(visitedIndices, Is.EqualTo(ExpectedFourPassIndices));
         });
     }
 

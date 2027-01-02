@@ -1151,7 +1151,7 @@ generated: true
 | 属性 | `int PassCount { get; }` | 获取配置的完整通道总数（`Iterations * 2`）。 |
 | 属性 | `Vector2I CurrentBufferSize { get; }` | 获取当前生效的基准输出离屏缓冲尺寸；尚未装配或已释放时为 `Vector2I.Zero`。 |
 | 属性 | `ViewportTexture? OutputTexture { get; }` | 获取最近一次渲染输出的 `ViewportTexture`；尚未执行渲染或已释放时为 `null`。 |
-| 方法 | `bool EnsureSize(Vector2I sourceSize)` | 按源画面尺寸惰性调整全部多级离屏缓冲尺寸；源尺寸未变化时零操作。 返回：实际发生了尺寸调整时返回 `true`。 |
+| 方法 | `bool EnsureSize(Vector2I sourceSize)` | 按源画面尺寸惰性调整全部多级离屏缓冲尺寸；源尺寸未变化时零分配直接复用缓存计划。 返回：实际发生了尺寸调整时返回 `true`。 |
 | 方法 | `bool ShouldResizeBuffer(Vector2I currentSize, Vector2I desiredSize)` | 判断缓冲是否需要执行重建/调尺寸操作（纯托管静态方法，避免每帧重复触发视口重建）。 返回：目标尺寸有效且与当前尺寸不同时返回 `true`。 |
 | 方法 | `ValueTuple<int, float, Vector2I>[] ComputeDualKawasePassPlan(Vector2I sourceSize, int downsampleFactor, int iterations, float baseOffset, float stepIncrement, int minDimension, int maxDimension)` | 计算完整多级双 Kawase 模糊计划（每级通道模式、像素偏移及逐级减半/回升的离屏视口尺寸，纯托管静态方法）。 返回：按执行顺序排列的各级通道参数与视口尺寸数组。 |
 | 方法 | `ValueTuple<int, float>[] ComputeDualKawaseSchedule(int iterations, float baseOffset, float stepIncrement)` | 生成对称双 Kawase 降采样（`PassMode = 0`）与升采样（`PassMode = 1`）通道调度序列（纯托管静态方法）。 返回：长度为 `iterations * 2` 的通道模式与偏移数组。 |
