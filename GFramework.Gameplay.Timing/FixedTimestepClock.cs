@@ -203,6 +203,32 @@ public sealed class FixedTimestepClock
         return AdvanceCore(deltaSeconds, action: null, onStep, maxStepsOverride);
     }
 
+    /// <summary>
+    ///     确定性推进单个固定逻辑步并递增 <see cref="TotalSteps" />（不受 <see cref="IsPaused" /> 与
+    ///     <see cref="TimeScale" /> 影响，也不修改未消费余量 <see cref="Accumulator" />），
+    ///     适用于逐帧调试、无头测试步进与暂停态单步回放。
+    /// </summary>
+    /// <returns>本次推进的固定步长 <see cref="StepSeconds" />。</returns>
+    /// <exception cref="OverflowException"><see cref="TotalSteps" /> 递增超出 <see cref="long.MaxValue" /> 时抛出。</exception>
+    public double StepOnce()
+    {
+        TotalSteps = checked(TotalSteps + 1);
+        _revision++;
+        return StepSeconds;
+    }
+
+    /// <summary>
+    ///     确定性推进单个固定逻辑步、递增 <see cref="TotalSteps" /> 并向 <paramref name="onStep" /> 派发 <see cref="StepSeconds" />。
+    /// </summary>
+    /// <param name="onStep">收到单步秒数 <see cref="StepSeconds" /> 的回调。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="onStep" /> 为空时抛出。</exception>
+    /// <exception cref="OverflowException"><see cref="TotalSteps" /> 递增超出 <see cref="long.MaxValue" /> 时抛出。</exception>
+    public void StepOnce(Action<double> onStep)
+    {
+        ArgumentNullException.ThrowIfNull(onStep);
+        onStep(StepOnce());
+    }
+
     private int AdvanceCore(double deltaSeconds, Action<double>? action, Func<double, bool>? predicate, int maxSteps)
     {
         ValidateDelta(deltaSeconds);

@@ -24,6 +24,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
     private readonly List<EffectEntry> _entries = [];
     private readonly List<TKey> _tickKeySnapshot = [];
     private long _nextInstanceId;
+    private int _version;
     private bool _isTicking;
 
     private struct EffectEntry
@@ -95,6 +96,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
                 MinStacksAfterDecay = clampedMinDecay,
                 Metadata = metadata,
             });
+            _version = unchecked(_version + 1);
             return;
         }
 
@@ -111,6 +113,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
             clampedMinDecay,
             updateMetadataOnRefresh);
         _entries[idx] = entry;
+        _version = unchecked(_version + 1);
     }
 
     private void UpdateExistingEntry(
@@ -227,6 +230,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
 
         entry.Stacks = (int)Math.Min(updated, entry.MaxStacks);
         _entries[idx] = entry;
+        _version = unchecked(_version + 1);
         resultingStacks = entry.Stacks;
         return true;
     }
@@ -267,6 +271,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
         var entry = _entries[idx];
         entry.Metadata = metadata;
         _entries[idx] = entry;
+        _version = unchecked(_version + 1);
         return true;
     }
 
@@ -275,6 +280,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
     {
         _entries.Clear();
         _indexByKey.Clear();
+        _version = unchecked(_version + 1);
     }
 
     /// <summary>
@@ -385,6 +391,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
         }
 
         _entries[idx] = entry;
+        _version = unchecked(_version + 1);
 
         while (entry.Interval > 0.0)
         {
@@ -488,6 +495,48 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
     public int GetMinStacksAfterDecay(TKey key) =>
         _indexByKey.TryGetValue(key, out var idx) ? _entries[idx].MinStacksAfterDecay : 0;
 
+    /// <summary>
+    ///     零堆分配地遍历全部当前活动状态效果（含元数据）并回调 <paramref name="visitor" />。
+    ///     遍历期间禁止对当前追踪器执行任何修改（如施加、移除、调层、改元数据、清空、步进或恢复快照），
+    ///     否则将通过版本守卫立即抛出 <see cref="InvalidOperationException" />。
+    /// </summary>
+    /// <typeparam name="TState">透传给回调的上下文状态类型。</typeparam>
+    /// <param name="visitor">对每个活动效果快照执行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="visitor" /> 为空时抛出。</exception>
+    /// <exception cref="InvalidOperationException">回调期间修改了当前追踪器时抛出。</exception>
+    public void ForEachActive<TState>(Action<TimedEffectSnapshot<TKey, TMetadata>, TState> visitor, TState state)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        var expectedVersion = _version;
+        var count = _entries.Count;
+        for (var i = 0; i < count; i++)
+        {
+            visitor(CreateSnapshot(_entries[i]), state);
+            if (_version != expectedVersion)
+            {
+                throw new InvalidOperationException(
+                    "TimedEffectTracker was modified during ForEachActive enumeration.");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     零堆分配地将当前活动状态效果快照（含元数据）复制到调用方提供的目标切片（写满即停止）。
+    /// </summary>
+    /// <param name="destination">接收快照的调用方切片。</param>
+    /// <returns>实际写入 <paramref name="destination" /> 的快照数量。</returns>
+    public int CopyActiveTo(Span<TimedEffectSnapshot<TKey, TMetadata>> destination)
+    {
+        var count = Math.Min(_entries.Count, destination.Length);
+        for (var i = 0; i < count; i++)
+        {
+            destination[i] = CreateSnapshot(_entries[i]);
+        }
+
+        return count;
+    }
+
     /// <summary>导出当前全部活动状态效果的可序列化快照（含元数据与衰减下限）。</summary>
     /// <returns>状态效果快照数组。</returns>
     public TimedEffectSnapshot<TKey, TMetadata>[] CaptureState()
@@ -500,22 +549,26 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
         var result = new TimedEffectSnapshot<TKey, TMetadata>[_entries.Count];
         for (var i = 0; i < _entries.Count; i++)
         {
-            var e = _entries[i];
-            result[i] = new TimedEffectSnapshot<TKey, TMetadata>(
-                e.Key,
-                e.Stacks,
-                e.MaxStacks,
-                e.Remaining,
-                e.Interval,
-                e.IntervalAccumulator,
-                e.Metadata)
-            {
-                DecayStacksOnTick = e.DecayStacksOnTick,
-                MinStacksAfterDecay = e.MinStacksAfterDecay,
-            };
+            result[i] = CreateSnapshot(_entries[i]);
         }
 
         return result;
+    }
+
+    private static TimedEffectSnapshot<TKey, TMetadata> CreateSnapshot(EffectEntry e)
+    {
+        return new TimedEffectSnapshot<TKey, TMetadata>(
+            e.Key,
+            e.Stacks,
+            e.MaxStacks,
+            e.Remaining,
+            e.Interval,
+            e.IntervalAccumulator,
+            e.Metadata)
+        {
+            DecayStacksOnTick = e.DecayStacksOnTick,
+            MinStacksAfterDecay = e.MinStacksAfterDecay,
+        };
     }
 
     /// <summary>从快照无损恢复全部活动状态效果与元数据载荷（重复键按末项覆盖去重）。</summary>
@@ -586,6 +639,7 @@ public sealed class TimedEffectTracker<TKey, TMetadata>(IEqualityComparer<TKey>?
 
         _entries.RemoveAt(lastIndex);
         _indexByKey.Remove(removedKey);
+        _version = unchecked(_version + 1);
     }
 
     private static void ValidatePositiveFinite(double value, string paramName)

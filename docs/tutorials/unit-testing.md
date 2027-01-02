@@ -3,7 +3,7 @@ title: "Test Game Rules and Use Cases"
 description: "Combine fast engine-free NUnit tests with explicit test doubles and headless Godot smoke tests to verify both business rules and native wiring."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
 host: ".NET 10 (Unit Tests) & Godot 4.8 .NET (Smoke Tests)"
-key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "HeadlessSceneHarness", "GodotInputSimulator"]
+key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "SimulationMatrixReportFormatter", "ReflectionGateContractAssert", "HeadlessSceneHarness", "GodotInputSimulator"]
 difficulty: "intermediate"
 ---
 
@@ -53,21 +53,23 @@ Key scenarios verified in `RunUseCasesTests` without touching disk or Godot:
 - **Async serialization**: Using a `TaskCompletionSource` barrier inside `Store.SaveAsync` proves a queued `StartAsync` waits for the older save to finish and never confuses run generations.
 - **Validation guards**: `RunRules.ValidateSnapshot` rejects `NaN` / `Infinity` positions or out-of-range fractional score timers before native nodes ever see them.
 
-## Pattern 2: Enforce Architecture Boundaries in Unit Tests
+## Pattern 2: Enforce Architecture & NativeAOT Boundaries in Unit Tests
 
-A five-line reflection test prevents accidental `Godot` or `GFramework` references from creeping into your pure domain library:
+Use `ReflectionGateContractAssert` from `GeWuYou.GFramework.Testing` (`GFramework.Testing.Contracts`) to guard pure domain layers and NativeAOT compatibility in a single call—checking both compiled assembly references and static C# source directories for unexempted `dynamic`, runtime `System.Reflection` calls, reflection-based `JsonSerializer.*` calls without `JsonTypeInfo`/`JsonSerializerContext`, and forbidden namespace imports such as `using Godot`:
 
 ```csharp
-[Test]
-public void CoreHasNoEngineOrFrameworkReferences()
-{
-    var forbidden = typeof(GameSession).Assembly.GetReferencedAssemblies()
-        .Select(static reference => reference.Name ?? string.Empty)
-        .Where(static name =>
-            name.StartsWith("Godot", StringComparison.Ordinal) ||
-            name.StartsWith("GFramework", StringComparison.Ordinal));
+using GFramework.Testing.Contracts;
 
-    Assert.That(forbidden, Is.Empty);
+[Test]
+public void CoreMeetsLayerAndAotContracts()
+{
+    ReflectionGateContractAssert.AssertAssemblyDoesNotReference(
+        typeof(GameSession).Assembly,
+        ["Godot", "GFramework.Godot"]);
+
+    ReflectionGateContractAssert.AssertNoViolations(
+        coreSourceDirectory,
+        ReflectionGateOptions.ForPureDomainLayer());
 }
 ```
 
@@ -81,7 +83,7 @@ dotnet add package GeWuYou.GFramework.Godot.Testing
 ```
 
 - **Seeded fuzzing (`MonkeyFuzzRunner<TState, TAction>`)**: Drives deterministic action streams with `FuzzRandom`, evaluates `IInvariantOracle<TState>` after every step, and emits a reproducible `FuzzReproLog<TAction>` capturing the seed and action history on failure.
-- **Monte-Carlo simulation matrix (`SimulationMatrixRunner<TScenario, TResult>`)**: Executes seeded scenario cohorts in parallel and reports win-rate bands (`SimulationWinBand`) alongside `PercentileSummary` statistics (Min/Mean/P50/P90/P95/P99/Max).
+- **Monte-Carlo simulation matrix & dimension reports (`SimulationMatrixRunner<TScenario, TResult>` + `SimulationMatrixReportFormatter`)**: Executes seeded scenario cohorts in parallel, reports win-rate bands (`SimulationWinBand`) alongside `PercentileSummary` statistics (Min/Mean/P10/P50/P90/P95/P99/Max), and aggregates results across arbitrary dimensions (`GroupBy` -> `SimulationDimensionSummary` with runs, win rate, P10/P50/P90, anomaly counts, and custom metric means) into deterministic Markdown (`RenderMarkdown`) or zero-reflection `Utf8JsonWriter` JSON (`RenderJson`).
 - **Headless scene stepping & input simulation (`HeadlessSceneHarness` + `GodotInputSimulator`)**: Use `DeterministicSceneDriver` + `RecordingInputEventSink` in engine-free unit tests, or swap in `GodotSceneTreeDriver` + `GodotNativeInputEventSink` under `godot --headless`. Note the clean split in v5.0: `GeWuYou.GFramework.Godot.Testing` provides unit-test scene/input drivers, while runtime acceptance isolation, dev scripts, debug console, and UI readability probes live in `GeWuYou.GFramework.Godot.Acceptance` (included in `GeWuYou.GFramework.Godot.All`).
 
 ```csharp

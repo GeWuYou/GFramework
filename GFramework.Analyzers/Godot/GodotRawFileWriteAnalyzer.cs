@@ -15,8 +15,10 @@ namespace GFramework.Analyzers.Godot;
 
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Godot_006</c>, disabled by default) flagging direct <c>System.IO.File</c>,
-///     <c>System.IO.FileStream</c>, and <c>Godot.FileAccess</c> write/mutation calls in game code so teams
-///     standardize persistence on <c>IStorage</c>, <c>GodotFileStorage</c>, or <c>VersionedDocumentStore&lt;T&gt;</c>.
+///     <c>System.IO.FileStream</c>, <c>System.IO.StreamWriter</c> (path overloads), <c>System.IO.FileInfo</c>,
+///     <c>System.IO.Directory</c>, <c>Godot.FileAccess</c>, <c>Godot.DirAccess</c>, and
+///     <c>Godot.ResourceSaver.Save</c> write/mutation calls in game code so teams standardize persistence on
+///     <c>IStorage</c>, <c>GodotFileStorage</c>, or <c>VersionedDocumentStore&lt;T&gt;</c>.
 ///     Storage, acceptance, and tooling paths can be exempted via <c>gframework_raw_file_write_allowed_paths</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -49,6 +51,41 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         "OpenEncrypted",
         "OpenEncryptedWithPass",
         "OpenCompressed");
+
+    private static readonly ImmutableHashSet<string> FileInfoWriteMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "AppendText",
+        "CopyTo",
+        "Create",
+        "CreateAsSymbolicLink",
+        "CreateText",
+        "Decrypt",
+        "Delete",
+        "Encrypt",
+        "MoveTo",
+        "OpenWrite",
+        "Replace");
+
+    private static readonly ImmutableHashSet<string> DirectoryWriteMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "CreateDirectory",
+        "CreateSymbolicLink",
+        "CreateTempSubdirectory",
+        "Delete",
+        "Move");
+
+    private static readonly ImmutableHashSet<string> GodotDirAccessWriteMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "Copy",
+        "CopyAbsolute",
+        "MakeDir",
+        "MakeDirAbsolute",
+        "MakeDirRecursive",
+        "MakeDirRecursiveAbsolute",
+        "Remove",
+        "RemoveAbsolute",
+        "Rename",
+        "RenameAbsolute");
 
     private const int FileModeOpenValue = 3; // System.IO.FileMode.Open
     private const int FileAccessReadValue = 1; // System.IO.FileAccess.Read
@@ -84,14 +121,14 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         var matcherCache = new ConcurrentDictionary<string, PathPatternMatcher>(StringComparer.Ordinal);
         var treeMatcherCache = new ConcurrentDictionary<SyntaxTree, PathPatternMatcher>();
 
-        if (symbols.FileSymbol is not null || symbols.GodotFileAccessSymbol is not null)
+        if (symbols.HasInvocationTargets)
         {
             startContext.RegisterOperationAction(
                 ctx => AnalyzeInvocation(ctx, symbols, generatedTreeCache, treeMatcherCache, matcherCache),
                 OperationKind.Invocation);
         }
 
-        if (symbols.FileStreamSymbol is not null)
+        if (symbols.HasObjectCreationTargets)
         {
             startContext.RegisterOperationAction(
                 ctx => AnalyzeObjectCreation(ctx, symbols, generatedTreeCache, treeMatcherCache, matcherCache),
@@ -111,35 +148,88 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var method = invocation.TargetMethod;
-        var containingType = method.OriginalDefinition.ContainingType;
-        string? apiDisplayName = null;
-
-        if (symbols.FileSymbol is not null
-            && SymbolEqualityComparer.Default.Equals(containingType, symbols.FileSymbol))
-        {
-            var isWriteCall = WriteAndMutationMethods.Contains(method.Name)
-                              || (string.Equals(method.Name, "Open", StringComparison.Ordinal)
-                                  && IsWritableFileOpen(invocation.Arguments, symbols));
-            if (isWriteCall)
-            {
-                apiDisplayName = "System.IO.File." + method.Name;
-            }
-        }
-        else if (symbols.GodotFileAccessSymbol is not null
-                 && SymbolEqualityComparer.Default.Equals(containingType, symbols.GodotFileAccessSymbol)
-                 && GodotFileAccessOpenMethods.Contains(method.Name)
-                 && IsWritableGodotFileAccessOpen(invocation.Arguments, symbols))
-        {
-            apiDisplayName = "Godot.FileAccess." + method.Name;
-        }
-
+        var apiDisplayName = TryResolveInvocationApiName(invocation, symbols);
         if (apiDisplayName is null)
         {
             return;
         }
 
         ReportIfNotExempt(context, invocation.Syntax, apiDisplayName, generatedTreeCache, treeMatcherCache, matcherCache);
+    }
+
+    private static string? TryResolveInvocationApiName(
+        IInvocationOperation invocation,
+        KnownFileWriteSymbols symbols)
+    {
+        var method = invocation.TargetMethod;
+        var containingType = method.OriginalDefinition.ContainingType;
+        return TryResolveBclInvocationApiName(invocation, method, containingType, symbols)
+               ?? TryResolveGodotInvocationApiName(invocation, method, containingType, symbols);
+    }
+
+    private static string? TryResolveBclInvocationApiName(
+        IInvocationOperation invocation,
+        IMethodSymbol method,
+        INamedTypeSymbol? containingType,
+        KnownFileWriteSymbols symbols)
+    {
+        if (symbols.FileSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.FileSymbol))
+        {
+            var isWriteCall = WriteAndMutationMethods.Contains(method.Name)
+                              || (string.Equals(method.Name, "Open", StringComparison.Ordinal)
+                                  && IsWritableFileOpen(invocation.Arguments, symbols));
+            return isWriteCall ? "System.IO.File." + method.Name : null;
+        }
+
+        if (symbols.FileInfoSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.FileInfoSymbol))
+        {
+            var isWriteCall = FileInfoWriteMethods.Contains(method.Name)
+                              || (string.Equals(method.Name, "Open", StringComparison.Ordinal)
+                                  && IsWritableFileStreamCreation(invocation.Arguments, symbols));
+            return isWriteCall ? "System.IO.FileInfo." + method.Name : null;
+        }
+
+        if (symbols.DirectorySymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.DirectorySymbol)
+            && DirectoryWriteMethods.Contains(method.Name))
+        {
+            return "System.IO.Directory." + method.Name;
+        }
+
+        return null;
+    }
+
+    private static string? TryResolveGodotInvocationApiName(
+        IInvocationOperation invocation,
+        IMethodSymbol method,
+        INamedTypeSymbol? containingType,
+        KnownFileWriteSymbols symbols)
+    {
+        if (symbols.GodotFileAccessSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.GodotFileAccessSymbol)
+            && GodotFileAccessOpenMethods.Contains(method.Name)
+            && IsWritableGodotFileAccessOpen(invocation.Arguments, symbols))
+        {
+            return "Godot.FileAccess." + method.Name;
+        }
+
+        if (symbols.GodotDirAccessSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.GodotDirAccessSymbol)
+            && GodotDirAccessWriteMethods.Contains(method.Name))
+        {
+            return "Godot.DirAccess." + method.Name;
+        }
+
+        if (symbols.GodotResourceSaverSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.GodotResourceSaverSymbol)
+            && string.Equals(method.Name, "Save", StringComparison.Ordinal))
+        {
+            return "Godot.ResourceSaver.Save";
+        }
+
+        return null;
     }
 
     private static void AnalyzeObjectCreation(
@@ -154,13 +244,21 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (symbols.FileStreamSymbol is null
-            || !SymbolEqualityComparer.Default.Equals(creation.Type, symbols.FileStreamSymbol))
+        string? apiDisplayName = null;
+        if (symbols.FileStreamSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(creation.Type, symbols.FileStreamSymbol)
+            && IsWritableFileStreamCreation(creation.Arguments, symbols))
         {
-            return;
+            apiDisplayName = "new System.IO.FileStream";
+        }
+        else if (symbols.StreamWriterSymbol is not null
+                 && SymbolEqualityComparer.Default.Equals(creation.Type, symbols.StreamWriterSymbol)
+                 && HasStringPathArgument(creation.Arguments))
+        {
+            apiDisplayName = "new System.IO.StreamWriter";
         }
 
-        if (!IsWritableFileStreamCreation(creation.Arguments, symbols))
+        if (apiDisplayName is null)
         {
             return;
         }
@@ -168,10 +266,23 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         ReportIfNotExempt(
             context,
             creation.Syntax,
-            "new System.IO.FileStream",
+            apiDisplayName,
             generatedTreeCache,
             treeMatcherCache,
             matcherCache);
+    }
+
+    private static bool HasStringPathArgument(ImmutableArray<IArgumentOperation> arguments)
+    {
+        foreach (var arg in arguments)
+        {
+            if (arg.Parameter is { Ordinal: 0, Type.SpecialType: SpecialType.System_String })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ReportIfNotExempt(
@@ -469,11 +580,16 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
         private KnownFileWriteSymbols(Compilation compilation)
         {
             FileSymbol = compilation.GetTypeByMetadataName("System.IO.File");
+            FileInfoSymbol = compilation.GetTypeByMetadataName("System.IO.FileInfo");
+            DirectorySymbol = compilation.GetTypeByMetadataName("System.IO.Directory");
             FileStreamSymbol = compilation.GetTypeByMetadataName("System.IO.FileStream");
+            StreamWriterSymbol = compilation.GetTypeByMetadataName("System.IO.StreamWriter");
             FileModeSymbol = compilation.GetTypeByMetadataName("System.IO.FileMode");
             FileAccessSymbol = compilation.GetTypeByMetadataName("System.IO.FileAccess");
             FileStreamOptionsSymbol = compilation.GetTypeByMetadataName("System.IO.FileStreamOptions");
             GodotFileAccessSymbol = compilation.GetTypeByMetadataName("Godot.FileAccess");
+            GodotDirAccessSymbol = compilation.GetTypeByMetadataName("Godot.DirAccess");
+            GodotResourceSaverSymbol = compilation.GetTypeByMetadataName("Godot.ResourceSaver");
             GodotModeFlagsSymbol = compilation.GetTypeByMetadataName("Godot.FileAccess+ModeFlags");
 
             GodotModeReadValue = ReadEnumConstant(GodotModeFlagsSymbol, "Read", defaultValue: 1L);
@@ -485,8 +601,26 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             get;
         }
 
+        /// <summary>Gets <c>System.IO.FileInfo</c>.</summary>
+        public INamedTypeSymbol? FileInfoSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.IO.Directory</c>.</summary>
+        public INamedTypeSymbol? DirectorySymbol
+        {
+            get;
+        }
+
         /// <summary>Gets <c>System.IO.FileStream</c>.</summary>
         public INamedTypeSymbol? FileStreamSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.IO.StreamWriter</c>.</summary>
+        public INamedTypeSymbol? StreamWriterSymbol
         {
             get;
         }
@@ -515,6 +649,18 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             get;
         }
 
+        /// <summary>Gets <c>Godot.DirAccess</c>.</summary>
+        public INamedTypeSymbol? GodotDirAccessSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.ResourceSaver</c>.</summary>
+        public INamedTypeSymbol? GodotResourceSaverSymbol
+        {
+            get;
+        }
+
         /// <summary>Gets <c>Godot.FileAccess.ModeFlags</c>.</summary>
         public INamedTypeSymbol? GodotModeFlagsSymbol
         {
@@ -527,11 +673,22 @@ public sealed class GodotRawFileWriteAnalyzer : DiagnosticAnalyzer
             get;
         }
 
-        /// <summary>Gets a value indicating whether any tracked file-write type was resolved.</summary>
-        public bool HasAny =>
+        /// <summary>Gets a value indicating whether any invocation target type was resolved.</summary>
+        public bool HasInvocationTargets =>
             FileSymbol is not null
-            || FileStreamSymbol is not null
-            || GodotFileAccessSymbol is not null;
+            || FileInfoSymbol is not null
+            || DirectorySymbol is not null
+            || GodotFileAccessSymbol is not null
+            || GodotDirAccessSymbol is not null
+            || GodotResourceSaverSymbol is not null;
+
+        /// <summary>Gets a value indicating whether any object-creation target type was resolved.</summary>
+        public bool HasObjectCreationTargets =>
+            FileStreamSymbol is not null
+            || StreamWriterSymbol is not null;
+
+        /// <summary>Gets a value indicating whether any tracked file-write type was resolved.</summary>
+        public bool HasAny => HasInvocationTargets || HasObjectCreationTargets;
 
         /// <summary>Resolves all tracked file-write symbols for a compilation.</summary>
         /// <param name="compilation">The active compilation.</param>

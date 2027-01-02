@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 13 |
-| Documented Types | 85 |
+| Documented Types | 89 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 38 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -223,6 +223,15 @@ Discovers package descriptors without enabling them or loading native resources.
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
+### `AotJsonDocumentCodec` {#type-gframework-game-data-aotjsondocumentcodec}
+
+`public static class AotJsonDocumentCodec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `JsonSerializerOptions WithRelaxedUtf8Escaping(JsonSerializerOptions source)` | — |
+| Method | `ValueTuple<Func<T, ReadOnlyMemory<byte>>, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>> CreateVersionedUtf8<T>(JsonTypeInfo<T> typeInfo, Func<T, int> getVersion, int currentVersion, Func<int, bool>? isCompatibleVersion, Action<T>? validate, string versionProperty)` | — |
+
 ### `AutoSaveDebounceOptions` {#type-gframework-game-data-autosavedebounceoptions}
 
 `public sealed class AutoSaveDebounceOptions`
@@ -234,6 +243,58 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `double MaxDirtyAgeSeconds { get; init; }` | — |
 | Property | `double MinIntervalSeconds { get; init; }` | — |
 | Method | `void Validate(string paramName)` | — |
+
+### `CoalescedCheckpointSlot<T>` {#type-gframework-game-data-coalescedcheckpointslot-1}
+
+`public sealed class CoalescedCheckpointSlot<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CoalescedCheckpointSlot(GuardedDocumentSlot<T> slot, bool ownsSlot, CoalescedCheckpointSlotOptions<T>? options)` | — |
+| Constructor | `CoalescedCheckpointSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, CoalescedCheckpointSlotOptions<T>? options)` | — |
+| Constructor | `CoalescedCheckpointSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, CoalescedCheckpointSlotOptions<T>? options)` | — |
+| Constructor | `CoalescedCheckpointSlot(IStorage storage, string key, ValueTuple<Func<T, ReadOnlyMemory<byte>>, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>> codec, CoalescedCheckpointSlotOptions<T>? options)` | — |
+| Property | `bool HasPendingWrites { get; }` | — |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
+| Property | `DocumentLoadStatus Status { get; }` | — |
+| Property | `GuardedDocumentSlot<T> Slot { get; }` | — |
+| Property | `long LastFlushedRevision { get; }` | — |
+| Property | `string BackupSidecarKey { get; }` | — |
+| Property | `string CorruptSidecarKey { get; }` | — |
+| Property | `T? Value { get; }` | — |
+| Method | `bool TryEnqueueSave(T snapshot, bool confirmRecovery)` | — |
+| Method | `bool TryStepAutosave(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery)` | — |
+| Method | `long MarkDirty(bool highPriority)` | — |
+| Method | `Task FlushAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> FlushAsync(Func<T> snapshotFactory, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> StepAutosaveAsync(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentDeleteResult> ClearAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask DisposeAsync()` | Inherited documentation. |
+| Method | `void Dispose()` | Inherited documentation. |
+| Method | `void MarkDirty(long revision, bool highPriority)` | — |
+
+### `CoalescedCheckpointSlotOptions<T>` {#type-gframework-game-data-coalescedcheckpointslotoptions-1}
+
+`public sealed class CoalescedCheckpointSlotOptions<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CoalescedCheckpointSlotOptions()` | — |
+| Property | `Action<DocumentSaveResult>? OnSaveCompleted { get; set; }` | — |
+| Property | `Action<Exception>? OnSaveError { get; set; }` | — |
+| Property | `AutoSaveDebounceOptions? DebounceOptions { get; set; }` | — |
+| Property | `bool ConfirmRecoveryOnWrite { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
+| Property | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | — |
+| Property | `Func<string, CancellationToken, Task>? DeleteOverride { get; set; }` | — |
+| Property | `Func<T, bool>? CanWritePredicate { get; set; }` | — |
+| Property | `ILogger? Logger { get; set; }` | — |
+| Property | `VersionedDocumentStoreOptions<T>? StoreOptions { get; set; }` | — |
 
 ### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
 
@@ -343,7 +404,9 @@ Discovers package descriptors without enabling them or loading native resources.
 | Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
 | Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
 | Property | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | — |
+| Property | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | — |
 | Property | `Func<T, bool>? CanWritePredicate { get; set; }` | — |
+| Property | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `long LastFlushedRevision { get; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
@@ -688,7 +751,10 @@ Immutable directed schema graph shared by game and mod payloads. Only monotonic 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | Captures all declared edges; later caller collection changes cannot alter this policy. |
+| Method | `bool TryPlan(int fromVersion, int toVersion, out IReadOnlyList<SaveMigrationStep> plan, IReadOnlyList<int>? versionPath)` | Attempts to plan a deterministic monotonic conversion without throwing on missing, invalid, or ambiguous paths. Returns: `true` when a unique valid monotonic route was resolved; otherwise `false`. |
 | Method | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | Plans a deterministic monotonic conversion without running any callbacks. Returns: Immutable selected conversion edges. |
+| Method | `SaveDataBlock ConvertInPlace(SaveDataBlock workingBlock, IReadOnlyList<SaveMigrationStep> path)` | Executes synchronous in-place migration steps directly on `workingBlock` without cloning or allocating `Task` instances. Returns: The mutated `workingBlock` updated to the destination version. |
+| Method | `SaveMigrationGraph WithInPlaceStep(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | Returns a new immutable `SaveMigrationGraph` containing all existing edges plus the specified synchronous in-place conversion step. Returns: A new `SaveMigrationGraph` including the registered in-place step. |
 | Method | `Task<SaveDataBlock> ConvertAsync(SaveDataBlock source, IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)` | Executes only the planned edges on private block copies and verifies every declared output version. Returns: A newly converted independent `SaveDataBlock`. |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
@@ -699,11 +765,14 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<SaveDataBlock, CancellationToken, Task<SaveDataBlock>> convertAsync, bool isLossy)` | Creates a forward or backward conversion edge. |
+| Constructor | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | Creates a synchronous in-place forward or backward conversion edge operating directly on the working `JsonObject` payload, avoiding per-step `Task` allocation and redundant deep clones. |
+| Constructor | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<SaveDataBlock, CancellationToken, Task<SaveDataBlock>> convertAsync, bool isLossy)` | Creates an asynchronous forward or backward conversion edge. |
 | Property | `bool IsLossy { get; }` | Gets whether this conversion can discard information. |
+| Property | `bool IsSynchronousInPlace { get; }` | Gets whether this step executes synchronously in place on the working `JsonObject`. |
 | Property | `int FromVersion { get; }` | Gets the source schema version. |
 | Property | `int ToVersion { get; }` | Gets the destination schema version. |
 | Property | `string Description { get; }` | Gets the explanation displayed in preparation results. |
+| Method | `SaveMigrationStep InPlace(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | Creates a synchronous in-place schema migration step. Returns: A new synchronous in-place `SaveMigrationStep`. |
 
 ### `UnifiedSettingsDataRepository` {#type-gframework-game-data-unifiedsettingsdatarepository}
 
@@ -734,6 +803,7 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Method | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
 
@@ -743,10 +813,14 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | --- | --- | --- |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
+| Constructor | `VersionedDocumentStore(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
+| Constructor | `VersionedDocumentStore(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Property | `bool AllowLossyAutoMigration { get; set; }` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `bool PreserveBackupSnapshot { get; set; }` | — |
 | Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
+| Property | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | — |
+| Property | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | — |
 | Property | `int? TargetVersion { get; set; }` | — |
 | Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
 | Property | `string BackupSidecarKey { get; }` | — |
@@ -760,7 +834,27 @@ One explicitly implemented schema edge. The callback is a pure document transfor
 | Method | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `void ApplyOptions(VersionedDocumentStoreOptions<T> options)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+
+### `VersionedDocumentStoreOptions<T>` {#type-gframework-game-data-versioneddocumentstoreoptions-1}
+
+`public sealed class VersionedDocumentStoreOptions<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `VersionedDocumentStoreOptions()` | — |
+| Property | `bool AllowLossyAutoMigration { get; set; }` | — |
+| Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `bool PreserveBackupSnapshot { get; set; }` | — |
+| Property | `bool PreserveCorruptSnapshot { get; set; }` | — |
+| Property | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | — |
+| Property | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | — |
+| Property | `int? TargetVersion { get; set; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string BackupSidecarSuffix { get; set; }` | — |
+| Property | `string CorruptSidecarSuffix { get; set; }` | — |
+| Property | `string VersionPropertyName { get; set; }` | — |
 
 ## `GFramework.Game.Extensions` {#ns-gframework-game-extensions}
 

@@ -18,6 +18,8 @@ namespace GFramework.Gameplay.Grid;
 /// </remarks>
 public sealed class UniformSpatialHashGrid<TItem>
 {
+    private static readonly Action<TItem, Action<TItem>> InvokeVisitor = static (item, fn) => fn(item);
+
     private readonly double _invCellSize;
     private readonly int _bucketCount;
     private readonly int[] _bucketHeads;
@@ -203,6 +205,30 @@ public sealed class UniformSpatialHashGrid<TItem>
     public int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)
     {
         ArgumentNullException.ThrowIfNull(visitor);
+        return QueryRadius(centerX, centerY, radius, InvokeVisitor, visitor);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文零闭包、零堆分配地查询与圆心 <c>(centerX, centerY)</c> 距离不超过
+    ///     <paramref name="radius" /> 的所有实体并按确定性 FIFO 顺序回调 <paramref name="visitor" />。
+    /// </summary>
+    /// <typeparam name="TState">透传给访问器回调的上下文状态类型。</typeparam>
+    /// <param name="centerX">圆心横坐标。</param>
+    /// <param name="centerY">圆心纵坐标。</param>
+    /// <param name="radius">查询半径（非负有限数）。</param>
+    /// <param name="visitor">对每个命中实体执行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <returns>本次查询命中的实体总数。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="visitor" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">坐标或半径非法时抛出。</exception>
+    public int QueryRadius<TState>(
+        float centerX,
+        float centerY,
+        float radius,
+        Action<TItem, TState> visitor,
+        TState state)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
         ValidateRadiusQuery(centerX, centerY, radius);
         if (!TryPrepareRadiusQuery(centerX, centerY, radius, out var clamped, out var radiusSq))
         {
@@ -211,7 +237,7 @@ public sealed class UniformSpatialHashGrid<TItem>
 
         if (ShouldUseLinearScan(clamped))
         {
-            return ScanEntriesRadiusVisitor(centerX, centerY, radiusSq, visitor);
+            return ScanEntriesRadiusVisitor(centerX, centerY, radiusSq, visitor, state);
         }
 
         var found = 0;
@@ -219,7 +245,7 @@ public sealed class UniformSpatialHashGrid<TItem>
         {
             for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
             {
-                found += CollectCellRadiusVisitor((int)cx, (int)cy, centerX, centerY, radiusSq, visitor);
+                found += CollectCellRadiusVisitor((int)cx, (int)cy, centerX, centerY, radiusSq, visitor, state);
             }
         }
 
@@ -295,6 +321,62 @@ public sealed class UniformSpatialHashGrid<TItem>
             for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
             {
                 found += CollectCellRect((int)cx, (int)cy, minX, minY, maxX, maxY, results);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文零闭包、零堆分配地查询落在轴对齐矩形 <c>[minX, maxX] × [minY, maxY]</c>
+    ///     内的所有实体并按确定性 FIFO 顺序回调 <paramref name="visitor" />。
+    /// </summary>
+    /// <typeparam name="TState">透传给访问器回调的上下文状态类型。</typeparam>
+    /// <param name="minX">最小横坐标（必须为有限数）。</param>
+    /// <param name="minY">最小纵坐标（必须为有限数）。</param>
+    /// <param name="maxX">最大横坐标（必须为有限数）。</param>
+    /// <param name="maxY">最大纵坐标（必须为有限数）。</param>
+    /// <param name="visitor">对每个命中实体执行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <returns>本次查询命中的实体总数；矩形倒置时返回 <c>0</c>。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="visitor" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">任意边界坐标为非有限数时抛出。</exception>
+    public int QueryRect<TState>(
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Action<TItem, TState> visitor,
+        TState state)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        ValidateFiniteBound(minX, nameof(minX));
+        ValidateFiniteBound(minY, nameof(minY));
+        ValidateFiniteBound(maxX, nameof(maxX));
+        ValidateFiniteBound(maxY, nameof(maxY));
+
+        if (_entryCount == 0 || maxX < minX || maxY < minY)
+        {
+            return 0;
+        }
+
+        var query = new CellBounds(ToCell(minX), ToCell(maxX), ToCell(minY), ToCell(maxY));
+        if (!TryClampToOccupiedCells(query, out var clamped))
+        {
+            return 0;
+        }
+
+        if (ShouldUseLinearScan(clamped))
+        {
+            return ScanEntriesRectVisitor(minX, minY, maxX, maxY, visitor, state);
+        }
+
+        var found = 0;
+        for (long cy = clamped.MinY; cy <= clamped.MaxY; cy++)
+        {
+            for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
+            {
+                found += CollectCellRectVisitor((int)cx, (int)cy, minX, minY, maxX, maxY, visitor, state);
             }
         }
 
@@ -385,7 +467,12 @@ public sealed class UniformSpatialHashGrid<TItem>
         return found;
     }
 
-    private int ScanEntriesRadiusVisitor(float centerX, float centerY, double radiusSq, Action<TItem> visitor)
+    private int ScanEntriesRadiusVisitor<TState>(
+        float centerX,
+        float centerY,
+        double radiusSq,
+        Action<TItem, TState> visitor,
+        TState state)
     {
         var found = 0;
         for (var i = 0; i < _entryCount; i++)
@@ -395,7 +482,7 @@ public sealed class UniformSpatialHashGrid<TItem>
             var dy = (double)e.Y - centerY;
             if ((dx * dx) + (dy * dy) <= radiusSq)
             {
-                visitor(e.Item);
+                visitor(e.Item, state);
                 found++;
             }
         }
@@ -436,6 +523,28 @@ public sealed class UniformSpatialHashGrid<TItem>
         return found;
     }
 
+    private int ScanEntriesRectVisitor<TState>(
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Action<TItem, TState> visitor,
+        TState state)
+    {
+        var found = 0;
+        for (var i = 0; i < _entryCount; i++)
+        {
+            ref readonly var e = ref _entries[i];
+            if (e.X >= minX && e.X <= maxX && e.Y >= minY && e.Y <= maxY)
+            {
+                visitor(e.Item, state);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
     private int CollectCellRadius(int cx, int cy, float centerX, float centerY, double radiusSq, ICollection<TItem> results)
     {
         var bucket = HashCell(cx, cy);
@@ -465,7 +574,14 @@ public sealed class UniformSpatialHashGrid<TItem>
         return found;
     }
 
-    private int CollectCellRadiusVisitor(int cx, int cy, float centerX, float centerY, double radiusSq, Action<TItem> visitor)
+    private int CollectCellRadiusVisitor<TState>(
+        int cx,
+        int cy,
+        float centerX,
+        float centerY,
+        double radiusSq,
+        Action<TItem, TState> visitor,
+        TState state)
     {
         var bucket = HashCell(cx, cy);
         if (_bucketGen[bucket] != _generation)
@@ -486,7 +602,7 @@ public sealed class UniformSpatialHashGrid<TItem>
             var dy = (double)e.Y - centerY;
             if ((dx * dx) + (dy * dy) <= radiusSq)
             {
-                visitor(e.Item);
+                visitor(e.Item, state);
                 found++;
             }
         }
@@ -548,6 +664,41 @@ public sealed class UniformSpatialHashGrid<TItem>
             if (e.X >= minX && e.X <= maxX && e.Y >= minY && e.Y <= maxY)
             {
                 results.Add(e.Item);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
+    private int CollectCellRectVisitor<TState>(
+        int cx,
+        int cy,
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Action<TItem, TState> visitor,
+        TState state)
+    {
+        var bucket = HashCell(cx, cy);
+        if (_bucketGen[bucket] != _generation)
+        {
+            return 0;
+        }
+
+        var found = 0;
+        for (var idx = _bucketHeads[bucket]; idx >= 0; idx = _entries[idx].Next)
+        {
+            ref readonly var e = ref _entries[idx];
+            if (e.CellX != cx || e.CellY != cy)
+            {
+                continue;
+            }
+
+            if (e.X >= minX && e.X <= maxX && e.Y >= minY && e.Y <= maxY)
+            {
+                visitor(e.Item, state);
                 found++;
             }
         }

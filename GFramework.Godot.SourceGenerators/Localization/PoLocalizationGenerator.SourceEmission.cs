@@ -121,11 +121,15 @@ public sealed partial class PoLocalizationGenerator
 
         foreach (var member in group.Members)
         {
+            var arityText = member.PlaceholderCount.ToString(CultureInfo.InvariantCulture);
             sb.AppendLine("        /// <summary>");
             sb.Append("        ///     本地化键 <c>").Append(EscapeXmlComment(member.Key)).Append("</c>（需要 ")
-                .Append(member.PlaceholderCount.ToString(CultureInfo.InvariantCulture))
+                .Append(arityText)
                 .AppendLine(" 个格式化参数）。");
             sb.AppendLine("        /// </summary>");
+            sb.Append("        [global::GFramework.Godot.Generated.LocalizationArity(")
+                .Append(arityText)
+                .AppendLine(")]");
             sb.Append("        public const string ").Append(member.Identifier).Append(" = ")
                 .Append(SymbolDisplay.FormatLiteral(member.Key, quote: true)).AppendLine(";");
             sb.AppendLine();

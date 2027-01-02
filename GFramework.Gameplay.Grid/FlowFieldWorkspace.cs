@@ -17,10 +17,16 @@ namespace GFramework.Gameplay.Grid;
 /// <remarks>
 ///     本类型不是线程安全的；并发场景下请为每个线程或工作单元分配独立实例。
 /// </remarks>
-public sealed class FlowFieldWorkspace
+public sealed partial class FlowFieldWorkspace
 {
     /// <summary>表示不可达单元格的哨兵距离值。</summary>
     public const int UnreachableDistance = int.MaxValue;
+
+    /// <summary>8 向邻域模式下的正交单步基础代价缩放值（与 <see cref="FlatAStarWorkspace.StraightCost" /> 对齐）。</summary>
+    public const int StraightStepCost = 10;
+
+    /// <summary>8 向邻域模式下的对角单步基础代价缩放值（与 <see cref="FlatAStarWorkspace.DiagonalCost" /> 对齐）。</summary>
+    public const int DiagonalStepCost = 14;
 
     /// <summary>Dial 环形桶支持的最大单步代价上限。</summary>
     private const int MaxSupportedStepCost = 1_048_576;
@@ -50,24 +56,43 @@ public sealed class FlowFieldWorkspace
     private int[]? _cellEntryCosts;
     private ulong[]? _dijkstraHeap;
     private bool _isWeightedField;
+    private bool _isEightWayField;
+    private bool _preventCornerCuttingField = true;
 
     private float[]? _bakedDirX;
     private float[]? _bakedDirY;
     private bool _hasBakedDirections;
 
     /// <summary>
-    ///     为给定尺寸的二维网格分配流场工作区。
+    ///     为给定尺寸的二维网格分配默认 4 向正交邻域流场工作区。
     /// </summary>
     /// <param name="width">网格宽度（至少为 1）。</param>
     /// <param name="height">网格高度（至少为 1）。</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="width" /> 或 <paramref name="height" /> 小于 1 时抛出。</exception>
     public FlowFieldWorkspace(int width, int height)
+        : this(width, height, allowDiagonal: false, preventCornerCutting: true)
+    {
+    }
+
+    /// <summary>
+    ///     为给定尺寸的二维网格分配流场工作区，并指定默认邻域模式（4 向正交或 8 向含对角）与防穿角策略。
+    /// </summary>
+    /// <param name="width">网格宽度（至少为 1）。</param>
+    /// <param name="height">网格高度（至少为 1）。</param>
+    /// <param name="allowDiagonal">是否默认启用 8 向对角邻域传播（正交代价 10、对角代价 14）。</param>
+    /// <param name="preventCornerCutting">启用 8 向模式时，若任一相邻正交格不可通行是否禁止对角斜穿（默认 <see langword="true" />）。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width" /> 或 <paramref name="height" /> 小于 1 时抛出。</exception>
+    public FlowFieldWorkspace(int width, int height, bool allowDiagonal, bool preventCornerCutting = true)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
 
         Width = width;
         Height = height;
+        AllowDiagonal = allowDiagonal;
+        PreventCornerCutting = preventCornerCutting;
+        _isEightWayField = allowDiagonal;
+        _preventCornerCuttingField = preventCornerCutting;
         _activeBounds = new GridRect(0, 0, width, height);
         var total = checked(width * height);
         _distances = new int[total];
@@ -88,6 +113,24 @@ public sealed class FlowFieldWorkspace
     {
         get;
     }
+
+    /// <summary>获取本工作区默认是否启用 8 向对角邻域传播。</summary>
+    public bool AllowDiagonal
+    {
+        get;
+    }
+
+    /// <summary>获取本工作区在 8 向模式下默认是否启用防穿角检查。</summary>
+    public bool PreventCornerCutting
+    {
+        get;
+    }
+
+    /// <summary>获取最近一次已计算的距离场是否采用 8 向对角邻域模式。</summary>
+    public bool IsEightWay => _isEightWayField;
+
+    /// <summary>获取按行优先排列（索引 <c>y * Width + x</c>）的只读距离场视图（不可达单元为 <see cref="UnreachableDistance" />）。</summary>
+    public ReadOnlySpan<int> Distances => _distances;
 
     /// <summary>获取当前是否持有与距离场同步的烘焙方向向量场。</summary>
     public bool HasBakedDirections => _hasBakedDirections;
@@ -161,11 +204,24 @@ public sealed class FlowFieldWorkspace
         TState state,
         GridRect activeBounds)
     {
+        ComputeCore(goals, isPassable, state, activeBounds, AllowDiagonal, PreventCornerCutting);
+    }
+
+    private void ComputeCore<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, TState, bool> isPassable,
+        TState state,
+        GridRect activeBounds,
+        bool allowDiagonal,
+        bool preventCornerCutting)
+    {
         ArgumentNullException.ThrowIfNull(isPassable);
 
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
         _isWeightedField = false;
+        _isEightWayField = allowDiagonal;
+        _preventCornerCuttingField = preventCornerCutting;
         _queueHead = 0;
         _queueTail = 0;
 
@@ -173,6 +229,12 @@ public sealed class FlowFieldWorkspace
         _activeBounds = clipped;
         if (clipped.IsEmpty)
         {
+            return;
+        }
+
+        if (allowDiagonal)
+        {
+            ComputeEightWayUnweightedWithDial(goals, clipped, state, isPassable, preventCornerCutting);
             return;
         }
 
@@ -185,7 +247,7 @@ public sealed class FlowFieldWorkspace
     }
 
     /// <summary>
-    ///     从目标源枚举全量重算多源正交 BFS 距离场。
+    ///     从目标源枚举全量重算多源距离场（遵守工作区默认 4/8 向邻域设置）。
     /// </summary>
     /// <param name="goals">目标源单元格序列。</param>
     /// <param name="isPassable">判定单元格是否可通行的谓词。</param>
@@ -197,11 +259,19 @@ public sealed class FlowFieldWorkspace
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
         _isWeightedField = false;
+        _isEightWayField = AllowDiagonal;
+        _preventCornerCuttingField = PreventCornerCutting;
         _queueHead = 0;
         _queueTail = 0;
 
         var fullBounds = new GridRect(0, 0, Width, Height);
         _activeBounds = fullBounds;
+        if (AllowDiagonal)
+        {
+            ComputeEightWayEnumerable(goals, fullBounds, isPassable, PreventCornerCutting);
+            return;
+        }
+
         foreach (var goal in goals)
         {
             TryEnqueueGoal(goal, fullBounds, isPassable, InvokePassable);
@@ -265,6 +335,27 @@ public sealed class FlowFieldWorkspace
         int maxStepCost = 31,
         GridRect? activeBounds = null)
     {
+        ComputeWeightedCore(
+            goals,
+            isPassable,
+            getStepCost,
+            state,
+            maxStepCost,
+            activeBounds,
+            AllowDiagonal,
+            PreventCornerCutting);
+    }
+
+    private void ComputeWeightedCore<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        TState state,
+        int maxStepCost,
+        GridRect? activeBounds,
+        bool allowDiagonal,
+        bool preventCornerCutting)
+    {
         ArgumentNullException.ThrowIfNull(isPassable);
         ArgumentNullException.ThrowIfNull(getStepCost);
         if (maxStepCost < 1 || maxStepCost > MaxSupportedStepCost)
@@ -278,12 +369,20 @@ public sealed class FlowFieldWorkspace
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
         _isWeightedField = true;
+        _isEightWayField = allowDiagonal;
+        _preventCornerCuttingField = preventCornerCutting;
 
         var fullBounds = new GridRect(0, 0, Width, Height);
         var clipped = activeBounds.HasValue ? activeBounds.Value.Intersect(fullBounds) : fullBounds;
         _activeBounds = clipped;
         if (clipped.IsEmpty)
         {
+            return;
+        }
+
+        if (allowDiagonal)
+        {
+            ComputeEightWayWeighted(goals, clipped, state, isPassable, getStepCost, maxStepCost, preventCornerCutting);
             return;
         }
 
@@ -388,6 +487,11 @@ public sealed class FlowFieldWorkspace
 
         // 将 (dist, index) 打包为无符号 64 位整数排序，避免分配临时列表或比较器委托。
         Array.Sort(_seedBuffer, 0, seedCount);
+        if (_isEightWayField)
+        {
+            return RunEightWayUnweightedRelaxation(state, isPassable, bounds, _preventCornerCuttingField, seedCount);
+        }
+
         _queueHead = 0;
         _queueTail = seedCount;
         for (var i = 0; i < seedCount; i++)
@@ -497,6 +601,14 @@ public sealed class FlowFieldWorkspace
             return 0;
         }
 
+        var heapCount = SeedWeightedRelaxationHeap(seedCount);
+        return _isEightWayField
+            ? RunEightWayWeightedRelaxation(bounds, state, isPassable, getStepCost, maxStepCost, _preventCornerCuttingField, heapCount)
+            : RunWeightedRelaxation(bounds, state, isPassable, getStepCost, maxStepCost, heapCount);
+    }
+
+    private int SeedWeightedRelaxationHeap(int seedCount)
+    {
         var total = _distances.Length;
         _cellEntryCosts ??= new int[total];
         _dijkstraHeap ??= new ulong[Math.Max(64, total)];
@@ -504,12 +616,10 @@ public sealed class FlowFieldWorkspace
         for (var i = 0; i < seedCount; i++)
         {
             var packed = _seedBuffer[i];
-            var dist = (int)(packed >> 32);
-            var cellIdx = (int)(packed & 0xFFFFFFFFUL);
-            HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, dist, cellIdx);
+            HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, (int)(packed >> 32), (int)(packed & 0xFFFFFFFFUL));
         }
 
-        return RunWeightedRelaxation(bounds, state, isPassable, getStepCost, maxStepCost, heapCount);
+        return heapCount;
     }
 
     /// <summary>
@@ -586,7 +696,8 @@ public sealed class FlowFieldWorkspace
         }
 
         var currentIdx = (y * Width) + x;
-        var wallFallback = _isWeightedField ? (long)current + _cellEntryCosts![currentIdx] : current;
+        var weightedScale = _isEightWayField ? StraightStepCost : 1L;
+        var wallFallback = _isWeightedField ? (long)current + (_cellEntryCosts![currentIdx] * weightedScale) : current;
         var leftPassable = TryGetEffectiveNeighborDistance(x - 1, y, out var left);
         var rightPassable = TryGetEffectiveNeighborDistance(x + 1, y, out var right);
         var upPassable = TryGetEffectiveNeighborDistance(x, y - 1, out var up);
@@ -650,7 +761,8 @@ public sealed class FlowFieldWorkspace
             return false;
         }
 
-        effectiveDistance = _isWeightedField ? (long)_cellEntryCosts![nIdx] + nd : nd;
+        var weightedScale = _isEightWayField ? StraightStepCost : 1L;
+        effectiveDistance = _isWeightedField ? (_cellEntryCosts![nIdx] * weightedScale) + nd : nd;
         return true;
     }
 
@@ -801,6 +913,11 @@ public sealed class FlowFieldWorkspace
         if (current is 0 or UnreachableDistance)
         {
             return (0f, 0f);
+        }
+
+        if (_isEightWayField)
+        {
+            return ComputeEightWayCellDirection(x, y, current);
         }
 
         if (_isWeightedField)

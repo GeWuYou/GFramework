@@ -21,8 +21,11 @@ namespace GodotIntegration;
 /// </summary>
 public partial class DemoRoot
 {
+    /// <summary>Starts the observed smoke workflow from the synchronous host callback boundary.</summary>
+    private void RunSmoke() => _ = RunSmokeAsync();
+
     /// <summary>Observes the smoke workflow and requests normal shutdown with an appropriate process exit code.</summary>
-    private async void RunSmoke()
+    private async Task RunSmokeAsync()
     {
         try
         {
@@ -58,7 +61,7 @@ public partial class DemoRoot
         finally
         {
             // This runner is not an ordinary action and is never part of the tasks joined by RequestQuit.
-            RequestQuit();
+            await RequestQuitAsync().ConfigureAwait(true);
         }
     }
 

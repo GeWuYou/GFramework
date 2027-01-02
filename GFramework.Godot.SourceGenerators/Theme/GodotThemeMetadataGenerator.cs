@@ -34,6 +34,16 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => SelectFirstConfiguredTheme(items));
 
+        var buildOptions = context.AnalyzerConfigOptionsProvider
+            .Select(static (provider, _) =>
+            {
+                provider.GlobalOptions.TryGetValue("build_property.GFrameworkPrimaryThemeFile", out var primaryThemeFile);
+                provider.GlobalOptions.TryGetValue("build_property.projectdir", out var projectDir);
+                return new ThemeBuildOptions(
+                    string.IsNullOrWhiteSpace(primaryThemeFile) ? null : primaryThemeFile!.Trim(),
+                    NormalizeDirectoryPath(projectDir));
+            });
+
         var themeResources = context.AdditionalTextsProvider
             .Where(static file =>
                 string.Equals(Path.GetExtension(file.Path), ".tres", StringComparison.OrdinalIgnoreCase))
@@ -44,10 +54,11 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             .Select(static (items, _) => new EquatableArray<ThemeResourceParseResult>(items));
 
         context.RegisterSourceOutput(
-            capabilities.Combine(themeResources).Combine(configuredTheme),
+            capabilities.Combine(themeResources).Combine(configuredTheme).Combine(buildOptions),
             static (productionContext, input) => EmitThemeMetadata(
                 productionContext,
-                input.Left.Left,
+                input.Left.Left.Left,
+                input.Left.Left.Right,
                 input.Left.Right,
                 input.Right));
     }
@@ -66,12 +77,41 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
 
     private static ThemeConfigSelection? SelectFirstConfiguredTheme(ImmutableArray<ThemeConfigSelection?> items)
     {
+        ThemeConfigSelection? fallbackDirectoryOnly = null;
         foreach (var item in items)
         {
-            if (item.HasValue && !string.IsNullOrWhiteSpace(item.Value.ConfiguredPath))
+            if (!item.HasValue)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.Value.ConfiguredPath))
             {
                 return item;
             }
+
+            fallbackDirectoryOnly ??= item;
+        }
+
+        return fallbackDirectoryOnly;
+    }
+
+    private static ThemeConfigSelection? ResolveEffectiveThemeSelection(
+        ThemeConfigSelection? projectConfig,
+        ThemeBuildOptions buildOptions)
+    {
+        var effectiveDir = projectConfig is { } pc && !string.IsNullOrEmpty(pc.ProjectDirectory)
+            ? pc.ProjectDirectory
+            : buildOptions.ProjectDirectory;
+
+        if (!string.IsNullOrWhiteSpace(buildOptions.PrimaryThemeFile))
+        {
+            return new ThemeConfigSelection(effectiveDir, buildOptions.PrimaryThemeFile);
+        }
+
+        if (projectConfig is { } configured && !string.IsNullOrWhiteSpace(configured.ConfiguredPath))
+        {
+            return configured;
         }
 
         return null;
@@ -81,14 +121,16 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         SourceProductionContext context,
         GodotThemeCapabilities capabilities,
         EquatableArray<ThemeResourceParseResult> themeResults,
-        ThemeConfigSelection? configuredTheme)
+        ThemeConfigSelection? projectConfiguredTheme,
+        ThemeBuildOptions buildOptions)
     {
         if (!capabilities.HasGodotNode)
         {
             return;
         }
 
-        var configuredPath = configuredTheme?.ConfiguredPath;
+        var effectiveSelection = ResolveEffectiveThemeSelection(projectConfiguredTheme, buildOptions);
+        var configuredPath = effectiveSelection?.ConfiguredPath;
         var hasConfiguredTheme = !string.IsNullOrWhiteSpace(configuredPath);
         if (themeResults.IsDefaultOrEmpty)
         {
@@ -101,7 +143,7 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         }
 
         var ordered = OrderThemeResults(themeResults);
-        var selectedResult = SelectPrimaryTheme(ordered, configuredTheme);
+        var selectedResult = SelectPrimaryTheme(ordered, effectiveSelection);
         if (!selectedResult.HasValue)
         {
             ReportConfiguredThemeNotFound(context, configuredPath);
@@ -229,7 +271,22 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
         ThemeResourceParseResult[] ordered,
         ThemeConfigSelection selection)
     {
-        var suffix = NormalizeResourceSuffix(selection.ConfiguredPath);
+        if (string.IsNullOrWhiteSpace(selection.ConfiguredPath))
+        {
+            return null;
+        }
+
+        var rawNormalized = selection.ConfiguredPath!.Trim().Replace('\\', '/');
+        foreach (var item in ordered)
+        {
+            var normalized = item.FilePath.Replace('\\', '/');
+            if (string.Equals(normalized, rawNormalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return item;
+            }
+        }
+
+        var suffix = NormalizeResourceSuffix(selection.ConfiguredPath!);
         if (string.IsNullOrEmpty(suffix))
         {
             return null;
@@ -248,7 +305,7 @@ public sealed partial class GodotThemeMetadataGenerator : IIncrementalGenerator
             }
         }
 
-        // 仅当 project.godot 无父目录前缀（如测试内存路径）时允许唯一相对路径后缀兜底；否则严格按项目目录精确匹配。
+        // 仅当无父目录前缀（如测试内存路径）时允许唯一相对路径后缀兜底；否则严格按项目目录精确匹配。
         if (string.IsNullOrEmpty(selection.ProjectDirectory))
         {
             var suffixWithSlash = "/" + suffix;

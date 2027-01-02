@@ -73,7 +73,7 @@ public sealed partial class GodotThemeMetadataGenerator
             }
         }
 
-        return null;
+        return new ThemeConfigSelection(projectDir, ConfiguredPath: null);
     }
 
     private static ThemeResourceParseResult? ParseThemeResourceFile(

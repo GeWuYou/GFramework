@@ -270,6 +270,22 @@ public sealed partial class GuardedDocumentSlot<T>
     }
 
     /// <summary>
+    ///     将当前已存在的脏状态提升为高优先级刷盘，绕过防抖静默与最小间隔计时且不改变现有修订号。
+    /// </summary>
+    internal void PromoteDirtyToHighPriority()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_coalesceSync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_isCoalescedDirty)
+            {
+                _pendingHighPriorityFlush = true;
+            }
+        }
+    }
+
+    /// <summary>
     ///     按确定性时间步长推进防抖计时器并无副作用地判断是否满足合并刷盘条件。
     /// </summary>
     /// <param name="deltaSeconds">帧时间增量（秒，非正或非有限值不推进计时）。</param>

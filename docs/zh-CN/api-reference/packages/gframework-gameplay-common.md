@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Common` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 7 |
-| 已记录类型数 | 36 |
+| 已记录类型数 | 37 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
+| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 20 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
@@ -102,6 +102,8 @@ generated: true
 | 方法 | `int NextInt(int minInclusive, int maxExclusive)` | 生成位于 `[minInclusive, maxExclusive)` 内的无偏随机整数。 返回：位于区间内的随机整数。 |
 | 方法 | `int PickWeightedIndex(ReadOnlySpan<float> weights)` | 按非负有限浮点权重分布随机抽取一个索引（双精度累加以消除单精度和舍入漂移）。 返回：选中的正权重元素索引。 |
 | 方法 | `int PickWeightedIndex(ReadOnlySpan<int> weights)` | 按非负整数权重分布使用无偏拒绝采样随机抽取一个索引。 返回：选中的正权重元素索引。 |
+| 方法 | `int PickWeightedIndex<TState>(int count, Func<int, TState, double> weightSelector, TState state)` | 使用无闭包回调投影按非负有限双精度权重分布执行零堆分配抽样并返回一个索引。 返回：选中的正权重元素索引。 |
+| 方法 | `int PickWeightedIndex<TState>(int count, Func<int, TState, int> weightSelector, TState state)` | 使用无闭包回调投影按非负整数权重分布执行零堆分配的无偏拒绝采样并返回一个索引。 返回：选中的正权重元素索引。 |
 | 方法 | `T Pick<T>(IReadOnlyList<T> items)` | 从非空只读列表中均匀随机抽取一个元素。 返回：随机抽取的元素。 |
 | 方法 | `T Pick<T>(ReadOnlySpan<T> items)` | 从非空只读切片中均匀随机抽取一个元素。 返回：随机抽取的元素。 |
 | 方法 | `ulong NextUInt64()` | 生成下一个均匀分布的 64 位无符号随机整数。 返回：64 位无符号随机值。 |
@@ -389,6 +391,18 @@ generated: true
 | 属性 | `int Cursor { get; init; }` | 当前轮次抽取游标（位于 `[0, Order.Length]`）。 |
 | 属性 | `int LastIndex { get; init; }` | 上一次抽取的元素在初始集合中的索引；尚未抽取时为 `-1`。 |
 | 属性 | `int[] Order { get; init; }` | 当前轮次的元素索引排列副本。 |
+
+### `WeightedDraftSampler` {#type-gframework-gameplay-common-weighteddraftsampler}
+
+`public static class WeightedDraftSampler`
+
+确定性无放回加权抽样器：支持按候选正整数权重不重复抽取多项结果， 并可选提供末槽保底谓词（当所有前序槽均未命中目标条件且剩余合法候选中存在满足条件的项时， 末槽强制从满足条件的子集中按权重抽取）。
+
+> 当候选数不超过 `128` 时完全在栈上完成临时缓冲分配，稳态严格产生 0 字节托管堆分配； 大规模候选池自动回退至 `ArrayPool<T>.Shared` 复用缓冲。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `int DrawDistinct<T, TState>(DeterministicRandom rng, ReadOnlySpan<T> candidates, Span<T> destination, Func<T, TState, int> weightSelector, TState state, Func<T, TState, bool>? guaranteePredicate)` | 从 `candidates` 中按整数权重确定性无放回抽取至多 `destination.Length` 项写入 `destination`；当有效正权重候选不足时安全截断并返回实际抽取数量。 返回：实际写入 `destination` 的唯一候选项数量（位于 `[0, destination.Length]`）。 |
 
 ## `GFramework.Gameplay.Common.Commands` {#ns-gframework-gameplay-common-commands}
 

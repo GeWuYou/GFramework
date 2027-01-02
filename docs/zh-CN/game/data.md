@@ -3,7 +3,7 @@ title: "数据与版本化存档"
 description: "用 SHA-256 指纹守卫 UTF-8 文档、SaveMigrationGraph、事务型 SaveCatalogStore、多槽位 GuardedSaveWorkflow 与零反射 JsonSaveDocumentCodec 保护玩家进度。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 10"
-key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
+key_apis: ["VersionedDocumentStore<T>", "VersionedDocumentStoreOptions<T>", "AotJsonDocumentCodec", "CoalescedCheckpointSlot<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
 
@@ -72,7 +72,7 @@ internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
 ```
 
 ::: tip 关于 `SaveMigrationGraph` 的路径选择
-`SaveMigrationGraph` 只允许朝目标版本单调前进（升级只走升序边，降级只走降序边），并自动选择唯一的**最短路径**。如果你注册了多条等长分支路径，它会主动拒绝歧义，要求你在 `Plan(fromVersion, toVersion, versionPath)` 中显式指定完整版本序列。升级边与降级边必须分开注册；如果某条升级边也会丢弃旧字段信息，记得把 `isLossy: true` 标出来，让读档流程弹窗请玩家确认。
+`SaveMigrationGraph` 只允许朝目标版本单调前进（升级只走升序边，降级只走降序边），并自动选择唯一的**最短路径**。需要无异常探查可达性时请调用 `TryPlan(fromVersion, toVersion, out var plan)`；对纯 `JsonObject` 原地变更优先注册同步原地步骤（`SaveMigrationStep.InPlace(...)` 或 `WithInPlaceStep(...)`），可避免每步 `Task` 分配与多余深拷贝。若存在多条等长分支，请在 `Plan`/`TryPlan` 中传入显式 `versionPath`；升级边与降级边需分开注册，有损升级请标注 `isLossy: true`。
 :::
 
 ### 在 NativeAOT 与 IL 裁剪下使用 `JsonSaveDocumentCodec` {#aot-save-codec}
@@ -172,7 +172,8 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 ### 进阶组合：`SaveCatalogStore` 与 `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
 
 - **`SaveCatalogStore<TEntry, TPayload>`**：把“槽位目录索引文档”和“多份独立槽位载荷”组合成事务语义，同时支持零 UTF-16 中转的 `ReadOnlyMemory<byte>` 构造重载与文本委托重载。它强制要求每个 `slotId` 对应唯一的 `payloadKey`；如果写目录失败或被取消，会自动回滚内存目录项和旧载荷快照。支持设置 `OffloadSerialization = true`，将后台序列化透传至目录槽与全部独立载荷槽。
-- **UTF-8 零中转编解码与单文件自动迁移**：`VersionedDocumentStore<T>` 与 `GuardedDocumentSlot<T>` 除了文本委托外，还提供直接接受全异步 `IStorage` 与 `Func<T, ReadOnlyMemory<byte>>` / `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` 的构造重载，避免 UTF-16 与 `byte[]` 二次分配；同时可直接挂载可选 `SaveMigrationGraph`（与 `TargetVersion`、`VersionPropertyName`），在加载旧版本 JSON 文档时自动执行多跳迁移，并保留原磁盘指纹以支持受保护写回。
+- **UTF-8 零中转编解码、AOT 助手与纯增量版本快路径**：将 `AotJsonDocumentCodec.CreateVersionedUtf8<T>`（配合 `AotJsonDocumentCodec.WithRelaxedUtf8Escaping` 避免中文转义膨胀）接入 `VersionedDocumentStore<T>` 或 `GuardedDocumentSlot<T>`，即可在全量反序列化前执行零分配根版本号预检。对于仅新增字段的向后兼容版本升级，配置 `VersionedDocumentStoreOptions<T>.IsCompatibleReadVersion` 与 `PostDeserializeMigrate` 可直接跳过 `JsonNode` DOM 往返，同时保留 `SaveMigrationGraph` 应对结构性变更。
+- **开箱即用检查点门面（`CoalescedCheckpointSlot<T>`）**：将 `IStorage`、`VersionedDocumentStore<T>`、`GuardedDocumentSlot<T>`、防抖最新优先合并写入与 `.bak`/`.corrupt` 侧车保护整合进单一 `IAsyncDisposable` 门面，提供 `IsDirty`、`MarkDirty(bool highPriority)`、`LoadAsync`、`StepAutosaveAsync`、`FlushAsync` 与 `ClearAsync`。
 - **`GuardedSaveWorkflow` 与 `GuardedSaveWorkflow<TProfile, TCheckpoint>`**：非泛型 `GuardedSaveWorkflow` 支持任意数量的异构命名槽位；双槽 `GuardedSaveWorkflow<TProfile, TCheckpoint>`（同时支持通过 `RegisterSlot<T>` 注册附加命名槽位）专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。配置 `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` 与 `CanSavePredicate` 后，每帧推进 `TryStepAutoSave` 即可实现空闲合并、最小写入间隔限流、最大脏龄防饥饿、修订号短路与失败自动恢复脏态重试；关键节点可通过 `TryFlushAutoSaveImmediate` 绕过防抖窗口立即落盘。
 
 ### 纯域层防抖策略（`DirtyFlushDebouncePolicy`） {#dirty-flush-debounce-policy}
@@ -309,9 +310,11 @@ await writer.FlushPendingWritesAsync().ConfigureAwait(false);
 | 类型 | 命名空间 | 职责 |
 | --- | --- | --- |
 | `JsonSaveDocumentCodec` | `GFramework.Game.Data` | 严格 UTF-8 JSON 信封与 DTO 编解码器，强制零反射 `IJsonTypeInfoResolver` / `JsonTypeInfo<T>` |
-| `SaveMigrationGraph` | `GFramework.Game.Data` | 单调最短路径的存档结构升级/降级规划与转换器 |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹校验、可选 `SaveMigrationGraph` 与后台 `OffloadSerialization` 的单文件 UTF-8/文本存储 |
+| `AotJsonDocumentCodec` | `GFramework.Game.Data` | 面向源生成 `JsonTypeInfo<T>` 的零反射 UTF-8 根版本预检编解码工厂与宽松中文转义工具 |
+| `SaveMigrationGraph` | `GFramework.Game.Data` | 单调最短路径的存档结构升级/降级规划（`Plan` / `TryPlan`）与异步/同步原地转换器 |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹校验、`VersionedDocumentStoreOptions<T>` 兼容读取快路径、可选 `SaveMigrationGraph` 与后台 `OffloadSerialization` 的单文件存储 |
 | `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护最近一次 `Observed` 指纹状态及可选 `.bak`/`.corrupt` 侧车副本 |
+| `CoalescedCheckpointSlot<T>` | `GFramework.Game.Data` | 封装防抖最新优先合并写入与 `.bak`/`.corrupt` 侧车保护的一体化 `IAsyncDisposable` 检查点门面 |
 | `CoalescingDocumentWriter<T>` | `GFramework.Game.Data` | 单通道最新快照优先的后台合并写入器，支持 `FlushPendingWritesAsync` 与优雅 `DisposeAsync` 排空 |
 | `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 内置并发门控的多槽位目录存储器，支持 `SaveCatalogHeader`、仅元数据更新、固定槽位保留淘汰、载荷迁移图与孤立文件清理 |
 | `GuardedSaveWorkflow` | `GFramework.Game.Data` | 通用多槽位异构文档守卫工作流，支持统一加载、恢复巡检与两阶段结算 |

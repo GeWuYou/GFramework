@@ -56,6 +56,9 @@
  GF_GodotTheme_002          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
  GF_GodotTheme_003          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
  GF_GodotTheme_004          | GFramework.Godot                               | Warning  | GodotThemeDiagnostics
+ GF_GodotShader_001         | GFramework.Godot                               | Warning  | GodotShaderDiagnostics
+ GF_GodotShader_002         | GFramework.Godot                               | Warning  | GodotShaderDiagnostics
+ GF_GodotAudio_001          | GFramework.Godot                               | Warning  | GodotAudioDiagnostics
 
 ### Removed Rules
 

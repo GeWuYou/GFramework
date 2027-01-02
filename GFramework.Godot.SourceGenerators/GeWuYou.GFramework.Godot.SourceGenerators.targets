@@ -27,6 +27,10 @@
         <GFrameworkGodotResourcesGlob Condition="'$(GFrameworkGodotResourcesGlob)' == ''">**/*.tres</GFrameworkGodotResourcesGlob>
         <GFrameworkAutoIncludeGodotLocalization Condition="'$(GFrameworkAutoIncludeGodotLocalization)' == ''">false</GFrameworkAutoIncludeGodotLocalization>
         <GFrameworkGodotLocalizationGlob Condition="'$(GFrameworkGodotLocalizationGlob)' == ''">**/*.po</GFrameworkGodotLocalizationGlob>
+        <GFrameworkAutoIncludeGodotShaders Condition="'$(GFrameworkAutoIncludeGodotShaders)' == ''">false</GFrameworkAutoIncludeGodotShaders>
+        <GFrameworkGodotShadersGlob Condition="'$(GFrameworkGodotShadersGlob)' == ''">**/*.gdshader</GFrameworkGodotShadersGlob>
+        <GFrameworkAutoIncludeGodotAudioManifests Condition="'$(GFrameworkAutoIncludeGodotAudioManifests)' == ''">false</GFrameworkAutoIncludeGodotAudioManifests>
+        <GFrameworkGodotAudioManifestsGlob Condition="'$(GFrameworkGodotAudioManifestsGlob)' == ''">**/*audio_manifest*.json</GFrameworkGodotAudioManifestsGlob>
         <!--
         当前生成器按文件名识别 project.godot，因此允许调整相对路径，
         但不支持把目标文件重命名为其他文件名。
@@ -37,6 +41,7 @@
     <ItemGroup>
         <CompilerVisibleProperty Include="GFrameworkLocalizationNamespace"/>
         <CompilerVisibleProperty Include="GFrameworkLocalizationDefaultLocale"/>
+        <CompilerVisibleProperty Include="GFrameworkPrimaryThemeFile"/>
     </ItemGroup>
 
     <!--
@@ -105,6 +110,28 @@
             <_GFrameworkCandidateGodotLocalization Include="$(GFrameworkGodotLocalizationGlob)"
                                                    Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
             <AdditionalFiles Include="@(_GFrameworkCandidateGodotLocalization)"/>
+        </ItemGroup>
+    </Target>
+
+    <!-- 按需启用 .gdshader 着色器文件收集，供强类型 ShaderParams 常量生成使用。 -->
+    <Target Name="GFrameworkEnsureGodotShaderAdditionalFiles"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotShaders)' == 'true'">
+        <ItemGroup>
+            <_GFrameworkCandidateGodotShaders Include="$(GFrameworkGodotShadersGlob)"
+                                              Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
+            <AdditionalFiles Include="@(_GFrameworkCandidateGodotShaders)"/>
+        </ItemGroup>
+    </Target>
+
+    <!-- 按需启用 *audio_manifest*.json 音频清单收集，供强类型 AudioCues 常量生成使用。 -->
+    <Target Name="GFrameworkEnsureGodotAudioManifestAdditionalFiles"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotAudioManifests)' == 'true'">
+        <ItemGroup>
+            <_GFrameworkCandidateGodotAudioManifests Include="$(GFrameworkGodotAudioManifestsGlob)"
+                                                     Exclude=".godot/**;addons/**;bin/**;obj/**;@(AdditionalFiles)"/>
+            <AdditionalFiles Include="@(_GFrameworkCandidateGodotAudioManifests)"/>
         </ItemGroup>
     </Target>
 

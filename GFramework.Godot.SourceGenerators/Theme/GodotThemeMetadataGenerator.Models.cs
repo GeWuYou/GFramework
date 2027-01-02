@@ -33,5 +33,9 @@ public sealed partial class GodotThemeMetadataGenerator
 
     private readonly record struct ThemeConfigSelection(
         string ProjectDirectory,
-        string ConfiguredPath);
+        string? ConfiguredPath);
+
+    private readonly record struct ThemeBuildOptions(
+        string? PrimaryThemeFile,
+        string ProjectDirectory);
 }

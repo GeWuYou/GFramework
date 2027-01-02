@@ -3,7 +3,7 @@ title: "独立玩法规则包总览"
 description: "在纯 C# 领域工程、权威服务端或无头战斗模拟中独立引入 Common、Stats、Timing 与 Grid 玩法规则包，零引擎与容器依赖。"
 packages: ["GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid"]
 host: ".NET 10"
-key_apis: ["GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "EventBuffer", "EmbeddedRules", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry", "StatContainer", "StatEvaluator", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace"]
+key_apis: ["GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "DeterministicSeed", "DeterministicRandom", "WeightedDraftSampler", "ShuffleBag<T>", "EventBuffer", "EmbeddedRules", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry", "StatContainer", "StatEvaluator", "StatOperation", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "TimedEffectSlot<TKey, TMetadata>", "TimedEffectStepper", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "BoundedSpatialGrid<TItem>", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace"]
 difficulty: "beginner"
 ---
 
@@ -72,7 +72,8 @@ bool eligible = canCleanse.Matches(actorTags); // true（Burn 匹配祖先标签
 .NET 的 `string.GetHashCode()` 每次重启进程都会随机化，不能拿来做关卡种子；`System.Random` 也不支持把内部状态直接序列化进局内断点存档。
 
 - **`DeterministicSeed`**：基于 `FNV-1a` + `Murmur3`/`SplitMix64` 的稳定种子派生（`FromString`、`FromString64`、`Combine`、`Combine64`），跨重启、跨平台输出完全一致。
-- **`DeterministicRandom`**：基于 SplitMix64 的轻量 PRNG，提供零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`、不改父状态的纯子流派生 `Fork(ulong salt)` / `Derive(string salt)`，以及贴合玩法的 `NextRange`、`NextChance`、`Pick`、`Shuffle`、`PickWeightedIndex`，并可通过 `CaptureState()` / `RestoreState(...)` 无损存入断点存档。
+- **`DeterministicRandom`**：基于 SplitMix64 的轻量 PRNG，提供零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`、不改父状态的纯子流派生 `Fork(ulong salt)` / `Derive(string salt)`，以及贴合玩法的 `NextRange`、`NextChance`、`Pick`、`Shuffle`、`PickWeightedIndex` 与零分配回调投影 `PickWeightedIndex<TState>`，并可通过 `CaptureState()` / `RestoreState(...)` 无损存入断点存档。
+- **`WeightedDraftSampler`**：确定性无放回加权抽样器（`DrawDistinct<T, TState>`），支持可选末槽保底谓词与候选枯竭安全截断；候选数不超过 128 时全栈分配（稳态 0B），大规模池自动回退至 `ArrayPool<int>.Shared`。
 - **`DeterministicStateHasher`**：零堆分配的流式 FNV-1a 64 位值类型哈希器（`Add(int/long/ulong/float/double/bool/ReadOnlySpan<char>)`、`Value`），对 `-0.0` 与 `NaN` 浮点执行规范化并对字符串加长度前缀防拼接碰撞，适合回放与状态脱同步校验。
 - **`ShuffleBag<T>`**：无放回抽取袋（特别适合随机 BGM、语音台词、Roguelike 遭遇池），支持 `avoidConsecutiveRepeat: true` 防止跨轮连续抽到同一项，同样支持完整状态快照恢复。
 
@@ -117,7 +118,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 **`StatContainer`** 建立在零堆分配的 `StatEvaluator` 之上，把实体级属性管理收敛成一套干净 API：
 
-- **默认分桶求值阶段**：无需手动编号，默认按 `Add (100)` → `PercentAdd (200)` → `Multiply (300)` → `Maximum (400)` → `Minimum (500)` → `Override (600)` 确定性排序，同桶按插入顺序稳定排列。
+- **默认分桶求值阶段**：无需手动编号，默认按 `Add (100)` → `PercentAdd (200)` → `Multiply (300)` → `Maximum / Floor (400)` → `Minimum / Ceiling (500)` → `Override (600)` 确定性排序，同桶按插入顺序稳定排列。推荐直接用 `StatOperation.Floor(value)` 表达下限、`StatOperation.Ceiling(value)` 表达上限，避免 `Min`/`Max` 语义反直觉误用。
 - **按属性脏标记缓存**：只有改了基础值或增删修饰的属性才会重新求值。
 - **句柄与来源双轨清理**：单条修饰可凭 `StatModifierHandle` 移除；整件装备或整个 Buff 可凭 `ClearSource(sourceId)` 跨多条属性一键清空。
 - **明细追踪与不可变快照**：给 UI 面板展示伤害公式拆解时调用 `GetValue("Attack", out StatEvaluationTrace trace)`；存档或同步网络状态时调用 `CaptureSnapshot()`。
@@ -178,9 +179,9 @@ if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
 
 ### 固定步长、冷却、持续效果与行动时钟 {#clocks-and-trackers}
 
-- **`FixedTimestepClock`**：把可变渲染帧间隔切片为固定逻辑步长（如 `1.0 / 60.0`），通过 `MaxStepsPerAdvance` 与 `FixedTimestepOverflow`（`DropOverflow`、`KeepOneStep`、`ClampBeforeAdvance`）防止卡顿后的死亡螺旋，并暴露 `[0, 1]` 的 `InterpolationAlpha` 给渲染插值。支持 `CaptureState()` / `RestoreState(...)`。
+- **`FixedTimestepClock`**：把可变渲染帧间隔切片为固定逻辑步长（如 `1.0 / 60.0`），通过 `MaxStepsPerAdvance` 与 `FixedTimestepOverflow`（`DropOverflow`、`KeepOneStep`、`ClampBeforeAdvance`）防止卡顿后的死亡螺旋，支持确定性单步推进 `StepOnce()`，暴露 `[0, 1]` 的 `InterpolationAlpha`，并支持 `CaptureState()` / `RestoreState(...)`。
 - **`CooldownSet<TKey>`**：确定性管理技能或交互冷却（`Start`、`StartOrExtend`、`Reduce`、`Tick` 与快照恢复），稳态 `Tick` 零堆分配。
-- **`TimedEffectTracker<TKey>`**：管理带层数上限、叠加策略（`RefreshDuration`、`ExtendDuration`、`AddStackAndRefresh`、`Replace`、`DecayStacksOnTick` 周期逐层衰减）、动态调层 `TryAdjustStacks(key, delta)` 与周期性 DoT/HoT 触发回调的状态效果，支持无损快照恢复。
+- **`TimedEffectTracker<TKey>`** / **`TimedEffectTracker<TKey, TMetadata>`**：管理带层数上限、叠加策略（`RefreshDuration`、`ExtendDuration`、`AddStackAndRefresh`、`Replace`、`DecayStacksOnTick` 周期逐层衰减）、动态调层 `TryAdjustStacks`、周期 DoT/HoT 与过期回调、带重入版本守卫的零分配 `ForEachActive<TState>` / `CopyActiveTo(Span<...>)` 与无损快照恢复；面向 `N <= 8` 小规模实体状态列表时，可直接使用无字典值类型 **`TimedEffectSlot<TKey, TMetadata>`** 与 **`TimedEffectStepper`**，稳态 0B 分配且原生安全支持回调期间原地增删改。
 - **`ActionClock<TActorId>`**：回合制 / ATB 能量条调度器，按单位速度累积能量至 `ActionThreshold`，内置确定性平局决胜与 `PeekTurnOrder` 行动顺序前瞻。
 
 ```csharp
@@ -220,10 +221,10 @@ int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 
 做战棋、塔防、生存建造或大群割草游戏时，每帧分配一堆列表和坐标对象会让 GC 卡成幻灯片。`GFramework.Gameplay.Grid` 面向热路径设计了一套零稳态分配的网格基建：
 
-- **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`WriteNeighbors(Span<GridPoint>)` 零分配按右、左、下、上写入）、连续几何重叠分离与预计算圆盘行跨度。
-- **`UniformSpatialHashGrid<TItem>`**：使用代际递增的桶头/桶尾数组与扁平节点数组实现 **`O(1)` 清空**、**单格确定性 FIFO 顺序**与**零稳态分配**半径/矩形邻近实体查询（除 `ICollection<TItem>` 外还提供零分配 `Action<TItem>` 访问器与 `Span<TItem>` 切片 `QueryRadius` 重载），非常适合大群弹幕、仇恨扫描或群体推挤。
+- **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`Zero`、`CardinalDirections`、`AllDirections`、`Center`、`+`/`-`、`EuclideanTo`、`NormalizeCardinal`/`NormalizeOctant` 与零分配 `WriteNeighbors`）、多格占地（`IsMultiTile`、`GetOrigin`、`ClosestEdgePoint`、`DistanceBetween`、连续几何重叠分离）与预计算圆盘行跨度。
+- **`BoundedSpatialGrid<TItem>` 与 `UniformSpatialHashGrid<TItem>`**：固定 `[0..Width) × [0..Height)` 边界网格首选零哈希碰撞的 `BoundedSpatialGrid<TItem>`（值类型 `QueryCell` 枚举器 + 零闭包 `QueryRect<TState>`/`QueryRadius<TState>`）；无界连续世界使用 `UniformSpatialHashGrid<TItem>`，提供 `O(1)` 代际清空、单格确定性 FIFO 顺序及零闭包 `Action<TItem, TState>` / `Span<TItem>` 查询。
 - **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（含精确浮点半径 `RevealFieldOfView(GridPoint, float, ...)` 与连续圆心 `RevealCircle(float cx, float cy, float radius)`）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`；需要仅揭示已探索区域而不赋予实时视野（或检测首次探索）时，可直接调用零分配的 `TryMarkVisible`、`MarkExplored`、`RevealExploredRect` 与整数/浮点 `RevealExploredCircle`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
-- **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 支持中心差分方向烘焙与加权增量流场松弛。
+- **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 暴露只读 `Distances` 切片视图，支持可选 8 向邻域传播与防穿角（默认保持 4 向兼容）、中心差分方向烘焙及加权增量流场松弛。
 
 ```csharp
 using System.Collections.Generic;

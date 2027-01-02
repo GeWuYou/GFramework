@@ -3,7 +3,7 @@ title: "Data & Versioned Saves"
 description: "Protect player progress with SHA-256 fingerprint-guarded UTF-8 documents, SaveMigrationGraph, transactional SaveCatalogStore, multi-slot GuardedSaveWorkflow, and zero-reflection JsonSaveDocumentCodec."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 10"
-key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
+key_apis: ["VersionedDocumentStore<T>", "VersionedDocumentStoreOptions<T>", "AotJsonDocumentCodec", "CoalescedCheckpointSlot<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
 
@@ -72,7 +72,7 @@ internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
 ```
 
 ::: tip How `SaveMigrationGraph` chooses a route
-`SaveMigrationGraph` only traverses edges moving monotonically toward the target version and picks the unique **shortest path**. If two shortest paths tie in length, it refuses to guess and asks you to pass an explicit `versionPath` to `Plan(fromVersion, toVersion, versionPath)`. Register upgrade and downgrade edges separately, and set `isLossy: true` on any upward step that discards old data so your load flow can prompt the player before committing.
+`SaveMigrationGraph` only traverses edges moving monotonically toward the target version and picks the unique **shortest path**. Use `TryPlan(fromVersion, toVersion, out var plan)` when probing reachability without exception overhead, and register synchronous in-place edges (`SaveMigrationStep.InPlace(...)` or `WithInPlaceStep(...)`) when mutating a `JsonObject` directly to avoid per-step `Task` allocations and deep clones. If two shortest paths tie in length, pass an explicit `versionPath` to `Plan`/`TryPlan`; register upgrade and downgrade edges separately, and set `isLossy: true` on any upward step that discards old data.
 :::
 
 ### Using `JsonSaveDocumentCodec` with NativeAOT and trimming {#aot-save-codec}
@@ -170,7 +170,8 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 ### Higher-level workflows: `SaveCatalogStore` & `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
 
 - **`SaveCatalogStore<TEntry, TPayload>`**: coordinates a catalog index document plus per-slot payload files with transactional rollback, supporting both UTF-8 `ReadOnlyMemory<byte>` and `string` delegate constructors. Every `slotId` must map to a unique normalized `payloadKey`; if writing the catalog fails or is canceled, both the in-memory entry and previous payload snapshot are rolled back. Set `OffloadSerialization = true` to forward background serialization to both the catalog slot and per-slot payload stores.
-- **Zero-UTF-16 byte pipelines & single-file migrations**: `VersionedDocumentStore<T>` and `GuardedDocumentSlot<T>` provide `IStorage` + `ReadOnlyMemory<byte>` constructors that bypass UTF-16 `string` intermediate allocations, and accept an optional `SaveMigrationGraph` (with `TargetVersion` and `VersionPropertyName`) to migrate older JSON payloads in memory while preserving the on-disk fingerprint for guarded write-back.
+- **Zero-UTF-16 byte pipelines, AOT codecs & additive fast-path migrations**: Pair `AotJsonDocumentCodec.CreateVersionedUtf8<T>` (with `AotJsonDocumentCodec.WithRelaxedUtf8Escaping` for compact non-ASCII UTF-8) with `VersionedDocumentStore<T>` or `GuardedDocumentSlot<T>` to get zero-allocation root-version pre-checking before deserialization. For pure additive schema upgrades, configure `VersionedDocumentStoreOptions<T>.IsCompatibleReadVersion` and `PostDeserializeMigrate` to bypass full `JsonNode` DOM round-trips while keeping `SaveMigrationGraph` for structural migrations.
+- **Turnkey debounced checkpoints (`CoalescedCheckpointSlot<T>`)**: Wrap `IStorage`, `VersionedDocumentStore<T>`, `GuardedDocumentSlot<T>`, debounced latest-wins writes, and `.bak`/`.corrupt` sidecar protection in a single `IAsyncDisposable` facade exposing `IsDirty`, `MarkDirty(bool highPriority)`, `LoadAsync`, `StepAutosaveAsync`, `FlushAsync`, and `ClearAsync`.
 - **`GuardedSaveWorkflow` & `GuardedSaveWorkflow<TProfile, TCheckpoint>`**: use non-generic `GuardedSaveWorkflow` for arbitrary heterogeneous named slots, or `GuardedSaveWorkflow<TProfile, TCheckpoint>` (which also supports auxiliary named slots via `RegisterSlot<T>`) for roguelike/campaign loops combining a permanent profile with mid-run checkpoints. Pairing `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` with `CanSavePredicate` and `TryStepAutoSave` provides idle coalescing, minimum-interval throttling, max-dirty-age anti-starvation, revision short-circuiting, and automatic dirty-state restoration when a write fails or conflicts; critical milestones can bypass debounce timers via `TryFlushAutoSaveImmediate`.
 
 ### Pure-core debounce policy (`DirtyFlushDebouncePolicy`) {#dirty-flush-debounce-policy}
@@ -307,9 +308,11 @@ When `LoadAsync` fails, immediately creating `new SaveData()` and saving over th
 | Type | Namespace | Responsibility |
 | --- | --- | --- |
 | `JsonSaveDocumentCodec` | `GFramework.Game.Data` | Strict UTF-8 JSON envelope & DTO codec enforcing zero-reflection `IJsonTypeInfoResolver` / `JsonTypeInfo<T>` |
-| `SaveMigrationGraph` | `GFramework.Game.Data` | Monotonic shortest-path schema upgrade/downgrade planner and converter |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file UTF-8/text document store with SHA-256 fingerprint guards, optional `SaveMigrationGraph`, and `OffloadSerialization` |
+| `AotJsonDocumentCodec` | `GFramework.Game.Data` | Source-generated UTF-8 versioned codec factory with root-version pre-checking and relaxed UTF-8 escaping |
+| `SaveMigrationGraph` | `GFramework.Game.Data` | Monotonic shortest-path schema upgrade/downgrade planner (`Plan` / `TryPlan`) with async and synchronous in-place converters |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file UTF-8/text document store with SHA-256 fingerprint guards, `VersionedDocumentStoreOptions<T>` additive fast-path, optional `SaveMigrationGraph`, and `OffloadSerialization` |
 | `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | Stateful single-slot wrapper that tracks and refreshes the latest `Observed` fingerprint and optional `.bak`/`.corrupt` sidecars |
+| `CoalescedCheckpointSlot<T>` | `GFramework.Game.Data` | Turnkey `IAsyncDisposable` checkpoint facade combining debounced latest-wins persistence and `.bak`/`.corrupt` sidecar protection |
 | `CoalescingDocumentWriter<T>` | `GFramework.Game.Data` | Single-channel latest-wins background write queue with `FlushPendingWritesAsync` and graceful `DisposeAsync` drain |
 | `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Concurrency-gated catalog store with `SaveCatalogHeader`, header-only updates, pinned retention eviction, payload migrations, and orphan sweeps |
 | `GuardedSaveWorkflow` | `GFramework.Game.Data` | Multi-slot heterogeneous guarded workflow with unified loading, recovery inspection, and two-phase settlement |
