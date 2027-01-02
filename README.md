@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.7.0`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.8.0`).**
 
 Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, 8 Roslyn CodeFixes, and offline NuGet-bundled AI skills.
 
@@ -36,11 +36,11 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 
 ---
 
-## What's New in v5.7.0
+## What's New in v5.8.0
 
-- **Native Collapsible Container, CJK IME Physical Fallback & Stationary Clip Audit**: Adds native `GodotCollapsibleContainer` (transient-only `ClipContents`, zero `AnchorRight` clobbering, automatic `GodotTextScaleCoordinator.GlobalScaleFactorChanged` & opt-in `BindLocalization` re-measure) backing `CollapsibleSectionDrawer`, public `GodotUiMotion.CreateUiTween`, `InputRebindOptions.AreBindingsConflicting` & `GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys` with scoped `EnsurePhysicalKeyFallbacks()`, `GodotImeKeyHelper.TryDeactivateWindowIme` / `SanitizeGameplayInputAndFocus`, `UiBorderAuditProbe.InspectStationaryClipOverflow`, and `gft 2.5.1` `UIL007` raw collapsible host guard.
-- **Zero-Alloc Viewport Culling & Resolution-Normalized Zoom LOD**: Adds `QuantizedGridCullWindow` (chunk-aligned hysteresis viewport culling in `Gameplay.Grid`), `ZoomLodEvaluator` / `ZoomLodOptions` / `ZoomLodSnapshot` (4-tier hysteresis zoom LOD paired with `FrameBudgetGovernor` in `Gameplay.Common`), and `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx` (handling `ContentScaleAspectEnum.Keep` letterboxing, `SubViewport`, and headless windows).
-- **Audio, 2D Camera, VFX, Networking Reliability, Steam UGC & Analyzers (`v5.6.0`+`v5.7.0`)**: Carries forward 111 `GF_*` diagnostics, one-way asset metadata generators, `BgmSeekMode`, zoom-aware `AudioSpatialCalculator`, `GodotTopDownCamera2D` target follow & HUD margin compensation, `CombatFeelCoordinator` immediate kick, `GodotPingPongBlurBuffer`, `GodotVisualAssetRegistry<TAsset>`, `PeerHeartbeatMonitor`, `AutoReconnectPolicy`, `PeerBackpressureController`, `ISteamUgcClient`, and `gframework-game-tools 2.5.1` (`AUD010`/`AUD011`, `UIL007`, `net-smoke --steam-mock`, `run --coop`, `windows_pe_icon`).
+- **Top-Down Camera Input Hardening & HiDPI Strategic Zoom-LOD**: Hardens `GodotTopDownCamera2D` with keyboard-origin stale pan-action self-healing (preserving synthetic & `KeyLabel` inputs and held shared bindings), event-identity right-drag release consumption + post-drag edge-pan cooldown, `_rightPending` & non-embedded unconfined OS window-rect edge-pan guards, and ancestor-chain `Control.MouseFilterEnum.Stop` wheel blocking; adds `ZoomLodOptions.MaxStrategicHeightRatio` so high-DPI displays reach `ZoomLodTier.Strategic` cleanly at minimum zoom while retaining close/medium clarity normalization.
+- **Native Collapsible Container, CJK IME Physical Fallback & Stationary Clip Audit (`v5.7.0`)**: Carries forward `GodotCollapsibleContainer` / `CollapsibleSectionDrawer`, `GodotUiMotion.CreateUiTween`, `GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys` & `EnsurePhysicalKeyFallbacks()`, `GodotImeKeyHelper.TryDeactivateWindowIme` / `SanitizeGameplayInputAndFocus`, `QuantizedGridCullWindow`, `ZoomLodEvaluator`, `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx`, and `UiBorderAuditProbe.InspectStationaryClipOverflow`.
+- **Audio, 2D Camera, VFX, Networking Reliability, Steam UGC & Analyzers (`v5.6.0`–`v5.8.0`)**: Carries forward 111 `GF_*` diagnostics, one-way asset metadata generators, `BgmSeekMode`, zoom-aware `AudioSpatialCalculator`, `GodotTopDownCamera2D` target follow & HUD margin compensation, `CombatFeelCoordinator` immediate kick, `GodotPingPongBlurBuffer`, `GodotVisualAssetRegistry<TAsset>`, `PeerHeartbeatMonitor`, `AutoReconnectPolicy`, `PeerBackpressureController`, `ISteamUgcClient`, and `gframework-game-tools 2.5.1` (`AUD010`/`AUD011`, `UIL007`, `net-smoke --steam-mock`, `run --coop`, `windows_pe_icon`).
 
 Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
