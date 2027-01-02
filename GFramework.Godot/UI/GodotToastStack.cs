@@ -21,6 +21,11 @@ public partial class GodotToastStack : CanvasLayer
 
     private readonly ToastQueueController _controller;
     private readonly Dictionary<long, CardRecord> _cards = [];
+    private readonly Dictionary<long, (CardRecord Card, ToastMessage VisualState)> _proxyScratch = [];
+    private readonly HashSet<long> _activeIdsScratch = [];
+    private readonly List<long> _staleIdsScratch = [];
+    private readonly List<ToastMessage> _visibleScratch = [];
+    private StyleBoxFlat?[]? _defaultSeverityStyles;
     private GodotThemeTokens _tokens = GodotThemeTokens.CreateDefaultDark();
     private SafeAreaInsets _corridorInsets = new(Left: 18, Top: 18, Right: 18, Bottom: 18);
     private ToastAlignment _alignment = ToastAlignment.TopRight;
@@ -47,6 +52,16 @@ public partial class GodotToastStack : CanvasLayer
 
     /// <summary>获取底层纯托管队列控制器。</summary>
     public ToastQueueController Controller => _controller;
+
+    /// <summary>
+    ///     获取或设置可选的主题变体解析委托；返回非空变体名时默认卡片优先应用该 <c>ThemeTypeVariation</c>（遵循主题 SSOT），
+    ///     不再注入内联样式盒覆写；返回空或未配置时回退至按 <see cref="GodotThemeTokens" /> 缓存的 4 级 <see cref="StyleBoxFlat" />。
+    /// </summary>
+    public Func<ToastSeverity, StringName?>? CardThemeVariationResolver
+    {
+        get;
+        set;
+    }
 
     /// <summary>获取或设置可选自定义轻提示卡片工厂；为空时使用默认主题卡片。</summary>
     public Func<ToastMessage, GodotThemeTokens, Control>? CardFactory
@@ -184,6 +199,7 @@ public partial class GodotToastStack : CanvasLayer
     public void SetTokens(GodotThemeTokens tokens)
     {
         _tokens = tokens ?? throw new ArgumentNullException(nameof(tokens));
+        _defaultSeverityStyles = null;
         RebuildCards();
     }
 
@@ -292,6 +308,11 @@ public partial class GodotToastStack : CanvasLayer
     /// <returns>找到并关闭返回 <see langword="true" />。</returns>
     public bool Dismiss(long id) => _controller.Dismiss(id);
 
+    /// <summary>按去重键主动关闭指定轻提示并刷新卡片。</summary>
+    /// <param name="deduplicationKey">目标去重键。</param>
+    /// <returns>找到并关闭返回 <see langword="true" />。</returns>
+    public bool DismissByDedupeKey(string deduplicationKey) => _controller.DismissByDedupeKey(deduplicationKey);
+
     /// <summary>清空全部当前显示的轻提示。</summary>
     public void ClearAll()
     {
@@ -352,22 +373,24 @@ public partial class GodotToastStack : CanvasLayer
 
     private void UpdateExitingCardVisuals()
     {
-        if (_controller.ExitingMessages.Count == 0)
+        var exitingCount = _controller.ExitingCount;
+        if (exitingCount == 0)
         {
             return;
         }
 
-        for (var i = 0; i < _controller.ExitingMessages.Count; i++)
+        for (var i = 0; i < exitingCount; i++)
         {
-            var exiting = _controller.ExitingMessages[i];
-            if (!_cards.TryGetValue(exiting.Id, out var record) || !GodotObject.IsInstanceValid(record.Node))
+            if (!_controller.TryGetExitingProgress(i, out var id, out var normalizedRemaining))
             {
                 continue;
             }
 
-            var normalizedRemaining = exiting.DurationSeconds > 0.0
-                ? (float)Math.Clamp(exiting.RemainingSeconds / exiting.DurationSeconds, 0.0, 1.0)
-                : 0f;
+            if (!_cards.TryGetValue(id, out var record) || !GodotObject.IsInstanceValid(record.Node))
+            {
+                continue;
+            }
+
             if (ExitCardAnimator is not null)
             {
                 ExitCardAnimator(record.Node, normalizedRemaining);
@@ -399,26 +422,60 @@ public partial class GodotToastStack : CanvasLayer
         Func<ToastMessage, TCard> createCard,
         Func<TCard, ToastMessage, bool> tryUpdateInPlace,
         Action<TCard> removeCard,
-        Action<TCard, int> ensureOrder)
+        Action<TCard, int> ensureOrder) =>
+        SyncCardsCore(
+            activeMessages,
+            existingCards,
+            isCardValid,
+            createCard,
+            tryUpdateInPlace,
+            removeCard,
+            ensureOrder,
+            activeIdsScratch: [],
+            staleIdsScratch: []);
+
+    /// <summary>
+    ///     增量协调活跃轻提示卡片（复用外部暂存集合以消除同步路径临时集合分配）。
+    /// </summary>
+    /// <typeparam name="TCard">卡片实例类型。</typeparam>
+    /// <param name="activeMessages">当前活跃消息列表（按展示顺序）。</param>
+    /// <param name="existingCards">当前已挂载卡片映射表。</param>
+    /// <param name="isCardValid">判定卡片实例是否仍有效的谓词。</param>
+    /// <param name="createCard">创建并挂载新卡片的委托。</param>
+    /// <param name="tryUpdateInPlace">尝试原地更新已有卡片内容与样式的委托；返回 <see langword="false" /> 时回退为替换该卡片。</param>
+    /// <param name="removeCard">从容器移除并释放单个卡片的委托。</param>
+    /// <param name="ensureOrder">确保卡片处于指定子索引位置的委托。</param>
+    /// <param name="activeIdsScratch">复用的活跃消息 ID 集合。</param>
+    /// <param name="staleIdsScratch">复用的待移除陈旧消息 ID 列表。</param>
+    internal static void SyncCardsCore<TCard>(
+        IReadOnlyList<ToastMessage> activeMessages,
+        IDictionary<long, (TCard Card, ToastMessage VisualState)> existingCards,
+        Func<TCard, bool> isCardValid,
+        Func<ToastMessage, TCard> createCard,
+        Func<TCard, ToastMessage, bool> tryUpdateInPlace,
+        Action<TCard> removeCard,
+        Action<TCard, int> ensureOrder,
+        HashSet<long> activeIdsScratch,
+        List<long> staleIdsScratch)
     {
-        var activeIds = new HashSet<long>();
+        activeIdsScratch.Clear();
         for (var i = 0; i < activeMessages.Count; i++)
         {
-            activeIds.Add(activeMessages[i].Id);
+            activeIdsScratch.Add(activeMessages[i].Id);
         }
 
-        var staleIds = new List<long>();
+        staleIdsScratch.Clear();
         foreach (var id in existingCards.Keys)
         {
-            if (!activeIds.Contains(id))
+            if (!activeIdsScratch.Contains(id))
             {
-                staleIds.Add(id);
+                staleIdsScratch.Add(id);
             }
         }
 
-        for (var i = 0; i < staleIds.Count; i++)
+        for (var i = 0; i < staleIdsScratch.Count; i++)
         {
-            var id = staleIds[i];
+            var id = staleIdsScratch[i];
             if (existingCards.Remove(id, out var removed))
             {
                 removeCard(removed.Card);
@@ -466,24 +523,26 @@ public partial class GodotToastStack : CanvasLayer
             return;
         }
 
-        var proxy = new Dictionary<long, (CardRecord Card, ToastMessage VisualState)>(_cards.Count);
+        _proxyScratch.Clear();
         foreach (var (id, record) in _cards)
         {
-            proxy[id] = (record, record.LastVisualState);
+            _proxyScratch[id] = (record, record.LastVisualState);
         }
 
         var visibleMessages = BuildVisibleMessageList();
         SyncCardsCore(
             visibleMessages,
-            proxy,
+            _proxyScratch,
             static record => GodotObject.IsInstanceValid(record.Node),
             CreateAndAttachCardRecord,
             TryUpdateCardRecordInPlace,
             RemoveCardRecord,
-            EnsureCardOrder);
+            EnsureCardOrder,
+            _activeIdsScratch,
+            _staleIdsScratch);
 
         _cards.Clear();
-        foreach (var (id, entry) in proxy)
+        foreach (var (id, entry) in _proxyScratch)
         {
             _cards[id] = entry.Card with
             {
@@ -500,19 +559,32 @@ public partial class GodotToastStack : CanvasLayer
                 }
             }
         }
+
+        _proxyScratch.Clear();
+        _visibleScratch.Clear();
     }
 
     private IReadOnlyList<ToastMessage> BuildVisibleMessageList()
     {
-        if (_controller.ExitingMessages.Count == 0)
+        if (_controller.ExitingCount == 0)
         {
             return _controller.ActiveMessages;
         }
 
-        var combined = new List<ToastMessage>(_controller.ActiveMessages.Count + _controller.ExitingMessages.Count);
-        combined.AddRange(_controller.ActiveMessages);
-        combined.AddRange(_controller.ExitingMessages);
-        return combined;
+        _visibleScratch.Clear();
+        var active = _controller.ActiveMessages;
+        for (var i = 0; i < active.Count; i++)
+        {
+            _visibleScratch.Add(active[i]);
+        }
+
+        var exiting = _controller.ExitingMessages;
+        for (var i = 0; i < exiting.Count; i++)
+        {
+            _visibleScratch.Add(exiting[i]);
+        }
+
+        return _visibleScratch;
     }
 
     private void RebuildCards()
@@ -638,22 +710,70 @@ public partial class GodotToastStack : CanvasLayer
         return (panel, label);
     }
 
-    private void ApplyDefaultToastCardContent(PanelContainer panel, Label label, ToastMessage message)
+    /// <summary>将轻提示语义级别映射为 4 级默认缓存样式槽索引（纯托管可测试辅助）。</summary>
+    /// <param name="severity">语义级别。</param>
+    /// <returns>区间 <c>[0, 3]</c> 内的缓存槽索引。</returns>
+    internal static int ResolveSeverityStyleIndex(ToastSeverity severity) => severity switch
     {
-        var border = message.Severity switch
+        ToastSeverity.Success => 1,
+        ToastSeverity.Warning => 2,
+        ToastSeverity.Error => 3,
+        _ => 0,
+    };
+
+    private StyleBoxFlat GetOrCreateDefaultSeverityStyle(ToastSeverity severity)
+    {
+        _defaultSeverityStyles ??= new StyleBoxFlat?[4];
+        var index = ResolveSeverityStyleIndex(severity);
+        var cached = _defaultSeverityStyles[index];
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var border = severity switch
         {
             ToastSeverity.Success => _tokens.Success,
             ToastSeverity.Warning => _tokens.Warning,
             ToastSeverity.Error => _tokens.Danger,
             _ => _tokens.Accent,
         };
-        panel.AddThemeStyleboxOverride(
-            CachedNames.Panel,
-            GodotStyleBoxFactory.CreateFlat(_tokens.SurfaceElevated, border, _tokens.BorderWidth + 1, _tokens.RadiusMd, _tokens.PaddingMd, _tokens.PaddingSm));
+        var created = GodotStyleBoxFactory.CreateFlat(
+            _tokens.SurfaceElevated,
+            border,
+            _tokens.BorderWidth + 1,
+            _tokens.RadiusMd,
+            _tokens.PaddingMd,
+            _tokens.PaddingSm);
+        _defaultSeverityStyles[index] = created;
+        return created;
+    }
 
+    private void ApplyDefaultToastCardContent(PanelContainer panel, Label label, ToastMessage message)
+    {
         label.Text = message.RepeatCount > 1
             ? string.Create(CultureInfo.InvariantCulture, $"{message.Text} (x{message.RepeatCount})")
             : message.Text;
+
+        var variation = CardThemeVariationResolver?.Invoke(message.Severity);
+        if (variation is not null && !variation.IsEmpty)
+        {
+            panel.ThemeTypeVariation = variation;
+            if (panel.HasThemeStyleboxOverride(CachedNames.Panel))
+            {
+                panel.RemoveThemeStyleboxOverride(CachedNames.Panel);
+            }
+
+            if (label.HasThemeColorOverride(CachedNames.FontColor))
+            {
+                label.RemoveThemeColorOverride(CachedNames.FontColor);
+            }
+
+            return;
+        }
+
+        panel.ThemeTypeVariation = new StringName();
+        panel.AddThemeStyleboxOverride(CachedNames.Panel, GetOrCreateDefaultSeverityStyle(message.Severity));
         label.AddThemeColorOverride(CachedNames.FontColor, _tokens.TextPrimary);
     }
 

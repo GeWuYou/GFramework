@@ -35,4 +35,28 @@ public sealed record GodotModalShellSpec(
     bool CaptureAndRestoreFocus = true,
     string? ModalId = null,
     PauseGroup? PauseGroup = null,
-    IAudioCuePlayer? AudioCuePlayer = null);
+    IAudioCuePlayer? AudioCuePlayer = null)
+{
+    /// <summary>
+    ///     获取或设置可选遮罩面板的主题变体名称；配置后不再强制覆写默认硬编码暗色遮罩，
+    ///     改由主题变体承载遮罩样式（仅在显式提供 <see cref="BackdropColor" /> 时叠底颜色）。
+    /// </summary>
+    public StringName? BackdropVariation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     返回适用于 <see cref="GodotUiRoot" /> 托管模态视图的规格副本：
+    ///     一键关闭由路由宿主统一接管的遮罩、遮罩点击关闭、取消键关闭与焦点捕获/恢复 4 项冲突开关。
+    /// </summary>
+    /// <returns>已关闭 4 项冲突开关的规格副本。</returns>
+    public GodotModalShellSpec WithUiRootManagedHost() => this with
+    {
+        ShowBackdropScrim = false,
+        DismissOnBackdropClick = false,
+        DismissOnCancel = false,
+        CaptureAndRestoreFocus = false,
+    };
+}

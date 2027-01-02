@@ -57,4 +57,12 @@ public interface IGameSettingsSection<TDraft>
     /// <param name="defaultDraft">完整默认设置快照。</param>
     /// <returns>合并后的新草稿快照。</returns>
     TDraft ResetSectionToDefaults(TDraft currentDraft, TDraft defaultDraft);
+
+    /// <summary>
+    ///     清理本分组的瞬态交互状态（例如正在监听的改键行、未确认的二次点击武装态或临时状态提示）。
+    ///     当设置弹窗切换离开本分组或关闭/取消弹窗时调用；默认空实现以保持既有分组二进制与源码兼容。
+    /// </summary>
+    void ResetTransientState()
+    {
+    }
 }

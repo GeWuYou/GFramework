@@ -94,13 +94,23 @@ public sealed class GodotModalShell : IDisposable
         ColorRect? backdrop = null;
         if (resolved.ShowBackdropScrim)
         {
+            var hasBackdropVariation = resolved.BackdropVariation is not null && !resolved.BackdropVariation.IsEmpty;
             backdrop = new ColorRect
             {
                 Name = "ModalBackdrop",
-                Color = resolved.BackdropColor ?? GodotThemeTokens.CreateDefaultDark().OverlayScrim,
+                Color = ResolveBackdropColor(resolved.BackdropColor, hasBackdropVariation),
                 MouseFilter = Control.MouseFilterEnum.Stop,
             };
             backdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            if (hasBackdropVariation)
+            {
+                backdrop.ThemeTypeVariation = resolved.BackdropVariation!;
+                var surface = Ui.Panel(resolved.BackdropVariation).WithName("ModalBackdropSurface");
+                surface.MouseFilter = Control.MouseFilterEnum.Ignore;
+                surface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+                backdrop.AddChild(surface);
+            }
+
             host.AddChild(backdrop);
         }
 
@@ -190,21 +200,62 @@ public sealed class GodotModalShell : IDisposable
         _ = GodotUiLayoutMeasure.ClampAndResetModal(Card, preferred, _spec.ViewportMargin, center: false);
     }
 
-    /// <summary>处理取消动作（先尝试前置钩子，再按 <c>DismissOnCancel</c> 通知关闭回调）。</summary>
+    /// <summary>处理取消动作（先尝试前置钩子，再按 <c>DismissOnCancel</c> 释放模态栈条目并通知关闭回调）。</summary>
     /// <returns>若本次取消已被消费则返回 <see langword="true" />。</returns>
-    public bool HandleCancel()
+    public bool HandleCancel() =>
+        HandleDismissCore(
+            allowDismiss: _spec.DismissOnCancel,
+            beforeCancel: _beforeCancel,
+            releaseStackRegistration: ReleaseStackRegistration,
+            onDismissRequested: _onDismissRequested);
+
+    /// <summary>
+    ///     解析遮罩底色（纯托管可测试辅助）：显式提供 <paramref name="explicitColor" /> 时直接使用；
+    ///     当已配置主题遮罩变体时返回透明色以避免强制覆写硬编码暗色遮罩，否则回退至默认深色遮罩令牌。
+    /// </summary>
+    /// <param name="explicitColor">调用方显式指定的遮罩颜色。</param>
+    /// <param name="hasBackdropVariation">是否已配置非空 <see cref="GodotModalShellSpec.BackdropVariation" />。</param>
+    /// <returns>应用于遮罩节点的背景颜色。</returns>
+    internal static Color ResolveBackdropColor(Color? explicitColor, bool hasBackdropVariation)
     {
-        if (_beforeCancel is not null && _beforeCancel())
+        if (explicitColor is { } color)
+        {
+            return color;
+        }
+
+        return hasBackdropVariation
+            ? Colors.Transparent
+            : GodotThemeTokens.CreateDefaultDark().OverlayScrim;
+    }
+
+    /// <summary>
+    ///     执行取消或背景点击关闭的统一守卫路径（纯托管可测试辅助）：
+    ///     先执行 <paramref name="beforeCancel" /> 拦截未保存草稿等前置条件；
+    ///     未拦截且允许关闭时先释放当前外壳在模态栈中的注册条目，再通知关闭回调，避免绕过守卫或滞留栈条目。
+    /// </summary>
+    /// <param name="allowDismiss">当前触发源（取消键或背景点击）是否允许关闭弹窗。</param>
+    /// <param name="beforeCancel">可选前置拦截钩子。</param>
+    /// <param name="releaseStackRegistration">释放当前模态栈条目的回调。</param>
+    /// <param name="onDismissRequested">触发宿主关闭的回调。</param>
+    /// <returns>本次输入已消费时返回 <see langword="true" />。</returns>
+    internal static bool HandleDismissCore(
+        bool allowDismiss,
+        Func<bool>? beforeCancel,
+        Action? releaseStackRegistration,
+        Action? onDismissRequested)
+    {
+        if (beforeCancel is not null && beforeCancel())
         {
             return true;
         }
 
-        if (!_spec.DismissOnCancel)
+        if (!allowDismiss)
         {
             return true;
         }
 
-        _onDismissRequested?.Invoke();
+        releaseStackRegistration?.Invoke();
+        onDismissRequested?.Invoke();
         return true;
     }
 
@@ -254,7 +305,11 @@ public sealed class GodotModalShell : IDisposable
                 {
                     if (ev is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
                     {
-                        _onDismissRequested?.Invoke();
+                        _ = HandleDismissCore(
+                            allowDismiss: _spec.DismissOnBackdropClick,
+                            beforeCancel: _beforeCancel,
+                            releaseStackRegistration: ReleaseStackRegistration,
+                            onDismissRequested: _onDismissRequested);
                     }
                 }
 
