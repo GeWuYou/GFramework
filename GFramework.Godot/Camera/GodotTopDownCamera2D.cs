@@ -14,6 +14,10 @@ public partial class GodotTopDownCamera2D : Camera2D
 {
     private const int MaxCachedActionNames = 32;
     private const float PostDragEdgePanCooldownSeconds = 0.12f;
+    private const byte PanUpKeyboardBit = 1 << 0;
+    private const byte PanDownKeyboardBit = 1 << 1;
+    private const byte PanLeftKeyboardBit = 1 << 2;
+    private const byte PanRightKeyboardBit = 1 << 3;
     private readonly Dictionary<string, StringName> _actionNameCache = new(StringComparer.Ordinal);
     private GodotTopDownCameraOptions _options = new();
     private Rect2 _worldBounds = new(0f, 0f, 1600f, 1200f);
@@ -21,7 +25,8 @@ public partial class GodotTopDownCamera2D : Camera2D
     private bool _middleDragging;
     private bool _rightPending;
     private bool _rightDragging;
-    private ulong _consumedRightDragReleaseFrame = ulong.MaxValue;
+    private InputEventMouseButton? _consumedRightDragReleaseEvent;
+    private byte _keyboardTriggeredPanMask;
     private Vector2 _rightDownScreen;
     private Vector2 _lastMouseScreen;
     private bool _edgePanEnabled = true;
@@ -653,14 +658,19 @@ public partial class GodotTopDownCamera2D : Camera2D
         _zoomSpeedScale = Math.Clamp(zoomSpeedScale, 0.5f, 2.0f);
     }
 
-    /// <summary>设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态）。</summary>
+    /// <summary>设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态，并在首次进入阻塞时清理失步的平移动作）。</summary>
     /// <param name="blocked">是否阻塞。</param>
     public void SetInputBlocked(bool blocked)
     {
+        var enteredBlocked = !_inputBlocked && blocked;
         _inputBlocked = blocked;
         if (blocked)
         {
             ClearDragState();
+            if (enteredBlocked)
+            {
+                ReleaseStalePanActions(forceReleaseWhenUnfocused: true);
+            }
         }
     }
 
@@ -836,7 +846,11 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent stream.")]
     public override void _Input(InputEvent @event)
     {
-        if (@event is InputEventMouseMotion mm)
+        if (@event is InputEventKey keyEvent)
+        {
+            TrackKeyboardPanActionOrigin(keyEvent);
+        }
+        else if (@event is InputEventMouseMotion mm)
         {
             _hasMouseMovedInViewport = true;
             // 已开始的拖拽移动在 _Input 阶段持续跟手，防止指针滑过阻断型 HUD 控件时被 GUI 吞掉移动事件导致卡顿；
@@ -851,8 +865,19 @@ public partial class GodotTopDownCamera2D : Camera2D
                 HandleMouseMotion(mm);
             }
         }
-        else if (@event is InputEventMouseButton { Pressed: false } mb)
+        else if (@event is InputEventMouseButton mb)
         {
+            if (mb.Pressed && mb.ButtonIndex == MouseButton.Right)
+            {
+                _consumedRightDragReleaseEvent = null;
+                return;
+            }
+
+            if (mb.Pressed)
+            {
+                return;
+            }
+
             // 在 _Input 中统一接收鼠标抬起事件，防止拖拽过程中指针移到 HUD 控件上方松开时导致拖拽状态卡死。
             if (mb.ButtonIndex == MouseButton.Middle)
             {
@@ -870,7 +895,7 @@ public partial class GodotTopDownCamera2D : Camera2D
                 _rightDragging = false;
                 if (wasRightDragging)
                 {
-                    _consumedRightDragReleaseFrame = Engine.GetProcessFrames();
+                    _consumedRightDragReleaseEvent = mb;
                     TriggerEdgePanCooldown(PostDragEdgePanCooldownSeconds);
                     GetViewport()?.SetInputAsHandled();
                 }
@@ -882,6 +907,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree frame loop.")]
     public override void _Process(double delta)
     {
+        _consumedRightDragReleaseEvent = null;
         var dt = ClampDeltaSeconds(delta, _options.MaxDeltaSeconds);
         if (_edgePanCooldownRemaining > 0f)
         {
@@ -1058,37 +1084,40 @@ public partial class GodotTopDownCamera2D : Camera2D
     private void OnWindowFocusExited()
     {
         ClearDragState();
+        ReleaseStalePanActions(forceReleaseWhenUnfocused: true);
     }
 
     /// <summary>
     ///     判定当前键盘平移动作是否真实处于按住状态（纯托管可测试辅助）：
-    ///     当窗口已失焦，或该动作仅绑定了键盘按键但物理与逻辑键位均已抬起（如系统输入法切换或长卡顿丢弃抬起事件导致动作锁死）时返回 <see langword="false" />。
+    ///     窗口失焦时返回 <see langword="false" />；对于已确认由键盘触发且仅包含可核对键盘绑定的动作，
+    ///     若物理键、逻辑键与键帽标签均已抬起（如输入法切换或长卡顿丢弃抬起事件导致动作锁死）则返回 <see langword="false" />，
+    ///     同时完整保留虚拟按钮或脚本通过 <c>Input.ActionPress</c> 触发的合成动作。
     /// </summary>
     /// <param name="actionPressed"><c>Input.IsActionPressed</c> 返回的当前缓存状态。</param>
     /// <param name="hasWindowFocus">宿主窗口当前是否拥有输入焦点。</param>
-    /// <param name="hasKeyBindingsOnly">该输入动作是否仅包含键盘按键绑定（不含手柄或鼠标事件）。</param>
-    /// <param name="hasHeldBoundKey">在仅键盘绑定时，是否至少存在一个对应物理键或逻辑键当前仍处于按下状态。</param>
+    /// <param name="wasTriggeredByKeyboard">该平移动作是否由真实键盘按下事件触发。</param>
+    /// <param name="hasKeyBindingsOnly">该输入动作是否仅包含可核对的键盘按键绑定（不含手柄、鼠标或无法核对的绑定）。</param>
+    /// <param name="hasHeldBoundKey">在仅键盘绑定时，是否至少存在一个对应物理键、逻辑键或键帽标签当前仍处于按下状态。</param>
     /// <returns>平移动作应继续生效返回 <see langword="true" />；已失步需自愈释放返回 <see langword="false" />。</returns>
     internal static bool ResolvePanActionPressed(
         bool actionPressed,
         bool hasWindowFocus,
+        bool wasTriggeredByKeyboard,
         bool hasKeyBindingsOnly,
         bool hasHeldBoundKey) =>
-        actionPressed && hasWindowFocus && (!hasKeyBindingsOnly || hasHeldBoundKey);
+        actionPressed && hasWindowFocus && (!wasTriggeredByKeyboard || !hasKeyBindingsOnly || hasHeldBoundKey);
 
     /// <summary>
-    ///     判定右键抬起事件是否属于本帧刚刚结束的右键拖拽并应被消费（纯托管可测试辅助），
-    ///     避免 <c>_Input</c> 先清空 <c>_rightDragging</c> 后导致 <c>_UnhandledInput</c> 丢失拖拽消费语义。
+    ///     判定右键抬起事件是否属于刚刚结束的右键拖拽并应被消费（纯托管可测试辅助），
+    ///     通过事件身份而非整帧号匹配避免同帧后续普通右键短按被误消费。
     /// </summary>
     /// <param name="wasRightDragging">当前方法读取到的拖拽标志。</param>
-    /// <param name="consumedReleaseFrame"><c>_Input</c> 阶段记录的已消费右键拖拽抬起帧号。</param>
-    /// <param name="currentFrame">当前引擎逻辑帧号。</param>
+    /// <param name="matchesConsumedReleaseEvent">当前事件实例是否与 <c>_Input</c> 阶段已记录的拖拽抬起事件为同一对象。</param>
     /// <returns>应将本次右键抬起标记为已消费返回 <see langword="true" />。</returns>
     internal static bool ShouldConsumeRightDragRelease(
         bool wasRightDragging,
-        ulong consumedReleaseFrame,
-        ulong currentFrame) =>
-        wasRightDragging || consumedReleaseFrame == currentFrame;
+        bool matchesConsumedReleaseEvent) =>
+        wasRightDragging || matchesConsumedReleaseEvent;
 
     /// <summary>判定当前鼠标拖拽或右键待触发拖拽状态是否应抑制屏幕边缘滚动（纯托管可测试辅助）。</summary>
     /// <param name="middleDragging">中键拖拽是否正在进行。</param>
@@ -1120,11 +1149,25 @@ public partial class GodotTopDownCamera2D : Camera2D
         mouseScreenPos.Y >= windowPos.Y &&
         mouseScreenPos.Y < windowPos.Y + windowSize.Y;
 
-    /// <summary>判定悬停 GUI 控件的鼠标过滤模式是否应阻断相机滚轮缩放（仅 <see cref="Control.MouseFilterEnum.Stop" /> 阻断，纯托管可测试辅助）。</summary>
-    /// <param name="hoveredMouseFilter">当前悬停控件的 <c>MouseFilter</c>；无悬停控件时为 <see langword="null" />。</param>
-    /// <returns>应阻断滚轮缩放返回 <see langword="true" />。</returns>
-    internal static bool ShouldBlockWheelForHoveredGui(Control.MouseFilterEnum? hoveredMouseFilter) =>
-        hoveredMouseFilter == Control.MouseFilterEnum.Stop;
+    /// <summary>
+    ///     沿悬停控件到根控件的父级链判定是否应阻断相机滚轮缩放（纯托管可测试辅助）：
+    ///     只要链上存在任一 <see cref="Control.MouseFilterEnum.Stop" /> 控件即阻断，纯 <see cref="Control.MouseFilterEnum.Pass" /> /
+    ///     <see cref="Control.MouseFilterEnum.Ignore" /> 透明容器链则放行。
+    /// </summary>
+    /// <param name="filtersFromHoveredToRoot">从当前悬停控件起沿父级向上的 <c>MouseFilter</c> 序列。</param>
+    /// <returns>链上存在 <see cref="Control.MouseFilterEnum.Stop" /> 控件返回 <see langword="true" />。</returns>
+    internal static bool ShouldBlockWheelForHoveredGuiChain(ReadOnlySpan<Control.MouseFilterEnum> filtersFromHoveredToRoot)
+    {
+        for (var i = 0; i < filtersFromHoveredToRoot.Length; i++)
+        {
+            if (filtersFromHoveredToRoot[i] == Control.MouseFilterEnum.Stop)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private void ClearDragState()
     {
@@ -1132,25 +1175,24 @@ public partial class GodotTopDownCamera2D : Camera2D
         _rightPending = false;
         _rightDragging = false;
         _edgePanHoldTime = 0f;
-        ReleasePanActions();
     }
 
     [ExcludeFromCodeCoverage(Justification = "Calls live Godot InputMap and Input.ActionRelease APIs.")]
-    private void ReleasePanActions()
+    private void ReleaseStalePanActions(bool forceReleaseWhenUnfocused)
     {
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
         {
             return;
         }
 
-        ReleasePanActionIfPressed(_options.PanUpAction);
-        ReleasePanActionIfPressed(_options.PanDownAction);
-        ReleasePanActionIfPressed(_options.PanLeftAction);
-        ReleasePanActionIfPressed(_options.PanRightAction);
+        ReleaseStalePanActionIfNeeded(_options.PanUpAction, PanUpKeyboardBit, forceReleaseWhenUnfocused);
+        ReleaseStalePanActionIfNeeded(_options.PanDownAction, PanDownKeyboardBit, forceReleaseWhenUnfocused);
+        ReleaseStalePanActionIfNeeded(_options.PanLeftAction, PanLeftKeyboardBit, forceReleaseWhenUnfocused);
+        ReleaseStalePanActionIfNeeded(_options.PanRightAction, PanRightKeyboardBit, forceReleaseWhenUnfocused);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Calls live Godot InputMap and Input.ActionRelease APIs.")]
-    private void ReleasePanActionIfPressed(string? actionName)
+    private void ReleaseStalePanActionIfNeeded(string? actionName, byte keyboardBit, bool forceReleaseWhenUnfocused)
     {
         if (string.IsNullOrWhiteSpace(actionName))
         {
@@ -1158,9 +1200,53 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
 
         var cachedAction = GetCachedActionName(actionName);
-        if (InputMap.HasAction(cachedAction) && global::Godot.Input.IsActionPressed(cachedAction))
+        if (!InputMap.HasAction(cachedAction) || !global::Godot.Input.IsActionPressed(cachedAction))
+        {
+            _keyboardTriggeredPanMask &= (byte)~keyboardBit;
+            return;
+        }
+
+        var wasTriggeredByKeyboard = (_keyboardTriggeredPanMask & keyboardBit) != 0;
+        var window = GetWindow();
+        var hasWindowFocus = !forceReleaseWhenUnfocused && (window is null || !GodotObject.IsInstanceValid(window) || window.HasFocus());
+        var (hasKeyBindingsOnly, hasHeldBoundKey) = InspectBoundKeyState(cachedAction);
+        if (!ResolvePanActionPressed(actionPressed: true, hasWindowFocus, wasTriggeredByKeyboard, hasKeyBindingsOnly, hasHeldBoundKey))
         {
             global::Godot.Input.ActionRelease(cachedAction);
+            _keyboardTriggeredPanMask &= (byte)~keyboardBit;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot InputEventKey action matches.")]
+    private void TrackKeyboardPanActionOrigin(InputEventKey keyEvent)
+    {
+        TrackKeyboardPanActionOriginFor(_options.PanUpAction, PanUpKeyboardBit, keyEvent);
+        TrackKeyboardPanActionOriginFor(_options.PanDownAction, PanDownKeyboardBit, keyEvent);
+        TrackKeyboardPanActionOriginFor(_options.PanLeftAction, PanLeftKeyboardBit, keyEvent);
+        TrackKeyboardPanActionOriginFor(_options.PanRightAction, PanRightKeyboardBit, keyEvent);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot InputEventKey action matches.")]
+    private void TrackKeyboardPanActionOriginFor(string? actionName, byte keyboardBit, InputEventKey keyEvent)
+    {
+        if (string.IsNullOrWhiteSpace(actionName))
+        {
+            return;
+        }
+
+        var cachedAction = GetCachedActionName(actionName);
+        if (!InputMap.HasAction(cachedAction) || !keyEvent.IsAction(cachedAction))
+        {
+            return;
+        }
+
+        if (keyEvent.Pressed)
+        {
+            _keyboardTriggeredPanMask |= keyboardBit;
+        }
+        else
+        {
+            _keyboardTriggeredPanMask &= (byte)~keyboardBit;
         }
     }
 
@@ -1275,22 +1361,22 @@ public partial class GodotTopDownCamera2D : Camera2D
     private Vector2 ReadArrowPanDirection()
     {
         var dir = Vector2.Zero;
-        if (IsPanInputPressed(_options.PanUpAction, Key.Up))
+        if (IsPanInputPressed(_options.PanUpAction, PanUpKeyboardBit, Key.Up))
         {
             dir.Y -= 1f;
         }
 
-        if (IsPanInputPressed(_options.PanDownAction, Key.Down))
+        if (IsPanInputPressed(_options.PanDownAction, PanDownKeyboardBit, Key.Down))
         {
             dir.Y += 1f;
         }
 
-        if (IsPanInputPressed(_options.PanLeftAction, Key.Left))
+        if (IsPanInputPressed(_options.PanLeftAction, PanLeftKeyboardBit, Key.Left))
         {
             dir.X -= 1f;
         }
 
-        if (IsPanInputPressed(_options.PanRightAction, Key.Right))
+        if (IsPanInputPressed(_options.PanRightAction, PanRightKeyboardBit, Key.Right))
         {
             dir.X += 1f;
         }
@@ -1299,7 +1385,7 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]
-    private bool IsPanInputPressed(string? actionName, Key fallbackKey)
+    private bool IsPanInputPressed(string? actionName, byte keyboardBit, Key fallbackKey)
     {
         if (!string.IsNullOrWhiteSpace(actionName))
         {
@@ -1308,15 +1394,18 @@ public partial class GodotTopDownCamera2D : Camera2D
             {
                 if (!global::Godot.Input.IsActionPressed(cachedAction))
                 {
+                    _keyboardTriggeredPanMask &= (byte)~keyboardBit;
                     return false;
                 }
 
+                var wasTriggeredByKeyboard = (_keyboardTriggeredPanMask & keyboardBit) != 0;
                 var window = GetWindow();
                 var hasWindowFocus = window is null || !GodotObject.IsInstanceValid(window) || window.HasFocus();
                 var (hasKeyBindingsOnly, hasHeldBoundKey) = InspectBoundKeyState(cachedAction);
-                if (!ResolvePanActionPressed(actionPressed: true, hasWindowFocus, hasKeyBindingsOnly, hasHeldBoundKey))
+                if (!ResolvePanActionPressed(actionPressed: true, hasWindowFocus, wasTriggeredByKeyboard, hasKeyBindingsOnly, hasHeldBoundKey))
                 {
                     global::Godot.Input.ActionRelease(cachedAction);
+                    _keyboardTriggeredPanMask &= (byte)~keyboardBit;
                     return false;
                 }
 
@@ -1327,7 +1416,7 @@ public partial class GodotTopDownCamera2D : Camera2D
         return global::Godot.Input.IsKeyPressed(fallbackKey);
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Reads live Godot InputMap and physical/logical key state.")]
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot InputMap and physical/logical/label key state.")]
     private static (bool HasKeyBindingsOnly, bool HasHeldBoundKey) InspectBoundKeyState(StringName actionName)
     {
         var events = InputMap.ActionGetEvents(actionName);
@@ -1344,13 +1433,17 @@ public partial class GodotTopDownCamera2D : Camera2D
                 return (HasKeyBindingsOnly: false, HasHeldBoundKey: false);
             }
 
-            if (keyEv.PhysicalKeycode is not (Key.None or Key.Unknown) &&
-                global::Godot.Input.IsPhysicalKeyPressed(keyEv.PhysicalKeycode))
+            var hasPhysical = keyEv.PhysicalKeycode is not (Key.None or Key.Unknown);
+            var hasLogical = keyEv.Keycode is not (Key.None or Key.Unknown);
+            var hasLabel = keyEv.KeyLabel is not (Key.None or Key.Unknown);
+            if (!hasPhysical && !hasLogical && !hasLabel)
             {
-                hasHeldKey = true;
+                return (HasKeyBindingsOnly: false, HasHeldBoundKey: false);
             }
-            else if (keyEv.Keycode is not (Key.None or Key.Unknown) &&
-                     global::Godot.Input.IsKeyPressed(keyEv.Keycode))
+
+            if ((hasPhysical && global::Godot.Input.IsPhysicalKeyPressed(keyEv.PhysicalKeycode)) ||
+                (hasLogical && global::Godot.Input.IsKeyPressed(keyEv.Keycode)) ||
+                (hasLabel && global::Godot.Input.IsKeyLabelPressed(keyEv.KeyLabel)))
             {
                 hasHeldKey = true;
             }
@@ -1440,7 +1533,8 @@ public partial class GodotTopDownCamera2D : Camera2D
             return false;
         }
 
-        if (GodotImeKeyHelper.ShouldDeactivateWindowIme(DisplayServer.GetName()) &&
+        if (!window.IsEmbedded() &&
+            GodotImeKeyHelper.ShouldDeactivateWindowIme(DisplayServer.GetName()) &&
             global::Godot.Input.MouseMode is not (global::Godot.Input.MouseModeEnum.Confined or global::Godot.Input.MouseModeEnum.ConfinedHidden) &&
             !IsScreenPointInsideWindowRect(DisplayServer.MouseGetPosition(), window.Position, window.Size))
         {
@@ -1477,11 +1571,17 @@ public partial class GodotTopDownCamera2D : Camera2D
             }
 
             var wasRightDragging = _rightDragging;
+            var matchesConsumedRelease = !mb.Pressed && ReferenceEquals(mb, _consumedRightDragReleaseEvent);
+            if (mb.Pressed || matchesConsumedRelease)
+            {
+                _consumedRightDragReleaseEvent = null;
+            }
+
             _rightPending = mb.Pressed;
             _rightDragging = false;
             _rightDownScreen = mb.Position;
             _lastMouseScreen = mb.Position;
-            if (!mb.Pressed && ShouldConsumeRightDragRelease(wasRightDragging, _consumedRightDragReleaseFrame, Engine.GetProcessFrames()))
+            if (!mb.Pressed && ShouldConsumeRightDragRelease(wasRightDragging, matchesConsumedRelease))
             {
                 GetViewport()?.SetInputAsHandled();
             }
@@ -1525,8 +1625,29 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]
     private bool ShouldIgnoreWheelInput()
     {
-        return _options.IgnoreWheelOverGui &&
-               ShouldBlockWheelForHoveredGui(GetViewport()?.GuiGetHoveredControl()?.MouseFilter);
+        if (!_options.IgnoreWheelOverGui)
+        {
+            return false;
+        }
+
+        var hovered = GetViewport()?.GuiGetHoveredControl();
+        if (hovered is null)
+        {
+            return false;
+        }
+
+        Span<Control.MouseFilterEnum> chain = stackalloc Control.MouseFilterEnum[32];
+        var count = 0;
+        for (var current = hovered; current is not null && count < chain.Length; current = current.GetParent() as Control)
+        {
+            chain[count++] = current.MouseFilter;
+            if (current.MouseFilter == Control.MouseFilterEnum.Stop)
+            {
+                break;
+            }
+        }
+
+        return ShouldBlockWheelForHoveredGuiChain(chain[..count]);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]

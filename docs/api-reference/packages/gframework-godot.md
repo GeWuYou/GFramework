@@ -1206,8 +1206,8 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName ReadCurrentKeyboardModifiers` | Cached name for the 'ReadCurrentKeyboardModifiers' method. |
 | Field | `static readonly StringName ReadEventModifiers` | Cached name for the 'ReadEventModifiers' method. |
 | Field | `static readonly StringName ReconcileStickyDragState` | Cached name for the 'ReconcileStickyDragState' method. |
-| Field | `static readonly StringName ReleasePanActionIfPressed` | Cached name for the 'ReleasePanActionIfPressed' method. |
-| Field | `static readonly StringName ReleasePanActions` | Cached name for the 'ReleasePanActions' method. |
+| Field | `static readonly StringName ReleaseStalePanActionIfNeeded` | Cached name for the 'ReleaseStalePanActionIfNeeded' method. |
+| Field | `static readonly StringName ReleaseStalePanActions` | Cached name for the 'ReleaseStalePanActions' method. |
 | Field | `static readonly StringName ResolvePanActionPressed` | Cached name for the 'ResolvePanActionPressed' method. |
 | Field | `static readonly StringName SanitizeMarginPx` | Cached name for the 'SanitizeMarginPx' method. |
 | Field | `static readonly StringName SetCameraImmediate` | Cached name for the 'SetCameraImmediate' method. |
@@ -1228,6 +1228,8 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName StepExponentialZoom` | Cached name for the 'StepExponentialZoom' method. |
 | Field | `static readonly StringName StepFollowPosition` | Cached name for the 'StepFollowPosition' method. |
 | Field | `static readonly StringName SyncTargetZoom` | Cached name for the 'SyncTargetZoom' method. |
+| Field | `static readonly StringName TrackKeyboardPanActionOrigin` | Cached name for the 'TrackKeyboardPanActionOrigin' method. |
+| Field | `static readonly StringName TrackKeyboardPanActionOriginFor` | Cached name for the 'TrackKeyboardPanActionOriginFor' method. |
 | Field | `static readonly StringName TriggerEdgePanCooldown` | Cached name for the 'TriggerEdgePanCooldown' method. |
 | Field | `static readonly StringName UnbindWindow` | Cached name for the 'UnbindWindow' method. |
 | Field | `static readonly StringName UpdateEdgePan` | Cached name for the 'UpdateEdgePan' method. |
@@ -1245,7 +1247,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _boundWindow` | Cached name for the '_boundWindow' field. |
-| Field | `static readonly StringName _consumedRightDragReleaseFrame` | Cached name for the '_consumedRightDragReleaseFrame' field. |
+| Field | `static readonly StringName _consumedRightDragReleaseEvent` | Cached name for the '_consumedRightDragReleaseEvent' field. |
 | Field | `static readonly StringName _edgePanCooldownRemaining` | Cached name for the '_edgePanCooldownRemaining' field. |
 | Field | `static readonly StringName _edgePanEnabled` | Cached name for the '_edgePanEnabled' field. |
 | Field | `static readonly StringName _edgePanHoldTime` | Cached name for the '_edgePanHoldTime' field. |
@@ -1255,6 +1257,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Field | `static readonly StringName _hasMouseMovedInViewport` | Cached name for the '_hasMouseMovedInViewport' field. |
 | Field | `static readonly StringName _hasTargetZoom` | Cached name for the '_hasTargetZoom' field. |
 | Field | `static readonly StringName _inputBlocked` | Cached name for the '_inputBlocked' field. |
+| Field | `static readonly StringName _keyboardTriggeredPanMask` | Cached name for the '_keyboardTriggeredPanMask' field. |
 | Field | `static readonly StringName _lastMouseScreen` | Cached name for the '_lastMouseScreen' field. |
 | Field | `static readonly StringName _middleDragging` | Cached name for the '_middleDragging' field. |
 | Field | `static readonly StringName _minZoom` | Cached name for the '_minZoom' field. |

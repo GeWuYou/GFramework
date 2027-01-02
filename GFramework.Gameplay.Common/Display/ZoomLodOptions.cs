@@ -41,7 +41,11 @@ public sealed class ZoomLodOptions
     ///     获取或设置 <see cref="ZoomLodTier.Far" /> 与 <see cref="ZoomLodTier.Strategic" /> 边界求值时允许应用的最大视口高度归一化倍率
     ///     （默认 <c>0f</c> 表示不封顶并沿用完整分辨率归一化；设为正值如 <c>1.0f</c> 时，可防止高分屏在相机最小缩放处因高度倍率放大而无法进入战略概览档位）。
     /// </summary>
-    public float MaxStrategicHeightRatio { get; init; }
+    public float MaxStrategicHeightRatio
+    {
+        get;
+        init;
+    }
 
     /// <summary>校验全部阈值与偏移参数的有效性及严格递减序。</summary>
     /// <param name="paramName">调用方传入的配置参数名称。</param>
