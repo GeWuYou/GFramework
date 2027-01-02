@@ -279,6 +279,125 @@ public sealed class GodotUiMotionTests
         });
     }
 
+    /// <summary>
+    ///     验证折叠编排在展开残留旧高度的隐藏面板时先捕获隐藏态、再显示内容、在首帧补间前将裁剪高度归零并初始化淡入位移起势。
+    /// </summary>
+    [Test]
+    public void ExecuteCollapsibleTransition_WhenReopeningHiddenHostWithStaleSize_Should_CaptureVisibilityAndZeroHeightBeforeTween()
+    {
+        var visible = false;
+        var customMinY = 0f;
+        const float staleSizeY = 148f;
+        var events = new List<string>();
+        float? tweenStart = null;
+        float? tweenTarget = null;
+        var snapped = false;
+
+        var animated = GodotUiMotion.ExecuteCollapsibleTransition(
+            expand: true,
+            reducedMotion: false,
+            globalReducedMotion: false,
+            ownerReady: true,
+            readWasHidden: () =>
+            {
+                events.Add(visible ? "readVisible" : "readHidden");
+                return !visible;
+            },
+            readCustomMinY: () => customMinY,
+            readSizeY: () => staleSizeY,
+            prepareContent: () =>
+            {
+                visible = true;
+                events.Add("prepareContent");
+                return 160f;
+            },
+            writeCustomMinY: h =>
+            {
+                customMinY = h;
+                events.Add("writeMinY");
+            },
+            initializeHiddenReveal: () => events.Add("initReveal"),
+            snapState: () => snapped = true,
+            startExpandTween: (s, t) =>
+            {
+                tweenStart = s;
+                tweenTarget = t;
+                events.Add("startExpand");
+            },
+            startCollapseTween: _ => Assert.Fail("展开流程不应触发收起补间。"),
+            onSnapped: () => Assert.Fail("正常展开流程不应触发立即落位回调。"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(animated, Is.True);
+            Assert.That(snapped, Is.False);
+            Assert.That(visible, Is.True);
+            Assert.That(customMinY, Is.Zero);
+            Assert.That(tweenStart, Is.Zero);
+            Assert.That(tweenTarget, Is.EqualTo(160f));
+            Assert.That(events, Is.EqualTo((string[])["readHidden", "prepareContent", "writeMinY", "initReveal", "startExpand"]));
+        });
+    }
+
+    /// <summary>
+    ///     验证折叠编排在对已隐藏容器重复调用收起时直接静默落位并跳过补间与回弹，而在收起中途反向展开时保留当前高度且不重置淡入。
+    /// </summary>
+    [Test]
+    public void ExecuteCollapsibleTransition_WhenCollapsingHiddenHostOrReversingMidCollapse_Should_BehaveDeterministically()
+    {
+        var snapCount = 0;
+        var snappedCallbackCount = 0;
+        var collapseStarted = false;
+
+        var collapseAnimated = GodotUiMotion.ExecuteCollapsibleTransition(
+            expand: false,
+            reducedMotion: false,
+            globalReducedMotion: false,
+            ownerReady: true,
+            readWasHidden: () => true,
+            readCustomMinY: () => 0f,
+            readSizeY: () => 120f,
+            prepareContent: () => 120f,
+            writeCustomMinY: _ => Assert.Fail("已隐藏容器收起不应写入补间起始高度。"),
+            initializeHiddenReveal: () => Assert.Fail("收起不应初始化隐藏起势。"),
+            snapState: () => snapCount++,
+            startExpandTween: (_, _) => Assert.Fail("收起不应触发展开补间。"),
+            startCollapseTween: _ => collapseStarted = true,
+            onSnapped: () => snappedCallbackCount++);
+
+        var reverseMinY = 64f;
+        var revealInitialized = false;
+        float? reverseStart = null;
+        var reverseAnimated = GodotUiMotion.ExecuteCollapsibleTransition(
+            expand: true,
+            reducedMotion: false,
+            globalReducedMotion: false,
+            ownerReady: true,
+            readWasHidden: () => false,
+            readCustomMinY: () => reverseMinY,
+            readSizeY: () => 96f,
+            prepareContent: () => 160f,
+            writeCustomMinY: h => reverseMinY = h,
+            initializeHiddenReveal: () => revealInitialized = true,
+            snapState: () => Assert.Fail("可见态反向展开不应直接落位。"),
+            startExpandTween: (s, _) => reverseStart = s,
+            startCollapseTween: _ => Assert.Fail("反向展开不应触发收起补间。"),
+            onSnapped: () => Assert.Fail("反向展开不应触发立即落位回调。"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(collapseAnimated, Is.False);
+            Assert.That(collapseStarted, Is.False);
+            Assert.That(snapCount, Is.EqualTo(1));
+            Assert.That(snappedCallbackCount, Is.EqualTo(1));
+
+            Assert.That(reverseAnimated, Is.True);
+            Assert.That(revealInitialized, Is.False);
+            Assert.That(reverseMinY, Is.EqualTo(64f));
+            Assert.That(reverseStart, Is.EqualTo(64f));
+        });
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
         AttachWeakTargetWithProductionCallback(
