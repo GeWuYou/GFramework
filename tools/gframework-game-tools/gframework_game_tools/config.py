@@ -579,6 +579,9 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "check_ffmpeg_lufs", "ffmpeg_bin", "lufs_target_extensions",
             "min_integrated_lufs", "max_integrated_lufs", "max_true_peak_dbtp",
             "ffmpeg_missing_behavior",
+            "max_onset_ms", "onset_threshold_ratio", "onset_threshold_dbfs", "onset_skip_patterns",
+            "check_variant_consistency", "max_variant_centroid_ratio", "max_variant_band_l1",
+            "max_variant_rms_spread_db",
         },
         "gates.audio",
     )
@@ -764,6 +767,14 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             max_integrated_lufs=_expect_float(aud_tbl["max_integrated_lufs"], "gates.audio.max_integrated_lufs") if "max_integrated_lufs" in aud_tbl else None,
             max_true_peak_dbtp=_expect_float(aud_tbl["max_true_peak_dbtp"], "gates.audio.max_true_peak_dbtp") if "max_true_peak_dbtp" in aud_tbl else None,
             ffmpeg_missing_behavior=ffmpeg_missing_behavior,
+            max_onset_ms=_expect_float(aud_tbl["max_onset_ms"], "gates.audio.max_onset_ms", min_value=0.0) if "max_onset_ms" in aud_tbl else None,
+            onset_threshold_ratio=_expect_float(aud_tbl.get("onset_threshold_ratio", 0.05), "gates.audio.onset_threshold_ratio", min_value=0.0),
+            onset_threshold_dbfs=_expect_float(aud_tbl["onset_threshold_dbfs"], "gates.audio.onset_threshold_dbfs") if "onset_threshold_dbfs" in aud_tbl else None,
+            onset_skip_patterns=_expect_str_tuple(aud_tbl["onset_skip_patterns"], "gates.audio.onset_skip_patterns", allow_single_str=True) if "onset_skip_patterns" in aud_tbl else (),
+            check_variant_consistency=_expect_bool(aud_tbl.get("check_variant_consistency", False), "gates.audio.check_variant_consistency"),
+            max_variant_centroid_ratio=_expect_float(aud_tbl["max_variant_centroid_ratio"], "gates.audio.max_variant_centroid_ratio", min_value=0.0) if "max_variant_centroid_ratio" in aud_tbl else 2.0,
+            max_variant_band_l1=_expect_float(aud_tbl["max_variant_band_l1"], "gates.audio.max_variant_band_l1", min_value=0.0) if "max_variant_band_l1" in aud_tbl else 0.6,
+            max_variant_rms_spread_db=_expect_float(aud_tbl["max_variant_rms_spread_db"], "gates.audio.max_variant_rms_spread_db", min_value=0.0) if "max_variant_rms_spread_db" in aud_tbl else 6.0,
         ),
         python_tests=_expect_bool(raw.get("python_tests", True), "gates.python_tests"),
         extra=_parse_extra_gates(raw),
@@ -859,6 +870,8 @@ def _parse_export(raw: Mapping[str, Any]) -> ExportConfig:
         "presets", "default_output_dir", "edition_strip_policy",
         "forbidden_suffixes", "forbidden_filenames", "forbidden_rel_suffixes",
         "verify_clean_output", "release_restore_runtimes",
+        "windows_pe_icon", "windows_pe_icon_rcedit",
+        "windows_pe_icon_on_missing", "windows_pe_icon_required_sizes",
     }
     _reject_unknown_keys(raw, allowed, "export")
     presets = {"win-x64": "Windows Desktop", "linux-x64": "Linux"}
@@ -867,6 +880,11 @@ def _parse_export(raw: Mapping[str, Any]) -> ExportConfig:
             _expect_str(k, "export.presets key"): _expect_str(v, f"export.presets.{k}")
             for k, v in _expect_table(raw["presets"], "export.presets").items()
         }
+    on_missing = _expect_str(raw.get("windows_pe_icon_on_missing", "warn"), "export.windows_pe_icon_on_missing")
+    if on_missing not in ("warn", "skip", "error"):
+        raise ConfigError(
+            f"'export.windows_pe_icon_on_missing' must be 'warn', 'skip', or 'error' (got {on_missing!r})."
+        )
     return ExportConfig(
         presets=presets,
         default_output_dir=_expect_str(raw.get("default_output_dir", "artifacts/exports"), "export.default_output_dir"),
@@ -876,6 +894,14 @@ def _parse_export(raw: Mapping[str, Any]) -> ExportConfig:
         forbidden_rel_suffixes=_expect_str_tuple(raw["forbidden_rel_suffixes"], "export.forbidden_rel_suffixes") if "forbidden_rel_suffixes" in raw else ("assets/source.md",),
         verify_clean_output=_expect_bool(raw.get("verify_clean_output", True), "export.verify_clean_output"),
         release_restore_runtimes=_expect_str_tuple(raw["release_restore_runtimes"], "export.release_restore_runtimes") if "release_restore_runtimes" in raw else ("win-x64", "linux-x64"),
+        windows_pe_icon=_expect_optional_str(raw.get("windows_pe_icon"), "export.windows_pe_icon"),
+        windows_pe_icon_rcedit=_expect_str(raw.get("windows_pe_icon_rcedit", "rcedit"), "export.windows_pe_icon_rcedit"),
+        windows_pe_icon_on_missing=on_missing,
+        windows_pe_icon_required_sizes=(
+            _parse_int_tuple(raw["windows_pe_icon_required_sizes"], "export.windows_pe_icon_required_sizes", min_value=1)
+            if "windows_pe_icon_required_sizes" in raw
+            else (16, 32, 48, 256)
+        ),
     )
 
 

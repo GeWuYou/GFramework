@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, nullcontext
 import functools
 import json
 import os
@@ -32,6 +32,7 @@ from . import (
     snapshot_release as snapshot_release_mod,
     test_runners,
     toolchain,
+    windows_pe_icon,
 )
 from .config_models import ExtraGateConfig, GameToolsConfig
 from .process_tree import (
@@ -1071,6 +1072,24 @@ def run_export(cfg: GameToolsConfig, args: Any) -> int:
             execute_fn=_make_execute_callback(cfg),
             runtime_id=rid,
         )
+        pe_icon_override = getattr(args, "pe_icon", None)
+        pe_icon_dry_run = bool(getattr(args, "pe_icon_dry_run", False))
+        skip_pe_icon = bool(getattr(args, "skip_pe_icon", False))
+        icon_spec = pe_icon_override if pe_icon_override is not None else cfg.export.windows_pe_icon
+        is_windows_exe = rid.startswith("win-") or output_path.suffix.lower() == ".exe"
+        if is_windows_exe and icon_spec and not skip_pe_icon:
+            resolved_ico = windows_pe_icon.resolve_icon_path(
+                cfg.root, cfg.project.godot_project_dir, icon_spec
+            )
+            windows_pe_icon.stamp_windows_pe_icon(
+                output_path,
+                resolved_ico,
+                rcedit_bin=cfg.export.windows_pe_icon_rcedit,
+                required_ico_sizes=cfg.export.windows_pe_icon_required_sizes,
+                dry_run=pe_icon_dry_run,
+                on_missing_rcedit=cfg.export.windows_pe_icon_on_missing,
+                timeout=min(args.timeout, 120) if args.timeout else 60,
+            )
         if cfg.export.verify_clean_output:
             verify_clean_export_output(cfg, output_path)
     return 0
@@ -1095,16 +1114,176 @@ def run_export_smoke(cfg: GameToolsConfig, artifact: Path, timeout: int) -> int:
     return 0
 
 
-def run_game(cfg: GameToolsConfig, *, headless: bool, resolution: str, timeout: int) -> int:
-    """Launch an owned foreground game preview under a single checkout session lock."""
+@contextmanager
+def _steam_mock_context(
+    cfg: GameToolsConfig,
+    *,
+    enabled: bool,
+    mock_dir: Path | None,
+    host_steam_id: int,
+    client_steam_id: int,
+    host_user: str,
+    client_user: str,
+    require_distinct_ids: bool = True,
+) -> Iterator[tuple[Path | None, dict[str, str], dict[str, str]]]:
+    if not enabled:
+        yield None, {}, {}
+        return
+    if host_steam_id <= 0:
+        raise ToolError(f"--host-steam-id must be a positive 64-bit integer (got {host_steam_id}).")
+    if require_distinct_ids:
+        if client_steam_id <= 0:
+            raise ToolError(f"--client-steam-id must be a positive 64-bit integer (got {client_steam_id}).")
+        if host_steam_id == client_steam_id:
+            raise ToolError(
+                f"--host-steam-id and --client-steam-id must be distinct in dual-process --steam-mock mode (both {host_steam_id})."
+            )
+    if mock_dir is not None:
+        resolved = mock_dir.expanduser().resolve()
+        resolved.mkdir(parents=True, exist_ok=True)
+        yield (
+            resolved,
+            test_runners.build_steam_mock_env(mock_dir=resolved, user=host_user, steam_id=host_steam_id),
+            test_runners.build_steam_mock_env(mock_dir=resolved, user=client_user, steam_id=client_steam_id),
+        )
+        return
+    with tempfile.TemporaryDirectory(prefix=f"{cfg.project.cache_namespace}-steam-mock-") as scratch:
+        resolved = Path(scratch)
+        yield (
+            resolved,
+            test_runners.build_steam_mock_env(mock_dir=resolved, user=host_user, steam_id=host_steam_id),
+            test_runners.build_steam_mock_env(mock_dir=resolved, user=client_user, steam_id=client_steam_id),
+        )
+
+
+def _expand_peer_args(
+    raw_args: Sequence[str],
+    *,
+    port: int,
+    mock_dir: Path | None,
+) -> list[str]:
+    mock_str = str(mock_dir) if mock_dir is not None else ""
+    return [arg.replace("{port}", str(port)).replace("{steam_mock_dir}", mock_str) for arg in raw_args]
+
+
+def run_game(
+    cfg: GameToolsConfig,
+    *,
+    headless: bool,
+    resolution: str,
+    timeout: int,
+    coop: bool = False,
+    port: int = 0,
+    steam_mock: bool = False,
+    steam_mock_dir: Path | None = None,
+    host_args: tuple[str, ...] = (),
+    client_args: tuple[str, ...] = (),
+    host_position: str | None = None,
+    client_position: str | None = None,
+    client_delay: float = 0.5,
+    host_steam_id: int = test_runners.DEFAULT_STEAM_MOCK_HOST_ID,
+    client_steam_id: int = test_runners.DEFAULT_STEAM_MOCK_CLIENT_ID,
+    host_user: str = test_runners.DEFAULT_STEAM_MOCK_HOST_USER,
+    client_user: str = test_runners.DEFAULT_STEAM_MOCK_CLIENT_USER,
+) -> int:
+    """Launch an owned foreground game preview (or paired dual-window ``--coop`` session)."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
-    with runtime.session_lock(cfg.root):
+    if not coop:
+        with runtime.session_lock(cfg.root), _steam_mock_context(
+            cfg,
+            enabled=steam_mock,
+            mock_dir=steam_mock_dir,
+            host_steam_id=host_steam_id,
+            client_steam_id=client_steam_id,
+            host_user=host_user,
+            client_user=client_user,
+            require_distinct_ids=False,
+        ) as (resolved_mock_dir, extra_host_env, _):
+            binary = _native_preflight(cfg, dotnet, env, 300)
+            cmd = development.native_args(binary, game_dir, headless, resolution)
+            run_env = development.native_environment(env, cfg.root)
+            if steam_mock and resolved_mock_dir is not None:
+                user_args = test_runners.build_steam_mock_args(
+                    (),
+                    mock_dir=resolved_mock_dir,
+                    user=host_user,
+                    steam_id=host_steam_id,
+                )
+                cmd = [*cmd, "--", *user_args]
+                run_env.update(extra_host_env)
+            execute_owned(
+                cfg, cmd, run_env, "godot-run", timeout,
+                kind="run", native=True, acquire_lock=False,
+            )
+        return 0
+
+    host_pos, client_pos = test_runners.compute_coop_window_positions(
+        resolution,
+        host_position=host_position,
+        client_position=client_position,
+    )
+    chosen_port = port if port > 0 else test_runners.allocate_udp_port()
+    logs_dir = cfg.resolve_path(cfg.paths.logs_dir)
+    coop_data_root = cfg.root / ".local" / "user-data-coop"
+    with runtime.session_lock(cfg.root), _steam_mock_context(
+        cfg,
+        enabled=steam_mock,
+        mock_dir=steam_mock_dir,
+        host_steam_id=host_steam_id,
+        client_steam_id=client_steam_id,
+        host_user=host_user,
+        client_user=client_user,
+        require_distinct_ids=True,
+    ) as (resolved_mock_dir, extra_host_env, extra_client_env):
         binary = _native_preflight(cfg, dotnet, env, 300)
-        cmd = development.native_args(binary, game_dir, headless, resolution)
-        execute_owned(
-            cfg, cmd, development.native_environment(env, cfg.root), "godot-run", timeout,
-            kind="run", native=True, acquire_lock=False,
+        host_base = development.native_args(binary, game_dir, headless, resolution)
+        client_base = development.native_args(binary, game_dir, headless, resolution)
+        if not headless:
+            host_base.extend(["--position", host_pos])
+            client_base.extend(["--position", client_pos])
+        eff_host = _expand_peer_args(
+            host_args or ("--coop-host", "--port", str(chosen_port)),
+            port=chosen_port,
+            mock_dir=resolved_mock_dir,
+        )
+        eff_client = _expand_peer_args(
+            client_args or ("--coop-client", "--port", str(chosen_port)),
+            port=chosen_port,
+            mock_dir=resolved_mock_dir,
+        )
+        if steam_mock and resolved_mock_dir is not None:
+            eff_host = test_runners.build_steam_mock_args(
+                eff_host,
+                mock_dir=resolved_mock_dir,
+                user=host_user,
+                steam_id=host_steam_id,
+            )
+            eff_client = test_runners.build_steam_mock_args(
+                eff_client,
+                mock_dir=resolved_mock_dir,
+                user=client_user,
+                steam_id=client_steam_id,
+            )
+        test_runners.run_dual_process_session(
+            root=cfg.root,
+            environment=env,
+            timeout=timeout,
+            label="godot-run-coop",
+            host_cmd=[*host_base, "--", *eff_host],
+            client_cmd=[*client_base, "--", *eff_client],
+            host_log=logs_dir / "godot-coop-host.log",
+            client_log=logs_dir / "godot-coop-client.log",
+            host_data_dir=coop_data_root / "host",
+            client_data_dir=coop_data_root / "client",
+            extra_host_env=extra_host_env or None,
+            extra_client_env=extra_client_env or None,
+            client_delay=client_delay,
+            error_line_re=ERROR_LINE,
+            track_runtime=runtime.supports_owned_receipts(),
+            runtime_kind="run",
+            extra_receipt_fields={"mode": "coop"},
+            max_buffer_chars=MAX_CAPTURED_OUTPUT_CHARS,
         )
     return 0
 
@@ -1224,17 +1403,53 @@ def run_net_smoke(
     port: int = 0,
     resolution: str = "1280x720",
     timeout: int = 180,
+    steam_mock: bool = False,
+    steam_mock_dir: Path | None = None,
+    host_steam_id: int = test_runners.DEFAULT_STEAM_MOCK_HOST_ID,
+    client_steam_id: int = test_runners.DEFAULT_STEAM_MOCK_CLIENT_ID,
+    host_user: str = test_runners.DEFAULT_STEAM_MOCK_HOST_USER,
+    client_user: str = test_runners.DEFAULT_STEAM_MOCK_CLIENT_USER,
 ) -> int:
-    """Run paired headless host/client networking smoke processes with ephemeral UDP port allocation."""
+    """Run paired headless host/client networking smoke processes (optionally with Steam loopback mock)."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
     logs_dir = cfg.resolve_path(cfg.paths.logs_dir)
     chosen_port = port if port > 0 else test_runners.allocate_udp_port()
-    eff_host_args = tuple(arg.replace("{port}", str(chosen_port)) for arg in (host_args or ("--net-smoke-host", "--port", str(chosen_port))))
-    eff_client_args = tuple(arg.replace("{port}", str(chosen_port)) for arg in (client_args or ("--net-smoke-client", "--port", str(chosen_port))))
     eff_host_marker = host_marker or cfg.project.smoke_marker or "NET_SMOKE_HOST_PASS"
     eff_client_marker = client_marker or cfg.project.smoke_marker or "NET_SMOKE_CLIENT_PASS"
-    with runtime.session_lock(cfg.root):
+    with runtime.session_lock(cfg.root), _steam_mock_context(
+        cfg,
+        enabled=steam_mock,
+        mock_dir=steam_mock_dir,
+        host_steam_id=host_steam_id,
+        client_steam_id=client_steam_id,
+        host_user=host_user,
+        client_user=client_user,
+        require_distinct_ids=True,
+    ) as (resolved_mock_dir, extra_host_env, extra_client_env):
+        eff_host_args = _expand_peer_args(
+            host_args or ("--net-smoke-host", "--port", str(chosen_port)),
+            port=chosen_port,
+            mock_dir=resolved_mock_dir,
+        )
+        eff_client_args = _expand_peer_args(
+            client_args or ("--net-smoke-client", "--port", str(chosen_port)),
+            port=chosen_port,
+            mock_dir=resolved_mock_dir,
+        )
+        if steam_mock and resolved_mock_dir is not None:
+            eff_host_args = test_runners.build_steam_mock_args(
+                eff_host_args,
+                mock_dir=resolved_mock_dir,
+                user=host_user,
+                steam_id=host_steam_id,
+            )
+            eff_client_args = test_runners.build_steam_mock_args(
+                eff_client_args,
+                mock_dir=resolved_mock_dir,
+                user=client_user,
+                steam_id=client_steam_id,
+            )
         binary = _native_preflight(cfg, dotnet, env, timeout)
         base_cmd = development.native_args(binary, game_dir, headless=True, resolution=resolution)
         test_runners.run_dual_process_smoke(
@@ -1249,6 +1464,8 @@ def run_net_smoke(
             host_marker=eff_host_marker,
             client_marker=eff_client_marker,
             error_line_re=ERROR_LINE,
+            extra_host_env=extra_host_env or None,
+            extra_client_env=extra_client_env or None,
         )
     return 0
 

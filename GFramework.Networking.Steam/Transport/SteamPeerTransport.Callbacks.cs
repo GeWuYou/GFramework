@@ -207,6 +207,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
 
         _peerToConn.Remove(removedPeerId);
         _deferredInbound.Remove(staleHandle);
+        RemoveConnectionTelemetry(staleHandle);
         _connectedPeers.Remove(removedPeerId);
         _connectedPeersSnapshot = null;
         UntrackConnectionSteamId(staleHandle);
@@ -268,6 +269,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         }
 
         _wasConnected = true;
+        RecordPeerConnectedTelemetry(connectionHandle);
         PeerConnected?.Invoke(this, new PeerConnectedEventArgs(peerId));
     }
 
@@ -304,6 +306,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
                 {
                     _peerToConn.Remove(peerId);
                     _deferredInbound.Remove(socketEvent.ConnectionHandle);
+                    RemoveConnectionTelemetry(socketEvent.ConnectionHandle);
                     _connectedPeers.Remove(peerId);
                     _connectedPeersSnapshot = null;
                     _wasConnected = _connectedPeers.Count > 0;
@@ -366,6 +369,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
 
                 _wasConnected = true;
                 _remotePeerId = NetworkingConstants.HostPeerId;
+                RecordPeerConnectedTelemetry(_clientConnection);
                 PeerConnected?.Invoke(this, new PeerConnectedEventArgs(NetworkingConstants.HostPeerId));
                 break;
 
@@ -402,6 +406,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
                 _connectingElapsed = 0.0;
                 _remotePeerId = null;
                 _deferredInbound.Remove(dropped);
+                RemoveConnectionTelemetry(dropped);
                 _backend.CloseConnection(dropped, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
                 shouldNotify = true;
             }
@@ -498,6 +503,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         _connToSteamId.Clear();
         _steamIdToConn.Clear();
         _deferredInbound.Clear();
+        ClearConnectionTelemetry();
         _pendingConnections.Clear();
         _pendingTimeoutScratch.Clear();
         _evictedConnections.Clear();

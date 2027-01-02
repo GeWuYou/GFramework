@@ -107,7 +107,56 @@ public sealed class AudioPlaybackHistoryBuffer
         bool isSpatial2D,
         bool playbackSuppressed,
         bool admitted,
-        string? outcomeReason = null)
+        string? outcomeReason = null) =>
+        Record(
+            timestampMsec,
+            cueId,
+            voiceGroup,
+            channelIndex,
+            effectiveGainDb,
+            pitchScale,
+            pan,
+            isSpatial2D,
+            playbackSuppressed,
+            admitted,
+            outcomeReason,
+            bus: null,
+            priority: 0,
+            tag: null);
+
+    /// <summary>
+    ///     写入一条附带可选音频总线、优先级与分类标签的音效播放历史记录（当缓冲区禁用时直接返回 <c>0</c> 且不分配内存）。
+    /// </summary>
+    /// <param name="timestampMsec">单调毫秒时间戳。</param>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="voiceGroup">声道组名称。</param>
+    /// <param name="channelIndex">声道槽索引。</param>
+    /// <param name="effectiveGainDb">实际分贝增益（dB）。</param>
+    /// <param name="pitchScale">实际音高倍率。</param>
+    /// <param name="pan">立体声声像偏移。</param>
+    /// <param name="isSpatial2D">是否为 2D 空间声道。</param>
+    /// <param name="playbackSuppressed">是否抑制硬件输出。</param>
+    /// <param name="admitted">是否成功准入。</param>
+    /// <param name="outcomeReason">可选结果原因标签。</param>
+    /// <param name="bus">可选目标音频总线名称。</param>
+    /// <param name="priority">可选请求抢占优先级。</param>
+    /// <param name="tag">可选调用方诊断分类标签。</param>
+    /// <returns>分配的单调递增序列号；禁用时返回 <c>0</c>。</returns>
+    public long Record(
+        ulong timestampMsec,
+        string cueId,
+        string voiceGroup,
+        int channelIndex,
+        float effectiveGainDb,
+        float pitchScale,
+        float pan,
+        bool isSpatial2D,
+        bool playbackSuppressed,
+        bool admitted,
+        string? outcomeReason,
+        string? bus,
+        int priority = 0,
+        string? tag = null)
     {
         lock (_sync)
         {
@@ -129,7 +178,12 @@ public sealed class AudioPlaybackHistoryBuffer
                 isSpatial2D,
                 playbackSuppressed,
                 admitted,
-                outcomeReason);
+                outcomeReason)
+            {
+                Bus = bus,
+                Priority = priority,
+                Tag = tag,
+            };
             _head = (_head + 1) % _ring.Length;
             if (_count < _ring.Length)
             {

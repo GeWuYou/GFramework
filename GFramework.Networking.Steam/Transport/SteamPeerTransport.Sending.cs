@@ -235,6 +235,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         _connToPeer.Remove(conn);
         UntrackConnectionSteamId(conn);
         _deferredInbound.Remove(conn);
+        RemoveConnectionTelemetry(conn);
         _connectedPeers.Remove(peerId);
         _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
@@ -254,6 +255,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
         _connToPeer.Remove(conn);
         UntrackConnectionSteamId(conn);
         _deferredInbound.Remove(conn);
+        RemoveConnectionTelemetry(conn);
         _connectedPeers.Remove(peerId);
         _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;

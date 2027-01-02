@@ -82,6 +82,50 @@ public sealed class DirectionalKickSpring
     }
 
     /// <summary>
+    ///     沿指定 2D 方向立即叠加一次像素位移冲击（首帧即呈现确定性偏移，随后按临界阻尼平滑无超调回弹至零）。
+    /// </summary>
+    /// <param name="directionX">方向向量 X 分量。</param>
+    /// <param name="directionY">方向向量 Y 分量。</param>
+    /// <param name="displacementPixels">瞬时像素位移幅值（正数有效）。</param>
+    /// <param name="stiffnessOmega">临界阻尼自然角频率（弧度/秒，默认 <c>28f</c>）。</param>
+    /// <param name="maxOffsetPx">最大允许位移幅值（像素，默认 <c>24f</c>）。</param>
+    public void AddDisplacement(
+        float directionX,
+        float directionY,
+        float displacementPixels,
+        float stiffnessOmega = 28f,
+        float maxOffsetPx = 24f)
+    {
+        if (!float.IsFinite(directionX) ||
+            !float.IsFinite(directionY) ||
+            !float.IsFinite(displacementPixels) ||
+            displacementPixels <= 0f)
+        {
+            return;
+        }
+
+        var lenSq = (directionX * directionX) + (directionY * directionY);
+        if (lenSq <= 1e-8f)
+        {
+            return;
+        }
+
+        var invLen = 1f / MathF.Sqrt(lenSq);
+        _omega = float.IsFinite(stiffnessOmega) && stiffnessOmega > 0.1f ? stiffnessOmega : 28f;
+        _maxOffsetPx = float.IsFinite(maxOffsetPx) && maxOffsetPx > 0f ? maxOffsetPx : 24f;
+
+        _offsetX += directionX * invLen * displacementPixels;
+        _offsetY += directionY * invLen * displacementPixels;
+        var offsetLen = MathF.Sqrt((_offsetX * _offsetX) + (_offsetY * _offsetY));
+        if (offsetLen > _maxOffsetPx && offsetLen > 1e-6f)
+        {
+            var scale = _maxOffsetPx / offsetLen;
+            _offsetX *= scale;
+            _offsetY *= scale;
+        }
+    }
+
+    /// <summary>
     ///     使用临界阻尼解析闭式解推进弹簧状态并返回当前 2D 位移（像素）。
     /// </summary>
     /// <param name="deltaSeconds">帧增量时间（秒）。</param>

@@ -223,6 +223,14 @@ class AudioConfig:
     max_integrated_lufs: float | None = None
     max_true_peak_dbtp: float | None = None
     ffmpeg_missing_behavior: str = "skip"
+    max_onset_ms: float | None = None
+    onset_threshold_ratio: float = 0.05
+    onset_threshold_dbfs: float | None = None
+    onset_skip_patterns: tuple[str, ...] = ()
+    check_variant_consistency: bool = False
+    max_variant_centroid_ratio: float | None = 2.0
+    max_variant_band_l1: float | None = 0.6
+    max_variant_rms_spread_db: float | None = 6.0
 
 
 @dataclass(frozen=True)
@@ -345,6 +353,10 @@ class ExportConfig:
     forbidden_rel_suffixes: tuple[str, ...] = ("assets/source.md",)
     verify_clean_output: bool = True
     release_restore_runtimes: tuple[str, ...] = ("win-x64", "linux-x64")
+    windows_pe_icon: str | None = None
+    windows_pe_icon_rcedit: str = "rcedit"
+    windows_pe_icon_on_missing: str = "warn"
+    windows_pe_icon_required_sizes: tuple[int, ...] = (16, 32, 48, 256)
 
     def resolve_preset(self, preset_or_rid: str) -> tuple[str, str]:
         """Resolve a configured export RID or Godot preset name to ``(preset_name, runtime_id)``."""

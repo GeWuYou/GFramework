@@ -532,7 +532,7 @@ def run_check_ui_layout(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
 
 
 def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
-    """Run AUD001..AUD006 WAV/compressed audio quality, manifest checks, and configured extra_rules."""
+    """Run AUD001..AUD011 WAV/compressed audio quality, onset, variant consistency, manifest checks, and configured extra_rules."""
     aud = cfg.gates.audio
     audio_dirs = aud.audio_dirs or (cfg.paths.audio_dir,)
     kwargs: dict[str, Any] = {
@@ -556,6 +556,14 @@ def run_check_audio(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         "max_integrated_lufs": aud.max_integrated_lufs,
         "max_true_peak_dbtp": aud.max_true_peak_dbtp,
         "ffmpeg_missing_behavior": aud.ffmpeg_missing_behavior,
+        "max_onset_ms": aud.max_onset_ms,
+        "onset_threshold_ratio": aud.onset_threshold_ratio,
+        "onset_threshold_dbfs": aud.onset_threshold_dbfs,
+        "onset_skip_patterns": aud.onset_skip_patterns,
+        "check_variant_consistency": aud.check_variant_consistency,
+        "max_variant_centroid_ratio": aud.max_variant_centroid_ratio,
+        "max_variant_band_l1": aud.max_variant_band_l1,
+        "max_variant_rms_spread_db": aud.max_variant_rms_spread_db,
     }
     if aud.max_file_size_bytes is not None:
         kwargs["max_file_size_bytes"] = aud.max_file_size_bytes

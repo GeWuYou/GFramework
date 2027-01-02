@@ -3,7 +3,7 @@ title: "Godot 音频服务与程序化音效"
 description: "用 GodotAudioService 管理分组声道池、多变体清单、程序化 SFX 与 2D 空间衰减，配合 GodotUiAudioBinder 自动绑定按钮悬停/焦点/点击音效并与 GodotAudioSettings 联动。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
+key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "AudioAmbientChannelManager", "AudioCueFrameDeduplicator", "AudioPlaybackHistoryBuffer", "BgmSeekMode", "AudioSpatialCalculator", "Spatial2DPoolMode", "AudioTrackGainMode", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
 difficulty: "intermediate"
 ---
 
@@ -110,8 +110,8 @@ public partial class GameAudioHost : GodotAudioService
 
 - 播放时直接调用 `PlayCue("WeaponFire")`（或通过引擎无关接口 `IAudioCuePlayer.PlaySfx("WeaponFire", options)`），系统会自动执行无连续重复洗牌、音高/音量抖动与限流。
 - 切场或跳过过场时，可调用 `FadeOutVoiceGroup(AudioVoiceGroups.Combat, fadeSeconds: 0.25f)` 平滑淡出仍在响的声道组（含匹配的 2D 空间声道），避免突然截断产生爆音。
-- 切换 BGM 支持 `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` 默认等功率交叉淡入淡出，也支持 `BgmTransitionMode.FadeOutGapFadeIn` 三拍式“淡出 → 留白 → 淡入”过渡。
-- **同帧去重、多声道环境音与播放遥测**：通过 `AudioCueFrameDeduplicator` 合并同一帧内重复触发的同类音效，通过 `AudioAmbientChannelManager`（`AudioTrackGainMode`）独立混音多轨环境音，通过 `Spatial2DPoolMode` 控制 2D 空间声道策略，并借助 `AudioPlaybackHistoryBuffer`（`AudioPlaybackRecord`、`AudioVoiceDispatchedEventArgs`）在无头测试中断言播放历史。
+- 切换 BGM 支持 `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` 默认等功率交叉淡入淡出，也支持 `BgmTransitionMode.FadeOutGapFadeIn` 三拍式“淡出 → 留白 → 淡入”过渡；同拍速战斗变奏或避免反复听前奏时，可通过 `SetBgm("combat_theme", BgmSeekMode.MatchActivePhase, fadeSeconds: 0.6f)` 指定相位对齐、`BgmSeekMode.TrackMidpoint` 中点切入或显式 `seekSeconds`。
+- **同帧去重、多声道环境音与播放遥测**：通过 `AudioCueFrameDeduplicator` 合并同一帧内重复触发的同类音效，通过 `AudioAmbientChannelManager`（`AudioTrackGainMode`）独立混音多轨环境音，通过 `Spatial2DPoolMode` 控制 2D 空间声道策略，并借助 `AudioPlaybackHistoryBuffer`（`AudioPlaybackRecord` 支持可选 `Bus`、`Priority`、`Tag` 元数据，以及 `AudioVoiceDispatchedEventArgs`）在无头测试中断言播放历史。
 
 ## 程序化合成与资源回退 {#procedural-sfx}
 
@@ -276,6 +276,11 @@ public sealed class CombatAudioThrottle
     }
 }
 ```
+
+### 缩放感知 2D 空间音效、Dummy 驱动探测与安全试听 {#zoom-and-preview}
+
+- **缩放感知 2D 衰减（`AudioSpatialCalculator` 与 `PlayCueAt`）**：将实时 2D 相机缩放倍率传入 `AudioSpatialCalculator.Compute(srcX, srcY, listenerX, listenerY, cameraZoom, options)`（稳态零托管堆分配）或 `audio.PlayCueAt(cueId, worldPos, listenerPos, cameraZoom, spatialOptions, cueOptions)`，相机拉远时自动按 `1 / cameraZoom` 扩展有效听距与立体声声像半宽，避免屏幕内战况被过早剔除。
+- **Dummy 虚拟驱动探测与设置滑块试听（`IsDummyAudioDriver` / `TryPlayPreview`）**：通过 `audio.IsDummyAudioDriver`（纯托管辅助 `GodotAudioService.IsDummyDriverName(driverName)`）识别 `--audio-driver Dummy` 无头环境；在设置页音量滑块拖动时调用 `audio.TryPlayPreview("ui.click", busOverride: "SFX", minIntervalMsec: 120)`，自动限流防爆音、在历史记录打上 `"preview"` 标签并在未初始化或 Dummy 驱动下静默降级不抛异常。
 
 ## 常见踩坑 {#pitfalls}
 

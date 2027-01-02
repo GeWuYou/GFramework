@@ -1,6 +1,6 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 2.4.1（零强制外部依赖的 Python 3.11+ 标准安装 wheel、声明式 gft CLI、统一质量门禁、声明式 run-suite、cgroup 并行 DAG 检查、离线 NuGet AI 发现与技能同步）与 MSBuild 构建版本注入。"
+description: "使用 gframework-game-tools 2.5.0（零强制外部依赖的 Python 3.11+ 标准安装 wheel、声明式 gft CLI、音频起音与变体一致性门禁、net-smoke --steam-mock、run --coop、Windows PE 图标注入、cgroup 并行 DAG 检查与离线 NuGet AI 发现）与 MSBuild 构建版本注入。"
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -20,6 +20,8 @@ key_apis:
   - "gframework_game_tools.snapshot"
   - "gframework_game_tools.bake_ui_chrome"
   - "gframework_game_tools.audio_gate"
+  - "gframework_game_tools.audio_analysis"
+  - "gframework_game_tools.windows_pe_icon"
   - "gframework_game_tools.docs_gate"
   - "gframework_game_tools.export_hygiene_gate"
   - "gframework_game_tools.edition_strip"
@@ -31,19 +33,19 @@ difficulty: "intermediate"
 
 GFramework 提供与 C# 运行时完全解耦的配套开发工具：
 
-- **`tools/gframework-game-tools`（`2.4.1`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖 cgroup 感知三阶段并行 DAG `gft check --parallel`（`--fast`、`--only`、`--skip`）、声明式 `[suites.<name>]` 测试/模拟套件运行器（`gft run-suite`）、声明式 TOML `extra_rules` 钩子、纯标准库文档卫生门禁（`gft check-docs`，`DOC001`–`DOC006`）、导出与 GDPC `.pck` / Windows `.ico` 品牌图标门禁（`gft check-export-hygiene`，`EXP001`–`EXP004`）、离线 NuGet API 发现（`gft api search/show`）与锁文件离线 AI 同步（`gft ai sync --check --offline`）、工具链锁定、隔离 Xvfb UI 审计（`gft audit`）、开发探测（`gft dev-probe`）、双进程联机冒烟（`gft net-smoke`）、NUnit 分类测试（`gft test --category`）、快照打包（`gft snapshot`）、AI 编辑器桥接（`gft editor --ai`）、字体字形检查（`gft check-font-glyphs`）、多域 `.po` 与 UI/音频统一门禁（`AUD001`–`AUD009`、`UIT001`–`UIT012`、`UIB001`–`UIB011`、`UIL001`–`UIL006`、`UIM001`–`UIM003`、`L10N201`–`L10N204`）及 Conventional Commits 自动打标。
+- **`tools/gframework-game-tools`（`2.5.0`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖 cgroup 感知三阶段并行 DAG `gft check --parallel`（`--fast`、`--only`、`--skip`）、声明式 `[suites.<name>]` 测试/模拟套件运行器（`gft run-suite`）、声明式 TOML `extra_rules` 钩子、纯标准库文档卫生门禁（`gft check-docs`，`DOC001`–`DOC006`）、导出与 GDPC `.pck` / Windows `.ico` 品牌图标门禁（`gft check-export-hygiene`，`EXP001`–`EXP004`）、项目无关的 Windows PE `.exe` 图标注入钩子（`[export].windows_pe_icon` 与 `gft stamp-pe-icon`）、离线 NuGet API 发现（`gft api search/show`）与锁文件离线 AI 同步（`gft ai sync --check --offline`）、工具链锁定、隔离 Xvfb UI 审计（`gft audit`）、开发探测（`gft dev-probe`）、双进程联机冒烟（`gft net-smoke --steam-mock`）、本地双窗合作启动（`gft run --coop`）、NUnit 分类测试（`gft test --category`）、快照打包（`gft snapshot`）、AI 编辑器桥接（`gft editor --ai`）、字体字形检查（`gft check-font-glyphs`）、多域 `.po` 与 UI/音频统一门禁（`AUD001`–`AUD011`、`UIT001`–`UIT012`、`UIB001`–`UIB011`、`UIL001`–`UIL006`、`UIM001`–`UIM003`、`L10N201`–`L10N204`）及 Conventional Commits 自动打标。
 
-## GFramework 游戏开发工具箱（`2.4.1`） {#game-tools}
+## GFramework 游戏开发工具箱（`2.5.0`） {#game-tools}
 
-`tools/gframework-game-tools` 在运行期**仅依赖 Python 3.11+ 标准库**（零强制第三方包）。从 `2.0.0` 起（并在 `2.4.1` 进一步扩展 cgroup 感知并行 DAG 检查、声明式 `[suites.<name>]` / `gft run-suite`、统一音频/UI/本地化/品牌图标门禁、声明式 `extra_rules`、`check-docs`、`check-export-hygiene` 及全量 CLI 命令暴露），工具箱以标准 wheel（`gframework_game_tools-2.4.1-py3-none-any.whl`）随 GFramework GitHub Release 一并发布，并通过项目根目录的 `game_tools.toml` 与 `gft` 命令驱动所有常规工作流；游戏仓库只需维护项目配置与少量领域自定义脚本，不再需要在每个项目中复制一整份 `dev.py` 与 `auto_tag.py`。
+`tools/gframework-game-tools` 在运行期**仅依赖 Python 3.11+ 标准库**（零强制第三方包）。从 `2.0.0` 起（并在 `2.5.0` 进一步扩展 WAV 起音延迟与多变体频谱一致性门禁、`gft net-smoke --steam-mock`、`gft run --coop`、项目无关 Windows PE `.exe` 图标注入、cgroup 感知并行 DAG 检查、声明式 `[suites.<name>]` / `gft run-suite`、统一音频/UI/本地化/品牌图标门禁、声明式 `extra_rules`、`check-docs`、`check-export-hygiene` 及全量 CLI 命令暴露），工具箱以标准 wheel（`gframework_game_tools-2.5.0-py3-none-any.whl`）随 GFramework GitHub Release 一并发布，并通过项目根目录的 `game_tools.toml` 与 `gft` 命令驱动所有常规工作流；游戏仓库只需维护项目配置与少量领域自定义脚本，不再需要在每个项目中复制一整份 `dev.py` 与 `auto_tag.py`。
 
 ### 安装与快速开始 {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.4.1-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools 包"]
+    REL["GitHub Release (gframework_game_tools-2.5.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools 包"]
     TOML["游戏仓库 game_tools.toml"] --> CLI
-    CLI --> WORKFLOW["api / ai sync / check --parallel / run-suite / check-docs / audit / export / auto-tag"]
+    CLI --> WORKFLOW["api / ai sync / check --parallel / run --coop / net-smoke --steam-mock / export / stamp-pe-icon"]
 ```
 
 从对应版本的 GFramework GitHub Release 下载 wheel 与校验文件后安装，或在本地源码目录直接安装：
@@ -51,7 +53,7 @@ flowchart LR
 ```bash
 # 校验下载的 wheel 摘要并离线安装
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.4.1-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.5.0-py3-none-any.whl
 
 # 或在 GFramework 源码仓库中以可编辑模式安装
 python3 -m pip install -e tools/gframework-game-tools
@@ -146,6 +148,11 @@ timeout = 60
 [export]
 default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
+# 可选项目无关 Windows PE .exe 图标注入钩子（仅对 win-* 导出触发）
+windows_pe_icon = "res://assets/brand/app.ico"
+windows_pe_icon_rcedit = "rcedit"
+windows_pe_icon_on_missing = "warn" # "warn" | "skip" | "error"
+windows_pe_icon_required_sizes = [16, 32, 48, 256]
 
 [suites.balance_soak]
 description = "无头 NUnit 数值平衡模拟套件（测试需向 BALANCE_REPORT_DIR 输出 summary.md）"
@@ -161,9 +168,21 @@ tag_prefix = "v"
 provider = "github"
 ```
 
-#### v2.4.1 统一质量门禁规则与声明式套件 {#v240-gates}
+#### v2.5.0 新增能力 {#v250-features}
 
-`2.4.1` 新增的全部规则均保持默认按需开启、与已有规则编号零冲突且维持零强制第三方 Python 依赖：
+`2.5.0` 的全部能力均基于 Python 3.11+ 标准库实现、默认按需开启，并与 `2.4.x` 配置和 CLI 完全向后兼容：
+
+| 能力 | 配置项 / CLI | 核心说明 |
+| --- | --- | --- |
+| 音频起音延迟（`AUD010`） | `[gates.audio]` `max_onset_ms`、`onset_threshold_ratio`、`onset_threshold_dbfs`、`onset_skip_patterns` | 以毫秒精度检测 WAV 首部静音/起音延迟（支持峰值比例或绝对 dBFS 阈值），并可通过 glob 跳过环境音与 BGM，避免 UI 点击或受击音效发黏迟钝。 |
+| 变体频谱一致性（`AUD011`） | `[gates.audio]` `check_variant_consistency`、`max_variant_centroid_ratio`、`max_variant_band_l1`、`max_variant_rms_spread_db` | 自动按清单 `variants`/`paths` 或数字后缀文件名（`*_01`/`*_02`/`*_v1`）分组，比较同组变体的频谱质心比、三频段能量分布 L1 距离与 RMS 响度差，精准定位音色/音量跳变的离群变体。 |
+| Steam 回环模拟联机冒烟 | `gft net-smoke --steam-mock`（`--steam-mock-dir`、`--host-user`、`--client-user`、`--host-steam-id`、`--client-steam-id`） | 为双进程无头联机冒烟注入标准 `SteamLaunchArguments` 参数（`--steam-mock`、共享 `--steam-mock-dir`、互异 64 位 SteamID 与昵称）及 `GFRAMEWORK_STEAM_MOCK*` 环境变量，无需真实 Steam 客户端即可在 CI 跑通联机冒烟。 |
+| 本地双窗合作启动 | `gft run --coop`（`--port`、`--steam-mock`、`--host-position`、`--client-position`、`--client-delay`、`--host-arg`、`--client-arg`） | 自动并排定位 Host/Client 双窗口、隔离 `.local/user-data-coop/{host,client}` 用户目录、支持联动 `--steam-mock`，并在任一窗口关闭或异常退出时联动回收整个双进程树。 |
+| Windows PE `.exe` 图标注入 | `[export].windows_pe_icon*` 与 `gft stamp-pe-icon [--dry-run]` | 校验 Windows PE（`MZ` + `PE\0\0`）可执行文件与多帧 `.ico` 资产，调用 `rcedit` 注入图标（在 POSIX 下对 `.exe` 版 `rcedit` 自动包装 `wine`），支持 `--dry-run` 与 `warn`/`skip`/`error` 缺工具降级策略。 |
+
+#### v2.4.x 统一质量门禁规则与声明式套件 {#v240-gates}
+
+`2.4.x` 新增的全部规则均保持默认按需开启、与已有规则编号零冲突且维持零强制第三方 Python 依赖：
 
 | 覆盖面 | 新增规则编号 / 子命令 | 核心能力 |
 | --- | --- | --- |
@@ -206,13 +225,17 @@ gft smoke
 gft audit --resolution 1280x720
 gft dev-probe --script "wait 2; dump-state"
 gft net-smoke
+gft net-smoke --steam-mock
+gft run --coop --resolution 960x540 --steam-mock
 gft check --parallel
 gft check --parallel --test-filter "TestCategory!=Slow"
 gft check --fast --skip smoke
 gft check --release
 
-# 桌面导出、导出卫生、导出冒烟、版本裁剪、快照与 Conventional Commits 自动打标
+# 桌面导出、Windows PE 图标注入、导出卫生、导出冒烟、版本裁剪、快照与 Conventional Commits 自动打标
 gft export --preset linux-x64
+gft export --preset win-x64 --pe-icon res://assets/brand/app.ico
+gft stamp-pe-icon --exe artifacts/exports/win-x64/MyGame.exe --ico res://assets/brand/app.ico --dry-run --json
 gft check-export-hygiene --json
 gft export-smoke --artifact artifacts/exports/linux-x64/MyGame.x86_64
 gft edition-strip --out-dir artifacts/demo-stripped
@@ -244,18 +267,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### 从 `vendor.py` 迁移与遗留兼容 {#vendoring}
 
-从 `1.7.0` 及更早版本的源码 vendor 布局迁移到 `2.4.1`：
+从 `1.7.0` 及更早版本的源码 vendor 布局迁移到 `2.5.0`：
 
-1. 在本地或 CI 环境安装 `gframework_game_tools-2.4.1-py3-none-any.whl`。
+1. 在本地或 CI 环境安装 `gframework_game_tools-2.5.0-py3-none-any.whl`。
 2. 在游戏仓库根目录新增 `game_tools.toml`，将原有 `dev.py` 中的项目路径、并行检查配置、门禁配置、自定义套件、导出预设与自定义检查迁移至 `[project]`、`[check]`、`[gates]`、`[[gates.extra]]`、`[suites.<name>]` 和 `[export]`。
 3. 删除仓库内复用的 `scripts/gframework_game_tools/` 目录与重复样板脚本，将 CI 与本地入口切换为 `gft check --parallel` / `gft run-suite` / `gft export` / `gft auto-tag`。
 
-对于尚未切换到 wheel 的离线仓库，遗留的 `vendor.py` 仍保持兼容（需显式匹配版本号 `2.4.1`）：
+对于尚未切换到 wheel 的离线仓库，遗留的 `vendor.py` 仍保持兼容（需显式匹配版本号 `2.5.0`）：
 
 ```bash
 # 遗留兼容：同步或校验本地 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 2.4.1
-python3 vendor.py /path/to/game/scripts --version 2.4.1 --check
+python3 vendor.py /path/to/game/scripts --version 2.5.0
+python3 vendor.py /path/to/game/scripts --version 2.5.0 --check
 ```
 
 若修改了 `tools/gframework-game-tools` 中的共享模块，请先运行其完整单元测试：
@@ -269,7 +292,7 @@ python3 -m unittest discover -p "test_*.py" -v
 不要直接在游戏仓库中魔改工具箱源码；若仍在使用 `vendor.py`，`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的模块（`2.4.1`） {#modules}
+### 包含的模块（`2.5.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
@@ -283,12 +306,13 @@ python3 -m unittest discover -p "test_*.py" -v
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch`, `run_parallel_tasks`, `execute_check_steps` · 锁文件 NuGet 还原配置、构建/测试命令、并发静态检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 执行无头截图，使用 `execute_check_steps(..., parallel=True)` 并行运行独立校验步骤。 |
 | `runtime` | 绑定到工作树的本地进程回执、显式任务绑定（`bind`）、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行残留孤儿进程，并在任务工作树漏传或错传 `PREVIEW_TASK_ID` 时立即报错拦截。 |
 | `export` | 为 `export_presets.cfg` 临时注入 PE 版本号、支持自定义预设名与独立 `runtime_id` 映射、布局校验（`verify_export_layout`）与导出启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号并核验 `.pck` 与同级运行库。 |
+| `windows_pe_icon` | 项目无关的 Windows PE `.exe` 文件头校验、多帧 `.ico` 校验、`rcedit` 图标注入（POSIX 下自动适配 `wine`）、`--dry-run` 与 `[export].windows_pe_icon*` 导出后钩子 | 提供独立 `gft stamp-pe-icon` 命令并在 `gft export` 导出 Windows `.exe` 时按需触发，支持 `warn`/`skip`/`error` 缺工具策略。 |
 | `quality` | 文件规模治理扫描（支持 `--no-baseline` 零债模式、排除前缀与白名单）、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，新项目或模板可直接启用 `no_baseline = true` 严格按上限检查。 |
 | `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 支持自定义 `tag_prefix` 与 `pre_1_0` 策略，为 CI 标签与导出版本号注入生成一致字符串。 |
 | `snapshot`、`snapshot_gitea`、`snapshot_release` | Windows x64 构建包校验、zip 打包、Gitea V4 Actions Artifact 上传/保留策略清理与不可变标签/Release 发布 | 在游戏发布脚本中直接接入共享的 `snapshot_cli_main` 入口。 |
 | `ai_editor` | 可选的固定版本 Godot AI 插件安装、工作树局部编辑器配置与 MCP 桥接校验 | 将 AI 编辑器配置隔离在当前工作树，不污染全局用户设置。 |
 | `audit` | 隔离 Xvfb 的 UI 可读性审计运行器、`UiAuditManifest` v1 校验与 Markdown 报告生成 | 在无头环境下自动验证界面可读性、裁切与布局截图。 |
-| `test_runners` | NUnit `Category=` / 自定义 `--filter` 套件执行器（支撑 `[suites.<name>]` 与 `gft run-suite`）及双进程无头联机冒烟助手 | 编排带 TRX 执行核验的平衡/模糊/定向套件，以及无头服务端与客户端联机冒烟验证。 |
+| `test_runners` | NUnit `Category=` / 自定义 `--filter` 套件执行器（`gft run-suite`）、双进程无头联机冒烟（`gft net-smoke [--steam-mock]`）与本地双窗合作运行器（`gft run --coop`） | 编排带 TRX 核验的平衡/模糊套件、Steam 回环模拟联机冒烟以及并排双窗本地合作调试（联动清理进程树）。 |
 | `po_codec` | 纯 Python GNU gettext `.po` 解析器、规范 UTF-8 序列化器、`.NET` 复合格式校验器与汉字检测器 | 无需外部 gettext 二进制即可校验 `{0}` / `{1:N0}` 等占位符一致性。 |
 | `localization` | 多域 `.po` 清单加载、跨文件去重、语言/域/占位符一致性校验、规范 `Ordinal` 排序、平铺到分域迁移及 `project.godot` `locale/translations` 同步 | 保持 Godot `.po` 本地化词库确定性排序，避免合并冲突与漏翻。 |
 | `font_glyph_check` | 纯 Python TrueType/OpenType `cmap`（Format 4 & 12）读取器、Emoji 禁用守卫与内嵌字体栈字形覆盖校验 | 无需外部字体库即可在 CI 中拦截 `.po` 及规则文案缺字或非法 Emoji。 |
@@ -300,7 +324,7 @@ python3 -m unittest discover -p "test_*.py" -v
 | `ui_chrome_gate` | 静态与基于 `png_io` 的 UI 边框/九宫格工艺门禁（`UIB001`–`UIB011`） | 校验九宫格边距、透明外缘、按钮状态对等、四边可见度/对称度/装饰留白、`StyleBoxFlat` 边框下限、`.png.import` mipmap 与 `ScrollContainer` 裁切。 |
 | `bake_ui_chrome` | 确定性 4× 超采样程序化九宫格 UI 边框 PNG 烘焙器 | 仅用标准库生成抗锯齿圆角九宫格边框与边距清单 JSON，产物直接通过 `ui_chrome_gate` 校验。 |
 | `ui_layout_guards` | 静态 `.tscn`/C# UI 布局与模态输入回归门禁（`UIL001`–`UIL006`、`UIM001`–`UIM003`） | 拦截超大固定最小尺寸、未换行长标签、嵌套 `ScrollContainer`、C# 布局抖动、滚动内边距不足、裸 `CreateTween()` 与模态/ESC 输入问题，支持 `ui-layout:ignore`。 |
-| `audio_gate` | 纯标准库 WAV/OGG/MP3 声学、FFT 频谱、SHA-256 账本、可选 `ffmpeg` EBU R128 LUFS 与 `AudioCueCatalog` 清单门禁（`AUD001`–`AUD009`） | 校验采样率、声道、时长、削波、静音底噪、直流偏移、Radix-2 FFT 频谱质心/窄带/尾音爆破/循环接缝、SHA-256 账本、可选 LUFS/True Peak 与跨分区清单孤儿检测。 |
+| `audio_gate`、`audio_analysis` | 纯标准库 WAV/OGG/MP3 声学、FFT 频谱、起音延迟（`AUD010`）、多变体频谱与响度一致性（`AUD011`）、SHA-256 账本、可选 `ffmpeg` EBU R128 LUFS 与 `AudioCueCatalog` 清单门禁（`AUD001`–`AUD011`） | 校验采样率、声道、时长、削波、静音底噪、直流偏移、Radix-2 FFT 频谱质心/窄带/尾音爆破/循环接缝、首部静音起音延迟、清单/命名变体一致性、SHA-256 账本、可选 LUFS/True Peak 与跨分区清单孤儿检测。 |
 | `edition_strip` | 策略无关的构建期白名单裁剪器（JSON、纯 `msgid`/`msgstr` `.po` 与 Godot 4 GDPC v2/v3/v4 `.pck`） | 严格校验相对路径防越界与防覆盖源文件，对含 `msgctxt`/`msgid_plural` 或被保留的 `fuzzy` 条目显式报错拒绝静默丢翻。 |
 
 ## MSBuild 构建版本信息注入（`BuildVersionInfo`） {#build-version-info}

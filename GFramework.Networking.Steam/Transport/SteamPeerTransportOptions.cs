@@ -89,6 +89,15 @@ public sealed class SteamPeerTransportOptions
     }
 
     /// <summary>
+    ///     获取或初始化用于记录诊断时间戳（最近心跳与最近收包时间）的可选时钟提供器；
+    ///     默认 <see langword="null" /> 表示使用 <see cref="System.TimeProvider.System" />。
+    /// </summary>
+    public TimeProvider? TimeProvider
+    {
+        get; init;
+    }
+
+    /// <summary>
     ///     获取或初始化客户端建连失败时的默认结构化本地化说明。
     /// </summary>
     public LocalizedMessage ConnectFailedDetail

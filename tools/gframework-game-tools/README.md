@@ -10,7 +10,7 @@ Install the prebuilt wheel attached to a GFramework GitHub Release (or build loc
 
 ```bash
 # Install from a downloaded GitHub Release wheel
-python3 -m pip install --no-deps gframework_game_tools-2.4.1-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.5.0-py3-none-any.whl
 
 # Or install directly from this directory in editable mode
 python3 -m pip install -e tools/gframework-game-tools
@@ -85,36 +85,38 @@ provider = "github"
 
 - **Lifecycle & Native**: `gft doctor`, `gft bootstrap-tools`, `gft bootstrap-templates`, `gft restore`,
   `gft build`, `gft test [--category <Name>]`, `gft run-suite [<name> | --list]`, `gft import`, `gft smoke`, `gft audit`, `gft dev-probe`,
-  `gft net-smoke`, `gft check [--release] [--parallel] [--fast] [--only ...] [--skip ...] [--gates-only] [--test-filter <Expr>]`,
-  `gft run`, `gft editor [--ai]`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
-- **Export & Release**: `gft export --preset <rid-or-name>`, `gft export-smoke --artifact <path>`,
-  `gft check-export-hygiene`, `gft edition-strip`, `gft snapshot`, `gft auto-tag [--dry-run]`
+  `gft net-smoke [--steam-mock]`, `gft check [--release] [--parallel] [--fast] [--only ...] [--skip ...] [--gates-only] [--test-filter <Expr>]`,
+  `gft run [--coop] [--steam-mock]`, `gft editor [--ai]`, `gft runtime-bind|runtime-status|runtime-stop|runtime-destroy`
+- **Export & Release**: `gft export --preset <rid-or-name> [--pe-icon <ico>]`, `gft stamp-pe-icon --exe <exe> --ico <ico> [--dry-run]`,
+  `gft export-smoke --artifact <path>`, `gft check-export-hygiene`, `gft edition-strip`, `gft snapshot`, `gft auto-tag [--dry-run]`
 - **Quality & Docs Gates**: `gft check-file-size`, `gft check-localization`, `gft format-localization`,
   `gft check-l10n-hygiene`, `gft check-font-glyphs`, `gft check-ui-theme`, `gft check-ui-chrome`,
   `gft check-ui-layout`, `gft check-audio`, `gft check-docs`, `gft bake-ui-chrome`
 - **AI Discovery & Editor Bridge**: `gft api search <query>`, `gft api show <TypeOrMember> [--signatures]` (shorthand: `gft api <TypeOrMember>`),
   `gft ai sync [--check] [--offline]`, `gft ai-editor {install,status,call}`
 
-## Included Python Modules (`2.4.1`)
+## Included Python Modules (`2.5.0`)
 
 All Python modules under `gframework_game_tools` remain directly importable for custom project hooks:
 
 - `config`, `cli`, `dev_cli`, `gate_cli`, `auto_tag_cli`, `ai_discovery`, `ai_query`, `ai_sync`:
-  Declarative `game_tools.toml` schema (with `[check]` DAG config, `[suites.<name>]` suites, and `extra_rules` hooks),
-  unified `gft` CLI (`gft run-suite`, `gft check --test-filter`), cgroup-aware 3-phase parallel orchestrator
-  (preserves `.NET` compiler servers via `execute(..., preserve_build_servers=...)`, isolates disk-backed Phase 1 static gates
-  into subprocesses with `--config`/`--root`, and exposes `run_check(..., test_filter=..., smoke_variants=..., smoke_engine_args=..., post_import_tasks=...)`
-  where Phase 3 hooks share the session lock after `godot-import`, propagate exceptions as failures, and follow `--only`/`--skip`),
+  Declarative `game_tools.toml` schema (with `[check]` DAG config, `[suites.<name>]` suites, `[export].windows_pe_icon*`, and `extra_rules` hooks),
+  unified `gft` CLI (`gft run-suite`, `gft check --test-filter`, `gft net-smoke --steam-mock`, `gft run --coop`, `gft stamp-pe-icon`),
+  cgroup-aware 3-phase parallel orchestrator (preserves `.NET` compiler servers via `execute(..., preserve_build_servers=...)`,
+  isolates disk-backed Phase 1 static gates into subprocesses with `--config`/`--root`, and exposes
+  `run_check(..., test_filter=..., smoke_variants=..., smoke_engine_args=..., post_import_tasks=...)`),
   Conventional Commits GitHub auto-tagger, and offline NuGet API discovery / lockfile-offline `AGENTS.md` sync.
-- `toolchain`, `development`, `runtime`, `export`, `export_hygiene_gate`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
+- `toolchain`, `development`, `runtime`, `export`, `windows_pe_icon`, `export_hygiene_gate`, `audit`, `dev_probe`, `test_runners`, `ai_editor`:
   Pinned .NET/Godot resolution, cgroup CPU budgeting, locked restores, isolated Xvfb capture, task-scoped runtime supervision,
-  export version stamping/layout/GDPC `.pck` forensics/Windows `.ico` & `project.godot` brand-icon hygiene (`EXP001`–`EXP004`), and NUnit/custom-command suite/probe/audit/net-smoke runners.
+  export version stamping/layout/Windows PE `.exe` icon stamping (`windows_pe_icon`, `--dry-run`, graceful missing `rcedit` policies),
+  GDPC `.pck` forensics/Windows `.ico` & `project.godot` brand-icon hygiene (`EXP001`–`EXP004`),
+  and NUnit/custom-command suite/probe/audit/net-smoke (`--steam-mock`)/dual-window co-op (`run --coop`) runners.
 - `docs_gate`, `quality`, `release`, `snapshot`, `snapshot_gitea`, `snapshot_release`: Pure-stdlib `DOC001`–`DOC006` documentation hygiene gate, file-size governance, SemVer
   release/snapshot calculators, and release bundle publishing.
 - `po_codec`, `localization`, `localization_ref_check`, `localization_hygiene`, `font_glyph_check`:
   Multi-domain `.po` management, static C# (including `$@"` verbatim interpolated)/JSON/scene/YAML key/arity verification, orphan `.po`, hardcoded CJK & declarative banned `.po` pattern hygiene (`L10N201`–`L10N204`), and font glyph checks.
-- `png_io`, `ui_theme_gate`, `ui_chrome_gate`, `bake_ui_chrome`, `ui_layout_guards`, `audio_gate`, `edition_strip`:
-  Stdlib PNG codec, UI theme (`THEME001`–`THEME003`, `UIT001`–`UIT012`), chrome parity/pixel-craft/border-floor/mipmap (`UIB001`–`UIB011`), layout/scroll-padding/tween/modal-input (`UIL001`–`UIL006`, `UIM001`–`UIM003`) gates, procedural 9-slice chrome baker, acoustic/FFT-spectral/SHA-256-ledger/opt-in-LUFS audio gate (`AUD001`–`AUD009`),
+- `png_io`, `ui_theme_gate`, `ui_chrome_gate`, `bake_ui_chrome`, `ui_layout_guards`, `audio_gate`, `audio_analysis`, `edition_strip`:
+  Stdlib PNG codec, UI theme (`THEME001`–`THEME003`, `UIT001`–`UIT012`), chrome parity/pixel-craft/border-floor/mipmap (`UIB001`–`UIB011`), layout/scroll-padding/tween/modal-input (`UIL001`–`UIL006`, `UIM001`–`UIM003`) gates, procedural 9-slice chrome baker, acoustic/FFT-spectral/onset-latency/variant-spectral-consistency/SHA-256-ledger/opt-in-LUFS audio gate (`AUD001`–`AUD011`),
   and JSON/`.po`/`.pck` allowlist stripping.
 
 ## Development & Legacy Vendoring
@@ -125,5 +127,5 @@ Run the full test suite locally:
 python3 -m unittest discover -s tools/gframework-game-tools -p "test_*.py" -v
 ```
 
-Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.4.1` remains
+Legacy offline source vendoring via `python3 vendor.py /path/to/game/scripts --version 2.5.0` remains
 available for repositories migrating from vendored copies to the standard wheel distribution.

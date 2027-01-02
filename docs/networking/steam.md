@@ -3,7 +3,7 @@ title: "Steam networking, lobbies, and platform services"
 description: "Integrate engine-independent Steamworks SDR peer transport, lobby member events and chat, Steam Cloud storage, stats and achievements, SDR readiness checks, and non-destructive Rich Presence."
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
 host: ".NET 10; Godot 4.8 (.NET 10)"
-key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
+key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "IPeerTransportDiagnostics", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "ISteamUgcClient", "SteamworksUgcClient", "LoopbackDirectoryUgcClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
 
@@ -182,7 +182,8 @@ Create transports via `platform.CreateHostTransport(codec, lobbyId, maxClients, 
 - **Reconnect superseding**: If the same remote SteamID reconnects before the host notices the old socket timed out, the host evicts the stale pending/connected handle with code `1004` / `superseded_by_reconnect` *before* checking `maxClients` (firing `PeerDisconnected` and `Disconnected` if it was connected). Full lobbies will not falsely reject returning players with `1001` / `room_full`.
 - **Valve SDR socket tuning**: Configure optional `SteamPeerTransportOptions` fields—`SendBufferSizeBytes`, `SendRateMinBytesPerSecond`, `SendRateMaxBytesPerSecond`, `TimeoutInitialMs`, `TimeoutConnectedMs`, `MaxPacketsPerPoll` (default `256`), and `MaxDeferredInboundPacketsPerPeer` (default `512`, disconnecting peers that overflow the deferred inbound buffer).
 - **Live diagnostics and SteamID lookup**:
-  - `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics diagnostics)` reports live `PingMs`, `PendingReliableBytes`, `PendingUnreliableBytes`, `OutBytesPerSecond`, `InBytesPerSecond`, `LocalConnectionQuality`, and `RemoteConnectionQuality`;
+  - `SteamPeerTransport<TEnvelope>` implements `IPeerTransportDiagnostics`: call `TryCapturePeerDiagnostics(peerId, out PeerTransportDiagnosticsSnapshot)` or `CaptureTransportDiagnostics()` for engine-independent RTT, EWMA jitter, packet loss ratio, send queue depth, pending send bytes, throughput, and heartbeat/packet timestamps;
+  - `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics diagnostics)` continues to report raw Steam SDR queue and quality metrics;
   - `TryGetPeerSteamId(peerId, out ulong steamId)` returns the connected peer's non-zero 64-bit SteamID (pass a remote `peerId` on host, or `NetworkingConstants.HostPeerId` on client; returns `false` and `0` for pending, disconnected, evicted, or unknown peers);
   - Send rejections surface mapped error codes (such as `steam_limit_exceeded`) on `PacketSendFailed`, and disconnects expose optional `TransportErrorCode` and `DiagnosticReason` fields on `Disconnected` and `PeerDisconnected`.
 
@@ -360,6 +361,24 @@ var entries = await platform.Leaderboards.QueryEntriesAsync(
 ```
 
 - **Default implementation**: `ISteamPlatform.Leaderboards` ships with a default interface implementation returning `NullSteamLeaderboardClient.Instance` so custom `ISteamPlatform` implementations do not have to implement leaderboards unless needed.
+
+## Steam Workshop / UGC (`ISteamUgcClient`) {#ugc}
+
+Access Steam Workshop subscriptions, install metadata, and safe content-directory reading uniformly through `ISteamPlatform.Ugc` (`SteamworksUgcClient` in production, `LoopbackDirectoryUgcClient` in `LoopbackSteamPlatform`, and `NullSteamUgcClient` in `NullSteamPlatform`):
+
+- **Safe offline degradation**: When Steamworks is uninitialized or unavailable, `SteamworksUgcClient` returns empty lists and structured `SteamUgcFailureKind.Unavailable` results without crashing.
+- **Zero-Steam local loopback (`LoopbackDirectoryUgcClient`)**: Maps each workshop item to `<RootDirectory>/<PublishedFileId>/`, supports `SeedItem(...)` and plain item folders for CI and offline testing, and enforces strict path traversal and symlink containment checks on `ListContentFiles` and `ReadContentFile`.
+
+```csharp
+using GFramework.Networking.Steam.Ugc;
+
+var subscribedIds = platform.Ugc.GetSubscribedItemIds();
+if (subscribedIds.Count > 0 && platform.Ugc.TryGetItemInstallInfo(subscribedIds[0], out var info))
+{
+    var files = platform.Ugc.ListContentFiles(info.PublishedFileId);
+    var manifest = platform.Ugc.ReadContentFile(info.PublishedFileId, "manifest.json");
+}
+```
 
 ## Zero-GC Pooled Binary Codec {#binary-codec}
 

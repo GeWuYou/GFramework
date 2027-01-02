@@ -80,13 +80,16 @@ public partial class BattleMapHost : Node2D
 | 地图动态扩展（不重置玩家当前视角） | `UpdateWorldBounds(newBounds)` | 更新边界与最小缩放下限，保留当前位置与缩放。 |
 | 剧情聚焦 / 跳回基地 | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos, edgePanCooldownSeconds)` | 平滑补间会在玩家手动操作时自动 `CancelSmoothPan()`；瞬移跳转可附加边缘滚动冷却防止指针停在屏边导致立即漂移。 |
 | 诊断与测试只读探测 | `PanSpeedScale`、`ZoomSpeedScale`、`IsInputBlocked`、`IsDragging`、`EdgePanCooldownRemaining`、`HasSmoothPanTween` | 无需破坏封装即可在调试面板或自动化测试中观测相机状态。 |
-| 打开模态框或过场时锁死相机 | `SetInputBlocked(true)` | 立即阻塞所有输入并清空在途拖拽与边缘滚动计时。 |
+| 打开模态框或取消在途拖拽 | `SetInputBlocked(true)` / `CancelDrag()` | 阻塞全部相机输入，或在切换工具/脚本接管时显式取消在途拖拽并归零边缘滚动坡道。 |
+| 可选目标平滑跟随 | `SetFollowTarget(node, offset)` / `SetFollowWorldPosition(pos, offset)` / `ClearFollowTarget()` | 按 `FollowSmoothSpeed`、`FollowDeadzonePx` 追踪节点或 ECS 世界坐标，支持 `CancelFollowOnManualPan` 手动平移自动解除。 |
+| 常驻 HUD 侧边栏边距补偿 | `SetHudMargins(l, t, r, b)` / `CenterAtWorldWithHudCompensation(pos)` / `SmoothPanToWorldWithHudCompensation(pos)` | 将聚焦点精准置于无遮挡视口中心，并按 `margin / zoom` 扩展边界夹取范围。 |
+| 无头测试坐标注入 | `SetHeadlessCoordinateOverride(viewportSize, mousePos)` / `ClearHeadlessCoordinateOverride()` | 在 `--headless` 自动化测试中确定性注入视口尺寸与鼠标屏幕坐标，驱动边缘滚动与视口矩形验证。 |
 | 鼠标悬停在 HUD 上时防误触 | `EdgePanSuppressed = true` 与 `Options.IgnoreWheelOverGui = true` | 分别抑制屏幕边缘滚动与滚轮穿透 GUI。 |
 | 玩家灵敏度设置 | `SetSpeedScales(panScale, zoomScale)` | 自动钳制到 `[0.5, 2.0]`。 |
 | 视锥裁剪 / 小地图视野框 | `GetVisibleWorldRect()` | 返回当前缩放下相机在世界坐标系中的可见矩形。 |
 
 ::: tip 纯 C# 可测数学核心
-`GodotTopDownCamera2D` 把最容易出边界 Bug 的四项计算抽成了纯静态方法：`ComputeCursorAnchoredZoomPosition`、`ComputeMinZoomForExtent`、`ClampPosition` 与 `ComputeEdgePanVector`。你可以在无 Godot 运行时的单元测试中直接验证这些几何不变量。
+`GodotTopDownCamera2D` 将核心几何与状态推进抽成了纯静态方法：`ComputeCursorAnchoredZoomPosition`、`ComputeMinZoomForExtent`、`ClampPosition`、`ClampPositionWithHudMargins`、`ComputeHudCompensatedCameraPosition`、`StepFollowPosition`、`ComputeEdgePanVector` 与 `StepDeterministicFrameWithFollowAndHud`。你可以在无 Godot 运行时的单元测试中直接验证这些几何不变量。
 :::
 
 ## 平方创伤镜头震动（`CameraTraumaController`） {#camera-trauma}
@@ -183,7 +186,7 @@ public sealed class BattleCameraFeelBridge
 }
 ```
 
-当屏幕里同时爆发大量受击时，`CombatFeelCoordinator` 还会基于内置的 `FeedbackDensityGovernor` 自动柔和压低单次新增创伤（`densityScale` 在 `[0.25, 1.0]` 之间），防止高密混战时画面持续剧烈抖动到无法辨认战况。
+当屏幕里同时爆发大量受击时，`CombatFeelCoordinator` 还会基于内置的 `FeedbackDensityGovernor` 自动柔和压低单次新增创伤（默认 `densityScale` 在 `[0.25, 1.0]` 之间，也可通过 `DensityAttenuationCurve` 注入自定义衰减曲线），防止高密混战时画面持续剧烈抖动到无法辨认战况。若需要受击当帧零延迟的方向性镜头顿推，可调用 `RequestImmediateKick(dirX, dirY, displacementPixels)` 注入瞬时像素位移并按临界阻尼无超调复位。
 
 ## 常见踩坑 {#pitfalls}
 

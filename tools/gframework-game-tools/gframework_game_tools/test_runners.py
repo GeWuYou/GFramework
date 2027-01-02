@@ -4,20 +4,30 @@
 """Shared NUnit category test runners and dual-process headless networking smoke orchestration."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Sequence
 import os
 from pathlib import Path
 import re
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+from typing import Any
 import xml.etree.ElementTree as ET
 
-from . import development
+from . import development, process_tree, runtime
 from .toolchain import ToolError
+
+DEFAULT_STEAM_MOCK_HOST_ID = 76561198000000001
+DEFAULT_STEAM_MOCK_CLIENT_ID = 76561198000000002
+DEFAULT_STEAM_MOCK_HOST_USER = "MockHost"
+DEFAULT_STEAM_MOCK_CLIENT_USER = "MockClient"
+DEFAULT_SESSION_TAIL_CHARS = 512 * 1024
+_POSITION_RE = re.compile(r"^\s*(-?\d+)\s*,\s*(-?\d+)\s*$")
 
 
 def verify_trx_executed_tests(trx_path: Path, suite_label: str, *, require_nonzero: bool = True) -> int:
@@ -182,6 +192,71 @@ def _start_log_pump(proc: subprocess.Popen[str], prefix: str, chunks: list[str],
     return thread
 
 
+def build_steam_mock_args(
+    existing_args: Sequence[str],
+    *,
+    mock_dir: Path,
+    user: str,
+    steam_id: int,
+) -> list[str]:
+    """Append canonical GFramework Steam loopback mock CLI arguments without duplicating explicit overrides."""
+    if steam_id <= 0:
+        raise ToolError(f"Steam mock SteamID must be a positive 64-bit integer (got {steam_id}).")
+    if not user or not user.strip():
+        raise ToolError("Steam mock persona name must not be empty.")
+    lowered = {arg.lower() for arg in existing_args}
+    result = list(existing_args)
+    if "--steam-mock" not in lowered:
+        result.append("--steam-mock")
+    if "--steam-mock-dir" not in lowered:
+        result.extend(["--steam-mock-dir", str(mock_dir)])
+    if "--steam-mock-user" not in lowered:
+        result.extend(["--steam-mock-user", user.strip()])
+    if "--steam-mock-steam-id" not in lowered:
+        result.extend(["--steam-mock-steam-id", str(steam_id)])
+    return result
+
+
+def build_steam_mock_env(
+    *,
+    mock_dir: Path,
+    user: str,
+    steam_id: int,
+) -> dict[str, str]:
+    """Return convenience environment variables mirroring canonical Steam loopback mock launch arguments."""
+    return {
+        "GFRAMEWORK_STEAM_MOCK": "1",
+        "GFRAMEWORK_STEAM_MOCK_DIR": str(mock_dir),
+        "GFRAMEWORK_STEAM_MOCK_USER": user.strip(),
+        "GFRAMEWORK_STEAM_MOCK_STEAM_ID": str(steam_id),
+    }
+
+
+def parse_window_position(raw: str) -> tuple[int, int]:
+    """Parse an ``X,Y`` integer window position string."""
+    match = _POSITION_RE.fullmatch(raw)
+    if not match:
+        raise ToolError(f"Window position must be X,Y integers (for example 40,60); got {raw!r}.")
+    return int(match.group(1)), int(match.group(2))
+
+
+def compute_coop_window_positions(
+    resolution: str,
+    *,
+    host_position: str | None = None,
+    client_position: str | None = None,
+    gap: int = 20,
+) -> tuple[str, str]:
+    """Compute side-by-side ``X,Y`` window positions for dual-window local co-op launches."""
+    width, _height = development.parse_resolution(resolution)
+    hx, hy = parse_window_position(host_position) if host_position is not None else (40, 60)
+    if client_position is not None:
+        cx, cy = parse_window_position(client_position)
+    else:
+        cx, cy = hx + width + max(0, gap), hy
+    return f"{hx},{hy}", f"{cx},{cy}"
+
+
 def run_dual_process_smoke(
     *,
     root: Path,
@@ -198,6 +273,8 @@ def run_dual_process_smoke(
     host_prefix: str = "host",
     client_prefix: str = "client",
     isolate_data_dirs: bool = True,
+    extra_host_env: dict[str, str] | None = None,
+    extra_client_env: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Run paired host/client headless native processes and verify exit codes, clean logs, and pass markers."""
     host_log.parent.mkdir(parents=True, exist_ok=True)
@@ -219,6 +296,10 @@ def run_dual_process_smoke(
         else:
             host_env = dict(environment)
             client_env = dict(environment)
+        if extra_host_env:
+            host_env.update(extra_host_env)
+        if extra_client_env:
+            client_env.update(extra_client_env)
 
         with host_log.open("w", encoding="utf-8") as hf, client_log.open("w", encoding="utf-8") as cf:
             host_proc = subprocess.Popen(
@@ -291,4 +372,290 @@ def run_dual_process_smoke(
         raise ToolError(f"{label} host ended without {host_marker}. See {host_log}")
     if client_marker not in client_text.splitlines():
         raise ToolError(f"{label} client ended without {client_marker}. See {client_log}")
+    return host_text, client_text
+
+
+class _BoundedLogBuffer:
+    """In-memory bounded log tail with incremental line-by-line native error detection."""
+
+    def __init__(self, max_chars: int, error_line_re: re.Pattern[str] | None = None) -> None:
+        self._max_chars = max(0, int(max_chars))
+        self._error_line_re = error_line_re
+        self._chunks: deque[str] = deque()
+        self._total_chars = 0
+        self.saw_error = False
+
+    def append_line(self, line: str) -> None:
+        if self._error_line_re is not None and not self.saw_error and self._error_line_re.search(line):
+            self.saw_error = True
+        if self._max_chars <= 0 or not line:
+            return
+        if len(line) >= self._max_chars:
+            self._chunks.clear()
+            self._chunks.append(line[-self._max_chars:])
+            self._total_chars = self._max_chars
+            return
+        self._chunks.append(line)
+        self._total_chars += len(line)
+        while self._total_chars > self._max_chars and self._chunks:
+            dropped = self._chunks.popleft()
+            self._total_chars -= len(dropped)
+
+    def text(self) -> str:
+        return "".join(self._chunks)
+
+
+def _start_bounded_log_pump(
+    proc: subprocess.Popen[str],
+    prefix: str,
+    log_buffer: _BoundedLogBuffer,
+    fh,
+) -> threading.Thread:
+    def run_reader() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            fh.write(line)
+            fh.flush()
+            print(f"[{prefix}] {line}", end="", flush=True)
+            log_buffer.append_line(line)
+
+    thread = threading.Thread(target=run_reader, daemon=True)
+    thread.start()
+    return thread
+
+
+def _was_externally_stopped(root: Path, receipt: dict[str, Any] | None) -> bool:
+    if receipt is None:
+        return False
+    if receipt.get("stop_requested"):
+        return True
+    try:
+        latest = runtime.read_receipt(root)
+    except (runtime.OwnershipError, OSError):
+        return False
+    if latest is None or latest.get("instance") != receipt.get("instance"):
+        return True
+    return bool(latest.get("stop_requested") or latest.get("status") == "destroyed")
+
+
+def run_dual_process_session(
+    *,
+    root: Path,
+    environment: dict[str, str],
+    timeout: int,
+    label: str,
+    host_cmd: list[str],
+    client_cmd: list[str],
+    host_log: Path,
+    client_log: Path,
+    host_data_dir: Path | None = None,
+    client_data_dir: Path | None = None,
+    extra_host_env: dict[str, str] | None = None,
+    extra_client_env: dict[str, str] | None = None,
+    client_delay: float = 0.5,
+    error_line_re: re.Pattern[str] | None = None,
+    host_prefix: str = "host",
+    client_prefix: str = "client",
+    popen_fn: Callable[..., Any] | None = None,
+    track_runtime: bool = False,
+    runtime_kind: str = "run",
+    extra_receipt_fields: dict[str, Any] | None = None,
+    max_buffer_chars: int = DEFAULT_SESSION_TAIL_CHARS,
+) -> tuple[str, str]:
+    """Run paired interactive host/client processes with runtime ownership registration and bounded log buffering."""
+    if track_runtime and not runtime.supports_owned_receipts():
+        raise runtime.OwnershipError(
+            "Owned native process receipts currently support Linux/WSL and Windows."
+        )
+    host_log.parent.mkdir(parents=True, exist_ok=True)
+    client_log.parent.mkdir(parents=True, exist_ok=True)
+    session_kwargs = {"start_new_session": os.name != "nt"}
+    host_buf = _BoundedLogBuffer(max_buffer_chars, error_line_re)
+    client_buf = _BoundedLogBuffer(max_buffer_chars, error_line_re)
+    interrupted: BaseException | None = None
+    first_exited_role: str | None = None
+    first_rc: int | None = None
+    other_exited_rc: int | None = None
+    external_stop = False
+    spawner = popen_fn or subprocess.Popen
+
+    host_env = dict(environment)
+    client_env = dict(environment)
+    if host_data_dir is not None:
+        host_data_dir.mkdir(parents=True, exist_ok=True)
+        host_env.update(XDG_DATA_HOME=str(host_data_dir), APPDATA=str(host_data_dir))
+    if client_data_dir is not None:
+        client_data_dir.mkdir(parents=True, exist_ok=True)
+        client_env.update(XDG_DATA_HOME=str(client_data_dir), APPDATA=str(client_data_dir))
+    if extra_host_env:
+        host_env.update(extra_host_env)
+    if extra_client_env:
+        client_env.update(extra_client_env)
+
+    with host_log.open("w", encoding="utf-8") as hf, client_log.open("w", encoding="utf-8") as cf:
+        host_proc = spawner(
+            host_cmd,
+            cwd=root,
+            env=host_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **session_kwargs,
+        )
+        host_job = process_tree._WindowsProcessJob.attach(host_proc)
+        client_proc = None
+        client_job: process_tree._WindowsProcessJob | None = None
+        host_reader: threading.Thread | None = None
+        client_reader: threading.Thread | None = None
+        receipt: dict[str, Any] | None = None
+        start = time.monotonic()
+        try:
+            if track_runtime:
+                host_session_id = host_proc.pid if sys.platform.startswith("linux") else None
+                meta = {
+                    "kind": runtime_kind,
+                    "label": label,
+                    "session_id": host_session_id,
+                    **(extra_receipt_fields or {}),
+                }
+                receipt = runtime.started(root, host_proc, **meta)
+
+            host_reader = _start_bounded_log_pump(host_proc, host_prefix, host_buf, hf)
+
+            delay_until = start + max(0.0, client_delay)
+            while time.monotonic() < delay_until:
+                if receipt is not None:
+                    receipt = runtime.refresh(root, receipt)
+                    if _was_externally_stopped(root, receipt):
+                        external_stop = True
+                        break
+                if process_tree._has_exited_without_reap(host_proc):
+                    first_exited_role = "host"
+                    first_rc = host_proc.wait(timeout=10)
+                    break
+                if timeout and time.monotonic() - start >= timeout:
+                    raise subprocess.TimeoutExpired(host_cmd, timeout)
+                time.sleep(min(0.05, max(0.0, delay_until - time.monotonic())))
+
+            if first_exited_role is None and not external_stop:
+                client_proc = spawner(
+                    client_cmd,
+                    cwd=root,
+                    env=client_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    **session_kwargs,
+                )
+                client_job = process_tree._WindowsProcessJob.attach(client_proc)
+                if receipt is not None:
+                    try:
+                        receipt = runtime.register_child(root, receipt["instance"], client_proc)
+                    except runtime.OwnershipError:
+                        if _was_externally_stopped(root, receipt):
+                            external_stop = True
+                        elif process_tree._has_exited_without_reap(host_proc):
+                            first_exited_role = "host"
+                            first_rc = host_proc.wait(timeout=10)
+                        else:
+                            raise
+
+                if first_exited_role is None and not external_stop:
+                    client_reader = _start_bounded_log_pump(client_proc, client_prefix, client_buf, cf)
+                    while True:
+                        if receipt is not None:
+                            receipt = runtime.refresh(root, receipt)
+                            if _was_externally_stopped(root, receipt):
+                                external_stop = True
+                                break
+                        host_exited = process_tree._has_exited_without_reap(host_proc)
+                        client_exited = process_tree._has_exited_without_reap(client_proc)
+                        if host_exited:
+                            first_exited_role = "host"
+                            first_rc = host_proc.wait(timeout=10)
+                            if client_exited:
+                                other_exited_rc = client_proc.wait(timeout=10)
+                            break
+                        if client_exited:
+                            first_exited_role = "client"
+                            first_rc = client_proc.wait(timeout=10)
+                            if host_exited:
+                                other_exited_rc = host_proc.wait(timeout=10)
+                            break
+                        if timeout and time.monotonic() - start >= timeout:
+                            raise subprocess.TimeoutExpired(host_cmd, timeout)
+                        time.sleep(0.1)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            interrupted = error
+        finally:
+            if not external_stop and _was_externally_stopped(root, receipt):
+                external_stop = True
+            try:
+                if client_proc is not None:
+                    process_tree._stop_owned_process(client_proc, windows_job=client_job)
+                process_tree._stop_owned_process(host_proc, receipt=receipt, windows_job=host_job)
+                if receipt is not None:
+                    process_tree._stop_receipt_children(root, receipt)
+                if host_reader is not None:
+                    try:
+                        host_reader.join(timeout=5)
+                    except KeyboardInterrupt:
+                        if client_proc is not None:
+                            process_tree._force_kill_owned(client_proc, windows_job=client_job)
+                        process_tree._force_kill_owned(host_proc, receipt=receipt, windows_job=host_job)
+                        raise
+                if client_reader is not None:
+                    try:
+                        client_reader.join(timeout=5)
+                    except KeyboardInterrupt:
+                        if client_proc is not None:
+                            process_tree._force_kill_owned(client_proc, windows_job=client_job)
+                        process_tree._force_kill_owned(host_proc, receipt=receipt, windows_job=host_job)
+                        raise
+            finally:
+                try:
+                    if client_proc is not None and client_proc.stdout and (client_reader is None or not client_reader.is_alive()):
+                        try:
+                            client_proc.stdout.close()
+                        except (OSError, ValueError):
+                            pass
+                    if host_proc.stdout and (host_reader is None or not host_reader.is_alive()):
+                        try:
+                            host_proc.stdout.close()
+                        except (OSError, ValueError):
+                            pass
+                finally:
+                    try:
+                        if client_job is not None:
+                            client_job.close()
+                        if host_job is not None:
+                            host_job.close()
+                    finally:
+                        if receipt is not None:
+                            runtime.finished(root, receipt)
+
+    host_text = host_buf.text()
+    client_text = client_buf.text()
+    if interrupted:
+        if isinstance(interrupted, KeyboardInterrupt):
+            raise ToolError(f"{label} interrupted; both native processes were stopped.") from interrupted
+        raise ToolError(f"{label} timed out after {timeout}s. See {host_log} and {client_log}") from interrupted
+    if external_stop:
+        return host_text, client_text
+    if first_exited_role == "host" and first_rc:
+        raise ToolError(f"{label} host failed with exit {first_rc}. See {host_log}")
+    if first_exited_role == "client" and first_rc:
+        raise ToolError(f"{label} client failed with exit {first_rc}. See {client_log}")
+    if other_exited_rc:
+        peer = "client" if first_exited_role == "host" else "host"
+        peer_log = client_log if peer == "client" else host_log
+        raise ToolError(f"{label} {peer} failed with exit {other_exited_rc}. See {peer_log}")
+    if host_buf.saw_error:
+        raise ToolError(f"{label} host logged native errors. See {host_log}")
+    if client_buf.saw_error:
+        raise ToolError(f"{label} client logged native errors. See {client_log}")
     return host_text, client_text

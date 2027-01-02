@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 2.4.1 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, unified QA gates, declarative run-suite, parallel DAG check, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
+description: "Use gframework-game-tools 2.5.0 (zero-dependency Python 3.11+ installable wheel, declarative gft CLI, audio onset/variant gates, net-smoke --steam-mock, run --coop, Windows PE icon stamping, parallel DAG check, offline NuGet AI discovery & skill sync) and MSBuild build-version injection."
 packages:
   - "gframework-game-tools"
   - "GeWuYou.GFramework.Godot"
@@ -20,6 +20,8 @@ key_apis:
   - "gframework_game_tools.snapshot"
   - "gframework_game_tools.bake_ui_chrome"
   - "gframework_game_tools.audio_gate"
+  - "gframework_game_tools.audio_analysis"
+  - "gframework_game_tools.windows_pe_icon"
   - "gframework_game_tools.docs_gate"
   - "gframework_game_tools.export_hygiene_gate"
   - "gframework_game_tools.edition_strip"
@@ -31,19 +33,19 @@ difficulty: "intermediate"
 
 GFramework provides companion developer tooling that remains completely decoupled from your runtime C# dependencies:
 
-- **`tools/gframework-game-tools` (`2.4.1`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative `[suites.<name>]` test/simulation runners (`gft run-suite`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` / Windows `.ico` brand-icon hygiene (`gft check-export-hygiene`, `EXP001`–`EXP004`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio unified gates (`AUD001`–`AUD009`, `UIT001`–`UIT012`, `UIB001`–`UIB011`, `UIL001`–`UIL006`, `UIM001`–`UIM003`, `L10N201`–`L10N204`), and Conventional Commits auto-tagging.
+- **`tools/gframework-game-tools` (`2.5.0`)** — A zero-dependency Python 3.11+ installable wheel package with declarative `game_tools.toml` configuration and a unified `gft` CLI (while preserving all importable Python modules) covering cgroup-aware 3-phase parallel DAG `gft check --parallel` (`--fast`, `--only`, `--skip`), declarative `[suites.<name>]` test/simulation runners (`gft run-suite`), declarative TOML `extra_rules` hooks, pure-stdlib documentation hygiene (`gft check-docs`, `DOC001`–`DOC006`), export & GDPC `.pck` / Windows `.ico` brand-icon hygiene (`gft check-export-hygiene`, `EXP001`–`EXP004`), product-neutral Windows PE `.exe` icon stamping (`[export].windows_pe_icon` & `gft stamp-pe-icon`), offline NuGet API discovery (`gft api search/show`) and lockfile-offline AI sync (`gft ai sync --check --offline`), toolchain pinning, isolated Linux Xvfb UI audits (`gft audit`), dev probes (`gft dev-probe`), networking smoke (`gft net-smoke --steam-mock`), dual-window local co-op preview (`gft run --coop`), NUnit category runs (`gft test --category`), snapshot packaging (`gft snapshot`), AI editor bridge (`gft editor --ai`), font glyph checks (`gft check-font-glyphs`), multi-domain `.po` & UI/audio unified gates (`AUD001`–`AUD011`, `UIT001`–`UIT012`, `UIB001`–`UIB011`, `UIL001`–`UIL006`, `UIM001`–`UIM003`, `L10N201`–`L10N204`), and Conventional Commits auto-tagging.
 
-## GFramework Game Tools (`2.4.1`) {#game-tools}
+## GFramework Game Tools (`2.5.0`) {#game-tools}
 
-`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded through `2.4.1` with cgroup-aware parallel DAG checks, declarative `[suites.<name>]` / `gft run-suite`, unified audio/UI/l10n/brand-icon QA gates, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.4.1-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
+`tools/gframework-game-tools` requires only the **Python 3.11+ standard library** at runtime (zero mandatory third-party packages). Starting in `2.0.0` (and expanded through `2.5.0` with WAV attack onset latency & multi-variant spectral consistency gates, `gft net-smoke --steam-mock`, `gft run --coop`, product-neutral Windows PE `.exe` icon stamping, cgroup-aware parallel DAG checks, declarative `[suites.<name>]` / `gft run-suite`, unified audio/UI/l10n/brand-icon QA gates, declarative `extra_rules`, `check-docs`, `check-export-hygiene`, and full CLI command exposure), it ships as a standard wheel (`gframework_game_tools-2.5.0-py3-none-any.whl`) attached to every GFramework GitHub Release and drives routine game workflows from a repository-root `game_tools.toml` via the `gft` command—eliminating copy-pasted `dev.py` and `auto_tag.py` boilerplate across game repositories.
 
 ### Installation and quick start {#installation}
 
 ```mermaid
 flowchart LR
-    REL["GitHub Release (gframework_game_tools-2.4.1-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
+    REL["GitHub Release (gframework_game_tools-2.5.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools Package"]
     TOML["Game Repo game_tools.toml"] --> CLI
-    CLI --> WORKFLOW["api / ai sync / check --parallel / run-suite / check-docs / audit / export / auto-tag"]
+    CLI --> WORKFLOW["api / ai sync / check --parallel / run --coop / net-smoke --steam-mock / export / stamp-pe-icon"]
 ```
 
 Download the wheel and checksum file from a GFramework GitHub Release, or install directly from a local checkout:
@@ -51,7 +53,7 @@ Download the wheel and checksum file from a GFramework GitHub Release, or instal
 ```bash
 # Verify the wheel digest and install offline
 sha256sum -c gframework_game_tools.sha256
-python3 -m pip install --no-deps gframework_game_tools-2.4.1-py3-none-any.whl
+python3 -m pip install --no-deps gframework_game_tools-2.5.0-py3-none-any.whl
 
 # Or install in editable mode from this repository
 python3 -m pip install -e tools/gframework-game-tools
@@ -147,6 +149,11 @@ timeout = 60
 [export]
 default_output_dir = "artifacts/exports"
 presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
+# Optional product-neutral Windows PE .exe icon stamping hook (runs after win-* export)
+windows_pe_icon = "res://assets/brand/app.ico"
+windows_pe_icon_rcedit = "rcedit"
+windows_pe_icon_on_missing = "warn" # "warn" | "skip" | "error"
+windows_pe_icon_required_sizes = [16, 32, 48, 256]
 
 [suites.balance_soak]
 description = "Headless NUnit balance simulation suite (writes summary.md into BALANCE_REPORT_DIR)"
@@ -162,9 +169,21 @@ tag_prefix = "v"
 provider = "github"
 ```
 
-#### Unified v2.4.1 QA gate rules & declarative suites {#v240-gates}
+#### What's new in v2.5.0 {#v250-features}
 
-All `2.4.1` additions remain opt-in and preserve existing rule IDs with zero mandatory external Python packages:
+All `2.5.0` capabilities are pure Python 3.11+ stdlib, 100% opt-in, and preserve full backward compatibility with `2.4.x` configs and CLI commands:
+
+| Feature | Config / CLI | Highlights |
+| --- | --- | --- |
+| Audio Onset Latency (`AUD010`) | `[gates.audio]` `max_onset_ms`, `onset_threshold_ratio`, `onset_threshold_dbfs`, `onset_skip_patterns` | Detects sluggish leading silence before WAV attack onset in milliseconds (relative to peak or absolute dBFS floor) while skipping ambient/BGM globs cleanly. |
+| Variant Spectral Consistency (`AUD011`) | `[gates.audio]` `check_variant_consistency`, `max_variant_centroid_ratio`, `max_variant_band_l1`, `max_variant_rms_spread_db` | Groups multi-variant WAVs via manifest cue `variants`/`paths` or numbered filename stems (`*_01`/`*_02`/`*_v1`) and flags spectral centroid, 3-band energy L1, or RMS loudness outliers against sibling medians/pairs. |
+| Steam Loopback Mock Smoke | `gft net-smoke --steam-mock` (`--steam-mock-dir`, `--host-user`, `--client-user`, `--host-steam-id`, `--client-steam-id`) | Spawns paired headless host/client with canonical `SteamLaunchArguments` flags (`--steam-mock`, shared `--steam-mock-dir`, distinct Steam IDs & persona names) plus `GFRAMEWORK_STEAM_MOCK*` env vars—requiring zero live Steam client. |
+| Local Dual-Window Co-op Launch | `gft run --coop` (`--port`, `--steam-mock`, `--host-position`, `--client-position`, `--client-delay`, `--host-arg`, `--client-arg`) | Launches paired side-by-side host & client windows with isolated `.local/user-data-coop/{host,client}` directories, optional Steam loopback mock wiring, and coordinated process-tree shutdown when either window closes or crashes. |
+| Windows PE `.exe` Icon Stamping | `[export].windows_pe_icon*` & `gft stamp-pe-icon [--dry-run]` | Validates Windows PE (`MZ` + `PE\0\0`) binaries and multi-frame `.ico` assets, runs `rcedit` (auto-wrapping Windows `.exe` `rcedit` with `wine` on POSIX when present), and supports `--dry-run` plus `warn` / `skip` / `error` missing-tool policies. |
+
+#### Unified v2.4.x QA gate rules & declarative suites {#v240-gates}
+
+All `2.4.x` additions remain opt-in and preserve existing rule IDs with zero mandatory external Python packages:
 
 | Surface | New Rule IDs / Subcommand | Highlights |
 | --- | --- | --- |
@@ -207,13 +226,17 @@ gft smoke
 gft audit --resolution 1280x720
 gft dev-probe --script "wait 2; dump-state"
 gft net-smoke
+gft net-smoke --steam-mock
+gft run --coop --resolution 960x540 --steam-mock
 gft check --parallel
 gft check --parallel --test-filter "TestCategory!=Slow"
 gft check --fast --skip smoke
 gft check --release
 
-# Desktop export, export hygiene, export smoke, edition stripping, snapshot, and auto-tagging
+# Desktop export, Windows PE icon stamping, export hygiene, export smoke, edition stripping, snapshot, and auto-tagging
 gft export --preset linux-x64
+gft export --preset win-x64 --pe-icon res://assets/brand/app.ico
+gft stamp-pe-icon --exe artifacts/exports/win-x64/MyGame.exe --ico res://assets/brand/app.ico --dry-run --json
 gft check-export-hygiene --json
 gft export-smoke --artifact artifacts/exports/linux-x64/MyGame.x86_64
 gft edition-strip --out-dir artifacts/demo-stripped
@@ -245,18 +268,18 @@ gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/c
 
 ### Migrating from `vendor.py` and legacy compatibility {#vendoring}
 
-To migrate a repository from `1.7.0` or earlier vendored copies to `2.4.1`:
+To migrate a repository from `1.7.0` or earlier vendored copies to `2.5.0`:
 
-1. Install `gframework_game_tools-2.4.1-py3-none-any.whl` in local development and CI environments.
+1. Install `gframework_game_tools-2.5.0-py3-none-any.whl` in local development and CI environments.
 2. Add `game_tools.toml` at your game repository root, moving project paths, gate settings, export presets, and custom scripts into `[project]`, `[check]`, `[gates]`, `[[gates.extra]]`, `[suites.<name>]`, and `[export]`.
 3. Remove the vendored `scripts/gframework_game_tools/` copy and duplicated wrapper scripts, then switch CI and local commands to `gft check --parallel`, `gft run-suite`, `gft export`, and `gft auto-tag`.
 
-For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.4.1`:
+For offline repositories that have not yet switched to wheel installation, the legacy `vendor.py` helper remains available with `--version 2.5.0`:
 
 ```bash
 # Legacy compatibility: sync or verify a vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 2.4.1
-python3 vendor.py /path/to/game/scripts --version 2.4.1 --check
+python3 vendor.py /path/to/game/scripts --version 2.5.0
+python3 vendor.py /path/to/game/scripts --version 2.5.0 --check
 ```
 
 When modifying shared code inside `tools/gframework-game-tools`, run its full unit test suite before releasing:
@@ -270,7 +293,7 @@ python3 -m unittest discover -p "test_*.py" -v
 Do not patch toolkit source files directly inside downstream game repositories; if you still rely on `vendor.py`, `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`2.4.1`) {#modules}
+### Included modules (`2.5.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
@@ -284,12 +307,13 @@ Do not patch toolkit source files directly inside downstream game repositories; 
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch`, `run_parallel_tasks`, `execute_check_steps` · Locked NuGet restore profiles, build/test commands, concurrent static checks, and isolated Linux Xvfb capture | Use `run_isolated_capture` for reproducible headless captures and `execute_check_steps(..., parallel=True)` to run independent check steps concurrently. |
 | `runtime` | Checkout-scoped native process receipt, explicit task binding (`bind`), subreaper supervision, status inspection, and safe stop/destroy | Prevents orphaned game processes and fails fast when a task-managed checkout is accessed with a missing or mismatched `PREVIEW_TASK_ID`. |
 | `export` | Temporary PE version stamping for `export_presets.cfg`, custom preset name + separate `runtime_id` support, `verify_export_layout`, and export opening smoke runner | Stamps release/snapshot versions cleanly during export and validates `.pck` plus required runtime sibling files. |
+| `windows_pe_icon` | Product-neutral Windows PE `.exe` header validation, multi-frame `.ico` validation, `rcedit` stamping (with POSIX `wine` wrapping), `--dry-run`, and `[export].windows_pe_icon*` post-export hook | Exposed as `gft stamp-pe-icon` and integrated into `gft export` for Windows `.exe` presets with `warn` / `skip` / `error` missing-tool behavior. |
 | `quality` | File-size governance scanning (including `--no-baseline` strict mode, excluded prefixes, and allowlists), baseline monotonicity checks, and exemption parsing | Complements `GeWuYou.GFramework.Analyzers`; new repositories can enable `no_baseline = true` to enforce default ceilings with zero baseline file. |
 | `release` | Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator | Supports configurable `tag_prefix` and `pre_1_0` rules for CI tags and export stamping. |
 | `snapshot`, `snapshot_gitea`, `snapshot_release` | Windows x64 bundle verification, zip packaging, Gitea V4 Actions Artifact upload/pruning, and immutable tag/release publishing | Expose the shared `snapshot_cli_main` entrypoint from your game's release script. |
 | `ai_editor` | Optional pinned Godot AI add-on setup, checkout-local editor settings, and verified MCP bridge | Keeps AI editor tooling isolated per worktree instead of mutating global user editor settings. |
 | `audit` | Isolated Xvfb UI readability audit runner, `UiAuditManifest` v1 verification, and Markdown report generation | Validates UI readability, clipping, and layout captures automatically during headless runs. |
-| `test_runners` | NUnit `Category=` / custom `--filter` suite runner (backing `[suites.<name>]` and `gft run-suite`) and dual-process headless networking smoke helper | Coordinates TRX-verified balance/fuzz/targeted suites and server + client headless multiplayer smoke runs. |
+| `test_runners` | NUnit `Category=` / custom `--filter` suite runner (`gft run-suite`), dual-process headless networking smoke (`gft net-smoke [--steam-mock]`), and interactive dual-window co-op session runner (`gft run --coop`) | Coordinates TRX-verified suites, Steam loopback mock headless smoke runs, and side-by-side local co-op previews with coordinated process-tree shutdown. |
 | `po_codec` | Pure-Python GNU gettext `.po` parser, canonical UTF-8 serializer, `.NET` composite format validator, and Han character detector | Validates `{0}` / `{1:N0}` placeholder integrity across translations without external gettext binaries. |
 | `localization` | Multi-domain `.po` catalog manifest loader, cross-file deduplication, locale/domain/placeholder parity checks, canonical `Ordinal` sorting, flat-to-split migration, and `project.godot` `locale/translations` sync | Keeps Godot `.po` localization catalogs deterministic and free of merge conflicts or missing keys. |
 | `font_glyph_check` | Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and bundled font stack glyph coverage checker | Catches missing glyphs and disallowed emoji across `.po` files and extra rule strings in CI without native font libraries. |
@@ -301,7 +325,7 @@ Do not patch toolkit source files directly inside downstream game repositories; 
 | `ui_chrome_gate` | Static and `png_io`-backed UI border/chrome craft gate (`UIB001`–`UIB011`) | Verifies 9-slice margins, transparent outer borders, button-state parity, 4-edge visibility/symmetry/ornament clearance, `StyleBoxFlat` border floor, `.png.import` mipmaps, and ScrollContainer clipping. |
 | `bake_ui_chrome` | Deterministic 4× supersampled procedural 9-slice UI chrome baker | Generates anti-aliased rounded 9-slice PNGs and margin manifests with stdlib only, passing `ui_chrome_gate` out of the box. |
 | `ui_layout_guards` | Static `.tscn`/C# UI layout & modal-input regression guards (`UIL001`–`UIL006`, `UIM001`–`UIM003`) | Flags oversized min sizes, unwrapped labels, nested `ScrollContainer`s, C# layout thrash, scroll inner right-padding, raw `CreateTween()`, and modal/ESC input guards with `ui-layout:ignore`. |
-| `audio_gate` | Pure-stdlib WAV/OGG/MP3 acoustic, FFT spectral, SHA-256 ledger, opt-in `ffmpeg` EBU R128 LUFS, and `AudioCueCatalog` manifest gate (`AUD001`–`AUD009`) | Validates sample rate, channels, duration, clipping, silence floor, DC offset, Radix-2 FFT spectral centroid/narrowband/tail-click/loop-seam, SHA-256 ledger, opt-in LUFS/True Peak, and cross-section manifest orphans. |
+| `audio_gate`, `audio_analysis` | Pure-stdlib WAV/OGG/MP3 acoustic, FFT spectral, onset latency (`AUD010`), multi-variant spectral/loudness consistency (`AUD011`), SHA-256 ledger, opt-in `ffmpeg` EBU R128 LUFS, and `AudioCueCatalog` manifest gate (`AUD001`–`AUD011`) | Validates sample rate, channels, duration, clipping, silence floor, DC offset, Radix-2 FFT spectral centroid/narrowband/tail-click/loop-seam, leading-silence onset latency, manifest/stem variant consistency, SHA-256 ledger, opt-in LUFS/True Peak, and cross-section manifest orphans. |
 | `edition_strip` | Policy-free build-time allowlist stripper for JSON, plain `msgid`/`msgstr` `.po`, and Godot 4 GDPC v2/v3/v4 `.pck` archives | Enforces contained relative paths so outputs never overwrite sources, and rejects unsupported `msgctxt`/`msgid_plural` or kept `fuzzy` `.po` entries rather than silently dropping markers or translations. |
 
 ## MSBuild Build Version Injection (`BuildVersionInfo`) {#build-version-info}

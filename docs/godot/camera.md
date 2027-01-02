@@ -80,13 +80,16 @@ public partial class BattleMapHost : Node2D
 | Expand map bounds dynamically | `UpdateWorldBounds(newBounds)` | Updates bounds and minimum zoom without resetting the player's current view. |
 | Cinematic focus / snap home | `SmoothPanToWorld(pos, duration)` / `SmoothMoveAndZoom(pos, zoom, duration)` / `CenterAtWorld(pos, edgePanCooldownSeconds)` | Smooth tweens automatically `CancelSmoothPan()` when the player takes over; instant jumps can supply a post-jump edge-pan cooldown to prevent immediate drift. |
 | Read-only diagnostic/test probes | `PanSpeedScale`, `ZoomSpeedScale`, `IsInputBlocked`, `IsDragging`, `EdgePanCooldownRemaining`, `HasSmoothPanTween` | Inspect live camera state cleanly from debug panels or automated tests. |
-| Lock camera behind modals/cutscenes | `SetInputBlocked(true)` | Immediately blocks input and clears any active drag or edge-pan ramp. |
+| Lock camera behind modals/cutscenes | `SetInputBlocked(true)` / `CancelDrag()` | Blocks input or explicitly clears an in-flight middle/right drag and edge-pan hold without locking all controls. |
+| Optional target follow | `SetFollowTarget(node, offset)` / `SetFollowWorldPosition(pos, offset)` / `ClearFollowTarget()` | Exponentially tracks a node or ECS world coordinate with configurable `FollowSmoothSpeed`, `FollowDeadzonePx`, and `CancelFollowOnManualPan`. |
+| Compensate docked HUD sidebars | `SetHudMargins(l, t, r, b)` / `CenterAtWorldWithHudCompensation(pos)` / `SmoothPanToWorldWithHudCompensation(pos)` | Centers focused targets in the unobstructed viewport and expands bounds clamping by `margin / zoom`. |
+| Headless test coordinate injection | `SetHeadlessCoordinateOverride(viewportSize, mousePos)` / `ClearHeadlessCoordinateOverride()` | Supplies deterministic viewport size and cursor coordinates for `--headless` edge-pan and zoom checks. |
 | Prevent HUD bleed-through | `EdgePanSuppressed = true` and `Options.IgnoreWheelOverGui = true` | Suppresses edge scrolling over HUD panels and blocks wheel zoom over interactive controls. |
 | Player sensitivity sliders | `SetSpeedScales(panScale, zoomScale)` | Clamped safely to `[0.5, 2.0]`. |
 | Culling / minimap viewport rect | `GetVisibleWorldRect()` | Returns the currently visible world-space rectangle at the active zoom. |
 
 ::: tip Pure C# testable math helpers
-`GodotTopDownCamera2D` exposes its four core geometric calculations as pure static methods—`ComputeCursorAnchoredZoomPosition`, `ComputeMinZoomForExtent`, `ClampPosition`, and `ComputeEdgePanVector`—so you can lock down edge cases in engine-free unit tests.
+`GodotTopDownCamera2D` exposes its core geometric calculations as pure static methods—`ComputeCursorAnchoredZoomPosition`, `ComputeMinZoomForExtent`, `ClampPosition`, `ClampPositionWithHudMargins`, `ComputeHudCompensatedCameraPosition`, `StepFollowPosition`, `ComputeEdgePanVector`, and `StepDeterministicFrameWithFollowAndHud`—so you can lock down edge cases in engine-free unit tests.
 :::
 
 ## Squared-trauma camera shake (`CameraTraumaController`) {#camera-trauma}
@@ -183,7 +186,7 @@ public sealed class BattleCameraFeelBridge
 }
 ```
 
-Under heavy combat density, `CombatFeelCoordinator` also uses its internal `FeedbackDensityGovernor` to attenuate each incoming trauma burst (`densityScale` in `[0.25, 1.0]`) so sustained brawls never turn unreadable.
+Under heavy combat density, `CombatFeelCoordinator` also uses its internal `FeedbackDensityGovernor` to attenuate each incoming trauma burst (`densityScale` in `[0.25, 1.0]` by default, or customized via `DensityAttenuationCurve`) so sustained brawls never turn unreadable. For crisp zero-frame directional hit pushes alongside trauma shake, call `RequestImmediateKick(dirX, dirY, displacementPixels)` to inject an instant pixel kick that decays smoothly without overshoot.
 
 ## Common pitfalls {#pitfalls}
 

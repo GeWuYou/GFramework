@@ -18,7 +18,7 @@ GFramework 文档站在每次构建时，直接从 Markdown 源码与可编译�
 - `ai/capability-map.json`：机器可读能力地图与 `generatedSymbols` 源生成符号索引（CI 自动对照编译期 Release 元数据校验 `capabilities` 的 `entryTypes`，并校验 `generatedSymbols` 的包名与技能引用），记录精确的 `packageId`、`entryTypes`、源生成符号/特性（`AudioBuses`、`InputActions`、`LocalizationKeys.RawKeyPattern`、`[SceneTree]`、`[GetNode]`、`[BindNodeSignal]`）、无头单测逃生舱、`neverHandRoll` 禁止手搓清单与可选包 `whenNotToUse` 边界。
 - `skills/gframework-*/SKILL.md`：符合 `agentskills.io` 规范的消费端技能包，覆盖 Godot 运行时与 UI、存档与持久化、无引擎玩法确定性以及源码生成器与静态分析器。
 
-搭配 `gframework-game-tools 2.4.1`（`gft` CLI），AI 助手可完全离线查询当前项目锁定的精确 API 签名，而不再凭记忆手搓框架已有能力：
+搭配 `gframework-game-tools 2.5.0`（`gft` CLI），AI 助手可完全离线查询当前项目锁定的精确 API 签名，而不再凭记忆手搓框架已有能力：
 
 ```bash
 # 1. 离线检索已安装包能力、源生成符号与 XML 文档（自动处理 git pull 后过期的 project.assets.json）
