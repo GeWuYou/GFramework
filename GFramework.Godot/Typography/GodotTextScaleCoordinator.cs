@@ -394,9 +394,9 @@ public static class GodotTextScaleCoordinator
     /// <summary>获取全局基准字号追踪使用的当前缩放系数（默认 <c>1.0</c>，随 <see cref="SetGlobalScaleFactor" /> 与协调器档位同步更新）。</summary>
     public static float GlobalScaleFactor => GlobalBaseSizeRegistry.ScaleFactor;
 
-    /// <summary>获取通过静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 追踪的当前存活控件数量。</summary>
+    /// <summary>获取通过静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 追踪的当前存活控件数量（自动排除已释放与已排队销毁节点）。</summary>
     public static int TrackedBaseSizeControlCount =>
-        GlobalBaseSizeRegistry.GetTrackedCount(isAlive: null);
+        GlobalBaseSizeRegistry.GetTrackedCount(IsLiveControl);
 
     /// <summary>获取默认同步 <c>title_font</c> / <c>title_font_size</c> 的主题控件类型名称字符串列表（纯托管可测）。</summary>
     public static IReadOnlyList<string> DefaultWindowTitleTypes => DefaultWindowTitleThemeTypeNames;
@@ -467,12 +467,67 @@ public static class GodotTextScaleCoordinator
     private static bool IsLiveControl(Control control) =>
         GodotObject.IsInstanceValid(control) && !control.IsQueuedForDeletion();
 
-    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    /// <summary>
+    ///     按 <see cref="DecideLabelSettingsAction" /> 对附带 <c>LabelSettings</c> 资源的控件执行隔离克隆一次并更新字号（纯托管可测试辅助），
+    ///     确保静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 与实例协调器一致支持 <see cref="LabelSettings" /> 且不污染共享资源。
+    /// </summary>
+    /// <typeparam name="TControl">控件引用类型。</typeparam>
+    /// <typeparam name="TSettings">设置资源引用类型。</typeparam>
+    /// <param name="registry">弱引用基准字号注册表。</param>
+    /// <param name="control">目标控件。</param>
+    /// <param name="existingSettings">控件当前挂载的设置资源；为空时无操作。</param>
+    /// <param name="cloneSettings">深拷贝或复制共享设置资源的委托。</param>
+    /// <param name="assignSettings">将克隆副本回写至控件属性的委托。</param>
+    /// <param name="setFontSize">向目标设置资源写入最新像素字号的委托。</param>
+    /// <param name="fontSize">缩放后的目标像素字号。</param>
+    internal static void ApplyScaledSettings<TControl, TSettings>(
+        WeakBaseSizeRegistry<TControl> registry,
+        TControl control,
+        TSettings? existingSettings,
+        Func<TSettings, TSettings?> cloneSettings,
+        Action<TSettings> assignSettings,
+        Action<TSettings, int> setFontSize,
+        int fontSize)
+        where TControl : class
+        where TSettings : class
+    {
+        if (existingSettings is null)
+        {
+            return;
+        }
+
+        var isOwned = registry.IsOwnedSettings(control, existingSettings);
+        var action = DecideLabelSettingsAction(hasLabelSettings: true, isOwned);
+        var target = existingSettings;
+        if (action == GodotLabelSettingsAction.CloneAndMutate &&
+            cloneSettings(existingSettings) is { } cloned)
+        {
+            assignSettings(cloned);
+            registry.SetOwnedSettings(control, cloned);
+            target = cloned;
+        }
+
+        setFontSize(target, fontSize);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides and LabelSettings.")]
     private static void ApplyControlScaledFontSize(Control control, int fontSize)
     {
         if (!IsLiveControl(control))
         {
             return;
+        }
+
+        if (control is Label { LabelSettings: { } existingSettings } label)
+        {
+            ApplyScaledSettings(
+                GlobalBaseSizeRegistry,
+                label,
+                existingSettings,
+                static settings => settings.Duplicate() as LabelSettings,
+                cloned => label.LabelSettings = cloned,
+                static (settings, size) => settings.FontSize = size,
+                fontSize);
         }
 
         control.AddThemeFontSizeOverride(GlobalFontSizeKeys.FontSizeName, fontSize);

@@ -246,12 +246,27 @@ public static partial class GodotUiReadabilityProbe
                 continue;
             }
 
-            var fontSize = label.GetThemeFontSize("font_size");
-            var lineSpacing = label.GetThemeConstant("line_spacing");
+            var settings = label.LabelSettings;
+            var effectiveFontSize = settings is { FontSize: > 0 }
+                ? settings.FontSize
+                : label.GetThemeFontSize("font_size");
+            var effectiveFont = settings?.Font ?? label.GetThemeFont("font");
+            var fontHeight = effectiveFont is not null && effectiveFontSize > 0
+                ? effectiveFont.GetHeight(effectiveFontSize)
+                : 0f;
+            var measuredLineHeight = label.GetLineHeight();
+            var effectiveLineSpacing = settings is not null
+                ? settings.LineSpacing
+                : label.GetThemeConstant("line_spacing");
+            var effectiveLineHeight = UiReadabilityAnalyzer.ComputeEffectiveLineHeight(
+                effectiveFontSize,
+                measuredLineHeight,
+                fontHeight,
+                effectiveLineSpacing);
             var issue = UiReadabilityAnalyzer.CheckLineHeightRatio(
                 GetControlNodePath(label),
-                fontSize,
-                fontSize + lineSpacing,
+                effectiveFontSize,
+                effectiveLineHeight,
                 minLineHeightRatio);
             if (issue is not null)
             {

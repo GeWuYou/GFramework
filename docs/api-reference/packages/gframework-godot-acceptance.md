@@ -509,8 +509,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, ModalTightnessAuditOptions? options)` | — |
-| Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> InspectWithOptions(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | — |
 | Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
 
 ### `ModalTightnessAuditOptions` {#type-gframework-godot-acceptance-modaltightnessauditoptions}
@@ -641,8 +641,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBoxWithOptions(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | — |
@@ -699,6 +699,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `double ComputeContrastRatio(double luminanceA, double luminanceB)` | — |
 | Method | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | — |
 | Method | `double ComputeRelativeLuminance(Color color)` | — |
+| Method | `float ComputeEffectiveLineHeight(int effectiveFontSizePx, float measuredLineHeightPx, float fontHeightPx, float lineSpacingPx)` | — |
 | Method | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | — |
 | Method | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(string nodePath, Rect2 popoverRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, FloatingPopoverGeometryOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> CheckCollapsedWrappedLabel(string nodePath, string? text, Vector2 actualSize, float requiredContentHeight, int fontSizePx, bool isAutowrapped, bool isScrollable, float minWrappedWidthPx, float verticalClipTolerancePx)` | — |

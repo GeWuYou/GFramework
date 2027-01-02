@@ -104,7 +104,7 @@ var prompt = labelCache.SubstituteActionTokens(
 | `GodotKeyFormatting` | `GFramework.Godot.Input` | Pure managed | Compact keycap, chord, and mouse formatting (`FormatKey`, `FormatKeyCombo`, `FormatMouseButton`) and modifier/system-key checks. |
 | `GodotImeKeyHelper` | `GFramework.Godot.Input` | Pure managed | Detects IME composition key events so shortcuts do not misfire during text input. |
 | `GodotInputActionLabelCache` | `GFramework.Godot.Input` | Pure managed | Caches formatted primary action labels and invalidates automatically on `BindingsChanged`. |
-| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot main thread (live `InputMap`) / Pure managed (store) | Bridges `InputMap` / `IInputBindingStore` and device trackers to `InputPromptTokenExpander` across keyboard, Xbox, PlayStation, and Nintendo styles. |
+| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot main thread (live `InputMap` / `GodotInputBindingStore`) / Pure managed (in-memory `InputBindingStore`) | Bridges `InputMap`, `GodotInputBindingStore`, or `IInputBindingStore` and device trackers to `InputPromptTokenExpander` across keyboard, Xbox, PlayStation, and Nintendo styles. |
 
 ## Next Steps
 

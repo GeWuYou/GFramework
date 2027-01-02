@@ -501,34 +501,25 @@ public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null
 
     /// <summary>
     ///     判定副标题标签列容器是否应回退写入内联 <c>separation=2</c> 常量覆写（纯托管可测试辅助）：
-    ///     当配置了标签列容器变体或副标题主题变体时跳过内联覆写，交由项目主题变体统一控制间距。
+    ///     仅当配置了标签列容器变体（<see cref="SettingsRowFactoryOptions.LabelColumnVariation" /> 或
+    ///     <see cref="SettingsRowFactoryOptions.LabelColumnVariationName" />）时跳过内联覆写，
+    ///     保持仅配置 <see cref="SettingsRowFactoryOptions.SubtitleLabelVariation" /> 时的 v5.x 布局兼容。
     /// </summary>
     /// <param name="labelColumnVariation">标签列容器字符串变体名称。</param>
     /// <param name="hasLabelColumnVariationName">是否配置了非空标签列容器 <see cref="StringName" /> 变体。</param>
-    /// <param name="subtitleLabelVariation">副标题标签字符串变体名称。</param>
-    /// <param name="hasSubtitleLabelVariationName">是否配置了非空副标题标签 <see cref="StringName" /> 变体。</param>
-    /// <returns>均未配置主题变体、需要应用默认内联 <c>separation=2</c> 时返回 <see langword="true" />。</returns>
+    /// <returns>未配置标签列容器变体、需要应用默认内联 <c>separation=2</c> 时返回 <see langword="true" />。</returns>
     internal static bool ShouldApplyInlineSubtitleSeparation(
         string? labelColumnVariation,
-        bool hasLabelColumnVariationName,
-        string? subtitleLabelVariation,
-        bool hasSubtitleLabelVariationName) =>
+        bool hasLabelColumnVariationName) =>
         !hasLabelColumnVariationName &&
-        string.IsNullOrWhiteSpace(labelColumnVariation) &&
-        !hasSubtitleLabelVariationName &&
-        string.IsNullOrWhiteSpace(subtitleLabelVariation);
+        string.IsNullOrWhiteSpace(labelColumnVariation);
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme properties.")]
     private void ApplyLabelColumnStyle(VBoxContainer labelColumn)
     {
         var hasColumnName = HasNonEmptyStringName(_options.LabelColumnVariationName);
-        var hasSubtitleName = HasNonEmptyStringName(_options.SubtitleLabelVariationName);
         ApplyThemeVariation(labelColumn, _options.LabelColumnVariation, _options.LabelColumnVariationName);
-        if (ShouldApplyInlineSubtitleSeparation(
-                _options.LabelColumnVariation,
-                hasColumnName,
-                _options.SubtitleLabelVariation,
-                hasSubtitleName))
+        if (ShouldApplyInlineSubtitleSeparation(_options.LabelColumnVariation, hasColumnName))
         {
             labelColumn.AddThemeConstantOverride("separation", 2);
         }

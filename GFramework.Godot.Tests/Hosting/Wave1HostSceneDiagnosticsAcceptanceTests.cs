@@ -49,6 +49,9 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
 
         var late = new TrackingDisposable("late", order);
         _ = tracker.Register(late, static d => d.Dispose(), errors.Add);
+        // 停机后重复登记已释放对象与晚到对象均应按引用去重，不重复释放。
+        _ = tracker.Register(first, static d => d.Dispose(), errors.Add);
+        _ = tracker.Register(late, static d => d.Dispose(), errors.Add);
 
         Assert.Multiple(() =>
         {
@@ -61,6 +64,60 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             Assert.That(order, Is.EqualTo((string[])["third", "second", "first", "late"]));
             Assert.That(errors, Has.Count.EqualTo(1));
             Assert.That(errors[0].Message, Does.Contain("second"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotGameHost.RunShutdownCoreAsync" /> 在释放自有资源前先向宿主生命周期报告停机异常，
+    ///     确保登记为自有资源的 <see cref="GodotDiagnosticsRuntime" /> 正确记录崩溃且不误标正常退出。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task GodotGameHost_RunShutdownCoreAsync_Should_ReportShutdownFailureBeforeReleasingDiagnosticsRuntime()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+        var tracker = new HostOwnedResourceTracker();
+        var crashReports = new List<string>();
+        var cleanShutdownCalls = 0;
+        var subscriptionsDetached = false;
+
+        var provider = new RecordingLoggerProvider();
+        var runtime = tracker.Register(
+            new GodotDiagnosticsRuntime(
+                new GodotDiagnosticsRuntimeOptions
+                {
+                    AttachGlobalCrashHandlers = false,
+                    AttachGodotLogProvider = true,
+                    MarkCleanShutdownOnDispose = true,
+                },
+                coordinator: null,
+                loggerFactory: null,
+                godotLogProviderOverride: provider,
+                configureLoggingOverride: null,
+                overlayPresenterOverride: static (_, _) => { },
+                writeCrashReportOverride: (ex, ctx) => crashReports.Add($"{ctx}:{ex.Message}"),
+                markCleanShutdownOverride: () => cleanShutdownCalls++),
+            static d => d.Dispose());
+        _ = runtime.AttachHostLifecycle(lifecycle);
+
+        await GodotGameHost.RunShutdownCoreAsync(
+            lifecycle,
+            static () => Task.FromException(new InvalidOperationException("shutdown-boom")),
+            static () => Task.CompletedTask,
+            () => tracker.ReleaseAll(),
+            () => subscriptionsDetached = true).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.ExitCode, Is.EqualTo(1));
+            Assert.That(lifecycle.HasFailed, Is.True);
+            Assert.That(runtime.HasObservedFailure, Is.True);
+            Assert.That(runtime.IsDisposed, Is.True);
+            Assert.That(subscriptionsDetached, Is.True);
+            Assert.That(crashReports, Has.Count.EqualTo(1));
+            Assert.That(crashReports[0], Does.Contain("shutdown-boom"));
+            Assert.That(cleanShutdownCalls, Is.Zero);
         });
     }
 
@@ -139,6 +196,7 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             Assert.That(GodotFadeTransitionCurtain.ComputeEffectiveAlpha(2.0f, 0.6f), Is.EqualTo(0.6f).Within(0.0001f));
             Assert.That(GodotFadeTransitionCurtain.ComputeEffectiveAlpha(float.NaN, 1.0f), Is.Zero);
             Assert.That(GodotFadeTransitionCurtain.ComputeEffectiveAlpha(1.0f, float.NaN), Is.EqualTo(1.0f));
+            Assert.That(GodotFadeTransitionCurtain.ComputeBackdropModulate(1.0f, 0.5f).A, Is.EqualTo(0.5f).Within(0.0001f));
 
             Assert.That(GodotFadeTransitionCurtain.NormalizeOverlayLayer(110), Is.EqualTo(110));
             Assert.That(GodotFadeTransitionCurtain.NormalizeOverlayLayer(999), Is.EqualTo(128));
@@ -208,6 +266,53 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
         await Assert.ThrowsAsync<ArgumentException>(() =>
             registry.RegisterGodotSceneAsync("arena", "res://scenes/arena.tscn", loader)).ConfigureAwait(false);
         Assert.That(backend.RequestCount, Is.EqualTo(requestsBeforeDuplicate));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotSceneRegistry" /> 复用默认加载器实例，且完成通知进度回调抛异常时已提交的注册不会失败。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task GodotSceneRegistry_RegisterGodotSceneAsync_Should_ReuseDefaultLoaderAndIsolateCompletionProgressErrors()
+    {
+        var registry = new GodotSceneRegistry();
+        var otherRegistry = new GodotSceneRegistry();
+        var defaultLoaderA = registry.GetOrCreateDefaultLoader();
+        var defaultLoaderB = registry.GetOrCreateDefaultLoader();
+        var otherDefaultLoader = otherRegistry.GetOrCreateDefaultLoader();
+
+        var sceneShell = CreateManagedSceneShell();
+        var backend = new FakeThreadedLoaderBackend([(GodotThreadedLoadStatus.Loaded, 1.0f)], sceneShell);
+        var loader = new GodotThreadedResourceLoader(
+            backend,
+            delayAsync: static (_, _) => Task.CompletedTask,
+            pollInterval: TimeSpan.FromMilliseconds(1));
+
+        var observedErrors = new List<(string Message, Exception Ex)>();
+        registry.CompletionProgressErrorObserver = (msg, ex) => observedErrors.Add((msg, ex));
+        var throwingProgress = new InlineProgress<ISceneLoadingProgress>(report =>
+        {
+            if (report.IsCompleted)
+            {
+                throw new InvalidOperationException("progress-listener-failed");
+            }
+        });
+
+        var result = await registry.RegisterGodotSceneAsync(
+            "boss",
+            "res://scenes/boss.tscn",
+            loader,
+            progress: throwingProgress).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(defaultLoaderB, Is.SameAs(defaultLoaderA));
+            Assert.That(otherDefaultLoader, Is.Not.SameAs(defaultLoaderA));
+            Assert.That(result, Is.SameAs(registry));
+            Assert.That(registry.Get("boss"), Is.SameAs(sceneShell));
+            Assert.That(observedErrors, Has.Count.EqualTo(1));
+            Assert.That(observedErrors[0].Ex.Message, Is.EqualTo("progress-listener-failed"));
+        });
     }
 
     /// <summary>
@@ -311,6 +416,54 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotDiagnosticsRuntime" /> 为实现 <see cref="ISupportExternalScope" /> 的附加日志提供器转发作用域，
+    ///     并在并发故障上报与释放竞态下互斥保证崩溃会话不会被同时标记为正常退出。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task GodotDiagnosticsRuntime_Should_ForwardExternalScopesAndPreventCrashCleanShutdownRace()
+    {
+        var scopedProvider = new ScopedRecordingLoggerProvider();
+        var crashCount = 0;
+        var cleanCount = 0;
+
+        using (var runtime = new GodotDiagnosticsRuntime(
+            new GodotDiagnosticsRuntimeOptions
+            {
+                AttachGlobalCrashHandlers = false,
+                AttachGodotLogProvider = false,
+                AdditionalLoggerProviders = [scopedProvider],
+                MarkCleanShutdownOnDispose = true,
+            },
+            coordinator: null,
+            loggerFactory: null,
+            godotLogProviderOverride: null,
+            configureLoggingOverride: null,
+            overlayPresenterOverride: static (_, _) => { },
+            writeCrashReportOverride: (_, _) => Interlocked.Increment(ref crashCount),
+            markCleanShutdownOverride: () => Interlocked.Increment(ref cleanCount)))
+        {
+            var logger = runtime.CreateLogger("ScopedCategory");
+            using (logger.BeginScope("ScopeToken-42"))
+            {
+                logger.LogInformation("Scoped entry");
+            }
+
+            var reportTask = Task.Run(() => runtime.ReportFailure(new InvalidOperationException("race-crash"), "Race"));
+            var disposeTask = Task.Run(runtime.Dispose);
+            await Task.WhenAll(reportTask, disposeTask).ConfigureAwait(false);
+            runtime.MarkCleanShutdown();
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scopedProvider.DisposedCount, Is.Zero);
+            Assert.That(scopedProvider.Entries, Has.Some.Contains("[ScopeToken-42] Scoped entry"));
+            Assert.That(crashCount + cleanCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="GodotAcceptance" /> 增强：拒绝空白参数值、校验互斥参数组（Spec 声明与显式组）以及非抛异常 <c>TryParse</c>。
     /// </summary>
     [Test]
@@ -318,7 +471,11 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
     {
         var specs = CreateAcceptanceTestSpecs();
         var nullParsed = GodotAcceptance.TryParse(null, out var nullAcceptance, out var nullValidation);
+        var emptyParsed = GodotAcceptance.TryParse([], out var emptyAcceptance, out var emptyValidation);
         var blankParsed = GodotAcceptance.TryParse(["--capture", "   "], specs, out var blankAcceptance, out var blankValidation);
+        var adHocBlankAcceptance = new GodotAcceptance(["--tag", ""]);
+        var adHocBlankValidation = adHocBlankAcceptance.ValidateArguments(
+            [new AcceptanceFlagSpec("--tag", RequiresValue: true) { AllowBlankValue = true }]);
         var allowEmptyParsed = GodotAcceptance.TryParse(["--allow-empty-tag", ""], specs, out var allowEmptyAcceptance, out var allowEmptyValidation);
         var exclusiveParsed = GodotAcceptance.TryParse(["--smoke", "--capture", "frame.png"], specs, out var exclusiveAcceptance, out var exclusiveValidation);
         var explicitGroupParsed = GodotAcceptance.TryParse(
@@ -334,10 +491,15 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             Assert.That(nullParsed, Is.False);
             Assert.That(nullAcceptance, Is.Null);
             Assert.That(nullValidation.IsValid, Is.False);
+            Assert.That(emptyParsed, Is.True);
+            Assert.That(emptyAcceptance, Is.Not.Null);
+            Assert.That(emptyValidation.IsValid, Is.True);
             Assert.That(blankParsed, Is.False);
             Assert.That(blankAcceptance, Is.Null);
             Assert.That(blankValidation.Errors, Has.Some.Contains("non-blank"));
             Assert.That(new GodotAcceptance(["--capture", "   "]).Value("--capture"), Is.Null);
+            Assert.That(adHocBlankValidation.IsValid, Is.True);
+            Assert.That(adHocBlankAcceptance.Value("--tag"), Is.EqualTo(string.Empty));
             Assert.That(allowEmptyParsed, Is.True);
             Assert.That(allowEmptyValidation.IsValid, Is.True);
             Assert.That(allowEmptyAcceptance?.Value("--allow-empty-tag"), Is.EqualTo(string.Empty));
@@ -370,7 +532,7 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             viewport,
             ModalTightnessAuditOptions.CreateStrict());
         var borderStrict = UiBorderAuditOptions.CreateStrict();
-        var borderIssues = UiBorderAuditProbe.EvaluateBorderBox(
+        var borderIssues = UiBorderAuditProbe.EvaluateBorderBoxWithOptions(
             "/Root/Card",
             new Rect2(10, 10, 40, 20),
             new UiBoxMargins(2, 2, 2, 2),
@@ -378,6 +540,12 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             borderStrict,
             cornerRadii: new UiBoxMargins(14, 14, 14, 14),
             focusDrawsCenter: true);
+        // 回归验证：原有 5 参位置 null 调用 EvaluateBorderBox 与 Inspect 不会产生重载二义性。
+#pragma warning disable MA0003
+        var legacyBorderNullCall = UiBorderAuditProbe.EvaluateBorderBox("/Root/LegacyCard", new Rect2(10, 10, 120, 48), new UiBoxMargins(1, 1, 1, 1), new UiBoxMargins(8, 6, 8, 6), null);
+#pragma warning restore MA0003
+        Func<Control, Viewport?, float, float, IReadOnlyList<UiReadabilityIssue>> legacyInspectRef = ModalTightnessAudit.Inspect;
+        Func<Control, ModalTightnessAuditOptions?, Viewport?, IReadOnlyList<UiReadabilityIssue>> optionsInspectRef = ModalTightnessAudit.InspectWithOptions;
         var borderOverlapIssues = UiBorderAuditProbe.EvaluateSiblingBorderOverlaps(
             [
                 new UiOverlapCandidate<string>("/Root/PanelA", "Layer0", new Rect2(0, 0, 100, 40)),
@@ -387,6 +555,9 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
 
         Assert.Multiple(() =>
         {
+            Assert.That(legacyBorderNullCall, Is.Empty);
+            Assert.That(legacyInspectRef, Is.Not.Null);
+            Assert.That(optionsInspectRef, Is.Not.Null);
             Assert.That(modalIssues.Select(static i => i.Category), Does.Contain("modal_viewport_width_ratio_exceeded"));
             Assert.That(modalIssues.Select(static i => i.Category), Does.Contain("modal_low_content_coverage"));
             Assert.That(ModalTightnessAudit.FormatDiagnostics(modalIssues), Does.Contain("ModalTightnessAudit:"));
@@ -397,6 +568,35 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             Assert.That(borderOverlapIssues.Select(static i => i.Category), Does.Contain("border_box_overlap"));
             Assert.That(UiBorderAuditProbe.FormatDiagnostics([.. borderIssues, .. borderOverlapIssues]), Does.Contain("UiBorderAuditProbe:"));
             Assert.That(UiBorderAuditProbe.FormatDiagnostics([]), Does.Contain("PASS"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="ModalTightnessAudit" /> 不静默抬高小于 <c>0.1</c> 的占屏比例上限，
+    ///     且 <see cref="UiBorderAuditProbe.ShouldTrackForBorderOverlap" /> 排除无边框与空样式面板。
+    /// </summary>
+    [Test]
+    public void ModalRatioBoundsAndBorderOverlapFilter_Should_RespectSmallRatiosAndExcludeBorderlessPanels()
+    {
+        var tightRatioIssues = ModalTightnessAudit.Evaluate(
+            "/Root/SmallModal",
+            new Rect2(470, 470, 60, 60),
+            [new Rect2(475, 475, 50, 50)],
+            new Rect2(0, 0, 1000, 1000),
+            new ModalTightnessAuditOptions
+            {
+                MaxViewportWidthRatio = 0.05f,
+                MaxViewportHeightRatio = 0.05f,
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tightRatioIssues.Select(static i => i.Category), Does.Contain("modal_viewport_width_ratio_exceeded"));
+            Assert.That(tightRatioIssues.Select(static i => i.Category), Does.Contain("modal_viewport_height_ratio_exceeded"));
+            Assert.That(UiBorderAuditProbe.ShouldTrackForBorderOverlap(default, isStyleBoxFlat: true, isStyleBoxEmpty: false), Is.False);
+            Assert.That(UiBorderAuditProbe.ShouldTrackForBorderOverlap(default, isStyleBoxFlat: false, isStyleBoxEmpty: true), Is.False);
+            Assert.That(UiBorderAuditProbe.ShouldTrackForBorderOverlap(new UiBoxMargins(1, 0, 0, 0), isStyleBoxFlat: true, isStyleBoxEmpty: false), Is.True);
+            Assert.That(UiBorderAuditProbe.ShouldTrackForBorderOverlap(default, isStyleBoxFlat: false, isStyleBoxEmpty: false), Is.True);
         });
     }
 
@@ -414,19 +614,31 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
             FormWidthAuditOptions.CreateCompactViewport());
         var readabilityStrict = UiReadabilityOptions.CreateStrictAccessibility();
         var readabilityCompact = UiReadabilityOptions.CreateCompactViewport();
+        var measuredZeroSpacingHeight = UiReadabilityAnalyzer.ComputeEffectiveLineHeight(
+            effectiveFontSizePx: 16,
+            measuredLineHeightPx: 20f,
+            fontHeightPx: 19f,
+            lineSpacingPx: 0f);
+        var negativeSpacingHeight = UiReadabilityAnalyzer.ComputeEffectiveLineHeight(
+            effectiveFontSizePx: 20,
+            measuredLineHeightPx: 24f,
+            fontHeightPx: 24f,
+            lineSpacingPx: -6f);
         var tightLineHeight = UiReadabilityAnalyzer.CheckLineHeightRatio(
             "/Root/Paragraph",
-            fontSizePx: 16,
-            lineHeightPx: 16f,
+            fontSizePx: 20,
+            lineHeightPx: negativeSpacingHeight,
             readabilityStrict.MinLineHeightRatio);
         var healthyLineHeight = UiReadabilityAnalyzer.CheckLineHeightRatio(
             "/Root/ParagraphOk",
             fontSizePx: 16,
-            lineHeightPx: 20f,
+            lineHeightPx: measuredZeroSpacingHeight,
             readabilityStrict.MinLineHeightRatio);
 
         Assert.Multiple(() =>
         {
+            Assert.That(measuredZeroSpacingHeight, Is.EqualTo(20f));
+            Assert.That(negativeSpacingHeight, Is.EqualTo(18f));
             Assert.That(formIssues.Select(static i => i.Category), Does.Contain("form_row_horizontal_overflow"));
             Assert.That(formIssues.Select(static i => i.Category), Does.Contain("form_label_column_drift"));
             Assert.That(FormWidthAudit.FormatDiagnostics(formIssues), Does.Contain("FormWidthAudit:"));
@@ -578,6 +790,51 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
                 Func<TState, Exception?, string> formatter)
             {
                 messages.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private sealed class ScopedRecordingLoggerProvider : ILoggerProvider, ISupportExternalScope
+    {
+        private IExternalScopeProvider? _scopeProvider;
+
+        public List<string> Entries { get; } = [];
+
+        public int DisposedCount
+        {
+            get;
+            private set;
+        }
+
+        public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopeProvider = scopeProvider;
+
+        public ILogger CreateLogger(string categoryName) => new ScopedLogger(this);
+
+        public void Dispose() => DisposedCount++;
+
+        private sealed class ScopedLogger(ScopedRecordingLoggerProvider owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => owner._scopeProvider?.Push(state);
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                var scopePrefix = string.Empty;
+                var scopes = new List<string>();
+                owner._scopeProvider?.ForEachScope(static (scope, acc) => acc.Add(scope?.ToString() ?? string.Empty), scopes);
+                if (scopes.Count > 0)
+                {
+                    scopePrefix = $"[{string.Join('|', scopes)}] ";
+                }
+
+                owner.Entries.Add(scopePrefix + formatter(state, exception));
             }
         }
     }

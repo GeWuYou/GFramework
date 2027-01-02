@@ -99,12 +99,13 @@ public sealed class UiModalStackCoordinator(
             closedAny = CloseExclusivityGroupCore(entry.ExclusivityGroup);
         }
 
-        return CompletePush(entry, closedAny);
+        return CompletePush(entry, entry.ExclusivityGroup, closedAny);
     }
 
     /// <summary>
-    ///     以互斥方式压入模态：若指定了 <paramref name="exclusivityGroup" /> 或条目的 <see cref="UiModalEntry.ExclusivityGroup" />，
-    ///     仅关闭该互斥分组内的既有活跃模态；若均未指定，则关闭当前全部活跃模态后再压入新条目。
+    ///     以互斥方式压入模态：在禁用堆叠（<c>allowStacking == false</c>）或未指定互斥组时关闭全部活跃模态；
+    ///     在允许堆叠且指定了 <paramref name="exclusivityGroup" /> 或条目的 <see cref="UiModalEntry.ExclusivityGroup" /> 时，
+    ///     仅关闭该互斥分组内的既有活跃模态。全程保留调用方原始 <paramref name="entry" /> 引用，确保按引用 <see cref="Remove(UiModalEntry)" /> 可精准移除。
     /// </summary>
     /// <param name="entry">待打开的模态条目。</param>
     /// <param name="exclusivityGroup">可选覆写互斥分组名称；为空时沿用 <paramref name="entry" /> 自身分组或执行全局互斥。</param>
@@ -120,19 +121,12 @@ public sealed class UiModalStackCoordinator(
         var effectiveGroup = !string.IsNullOrWhiteSpace(exclusivityGroup)
             ? exclusivityGroup
             : entry.ExclusivityGroup;
-        var effectiveEntry = !string.IsNullOrWhiteSpace(exclusivityGroup) &&
-                             !string.Equals(entry.ExclusivityGroup, exclusivityGroup, StringComparison.Ordinal)
-            ? entry with
-            {
-                ExclusivityGroup = exclusivityGroup,
-            }
-            : entry;
 
-        var closedAny = !string.IsNullOrWhiteSpace(effectiveGroup)
-            ? CloseExclusivityGroupCore(effectiveGroup)
-            : CloseAllCore();
+        var closedAny = !allowStacking || string.IsNullOrWhiteSpace(effectiveGroup)
+            ? CloseAllCore()
+            : CloseExclusivityGroupCore(effectiveGroup);
 
-        return CompletePush(effectiveEntry, closedAny);
+        return CompletePush(entry, effectiveGroup, closedAny);
     }
 
     /// <summary>
@@ -338,7 +332,7 @@ public sealed class UiModalStackCoordinator(
         }
     }
 
-    private bool CompletePush(UiModalEntry entry, bool closedAny)
+    private bool CompletePush(UiModalEntry entry, string? effectiveExclusivityGroup, bool closedAny)
     {
         if (_disposed || FindIndex(entry.ModalId) >= 0)
         {
@@ -356,7 +350,7 @@ public sealed class UiModalStackCoordinator(
             pauseToken = pauseManager.Push($"UiModal:{entry.ModalId}", entry.PauseGroup.Value);
         }
 
-        var record = new ActiveModalRecord(entry, pauseToken, _clock());
+        var record = new ActiveModalRecord(entry, pauseToken, _clock(), effectiveExclusivityGroup);
         InsertByPriority(record);
         StackChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -399,7 +393,7 @@ public sealed class UiModalStackCoordinator(
             var targetIdx = -1;
             for (var i = _stack.Count - 1; i >= 0; i--)
             {
-                if (string.Equals(_stack[i].Entry.ExclusivityGroup, exclusivityGroup, StringComparison.Ordinal))
+                if (string.Equals(_stack[i].EffectiveExclusivityGroup, exclusivityGroup, StringComparison.Ordinal))
                 {
                     targetIdx = i;
                     break;
@@ -457,5 +451,6 @@ public sealed class UiModalStackCoordinator(
     private readonly record struct ActiveModalRecord(
         UiModalEntry Entry,
         PauseToken? PauseToken,
-        long OpenedAtMilliseconds);
+        long OpenedAtMilliseconds,
+        string? EffectiveExclusivityGroup);
 }

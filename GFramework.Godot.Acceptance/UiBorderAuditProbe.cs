@@ -35,7 +35,7 @@ public static class UiBorderAuditProbe
         float contentScaleFactor = 1f,
         float tolerancePx = 0.01f)
     {
-        return EvaluateBorderBox(
+        return EvaluateBorderBoxWithOptions(
             nodePath,
             globalRect,
             borderMargins,
@@ -63,12 +63,12 @@ public static class UiBorderAuditProbe
     /// <param name="cornerRadii">可选四角圆角半径（<c>Left=TopLeft, Top=TopRight, Right=BottomRight, Bottom=BottomLeft</c>）。</param>
     /// <param name="focusDrawsCenter">聚焦样式是否错误开启了实心填充（<c>DrawCenter == true</c>）。</param>
     /// <returns>发现的所有边框、圆角与九宫格问题列表。</returns>
-    public static IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(
+    public static IReadOnlyList<UiReadabilityIssue> EvaluateBorderBoxWithOptions(
         string nodePath,
         Rect2 globalRect,
         UiBoxMargins borderMargins,
         UiBoxMargins contentMargins,
-        UiBorderAuditOptions? options,
+        UiBorderAuditOptions? options = null,
         UiBoxMargins? patchMargins = null,
         UiBoxMargins? cornerRadii = null,
         bool focusDrawsCenter = false)
@@ -380,7 +380,7 @@ public static class UiBorderAuditProbe
             CheckCornerRadiusOverflow = options.CheckCornerRadiusOverflow,
             CheckSiblingBorderOverlap = false,
         };
-        issues.AddRange(EvaluateBorderBox(
+        issues.AddRange(EvaluateBorderBoxWithOptions(
             path,
             rect,
             borderMargins,
@@ -390,10 +390,39 @@ public static class UiBorderAuditProbe
             cornerRadii,
             focusDrawsCenter: false));
 
-        var parentScope = panel.GetParent() is { } parent
-            ? GodotUiReadabilityProbe.GetControlNodePath(parent)
-            : "<root>";
-        siblingPanels.Add(new UiOverlapCandidate<string>(path, parentScope, rect));
+        if (ShouldTrackForBorderOverlap(borderMargins, style is StyleBoxFlat, style is StyleBoxEmpty))
+        {
+            var parentScope = panel.GetParent() is { } parent
+                ? GodotUiReadabilityProbe.GetControlNodePath(parent)
+                : "<root>";
+            siblingPanels.Add(new UiOverlapCandidate<string>(path, parentScope, rect));
+        }
+    }
+
+    /// <summary>判定面板样式是否具备可见边框从而应纳入同级带边框面板重叠审计（纯托管可测试辅助）。</summary>
+    /// <param name="borderMargins">已提取的边框宽度。</param>
+    /// <param name="isStyleBoxFlat">样式是否为 <see cref="StyleBoxFlat" />。</param>
+    /// <param name="isStyleBoxEmpty">样式是否为 <see cref="StyleBoxEmpty" />。</param>
+    /// <returns>应纳入带边框面板重叠检测时返回 <see langword="true" />。</returns>
+    internal static bool ShouldTrackForBorderOverlap(
+        UiBoxMargins borderMargins,
+        bool isStyleBoxFlat,
+        bool isStyleBoxEmpty)
+    {
+        if (isStyleBoxEmpty)
+        {
+            return false;
+        }
+
+        if (isStyleBoxFlat)
+        {
+            return borderMargins.Left > 0f ||
+                   borderMargins.Top > 0f ||
+                   borderMargins.Right > 0f ||
+                   borderMargins.Bottom > 0f;
+        }
+
+        return true;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot StyleBox properties.")]

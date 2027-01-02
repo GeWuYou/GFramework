@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using GFramework.Core.Abstractions.Localization;
 
 namespace GFramework.Godot.Localization;
@@ -11,28 +12,52 @@ namespace GFramework.Godot.Localization;
 ///     或任意文本应用目标绑定到本地化键、<see cref="LocalizedMessage" /> 或动态文本/键提供器（<see cref="Func{TResult}" />），
 ///     在语言切换（<see cref="ILocalizationService.LocaleChanged" />）时自动刷新，并在控件离树时挂起、重入场景树时自动恢复订阅并立即刷新。
 /// </summary>
+/// <remarks>
+///     内置控件绑定（<see cref="BindLabel(Label, string, Func{object?[]}?)" /> 等）以弱引用追踪目标控件，
+///     避免已离树并被外部释放或 <c>QueueFree()</c> 的控件被长生命周期绑定器强引用滞留；
+///     自定义绑定（<see cref="BindCustom(object, string, Action{string}, Func{object?[]}?, Func{bool}?)" /> 与
+///     <see cref="BindMessage" />）保留目标键强引用以兼容匿名键对象，并在目标存活谓词返回 <see langword="false" /> 时自动裁剪。
+/// </remarks>
 /// <param name="localization">本地化服务实例。</param>
 /// <exception cref="ArgumentNullException"><paramref name="localization" /> 为 <see langword="null" /> 时抛出。</exception>
 public sealed class GodotLocalizedControlBinder(ILocalizationService localization) : IDisposable
 {
+    private static readonly Action<object, string> ApplyLabelText = static (target, text) => ((Label)target).Text = text;
+    private static readonly Action<object, string> ApplyButtonText = static (target, text) => ((Button)target).Text = text;
+    private static readonly Action<object, string> ApplyRichTextLabelText = static (target, text) => ((RichTextLabel)target).Text = text;
+    private static readonly Action<object, string> ApplyLinkButtonText = static (target, text) => ((LinkButton)target).Text = text;
+    private static readonly Func<object, bool> IsControlAlive = static target =>
+    {
+        var control = (Control)target;
+        return GodotObject.IsInstanceValid(control) && !control.IsQueuedForDeletion();
+    };
+
     private readonly ILocalizationService _localization = localization ?? throw new ArgumentNullException(nameof(localization));
-    private readonly Dictionary<object, BindingEntry> _bindings = new(ReferenceEqualityComparer.Instance);
-    private readonly List<object> _order = [];
+    private readonly ConditionalWeakTable<object, BindingEntry> _byTarget = [];
+    private readonly List<BindingEntry> _entries = [];
     private bool _isLocaleSubscribed;
     private bool _disposed;
 
-    /// <summary>获取当前仍在追踪中的绑定条目总数（含暂时离树挂起、待重入树恢复的绑定）。</summary>
-    public int BindingCount => _bindings.Count;
+    /// <summary>获取当前仍在追踪中的存活绑定条目总数（读取前自动裁剪已释放或已排队销毁的离树控件）。</summary>
+    public int BindingCount
+    {
+        get
+        {
+            PruneDeadEntries();
+            return _entries.Count;
+        }
+    }
 
-    /// <summary>获取当前处于活跃状态（未因离树挂起）的绑定条目数量。</summary>
+    /// <summary>获取当前处于活跃状态（存活且未因离树挂起）的绑定条目数量。</summary>
     public int ActiveBindingCount
     {
         get
         {
+            PruneDeadEntries();
             var count = 0;
-            foreach (var entry in _bindings.Values)
+            for (var i = 0; i < _entries.Count; i++)
             {
-                if (!entry.IsSuspended)
+                if (!_entries[i].IsSuspended)
                 {
                     count++;
                 }
@@ -68,11 +93,15 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(applyText);
 
-        BindCore(
+        var entry = new BindingEntry(
             target,
+            retainStrongly: true,
             () => ResolveKey(key, argumentsProvider),
-            applyText,
-            isAlive);
+            (_, text) => applyText(text),
+            isAlive is null ? null : _ => isAlive(),
+            cleanup: null,
+            isSuspended: false);
+        BindEntryCore(target, entry);
     }
 
     /// <summary>
@@ -96,11 +125,15 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
         ArgumentNullException.ThrowIfNull(textProvider);
         ArgumentNullException.ThrowIfNull(applyText);
 
-        BindCore(
+        var entry = new BindingEntry(
             target,
+            retainStrongly: true,
             () => ResolveDynamicText(textProvider),
-            applyText,
-            isAlive);
+            (_, text) => applyText(text),
+            isAlive is null ? null : _ => isAlive(),
+            cleanup: null,
+            isSuspended: false);
+        BindEntryCore(target, entry);
     }
 
     /// <summary>
@@ -123,11 +156,15 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
         ArgumentNullException.ThrowIfNull(messageProvider);
         ArgumentNullException.ThrowIfNull(applyText);
 
-        BindCore(
+        var entry = new BindingEntry(
             target,
+            retainStrongly: true,
             () => _localization.Get(messageProvider()),
-            applyText,
-            isAlive);
+            (_, text) => applyText(text),
+            isAlive is null ? null : _ => isAlive(),
+            cleanup: null,
+            isSuspended: false);
+        BindEntryCore(target, entry);
     }
 
     /// <summary>将 <see cref="Label" /> 绑定到本地化键，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -139,7 +176,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        BindControlWithLifecycle(label, () => ResolveKey(key, argumentsProvider), text => label.Text = text);
+        BindControlWithLifecycle(label, () => ResolveKey(key, argumentsProvider), ApplyLabelText);
     }
 
     /// <summary>将 <see cref="Label" /> 绑定到动态键/文本提供器，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -150,7 +187,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(textProvider);
-        BindControlWithLifecycle(label, () => ResolveDynamicText(textProvider), text => label.Text = text);
+        BindControlWithLifecycle(label, () => ResolveDynamicText(textProvider), ApplyLabelText);
     }
 
     /// <summary>将 <see cref="Label" /> 绑定到结构化本地化消息，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -161,7 +198,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(messageProvider);
-        BindControlWithLifecycle(label, () => _localization.Get(messageProvider()), text => label.Text = text);
+        BindControlWithLifecycle(label, () => _localization.Get(messageProvider()), ApplyLabelText);
     }
 
     /// <summary>将 <see cref="Button" /> 绑定到本地化键，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -173,7 +210,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        BindControlWithLifecycle(button, () => ResolveKey(key, argumentsProvider), text => button.Text = text);
+        BindControlWithLifecycle(button, () => ResolveKey(key, argumentsProvider), ApplyButtonText);
     }
 
     /// <summary>将 <see cref="Button" /> 绑定到动态键/文本提供器，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -184,7 +221,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(textProvider);
-        BindControlWithLifecycle(button, () => ResolveDynamicText(textProvider), text => button.Text = text);
+        BindControlWithLifecycle(button, () => ResolveDynamicText(textProvider), ApplyButtonText);
     }
 
     /// <summary>将 <see cref="Button" /> 绑定到结构化本地化消息，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -195,7 +232,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(messageProvider);
-        BindControlWithLifecycle(button, () => _localization.Get(messageProvider()), text => button.Text = text);
+        BindControlWithLifecycle(button, () => _localization.Get(messageProvider()), ApplyButtonText);
     }
 
     /// <summary>将 <see cref="RichTextLabel" /> 绑定到本地化键，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -207,7 +244,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        BindControlWithLifecycle(label, () => ResolveKey(key, argumentsProvider), text => label.Text = text);
+        BindControlWithLifecycle(label, () => ResolveKey(key, argumentsProvider), ApplyRichTextLabelText);
     }
 
     /// <summary>将 <see cref="RichTextLabel" /> 绑定到动态键/文本提供器，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -218,7 +255,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(textProvider);
-        BindControlWithLifecycle(label, () => ResolveDynamicText(textProvider), text => label.Text = text);
+        BindControlWithLifecycle(label, () => ResolveDynamicText(textProvider), ApplyRichTextLabelText);
     }
 
     /// <summary>将 <see cref="RichTextLabel" /> 绑定到结构化本地化消息，并在离树时挂起、重入树时恢复订阅与立即刷新。</summary>
@@ -229,7 +266,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(messageProvider);
-        BindControlWithLifecycle(label, () => _localization.Get(messageProvider()), text => label.Text = text);
+        BindControlWithLifecycle(label, () => _localization.Get(messageProvider()), ApplyRichTextLabelText);
     }
 
     /// <summary>
@@ -289,13 +326,12 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     public bool Unbind(object target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!_bindings.Remove(target, out var entry))
+        if (!_byTarget.TryGetValue(target, out var entry))
         {
             return false;
         }
 
-        entry.Cleanup?.Invoke();
-        _order.Remove(target);
+        RemoveEntryOnly(target, entry);
         SyncLocaleSubscription();
         return true;
     }
@@ -305,13 +341,17 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     /// </summary>
     public void Clear()
     {
-        foreach (var entry in _bindings.Values)
+        for (var i = 0; i < _entries.Count; i++)
         {
-            entry.Cleanup?.Invoke();
+            var entry = _entries[i];
+            if (entry.TryGetTarget(out var target))
+            {
+                _byTarget.Remove(target);
+                entry.Cleanup?.Invoke(target);
+            }
         }
 
-        _bindings.Clear();
-        _order.Clear();
+        _entries.Clear();
         SyncLocaleSubscription();
     }
 
@@ -321,21 +361,30 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     /// <returns>本次成功刷新文本的活跃绑定数量。</returns>
     public int RefreshAll()
     {
-        if (_disposed || _order.Count == 0)
+        if (_disposed || _entries.Count == 0)
+        {
+            return 0;
+        }
+
+        PruneDeadEntries();
+        if (_entries.Count == 0)
         {
             return 0;
         }
 
         var updated = 0;
-        object[] snapshot = [.. _order];
-        foreach (var target in snapshot)
+        BindingEntry[] snapshot = [.. _entries];
+        for (var i = 0; i < snapshot.Length; i++)
         {
-            if (!_bindings.TryGetValue(target, out var entry))
+            var entry = snapshot[i];
+            if (!entry.TryGetTarget(out var target) ||
+                !_byTarget.TryGetValue(target, out var current) ||
+                !ReferenceEquals(current, entry))
             {
                 continue;
             }
 
-            if (entry.IsAlive is not null && !entry.IsAlive())
+            if (entry.IsAlive is not null && !entry.IsAlive(target))
             {
                 Unbind(target);
                 continue;
@@ -346,7 +395,7 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
                 continue;
             }
 
-            entry.ApplyText(entry.ResolveText());
+            entry.ApplyText(target, entry.ResolveText());
             updated++;
         }
 
@@ -366,11 +415,11 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     }
 
     /// <summary>
-    ///     提供可无原生引擎测试的场景树进出生命周期绑定入口，用于验证离树挂起、重入树恢复订阅与立即刷新契约。
+    ///     提供可无原生引擎测试的场景树进出生命周期绑定入口，用于验证弱引用追踪、离树挂起、异常回滚、重入树恢复订阅与立即刷新契约。
     /// </summary>
-    /// <param name="target">目标对象。</param>
+    /// <param name="target">目标对象（弱引用追踪，不强行滞留已离树且外部已释放对象）。</param>
     /// <param name="textProvider">动态键或文本提供器。</param>
-    /// <param name="applyText">写入文本的回调。</param>
+    /// <param name="applyText">写入文本的无闭包回调。</param>
     /// <param name="isAlive">可选存活探测回调。</param>
     /// <param name="initiallyInTree">绑定时目标是否已处于场景树中。</param>
     /// <param name="subscribeTreeExited">订阅离树事件的适配回调。</param>
@@ -380,13 +429,13 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     internal void BindWithTreeLifecycle(
         object target,
         Func<string> textProvider,
-        Action<string> applyText,
-        Func<bool>? isAlive,
+        Action<object, string> applyText,
+        Func<object, bool>? isAlive,
         bool initiallyInTree,
-        Action<Action> subscribeTreeExited,
-        Action<Action> unsubscribeTreeExited,
-        Action<Action> subscribeTreeEntered,
-        Action<Action> unsubscribeTreeEntered)
+        Action<object, Action> subscribeTreeExited,
+        Action<object, Action> unsubscribeTreeExited,
+        Action<object, Action> subscribeTreeEntered,
+        Action<object, Action> unsubscribeTreeEntered)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(target);
@@ -415,16 +464,16 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
         switch (control)
         {
             case Label label:
-                BindControlWithLifecycle(label, resolveText, text => label.Text = text);
+                BindControlWithLifecycle(label, resolveText, ApplyLabelText);
                 return;
             case Button button:
-                BindControlWithLifecycle(button, resolveText, text => button.Text = text);
+                BindControlWithLifecycle(button, resolveText, ApplyButtonText);
                 return;
             case RichTextLabel richTextLabel:
-                BindControlWithLifecycle(richTextLabel, resolveText, text => richTextLabel.Text = text);
+                BindControlWithLifecycle(richTextLabel, resolveText, ApplyRichTextLabelText);
                 return;
             case LinkButton linkButton:
-                BindControlWithLifecycle(linkButton, resolveText, text => linkButton.Text = text);
+                BindControlWithLifecycle(linkButton, resolveText, ApplyLinkButtonText);
                 return;
             default:
                 throw new NotSupportedException(
@@ -433,29 +482,32 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control TreeEntered/TreeExited signal runtime.")]
-    private void BindControlWithLifecycle(Control control, Func<string> resolveText, Action<string> applyText)
+    private void BindControlWithLifecycle(Control control, Func<string> resolveText, Action<object, string> applyText)
     {
         ThrowIfDisposed();
+        // 使用弱引用与无闭包静态委托，确保控件在离树期间被 QueueFree() 或外部丢弃时不会被绑定器强引用滞留。
         BindWithTreeLifecycleCore(
             control,
             resolveText,
             applyText,
-            () => GodotObject.IsInstanceValid(control),
+            IsControlAlive,
             control.IsInsideTree(),
-            handler => control.TreeExited += handler,
-            handler =>
+            static (target, handler) => ((Control)target).TreeExited += handler,
+            static (target, handler) =>
             {
-                if (GodotObject.IsInstanceValid(control))
+                var c = (Control)target;
+                if (GodotObject.IsInstanceValid(c))
                 {
-                    control.TreeExited -= handler;
+                    c.TreeExited -= handler;
                 }
             },
-            handler => control.TreeEntered += handler,
-            handler =>
+            static (target, handler) => ((Control)target).TreeEntered += handler,
+            static (target, handler) =>
             {
-                if (GodotObject.IsInstanceValid(control))
+                var c = (Control)target;
+                if (GodotObject.IsInstanceValid(c))
                 {
-                    control.TreeEntered -= handler;
+                    c.TreeEntered -= handler;
                 }
             });
     }
@@ -463,126 +515,180 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
     private void BindWithTreeLifecycleCore(
         object target,
         Func<string> resolveText,
-        Action<string> applyText,
-        Func<bool>? isAlive,
+        Action<object, string> applyText,
+        Func<object, bool>? isAlive,
         bool initiallyInTree,
-        Action<Action> subscribeTreeExited,
-        Action<Action> unsubscribeTreeExited,
-        Action<Action> subscribeTreeEntered,
-        Action<Action> unsubscribeTreeEntered)
+        Action<object, Action> subscribeTreeExited,
+        Action<object, Action> unsubscribeTreeExited,
+        Action<object, Action> subscribeTreeEntered,
+        Action<object, Action> unsubscribeTreeEntered)
     {
+        var weakTarget = new WeakReference<object>(target);
         BindingEntry? entry = null;
 
-        void OnTreeExited()
-        {
-            if (_disposed || entry is null || !_bindings.TryGetValue(target, out var current) || !ReferenceEquals(current, entry))
-            {
-                return;
-            }
+        void OnTreeExited() => HandleTreeExited(weakTarget, entry);
+        void OnTreeEntered() => HandleTreeEntered(weakTarget, entry);
 
-            if (entry.IsAlive is not null && !entry.IsAlive())
-            {
-                Unbind(target);
-                return;
-            }
-
-            entry.IsSuspended = true;
-            SyncLocaleSubscription();
-        }
-
-        void OnTreeEntered()
-        {
-            if (_disposed || entry is null || !_bindings.TryGetValue(target, out var current) || !ReferenceEquals(current, entry))
-            {
-                return;
-            }
-
-            if (entry.IsAlive is not null && !entry.IsAlive())
-            {
-                Unbind(target);
-                return;
-            }
-
-            entry.IsSuspended = false;
-            SyncLocaleSubscription();
-            entry.ApplyText(entry.ResolveText());
-        }
-
-        subscribeTreeExited(OnTreeExited);
-        subscribeTreeEntered(OnTreeEntered);
-
-        entry = BindCore(
+        entry = new BindingEntry(
             target,
+            retainStrongly: false,
             resolveText,
             applyText,
             isAlive,
-            cleanup: () =>
+            cleanup: liveTarget =>
             {
-                unsubscribeTreeExited(OnTreeExited);
-                unsubscribeTreeEntered(OnTreeEntered);
+                unsubscribeTreeExited(liveTarget, OnTreeExited);
+                unsubscribeTreeEntered(liveTarget, OnTreeEntered);
             },
             isSuspended: !initiallyInTree);
+
+        BindEntryCore(
+            target,
+            entry,
+            liveTarget =>
+            {
+                subscribeTreeExited(liveTarget, OnTreeExited);
+                subscribeTreeEntered(liveTarget, OnTreeEntered);
+            });
     }
 
-    private BindingEntry BindCore(
-        object target,
-        Func<string> resolveText,
-        Action<string> applyText,
-        Func<bool>? isAlive,
-        Action? cleanup = null,
-        bool isSuspended = false)
+    private void HandleTreeExited(WeakReference<object> weakTarget, BindingEntry? entry)
     {
-        PruneDeadEntries();
-
-        if (_bindings.TryGetValue(target, out var existing))
-        {
-            existing.Cleanup?.Invoke();
-        }
-        else
-        {
-            _order.Add(target);
-        }
-
-        var entry = new BindingEntry(resolveText, applyText, isAlive, cleanup, isSuspended);
-        _bindings[target] = entry;
-        SyncLocaleSubscription();
-
-        if (isAlive is null || isAlive())
-        {
-            applyText(resolveText());
-        }
-        else
-        {
-            Unbind(target);
-        }
-
-        return entry;
-    }
-
-    private void PruneDeadEntries()
-    {
-        if (_order.Count == 0)
+        if (_disposed || entry is null || !weakTarget.TryGetTarget(out var liveTarget))
         {
             return;
         }
 
-        for (var i = _order.Count - 1; i >= 0; i--)
+        if (!_byTarget.TryGetValue(liveTarget, out var current) || !ReferenceEquals(current, entry))
         {
-            var target = _order[i];
-            if (_bindings.TryGetValue(target, out var entry) && entry.IsAlive is not null && !entry.IsAlive())
+            return;
+        }
+
+        if (entry.IsAlive is not null && !entry.IsAlive(liveTarget))
+        {
+            Unbind(liveTarget);
+            return;
+        }
+
+        entry.IsSuspended = true;
+        SyncLocaleSubscription();
+    }
+
+    private void HandleTreeEntered(WeakReference<object> weakTarget, BindingEntry? entry)
+    {
+        if (_disposed || entry is null || !weakTarget.TryGetTarget(out var liveTarget))
+        {
+            return;
+        }
+
+        if (!_byTarget.TryGetValue(liveTarget, out var current) || !ReferenceEquals(current, entry))
+        {
+            return;
+        }
+
+        if (entry.IsAlive is not null && !entry.IsAlive(liveTarget))
+        {
+            Unbind(liveTarget);
+            return;
+        }
+
+        entry.IsSuspended = false;
+        SyncLocaleSubscription();
+        entry.ApplyText(liveTarget, entry.ResolveText());
+    }
+
+    private void BindEntryCore(object target, BindingEntry entry, Action<object>? subscribeLifecycle = null)
+    {
+        PruneDeadEntries();
+
+        if (entry.IsAlive is not null && !entry.IsAlive(target))
+        {
+            return;
+        }
+
+        var initialText = entry.ResolveText();
+
+        if (_byTarget.TryGetValue(target, out var existing))
+        {
+            RemoveEntryOnly(target, existing);
+        }
+
+        _byTarget.AddOrUpdate(target, entry);
+        _entries.Add(entry);
+        try
+        {
+            subscribeLifecycle?.Invoke(target);
+            SyncLocaleSubscription();
+            entry.ApplyText(target, initialText);
+        }
+        catch
+        {
+            RollbackEntry(target, entry);
+            throw;
+        }
+    }
+
+    private void RollbackEntry(object target, BindingEntry entry)
+    {
+        if (_byTarget.TryGetValue(target, out var current) && ReferenceEquals(current, entry))
+        {
+            _byTarget.Remove(target);
+        }
+
+        _entries.Remove(entry);
+        entry.Cleanup?.Invoke(target);
+        SyncLocaleSubscription();
+    }
+
+    private void RemoveEntryOnly(object target, BindingEntry entry)
+    {
+        _byTarget.Remove(target);
+        _entries.Remove(entry);
+        entry.Cleanup?.Invoke(target);
+    }
+
+    private void PruneDeadEntries()
+    {
+        if (_entries.Count == 0)
+        {
+            return;
+        }
+
+        var removedAny = false;
+        for (var i = _entries.Count - 1; i >= 0; i--)
+        {
+            var entry = _entries[i];
+            if (!entry.TryGetTarget(out var target))
             {
-                _bindings.Remove(target);
-                _order.RemoveAt(i);
-                entry.Cleanup?.Invoke();
+                _entries.RemoveAt(i);
+                removedAny = true;
+                continue;
             }
+
+            if (entry.IsAlive is not null && !entry.IsAlive(target))
+            {
+                _entries.RemoveAt(i);
+                if (_byTarget.TryGetValue(target, out var current) && ReferenceEquals(current, entry))
+                {
+                    _byTarget.Remove(target);
+                }
+
+                entry.Cleanup?.Invoke(target);
+                removedAny = true;
+            }
+        }
+
+        if (removedAny)
+        {
+            SyncLocaleSubscription();
         }
     }
 
     private bool HasActiveBindings()
     {
-        foreach (var entry in _bindings.Values)
+        for (var i = 0; i < _entries.Count; i++)
         {
-            if (!entry.IsSuspended)
+            if (!_entries[i].IsSuspended)
             {
                 return true;
             }
@@ -632,37 +738,77 @@ public sealed class GodotLocalizedControlBinder(ILocalizationService localizatio
         ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
-    private sealed class BindingEntry(
-        Func<string> resolveText,
-        Action<string> applyText,
-        Func<bool>? isAlive,
-        Action? cleanup,
-        bool isSuspended)
+    private sealed class BindingEntry
     {
+        private readonly object? _strongTarget;
+        private readonly WeakReference<object>? _weakTarget;
+
+        public BindingEntry(
+            object target,
+            bool retainStrongly,
+            Func<string> resolveText,
+            Action<object, string> applyText,
+            Func<object, bool>? isAlive,
+            Action<object>? cleanup,
+            bool isSuspended)
+        {
+            if (retainStrongly)
+            {
+                _strongTarget = target;
+            }
+            else
+            {
+                _weakTarget = new WeakReference<object>(target);
+            }
+
+            ResolveText = resolveText;
+            ApplyText = applyText;
+            IsAlive = isAlive;
+            Cleanup = cleanup;
+            IsSuspended = isSuspended;
+        }
+
         public Func<string> ResolveText
         {
             get;
-        } = resolveText;
+        }
 
-        public Action<string> ApplyText
+        public Action<object, string> ApplyText
         {
             get;
-        } = applyText;
+        }
 
-        public Func<bool>? IsAlive
+        public Func<object, bool>? IsAlive
         {
             get;
-        } = isAlive;
+        }
 
-        public Action? Cleanup
+        public Action<object>? Cleanup
         {
             get;
-        } = cleanup;
+        }
 
         public bool IsSuspended
         {
             get;
             set;
-        } = isSuspended;
+        }
+
+        public bool TryGetTarget([NotNullWhen(true)] out object? target)
+        {
+            if (_strongTarget is not null)
+            {
+                target = _strongTarget;
+                return true;
+            }
+
+            if (_weakTarget is not null && _weakTarget.TryGetTarget(out target))
+            {
+                return true;
+            }
+
+            target = null;
+            return false;
+        }
     }
 }

@@ -336,6 +336,96 @@ public sealed class Wave1UiModalAndListTests
         });
     }
 
+    /// <summary>验证 <see cref="DockedCardLayoutSolver" /> 强制遵守 <see cref="DockedCardLayoutRequest.ObstacleGap" /> 间隙，同时 <see cref="DockedCardLayoutResult.OverlapArea" /> 仍报告未膨胀的真实重叠面积。</summary>
+    [Test]
+    public void DockedCardLayoutSolver_ObstacleGapEnforcement_ShouldShiftForClearanceAndReportActualOverlap()
+    {
+        var viewport = new UiLayoutRect(0f, 0f, 1000f, 1000f);
+        // 卡片默认右下停靠 (890, 890, 100, 100)，障碍物位于 (786, 890, 100, 100)：真实间距 4px（零真实重叠但小于 ObstacleGap=8px）。
+        var closeObstacle = new UiLayoutRect(786f, 890f, 100f, 100f);
+
+        var result = DockedCardLayoutSolver.Solve(new DockedCardLayoutRequest(new UiLayoutSize(100f, 100f), viewport)
+        {
+            Anchor = DockedCardAnchor.BottomRight,
+            SafeInsets = UiLayoutInsets.Uniform(10f),
+            ObstacleGap = 8f,
+            AvoidRects = [closeObstacle],
+        });
+
+        var clearsHorizontalOrVerticalGap =
+            result.Rect.X >= closeObstacle.Right + 7.5f ||
+            result.Rect.Right <= closeObstacle.X - 7.5f ||
+            result.Rect.Bottom <= closeObstacle.Y - 7.5f ||
+            result.Rect.Y >= closeObstacle.Bottom + 7.5f;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.WasShifted, Is.True);
+            Assert.That(result.OverlapArea, Is.Zero);
+            Assert.That(clearsHorizontalOrVerticalGap, Is.True);
+        });
+    }
+
+    /// <summary>验证 <see cref="DockedCardLayoutSolver" /> 在 <see cref="DockedCardAnchor.AnchorTarget" /> 二次避让搜索中不会把卡片推回遮挡目标矩形。</summary>
+    [Test]
+    public void DockedCardLayoutSolver_AnchorTargetAvoidance_ShouldPreserveTargetRectConstraint()
+    {
+        var viewport = new UiLayoutRect(0f, 0f, 600f, 600f);
+        var target = new UiLayoutRect(250f, 250f, 100f, 100f);
+        // 紧贴目标四边放置两条局部 HUD 遮挡常规左右候选，但上方与斜向留出安全空位。
+        var rightBlock = new UiLayoutRect(350f, 240f, 240f, 120f);
+        var leftBlock = new UiLayoutRect(10f, 240f, 240f, 120f);
+        var bottomBlock = new UiLayoutRect(200f, 355f, 200f, 235f);
+
+        var result = DockedCardLayoutSolver.Solve(new DockedCardLayoutRequest(new UiLayoutSize(120f, 100f), viewport)
+        {
+            Anchor = DockedCardAnchor.AnchorTarget,
+            TargetRect = target,
+            SafeInsets = UiLayoutInsets.Uniform(10f),
+            ObstacleGap = 8f,
+            AvoidRects = [rightBlock, leftBlock, bottomBlock],
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.OverlapArea, Is.EqualTo(0f).Within(0.5f));
+            Assert.That(result.Rect.Intersects(target), Is.False);
+            Assert.That(result.Rect.Intersects(rightBlock), Is.False);
+            Assert.That(result.Rect.Intersects(leftBlock), Is.False);
+            Assert.That(result.Rect.Intersects(bottomBlock), Is.False);
+        });
+    }
+
+    /// <summary>验证 <see cref="DockedCardLayoutSolver" /> 在四边全围常驻 HUD 场景下通过 X+Y 组合位移求得零重叠精确落点 <c>(792, 792)</c>。</summary>
+    [Test]
+    public void DockedCardLayoutSolver_FourEdgeHud_ShouldUseCombinedXYShiftToZeroOverlap()
+    {
+        var viewport = new UiLayoutRect(0f, 0f, 1000f, 1000f);
+        UiLayoutRect[] fourEdgeHud =
+        [
+            new(0f, 0f, 1000f, 100f),
+            new(0f, 900f, 1000f, 100f),
+            new(0f, 0f, 100f, 1000f),
+            new(900f, 0f, 100f, 1000f),
+        ];
+
+        var result = DockedCardLayoutSolver.Solve(new DockedCardLayoutRequest(new UiLayoutSize(100f, 100f), viewport)
+        {
+            Anchor = DockedCardAnchor.BottomRight,
+            SafeInsets = UiLayoutInsets.Uniform(0f),
+            ObstacleGap = 8f,
+            AvoidRects = fourEdgeHud,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.WasShifted, Is.True);
+            Assert.That(result.OverlapArea, Is.Zero);
+            Assert.That(result.Rect.X, Is.EqualTo(792f).Within(0.01f));
+            Assert.That(result.Rect.Y, Is.EqualTo(792f).Within(0.01f));
+        });
+    }
+
     private sealed class MutableEntry(int id, bool enabled)
     {
         public int Id { get; } = id;

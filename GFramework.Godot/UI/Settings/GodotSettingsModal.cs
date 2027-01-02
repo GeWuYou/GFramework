@@ -308,15 +308,21 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
         }
 
         var hasOpenPopup = HasActiveOptionPopupOrRebindListening(out var isRebindListening);
+        var isRegisteredInStack = _spec.StackCoordinator is not null && !string.IsNullOrWhiteSpace(_spec.ModalId);
+        var isTopModalInStack = IsTopModalOrUnstacked(
+            isRegisteredInStack,
+            _spec.StackCoordinator?.TopModalId,
+            _spec.ModalId);
         if (!ShouldAllowShoulderTabSwitch(
                 _spec.EnableShoulderTabSwitch,
                 IsVisibleInTree(),
                 _controller.IsBusy,
-                _unsavedDialogCts is not null,
+                hasUnsavedDialogOpen: _unsavedDialogCts is not null || _closeCoordinator.IsCloseConfirmationPending,
                 hasOpenPopup,
                 isRebindListening,
                 _controller.Sections.Count,
-                direction))
+                direction,
+                isTopModalInStack))
         {
             return;
         }
@@ -494,16 +500,18 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
 
     /// <summary>
     ///     判定当前状态下是否允许响应肩键/翻页动作切换设置页签（纯托管可测试辅助）：
-    ///     当存在打开中的 <see cref="OptionButton" /> / <see cref="PopupMenu" /> 弹出菜单或正在监听改键输入时强制阻止切换，避免误切页签。
+    ///     当被上层共享模态栈弹窗遮挡、未保存确认进行中、存在打开中的 <see cref="OptionButton" /> / <see cref="PopupMenu" /> 弹出菜单
+    ///     或正在监听改键输入时强制阻止切换，避免误切页签。
     /// </summary>
     /// <param name="enableShoulderTabSwitch">规格是否启用了肩键切换。</param>
     /// <param name="isVisibleInTree">设置弹窗当前是否可见在树。</param>
     /// <param name="isBusy">控制器当前是否处于异步提交/回滚忙碌态。</param>
-    /// <param name="hasUnsavedDialogOpen">当前是否弹出着未保存更改确认弹窗。</param>
+    /// <param name="hasUnsavedDialogOpen">当前是否弹出着未保存更改确认弹窗（含自定义异步确认回调）。</param>
     /// <param name="hasOpenOptionPopup">当前活动页签内是否存在展开中的下拉框弹出菜单。</param>
     /// <param name="isRebindListening">当前是否存在处于按键监听态的 <see cref="GodotRebindRow" />。</param>
     /// <param name="tabCount">当前注册的分类页签总数。</param>
     /// <param name="direction">切换方向（负数表示上一页签，正数表示下一页签，0 表示无切换输入）。</param>
+    /// <param name="isTopModalInStack">若已注册到共享 <see cref="UiModalStackCoordinator" />，本弹窗是否位于栈顶（默认 <see langword="true" />）。</param>
     /// <returns>允许执行页签切换时返回 <see langword="true" />。</returns>
     internal static bool ShouldAllowShoulderTabSwitch(
         bool enableShoulderTabSwitch,
@@ -513,15 +521,28 @@ public sealed partial class GodotSettingsModal : Control, IUiActionTarget, IGodo
         bool hasOpenOptionPopup,
         bool isRebindListening,
         int tabCount,
-        int direction) =>
+        int direction,
+        bool isTopModalInStack = true) =>
         enableShoulderTabSwitch &&
         isVisibleInTree &&
+        isTopModalInStack &&
         !isBusy &&
         !hasUnsavedDialogOpen &&
         !hasOpenOptionPopup &&
         !isRebindListening &&
         tabCount > 1 &&
         direction != 0;
+
+    /// <summary>判定当前设置弹窗未接入共享模态栈或正处于栈顶（纯托管可测试辅助）。</summary>
+    /// <param name="isRegisteredInStack">是否配置了共享模态栈与非空 <c>ModalId</c>。</param>
+    /// <param name="topModalId">共享模态栈当前栈顶标识。</param>
+    /// <param name="modalId">本设置弹窗的模态标识。</param>
+    /// <returns>未入栈或当前位于栈顶时返回 <see langword="true" />。</returns>
+    internal static bool IsTopModalOrUnstacked(
+        bool isRegisteredInStack,
+        string? topModalId,
+        string? modalId) =>
+        !isRegisteredInStack || string.Equals(topModalId, modalId, StringComparison.Ordinal);
 
     /// <summary>根据当前页签索引、总数与切换方向计算循环回绕后的目标页签索引（纯托管可测试辅助）。</summary>
     /// <param name="currentIndex">当前页签索引。</param>

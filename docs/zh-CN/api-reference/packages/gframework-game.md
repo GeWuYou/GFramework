@@ -1728,11 +1728,11 @@ generated: true
 
 `public static class DockedCardLayoutSolver`
 
-纯 C# 停靠卡片与 HUD 避让布局求解器（无引擎依赖）： 在逻辑视口安全区内计算首选停靠位置，并针对任意常驻 HUD 避让矩形集合进行确定性位移探测， 在无遮挡优先、最小剩余重叠面积次之、距首选落点最近兜底的准则下选出稳定落点。
+纯 C# 停靠卡片与 HUD 避让布局求解器（无引擎依赖）： 在逻辑视口安全区内计算首选停靠位置，并针对任意常驻 HUD 避让矩形集合进行确定性位移探测， 在无真实重叠优先、满足 `DockedCardLayoutRequest.ObstacleGap` 间距次之、距首选落点最近兜底的准则下选出稳定落点。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `DockedCardLayoutResult Solve(DockedCardLayoutRequest request)` | 根据请求计算停靠卡片的安全视口落点与 HUD 避让结果。 返回：包含最终矩形、剩余重叠面积与是否发生避让偏移的 `DockedCardLayoutResult`。 |
+| 方法 | `DockedCardLayoutResult Solve(DockedCardLayoutRequest request)` | 根据请求计算停靠卡片的安全视口落点与 HUD 避让结果。 返回：包含最终矩形、剩余真实重叠面积与是否发生避让偏移的 `DockedCardLayoutResult`。 |
 
 ### `UiLayoutInsets` {#type-gframework-game-ui-uilayoutinsets}
 

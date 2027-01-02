@@ -26,6 +26,7 @@ public partial class GodotFadeTransitionCurtain : GodotSceneTransitionCurtain
     private double _closeDurationSeconds = DefaultCloseDurationSeconds;
     private double _openDurationSeconds = DefaultOpenDurationSeconds;
     private int _overlayLayer = DefaultOverlayLayer;
+    private float _currentProgress;
     private ColorRect? _backdrop;
 
     /// <summary>初始化使用默认黑色、层序 <see cref="DefaultOverlayLayer" /> 与标准时长的淡入淡出转场幕布。</summary>
@@ -129,15 +130,15 @@ public partial class GodotFadeTransitionCurtain : GodotSceneTransitionCurtain
     /// <inheritdoc />
     protected override void SetProgress(float progress)
     {
+        _currentProgress = float.IsFinite(progress) ? Math.Clamp(progress, 0f, 1f) : 0f;
         var backdrop = EnsureBackdrop();
         if (backdrop.Material is ShaderMaterial)
         {
-            base.SetProgress(progress);
+            base.SetProgress(_currentProgress);
             return;
         }
 
-        var alpha = ComputeEffectiveAlpha(progress, _fadeColor.A);
-        backdrop.Modulate = new Color(1f, 1f, 1f, alpha);
+        backdrop.Modulate = ComputeBackdropModulate(_currentProgress, _fadeColor.A);
     }
 
     /// <inheritdoc />
@@ -167,6 +168,13 @@ public partial class GodotFadeTransitionCurtain : GodotSceneTransitionCurtain
         return normalizedProgress * normalizedTarget;
     }
 
+    /// <summary>根据当前归一化进度与目标不透明度计算背景 <c>Modulate</c> 颜色（纯托管可测试辅助）。</summary>
+    /// <param name="progress">归一化转场进度（<c>0..1</c>）。</param>
+    /// <param name="targetAlpha">幕布满幕时的目标不透明度（<c>0..1</c>）。</param>
+    /// <returns>应用有效 Alpha 的白色调制颜色。</returns>
+    internal static Color ComputeBackdropModulate(float progress, float targetAlpha) =>
+        new(1f, 1f, 1f, ComputeEffectiveAlpha(progress, targetAlpha));
+
     /// <summary>将覆盖层层序夹取至 Godot <see cref="CanvasLayer.Layer" /> 允许的常规整数区间（纯托管可测试辅助）。</summary>
     /// <param name="layer">原始层序。</param>
     /// <returns>安全层序值。</returns>
@@ -183,7 +191,7 @@ public partial class GodotFadeTransitionCurtain : GodotSceneTransitionCurtain
         {
             Name = "FadeBackdrop",
             Color = new Color(_fadeColor.R, _fadeColor.G, _fadeColor.B, 1f),
-            Modulate = new Color(1f, 1f, 1f, 0f),
+            Modulate = ComputeBackdropModulate(_currentProgress, _fadeColor.A),
             Visible = false,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
@@ -198,6 +206,10 @@ public partial class GodotFadeTransitionCurtain : GodotSceneTransitionCurtain
         if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))
         {
             _backdrop.Color = new Color(_fadeColor.R, _fadeColor.G, _fadeColor.B, 1f);
+            if (_backdrop.Material is not ShaderMaterial)
+            {
+                _backdrop.Modulate = ComputeBackdropModulate(_currentProgress, _fadeColor.A);
+            }
         }
     }
 }

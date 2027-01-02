@@ -261,21 +261,8 @@ public sealed class InputPromptTokenExpander
         }
 
         var nameStart = prefixStart + _tokenPrefix.Length;
-        var closeIndex = template.IndexOf(_closeDelimiter, nameStart, StringComparison.Ordinal);
+        var closeIndex = FindValidTokenCloseIndex(template, nameStart);
         if (closeIndex <= nameStart)
-        {
-            return false;
-        }
-
-        // 若闭合分隔符之前出现嵌套起始分隔符，则放弃外层并让内层令牌按正常线性扫描继续展开。
-        var nestedOpen = template.IndexOf(_openDelimiter, nameStart, closeIndex - nameStart, StringComparison.Ordinal);
-        if (nestedOpen >= 0)
-        {
-            return false;
-        }
-
-        var nameLength = closeIndex - nameStart;
-        if (!IsValidActionName(template, nameStart, nameLength))
         {
             return false;
         }
@@ -376,22 +363,28 @@ public sealed class InputPromptTokenExpander
         return source.AsSpan(index, value.Length).Equals(value.AsSpan(), comparison);
     }
 
-    private static bool IsValidActionName(string source, int startIndex, int length)
+    private int FindValidTokenCloseIndex(string template, int nameStart)
     {
-        if (length <= 0)
+        var length = template.Length;
+        for (var scan = nameStart; scan < length; scan++)
         {
-            return false;
-        }
+            if (MatchesAt(template, scan, _closeDelimiter, StringComparison.Ordinal))
+            {
+                return scan > nameStart ? scan : -1;
+            }
 
-        for (var i = 0; i < length; i++)
-        {
-            var ch = source[startIndex + i];
+            if (!_sameDelimiters && MatchesAt(template, scan, _openDelimiter, StringComparison.Ordinal))
+            {
+                return -1;
+            }
+
+            var ch = template[scan];
             if (char.IsWhiteSpace(ch) || char.IsControl(ch))
             {
-                return false;
+                return -1;
             }
         }
 
-        return true;
+        return -1;
     }
 }

@@ -104,8 +104,8 @@ public static class ModalTightnessAudit
     {
         var widthRatio = modalCardRect.Size.X / viewportRect.Size.X;
         var heightRatio = modalCardRect.Size.Y / viewportRect.Size.Y;
-        var maxW = float.IsFinite(options.MaxViewportWidthRatio) ? Math.Clamp(options.MaxViewportWidthRatio, 0.1f, 1.0f) : 1.0f;
-        var maxH = float.IsFinite(options.MaxViewportHeightRatio) ? Math.Clamp(options.MaxViewportHeightRatio, 0.1f, 1.0f) : 1.0f;
+        var maxW = float.IsFinite(options.MaxViewportWidthRatio) ? Math.Clamp(options.MaxViewportWidthRatio, 0f, 1.0f) : 1.0f;
+        var maxH = float.IsFinite(options.MaxViewportHeightRatio) ? Math.Clamp(options.MaxViewportHeightRatio, 0f, 1.0f) : 1.0f;
 
         if (maxW < 1.0f && widthRatio > maxW)
         {
@@ -225,13 +225,13 @@ public static class ModalTightnessAudit
 
     /// <summary>使用结构化 <see cref="ModalTightnessAuditOptions" /> 检查实时模态卡片控件在当前视口下的紧致度与安全边距。</summary>
     /// <param name="modalCard">模态卡片根控件。</param>
-    /// <param name="options">可选模态紧致度审计配置。</param>
+    /// <param name="options">可选模态紧致度审计配置；为空时使用 <see cref="ModalTightnessAuditOptions.CreateDefault" />。</param>
     /// <param name="viewport">可选视口；为空时从 <paramref name="modalCard" /> 解析。</param>
     /// <returns>发现的所有紧致度问题列表。</returns>
     [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control hierarchy and Viewport rects.")]
-    public static IReadOnlyList<UiReadabilityIssue> Inspect(
+    public static IReadOnlyList<UiReadabilityIssue> InspectWithOptions(
         Control modalCard,
-        ModalTightnessAuditOptions? options,
+        ModalTightnessAuditOptions? options = null,
         Viewport? viewport = null)
     {
         ArgumentNullException.ThrowIfNull(modalCard);

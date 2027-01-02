@@ -23,6 +23,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
 
     private readonly string[] _arguments;
     private readonly AcceptanceFlagSpec[] _registeredSpecs;
+    private Dictionary<string, AcceptanceFlagSpec> _activeSpecLookup;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
     /// <param name="arguments">宿主用户参数。</param>
@@ -46,6 +47,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
         _arguments = (string[])arguments.Clone();
         _registeredSpecs = [.. flagSpecs.Where(static spec => spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))];
         var initialSpecs = BuildSpecLookup(specs: null);
+        _activeSpecLookup = initialSpecs;
         IsIsolated = initialSpecs.Values.Any(spec => spec.TriggersIsolation && Has(spec.Flag));
     }
 
@@ -74,6 +76,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
         IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)
     {
         var lookup = BuildSpecLookup(specs);
+        Volatile.Write(ref _activeSpecLookup, lookup);
         var errors = new List<string>();
         var seenFlags = new HashSet<string>(StringComparer.Ordinal);
         var seenOrder = new List<string>();
@@ -85,7 +88,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
     }
 
     /// <summary>
-    ///     无异常解析并校验验收命令行参数；发生空数组、未知标志、缺失/空白参数值、重复标志或互斥冲突时返回
+    ///     无异常解析并校验验收命令行参数；参数数组为 <see langword="null" /> 或存在未知标志、缺失/空白参数值、重复标志或互斥冲突时返回
     ///     <see langword="false" /> 并通过 <paramref name="validation" /> 输出完整诊断错误。
     /// </summary>
     /// <param name="arguments">宿主用户命令行参数数组。</param>
@@ -391,8 +394,8 @@ public sealed class GodotAcceptance : IAcceptanceContext
             return null;
         }
 
-        var allowBlank = _registeredSpecs.Any(
-            spec => string.Equals(spec.Flag, flag, StringComparison.Ordinal) && spec.AllowBlankValue);
+        var lookup = Volatile.Read(ref _activeSpecLookup);
+        var allowBlank = lookup.TryGetValue(flag, out var spec) && spec.AllowBlankValue;
         return !allowBlank && string.IsNullOrWhiteSpace(candidate)
             ? null
             : candidate;

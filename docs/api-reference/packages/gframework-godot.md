@@ -2616,6 +2616,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
+| Constructor | `GodotInputPromptFormatter(GodotInputBindingStore bindingStore, InputPromptTokenExpander? expander, bool compact, string unboundText)` | — |
 | Constructor | `GodotInputPromptFormatter(IInputBindingStore bindingStore, IInputDeviceTracker? deviceTracker, InputPromptTokenExpander? expander, bool compact, string unboundText)` | — |
 | Constructor | `GodotInputPromptFormatter(IInputDeviceTracker? deviceTracker, InputPromptTokenExpander? expander, bool compact, string unboundText)` | — |
 | Property | `bool Compact { get; }` | — |
@@ -3241,6 +3242,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Constructor | `MethodName()` | — |
 | Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ComputeBackdropModulate` | Cached name for the 'ComputeBackdropModulate' method. |
 | Field | `static readonly StringName ComputeEffectiveAlpha` | Cached name for the 'ComputeEffectiveAlpha' method. |
 | Field | `static readonly StringName EnsureBackdrop` | Cached name for the 'EnsureBackdrop' method. |
 | Field | `static readonly StringName NormalizeDurationSeconds` | Cached name for the 'NormalizeDurationSeconds' method. |
@@ -3259,6 +3261,7 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName _backdrop` | Cached name for the '_backdrop' field. |
 | Field | `static readonly StringName _closeDurationSeconds` | Cached name for the '_closeDurationSeconds' field. |
+| Field | `static readonly StringName _currentProgress` | Cached name for the '_currentProgress' field. |
 | Field | `static readonly StringName _fadeColor` | Cached name for the '_fadeColor' field. |
 | Field | `static readonly StringName _openDurationSeconds` | Cached name for the '_openDurationSeconds' field. |
 | Field | `static readonly StringName _overlayLayer` | Cached name for the '_overlayLayer' field. |
@@ -5302,6 +5305,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName CreateTitleLabel` | Cached name for the 'CreateTitleLabel' method. |
 | Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
 | Field | `static readonly StringName HandleStandaloneScrimClick` | Cached name for the 'HandleStandaloneScrimClick' method. |
+| Field | `static readonly StringName HasNonEmptyStringName` | Cached name for the 'HasNonEmptyStringName' method. |
 | Field | `static readonly StringName IsConfirmDebounced` | Cached name for the 'IsConfirmDebounced' method. |
 | Field | `static readonly StringName IsStandaloneCancelInput` | Cached name for the 'IsStandaloneCancelInput' method. |
 | Field | `static readonly StringName PlayOptionalCue` | Cached name for the 'PlayOptionalCue' method. |
@@ -7676,6 +7680,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName EnsureSectionPagesBuiltIfEager` | Cached name for the 'EnsureSectionPagesBuiltIfEager' method. |
 | Field | `static readonly StringName GetInitialFocusControl` | Cached name for the 'GetInitialFocusControl' method. |
 | Field | `static readonly StringName HandleStackCancel` | Cached name for the 'HandleStackCancel' method. |
+| Field | `static readonly StringName IsTopModalOrUnstacked` | Cached name for the 'IsTopModalOrUnstacked' method. |
 | Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
 | Field | `static readonly StringName OnClosePressed` | Cached name for the 'OnClosePressed' method. |
 | Field | `static readonly StringName OnResetAllPressed` | Cached name for the 'OnResetAllPressed' method. |

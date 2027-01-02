@@ -72,7 +72,7 @@ public sealed class UiPooledList<TKey, TItem, TRow> : IDisposable
         set => _engine.MaxPoolSize = value;
     }
 
-    /// <summary>获取当前活跃行对应的有序键快照。</summary>
+    /// <summary>获取当前活跃行对应的有序键独立快照副本（不受后续同步或清空影响）。</summary>
     public IReadOnlyList<TKey> ActiveKeys => _engine.ActiveKeys;
 
     /// <summary>使用 <see cref="UiListDiffPlanner{TKey}" /> 将宿主容器中的行控件增量同步至最新数据集合。</summary>

@@ -279,15 +279,17 @@ public partial class GodotAnchoredPopover : PanelContainer
         var effectiveViewport = viewportRect;
         if (viewportInsets is { } insets)
         {
-            var extraLeft = MathF.Max(0f, insets.Left - safeMargin);
-            var extraTop = MathF.Max(0f, insets.Top - safeMargin);
-            var extraRight = MathF.Max(0f, insets.Right - safeMargin);
-            var extraBottom = MathF.Max(0f, insets.Bottom - safeMargin);
+            // 按实际逐边 ViewportInsets 收缩安全区后再向外补偿 safeMargin，
+            // 使 ResolveAvoidedRect 在保持 obstacle 间距为 safeMargin 的同时严格按实际逐边 Insets 夹取视口边界。
+            var insetLeft = Math.Max(0, insets.Left);
+            var insetTop = Math.Max(0, insets.Top);
+            var insetRight = Math.Max(0, insets.Right);
+            var insetBottom = Math.Max(0, insets.Bottom);
+            var safeWidth = MathF.Max(0f, viewportRect.Size.X - insetLeft - insetRight);
+            var safeHeight = MathF.Max(0f, viewportRect.Size.Y - insetTop - insetBottom);
             effectiveViewport = new Rect2(
-                viewportRect.Position + new Vector2(extraLeft, extraTop),
-                new Vector2(
-                    MathF.Max(0f, viewportRect.Size.X - extraLeft - extraRight),
-                    MathF.Max(0f, viewportRect.Size.Y - extraTop - extraBottom)));
+                viewportRect.Position + new Vector2(insetLeft - safeMargin, insetTop - safeMargin),
+                new Vector2(safeWidth + (safeMargin * 2f), safeHeight + (safeMargin * 2f)));
         }
 
         return avoidRegistry.ResolveAvoidedRect(placedRect, effectiveViewport, safeMargin);

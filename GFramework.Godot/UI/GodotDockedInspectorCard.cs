@@ -198,9 +198,7 @@ public partial class GodotDockedInspectorCard : PanelContainer
             viewportRect = GetViewport()?.GetVisibleRect() ?? new Rect2(Vector2.Zero, new Vector2(1280f, 720f));
         }
 
-        var wrapWidth = float.IsFinite(MaxWidth) && MaxWidth > 1f
-            ? MathF.Min(MaxWidth, MathF.Max(1f, viewportRect.Size.X - (MathF.Max(0f, ViewportMargin) * 2f)))
-            : MathF.Max(1f, viewportRect.Size.X - (MathF.Max(0f, ViewportMargin) * 2f));
+        var wrapWidth = ComputeWrapWidth(viewportRect, ViewportInsets, ViewportMargin, MaxWidth);
         GodotUiLayoutMeasure.SyncWrappedLabelWidths(this, wrapWidth);
         ResetSize();
 
@@ -223,6 +221,30 @@ public partial class GodotDockedInspectorCard : PanelContainer
         var placed = ToRect2(result.Rect);
         Position = placed.Position;
         Size = placed.Size;
+    }
+
+    /// <summary>
+    ///     计算停靠检查卡内部自动换行标签的可用排版宽度（纯托管可测试辅助），
+    ///     与 <see cref="ComputeDockedLayout" /> 保持一致：配置 <paramref name="viewportInsets" /> 时按其左右留白扣减，否则扣减双倍 <paramref name="viewportMargin" />。
+    /// </summary>
+    /// <param name="viewportRect">逻辑视口矩形。</param>
+    /// <param name="viewportInsets">可选逐边安全区留白。</param>
+    /// <param name="viewportMargin">统一安全留白。</param>
+    /// <param name="maxWidth">卡片最大排版宽度。</param>
+    /// <returns>不小于 <c>1f</c> 的目标换行宽度（像素）。</returns>
+    internal static float ComputeWrapWidth(
+        Rect2 viewportRect,
+        SafeAreaInsets? viewportInsets,
+        float viewportMargin,
+        float maxWidth)
+    {
+        var horizontalInsets = viewportInsets is { } insets
+            ? Math.Max(0, insets.Left) + Math.Max(0, insets.Right)
+            : (float.IsFinite(viewportMargin) ? MathF.Max(0f, viewportMargin) : 12f) * 2f;
+        var available = MathF.Max(1f, viewportRect.Size.X - horizontalInsets);
+        return float.IsFinite(maxWidth) && maxWidth > 1f
+            ? MathF.Min(maxWidth, available)
+            : available;
     }
 
     /// <inheritdoc />

@@ -10,9 +10,10 @@ namespace GFramework.Godot.Host;
 /// </summary>
 internal sealed class HostOwnedResourceTracker
 {
+    private static readonly object SeenMarker = new();
     private readonly Lock _gate = new();
     private readonly List<OwnedEntry> _entries = [];
-    private readonly HashSet<object> _registeredTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<object, object> _seenTargets = [];
     private bool _released;
 
     /// <summary>获取当前已登记且尚未释放的资源数量。</summary>
@@ -40,8 +41,8 @@ internal sealed class HostOwnedResourceTracker
     }
 
     /// <summary>
-    ///     登记一个受宿主生命周期管理的资源对象及其释放回调；同一引用重复登记会被幂等忽略。
-    ///     若宿主已完成停机清理，则立即执行释放以避免晚到注册泄漏。
+    ///     登记一个受宿主生命周期管理的资源对象及其释放回调；无论在停机前还是停机后，同一引用的重复登记都会被幂等忽略。
+    ///     若宿主已完成停机清理且该引用此前未登记，则立即执行单次释放以避免晚到注册泄漏。
     /// </summary>
     /// <typeparam name="T">资源类型。</typeparam>
     /// <param name="target">受管资源实例。</param>
@@ -57,11 +58,17 @@ internal sealed class HostOwnedResourceTracker
         object identity = target;
         lock (_gate)
         {
+            if (_seenTargets.TryGetValue(identity, out _))
+            {
+                return target;
+            }
+
+            _seenTargets.Add(identity, SeenMarker);
             if (_released)
             {
                 releaseImmediately = true;
             }
-            else if (_registeredTargets.Add(identity))
+            else
             {
                 _entries.Add(new OwnedEntry(identity, () => release(target)));
             }
@@ -77,6 +84,7 @@ internal sealed class HostOwnedResourceTracker
 
     /// <summary>
     ///     按登记逆序幂等释放所有已登记资源；单个资源释放异常会被隔离，保证其余资源全部完成清理。
+    ///     释放后清空强引用列表，仅以弱键身份表保留去重记录，避免长期滞留已释放对象。
     /// </summary>
     /// <param name="onError">可选的单条清理异常观察回调。</param>
     /// <returns>本次调用实际执行释放的资源条目数量。</returns>
@@ -98,7 +106,6 @@ internal sealed class HostOwnedResourceTracker
 
             snapshot = [.. _entries];
             _entries.Clear();
-            _registeredTargets.Clear();
         }
 
         for (var i = snapshot.Length - 1; i >= 0; i--)
@@ -132,13 +139,4 @@ internal sealed class HostOwnedResourceTracker
     }
 
     private readonly record struct OwnedEntry(object Target, Action Release);
-
-    private sealed class ReferenceEqualityComparer : IEqualityComparer<object>
-    {
-        public static readonly ReferenceEqualityComparer Instance = new();
-
-        public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
-
-        public int GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
-    }
 }

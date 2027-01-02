@@ -88,23 +88,17 @@ public sealed class Wave1GodotUiPrimitivesTests
             Assert.That(coordinator.Count, Is.EqualTo(2));
         });
 
-        // PushExclusive 显式指定互斥组仅关闭该组内模态。
-        Assert.That(
-            coordinator.PushExclusive(new UiModalEntry("skills", () => dismissed.Add("skills")), "panel"),
-            Is.True);
+        // PushExclusive 显式指定互斥组仅关闭该组内模态，并保留原条目引用供 Remove(entry) 精确移除。
+        var skillsEntry = new UiModalEntry("skills", () => dismissed.Add("skills"));
+        Assert.That(coordinator.PushExclusive(skillsEntry, "panel"), Is.True);
         Assert.Multiple(() =>
         {
             Assert.That(dismissed, Is.EqualTo(["inv", "craft"]));
             Assert.That(coordinator.IsOpen("skills"), Is.True);
             Assert.That(coordinator.IsOpen("chat"), Is.True);
-            Assert.That(coordinator.TopEntry?.ExclusivityGroup, Is.EqualTo("panel"));
+            Assert.That(coordinator.TopEntry, Is.SameAs(skillsEntry));
+            Assert.That(coordinator.PushExclusive(new UiModalEntry("skills", () => dismissed.Add("dup"))), Is.False);
         });
-
-        // 重复 ModalId 的 PushExclusive 不关闭任何已有模态。
-        Assert.That(
-            coordinator.PushExclusive(new UiModalEntry("skills", () => dismissed.Add("dup"))),
-            Is.False);
-        Assert.That(coordinator.Count, Is.EqualTo(2));
 
         // 无分组的 PushExclusive 执行全局互斥，清空所有活跃模态后压入新条目。
         Assert.That(
@@ -115,6 +109,34 @@ public sealed class Wave1GodotUiPrimitivesTests
             Assert.That(coordinator.Count, Is.EqualTo(1));
             Assert.That(coordinator.TopModalId, Is.EqualTo("confirm"));
             Assert.That(dismissed, Is.EqualTo(["inv", "craft", "skills", "chat"]));
+        });
+    }
+
+    /// <summary>验证禁用堆叠时 <see cref="UiModalStackCoordinator.PushExclusive" /> 先清空所有已有模态，且传组名时保留原条目引用供按引用移除。</summary>
+    [Test]
+    public void UiModalStackCoordinator_PushExclusiveReferenceAndNoStacking_ShouldPreserveIdentityAndEnforceSingleActive()
+    {
+        var dismissed = new List<string>();
+        using var stacked = new UiModalStackCoordinator(pauseManager: null, allowStacking: true);
+        var panelEntry = new UiModalEntry("skills", () => dismissed.Add("skills"));
+        Assert.That(stacked.PushExclusive(panelEntry, "panel"), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(stacked.TopEntry, Is.SameAs(panelEntry));
+            Assert.That(stacked.Remove(panelEntry), Is.True);
+            Assert.That(stacked.Count, Is.Zero);
+        });
+
+        using var singleActive = new UiModalStackCoordinator(pauseManager: null, allowStacking: false);
+        _ = singleActive.Push(new UiModalEntry("overlay", () => dismissed.Add("overlay")) { ExclusivityGroup = "hud" });
+        var invEntry = new UiModalEntry("inventory", () => dismissed.Add("inventory"));
+        Assert.That(singleActive.PushExclusive(invEntry, "panel"), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(dismissed, Is.EqualTo(["overlay"]));
+            Assert.That(singleActive.Count, Is.EqualTo(1));
+            Assert.That(singleActive.TopEntry, Is.SameAs(invEntry));
+            Assert.That(singleActive.Remove(invEntry), Is.True);
         });
     }
 
@@ -336,7 +358,36 @@ public sealed class Wave1GodotUiPrimitivesTests
         });
     }
 
-    /// <summary>验证 <see cref="GodotSettingsModal" /> 新增规格开关与肩键切页守卫（含 OptionButton 弹窗与改键监听防护）。</summary>
+    /// <summary>验证配置 <see cref="SafeAreaInsets" /> 时浮层 HUD 避让与停靠卡换行宽度严格遵守实际逐边 Insets 而非退化为 <c>ViewportMargin</c>。</summary>
+    [Test]
+    public void PopoverAndDockedCard_ViewportInsets_ShouldHonorPerEdgeInsetsOverMargin()
+    {
+        var viewport = new Rect2(0f, 0f, 1280f, 720f);
+        var hudRegistry = new HudAvoidRectRegistry();
+        hudRegistry.SetRect("Minimap", new Rect2(1020f, 520f, 248f, 188f));
+
+        var tightPopover = new Rect2(2f, 2f, 160f, 80f);
+        var tightAvoided = GodotAnchoredPopover.ApplyHudAvoidance(
+            tightPopover,
+            viewport,
+            viewportInsets: SafeAreaInsets.Uniform(2),
+            viewportMargin: 24f,
+            avoidRegistry: hudRegistry);
+        Assert.Multiple(() =>
+        {
+            Assert.That(tightAvoided.Position.X, Is.EqualTo(2f).Within(0.01f));
+            Assert.That(tightAvoided.Position.Y, Is.EqualTo(2f).Within(0.01f));
+            Assert.That(
+                GodotDockedInspectorCard.ComputeWrapWidth(
+                    new Rect2(0f, 0f, 400f, 600f),
+                    viewportInsets: new SafeAreaInsets(Left: 30, Top: 10, Right: 50, Bottom: 10),
+                    viewportMargin: 8f,
+                    maxWidth: 360f),
+                Is.EqualTo(320f).Within(0.01f));
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotSettingsModal" /> 新增规格开关与肩键切页守卫（含 OptionButton 弹窗、改键监听与模态栈顶防护）。</summary>
     [Test]
     public void GodotSettingsModal_ShoulderSwitchGuardAndSpecDefaults_ShouldBehaveDeterministically()
     {
@@ -370,8 +421,12 @@ public sealed class Wave1GodotUiPrimitivesTests
             Assert.That(EvaluateShoulderGuard(isRebindListening: true), Is.False);
             Assert.That(EvaluateShoulderGuard(isBusy: true), Is.False);
             Assert.That(EvaluateShoulderGuard(hasUnsavedDialogOpen: true), Is.False);
+            Assert.That(EvaluateShoulderGuard(isTopModalInStack: false), Is.False);
             Assert.That(EvaluateShoulderGuard(tabCount: 1), Is.False);
             Assert.That(EvaluateShoulderGuard(enableShoulderTabSwitch: false), Is.False);
+            Assert.That(GodotSettingsModal.IsTopModalOrUnstacked(isRegisteredInStack: false, topModalId: "other", modalId: "settings"), Is.True);
+            Assert.That(GodotSettingsModal.IsTopModalOrUnstacked(isRegisteredInStack: true, topModalId: "settings", modalId: "settings"), Is.True);
+            Assert.That(GodotSettingsModal.IsTopModalOrUnstacked(isRegisteredInStack: true, topModalId: "confirm", modalId: "settings"), Is.False);
             Assert.That(GodotSettingsModal.ComputeNextShoulderTabIndex(0, 3, -1), Is.EqualTo(2));
             Assert.That(GodotSettingsModal.ComputeNextShoulderTabIndex(2, 3, 1), Is.Zero);
             Assert.That(GodotSettingsModal.ComputeNextShoulderTabIndex(0, 0, 1), Is.EqualTo(-1));
@@ -381,17 +436,15 @@ public sealed class Wave1GodotUiPrimitivesTests
         });
     }
 
-    /// <summary>验证设置行副标题列 <c>separation=2</c> 主题跳过、改键行 <see cref="StringName" /> 间距跳过与选项派生兼容。</summary>
+    /// <summary>验证设置行副标题列 <c>separation=2</c> 仅由标签列变体跳过（保留 v5.x 副标题兼容）、改键行间距跳过与选项派生兼容。</summary>
     [Test]
     public void SettingsOptions_SubtitleSeparationThemeSkipAndWithThemeVariations_ShouldPreserveDefaults()
     {
         Assert.Multiple(() =>
         {
-            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: false, subtitleLabelVariation: null, hasSubtitleLabelVariationName: false), Is.True);
-            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: "VBoxCompact", hasLabelColumnVariationName: false, subtitleLabelVariation: null, hasSubtitleLabelVariationName: false), Is.False);
-            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: true, subtitleLabelVariation: null, hasSubtitleLabelVariationName: false), Is.False);
-            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: false, subtitleLabelVariation: "LabelMuted", hasSubtitleLabelVariationName: false), Is.False);
-            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: false, subtitleLabelVariation: null, hasSubtitleLabelVariationName: true), Is.False);
+            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: false), Is.True);
+            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: "VBoxCompact", hasLabelColumnVariationName: false), Is.False);
+            Assert.That(SettingsRowFactory.ShouldApplyInlineSubtitleSeparation(labelColumnVariation: null, hasLabelColumnVariationName: true), Is.False);
 
             Assert.That(GodotRebindRow.ShouldApplyInlineSeparation(containerVariation: null, hasContainerVariationName: false), Is.True);
             Assert.That(GodotRebindRow.ShouldApplyInlineSeparation(containerVariation: null, hasContainerVariationName: true), Is.False);
@@ -520,6 +573,269 @@ public sealed class Wave1GodotUiPrimitivesTests
         Assert.That(GodotTextScaleCoordinator.GlobalScaleFactor, Is.EqualTo(1f).Within(0.001f));
     }
 
+    /// <summary>验证 <see cref="PooledListEngine{TKey, TItem, TRow}.Sync" /> 在绑定回调抛异常时仍保留已挂载行追踪，后续清理不遗漏。</summary>
+    [Test]
+    public void PooledListEngine_FailedBind_ShouldPreserveTrackingForSubsequentCleanup()
+    {
+        var shouldThrow = true;
+        var harness = new PooledListHarness(
+            maxPoolSize: 4,
+            onBind: (_, item, _) =>
+            {
+                if (shouldThrow && string.Equals(item.Id, "c", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Simulated bind failure");
+                }
+            });
+        using var engine = harness.Engine;
+
+        _ = engine.Sync([("a", 1)]);
+        Assert.That(
+            () => engine.Sync([("a", 1), ("b", 2), ("c", 3)]),
+            Throws.TypeOf<InvalidOperationException>());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(engine.ActiveCount, Is.EqualTo(3));
+            Assert.That(engine.ActiveKeys, Has.Count.EqualTo(3));
+            Assert.That(harness.Mounted, Has.Count.EqualTo(3));
+        });
+
+        // 异常后调用 Sync([]) 应能完整卸载全部 3 个已附加行，零残留。
+        shouldThrow = false;
+        _ = engine.Sync([]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(engine.ActiveCount, Is.Zero);
+            Assert.That(engine.ActiveKeys, Is.Empty);
+            Assert.That(harness.Mounted, Is.Empty);
+            Assert.That(engine.PooledCount, Is.EqualTo(3));
+        });
+    }
+
+    /// <summary>验证未先调用 <see cref="PooledListEngine{TKey, TItem, TRow}.Clear" /> 直接 <see cref="PooledListEngine{TKey, TItem, TRow}.Dispose" /> 时同步销毁全部活跃行与池内行。</summary>
+    [Test]
+    public void PooledListEngine_DisposeWithoutClear_ShouldDestroyActiveAndPooledRows()
+    {
+        var harness = new PooledListHarness(maxPoolSize: 4);
+        var engine = harness.Engine;
+        _ = engine.Sync([("a", 1), ("b", 2), ("c", 3)]);
+        _ = engine.Sync([("a", 1), ("c", 3)]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(engine.ActiveCount, Is.EqualTo(2));
+            Assert.That(engine.PooledCount, Is.EqualTo(1));
+            Assert.That(harness.Mounted, Has.Count.EqualTo(2));
+        });
+
+        engine.Dispose();
+        Assert.Multiple(() =>
+        {
+            Assert.That(engine.ActiveCount, Is.Zero);
+            Assert.That(engine.ActiveKeys, Is.Empty);
+            Assert.That(engine.PooledCount, Is.Zero);
+            Assert.That(harness.Mounted, Is.Empty);
+            Assert.That(harness.DestroyedCount, Is.EqualTo(3));
+        });
+    }
+
+    /// <summary>验证 <see cref="PooledListEngine{TKey, TItem, TRow}" /> 保留 LIS 子序列，仅执行最小次数的容器排位移动。</summary>
+    [Test]
+    public void PooledListEngine_RotationAndComplexReorder_ShouldPerformMinimalMoves()
+    {
+        var harness = new PooledListHarness(maxPoolSize: 4);
+        using var engine = harness.Engine;
+
+        _ = engine.Sync([("a", 1), ("b", 2), ("c", 3), ("d", 4)]);
+        harness.ResetMoveCount();
+
+        // 左旋 [a, b, c, d] -> [b, c, d, a] 仅需移动 a（1 次）。
+        _ = engine.Sync([("b", 2), ("c", 3), ("d", 4), ("a", 1)]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(harness.MoveCount, Is.EqualTo(1));
+            Assert.That(harness.Mounted.Select(static r => r.BoundKey), Is.EqualTo(["b", "c", "d", "a"]));
+        });
+
+        // 右旋 [b, c, d, a] -> [a, b, c, d] 仅需移动 a（1 次）。
+        harness.ResetMoveCount();
+        _ = engine.Sync([("a", 1), ("b", 2), ("c", 3), ("d", 4)]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(harness.MoveCount, Is.EqualTo(1));
+            Assert.That(harness.Mounted.Select(static r => r.BoundKey), Is.EqualTo(["a", "b", "c", "d"]));
+        });
+
+        // 交叉重排 [a, b, c, d] -> [b, d, a, c]（LIS = {b, c}）仅需移动 d 与 a（2 次）且顺序严格准确。
+        harness.ResetMoveCount();
+        _ = engine.Sync([("b", 2), ("d", 4), ("a", 1), ("c", 3)]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(harness.MoveCount, Is.EqualTo(2));
+            Assert.That(harness.Mounted.Select(static r => r.BoundKey), Is.EqualTo(["b", "d", "a", "c"]));
+        });
+
+        // 未变序同步应触发 0 次移动。
+        harness.ResetMoveCount();
+        _ = engine.Sync([("b", 20), ("d", 40), ("a", 10), ("c", 30)]);
+        Assert.That(harness.MoveCount, Is.Zero);
+    }
+
+    /// <summary>验证静态 <see cref="GodotTextScaleCoordinator.ApplyScaledSettings{TControl, TSettings}" /> 克隆共享设置资源一次并在后续缩放中原地更新。</summary>
+    [Test]
+    public void GodotTextScaleCoordinator_ApplyScaledSettings_ShouldCloneSharedSettingsOnceAndRescale()
+    {
+        var registry = new WeakBaseSizeRegistry<FakeTextControl>();
+        var control = new FakeTextControl();
+        var shared = new FakeLabelSettings(16);
+        control.Settings = shared;
+        var cloneCount = 0;
+
+        _ = registry.RegisterAndResolve(control, baseFontSize: 16, minSize: 10, maxSize: 96);
+
+        GodotTextScaleCoordinator.ApplyScaledSettings(
+            registry,
+            control,
+            control.Settings,
+            cloneSettings: s =>
+            {
+                cloneCount++;
+                return new FakeLabelSettings(s.FontSize);
+            },
+            assignSettings: cloned => control.Settings = cloned,
+            setFontSize: static (s, size) => s.FontSize = size,
+            fontSize: 20);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cloneCount, Is.EqualTo(1));
+            Assert.That(shared.FontSize, Is.EqualTo(16));
+            Assert.That(control.Settings, Is.Not.SameAs(shared));
+            Assert.That(control.Settings!.FontSize, Is.EqualTo(20));
+        });
+
+        // 第二次缩放应直接复用已克隆的独占设置，不重复克隆。
+        var ownedClone = control.Settings;
+        GodotTextScaleCoordinator.ApplyScaledSettings(
+            registry,
+            control,
+            control.Settings,
+            cloneSettings: s =>
+            {
+                cloneCount++;
+                return new FakeLabelSettings(s.FontSize);
+            },
+            assignSettings: cloned => control.Settings = cloned,
+            setFontSize: static (s, size) => s.FontSize = size,
+            fontSize: 24);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cloneCount, Is.EqualTo(1));
+            Assert.That(control.Settings, Is.SameAs(ownedClone));
+            Assert.That(ownedClone!.FontSize, Is.EqualTo(24));
+        });
+    }
+
+    /// <summary>验证 <see cref="GodotConfirmDialog.ResolveConfirmButtonVariation" /> 在破坏性模式下完整优先解析危险样式，不被普通确认按钮的 <see cref="StringName" /> 变体覆盖。</summary>
+    [Test]
+    public void GodotConfirmDialog_ResolveConfirmButtonVariation_ShouldPreferDestructiveTextOverNormalStringName()
+    {
+        var primaryName = CreateDummyStringName();
+        var dangerName = CreateDummyStringName();
+
+        var (textWhenDestructiveString, nameWhenDestructiveString) = GodotConfirmDialog.ResolveConfirmButtonVariation(
+            isDestructive: true,
+            confirmText: "Primary",
+            confirmName: primaryName,
+            hasConfirmName: true,
+            destructiveText: "DangerButton",
+            destructiveName: null,
+            hasDestructiveName: false);
+
+        var (textWhenDestructiveName, nameWhenDestructiveName) = GodotConfirmDialog.ResolveConfirmButtonVariation(
+            isDestructive: true,
+            confirmText: "Primary",
+            confirmName: primaryName,
+            hasConfirmName: true,
+            destructiveText: "DangerButton",
+            destructiveName: dangerName,
+            hasDestructiveName: true);
+
+        var (textWhenDestructiveFallback, nameWhenDestructiveFallback) = GodotConfirmDialog.ResolveConfirmButtonVariation(
+            isDestructive: true,
+            confirmText: "Primary",
+            confirmName: primaryName,
+            hasConfirmName: true,
+            destructiveText: null,
+            destructiveName: null,
+            hasDestructiveName: false);
+
+        var (textWhenNormal, nameWhenNormal) = GodotConfirmDialog.ResolveConfirmButtonVariation(
+            isDestructive: false,
+            confirmText: "Primary",
+            confirmName: primaryName,
+            hasConfirmName: true,
+            destructiveText: "DangerButton",
+            destructiveName: dangerName,
+            hasDestructiveName: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(textWhenDestructiveString, Is.EqualTo("DangerButton"));
+            Assert.That(nameWhenDestructiveString, Is.Null);
+            Assert.That(textWhenDestructiveName, Is.Null);
+            Assert.That(nameWhenDestructiveName, Is.SameAs(dangerName));
+            Assert.That(textWhenDestructiveFallback, Is.Null);
+            Assert.That(nameWhenDestructiveFallback, Is.SameAs(primaryName));
+            Assert.That(textWhenNormal, Is.Null);
+            Assert.That(nameWhenNormal, Is.SameAs(primaryName));
+        });
+    }
+
+    /// <summary>验证 <see cref="PooledListEngine{TKey, TItem, TRow}.ActiveKeys" /> 返回独立快照且 <c>resetRow</c> 抛异常时仍销毁异常行与池内节点。</summary>
+    [Test]
+    public void PooledListEngine_ActiveKeysSnapshotAndResetFailure_ShouldIsolateSnapshotAndDestroySafely()
+    {
+        var throwOnResetKey = "b";
+        var harness = new PooledListHarness(
+            maxPoolSize: 4,
+            onReset: row =>
+            {
+                if (string.Equals(row.BoundKey, throwOnResetKey, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Simulated reset failure");
+                }
+            });
+        var engine = harness.Engine;
+
+        _ = engine.Sync([("a", 1), ("b", 2), ("c", 3)]);
+        var snapshotBefore = engine.ActiveKeys;
+        Assert.That(snapshotBefore, Is.EqualTo(["a", "b", "c"]));
+
+        // 移除 b 时 resetRow 抛异常：b 不得入池，必须被立即销毁；已捕获快照不受后续变更污染。
+        Assert.That(() => engine.Sync([("a", 1), ("c", 3)]), Throws.TypeOf<InvalidOperationException>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshotBefore, Is.EqualTo(["a", "b", "c"]));
+            Assert.That(engine.PooledCount, Is.Zero);
+            Assert.That(harness.DestroyedCount, Is.EqualTo(1));
+            Assert.That(harness.Mounted.Select(static r => r.BoundKey), Is.EqualTo(["a", "c"]));
+        });
+
+        // Dispose 期间即便某行 resetRow 抛异常，其余活跃行与空闲池行仍会被完整销毁。
+        throwOnResetKey = "a";
+        _ = engine.Sync([("a", 1)]);
+        Assert.That(() => engine.Dispose(), Throws.TypeOf<InvalidOperationException>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(engine.ActiveCount, Is.Zero);
+            Assert.That(engine.PooledCount, Is.Zero);
+            Assert.That(harness.Mounted, Is.Empty);
+            Assert.That(harness.DestroyedCount, Is.EqualTo(3));
+        });
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void RegisterShortLivedControl(WeakBaseSizeRegistry<FakeTextControl> registry)
     {
@@ -530,6 +846,9 @@ public sealed class Wave1GodotUiPrimitivesTests
     private static Control CreateDummyControl() =>
         (Control)RuntimeHelpers.GetUninitializedObject(typeof(Control));
 
+    private static StringName CreateDummyStringName() =>
+        (StringName)RuntimeHelpers.GetUninitializedObject(typeof(StringName));
+
     private static bool EvaluateShoulderGuard(
         bool enableShoulderTabSwitch = true,
         bool isVisibleInTree = true,
@@ -538,7 +857,8 @@ public sealed class Wave1GodotUiPrimitivesTests
         bool hasOpenOptionPopup = false,
         bool isRebindListening = false,
         int tabCount = 3,
-        int direction = 1) =>
+        int direction = 1,
+        bool isTopModalInStack = true) =>
         GodotSettingsModal.ShouldAllowShoulderTabSwitch(
             enableShoulderTabSwitch,
             isVisibleInTree,
@@ -547,23 +867,29 @@ public sealed class Wave1GodotUiPrimitivesTests
             hasOpenOptionPopup,
             isRebindListening,
             tabCount,
-            direction);
+            direction,
+            isTopModalInStack);
 
     private sealed class PooledListHarness
     {
-        public PooledListHarness(int maxPoolSize)
+        public PooledListHarness(
+            int maxPoolSize,
+            Action<FakeRow, (string Id, int Value), int>? onBind = null,
+            Action<FakeRow>? onReset = null)
         {
             Engine = new PooledListEngine<string, (string Id, int Value), FakeRow>(
                 keySelector: static item => item.Id,
                 createRow: () => new FakeRow(++CreatedCount),
-                bindRow: static (row, item, index) =>
+                bindRow: (row, item, index) =>
                 {
+                    onBind?.Invoke(row, item, index);
                     row.BoundKey = item.Id;
                     row.BoundValue = item.Value;
                     row.BoundIndex = index;
                 },
                 resetRow: row =>
                 {
+                    onReset?.Invoke(row);
                     ResetCount++;
                     row.BoundKey = null;
                 },
@@ -601,6 +927,14 @@ public sealed class Wave1GodotUiPrimitivesTests
             private set;
         }
 
+        public int MoveCount
+        {
+            get;
+            private set;
+        }
+
+        public void ResetMoveCount() => MoveCount = 0;
+
         private void Attach(FakeRow row)
         {
             if (!Mounted.Contains(row))
@@ -611,6 +945,7 @@ public sealed class Wave1GodotUiPrimitivesTests
 
         private void Move(FakeRow row, int targetIndex)
         {
+            MoveCount++;
             var current = Mounted.IndexOf(row);
             if (current >= 0 && current != targetIndex)
             {
@@ -669,5 +1004,16 @@ public sealed class Wave1GodotUiPrimitivesTests
             get;
             set;
         }
+
+        public FakeLabelSettings? Settings
+        {
+            get;
+            set;
+        }
+    }
+
+    private sealed class FakeLabelSettings(int fontSize)
+    {
+        public int FontSize { get; set; } = fontSize;
     }
 }

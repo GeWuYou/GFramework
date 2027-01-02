@@ -104,7 +104,7 @@ var prompt = labelCache.SubstituteActionTokens(
 | `GodotKeyFormatting` | `GFramework.Godot.Input` | 纯托管 | 紧凑键帽与组合键/鼠标标签格式化（`FormatKey`、`FormatKeyCombo`、`FormatMouseButton`）及修饰键/系统键判断。 |
 | `GodotImeKeyHelper` | `GFramework.Godot.Input` | 纯托管 | 识别 IME 输入法合成阶段事件，防止文本输入期间误触快捷键。 |
 | `GodotInputActionLabelCache` | `GFramework.Godot.Input` | 纯托管 | 缓存格式化后的主绑定键帽文本并在 `BindingsChanged` 时自动失效。 |
-| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot 主线程（原生 `InputMap`）/ 纯托管（存储模式） | 将 `InputMap` / `IInputBindingStore` 与活跃设备追踪器桥接到 `InputPromptTokenExpander`，统一输出键盘及 Xbox/PlayStation/Nintendo 短标签。 |
+| `GodotInputPromptFormatter` | `GFramework.Godot.Input` | Godot 主线程（原生 `InputMap` / `GodotInputBindingStore`）/ 纯托管（内存 `InputBindingStore`） | 将 `InputMap`、`GodotInputBindingStore` 或 `IInputBindingStore` 与活跃设备追踪器桥接到 `InputPromptTokenExpander`，统一输出键盘及 Xbox/PlayStation/Nintendo 短标签。 |
 
 ## 下一步
 

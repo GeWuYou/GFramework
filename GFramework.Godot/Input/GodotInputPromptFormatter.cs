@@ -10,10 +10,10 @@ namespace GFramework.Godot.Input;
 
 /// <summary>
 ///     Godot 输入提示符格式化器与令牌展开桥接器：
-///     将 Godot <see cref="InputMap" />、<see cref="IInputBindingStore" /> 及活跃设备/手柄家族追踪器桥接到无头
-///     <see cref="InputPromptTokenExpander" />，并将 <see cref="InputEventKey" />、<see cref="InputEventMouseButton" />、
-///     <see cref="InputEventJoypadButton" /> 与 <see cref="InputEventJoypadMotion" /> 统一格式化为兼容键盘、Xbox、PlayStation 与
-///     Nintendo 风格的短标签。
+///     将 Godot <see cref="InputMap" />、<see cref="GodotInputBindingStore" />、<see cref="IInputBindingStore" />
+///     及活跃设备/手柄家族追踪器桥接到无头 <see cref="InputPromptTokenExpander" />，并将 <see cref="InputEventKey" />、
+///     <see cref="InputEventMouseButton" />、<see cref="InputEventJoypadButton" /> 与 <see cref="InputEventJoypadMotion" />
+///     统一格式化为兼容键盘、Xbox、PlayStation 与 Nintendo 风格的短标签。
 /// </summary>
 public sealed class GodotInputPromptFormatter
 {
@@ -39,6 +39,24 @@ public sealed class GodotInputPromptFormatter
         Expander = expander ?? InputPromptTokenExpander.Default;
         Compact = compact;
         UnboundText = unboundText ?? string.Empty;
+    }
+
+    /// <summary>
+    ///     初始化桥接 <see cref="GodotInputBindingStore" /> 的输入提示符格式化器，自动复用该存储的活跃设备与手柄布局追踪状态，
+    ///     并消除同时实现 <see cref="IInputBindingStore" /> 与 <see cref="IInputDeviceTracker" /> 带来的单参数构造歧义。
+    /// </summary>
+    /// <param name="bindingStore">Godot 输入绑定存储实例。</param>
+    /// <param name="expander">可选无头令牌展开器；为空时使用 <see cref="InputPromptTokenExpander.Default" />。</param>
+    /// <param name="compact">是否优先输出紧凑键帽与手柄短标签（默认 <see langword="true" />）。</param>
+    /// <param name="unboundText">动作未绑定时返回的回退文本（默认空字符串）。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="bindingStore" /> 为 <see langword="null" /> 时抛出。</exception>
+    public GodotInputPromptFormatter(
+        GodotInputBindingStore bindingStore,
+        InputPromptTokenExpander? expander = null,
+        bool compact = true,
+        string unboundText = "")
+        : this((IInputBindingStore)bindingStore, bindingStore, expander, compact, unboundText)
+    {
     }
 
     /// <summary>
@@ -137,7 +155,8 @@ public sealed class GodotInputPromptFormatter
     }
 
     /// <summary>
-    ///     将框架输入绑定描述（键盘、鼠标按键、手柄按键或手柄轴）格式化为统一短标签，兼容键盘及 Xbox/PlayStation/Nintendo 手柄风格。
+    ///     将框架输入绑定描述（键盘、鼠标按键、手柄按键或手柄轴）格式化为统一短标签，
+    ///     兼容键盘（含跨平台 <see cref="KeyModifierMask.MaskCmdOrCtrl" />）及 Xbox/PlayStation/Nintendo 手柄风格。
     /// </summary>
     /// <param name="binding">框架输入绑定描述。</param>
     /// <param name="family">目标手柄布局家族。</param>
@@ -150,7 +169,50 @@ public sealed class GodotInputPromptFormatter
         bool compact = true,
         string unboundText = "")
     {
+        return FormatBinding(binding, family, compact, unboundText, OperatingSystem.IsMacOS());
+    }
+
+    /// <summary>
+    ///     使用显式平台标记格式化绑定描述（供无平台依赖的单元测试覆盖 macOS 与非 macOS 下的
+    ///     <see cref="KeyModifierMask.MaskCmdOrCtrl" /> 分支）。
+    /// </summary>
+    /// <param name="binding">框架输入绑定描述。</param>
+    /// <param name="family">目标手柄布局家族。</param>
+    /// <param name="compact">是否使用紧凑键帽与手柄符号短标签。</param>
+    /// <param name="unboundText">未绑定回退文本。</param>
+    /// <param name="isMacOs">是否按 macOS 平台将 <see cref="KeyModifierMask.MaskCmdOrCtrl" /> 解析为 <see cref="KeyModifierMask.MaskMeta" />。</param>
+    /// <returns>格式化后的统一短标签。</returns>
+    internal static string FormatBinding(
+        InputBindingDescriptor? binding,
+        ControllerGlyphFamily family,
+        bool compact,
+        string unboundText,
+        bool isMacOs)
+    {
+        if (binding is { BindingKind: InputBindingKind.Key })
+        {
+            return FormatKeyboardDescriptor(binding, compact, unboundText, isMacOs);
+        }
+
         return GodotGamepadGlyphFormatting.FormatBinding(binding, family, compact, unboundText);
+    }
+
+    /// <summary>
+    ///     将平台中立修饰键 <see cref="KeyModifierMask.MaskCmdOrCtrl" /> 解析为目标平台具体修饰键
+    ///     （macOS 为 <see cref="KeyModifierMask.MaskMeta" />，其余平台为 <see cref="KeyModifierMask.MaskCtrl" />）。
+    /// </summary>
+    /// <param name="modifiers">原始修饰键掩码。</param>
+    /// <param name="isMacOs">目标平台是否为 macOS。</param>
+    /// <returns>展开后的修饰键掩码。</returns>
+    internal static KeyModifierMask ResolvePlatformModifiers(KeyModifierMask modifiers, bool isMacOs)
+    {
+        if (!modifiers.HasFlag(KeyModifierMask.MaskCmdOrCtrl))
+        {
+            return modifiers;
+        }
+
+        var resolved = modifiers & ~KeyModifierMask.MaskCmdOrCtrl;
+        return resolved | (isMacOs ? KeyModifierMask.MaskMeta : KeyModifierMask.MaskCtrl);
     }
 
     /// <summary>
@@ -168,7 +230,7 @@ public sealed class GodotInputPromptFormatter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
         var effectiveContext = ResolveDeviceContext(deviceKind);
-        var effectiveFamily = family ?? ResolveControllerFamily(effectiveContext);
+        var effectiveFamily = family ?? ResolveControllerFamily(effectiveContext, hasExplicitContext: false);
         return FormatActionCore(actionName, effectiveContext.DeviceKind, effectiveFamily);
     }
 
@@ -185,27 +247,35 @@ public sealed class GodotInputPromptFormatter
         ControllerGlyphFamily? family = null)
     {
         var context = ResolveDeviceContext(deviceKind);
-        return ExpandPrompt(template, context, family);
+        var effectiveFamily = family ?? ResolveControllerFamily(context, hasExplicitContext: false);
+        return ExpandPromptCore(template, context, effectiveFamily);
     }
 
     /// <summary>
-    ///     使用显式 <see cref="InputDeviceContext" /> 与手柄布局家族展开本地化文案模板中的输入提示符占位符。
+    ///     使用显式 <see cref="InputDeviceContext" /> 与手柄布局家族展开本地化文案模板中的输入提示符占位符；
+    ///     当显式上下文包含可识别的手柄名称且未显式指定 <paramref name="family" /> 时优先依据该上下文推断手柄布局家族。
     /// </summary>
     /// <param name="template">待展开的本地化模板文案。</param>
     /// <param name="deviceContext">目标设备上下文；为 <see langword="null" /> 时自动读取关联设备追踪器。</param>
-    /// <param name="family">可选手柄布局家族；为空时自动从设备上下文或追踪器推导。</param>
+    /// <param name="family">可选手柄布局家族；为空时优先依据显式设备上下文推断，再回退到关联设备追踪器。</param>
     /// <returns>展开后的展示文本。</returns>
     public string ExpandPrompt(
         string? template,
         InputDeviceContext? deviceContext,
         ControllerGlyphFamily? family = null)
     {
+        var hasExplicitContext = deviceContext is not null;
         var effectiveContext = deviceContext ?? ResolveDeviceContext(deviceKind: null);
-        var effectiveFamily = family ?? ResolveControllerFamily(effectiveContext);
+        var effectiveFamily = family ?? ResolveControllerFamily(effectiveContext, hasExplicitContext);
+        return ExpandPromptCore(template, effectiveContext, effectiveFamily);
+    }
+
+    private string ExpandPromptCore(string? template, InputDeviceContext context, ControllerGlyphFamily family)
+    {
         return Expander.Expand(
             template,
-            effectiveContext,
-            (actionName, ctx) => FormatActionCore(actionName, ctx.DeviceKind, effectiveFamily));
+            context,
+            (actionName, ctx) => FormatActionCore(actionName, ctx.DeviceKind, family));
     }
 
     private string FormatActionCore(string actionName, InputDeviceKind deviceKind, ControllerGlyphFamily family)
@@ -237,8 +307,13 @@ public sealed class GodotInputPromptFormatter
         return _deviceTracker?.CurrentDevice ?? new InputDeviceContext(InputDeviceKind.KeyboardMouse);
     }
 
-    private ControllerGlyphFamily ResolveControllerFamily(InputDeviceContext context)
+    private ControllerGlyphFamily ResolveControllerFamily(InputDeviceContext context, bool hasExplicitContext)
     {
+        if (hasExplicitContext && HasRecognizableControllerName(context.DeviceName))
+        {
+            return GamepadStickMath.DetectControllerFamily(context.DeviceName);
+        }
+
         if (_deviceTracker is GodotInputDeviceHysteresisTracker hysteresisTracker)
         {
             return hysteresisTracker.ActiveControllerFamily;
@@ -255,6 +330,47 @@ public sealed class GodotInputPromptFormatter
         }
 
         return ControllerGlyphFamily.Xbox;
+    }
+
+    private static bool HasRecognizableControllerName(string? deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName))
+        {
+            return false;
+        }
+
+        return !string.Equals(deviceName.Trim(), "gamepad", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FormatKeyboardDescriptor(
+        InputBindingDescriptor binding,
+        bool compact,
+        string unboundText,
+        bool isMacOs)
+    {
+        try
+        {
+            var parsed = GodotKeyboardBinding.Parse(binding.Code);
+            var modifiers = ResolvePlatformModifiers(parsed.Modifiers, isMacOs);
+            if (compact)
+            {
+                return GodotKeyFormatting.FormatKeyComboCompact(
+                    parsed.Code,
+                    modifiers,
+                    unboundText,
+                    static k => k.ToString());
+            }
+
+            return GodotKeyFormatting.FormatKeyCombo(
+                parsed.Code,
+                modifiers,
+                unboundText,
+                static k => k.ToString());
+        }
+        catch (ArgumentException)
+        {
+            return string.IsNullOrWhiteSpace(binding.DisplayName) ? binding.Code : binding.DisplayName;
+        }
     }
 
     private static Func<string, IReadOnlyList<InputBindingDescriptor>> CreateStoreLookup(IInputBindingStore bindingStore)
@@ -325,12 +441,7 @@ public sealed class GodotInputPromptFormatter
             return unboundText;
         }
 
-        var modifiers = keyboardBinding.Modifiers;
-        if (modifiers.HasFlag(KeyModifierMask.MaskCmdOrCtrl))
-        {
-            modifiers = (modifiers & ~KeyModifierMask.MaskCmdOrCtrl) | KeyModifierMask.MaskCtrl;
-        }
-
+        var modifiers = ResolvePlatformModifiers(keyboardBinding.Modifiers, OperatingSystem.IsMacOS());
         return compact
             ? GodotKeyFormatting.FormatKeyComboCompact(keyboardBinding.Code, modifiers, unboundText)
             : GodotKeyFormatting.FormatKeyCombo(keyboardBinding.Code, modifiers, unboundText);

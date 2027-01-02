@@ -160,6 +160,25 @@ public sealed class Wave1InputPromptTokenExpanderTests
         });
     }
 
+    /// <summary>验证面对大量未闭合与嵌套畸形 {action: 前缀时保持单趟线性扫描且尾部合法令牌仍能准确展开。</summary>
+    [Test]
+    public void Expand_ManyUnclosedAndNestedMalformedTokens_ShouldStayLinearAndExpandTrailingValidToken()
+    {
+        const int repeatCount = 10_000;
+        var prefix = string.Concat(Enumerable.Repeat("{action:", repeatCount));
+        var unclosedOnly = prefix + "unterminated";
+        var nestedWithTrailingValid = prefix + "{action:interact}";
+
+        var unclosedResult = InputPromptTokenExpander.Default.Expand(unclosedOnly, ResolveKeyboardOnly);
+        var trailingResult = InputPromptTokenExpander.Default.Expand(nestedWithTrailingValid, ResolveKeyboardOnly);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unclosedResult, Is.EqualTo(unclosedOnly));
+            Assert.That(trailingResult, Is.EqualTo(prefix + "E"));
+        });
+    }
+
     private static string? ResolveKeyboardOnly(string actionName) =>
         ResolveSampleAction(actionName, InputDeviceKind.KeyboardMouse);
 

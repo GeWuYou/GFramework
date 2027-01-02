@@ -8,7 +8,7 @@ namespace GFramework.Game.UI;
 /// <summary>
 ///     纯 C# 停靠卡片与 HUD 避让布局求解器（无引擎依赖）：
 ///     在逻辑视口安全区内计算首选停靠位置，并针对任意常驻 HUD 避让矩形集合进行确定性位移探测，
-///     在无遮挡优先、最小剩余重叠面积次之、距首选落点最近兜底的准则下选出稳定落点。
+///     在无真实重叠优先、满足 <see cref="DockedCardLayoutRequest.ObstacleGap" /> 间距次之、距首选落点最近兜底的准则下选出稳定落点。
 /// </summary>
 public static class DockedCardLayoutSolver
 {
@@ -16,7 +16,7 @@ public static class DockedCardLayoutSolver
 
     /// <summary>根据请求计算停靠卡片的安全视口落点与 HUD 避让结果。</summary>
     /// <param name="request">布局求解请求。</param>
-    /// <returns>包含最终矩形、剩余重叠面积与是否发生避让偏移的 <see cref="DockedCardLayoutResult" />。</returns>
+    /// <returns>包含最终矩形、剩余真实重叠面积与是否发生避让偏移的 <see cref="DockedCardLayoutResult" />。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="request" /> 为 <see langword="null" /> 时抛出。</exception>
     public static DockedCardLayoutResult Solve(DockedCardLayoutRequest request)
     {
@@ -26,18 +26,26 @@ public static class DockedCardLayoutSolver
         var cardSize = SanitizeCardSize(request.CardSize, safeBounds, request.ClampSizeToViewport);
         var gap = SanitizeNonNegative(request.ObstacleGap, fallback: 8f);
         var obstacles = CollectValidObstacles(request.AvoidRects);
+        var expandedObstacles = BuildExpandedRects(obstacles, gap);
+        var activeTarget = request.Anchor == DockedCardAnchor.AnchorTarget &&
+                           request.TargetRect is { IsEmpty: false } target
+            ? target
+            : (UiLayoutRect?)null;
+        var expandedTarget = activeTarget is { } t ? Inflate(t, gap) : (UiLayoutRect?)null;
 
-        var initial = ComputePreferredRect(request.Anchor, request.TargetRect, cardSize, safeBounds, gap, obstacles);
-        var initialOverlap = ComputeTotalOverlap(initial, obstacles);
-        if (obstacles.Count == 0 || initialOverlap <= OverlapEpsilon)
+        var context = new SolveContext(safeBounds, gap, obstacles, expandedObstacles, activeTarget, expandedTarget);
+        var initial = ComputePreferredRect(request.Anchor, cardSize, context);
+        var initialScore = EvaluateScore(initial, initial, context);
+        if (obstacles.Count == 0 ||
+            (initialScore.ActualPenalty <= OverlapEpsilon && initialScore.GapPenalty <= OverlapEpsilon))
         {
-            return new DockedCardLayoutResult(initial, initialOverlap, WasShifted: false);
+            return new DockedCardLayoutResult(initial, initialScore.ObstacleOverlap, WasShifted: false);
         }
 
-        var (best, bestOverlap) = SearchBestAvoidedCandidate(initial, initialOverlap, safeBounds, gap, obstacles);
-        var shifted = MathF.Abs(best.X - initial.X) > OverlapEpsilon ||
-                      MathF.Abs(best.Y - initial.Y) > OverlapEpsilon;
-        return new DockedCardLayoutResult(best, bestOverlap, shifted);
+        var bestState = SearchBestAvoidedCandidate(initial, initialScore, context);
+        var shifted = MathF.Abs(bestState.Best.X - initial.X) > OverlapEpsilon ||
+                      MathF.Abs(bestState.Best.Y - initial.Y) > OverlapEpsilon;
+        return new DockedCardLayoutResult(bestState.Best, bestState.BestScore.ObstacleOverlap, shifted);
     }
 
     private static UiLayoutRect ComputeSafeBounds(UiLayoutRect viewport, UiLayoutInsets insets)
@@ -90,48 +98,65 @@ public static class DockedCardLayoutSolver
         return list;
     }
 
-    private static UiLayoutRect ComputePreferredRect(
-        DockedCardAnchor anchor,
-        UiLayoutRect? targetRect,
-        UiLayoutSize cardSize,
-        UiLayoutRect safeBounds,
-        float gap,
-        List<UiLayoutRect> obstacles)
+    private static List<UiLayoutRect> BuildExpandedRects(List<UiLayoutRect> obstacles, float gap)
     {
-        if (anchor == DockedCardAnchor.AnchorTarget && targetRect is { } target && !target.IsEmpty)
+        if (obstacles.Count == 0)
         {
-            return PickBestTargetAdjacentRect(target, cardSize, safeBounds, gap, obstacles);
+            return [];
         }
 
-        var raw = ComputeEdgeAnchorRect(anchor, cardSize, safeBounds);
-        return ClampToSafeBounds(raw, safeBounds);
+        var list = new List<UiLayoutRect>(obstacles.Count);
+        for (var i = 0; i < obstacles.Count; i++)
+        {
+            list.Add(Inflate(obstacles[i], gap));
+        }
+
+        return list;
+    }
+
+    private static UiLayoutRect Inflate(UiLayoutRect rect, float gap) =>
+        gap <= 0f
+            ? rect
+            : new UiLayoutRect(rect.X - gap, rect.Y - gap, rect.Width + (gap * 2f), rect.Height + (gap * 2f));
+
+    private static UiLayoutRect ComputePreferredRect(
+        DockedCardAnchor anchor,
+        UiLayoutSize cardSize,
+        SolveContext context)
+    {
+        if (context.ActiveTarget is { } target)
+        {
+            return PickBestTargetAdjacentRect(target, cardSize, context);
+        }
+
+        var raw = ComputeEdgeAnchorRect(anchor, cardSize, context.SafeBounds);
+        return ClampToSafeBounds(raw, context.SafeBounds);
     }
 
     private static UiLayoutRect PickBestTargetAdjacentRect(
         UiLayoutRect target,
         UiLayoutSize cardSize,
-        UiLayoutRect safeBounds,
-        float gap,
-        List<UiLayoutRect> obstacles)
+        SolveContext context)
     {
+        var gap = context.Gap;
         ReadOnlySpan<UiLayoutRect> sides =
         [
-            ClampToSafeBounds(new UiLayoutRect(target.Right + gap, target.Y, cardSize.Width, cardSize.Height), safeBounds),
-            ClampToSafeBounds(new UiLayoutRect(target.X - cardSize.Width - gap, target.Y, cardSize.Width, cardSize.Height), safeBounds),
-            ClampToSafeBounds(new UiLayoutRect(target.X, target.Bottom + gap, cardSize.Width, cardSize.Height), safeBounds),
-            ClampToSafeBounds(new UiLayoutRect(target.X, target.Y - cardSize.Height - gap, cardSize.Width, cardSize.Height), safeBounds),
+            ClampToSafeBounds(new UiLayoutRect(target.Right + gap, target.Y, cardSize.Width, cardSize.Height), context.SafeBounds),
+            ClampToSafeBounds(new UiLayoutRect(target.X - cardSize.Width - gap, target.Y, cardSize.Width, cardSize.Height), context.SafeBounds),
+            ClampToSafeBounds(new UiLayoutRect(target.X, target.Bottom + gap, cardSize.Width, cardSize.Height), context.SafeBounds),
+            ClampToSafeBounds(new UiLayoutRect(target.X, target.Y - cardSize.Height - gap, cardSize.Width, cardSize.Height), context.SafeBounds),
         ];
 
         var best = sides[0];
-        var bestPenalty = ComputeTotalOverlap(best, obstacles) + best.IntersectionArea(target);
+        var bestScore = EvaluateScore(best, best, context);
         for (var i = 1; i < sides.Length; i++)
         {
             var candidate = sides[i];
-            var penalty = ComputeTotalOverlap(candidate, obstacles) + candidate.IntersectionArea(target);
-            if (penalty < bestPenalty - OverlapEpsilon)
+            var score = EvaluateScore(candidate, candidate, context);
+            if (IsBetterScore(score, bestScore))
             {
                 best = candidate;
-                bestPenalty = penalty;
+                bestScore = score;
             }
         }
 
@@ -161,50 +186,118 @@ public static class DockedCardLayoutSolver
         };
     }
 
-    private static (UiLayoutRect Best, float BestOverlap) SearchBestAvoidedCandidate(
+    private static CandidateSearchState SearchBestAvoidedCandidate(
         UiLayoutRect initial,
-        float initialOverlap,
-        UiLayoutRect safeBounds,
-        float gap,
-        List<UiLayoutRect> obstacles)
+        CandidateScore initialScore,
+        SolveContext context)
     {
-        var state = new CandidateSearchState(initial, initial, initialOverlap, BestDistSq: 0f);
-        ProbeObstacleAdjacentCandidates(ref state, initial, safeBounds, gap, obstacles);
-        if (state.BestOverlap > OverlapEpsilon)
+        var state = new CandidateSearchState(initial, initial, initialScore);
+        ProbeObstacleAdjacentCandidates(ref state, initial, context);
+        if (state.BestScore.ActualPenalty > OverlapEpsilon || state.BestScore.GapPenalty > OverlapEpsilon)
         {
-            ProbeFallbackAnchors(ref state, initial, safeBounds, obstacles);
+            ProbeCombinedAxisCandidates(ref state, initial, context);
         }
 
-        return (state.Best, state.BestOverlap);
+        if (state.BestScore.ActualPenalty > OverlapEpsilon || state.BestScore.GapPenalty > OverlapEpsilon)
+        {
+            ProbeFallbackAnchors(ref state, initial, context);
+        }
+
+        return state;
     }
 
     private static void ProbeObstacleAdjacentCandidates(
         ref CandidateSearchState state,
         UiLayoutRect initial,
-        UiLayoutRect safeBounds,
-        float gap,
-        List<UiLayoutRect> obstacles)
+        SolveContext context)
     {
-        for (var i = 0; i < obstacles.Count; i++)
+        var gap = context.Gap;
+        for (var i = 0; i < context.Obstacles.Count; i++)
         {
-            var obs = obstacles[i];
-            if (!initial.Intersects(obs))
+            if (!initial.Intersects(context.ExpandedObstacles[i]))
             {
                 continue;
             }
 
-            EvaluateCandidate(ref state, new UiLayoutRect(initial.X, obs.Y - initial.Height - gap, initial.Width, initial.Height), safeBounds, obstacles);
-            EvaluateCandidate(ref state, new UiLayoutRect(initial.X, obs.Bottom + gap, initial.Width, initial.Height), safeBounds, obstacles);
-            EvaluateCandidate(ref state, new UiLayoutRect(obs.X - initial.Width - gap, initial.Y, initial.Width, initial.Height), safeBounds, obstacles);
-            EvaluateCandidate(ref state, new UiLayoutRect(obs.Right + gap, initial.Y, initial.Width, initial.Height), safeBounds, obstacles);
+            var obs = context.Obstacles[i];
+            EvaluateCandidate(ref state, new UiLayoutRect(initial.X, obs.Y - initial.Height - gap, initial.Width, initial.Height), context);
+            EvaluateCandidate(ref state, new UiLayoutRect(initial.X, obs.Bottom + gap, initial.Width, initial.Height), context);
+            EvaluateCandidate(ref state, new UiLayoutRect(obs.X - initial.Width - gap, initial.Y, initial.Width, initial.Height), context);
+            EvaluateCandidate(ref state, new UiLayoutRect(obs.Right + gap, initial.Y, initial.Width, initial.Height), context);
         }
+    }
+
+    private static void ProbeCombinedAxisCandidates(
+        ref CandidateSearchState state,
+        UiLayoutRect initial,
+        SolveContext context)
+    {
+        var xs = CollectAxisPositions(initial.X, initial.Width, context.SafeBounds.X, context.SafeBounds.Right, isHorizontal: true, context);
+        var ys = CollectAxisPositions(initial.Y, initial.Height, context.SafeBounds.Y, context.SafeBounds.Bottom, isHorizontal: false, context);
+
+        for (var xi = 0; xi < xs.Count; xi++)
+        {
+            var x = xs[xi];
+            for (var yi = 0; yi < ys.Count; yi++)
+            {
+                EvaluateCandidate(ref state, new UiLayoutRect(x, ys[yi], initial.Width, initial.Height), context);
+            }
+        }
+    }
+
+    private static List<float> CollectAxisPositions(
+        float initialCoord,
+        float cardExtent,
+        float safeStart,
+        float safeEnd,
+        bool isHorizontal,
+        SolveContext context)
+    {
+        var maxCoord = MathF.Max(safeStart, safeEnd - cardExtent);
+        var coords = new List<float>((context.Obstacles.Count * 2) + 6);
+        AddClampedUnique(coords, initialCoord, safeStart, maxCoord);
+        AddClampedUnique(coords, safeStart, safeStart, maxCoord);
+        AddClampedUnique(coords, maxCoord, safeStart, maxCoord);
+
+        var gap = context.Gap;
+        for (var i = 0; i < context.Obstacles.Count; i++)
+        {
+            var obs = context.Obstacles[i];
+            var start = isHorizontal ? obs.X : obs.Y;
+            var end = isHorizontal ? obs.Right : obs.Bottom;
+            AddClampedUnique(coords, start - cardExtent - gap, safeStart, maxCoord);
+            AddClampedUnique(coords, end + gap, safeStart, maxCoord);
+        }
+
+        if (context.ActiveTarget is { } target)
+        {
+            var start = isHorizontal ? target.X : target.Y;
+            var end = isHorizontal ? target.Right : target.Bottom;
+            AddClampedUnique(coords, start - cardExtent - gap, safeStart, maxCoord);
+            AddClampedUnique(coords, end + gap, safeStart, maxCoord);
+        }
+
+        return coords;
+    }
+
+    private static void AddClampedUnique(List<float> coords, float value, float min, float max)
+    {
+        var clamped = Math.Clamp(value, min, max);
+        for (var i = 0; i < coords.Count; i++)
+        {
+            if (MathF.Abs(coords[i] - clamped) <= OverlapEpsilon)
+            {
+                return;
+            }
+        }
+
+        coords.Add(clamped);
     }
 
     private static void ProbeFallbackAnchors(
         ref CandidateSearchState state,
         UiLayoutRect initial,
-        UiLayoutRect safeBounds,
-        List<UiLayoutRect> obstacles)
+        SolveContext context)
     {
         var cardSize = new UiLayoutSize(initial.Width, initial.Height);
         ReadOnlySpan<DockedCardAnchor> fallbacks =
@@ -218,35 +311,62 @@ public static class DockedCardLayoutSolver
         ];
         for (var i = 0; i < fallbacks.Length; i++)
         {
-            EvaluateCandidate(ref state, ComputeEdgeAnchorRect(fallbacks[i], cardSize, safeBounds), safeBounds, obstacles);
+            EvaluateCandidate(ref state, ComputeEdgeAnchorRect(fallbacks[i], cardSize, context.SafeBounds), context);
         }
     }
 
     private static void EvaluateCandidate(
         ref CandidateSearchState state,
         UiLayoutRect rawCandidate,
-        UiLayoutRect safeBounds,
-        List<UiLayoutRect> obstacles)
+        SolveContext context)
     {
-        var clamped = ClampToSafeBounds(rawCandidate, safeBounds);
-        var overlap = ComputeTotalOverlap(clamped, obstacles);
-        var dx = clamped.X - state.Initial.X;
-        var dy = clamped.Y - state.Initial.Y;
-        var distSq = (dx * dx) + (dy * dy);
-
-        if (overlap < state.BestOverlap - OverlapEpsilon ||
-            (MathF.Abs(overlap - state.BestOverlap) <= OverlapEpsilon && distSq < state.BestDistSq - OverlapEpsilon))
+        var clamped = ClampToSafeBounds(rawCandidate, context.SafeBounds);
+        var score = EvaluateScore(clamped, state.Initial, context);
+        if (IsBetterScore(score, state.BestScore))
         {
-            state = new CandidateSearchState(state.Initial, clamped, overlap, distSq);
+            state = new CandidateSearchState(state.Initial, clamped, score);
         }
     }
 
-    [StructLayout(LayoutKind.Auto)]
-    private readonly record struct CandidateSearchState(
-        UiLayoutRect Initial,
-        UiLayoutRect Best,
-        float BestOverlap,
-        float BestDistSq);
+    private static CandidateScore EvaluateScore(
+        UiLayoutRect candidate,
+        UiLayoutRect initial,
+        SolveContext context)
+    {
+        var obstacleOverlap = ComputeTotalOverlap(candidate, context.Obstacles);
+        var targetOverlap = context.ActiveTarget is { } target ? candidate.IntersectionArea(target) : 0f;
+        var gapPenalty = ComputeTotalOverlap(candidate, context.ExpandedObstacles) +
+                         (context.ExpandedTarget is { } expandedTarget ? candidate.IntersectionArea(expandedTarget) : 0f);
+        var dx = candidate.X - initial.X;
+        var dy = candidate.Y - initial.Y;
+        var distSq = (dx * dx) + (dy * dy);
+        return new CandidateScore(obstacleOverlap, obstacleOverlap + targetOverlap, gapPenalty, distSq);
+    }
+
+    private static bool IsBetterScore(CandidateScore candidate, CandidateScore currentBest)
+    {
+        if (candidate.ActualPenalty < currentBest.ActualPenalty - OverlapEpsilon)
+        {
+            return true;
+        }
+
+        if (candidate.ActualPenalty > currentBest.ActualPenalty + OverlapEpsilon)
+        {
+            return false;
+        }
+
+        if (candidate.GapPenalty < currentBest.GapPenalty - OverlapEpsilon)
+        {
+            return true;
+        }
+
+        if (candidate.GapPenalty > currentBest.GapPenalty + OverlapEpsilon)
+        {
+            return false;
+        }
+
+        return candidate.DistSq < currentBest.DistSq - OverlapEpsilon;
+    }
 
     private static UiLayoutRect ClampToSafeBounds(UiLayoutRect rect, UiLayoutRect safeBounds)
     {
@@ -275,4 +395,26 @@ public static class DockedCardLayoutSolver
 
     private static float SanitizeNonNegative(float value, float fallback) =>
         float.IsFinite(value) ? MathF.Max(0f, value) : fallback;
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct CandidateScore(
+        float ObstacleOverlap,
+        float ActualPenalty,
+        float GapPenalty,
+        float DistSq);
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct CandidateSearchState(
+        UiLayoutRect Initial,
+        UiLayoutRect Best,
+        CandidateScore BestScore);
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct SolveContext(
+        UiLayoutRect SafeBounds,
+        float Gap,
+        List<UiLayoutRect> Obstacles,
+        List<UiLayoutRect> ExpandedObstacles,
+        UiLayoutRect? ActiveTarget,
+        UiLayoutRect? ExpandedTarget);
 }

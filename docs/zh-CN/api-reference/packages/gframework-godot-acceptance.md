@@ -151,7 +151,7 @@ generated: true
 | 方法 | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | 按已声明的标志规格与可选互斥参数组校验当前命令行参数，检测未知标志、重复标志、缺失或空白值、 非法孤立位置参数以及互斥参数冲突。 返回：结构化校验结果。 |
 | 方法 | `bool Has(string flag)` | 是否提供指定参数。 返回：按大小写精确匹配的结果。 |
 | 方法 | `bool TryParse(string[]? arguments, IEnumerable<AcceptanceFlagSpec>? flagSpecs, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation, IEnumerable<IReadOnlyCollection<string>>? exclusiveGroups)` | 使用自定义标志规格与可选互斥参数组无异常解析并校验验收命令行参数。 返回：全部参数合法时返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryParse(string[]? arguments, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation)` | 无异常解析并校验验收命令行参数；发生空数组、未知标志、缺失/空白参数值、重复标志或互斥冲突时返回 `false` 并通过 `validation` 输出完整诊断错误。 返回：全部参数合法时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryParse(string[]? arguments, out GodotAcceptance? acceptance, out AcceptanceValidationResult validation)` | 无异常解析并校验验收命令行参数；参数数组为 `null` 或存在未知标志、缺失/空白参数值、重复标志或互斥冲突时返回 `false` 并通过 `validation` 输出完整诊断错误。 返回：全部参数合法时返回 `true`；否则返回 `false`。 |
 | 方法 | `GodotDiagnosticsRootScope CreateDiagnosticsRoot(string? nonIsolatedRootDirectory, string? tempDirectoryPrefix, bool? autoCleanup)` | 创建与当前验收模式匹配的诊断根目录作用域： 隔离模式下自动在系统临时目录下创建唯一隔离目录并于 `IDisposable.Dispose()` 时自动清理； 非隔离模式下复用指定目录（或 `user://` 全局路径）且默认不自动删除。 返回：受控生命周期的诊断根目录作用域。 |
 | 方法 | `IStorage CreateStorage()` | 创建当前模式的存储，调用者负责回收。 返回：仅处理原始快照的存储，类型化读写请使用序列化器重载。 |
 | 方法 | `IStorage CreateStorage(ISerializer? serializer)` | 为类型化读写配置存储层序列化器。 返回：隔离模式的内存存储或以 `user://` 为默认裸相对键根目录的文件存储，调用方负责释放。 |
@@ -553,8 +553,8 @@ generated: true
 | --- | --- | --- |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, float minViewportMarginPx, float maxBlankRatio)` | 纯托管评估单个模态卡片的视口边距、越界裁切与内容留白占比。 返回：发现的所有紧致度或越界问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Evaluate(string nodePath, Rect2 modalCardRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, ModalTightnessAuditOptions? options)` | 使用结构化 `ModalTightnessAuditOptions` 纯托管评估单个模态卡片的紧致度、占屏比例与内容覆盖率。 返回：发现的所有紧致度、占屏比例或越界问题列表。 |
-| 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | 使用结构化 `ModalTightnessAuditOptions` 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Control modalCard, Viewport? viewport, float minViewportMarginPx, float maxBlankRatio)` | 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> InspectWithOptions(Control modalCard, ModalTightnessAuditOptions? options, Viewport? viewport)` | 使用结构化 `ModalTightnessAuditOptions` 检查实时模态卡片控件在当前视口下的紧致度与安全边距。 返回：发现的所有紧致度问题列表。 |
 | 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将模态紧致度审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
 
 ### `ModalTightnessAuditOptions` {#type-gframework-godot-acceptance-modaltightnessauditoptions}
@@ -701,8 +701,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | 使用结构化 `UiBorderAuditOptions` 对单个控件的边框、圆角裁剪、九宫格切片与聚焦环执行纯托管规则校验。 返回：发现的所有边框、圆角与九宫格问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBox(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBoxMargins? patchMargins, bool focusDrawsCenter, float contentScaleFactor, float tolerancePx)` | 对单个控件的边框、九宫格切片与聚焦环样式执行纯托管规则校验（覆盖亚像素边宽、九宫格坍塌与实心聚焦遮挡 `UIB006`）。 返回：发现的所有边框与九宫格问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateBorderBoxWithOptions(string nodePath, Rect2 globalRect, UiBoxMargins borderMargins, UiBoxMargins contentMargins, UiBorderAuditOptions? options, UiBoxMargins? patchMargins, UiBoxMargins? cornerRadii, bool focusDrawsCenter)` | 使用结构化 `UiBorderAuditOptions` 对单个控件的边框、圆角裁剪、九宫格切片与聚焦环执行纯托管规则校验。 返回：发现的所有边框、圆角与九宫格问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | 检测同一渲染作用域内相邻带边框容器是否存在超出阈值的重叠冲突（纯托管可测试辅助）。 返回：发现的所有边框重叠问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 扫描场景子树内全部可见面板与按钮，综合检测亚像素边框、九宫格坍塌与实心聚焦框（`UIB006`）。 返回：发现的所有边框合规问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | 使用结构化 `UiBorderAuditOptions` 扫描场景子树内全部可见面板与按钮的边框、圆角、九宫格、聚焦环与重叠合规性。 返回：发现的所有边框合规问题列表。 |
@@ -767,6 +767,7 @@ generated: true
 | 方法 | `double ComputeContrastRatio(double luminanceA, double luminanceB)` | 按 WCAG 2.1 公式计算两种相对亮度之间的对比度比值（范围 `[1, 21]`）。 返回：对比度比值。 |
 | 方法 | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | 通过均匀网格并集采样估算一组 HUD 区域占据视口面积的百分比（避免重叠面板重复计数）。 返回：HUD 覆盖百分比（`0..100`）。 |
 | 方法 | `double ComputeRelativeLuminance(Color color)` | 按 WCAG 2.1 定义将 sRGB 颜色转换为线性相对亮度（范围 `[0, 1]`）。 返回：相对亮度值。 |
+| 方法 | `float ComputeEffectiveLineHeight(int effectiveFontSizePx, float measuredLineHeightPx, float fontHeightPx, float lineSpacingPx)` | 基于实测渲染行高（优先 `Label.GetLineHeight()`，次选 `Font.GetHeight(fontSize)`，最后回退字号）与有效行间距， 计算多行文本控件的真实基线行高（纯托管可测试辅助）。 返回：真实渲染行高（像素）；无法解析有效基准高度时返回 `0f`。 |
 | 方法 | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | 计算两个矩形的交集面积占较小矩形面积的比例（范围 `[0, 1]`）。 返回：重叠比例；任一矩形面积非正或无交集时返回 `0`。 |
 | 方法 | `FloatingPopoverGeometryResult ValidateFloatingPopoverGeometry(string nodePath, Rect2 popoverRect, IReadOnlyList<Rect2> contentRects, Rect2 viewportRect, FloatingPopoverGeometryOptions? options)` | 校验浮动气泡/悬浮卡片（Tooltip、右键菜单、检查卡）的几何质量，检测重排膨胀、过高留白占比与视口越界（纯托管可测试辅助）。 返回：包含留白占比、长宽比与全部异常条目的结构化结果。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> CheckCollapsedWrappedLabel(string nodePath, string? text, Vector2 actualSize, float requiredContentHeight, int fontSizePx, bool isAutowrapped, bool isScrollable, float minWrappedWidthPx, float verticalClipTolerancePx)` | 检查开启自动换行的文本控件是否发生宽度坍塌（零宽或单字竖排）或垂直方向内容裁切（纯托管可测试辅助）。 返回：发现的坍塌或垂直裁切问题列表；通过时为空列表。 |

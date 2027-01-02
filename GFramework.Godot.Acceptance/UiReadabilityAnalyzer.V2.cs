@@ -430,11 +430,40 @@ public static partial class UiReadabilityAnalyzer
     }
 
     /// <summary>
+    ///     基于实测渲染行高（优先 <c>Label.GetLineHeight()</c>，次选 <c>Font.GetHeight(fontSize)</c>，最后回退字号）与有效行间距，
+    ///     计算多行文本控件的真实基线行高（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="effectiveFontSizePx">有效字号（优先取 <c>LabelSettings.FontSize</c>，其次取主题 <c>font_size</c>）。</param>
+    /// <param name="measuredLineHeightPx">控件实测单行像素高度（如 <c>Label.GetLineHeight()</c>）。</param>
+    /// <param name="fontHeightPx">字体固有总高度（ascent + descent，如 <c>Font.GetHeight(fontSize)</c>）。</param>
+    /// <param name="lineSpacingPx">额外行间距像素值（可为负数，来自 <c>LabelSettings.LineSpacing</c> 或主题 <c>line_spacing</c>）。</param>
+    /// <returns>真实渲染行高（像素）；无法解析有效基准高度时返回 <c>0f</c>。</returns>
+    public static float ComputeEffectiveLineHeight(
+        int effectiveFontSizePx,
+        float measuredLineHeightPx,
+        float fontHeightPx,
+        float lineSpacingPx)
+    {
+        var baseHeight = float.IsFinite(measuredLineHeightPx) && measuredLineHeightPx > 0f
+            ? measuredLineHeightPx
+            : (float.IsFinite(fontHeightPx) && fontHeightPx > 0f
+                ? fontHeightPx
+                : (effectiveFontSizePx > 0 ? effectiveFontSizePx : 0f));
+        if (baseHeight <= 0f)
+        {
+            return 0f;
+        }
+
+        var spacing = float.IsFinite(lineSpacingPx) ? lineSpacingPx : 0f;
+        return MathF.Max(0f, baseHeight + spacing);
+    }
+
+    /// <summary>
     ///     检查多行文本控件的有效行高与字号比值是否低于可读性下限（纯托管可测试辅助）。
     /// </summary>
     /// <param name="nodePath">文本控件完整节点路径。</param>
     /// <param name="fontSizePx">有效字号（像素）。</param>
-    /// <param name="lineHeightPx">有效行高（通常为字号与行间距之和，像素）。</param>
+    /// <param name="lineHeightPx">有效渲染行高（通常为控件实测行高 <c>Label.GetLineHeight()</c> 或字体高度与有效行间距之和，像素）。</param>
     /// <param name="minLineHeightRatio">可选最小行高/字号比下限（如 <c>1.15f</c>）。</param>
     /// <returns>发现行距过紧时返回告警条目；否则返回 <see langword="null" />。</returns>
     public static UiReadabilityIssue? CheckLineHeightRatio(

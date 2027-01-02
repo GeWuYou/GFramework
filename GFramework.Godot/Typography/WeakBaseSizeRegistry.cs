@@ -183,6 +183,39 @@ internal sealed class WeakBaseSizeRegistry<TControl>
         return targetsToApply.Count;
     }
 
+    /// <summary>检查指定控件当前绑定的设置资源实例是否已由本注册表隔离克隆并独占拥有。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="candidateSettings">当前控件上的设置资源对象。</param>
+    /// <returns>若该实例即本注册表为该控件记录的独占副本则返回 <see langword="true" />。</returns>
+    public bool IsOwnedSettings(TControl control, object candidateSettings)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(candidateSettings);
+        lock (_gate)
+        {
+            return _entries.TryGetValue(control, out var entry) &&
+                   entry.OwnedSettings is not null &&
+                   entry.OwnedSettings.TryGetTarget(out var owned) &&
+                   ReferenceEquals(owned, candidateSettings);
+        }
+    }
+
+    /// <summary>记录指定控件经隔离克隆后独占拥有的设置资源副本（弱引用持有，不阻止回收）。</summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="ownedSettings">隔离克隆后的独占设置资源对象。</param>
+    public void SetOwnedSettings(TControl control, object ownedSettings)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(ownedSettings);
+        lock (_gate)
+        {
+            if (_entries.TryGetValue(control, out var entry))
+            {
+                entry.OwnedSettings = new WeakReference<object>(ownedSettings);
+            }
+        }
+    }
+
     /// <summary>清空全部弱引用追踪条目并将全局缩放系数复位为 <c>1.0</c>。</summary>
     public void Clear()
     {
@@ -214,5 +247,11 @@ internal sealed class WeakBaseSizeRegistry<TControl>
         public int MinSize { get; set; } = minSize;
 
         public int MaxSize { get; set; } = maxSize;
+
+        public WeakReference<object>? OwnedSettings
+        {
+            get;
+            set;
+        }
     }
 }

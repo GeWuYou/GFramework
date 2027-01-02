@@ -111,7 +111,7 @@ public sealed record SettingsRowFactoryOptions
         get; init;
     }
 
-    /// <summary>获取或设置行副标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="SubtitleLabelVariation" />；设置后跳过内联 <c>separation=2</c> 覆写）。</summary>
+    /// <summary>获取或设置行副标题标签的强类型 <see cref="StringName" /> 主题变体（优先于 <see cref="SubtitleLabelVariation" />）。</summary>
     public StringName? SubtitleLabelVariationName
     {
         get; init;

@@ -21,11 +21,15 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
     private readonly bool _ownsLoggerFactory;
     private readonly ILogger _failureLogger;
     private readonly Action<Exception, string>? _overlayPresenterOverride;
+    private readonly Action<Exception, string>? _writeCrashReportOverride;
+    private readonly Action? _markCleanShutdownOverride;
     private readonly Lock _lifecycleSync = new();
+    private readonly Lock _sessionStateSync = new();
     private readonly List<IDisposable> _lifecycleHandles = [];
-    private IDisposable? _crashHandlerSubscription;
+    private DirectGlobalCrashSubscription? _crashHandlerSubscription;
     private Exception? _lastObservedFailure;
     private string? _lastObservedContext;
+    private bool _sessionClosed;
     private int _hasObservedFailure;
     private int _disposed;
 
@@ -61,11 +65,15 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
         ILoggerFactory? loggerFactory,
         ILoggerProvider? godotLogProviderOverride,
         Action<Action<GodotLoggerOptions>>? configureLoggingOverride,
-        Action<Exception, string>? overlayPresenterOverride)
+        Action<Exception, string>? overlayPresenterOverride,
+        Action<Exception, string>? writeCrashReportOverride = null,
+        Action? markCleanShutdownOverride = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
         _overlayPresenterOverride = overlayPresenterOverride;
+        _writeCrashReportOverride = writeCrashReportOverride;
+        _markCleanShutdownOverride = markCleanShutdownOverride;
 
         ApplyLoggingConfiguration(options, configureLoggingOverride);
         (Coordinator, _ownsCoordinator) = ResolveCoordinator(options, coordinator);
@@ -128,17 +136,10 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
             ? (supplied, false)
             : (CreateLoggerFactory(options, godotLogProviderOverride), true);
 
-    private IDisposable? AttachCrashHandlersIfEnabled(GodotDiagnosticsRuntimeOptions options)
-    {
-        if (!options.AttachGlobalCrashHandlers)
-        {
-            return null;
-        }
-
-        return Coordinator is not null
-            ? Coordinator.AttachGlobalCrashHandlers(HandleGlobalCrash, options.MarkUnobservedTaskObserved)
-            : new DirectGlobalCrashSubscription(this, options.MarkUnobservedTaskObserved);
-    }
+    private DirectGlobalCrashSubscription? AttachCrashHandlersIfEnabled(GodotDiagnosticsRuntimeOptions options) =>
+        options.AttachGlobalCrashHandlers
+            ? new DirectGlobalCrashSubscription(this, options.MarkUnobservedTaskObserved)
+            : null;
 
     /// <summary>获取关联的跨会话诊断协调器；无磁盘纯内存模式下为 <see langword="null" />。</summary>
     public GodotDiagnosticsCoordinator? Coordinator
@@ -264,16 +265,31 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
     {
         ArgumentNullException.ThrowIfNull(exception);
         var context = string.IsNullOrWhiteSpace(contextSummary) ? "RuntimeFailure" : contextSummary.Trim();
-        _ = Coordinator?.WriteCrashReport(exception, context);
+
+        lock (_sessionStateSync)
+        {
+            Volatile.Write(ref _lastObservedFailure, exception);
+            Volatile.Write(ref _lastObservedContext, context);
+            Volatile.Write(ref _hasObservedFailure, 1);
+
+            if (!_sessionClosed)
+            {
+                WriteCrashReportCore(exception, context);
+            }
+        }
+
         NotifyObservedFailure(exception, context);
     }
 
-    /// <summary>显式标记当前诊断会话为正常退出。</summary>
+    /// <summary>显式标记当前诊断会话为正常退出；若已观测到致命故障或运行时已释放则忽略。</summary>
     public void MarkCleanShutdown()
     {
-        if (!IsDisposed)
+        lock (_sessionStateSync)
         {
-            Coordinator?.MarkCleanShutdown();
+            if (!_sessionClosed && !IsDisposed && !HasObservedFailure)
+            {
+                MarkCleanShutdownCore();
+            }
         }
     }
 
@@ -289,14 +305,21 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
         _crashHandlerSubscription?.Dispose();
         _crashHandlerSubscription = null;
 
-        if (_options.MarkCleanShutdownOnDispose && !HasObservedFailure)
+        lock (_sessionStateSync)
         {
-            Coordinator?.MarkCleanShutdown();
-        }
+            if (!_sessionClosed)
+            {
+                _sessionClosed = true;
+                if (_options.MarkCleanShutdownOnDispose && !HasObservedFailure)
+                {
+                    MarkCleanShutdownCore();
+                }
 
-        if (_ownsCoordinator)
-        {
-            Coordinator?.Dispose();
+                if (_ownsCoordinator)
+                {
+                    Coordinator?.Dispose();
+                }
+            }
         }
 
         if (_ownsLoggerFactory)
@@ -335,7 +358,7 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
             if (options.AttachGodotLogProvider)
             {
                 var provider = godotLogProviderOverride ?? GodotLog.Provider;
-                builder.AddProvider(new NonOwningLoggerProvider(provider));
+                builder.AddProvider(WrapNonOwningProvider(provider));
             }
 
             if (options.AdditionalLoggerProviders is { Count: > 0 } extras)
@@ -344,25 +367,37 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
                 {
                     if (extras[i] is { } extraProvider)
                     {
-                        builder.AddProvider(new NonOwningLoggerProvider(extraProvider));
+                        builder.AddProvider(WrapNonOwningProvider(extraProvider));
                     }
                 }
             }
         });
     }
 
-    private void HandleGlobalCrash(Exception exception, string context)
+    private void WriteCrashReportCore(Exception exception, string context)
     {
-        // AttachGlobalCrashHandlers 已将崩溃报告落盘，此处补齐日志、外部回调与覆盖层展示。
-        NotifyObservedFailure(exception, context);
+        if (_writeCrashReportOverride is not null)
+        {
+            _writeCrashReportOverride(exception, context);
+            return;
+        }
+
+        _ = Coordinator?.WriteCrashReport(exception, context);
+    }
+
+    private void MarkCleanShutdownCore()
+    {
+        if (_markCleanShutdownOverride is not null)
+        {
+            _markCleanShutdownOverride();
+            return;
+        }
+
+        Coordinator?.MarkCleanShutdown();
     }
 
     private void NotifyObservedFailure(Exception exception, string context)
     {
-        Volatile.Write(ref _lastObservedFailure, exception);
-        Volatile.Write(ref _lastObservedContext, context);
-        Volatile.Write(ref _hasObservedFailure, 1);
-
         try
         {
             if (_failureLogger.IsEnabled(LogLevel.Critical))
@@ -455,7 +490,12 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
         }
     }
 
-    private sealed class NonOwningLoggerProvider(ILoggerProvider inner) : ILoggerProvider
+    private static ILoggerProvider WrapNonOwningProvider(ILoggerProvider inner) =>
+        inner is ISupportExternalScope scopedInner
+            ? new NonOwningScopedLoggerProvider(inner, scopedInner)
+            : new NonOwningLoggerProvider(inner);
+
+    private class NonOwningLoggerProvider(ILoggerProvider inner) : ILoggerProvider
     {
         public ILogger CreateLogger(string categoryName) => inner.CreateLogger(categoryName);
 
@@ -463,6 +503,15 @@ public sealed class GodotDiagnosticsRuntime : IDisposable
         {
             // 保护共享进程级 GodotLog.Provider 与调用方附加提供器不被工厂释放销毁。
         }
+    }
+
+    private sealed class NonOwningScopedLoggerProvider(
+        ILoggerProvider inner,
+        ISupportExternalScope scopedInner)
+        : NonOwningLoggerProvider(inner), ISupportExternalScope
+    {
+        public void SetScopeProvider(IExternalScopeProvider scopeProvider) =>
+            scopedInner.SetScopeProvider(scopeProvider);
     }
 
     /// <summary>内部崩溃分发入口（便于纯托管单元测试验证非异常对象包装与覆盖层联动，无需触发真实进程崩溃）。</summary>
