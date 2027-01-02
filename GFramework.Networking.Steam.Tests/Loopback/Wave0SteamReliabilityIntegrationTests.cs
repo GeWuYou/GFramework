@@ -265,6 +265,52 @@ public sealed class Wave0SteamReliabilityIntegrationTests
         }
     }
 
+    /// <summary>
+    ///     验证延迟回滚清理在读取大厅 JSON 或删除文件遭遇瞬态 <see cref="IOException" /> 时，
+    ///     不会错误移出待清理队列，并在阻塞解除后的下一次 <see cref="LoopbackSteamPlatform.RunCallbacks" /> 中彻底清理。
+    /// </summary>
+    [Test]
+    public void LoopbackPlatform_DeferredRollback_ShouldRetryWhenReadOrDeleteThrowsTransientIoException()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-io-retry-").FullName;
+        try
+        {
+            using var host = CreateInitializedLoopbackPeer(mockDir, 76561199000030801UL, TimeSpan.FromMilliseconds(40));
+            const ulong readBlockedLobby = 109775240000991001UL;
+            const ulong deleteBlockedLobby = 109775240000991002UL;
+            var readBlockedPath = WriteMockHostedLobby(mockDir, readBlockedLobby, host.LocalSteamId);
+            var deleteBlockedPath = WriteMockHostedLobby(mockDir, deleteBlockedLobby, host.LocalSteamId);
+
+            host.SetRollbackFileOperationsForTesting(
+                readFileText: static _ => throw new IOException("Simulated transient read share violation."));
+            host.TryRollbackCreatedLobby(readBlockedLobby);
+            host.RunCallbacks();
+            Assert.That(File.Exists(readBlockedPath), Is.True);
+            Assert.That(host.PendingRollbackLobbyCount, Is.EqualTo(1));
+
+            host.SetRollbackFileOperationsForTesting(
+                deleteFileStrict: static _ => throw new IOException("Simulated transient delete share violation."));
+            host.TryRollbackCreatedLobby(deleteBlockedLobby);
+            host.RunCallbacks();
+            Assert.That(File.Exists(readBlockedPath), Is.True);
+            Assert.That(File.Exists(deleteBlockedPath), Is.True);
+            Assert.That(host.PendingRollbackLobbyCount, Is.EqualTo(2));
+
+            host.SetRollbackFileOperationsForTesting();
+            host.RunCallbacks();
+            Assert.Multiple(() =>
+            {
+                Assert.That(File.Exists(readBlockedPath), Is.False);
+                Assert.That(File.Exists(deleteBlockedPath), Is.False);
+                Assert.That(host.PendingRollbackLobbyCount, Is.Zero);
+            });
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
     private static string WriteMockHostedLobby(string mockDir, ulong lobbyId, ulong hostSteamId)
     {
         var path = Path.Combine(mockDir, $"lobby_{lobbyId.ToString(CultureInfo.InvariantCulture)}.json");
