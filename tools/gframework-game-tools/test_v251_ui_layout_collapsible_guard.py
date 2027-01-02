@@ -30,7 +30,7 @@ class UiLayoutCollapsibleGuardTests(unittest.TestCase):
                     "        GodotUiMotion.AnimateCollapsible(this, clip, body, true, ref _tw);",
                     "        var ignored = \"GodotUiMotion.AnimateCollapsible(\";",
                     "        // AnimateCollapsible(commented)",
-                    "        AnimateCollapsible(this, clip, body, false, ref _tw); // ui-layout:ignore",
+                    "        GodotUiMotion.AnimateCollapsible(this, clip, body, false, ref _tw); // ui-layout:ignore",
                     "    }",
                     "}",
                 ]),
@@ -102,6 +102,69 @@ class UiLayoutCollapsibleGuardTests(unittest.TestCase):
             )
             loaded_allow = gft_config.load_config(cfg_path)
             self.assertEqual(gate_cli.run_check_ui_layout(loaded_allow, as_json=True), 0)
+
+    def test_uil007_ignores_declarations_and_other_receivers_and_handles_using_static(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            helper = root / "game" / "ui" / "CustomMotionHelper.cs"
+            helper.parent.mkdir(parents=True, exist_ok=True)
+            helper.write_text(
+                "\n".join([
+                    "class CustomMotionHelper {",
+                    "    public static void AnimateCollapsible(bool open) {",
+                    "        OtherMotion.AnimateCollapsible(open);",
+                    "        this.AnimateCollapsible(open);",
+                    "        MyGodotUiMotion.AnimateCollapsible(open);",
+                    "        AnimateCollapsible(open);",
+                    "    }",
+                    "    private Tween? AnimateCollapsible(Control c) => null;",
+                    "}",
+                ]),
+                encoding="utf-8",
+            )
+
+            diags_helper, _ = check_ui_layout_guards(
+                root,
+                UiLayoutGuardConfig(
+                    scene_dirs=(),
+                    source_dirs=("game",),
+                    forbid_raw_collapsible_clip_host=True,
+                ),
+            )
+            self.assertEqual([d for d in diags_helper if d.code == "UIL007"], [])
+
+            static_user = root / "game" / "ui" / "StaticMotionUser.cs"
+            static_user.write_text(
+                "\n".join([
+                    "using static global::GFramework.Godot.UI.GodotUiMotion;",
+                    "class StaticMotionUser {",
+                    "    private void AnimateCollapsible(bool local) {}",
+                    "    void Run() {",
+                    "        OtherMotion.AnimateCollapsible(true);",
+                    "        AnimateCollapsible(this, clip, body, true, ref _tw);",
+                    "        _tw = global::GFramework.Godot.UI.GodotUiMotion.AnimateCollapsible(this, clip, body, false, ref _tw);",
+                    "    }",
+                    "}",
+                ]),
+                encoding="utf-8",
+            )
+
+            diags_static, _ = check_ui_layout_guards(
+                root,
+                UiLayoutGuardConfig(
+                    scene_dirs=(),
+                    source_dirs=("game",),
+                    forbid_raw_collapsible_clip_host=True,
+                ),
+            )
+            uil007_lines = [(d.path, d.line) for d in diags_static if d.code == "UIL007"]
+            self.assertEqual(
+                uil007_lines,
+                [
+                    ("game/ui/StaticMotionUser.cs", 6),
+                    ("game/ui/StaticMotionUser.cs", 7),
+                ],
+            )
 
 
 if __name__ == "__main__":

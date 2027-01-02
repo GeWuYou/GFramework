@@ -232,7 +232,8 @@ public static partial class GodotUiMotion
         var (restingModulate, restoreScale, restingLayout) = state.BeginCollapsible(
             content.Modulate,
             currentLayout,
-            KillTrackedTween);
+            KillTrackedTween,
+            CreateCollapsibleHostCleanup(clipHost));
         if (restoreScale is { } restingScale)
         {
             content.Scale = restingScale;
@@ -333,6 +334,19 @@ public static partial class GodotUiMotion
             });
 
         return animated ? createdTween : null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control ClipContents setter.")]
+    private static Action CreateCollapsibleHostCleanup(Control clipHost)
+    {
+        var hostRef = new WeakReference<Control>(clipHost);
+        return () =>
+        {
+            if (hostRef.TryGetTarget(out var host) && GodotObject.IsInstanceValid(host))
+            {
+                host.ClipContents = false;
+            }
+        };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]

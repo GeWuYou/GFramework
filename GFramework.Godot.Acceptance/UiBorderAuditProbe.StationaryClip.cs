@@ -3,12 +3,91 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using GFramework.Godot.UI;
 
 namespace GFramework.Godot.Acceptance;
 
 public static partial class UiBorderAuditProbe
 {
+    /// <summary>
+    ///     描述沿控件树向下传播的有效静止裁剪上下文（由所有外层非豁免 <c>ClipContents = true</c> 祖先矩形交集计算得到）。
+    /// </summary>
+    /// <param name="HostPath">导致有效裁剪约束的祖先路径（多级共同收紧时以 <c>-&gt;</c> 串联）。</param>
+    /// <param name="EffectiveRect">当前子树实际受限的有效全局裁剪矩形。</param>
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly record struct StationaryClipContext(string HostPath, Rect2 EffectiveRect);
+
+    /// <summary>
+    ///     根据当前控件是否为豁免裁剪边界及其 <c>ClipContents</c> 矩形，推进向下传递给子节点的有效静止裁剪上下文（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="current">父级传入的有效裁剪上下文；无裁剪祖先时为 <see langword="null" />。</param>
+    /// <param name="nodePath">当前控件的场景路径。</param>
+    /// <param name="nodeRect">当前控件的全局矩形。</param>
+    /// <param name="clipContents">当前控件是否开启 <c>ClipContents</c>。</param>
+    /// <param name="isExemptBoundary">当前控件是否属于滚动/编辑/动画折叠/显式豁免边界（若是则隔离其后代，不再继承外层裁剪约束）。</param>
+    /// <returns>应传递给后代节点的有效静止裁剪上下文。</returns>
+    internal static StationaryClipContext? StepStationaryClipContext(
+        StationaryClipContext? current,
+        string nodePath,
+        Rect2 nodeRect,
+        bool clipContents,
+        bool isExemptBoundary)
+    {
+        if (isExemptBoundary)
+        {
+            return null;
+        }
+
+        if (!clipContents || nodeRect.Size.X <= 1f || nodeRect.Size.Y <= 1f)
+        {
+            return current;
+        }
+
+        var safePath = string.IsNullOrWhiteSpace(nodePath) ? "<unknown>" : nodePath;
+        if (current is not { } outer)
+        {
+            return new StationaryClipContext(safePath, nodeRect);
+        }
+
+        var left = MathF.Max(outer.EffectiveRect.Position.X, nodeRect.Position.X);
+        var top = MathF.Max(outer.EffectiveRect.Position.Y, nodeRect.Position.Y);
+        var right = MathF.Min(outer.EffectiveRect.End.X, nodeRect.End.X);
+        var bottom = MathF.Min(outer.EffectiveRect.End.Y, nodeRect.End.Y);
+        if (right - left <= 1f || bottom - top <= 1f)
+        {
+            // 内层宿主完全落于外层裁剪区之外：保留外层裁剪边界，避免交集退化为 0x0 导致后续越界检查被跳过。
+            return outer;
+        }
+
+        var intersected = new Rect2(left, top, right - left, bottom - top);
+        var hostPath = ResolveIntersectedClipHostPath(outer, safePath, nodeRect, intersected);
+        return new StationaryClipContext(hostPath, intersected);
+    }
+
+    private static string ResolveIntersectedClipHostPath(
+        StationaryClipContext outer,
+        string innerPath,
+        Rect2 innerRect,
+        Rect2 intersected)
+    {
+        const float eps = 0.01f;
+        var outerTightened = intersected.Position.X > innerRect.Position.X + eps ||
+                             intersected.Position.Y > innerRect.Position.Y + eps ||
+                             intersected.End.X < innerRect.End.X - eps ||
+                             intersected.End.Y < innerRect.End.Y - eps;
+        var innerTightened = intersected.Position.X > outer.EffectiveRect.Position.X + eps ||
+                             intersected.Position.Y > outer.EffectiveRect.Position.Y + eps ||
+                             intersected.End.X < outer.EffectiveRect.End.X - eps ||
+                             intersected.End.Y < outer.EffectiveRect.End.Y - eps;
+
+        if (!outerTightened)
+        {
+            return innerPath;
+        }
+
+        return !innerTightened ? outer.HostPath : $"{outer.HostPath} -> {innerPath}";
+    }
     /// <summary>
     ///     评估单个子控件的全局矩形是否超出其静止态 <c>ClipContents = true</c> 祖先裁剪边界（纯托管可测试辅助）。
     /// </summary>
@@ -98,7 +177,7 @@ public static partial class UiBorderAuditProbe
 
         InspectStationaryClipRecursive(
             root,
-            activeClipHost: null,
+            activeClip: null,
             ignored,
             exemptNames,
             exemptMetaKey,
@@ -110,7 +189,7 @@ public static partial class UiBorderAuditProbe
     [ExcludeFromCodeCoverage(Justification = "Walks live Godot Control tree and computes global rects.")]
     private static void InspectStationaryClipRecursive(
         Node node,
-        Control? activeClipHost,
+        StationaryClipContext? activeClip,
         HashSet<string>? ignoredSubtrees,
         HashSet<string>? exemptHostNames,
         StringName? exemptMetaKey,
@@ -129,15 +208,18 @@ public static partial class UiBorderAuditProbe
                 return;
             }
 
-            if (activeClipHost is not null &&
+            var ctrlPath = GodotUiReadabilityProbe.GetControlNodePath(ctrl);
+            var ctrlRect = ctrl.GetGlobalRect();
+            var hasExemptMeta = exemptMetaKey is not null && ctrl.HasMeta(exemptMetaKey);
+            if (activeClip is { } clip &&
                 ctrl is Label or RichTextLabel or BaseButton or LineEdit or SpinBox &&
-                (exemptMetaKey is null || !ctrl.HasMeta(exemptMetaKey)))
+                !hasExemptMeta)
             {
                 var issue = EvaluateStationaryClipOverflow(
-                    GodotUiReadabilityProbe.GetControlNodePath(ctrl),
-                    ctrl.GetGlobalRect(),
-                    GodotUiReadabilityProbe.GetControlNodePath(activeClipHost),
-                    activeClipHost.GetGlobalRect(),
+                    ctrlPath,
+                    ctrlRect,
+                    clip.HostPath,
+                    clip.EffectiveRect,
                     tolerancePx);
                 if (issue is not null)
                 {
@@ -145,14 +227,15 @@ public static partial class UiBorderAuditProbe
                 }
             }
 
-            activeClipHost = ResolveNextStationaryClipHost(ctrl, activeClipHost, exemptHostNames, exemptMetaKey);
+            var isExemptBoundary = IsStationaryClipBoundaryExempt(ctrl, hasExemptMeta, exemptHostNames);
+            activeClip = StepStationaryClipContext(activeClip, ctrlPath, ctrlRect, ctrl.ClipContents, isExemptBoundary);
         }
 
         foreach (var child in node.GetChildren())
         {
             InspectStationaryClipRecursive(
                 child,
-                activeClipHost,
+                activeClip,
                 ignoredSubtrees,
                 exemptHostNames,
                 exemptMetaKey,
@@ -162,32 +245,12 @@ public static partial class UiBorderAuditProbe
     }
 
     [ExcludeFromCodeCoverage(Justification = "Inspects live Godot Control clip state and metadata.")]
-    private static Control? ResolveNextStationaryClipHost(
+    private static bool IsStationaryClipBoundaryExempt(
         Control ctrl,
-        Control? current,
-        HashSet<string>? exemptHostNames,
-        StringName? exemptMetaKey)
-    {
-        if (!ctrl.ClipContents || (exemptMetaKey is not null && ctrl.HasMeta(exemptMetaKey)))
-        {
-            return current;
-        }
-
-        if (IsStationaryClipOverflowExemptControlType(ctrl.GetType()))
-        {
-            return current;
-        }
-
-        if (ctrl is GodotCollapsibleContainer { IsAnimating: true })
-        {
-            return current;
-        }
-
-        if (exemptHostNames is not null && exemptHostNames.Contains(ctrl.Name.ToString()))
-        {
-            return current;
-        }
-
-        return ctrl;
-    }
+        bool hasExemptMeta,
+        HashSet<string>? exemptHostNames) =>
+        hasExemptMeta ||
+        IsStationaryClipOverflowExemptControlType(ctrl.GetType()) ||
+        ctrl is GodotCollapsibleContainer { IsAnimating: true } ||
+        (ctrl.ClipContents && exemptHostNames is not null && exemptHostNames.Contains(ctrl.Name.ToString()));
 }

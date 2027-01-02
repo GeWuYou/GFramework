@@ -723,6 +723,96 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证启用物理键兜底模式后，逻辑键与互斥动作已占用的纯物理键（及反向场景）均参与冲突拒绝与自动互换，
+    ///     且草稿事务与非互斥上下文共享语义一致。
+    /// </summary>
+    [Test]
+    public void PhysicalKeyFallbackMode_Should_DetectAndSwapLogicalVersusPhysicalConflicts()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var logicalQ = GodotInputBindingStore.LogicalKey(Key.Q);
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+        var logicalE = GodotInputBindingStore.LogicalKey(Key.E);
+        var physicalE = GodotInputBindingStore.PhysicalKey(Key.E);
+
+        nativeMap.SeedAction("phys_owner", 0.2f, [new FakeNativeEvent(physicalQ, "phys-q")]);
+        nativeMap.SeedAction("target", 0.2f, [new FakeNativeEvent(logicalE, "log-e"), new FakeNativeEvent(physicalE, "phys-e")]);
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = ["phys_owner", "target"],
+            SingleBindingPerAction = true,
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+        };
+        var store = new GodotInputBindingStore(GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true), options);
+
+        var rejected = store.TrySetPrimaryBinding("target", logicalQ, swapIfTaken: false);
+        var draft = store.CreateDraft();
+        var draftRejected = draft.TrySetPrimaryBinding("target", logicalQ, swapIfTaken: false);
+        var swapped = store.TrySetPrimaryBinding("target", logicalQ, swapIfTaken: true);
+        var reverseRejected = store.RebindWithConflictSwap("phys_owner", physicalQ, slotIndex: 0, swapIfTaken: false);
+        var reverseSwapped = store.RebindWithConflictSwap("phys_owner", physicalQ, slotIndex: 0, swapIfTaken: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rejected.Changed, Is.False);
+            Assert.That(rejected.SwappedActionName, Is.EqualTo("phys_owner"));
+            Assert.That(draftRejected.Changed, Is.False);
+            Assert.That(draftRejected.SwappedActionName, Is.EqualTo("phys_owner"));
+
+            Assert.That(swapped.Changed, Is.True);
+            Assert.That(swapped.SwappedActionName, Is.EqualTo("phys_owner"));
+            Assert.That(reverseRejected.Changed, Is.False);
+            Assert.That(reverseRejected.SwappedActionName, Is.EqualTo("target"));
+
+            Assert.That(reverseSwapped.Changed, Is.True);
+            Assert.That(reverseSwapped.SwappedActionName, Is.EqualTo("target"));
+            Assert.That(store.GetBindings("phys_owner").Bindings[0].Code, Is.EqualTo(physicalQ.Code));
+            Assert.That(store.GetBindings("target").Bindings[0].Code, Is.EqualTo(logicalE.Code));
+            Assert.That(nativeMap.ActionGetEvents("target").Select(static e => e.CodecBinding?.Code), Does.Not.Contain(physicalQ.Code));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotInputBindingStore.EnsurePhysicalKeyFallbacks" /> 跳过已被互斥动作显式占用的纯物理键，
+    ///     同时允许非互斥输入上下文共享同一物理键兜底。
+    /// </summary>
+    [Test]
+    public void PhysicalKeyFallbackMode_Should_RespectMutuallyExclusiveOwnersInEnsureAndRebind()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var logicalQ = GodotInputBindingStore.LogicalKey(Key.Q);
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+        var logicalE = GodotInputBindingStore.LogicalKey(Key.E);
+
+        nativeMap.SeedAction("combat_phys_q", 0.2f, [new FakeNativeEvent(physicalQ, "phys-q")]);
+        nativeMap.SeedAction("combat_log_q", 0.2f, [new FakeNativeEvent(logicalQ, "log-q")]);
+        nativeMap.SeedAction("menu_log_q", 0.2f, [new FakeNativeEvent(logicalE, "log-e")]);
+
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = ["combat_phys_q", "combat_log_q", "menu_log_q"],
+            SingleBindingPerAction = true,
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+            AreActionsMutuallyExclusive = static (a, b) =>
+                a.StartsWith("combat_", StringComparison.Ordinal) == b.StartsWith("combat_", StringComparison.Ordinal),
+        };
+        var store = new GodotInputBindingStore(GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true), options);
+
+        var ensured = store.EnsurePhysicalKeyFallbacks();
+        var menuRebind = store.TrySetPrimaryBinding("menu_log_q", logicalQ, swapIfTaken: false);
+
+        Assert.Multiple(() =>
+        {
+            // combat_log_q 的物理 Q 被互斥的 combat_phys_q 显式占用，不得静默注入；menu_log_q 原本绑定 E 会补齐 physicalE。
+            Assert.That(ensured, Is.EqualTo(1));
+            Assert.That(nativeMap.ActionGetEvents("combat_log_q").Select(static e => e.CodecBinding?.Code), Is.EqualTo((string?[])[logicalQ.Code]));
+            Assert.That(menuRebind.Changed, Is.True);
+            Assert.That(menuRebind.SwappedActionName, Is.Null);
+            Assert.That(nativeMap.ActionGetEvents("menu_log_q").Select(static e => e.CodecBinding?.Code), Does.Contain(physicalQ.Code));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="GodotInputBindingsSettings.ApplyAsync" /> 在覆盖表为空时也能通过
     ///     <see cref="GodotInputBindingStore.EnsurePhysicalKeyFallbacks" /> 为默认逻辑键补齐物理键兜底，
     ///     并验证 <see cref="GodotImeKeyHelper.ShouldDeactivateWindowIme" /> 与 <see cref="GodotFocusHelper.ShouldDeactivateImeForFocusTarget" />。

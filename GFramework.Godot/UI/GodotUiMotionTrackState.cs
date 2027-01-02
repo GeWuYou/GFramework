@@ -18,6 +18,7 @@ internal sealed class GodotUiMotionTrackState
     [StructLayout(LayoutKind.Auto)]
     internal readonly record struct CollapsibleLayoutSnapshot(float AnchorRight, float OffsetLeft, float OffsetRight);
     private object? _activeToken;
+    private Action? _collapsibleHostCleanup;
     private long _generation;
     private long _activeGeneration;
 
@@ -80,6 +81,7 @@ internal sealed class GodotUiMotionTrackState
         Action<object>? cancelActive)
     {
         CancelActive(cancelActive);
+        RunAndClearCollapsibleHostCleanup();
         var targetColor = RestingModulate ?? GodotUiMotion.ComputeRestingModulate(currentModulate);
         var targetPosition = RestingPosition ?? currentPosition;
         var restoreScale = RestingScale;
@@ -101,6 +103,7 @@ internal sealed class GodotUiMotionTrackState
         Action<object>? cancelActive)
     {
         CancelActive(cancelActive);
+        RunAndClearCollapsibleHostCleanup();
         var targetColor = RestingModulate ?? GodotUiMotion.ComputeRestingModulate(currentModulate);
         var targetScale = RestingScale ?? Vector2.One;
         var restorePosition = RestingPosition;
@@ -122,6 +125,7 @@ internal sealed class GodotUiMotionTrackState
         Action<object>? cancelActive)
     {
         CancelActive(cancelActive);
+        RunAndClearCollapsibleHostCleanup();
         var restorePosition = RestingPosition;
         var restoreScale = RestingScale;
         RestingModulate = baseColor;
@@ -157,16 +161,30 @@ internal sealed class GodotUiMotionTrackState
     /// <param name="currentModulate">内容控件当前调制色。</param>
     /// <param name="currentLayout">内容控件当前的水平锚点与偏移快照。</param>
     /// <param name="cancelActive">取消旧活动动效的可选回调。</param>
+    /// <param name="collapsibleHostCleanup">取消或替换过渡时释放旧裁剪宿主 <c>ClipContents</c> 的可选回调。</param>
     /// <returns>静止调制色、需要同步恢复的残留缩放，以及过渡结束或取消时应复原的原始水平布局快照。</returns>
     internal (Color TargetModulate, Vector2? RestoreScale, CollapsibleLayoutSnapshot RestingLayout) BeginCollapsible(
         Color currentModulate,
         CollapsibleLayoutSnapshot currentLayout,
-        Action<object>? cancelActive)
+        Action<object>? cancelActive,
+        Action? collapsibleHostCleanup = null)
     {
+        RunAndClearCollapsibleHostCleanup();
         var (targetColor, restoreScale) = BeginCollapsible(currentModulate, cancelActive);
         var restingLayout = RestingCollapsibleLayout ?? currentLayout;
         RestingCollapsibleLayout = restingLayout;
+        _collapsibleHostCleanup = collapsibleHostCleanup;
         return (targetColor, restoreScale, restingLayout);
+    }
+
+    /// <summary>
+    ///     执行并清空已登记的折叠宿主清理回调（用于取消或替换未完成的折叠过渡时释放 <c>ClipContents</c>）。
+    /// </summary>
+    internal void RunAndClearCollapsibleHostCleanup()
+    {
+        var cleanup = _collapsibleHostCleanup;
+        _collapsibleHostCleanup = null;
+        cleanup?.Invoke();
     }
 
     /// <summary>
@@ -229,6 +247,7 @@ internal sealed class GodotUiMotionTrackState
     {
         _activeToken = null;
         _activeGeneration = 0;
+        _collapsibleHostCleanup = null;
         RestingModulate = null;
         RestingPosition = null;
         RestingScale = null;

@@ -17,10 +17,13 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
     /// </summary>
     internal interface IPhysicalKeyFallbackBackend
     {
-        /// <summary>为作用域内缺少伴生纯物理键兜底事件的逻辑键动作非破坏性地补齐物理键事件。</summary>
+        /// <summary>为作用域内缺少伴生纯物理键兜底事件的逻辑键动作非破坏性地补齐物理键事件（跳过已被其他互斥动作显式占用的物理键）。</summary>
         /// <param name="allowedActions">可选允许补齐的动作白名单；为空时覆盖全部动作。</param>
+        /// <param name="areActionsMutuallyExclusive">可选动作互斥判定谓词；为空时默认所有动作两两互斥。</param>
         /// <returns>本次实际补充了至少一条物理键兜底事件的动作数量。</returns>
-        int EnsurePhysicalKeyFallbacks(IReadOnlyCollection<string>? allowedActions);
+        int EnsurePhysicalKeyFallbacks(
+            IReadOnlyCollection<string>? allowedActions,
+            Func<string, string, bool>? areActionsMutuallyExclusive = null);
     }
     /// <summary>
     ///     封装 Godot <see cref="InputMap" /> 底层操作的内部适配契约，便于在无原生引擎环境下验证非破坏性替换、死区与默认快照恢复语义。
@@ -249,8 +252,10 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
     public void ResetAll() => _core.ResetAll();
 
     /// <inheritdoc />
-    public int EnsurePhysicalKeyFallbacks(IReadOnlyCollection<string>? allowedActions) =>
-        _fallbackCore?.EnsurePhysicalKeyFallbacks(allowedActions) ?? 0;
+    public int EnsurePhysicalKeyFallbacks(
+        IReadOnlyCollection<string>? allowedActions,
+        Func<string, string, bool>? areActionsMutuallyExclusive = null) =>
+        _fallbackCore?.EnsurePhysicalKeyFallbacks(allowedActions, areActionsMutuallyExclusive) ?? 0;
 
     private sealed class GodotInputMapBackendCore<TEvent> : IGodotInputMapBackend, IPhysicalKeyFallbackBackend
     {
@@ -345,7 +350,9 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
         }
 
         /// <inheritdoc />
-        public int EnsurePhysicalKeyFallbacks(IReadOnlyCollection<string>? allowedActions)
+        public int EnsurePhysicalKeyFallbacks(
+            IReadOnlyCollection<string>? allowedActions,
+            Func<string, string, bool>? areActionsMutuallyExclusive = null)
         {
             if (!_appendPhysicalKeyFallback)
             {
@@ -355,15 +362,18 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
             var allowedSet = allowedActions is not null
                 ? new HashSet<string>(allowedActions, StringComparer.Ordinal)
                 : null;
+            var allActions = _nativeMap.GetActions();
+            var explicitPhysicalOwners = CollectExplicitPhysicalKeyOwners(allActions);
             var updatedActions = 0;
-            foreach (var actionName in _nativeMap.GetActions())
+            for (var i = 0; i < allActions.Count; i++)
             {
+                var actionName = allActions[i];
                 if (allowedSet is not null && !allowedSet.Contains(actionName))
                 {
                     continue;
                 }
 
-                if (EnsureActionPhysicalFallbacks(actionName))
+                if (EnsureActionPhysicalFallbacks(actionName, explicitPhysicalOwners, areActionsMutuallyExclusive))
                 {
                     updatedActions++;
                 }
@@ -372,7 +382,84 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
             return updatedActions;
         }
 
-        private bool EnsureActionPhysicalFallbacks(string actionName)
+        private Dictionary<(Key Code, KeyModifierMask Modifiers), List<string>> CollectExplicitPhysicalKeyOwners(
+            IReadOnlyList<string> actionNames)
+        {
+            var owners = new Dictionary<(Key Code, KeyModifierMask Modifiers), List<string>>();
+            for (var i = 0; i < actionNames.Count; i++)
+            {
+                var actionName = actionNames[i];
+                var logicalKeys = new HashSet<(Key Code, KeyModifierMask Modifiers)>();
+                var physicalKeys = new List<(Key Code, KeyModifierMask Modifiers)>();
+                foreach (var inputEvent in _nativeMap.ActionGetEvents(actionName))
+                {
+                    if (!_nativeMap.TryCreateBinding(inputEvent, out var binding) ||
+                        binding.BindingKind != InputBindingKind.Key ||
+                        !GodotKeyboardBinding.TryParse(binding.Code, out var parsed))
+                    {
+                        continue;
+                    }
+
+                    if (parsed.Mode == GodotKeyboardBinding.MatchMode.Logical)
+                    {
+                        logicalKeys.Add((parsed.Code, parsed.Modifiers));
+                    }
+                    else if (parsed.Mode == GodotKeyboardBinding.MatchMode.Physical &&
+                             parsed.Location == KeyLocation.Unspecified)
+                    {
+                        physicalKeys.Add((parsed.Code, parsed.Modifiers));
+                    }
+                }
+
+                for (var j = 0; j < physicalKeys.Count; j++)
+                {
+                    var key = physicalKeys[j];
+                    if (logicalKeys.Contains(key))
+                    {
+                        continue;
+                    }
+
+                    if (!owners.TryGetValue(key, out var list))
+                    {
+                        list = [];
+                        owners[key] = list;
+                    }
+
+                    list.Add(actionName);
+                }
+            }
+
+            return owners;
+        }
+
+        private static bool IsPhysicalKeyOwnedByMutuallyExclusiveAction(
+            string actionName,
+            (Key Code, KeyModifierMask Modifiers) key,
+            Dictionary<(Key Code, KeyModifierMask Modifiers), List<string>> explicitPhysicalOwners,
+            Func<string, string, bool>? areActionsMutuallyExclusive)
+        {
+            if (!explicitPhysicalOwners.TryGetValue(key, out var owners))
+            {
+                return false;
+            }
+
+            for (var i = 0; i < owners.Count; i++)
+            {
+                var other = owners[i];
+                if (!string.Equals(other, actionName, StringComparison.Ordinal) &&
+                    (areActionsMutuallyExclusive is null || areActionsMutuallyExclusive(actionName, other)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool EnsureActionPhysicalFallbacks(
+            string actionName,
+            Dictionary<(Key Code, KeyModifierMask Modifiers), List<string>> explicitPhysicalOwners,
+            Func<string, string, bool>? areActionsMutuallyExclusive)
         {
             var rawBindings = new List<InputBindingDescriptor>();
             var existingPhysicalKeys = new HashSet<(Key Code, KeyModifierMask Modifiers)>();
@@ -401,6 +488,11 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
                     GodotKeyboardBinding.TryParse(binding.Code, out var parsed) &&
                     parsed.Mode == GodotKeyboardBinding.MatchMode.Logical &&
                     parsed.Code is not (Key.None or Key.Unknown) &&
+                    !IsPhysicalKeyOwnedByMutuallyExclusiveAction(
+                        actionName,
+                        (parsed.Code, parsed.Modifiers),
+                        explicitPhysicalOwners,
+                        areActionsMutuallyExclusive) &&
                     existingPhysicalKeys.Add((parsed.Code, parsed.Modifiers)) &&
                     GodotInputBindingCodec.TryCreatePhysicalFallbackDescriptor(binding) is { } fallback)
                 {

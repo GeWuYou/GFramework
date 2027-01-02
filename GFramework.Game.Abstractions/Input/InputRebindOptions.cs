@@ -63,4 +63,15 @@ public class InputRebindOptions
         get;
         init;
     }
+
+    /// <summary>
+    ///     获取用于判定两条输入绑定在运行时是否会产生按键冲突的可选等价谓词；
+    ///     为 <see langword="null" /> 时仅按设备类型、绑定类型、编码字符串与轴方向精确比对。
+    ///     当宿主为逻辑键盘绑定自动附加伴生纯物理键兜底事件时，可通过该谓词将同一键码的逻辑键与无位置物理键视为冲突对。
+    /// </summary>
+    public Func<InputBindingDescriptor, InputBindingDescriptor, bool>? AreBindingsConflicting
+    {
+        get;
+        init;
+    }
 }

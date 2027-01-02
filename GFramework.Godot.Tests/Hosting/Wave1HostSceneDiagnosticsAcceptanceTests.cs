@@ -638,6 +638,69 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
     }
 
     /// <summary>
+    ///     验证 <see cref="UiBorderAuditProbe.StepStationaryClipContext" /> 在嵌套裁剪宿主下沿树求交集、
+    ///     处理不相交外层裁切，并在进入豁免滚动/编辑/动画边界时隔离外层裁剪上下文避免误报。
+    /// </summary>
+    [Test]
+    public void StationaryClipContext_Should_IntersectNestedHostsAndResetAcrossExemptBoundaries()
+    {
+        var outer = UiBorderAuditProbe.StepStationaryClipContext(
+            current: null,
+            "/Root/OuterClip",
+            new Rect2(0f, 0f, 200f, 100f),
+            clipContents: true,
+            isExemptBoundary: false);
+
+        // 内层比外层更高：交集应保持外层高度 100，从而识别拟合内层却被外层截断的标签。
+        var innerTaller = UiBorderAuditProbe.StepStationaryClipContext(
+            outer,
+            "/Root/OuterClip/InnerTall",
+            new Rect2(0f, 0f, 200f, 220f),
+            clipContents: true,
+            isExemptBoundary: false);
+        var clippedByOuter = UiBorderAuditProbe.EvaluateStationaryClipOverflow(
+            "/Root/OuterClip/InnerTall/Label",
+            new Rect2(10f, 110f, 100f, 24f),
+            innerTaller!.Value.HostPath,
+            innerTaller.Value.EffectiveRect);
+
+        // 内层仅收紧右边界、外层收紧底边界：交集为共同可见区并串联路径。
+        var partialOverlap = UiBorderAuditProbe.StepStationaryClipContext(
+            outer,
+            "/Root/OuterClip/InnerNarrow",
+            new Rect2(0f, 0f, 120f, 160f),
+            clipContents: true,
+            isExemptBoundary: false);
+
+        // 完全落于外层裁剪区外的内层宿主：保留外层裁剪边界而非退化为 0x0 跳过检查。
+        var disjointInner = UiBorderAuditProbe.StepStationaryClipContext(
+            outer,
+            "/Root/OuterClip/OffscreenInner",
+            new Rect2(0f, 150f, 200f, 80f),
+            clipContents: true,
+            isExemptBoundary: false);
+
+        // 进入豁免滚动容器（如 ScrollContainer）后应清空外层裁剪继承，避免正常滚出视野的子标签产生误报。
+        var insideScroll = UiBorderAuditProbe.StepStationaryClipContext(
+            outer,
+            "/Root/OuterClip/Scroll",
+            new Rect2(0f, 0f, 200f, 100f),
+            clipContents: true,
+            isExemptBoundary: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(innerTaller.Value.EffectiveRect, Is.EqualTo(new Rect2(0f, 0f, 200f, 100f)));
+            Assert.That(innerTaller.Value.HostPath, Is.EqualTo("/Root/OuterClip"));
+            Assert.That(clippedByOuter, Is.Not.Null);
+            Assert.That(partialOverlap!.Value.EffectiveRect, Is.EqualTo(new Rect2(0f, 0f, 120f, 100f)));
+            Assert.That(partialOverlap.Value.HostPath, Is.EqualTo("/Root/OuterClip -> /Root/OuterClip/InnerNarrow"));
+            Assert.That(disjointInner, Is.EqualTo(outer));
+            Assert.That(insideScroll, Is.Null);
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="FormWidthAudit" /> 与 <see cref="GodotUiReadabilityProbe" /> 预设选项集、列对齐漂移、行高比检测与诊断格式化。
     /// </summary>
     [Test]

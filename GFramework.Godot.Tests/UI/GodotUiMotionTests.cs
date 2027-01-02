@@ -476,6 +476,59 @@ public sealed class GodotUiMotionTests
             Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: true, isInsideTree: true, 0f, 100f), Is.False);
             Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: false, isInsideTree: false, 0f, 100f), Is.False);
             Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: false, isInsideTree: true, 100f, 100.5f), Is.False);
+
+            var restingTint = new Color(0.9f, 0.95f, 1f, 0.85f);
+            var settledCollapsed = GodotCollapsibleContainer.ResolveSettledVisualState(isExpanded: false, restingTint);
+            var settledExpanded = GodotCollapsibleContainer.ResolveSettledVisualState(isExpanded: true, restingTint);
+            Assert.That(settledCollapsed, Is.EqualTo((false, false, restingTint)));
+            Assert.That(settledExpanded, Is.EqualTo((true, true, restingTint)));
+        });
+    }
+
+    /// <summary>
+    ///     验证折叠动效在取消或被其他动效/新折叠宿主替换时会执行旧宿主 <c>ClipContents</c> 清理回调，
+    ///     而在正常完成（<see cref="GodotUiMotionTrackState.CompleteIfCurrent(object)" /> / <see cref="GodotUiMotionTrackState.Reset" />）时不重复触发清理。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_CollapsibleHostCleanup_Should_RunOnCancelOrReplacementAndClearOnNormalCompletion()
+    {
+        var state = new GodotUiMotionTrackState();
+        var originalLayout = new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 1f, OffsetLeft: 2f, OffsetRight: -2f);
+        var hostACleanups = 0;
+        var hostBCleanups = 0;
+
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => hostACleanups++);
+        state.AttachActive(new object());
+
+        // 中途取消应释放宿主 A 裁剪且幂等（二次调用不重复触发）。
+        state.RunAndClearCollapsibleHostCleanup();
+        state.RunAndClearCollapsibleHostCleanup();
+
+        // 重新启动后被另一个宿主替换应先释放宿主 A，并保留原始水平布局快照；随后被入场动效替换应释放宿主 B。
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => hostACleanups++);
+        state.AttachActive(new object());
+        var (_, _, preservedLayout) = state.BeginCollapsible(
+            new Color(1f, 1f, 1f, 0.5f),
+            new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 0f, OffsetLeft: 0f, OffsetRight: 0f),
+            cancelActive: null,
+            () => hostBCleanups++);
+        state.AttachActive(new object());
+        _ = state.BeginEntrance(Colors.White, Vector2.Zero, cancelActive: null);
+
+        // 正常完成应清空清理回调而不重复调用。
+        var completedCleanups = 0;
+        var completionToken = new object();
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => completedCleanups++);
+        state.AttachActive(completionToken);
+        state.CompleteIfCurrent(completionToken);
+        state.RunAndClearCollapsibleHostCleanup();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostACleanups, Is.EqualTo(2));
+            Assert.That(hostBCleanups, Is.EqualTo(1));
+            Assert.That(preservedLayout, Is.EqualTo(originalLayout));
+            Assert.That(completedCleanups, Is.Zero);
         });
     }
 

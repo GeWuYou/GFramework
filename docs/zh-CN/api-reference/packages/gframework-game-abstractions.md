@@ -769,6 +769,7 @@ generated: true
 | 构造函数 | `InputRebindOptions()` | — |
 | 属性 | `bool SingleBindingPerAction { get; init; }` | 重绑和应用覆盖时仅保留一个主绑定。默认保留次绑定；不修改原始快照或未参与的动作。 |
 | 属性 | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | 获取用于判定绑定是否属于保留键（如 Escape 或单独修饰键）的谓词。 当谓词返回 `true` 时，重绑与差量导入将拒绝该绑定且不修改当前状态。 |
+| 属性 | `Func<InputBindingDescriptor, InputBindingDescriptor, bool>? AreBindingsConflicting { get; init; }` | 获取用于判定两条输入绑定在运行时是否会产生按键冲突的可选等价谓词； 为 `null` 时仅按设备类型、绑定类型、编码字符串与轴方向精确比对。 当宿主为逻辑键盘绑定自动附加伴生纯物理键兜底事件时，可通过该谓词将同一键码的逻辑键与无位置物理键视为冲突对。 |
 | 属性 | `Func<string, string, bool>? AreActionsMutuallyExclusive { get; init; }` | 获取用于判定两个动作是否互斥的谓词；返回 `true` 时两者不可共享同一绑定（触发冲突互换或拒绝）， 返回 `false` 时允许处于不同输入上下文的两个动作共享相同按键。 为 `null` 时默认所有允许重绑的动作两两互斥。 |
 | 属性 | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | 获取静态禁止重绑或覆盖的保留按键绑定集合（如系统返回键或调试热键）。 与 `InputRebindOptions.IsReserved` 共同生效，命中任一条件即拒绝修改。 |
 | 属性 | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | 获取允许参与重绑的输入设备类型白名单；为 `null` 或空时允许所有设备类型。 |

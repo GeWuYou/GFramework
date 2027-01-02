@@ -181,6 +181,18 @@ public partial class GodotCollapsibleContainer : Container
         return MathF.Abs(targetHeight - startHeight) >= 1f;
     }
 
+    /// <summary>
+    ///     解析退树或取消补间后应落位的容器可见性、子内容可见性与静止调制色（纯托管可测核心），
+    ///     防止节点在折叠/展开补间中途退树后再重新入树时保留半透明或零高度可见残影。
+    /// </summary>
+    /// <param name="isExpanded">容器当前逻辑展开状态。</param>
+    /// <param name="restingModulate">容器记录的子内容静止调制色。</param>
+    /// <returns>落位后的容器可见性、子内容可见性与子内容调制色。</returns>
+    internal static (bool HostVisible, bool ContentVisible, Color ContentModulate) ResolveSettledVisualState(
+        bool isExpanded,
+        Color restingModulate) =>
+        (isExpanded, isExpanded, restingModulate);
+
     /// <summary>挂载唯一子内容控件并初始化静默展开/折叠状态。</summary>
     /// <param name="content">待承载的内容控件。</param>
     /// <param name="initiallyExpanded">初始是否展开（默认 <see langword="true" />）。</param>
@@ -321,6 +333,12 @@ public partial class GodotCollapsibleContainer : Container
     {
         base._EnterTree();
         BindContentSignal();
+        if (_expanded && _content is not null && GodotObject.IsInstanceValid(_content))
+        {
+            _contentDirty = true;
+            UpdateMinimumSize();
+            QueueSort();
+        }
     }
 
     /// <inheritdoc />
@@ -348,11 +366,30 @@ public partial class GodotCollapsibleContainer : Container
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Node tree lifecycle hooks.")]
     public override void _ExitTree()
     {
+        var wasAnimating = _animatedHeight >= 0f;
         _animGeneration++;
         KillActiveTween();
         _animatedHeight = -1f;
         _animatedOffsetY = 0f;
         ClipContents = false;
+
+        var (hostVisible, contentVisible, contentModulate) = ResolveSettledVisualState(
+            _expanded,
+            _hasRestingModulate ? _restingModulate : Colors.White);
+        Visible = hostVisible;
+        if (_content is not null && GodotObject.IsInstanceValid(_content))
+        {
+            _content.Visible = contentVisible;
+            _content.Modulate = contentModulate;
+        }
+
+        if (wasAnimating)
+        {
+            _contentDirty = true;
+            _lastSortedWidth = 0f;
+            UpdateMinimumSize();
+        }
+
         UnbindContentSignal();
         base._ExitTree();
     }

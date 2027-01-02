@@ -58,7 +58,12 @@ _MARGIN_RIGHT_RECV_CALL_RE = re.compile(
     r'\b(?P<recv>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
 )
 _RAW_CREATE_TWEEN_RE = re.compile(r"\bCreateTween\s*\(")
-_RAW_COLLAPSIBLE_CALL_RE = re.compile(r"\b(?:GodotUiMotion\s*\.\s*)?AnimateCollapsible\s*\(")
+_QUALIFIED_COLLAPSIBLE_CALL_RE = re.compile(r"\bGodotUiMotion\s*\.\s*AnimateCollapsible\s*\(")
+_USING_STATIC_UI_MOTION_RE = re.compile(
+    r"\busing\s+static\s+(?:global::)?(?:[A-Za-z_]\w*\s*\.\s*)*GodotUiMotion\s*;"
+)
+_UNQUALIFIED_COLLAPSIBLE_CALL_RE = re.compile(r"\bAnimateCollapsible\s*\(")
+_CALL_SITE_PREFIX_RE = re.compile(r"(?:^|[=;,({\[:?&|!+*/%-]|=>|\b(?:return|yield|await))\s*$")
 _CLIP_CONTENTS_TRUE_RE = re.compile(r"\bClipContents\s*=\s*true\b")
 
 
@@ -488,22 +493,43 @@ def _scan_cs_file(
                     "Raw CreateTween() forbidden outside configured UI motion facade; route through pause/reduced-motion facade.",
                 ))
 
-    # UIL007: Raw AnimateCollapsible(...) on manual ClipContents hosts guard (ignoring string literals)
+    # UIL007: Raw GodotUiMotion.AnimateCollapsible(...) on manual ClipContents hosts guard (ignoring string literals,
+    # method declarations, and unrelated receivers)
     if cfg is not None and cfg.forbid_raw_collapsible_clip_host:
         if rel not in set(cfg.collapsible_host_allowlist):
             code_no_strings = _strip_cs_string_literals(clean)
             has_clip_true = bool(_CLIP_CONTENTS_TRUE_RE.search(code_no_strings))
-            for match in _RAW_COLLAPSIBLE_CALL_RE.finditer(code_no_strings):
+            suffix = " paired with manual ClipContents = true" if has_clip_true else ""
+            matched_spans: list[tuple[int, int]] = []
+            for match in _QUALIFIED_COLLAPSIBLE_CALL_RE.finditer(code_no_strings):
+                matched_spans.append(match.span())
                 line_no = code_no_strings.count("\n", 0, match.start()) + 1
                 if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
                     continue
-                suffix = " paired with manual ClipContents = true" if has_clip_true else ""
                 diags.append(UiLayoutDiagnostic(
                     rel,
                     line_no,
                     "UIL007",
-                    f"Direct '{match.group(0).rstrip('(')}'{suffix} risks stale height clipping; mount collapsible content inside GodotCollapsibleContainer or CollapsibleSectionDrawer instead.",
+                    f"Direct '{match.group(0).rstrip('(').strip()}'{suffix} risks stale height clipping; mount collapsible content inside GodotCollapsibleContainer or CollapsibleSectionDrawer instead.",
                 ))
+
+            if _USING_STATIC_UI_MOTION_RE.search(code_no_strings):
+                for match in _UNQUALIFIED_COLLAPSIBLE_CALL_RE.finditer(code_no_strings):
+                    if any(start <= match.start() < end for start, end in matched_spans):
+                        continue
+                    line_start = code_no_strings.rfind("\n", 0, match.start()) + 1
+                    prefix = code_no_strings[line_start : match.start()]
+                    if not _CALL_SITE_PREFIX_RE.search(prefix):
+                        continue
+                    line_no = code_no_strings.count("\n", 0, match.start()) + 1
+                    if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+                        continue
+                    diags.append(UiLayoutDiagnostic(
+                        rel,
+                        line_no,
+                        "UIL007",
+                        f"Direct '{match.group(0).rstrip('(').strip()}'{suffix} risks stale height clipping; mount collapsible content inside GodotCollapsibleContainer or CollapsibleSectionDrawer instead.",
+                    ))
 
 
 def check_ui_layout_guards(

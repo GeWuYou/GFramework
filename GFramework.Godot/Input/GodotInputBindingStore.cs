@@ -213,6 +213,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     private readonly InputDeviceTracker _deviceTracker;
     private readonly GodotInputDeviceHysteresisTracker _hysteresisTracker;
     private readonly InputRebindOptions? _options;
+    private readonly InputRebindOptions? _effectiveOptions;
 
     /// <summary>
     ///     初始化一个基于全局 `InputMap` 的输入绑定存储。
@@ -251,11 +252,77 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _options = options;
-        _state = new InputBindingStore(CaptureSnapshotFromBackend(), options);
+        _effectiveOptions = CreateEffectiveOptions(options);
+        _state = new InputBindingStore(CaptureSnapshotFromBackend(), _effectiveOptions);
         _deviceTracker = new InputDeviceTracker();
         _hysteresisTracker = new GodotInputDeviceHysteresisTracker();
         _hysteresisTracker.DeviceChanged += OnHysteresisDeviceChanged;
         _hysteresisTracker.ControllerFamilyChanged += OnHysteresisControllerFamilyChanged;
+    }
+
+    /// <summary>
+    ///     判定两条绑定在启用逻辑键伴生纯物理键兜底模式时是否会触发同一底层物理按键冲突（纯托管可测核心）。
+    /// </summary>
+    /// <param name="left">左侧绑定描述。</param>
+    /// <param name="right">右侧绑定描述。</param>
+    /// <returns>完全相等或逻辑键的伴生纯物理键与另一侧绑定重合时返回 <see langword="true" />。</returns>
+    internal static bool AreBindingsConflictingWithPhysicalFallback(
+        InputBindingDescriptor left,
+        InputBindingDescriptor right)
+    {
+        if (left.DeviceKind != right.DeviceKind ||
+            left.BindingKind != right.BindingKind ||
+            !Nullable.Equals(left.AxisDirection, right.AxisDirection))
+        {
+            return false;
+        }
+
+        if (string.Equals(left.Code, right.Code, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (left.DeviceKind != InputDeviceKind.KeyboardMouse || left.BindingKind != InputBindingKind.Key)
+        {
+            return false;
+        }
+
+        var leftFallback = GodotInputBindingCodec.TryCreatePhysicalFallbackDescriptor(left);
+        if (leftFallback is not null && string.Equals(leftFallback.Code, right.Code, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var rightFallback = GodotInputBindingCodec.TryCreatePhysicalFallbackDescriptor(right);
+        return rightFallback is not null && string.Equals(left.Code, rightFallback.Code, StringComparison.Ordinal);
+    }
+
+    private static InputRebindOptions? CreateEffectiveOptions(InputRebindOptions? options)
+    {
+        if (options is not GodotInputRebindOptions { AppendPhysicalKeyFallbackForLogicalKeys: true } godotOptions)
+        {
+            return options;
+        }
+
+        var customConflict = godotOptions.AreBindingsConflicting;
+        var customReserved = godotOptions.IsReserved;
+        return new InputRebindOptions
+        {
+            SingleBindingPerAction = godotOptions.SingleBindingPerAction,
+            AllowedActions = godotOptions.AllowedActions,
+            AllowedDeviceKinds = godotOptions.AllowedDeviceKinds,
+            ReservedBindings = godotOptions.ReservedBindings,
+            AreActionsMutuallyExclusive = godotOptions.AreActionsMutuallyExclusive,
+            IsReserved = customReserved is null
+                ? null
+                : binding => customReserved(binding) ||
+                             (GodotInputBindingCodec.TryCreatePhysicalFallbackDescriptor(binding) is { } fallback &&
+                              customReserved(fallback)),
+            AreBindingsConflicting = customConflict is null
+                ? AreBindingsConflictingWithPhysicalFallback
+                : (left, right) => AreBindingsConflictingWithPhysicalFallback(left, right) ||
+                                   customConflict(left, right),
+        };
     }
 
     /// <inheritdoc />
@@ -480,7 +547,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     public int EnsurePhysicalKeyFallbacks()
     {
         return _backend is GodotInputMapBackend.IPhysicalKeyFallbackBackend fallbackBackend
-            ? fallbackBackend.EnsurePhysicalKeyFallbacks(_options?.AllowedActions)
+            ? fallbackBackend.EnsurePhysicalKeyFallbacks(_options?.AllowedActions, _options?.AreActionsMutuallyExclusive)
             : 0;
     }
 
@@ -495,7 +562,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         return new InputBindingDraft(
             defaultSnapshot: _state.ExportDefaultSnapshot(),
             baselineSnapshot: _state.ExportSnapshot(),
-            options: _options,
+            options: _effectiveOptions,
             commitAction: ImportSnapshot);
     }
 
