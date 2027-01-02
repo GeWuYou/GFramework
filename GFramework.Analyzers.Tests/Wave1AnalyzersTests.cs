@@ -365,8 +365,14 @@ public sealed class Wave1AnalyzersTests
 
         public sealed class CustomLocalizationService : ILocalizationService
         {
-            public string Get(string key, params object?[] args) => key;
-            public string GetPlural(string singularKey, string pluralKey, long count, params object?[] args) => singularKey;
+            public string Get(string? key, params object?[] arguments) => key ?? string.Empty;
+            public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments) => singularKey;
+            public bool TryGet(string key, out string text)
+            {
+                text = key;
+                return true;
+            }
+            public bool HasKey(string key) => true;
             public string Format(string key, params object?[] args) => key;
             public string Format(string singularKey, string pluralKey, int count, params object?[] args) => singularKey;
         }
