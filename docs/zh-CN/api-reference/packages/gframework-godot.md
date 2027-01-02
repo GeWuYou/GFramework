@@ -1225,7 +1225,7 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | 方法 | `void SetFollowWorldPosition(Vector2? worldPosition, Vector2 offset)` | 绑定一个由模拟层每帧更新的世界坐标作为平滑跟随目标（适用于非节点或 ECS 实体）；传入 `null` 解除跟随。 |
 | 方法 | `void SetHeadlessCoordinateOverride(Vector2? viewportSize, Vector2? mousePosition)` | 注入确定性无头视口尺寸与可选鼠标屏幕坐标，使 `--headless` 或自动化测试无需依赖 OS 窗口光标即可驱动边缘滚动、 光标锚点缩放与可见世界矩形查询。 |
 | 方法 | `void SetHudMargins(float leftPx, float topPx, float rightPx, float bottomPx)` | 设置四侧 HUD 遮挡安全边距（屏幕像素，非负有限值生效），并在节点位于场景树内时重新夹取边界。 |
-| 方法 | `void SetInputBlocked(bool blocked)` | 设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态，并在首次进入阻塞时清理失步的平移动作）。 |
+| 方法 | `void SetInputBlocked(bool blocked)` | 设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态，并在首次进入阻塞时仅清理已失步的键盘平移动作，不干扰其他调用方仍按住的共享输入）。 |
 | 方法 | `void SetProbeWindowState(bool mouseInWindow, bool hasMouseMovedInViewport)` | 确定性注入窗口指针状态（供无头或自动化集成测试在不移动系统光标的前提下测试边缘滚动）。 |
 | 方法 | `void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)` | 设置平移与缩放速度倍率（夹取至 `[0.5, 2.0]`）。 |
 | 方法 | `void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)` | 平滑同步平移并缩放至目标世界坐标与缩放倍率。 |
