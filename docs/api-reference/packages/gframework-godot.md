@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 25 |
-| Documented Types | 468 |
+| Documented Types | 473 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -47,7 +47,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 129 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 134 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 42 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -2513,10 +2513,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool MatchesKey(InputEventKey keyEvent, Key expected)` | — |
 | Method | `bool MatchesKey(Key keycode, Key physicalKeycode, Key expected, Key keyLabel)` | — |
 | Method | `bool ShouldIgnoreShortcut(Key key, bool isEcho, bool hasCtrlOrAltOrMeta, bool isTextInputFocused, bool isImeComposing)` | — |
+| Method | `bool TryDeactivateWindowIme()` | — |
 | Method | `bool TryGetDigitRowNumber(InputEventKey keyEvent, out int digit)` | — |
 | Method | `bool TryGetDigitRowNumber(Key keycode, Key physicalKeycode, out int digit, long unicode, Key keyLabel)` | — |
 | Method | `Key ResolveEffectiveKey(InputEventKey keyEvent)` | — |
 | Method | `Key ResolveEffectiveKey(Key keycode, Key physicalKeycode, Key keyLabel)` | — |
+| Method | `void SanitizeGameplayInputAndFocus(Node? context, IReadOnlyList<StringName>? actionsToRelease)` | — |
 
 ### `GodotInputActionLabelCache` {#type-gframework-godot-input-godotinputactionlabelcache}
 
@@ -2550,17 +2552,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
 | Property | `InputRebindOptions? RebindOptions { get; }` | — |
+| Method | `bool TryGetKey(InputBindingDescriptor? binding, out Key key)` | — |
 | Method | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | — |
 | Method | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | — |
+| Method | `bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key)` | — |
+| Method | `bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key, out KeyLocation location)` | — |
 | Method | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | — |
 | Method | `IDisposable AttachJoyConnectionChanged()` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDescriptor LogicalKey(Key key)` | — |
 | Method | `InputBindingDescriptor MouseButton(MouseButton button)` | — |
+| Method | `InputBindingDescriptor PhysicalKey(Key key, KeyLocation location)` | — |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
+| Method | `InputEventKey? CreatePhysicalFallbackEvent(InputBindingDescriptor binding)` | — |
 | Method | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | — |
 | Method | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
+| Method | `int EnsurePhysicalKeyFallbacks()` | — |
 | Method | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | Inherited documentation. |
 | Method | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | — |
 | Method | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | — |
@@ -2635,6 +2643,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotInputRebindOptions()` | — |
+| Property | `bool AppendPhysicalKeyFallbackForLogicalKeys { get; init; }` | — |
 
 ### `GodotKeyFormatting` {#type-gframework-godot-input-godotkeyformatting}
 
@@ -4929,6 +4938,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ApplyBaseSize(Control control, int baseFontSize, int minSize, int maxSize)` | — |
 | Method | `void ClearGlobalBaseSizeTracking()` | — |
 | Method | `void SetGlobalScaleFactor(float scaleFactor, bool applyToControls)` | — |
+| Event | `event EventHandler? GlobalScaleFactorChanged` | — |
 
 ### `GodotTextScaleCoordinator<TRole, TPreset>` {#type-gframework-godot-typography-godottextscalecoordinator-2}
 
@@ -5027,11 +5037,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `CollapsibleSectionDrawer()` | — |
 | Property | `bool IsExpanded { get; }` | — |
 | Property | `Button HeaderButton { get; }` | — |
+| Property | `GodotCollapsibleContainer ContentHost { get; }` | — |
 | Property | `VBoxContainer Body { get; }` | — |
 | Method | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | — |
 | Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
+| Method | `void BindLocalization(ILocalizationService localization)` | — |
+| Method | `void RefreshLayout()` | — |
 | Method | `void SetExpanded(bool expanded, bool animate)` | — |
 | Method | `void SetTitle(string title)` | — |
 | Method | `void Toggle()` | — |
@@ -5051,13 +5064,11 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
 | Field | `static readonly StringName BuildNodes` | Cached name for the 'BuildNodes' method. |
 | Field | `static readonly StringName Create` | Cached name for the 'Create' method. |
+| Field | `static readonly StringName RefreshLayout` | Cached name for the 'RefreshLayout' method. |
 | Field | `static readonly StringName SetExpanded` | Cached name for the 'SetExpanded' method. |
 | Field | `static readonly StringName SetTitle` | Cached name for the 'SetTitle' method. |
-| Field | `static readonly StringName SyncExpandedLayout` | Cached name for the 'SyncExpandedLayout' method. |
 | Field | `static readonly StringName Toggle` | Cached name for the 'Toggle' method. |
-| Field | `static readonly StringName UnwireLayoutHooks` | Cached name for the 'UnwireLayoutHooks' method. |
 | Field | `static readonly StringName UpdateHeaderText` | Cached name for the 'UpdateHeaderText' method. |
-| Field | `static readonly StringName WireLayoutHooks` | Cached name for the 'WireLayoutHooks' method. |
 
 ### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
 
@@ -5068,14 +5079,13 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
-| Field | `static readonly StringName _activeTween` | Cached name for the '_activeTween' field. |
 | Field | `static readonly StringName _body` | Cached name for the '_body' field. |
-| Field | `static readonly StringName _clipHost` | Cached name for the '_clipHost' field. |
+| Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
 | Field | `static readonly StringName _expanded` | Cached name for the '_expanded' field. |
 | Field | `static readonly StringName _headerButton` | Cached name for the '_headerButton' field. |
-| Field | `static readonly StringName _layoutHooksWired` | Cached name for the '_layoutHooksWired' field. |
 | Field | `static readonly StringName _title` | Cached name for the '_title' field. |
 | Field | `static readonly StringName Body` | Cached name for the 'Body' property. |
+| Field | `static readonly StringName ContentHost` | Cached name for the 'ContentHost' property. |
 | Field | `static readonly StringName HeaderButton` | Cached name for the 'HeaderButton' property. |
 | Field | `static readonly StringName IsExpanded` | Cached name for the 'IsExpanded' property. |
 
@@ -5252,6 +5262,111 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `GodotButtonFeedback AttachLuminance(BaseButton button, float hoverBrightness, float pressedBrightness, Func<bool>? reducedMotion)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Reset()` | — |
+
+### `GodotCollapsibleContainer` {#type-gframework-godot-ui-godotcollapsiblecontainer}
+
+`public class GodotCollapsibleContainer`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotCollapsibleContainer()` | — |
+| Property | `Action<float>? BeforeMeasureContent { get; set; }` | — |
+| Property | `bool IsAnimating { get; }` | — |
+| Property | `bool IsExpanded { get; }` | — |
+| Property | `Control? Content { get; }` | — |
+| Method | `Vector2 _GetMinimumSize()` | Inherited documentation. |
+| Method | `void _EnterTree()` | Inherited documentation. |
+| Method | `void _ExitTree()` | Inherited documentation. |
+| Method | `void _Notification(int what)` | Inherited documentation. |
+| Method | `void _Ready()` | Inherited documentation. |
+| Method | `void BindLocalization(ILocalizationService localization)` | — |
+| Method | `void InvalidateContentLayout()` | — |
+| Method | `void MountContent(Control content, bool initiallyExpanded)` | — |
+| Method | `void NotifyContentChanged()` | — |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SetExpanded(bool expanded, bool animate, float slideOffsetY, Action? onCompleted)` | — |
+| Event | `event EventHandler? AnimatedHeightChanged` | — |
+| Event | `event EventHandler? ExpandedHeightChanged` | — |
+
+### `GodotCollapsibleContainer.GodotInternal` {#type-gframework-godot-ui-godotcollapsiblecontainer-godotinternal}
+
+`protected static class GodotCollapsibleContainer.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotCollapsibleContainer.MethodName` {#type-gframework-godot-ui-godotcollapsiblecontainer-methodname}
+
+`public class GodotCollapsibleContainer.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _EnterTree` | Cached name for the '_EnterTree' method. |
+| Field | `static readonly StringName _ExitTree` | Cached name for the '_ExitTree' method. |
+| Field | `static readonly StringName _GetMinimumSize` | Cached name for the '_GetMinimumSize' method. |
+| Field | `static readonly StringName _Notification` | Cached name for the '_Notification' method. |
+| Field | `static readonly StringName _Ready` | Cached name for the '_Ready' method. |
+| Field | `static readonly StringName ApplySteadyState` | Cached name for the 'ApplySteadyState' method. |
+| Field | `static readonly StringName BindContentSignal` | Cached name for the 'BindContentSignal' method. |
+| Field | `static readonly StringName DeferredRefreshLayout` | Cached name for the 'DeferredRefreshLayout' method. |
+| Field | `static readonly StringName InvalidateContentLayout` | Cached name for the 'InvalidateContentLayout' method. |
+| Field | `static readonly StringName KillActiveTween` | Cached name for the 'KillActiveTween' method. |
+| Field | `static readonly StringName MeasureContentHeight` | Cached name for the 'MeasureContentHeight' method. |
+| Field | `static readonly StringName MountContent` | Cached name for the 'MountContent' method. |
+| Field | `static readonly StringName NotifyContentChanged` | Cached name for the 'NotifyContentChanged' method. |
+| Field | `static readonly StringName OnContentMinSizeChanged` | Cached name for the 'OnContentMinSizeChanged' method. |
+| Field | `static readonly StringName ResolveChildFitRect` | Cached name for the 'ResolveChildFitRect' method. |
+| Field | `static readonly StringName ResolveCurrentWidth` | Cached name for the 'ResolveCurrentWidth' method. |
+| Field | `static readonly StringName ResolveExpandOrCollapseStartHeight` | Cached name for the 'ResolveExpandOrCollapseStartHeight' method. |
+| Field | `static readonly StringName ResolveMinimumHeight` | Cached name for the 'ResolveMinimumHeight' method. |
+| Field | `static readonly StringName ShouldAnimateTransition` | Cached name for the 'ShouldAnimateTransition' method. |
+| Field | `static readonly StringName SortContentChild` | Cached name for the 'SortContentChild' method. |
+| Field | `static readonly StringName UnbindContentSignal` | Cached name for the 'UnbindContentSignal' method. |
+
+### `GodotCollapsibleContainer.PropertyName` {#type-gframework-godot-ui-godotcollapsiblecontainer-propertyname}
+
+`public class GodotCollapsibleContainer.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _animatedHeight` | Cached name for the '_animatedHeight' field. |
+| Field | `static readonly StringName _animatedOffsetY` | Cached name for the '_animatedOffsetY' field. |
+| Field | `static readonly StringName _animGeneration` | Cached name for the '_animGeneration' field. |
+| Field | `static readonly StringName _content` | Cached name for the '_content' field. |
+| Field | `static readonly StringName _contentDirty` | Cached name for the '_contentDirty' field. |
+| Field | `static readonly StringName _contentSignalBound` | Cached name for the '_contentSignalBound' field. |
+| Field | `static readonly StringName _expanded` | Cached name for the '_expanded' field. |
+| Field | `static readonly StringName _hasRestingModulate` | Cached name for the '_hasRestingModulate' field. |
+| Field | `static readonly StringName _isSorting` | Cached name for the '_isSorting' field. |
+| Field | `static readonly StringName _lastMeasuredHeight` | Cached name for the '_lastMeasuredHeight' field. |
+| Field | `static readonly StringName _lastSortedWidth` | Cached name for the '_lastSortedWidth' field. |
+| Field | `static readonly StringName _restingModulate` | Cached name for the '_restingModulate' field. |
+| Field | `static readonly StringName _textScaleBound` | Cached name for the '_textScaleBound' field. |
+| Field | `static readonly StringName _tween` | Cached name for the '_tween' field. |
+| Field | `static readonly StringName Content` | Cached name for the 'Content' property. |
+| Field | `static readonly StringName IsAnimating` | Cached name for the 'IsAnimating' property. |
+| Field | `static readonly StringName IsExpanded` | Cached name for the 'IsExpanded' property. |
+
+### `GodotCollapsibleContainer.SignalName` {#type-gframework-godot-ui-godotcollapsiblecontainer-signalname}
+
+`public class GodotCollapsibleContainer.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
 
 ### `GodotConfirmDialog` {#type-gframework-godot-ui-godotconfirmdialog}
 
@@ -6474,10 +6589,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `float ComputeConvergedRichTextHeight(float pass1ContentHeight, float pass2ContentHeight, float minHeight)` | — |
+| Method | `float ComputeEffectiveViewportHeightPx(float logicalViewportHeightPx, int windowHeightPx, bool isSubViewport, bool isHeadless, float referenceHeightPx)` | — |
 | Method | `float ComputePreservedHeight(float currentHeight, float customMinHeight, float combinedMinHeight)` | — |
 | Method | `float ComputeWrappedWidth(float targetWidth, float customMinWidth, float scaleX)` | — |
 | Method | `float MeasurePanelHeightForWidth(PanelContainer panel, float panelWidth, float minHeight)` | — |
 | Method | `float MeasureRichTextHeightForWidth(RichTextLabel label, float width, float minHeight)` | — |
+| Method | `float ResolveEffectiveViewportHeightPx(Viewport? viewport, float referenceHeightPx)` | — |
 | Method | `float ResolveModalTierWidth(ModalWidthTier tier, float viewportWidth, float margin)` | — |
 | Method | `Rect2 ClampAndResetModal(Control modal, float margin, bool center)` | — |
 | Method | `Rect2 ClampAndResetModal(Control modal, ModalWidthTier widthTier, float preferredHeight, float margin, bool center)` | — |
@@ -6511,6 +6628,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `float NormalizeScale(float scale)` | — |
 | Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, bool reducedMotion, double stepSeconds, double durationSeconds, float initialScale, float initialAlpha, Action<Control>? onItemRevealed)` | — |
 | Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, GodotUiMotionOptions options, Action<Control>? onItemRevealed)` | — |
+| Method | `Tween CreateUiTween(Node owner)` | — |
 | Method | `Tween? AnimateCollapsible(Node owner, Control clipHost, Control content, bool expand, ref Tween? activeTween, bool reducedMotion, float slideOffsetY, Control? settleBounceTarget, Action? onCompleted)` | — |
 | Method | `Tween? AnimateEntrance(Control control, bool reducedMotion, float offsetY, double durationSeconds, float initialAlpha)` | — |
 | Method | `Tween? AnimateEntrance(Control control, GodotUiMotionOptions options)` | — |

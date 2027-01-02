@@ -17,7 +17,7 @@ Embedded JSON data and event buffers.
 | Assembly | `GFramework.Gameplay.Common` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 7 |
-| Documented Types | 37 |
+| Documented Types | 42 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -29,7 +29,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 20 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
-| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
+| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 8 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
 | [`GFramework.Gameplay.Common.Input`](#ns-gframework-gameplay-common-input) | 3 |
 | [`GFramework.Gameplay.Common.Localization`](#ns-gframework-gameplay-common-localization) | 4 |
@@ -474,6 +474,69 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Field | `ExtraLarge` | — |
 | Field | `Large` | — |
 | Field | `Standard` | — |
+
+### `ZoomLodEvaluator` {#type-gframework-gameplay-common-display-zoomlodevaluator}
+
+`public static class ZoomLodEvaluator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `float ComputeEffectiveZoom(float actualCameraZoom, float effectiveViewportHeightPx, float referenceViewportHeightPx)` | — |
+| Method | `ZoomLodSnapshot Evaluate(ZoomLodTier previousTier, float actualCameraZoom, float unitWorldPx, float effectiveViewportHeightPx, ZoomLodMode mode, bool underFramePressure, ZoomLodOptions? options)` | — |
+
+### `ZoomLodMode` {#type-gframework-gameplay-common-display-zoomlodmode}
+
+`public enum ZoomLodMode`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Auto` | — |
+| Field | `HighDetail` | — |
+| Field | `Performance` | — |
+
+### `ZoomLodOptions` {#type-gframework-gameplay-common-display-zoomlodoptions}
+
+`public sealed class ZoomLodOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ZoomLodOptions()` | — |
+| Property | `float CloseToMediumThreshold { get; init; }` | — |
+| Property | `float FarToStrategicThreshold { get; init; }` | — |
+| Property | `float FramePressureThresholdBias { get; init; }` | — |
+| Property | `float HighDetailThresholdBias { get; init; }` | — |
+| Property | `float HysteresisMargin { get; init; }` | — |
+| Property | `float MediumToFarThreshold { get; init; }` | — |
+| Property | `float PerformanceThresholdBias { get; init; }` | — |
+| Property | `float ReferenceViewportHeightPx { get; init; }` | — |
+| Property | `ZoomLodOptions Default { get; }` | — |
+
+### `ZoomLodSnapshot` {#type-gframework-gameplay-common-display-zoomlodsnapshot}
+
+`public readonly struct ZoomLodSnapshot`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ZoomLodSnapshot(ZoomLodTier Tier, ZoomLodMode Mode, float ActualZoom, float EffectiveZoom, float UnitScreenPx, bool UnderFramePressure)` | — |
+| Property | `bool UnderFramePressure { get; init; }` | — |
+| Property | `float ActualZoom { get; init; }` | — |
+| Property | `float EffectiveZoom { get; init; }` | — |
+| Property | `float UnitScreenPx { get; init; }` | — |
+| Property | `int TierIndex { get; }` | — |
+| Property | `ZoomLodMode Mode { get; init; }` | — |
+| Property | `ZoomLodSnapshot FullDetail { get; }` | — |
+| Property | `ZoomLodTier Tier { get; init; }` | — |
+
+### `ZoomLodTier` {#type-gframework-gameplay-common-display-zoomlodtier}
+
+`public enum ZoomLodTier`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `Close` | — |
+| Field | `Far` | — |
+| Field | `Medium` | — |
+| Field | `Strategic` | — |
 
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 

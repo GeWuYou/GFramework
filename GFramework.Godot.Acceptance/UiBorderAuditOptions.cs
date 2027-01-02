@@ -42,6 +42,22 @@ public sealed class UiBorderAuditOptions
     /// <summary>获取或设置跳过检查的子树节点名称集合。</summary>
     public IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; } = [];
 
+    /// <summary>获取或设置是否检查非滚动、非动画态静止 <c>ClipContents = true</c> 祖先对内部文本/交互子控件的静默裁切（默认 <see langword="false" />，在 <see cref="CreateStrict" /> 中启用）。</summary>
+    public bool CheckStationaryClipOverflow
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置静止 <c>ClipContents</c> 越界检测的像素容差（像素，默认 <c>2f</c>）。</summary>
+    public float ClipOverflowTolerancePx { get; set; } = 2f;
+
+    /// <summary>获取或设置用于声明节点豁免静止 <c>ClipContents</c> 越界检测的 Godot 元数据键名（默认 <c>"gf_clip_exempt"</c>）。</summary>
+    public string ClipExemptMetaKey { get; set; } = "gf_clip_exempt";
+
+    /// <summary>获取或设置按节点名称豁免静止 <c>ClipContents</c> 裁剪检查的宿主白名单（例如自定义视口/画布容器）。</summary>
+    public IReadOnlyCollection<string> ExemptClipHostNames { get; set; } = [];
+
     /// <summary>创建标准默认 UI 边框审计配置。</summary>
     /// <returns>默认配置实例。</returns>
     public static UiBorderAuditOptions CreateDefault() => new();
@@ -65,5 +81,6 @@ public sealed class UiBorderAuditOptions
         ButtonMarginParityTolerancePx = 0.25f,
         MaxCornerRadiusRatio = 0.45f,
         OverlapThreshold = 0.02f,
+        CheckStationaryClipOverflow = true,
     };
 }

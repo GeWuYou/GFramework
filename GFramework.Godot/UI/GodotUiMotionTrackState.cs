@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace GFramework.Godot.UI;
@@ -10,6 +11,12 @@ namespace GFramework.Godot.UI;
 /// </summary>
 internal sealed class GodotUiMotionTrackState
 {
+    /// <summary>记录折叠过渡前内容控件的水平锚点与左右偏移，确保过渡结束或取消后无损复原。</summary>
+    /// <param name="AnchorRight">过渡前内容控件的右锚点。</param>
+    /// <param name="OffsetLeft">过渡前内容控件的左偏移。</param>
+    /// <param name="OffsetRight">过渡前内容控件的右偏移。</param>
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly record struct CollapsibleLayoutSnapshot(float AnchorRight, float OffsetLeft, float OffsetRight);
     private object? _activeToken;
     private long _generation;
     private long _activeGeneration;
@@ -52,6 +59,15 @@ internal sealed class GodotUiMotionTrackState
     }
 
     /// <summary>
+    ///     获取当前记录的折叠前内容控件原始水平布局快照。
+    /// </summary>
+    internal CollapsibleLayoutSnapshot? RestingCollapsibleLayout
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
     ///     准备入场动效：先终止旧活动动效，再保留已记录的原始终态或捕获当前控件终态。
     /// </summary>
     /// <param name="currentModulate">控件当前调制色。</param>
@@ -70,6 +86,7 @@ internal sealed class GodotUiMotionTrackState
         RestingModulate = targetColor;
         RestingPosition = targetPosition;
         RestingScale = null;
+        RestingCollapsibleLayout = null;
         return (targetColor, targetPosition, restoreScale);
     }
 
@@ -90,6 +107,7 @@ internal sealed class GodotUiMotionTrackState
         RestingModulate = targetColor;
         RestingScale = targetScale;
         RestingPosition = null;
+        RestingCollapsibleLayout = null;
         return (targetColor, targetScale, restorePosition);
     }
 
@@ -109,6 +127,7 @@ internal sealed class GodotUiMotionTrackState
         RestingModulate = baseColor;
         RestingPosition = null;
         RestingScale = null;
+        RestingCollapsibleLayout = null;
         return (restorePosition, restoreScale);
     }
 
@@ -130,6 +149,24 @@ internal sealed class GodotUiMotionTrackState
         RestingPosition = null;
         RestingScale = null;
         return (targetColor, restoreScale);
+    }
+
+    /// <summary>
+    ///     准备折叠/展开动效并一次性捕获原始水平锚点与左右偏移，防止中途反向切换时把临时测宽阶段写入的 <c>AnchorRight = 0</c> 误记为原始布局。
+    /// </summary>
+    /// <param name="currentModulate">内容控件当前调制色。</param>
+    /// <param name="currentLayout">内容控件当前的水平锚点与偏移快照。</param>
+    /// <param name="cancelActive">取消旧活动动效的可选回调。</param>
+    /// <returns>静止调制色、需要同步恢复的残留缩放，以及过渡结束或取消时应复原的原始水平布局快照。</returns>
+    internal (Color TargetModulate, Vector2? RestoreScale, CollapsibleLayoutSnapshot RestingLayout) BeginCollapsible(
+        Color currentModulate,
+        CollapsibleLayoutSnapshot currentLayout,
+        Action<object>? cancelActive)
+    {
+        var (targetColor, restoreScale) = BeginCollapsible(currentModulate, cancelActive);
+        var restingLayout = RestingCollapsibleLayout ?? currentLayout;
+        RestingCollapsibleLayout = restingLayout;
+        return (targetColor, restoreScale, restingLayout);
     }
 
     /// <summary>
@@ -195,6 +232,7 @@ internal sealed class GodotUiMotionTrackState
         RestingModulate = null;
         RestingPosition = null;
         RestingScale = null;
+        RestingCollapsibleLayout = null;
     }
 
     private void CancelActive(Action<object>? cancelActive)

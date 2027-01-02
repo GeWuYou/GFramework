@@ -201,4 +201,62 @@ public static class GodotImeKeyHelper
 
         return !string.IsNullOrEmpty(DisplayServer.ImeGetText());
     }
+
+    /// <summary>
+    ///     判定当前显示服务器名称是否支持安全调用窗口级 IME 关闭接口（无头与空白后端返回 <see langword="false" />，纯托管可测）。
+    /// </summary>
+    /// <param name="displayServerName"><c>DisplayServer.GetName()</c> 返回值。</param>
+    /// <returns>非无头真实窗口后端返回 <see langword="true" />。</returns>
+    internal static bool ShouldDeactivateWindowIme(string? displayServerName) =>
+        !string.IsNullOrWhiteSpace(displayServerName) &&
+        !string.Equals(displayServerName.Trim(), "headless", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    ///     在非无头环境下安全关闭当前窗口的系统 IME 激活状态，防止关闭文本输入弹窗或重载存档后残余中文/日文/韩文输入法拦截局内快捷键。
+    /// </summary>
+    /// <returns>实际向原生显示服务器发出了关闭请求返回 <see langword="true" />；无头环境下跳过返回 <see langword="false" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Calls live Godot DisplayServer IME APIs.")]
+    public static bool TryDeactivateWindowIme()
+    {
+        if (!ShouldDeactivateWindowIme(DisplayServer.GetName()))
+        {
+            return false;
+        }
+
+        DisplayServer.WindowSetImeActive(active: false);
+        return true;
+    }
+
+    /// <summary>
+    ///     在进入玩法场景、关闭文本弹窗或重载会话时执行统一输入与焦点卫生屏障：
+    ///     释放残留 GUI 焦点、在非无头环境下主动关闭窗口 IME，并可选释放卡住的持续按住动作（如镜头平移或按住显示覆层）。
+    /// </summary>
+    /// <param name="context">场景树中的参考节点（用于获取所属视口释放焦点）；为空或未入树时跳过焦点释放。</param>
+    /// <param name="actionsToRelease">可选需要调用 <c>Input.ActionRelease</c> 清理的持续按住动作名称列表。</param>
+    [ExcludeFromCodeCoverage(Justification = "Calls live Godot Viewport, DisplayServer, InputMap, and Input APIs.")]
+    public static void SanitizeGameplayInputAndFocus(
+        Node? context,
+        IReadOnlyList<StringName>? actionsToRelease = null)
+    {
+        if (context is not null && GodotObject.IsInstanceValid(context) && context.IsInsideTree())
+        {
+            context.GetViewport()?.GuiReleaseFocus();
+        }
+
+        _ = TryDeactivateWindowIme();
+
+        if (actionsToRelease is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < actionsToRelease.Count; i++)
+        {
+            var action = actionsToRelease[i];
+            if (action is not null && !action.IsEmpty && InputMap.HasAction(action))
+            {
+                global::Godot.Input.ActionRelease(action);
+            }
+        }
+    }
 }

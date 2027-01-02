@@ -11,7 +11,7 @@ namespace GFramework.Godot.UI;
 ///     规避隐藏态首次显示或宽度变化时容器延后排布导致的单字符竖条高度爆炸。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Traverses live Godot Control hierarchy and Theme metrics.")]
-public static class GodotUiLayoutMeasure
+public static partial class GodotUiLayoutMeasure
 {
     /// <summary>
     ///     按目标宽度通过两趟无棘轮（zero-ratchet）收敛策略同步测量 <see cref="RichTextLabel" /> 的内容高度，

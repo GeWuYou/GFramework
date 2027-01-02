@@ -601,6 +601,43 @@ public sealed class Wave1HostSceneDiagnosticsAcceptanceTests
     }
 
     /// <summary>
+    ///     验证 <see cref="UiBorderAuditProbe.EvaluateStationaryClipOverflow" /> 静止裁剪越界判定、
+    ///     内置滚动/编辑控件豁免清单及 <see cref="UiBorderAuditOptions" /> 默认与严格预设开关。
+    /// </summary>
+    [Test]
+    public void StationaryClipOverflowAudit_Should_DetectOverflowAndRespectExemptTypesAndPresets()
+    {
+        var hostRect = new Rect2(100f, 100f, 200f, 80f);
+        var inside = UiBorderAuditProbe.EvaluateStationaryClipOverflow("/Root/LabelOk", new Rect2(104f, 104f, 190f, 72f), "/Root/Host", hostRect);
+        var withinTol = UiBorderAuditProbe.EvaluateStationaryClipOverflow("/Root/LabelTol", new Rect2(98.5f, 100f, 200f, 81.5f), "/Root/Host", hostRect, tolerancePx: 2f);
+        var overflowBottom = UiBorderAuditProbe.EvaluateStationaryClipOverflow("/Root/LabelBottom", new Rect2(104f, 160f, 180f, 40f), "/Root/Host", hostRect, tolerancePx: 2f);
+        var overflowLeft = UiBorderAuditProbe.EvaluateStationaryClipOverflow("/Root/LabelLeft", new Rect2(90f, 110f, 80f, 20f), "/Root/Host", hostRect, tolerancePx: 2f);
+        var collapsedHost = UiBorderAuditProbe.EvaluateStationaryClipOverflow("/Root/LabelHidden", new Rect2(104f, 160f, 180f, 40f), "/Root/HiddenHost", new Rect2(0f, 0f, 0f, 0f));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(inside, Is.Null);
+            Assert.That(withinTol, Is.Null);
+            Assert.That(collapsedHost, Is.Null);
+            Assert.That(overflowBottom, Is.Not.Null);
+            Assert.That(overflowBottom!.Severity, Is.EqualTo("error"));
+            Assert.That(overflowBottom.Category, Is.EqualTo("stationary_clip_overflow"));
+            Assert.That(overflowLeft, Is.Not.Null);
+            Assert.That(overflowLeft!.Category, Is.EqualTo("stationary_clip_overflow"));
+
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(ScrollContainer)), Is.True);
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(LineEdit)), Is.True);
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(RichTextLabel)), Is.True);
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(SubViewportContainer)), Is.True);
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(Control)), Is.False);
+            Assert.That(UiBorderAuditProbe.IsStationaryClipOverflowExemptControlType(typeof(PanelContainer)), Is.False);
+
+            Assert.That(UiBorderAuditOptions.CreateDefault().CheckStationaryClipOverflow, Is.False);
+            Assert.That(UiBorderAuditOptions.CreateStrict().CheckStationaryClipOverflow, Is.True);
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="FormWidthAudit" /> 与 <see cref="GodotUiReadabilityProbe" /> 预设选项集、列对齐漂移、行高比检测与诊断格式化。
     /// </summary>
     [Test]

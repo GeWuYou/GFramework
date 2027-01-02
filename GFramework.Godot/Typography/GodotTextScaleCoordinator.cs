@@ -394,6 +394,9 @@ public static class GodotTextScaleCoordinator
     /// <summary>获取全局基准字号追踪使用的当前缩放系数（默认 <c>1.0</c>，随 <see cref="SetGlobalScaleFactor" /> 与协调器档位同步更新）。</summary>
     public static float GlobalScaleFactor => GlobalBaseSizeRegistry.ScaleFactor;
 
+    /// <summary>当 <see cref="SetGlobalScaleFactor" /> 实际变更 <see cref="GlobalScaleFactor" /> 时触发，供折叠容器与动态排版控件按需重测换行高度。</summary>
+    public static event EventHandler? GlobalScaleFactorChanged;
+
     /// <summary>获取通过静态 <see cref="ApplyBaseSize(Control, int, int, int)" /> 追踪的当前存活控件数量（自动排除已释放与已排队销毁节点）。</summary>
     public static int TrackedBaseSizeControlCount =>
         GlobalBaseSizeRegistry.GetTrackedCount(IsLiveControl);
@@ -448,16 +451,23 @@ public static class GodotTextScaleCoordinator
     /// <param name="applyToControls">是否立即向所有存活 Godot 控件写入最新字号覆写（纯单元测试可传 <see langword="false" />）。</param>
     public static void SetGlobalScaleFactor(float scaleFactor, bool applyToControls = true)
     {
+        var previous = GlobalBaseSizeRegistry.ScaleFactor;
         if (!applyToControls)
         {
             _ = GlobalBaseSizeRegistry.SetScaleFactor(scaleFactor, isAlive: null, applyFontSize: null);
-            return;
+        }
+        else
+        {
+            _ = GlobalBaseSizeRegistry.SetScaleFactor(
+                scaleFactor,
+                IsLiveControl,
+                ApplyControlScaledFontSize);
         }
 
-        _ = GlobalBaseSizeRegistry.SetScaleFactor(
-            scaleFactor,
-            IsLiveControl,
-            ApplyControlScaledFontSize);
+        if (MathF.Abs(GlobalBaseSizeRegistry.ScaleFactor - previous) > 0.0001f)
+        {
+            GlobalScaleFactorChanged?.Invoke(sender: null, EventArgs.Empty);
+        }
     }
 
     /// <summary>清空全局静态基准字号弱引用注册表并将 <see cref="GlobalScaleFactor" /> 复位为 <c>1.0</c>。</summary>

@@ -82,4 +82,24 @@ public sealed class GodotKeyboardBindingTests
                 Throws.ArgumentException);
         });
     }
+
+    /// <summary>验证 <see cref="GodotKeyboardBinding.TryParse" /> 与 <see cref="GodotKeyboardBinding.CreatePhysicalFallback" /> 的无异常解析与修饰键保真。</summary>
+    [Test]
+    public void TryParseAndCreatePhysicalFallback_ShouldPreserveKeyAndModifiers()
+    {
+        var chord = new GodotKeyboardBinding(Key.R, GodotKeyboardBinding.MatchMode.Logical, KeyModifierMask.MaskCmdOrCtrl | KeyModifierMask.MaskShift);
+        var fallback = chord.CreatePhysicalFallback();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotKeyboardBinding.TryParse(chord.ToCode(), out var parsed), Is.True);
+            Assert.That(parsed, Is.EqualTo(chord));
+            Assert.That(GodotKeyboardBinding.TryParse("not-a-key", out _), Is.False);
+            Assert.That(GodotKeyboardBinding.TryParse(null, out _), Is.False);
+            Assert.That(fallback.Mode, Is.EqualTo(GodotKeyboardBinding.MatchMode.Physical));
+            Assert.That(fallback.Code, Is.EqualTo(Key.R));
+            Assert.That(fallback.Modifiers, Is.EqualTo(KeyModifierMask.MaskCmdOrCtrl | KeyModifierMask.MaskShift));
+            Assert.That(fallback.Location, Is.EqualTo(KeyLocation.Unspecified));
+        });
+    }
 }

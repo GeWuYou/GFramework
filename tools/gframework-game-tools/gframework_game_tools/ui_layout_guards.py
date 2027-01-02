@@ -1,7 +1,7 @@
 # Copyright (c) 2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Static Godot .tscn and C# UI layout safety guards (UIL001..UIL006, UIM001..UIM003, stdlib-only)."""
+"""Static Godot .tscn and C# UI layout safety guards (UIL001..UIL007, UIM001..UIM003, stdlib-only)."""
 from __future__ import annotations
 
 import argparse
@@ -58,6 +58,8 @@ _MARGIN_RIGHT_RECV_CALL_RE = re.compile(
     r'\b(?P<recv>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*\.\s*AddThemeConstantOverride\s*\(\s*"margin_right"\s*,\s*(-?\d+)\s*\)'
 )
 _RAW_CREATE_TWEEN_RE = re.compile(r"\bCreateTween\s*\(")
+_RAW_COLLAPSIBLE_CALL_RE = re.compile(r"\b(?:GodotUiMotion\s*\.\s*)?AnimateCollapsible\s*\(")
+_CLIP_CONTENTS_TRUE_RE = re.compile(r"\bClipContents\s*=\s*true\b")
 
 
 @dataclass(frozen=True)
@@ -87,10 +89,12 @@ class UiLayoutGuardConfig:
     escape_handler_excluded_prefixes: tuple[str, ...] = ()
     escape_handler_allowlist: tuple[str, ...] = ()
     escape_consumed_patterns: tuple[str, ...] = ("SetInputAsHandled", "AcceptEvent")
-    # Optional additive UIL005..UIL006 guards (all disabled by default)
+    # Optional additive UIL005..UIL007 guards (all disabled by default)
     min_cs_scroll_inner_right_padding: int | None = None
     forbid_raw_create_tween: bool = False
     tween_facade_files: tuple[str, ...] = ()
+    forbid_raw_collapsible_clip_host: bool = False
+    collapsible_host_allowlist: tuple[str, ...] = ()
 
 
 UiLayoutRuleFn = Callable[[Path, UiLayoutGuardConfig], Iterable[UiLayoutDiagnostic]]
@@ -482,6 +486,23 @@ def _scan_cs_file(
                     line_no,
                     "UIL006",
                     "Raw CreateTween() forbidden outside configured UI motion facade; route through pause/reduced-motion facade.",
+                ))
+
+    # UIL007: Raw AnimateCollapsible(...) on manual ClipContents hosts guard (ignoring string literals)
+    if cfg is not None and cfg.forbid_raw_collapsible_clip_host:
+        if rel not in set(cfg.collapsible_host_allowlist):
+            code_no_strings = _strip_cs_string_literals(clean)
+            has_clip_true = bool(_CLIP_CONTENTS_TRUE_RE.search(code_no_strings))
+            for match in _RAW_COLLAPSIBLE_CALL_RE.finditer(code_no_strings):
+                line_no = code_no_strings.count("\n", 0, match.start()) + 1
+                if 1 <= line_no <= len(raw_lines) and IGNORE_MARKER in raw_lines[line_no - 1]:
+                    continue
+                suffix = " paired with manual ClipContents = true" if has_clip_true else ""
+                diags.append(UiLayoutDiagnostic(
+                    rel,
+                    line_no,
+                    "UIL007",
+                    f"Direct '{match.group(0).rstrip('(')}'{suffix} risks stale height clipping; mount collapsible content inside GodotCollapsibleContainer or CollapsibleSectionDrawer instead.",
                 ))
 
 

@@ -48,7 +48,7 @@ public static partial class GodotUiMotion
     /// <param name="owner">宿主节点。</param>
     /// <returns>已配置暂停与非缩放时间策略的补间实例。</returns>
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Node.CreateTween and Tween configuration APIs.")]
-    internal static Tween CreateUiTween(Node owner)
+    public static Tween CreateUiTween(Node owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
         var tween = owner.CreateTween();
@@ -648,6 +648,13 @@ public static partial class GodotUiMotion
         if (state.RestingScale is { } scale)
         {
             control.Scale = scale;
+        }
+
+        if (state.RestingCollapsibleLayout is { } collapsibleLayout)
+        {
+            control.AnchorRight = collapsibleLayout.AnchorRight;
+            control.OffsetLeft = collapsibleLayout.OffsetLeft;
+            control.OffsetRight = collapsibleLayout.OffsetRight;
         }
 
         state.Reset();

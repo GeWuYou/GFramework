@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 25 |
-| 已记录类型数 | 468 |
+| 已记录类型数 | 473 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -47,7 +47,7 @@ generated: true
 | [`GFramework.Godot.Text`](#ns-gframework-godot-text) | 21 |
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 10 |
-| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 129 |
+| [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 134 |
 | [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 42 |
 | [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
@@ -2670,10 +2670,12 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | 方法 | `bool MatchesKey(InputEventKey keyEvent, Key expected)` | 判断原生 `InputEventKey` 是否匹配目标键码（同时兼容逻辑键码、物理键码与布局标签）。 返回：匹配时返回 `true`。 |
 | 方法 | `bool MatchesKey(Key keycode, Key physicalKeycode, Key expected, Key keyLabel)` | 判断给定逻辑键码、物理键码或布局标签键码中是否存在与 `expected` 匹配的键。 返回：任一有效键码匹配期望键时返回 `true`。 |
 | 方法 | `bool ShouldIgnoreShortcut(Key key, bool isEcho, bool hasCtrlOrAltOrMeta, bool isTextInputFocused, bool isImeComposing)` | 判断当前按键事件是否应被全局快捷键处理器忽略（如处于 IME 组合态、按键重复或焦点位于文本输入控件且未按功能修饰键）。 返回：应忽略快捷键触发时返回 `true`。 |
+| 方法 | `bool TryDeactivateWindowIme()` | 在非无头环境下安全关闭当前窗口的系统 IME 激活状态，防止关闭文本输入弹窗或重载存档后残余中文/日文/韩文输入法拦截局内快捷键。 返回：实际向原生显示服务器发出了关闭请求返回 `true`；无头环境下跳过返回 `false`。 |
 | 方法 | `bool TryGetDigitRowNumber(InputEventKey keyEvent, out int digit)` | 尝试从原生 `InputEventKey` 解析主键区顶部数字行数字（`0..9`）。 返回：属于顶部数字行按键时返回 `true`。 |
 | 方法 | `bool TryGetDigitRowNumber(Key keycode, Key physicalKeycode, out int digit, long unicode, Key keyLabel)` | 尝试从主键区顶部数字行键码（`Key.Key0`..`Key.Key9`）或对应 ASCII 数字码点解析数字 `0..9`， 兼容 IME 激活导致逻辑键码退化而物理键码仍有效的情形。 返回：成功解析为顶部数字行按键时返回 `true`。 |
 | 方法 | `Key ResolveEffectiveKey(InputEventKey keyEvent)` | 从原生 `InputEventKey` 解析有效键码（兼容 IME 与非拉丁键盘布局）。 返回：解析得到的有效键码。 |
 | 方法 | `Key ResolveEffectiveKey(Key keycode, Key physicalKeycode, Key keyLabel)` | 按 `Keycode -> PhysicalKeycode -> KeyLabel` 优先级解析有效键码，解决 IME 开启或非拉丁键盘布局下逻辑键码为 `Key.None` 导致快捷键失灵的问题。 返回：解析得到的有效键码；全部未定义时返回 `Key.None`。 |
+| 方法 | `void SanitizeGameplayInputAndFocus(Node? context, IReadOnlyList<StringName>? actionsToRelease)` | 在进入玩法场景、关闭文本弹窗或重载会话时执行统一输入与焦点卫生屏障： 释放残留 GUI 焦点、在非无头环境下主动关闭窗口 IME，并可选释放卡住的持续按住动作（如镜头平移或按住显示覆层）。 |
 
 ### `GodotInputActionLabelCache` {#type-gframework-godot-input-godotinputactionlabelcache}
 
@@ -2715,17 +2717,23 @@ IME 输入法组合态与快捷键安全过滤辅助工具：防止中文/日文
 | 属性 | `GodotInputDeviceHysteresisTracker DeviceHysteresisTracker { get; }` | 获取内置的迟滞设备与热插拔手柄布局追踪器。 |
 | 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `InputRebindOptions? RebindOptions { get; }` | 获取初始化当前存储时生效的重绑作用域与保留键选项（未配置时为 `null`）。 |
+| 方法 | `bool TryGetKey(InputBindingDescriptor? binding, out Key key)` | 尝试从输入绑定描述符提取不含修饰符、未限定左右位置的单键码（同时兼容逻辑键与物理键绑定）。 返回：属于无修饰单键绑定时返回 `true`。 |
 | 方法 | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | 仅接受能无损写回单键字段的逻辑键，避免丢失物理键或修饰符。 返回：是否能写回单键字段。 |
 | 方法 | `bool TryGetMouseButton(InputBindingDescriptor? binding, out MouseButton button)` | 尝试从输入绑定描述符无损提取 Godot 鼠标按键枚举。 返回：属于合法鼠标按键绑定时返回 `true`。 |
+| 方法 | `bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key)` | 尝试从输入绑定描述符提取不含修饰符的物理键码。 返回：属于无修饰物理键绑定时返回 `true`。 |
+| 方法 | `bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key, out KeyLocation location)` | 尝试从输入绑定描述符提取不含修饰符的物理键码及可选左右键位位置。 返回：属于无修饰物理键绑定时返回 `true`。 |
 | 方法 | `bool UpdateDeviceFromInputWithHysteresis(InputEvent inputEvent)` | 使用带迟滞滤波的规则（摇杆 `0.35f`、鼠标位移 `144px²`）从原生输入事件更新活跃设备与手柄布局家族， 有效避免摇杆轻微漂移或鼠标微颤导致 UI 图标闪烁。 返回：若触发设备切换或手柄家族变更返回 `true`。 |
 | 方法 | `IDisposable AttachJoyConnectionChanged()` | 订阅 Godot `Input.JoyConnectionChanged` 信号以自动跟踪手柄热插拔布局家族，返回释放时自动退订的句柄。 返回：退订句柄。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `InputBindingDescriptor LogicalKey(Key key)` | 从旧配置的单个逻辑键构造绑定，不需要初始化引擎。 返回：可传给重绑存储的键盘描述。 |
 | 方法 | `InputBindingDescriptor MouseButton(MouseButton button)` | 从 Godot 鼠标按键构造绑定描述符，无需初始化原生引擎。 返回：可传给重绑存储的鼠标按键绑定描述。 |
+| 方法 | `InputBindingDescriptor PhysicalKey(Key key, KeyLocation location)` | 从物理键码构造绑定描述符（不依赖当前键盘布局且在 CJK IME 激活时仍可命中），不需要初始化引擎。 返回：可传给重绑存储的物理键盘绑定描述。 |
 | 方法 | `InputBindingDraft CreateDraft()` | 基于当前 Godot `InputMap` 状态与默认基线创建一份隔离的输入绑定事务草稿， 提交时一次性同步回底层 `InputMap` 并仅触发一次 `GodotInputBindingStore.BindingsChanged`。 返回：可编辑、提交或回滚的输入绑定草稿。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
+| 方法 | `InputEventKey? CreatePhysicalFallbackEvent(InputBindingDescriptor binding)` | 为逻辑键盘绑定构造独立的伴生纯物理键 `InputEventKey`（`Keycode = Key.None, PhysicalKeycode = key`）， 便于在自定义 `InputMap` 装配流程中为动作附加 CJK IME 兜底事件；非逻辑键盘绑定返回 `null`。 返回：纯物理键原生事件；不适用时返回 `null`。 |
 | 方法 | `InputRebindResult RebindWithConflictSwap(string actionName, InputBindingDescriptor binding, int slotIndex, bool swapIfTaken)` | 在指定绑定槽位（主键槽位 `0` 或次键槽位 `>= 1`）上执行无重复冲突互换重绑， 仅将实际变更的动作同步回底层 Godot `InputMap`。 返回：包含是否实际变更、冲突/互换动作名与前后绑定的重绑结果。 |
 | 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
+| 方法 | `int EnsurePhysicalKeyFallbacks()` | 当通过 `GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys` 启用了物理键兜底模式时， 为作用域内尚未经重绑改写且缺少伴生纯物理键事件的默认逻辑键动作非破坏性地补齐兜底事件（不触发 `GodotInputBindingStore.BindingsChanged`）。 返回：本次实际补齐了伴生纯物理键事件的动作数量；未启用兜底模式或全部动作已齐全时返回 `0`。 |
 | 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> ExportAllSlotOverrides()` | 导出作用域内相对默认基线发生任意槽位变化（包含主绑定与副绑定）的完整绑定列表覆盖表。 返回：动作名称到完整绑定列表的只读字典。 |
 | 方法 | `void ApplyAllSlotOverrides(IReadOnlyDictionary<string, IReadOnlyList<InputBindingDescriptor>> slotOverrides)` | 应用全槽位（主绑定与副绑定）覆盖表并仅将实际变更的动作增量写回底层 Godot `InputMap`。 |
@@ -2805,11 +2813,12 @@ Godot 输入提示符格式化器与令牌展开桥接器： 将 Godot `InputMap
 
 `public sealed class GodotInputRebindOptions`
 
-Godot 输入绑定存储的重绑作用域、保留键与动作互斥策略配置（继承 `InputRebindOptions`）。
+Godot 输入绑定存储的重绑作用域、保留键、动作互斥策略与 CJK IME 物理键兜底配置（继承 `InputRebindOptions`）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotInputRebindOptions()` | — |
+| 属性 | `bool AppendPhysicalKeyFallbackForLogicalKeys { get; init; }` | 获取或设置是否在向 Godot `InputMap` 写入逻辑键盘绑定时自动附加独立的纯物理键兜底事件 （`Keycode = Key.None, PhysicalKeycode = key`，保留原修饰符），并在读取快照时自动折叠该伴生事件以保持单槽位契约。 |
 
 ### `GodotKeyFormatting` {#type-gframework-godot-input-godotkeyformatting}
 
@@ -5209,6 +5218,7 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `void ApplyBaseSize(Control control, int baseFontSize, int minSize, int maxSize)` | 为指定控件记录 1.0x 基准像素字号并立即按 `GodotTextScaleCoordinator.GlobalScaleFactor` 应用缩放后的字号覆写； 底层通过弱引用追踪控件，在全局缩放系数变化时自动重算所有存活控件，且绝不阻止已释放控件被垃圾回收。 |
 | 方法 | `void ClearGlobalBaseSizeTracking()` | 清空全局静态基准字号弱引用注册表并将 `GodotTextScaleCoordinator.GlobalScaleFactor` 复位为 `1.0`。 |
 | 方法 | `void SetGlobalScaleFactor(float scaleFactor, bool applyToControls)` | 更新 `GodotTextScaleCoordinator.GlobalScaleFactor`，自动清理已回收或已释放的控件弱引用，并按需立即同步全部存活控件字号。 |
+| 事件 | `event EventHandler? GlobalScaleFactorChanged` | 当 `GodotTextScaleCoordinator.SetGlobalScaleFactor(float, bool)` 实际变更 `GodotTextScaleCoordinator.GlobalScaleFactor` 时触发，供折叠容器与动态排版控件按需重测换行高度。 |
 
 ### `GodotTextScaleCoordinator<TRole, TPreset>` {#type-gframework-godot-typography-godottextscalecoordinator-2}
 
@@ -5308,18 +5318,21 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 
 `public sealed class CollapsibleSectionDrawer`
 
-主题驱动的可折叠分区抽屉（`VBoxContainer`）： 封装顶部切换标题按钮、裁剪承载容器与内层 `CollapsibleSectionDrawer.Body`，通过 `GodotUiMotion.AnimateCollapsible(Node, Control, Control, bool, ref Tween, bool, float, Control, Action)` 提供尊重 `ReducedMotion` 且自动同步换行宽度的平滑展开/收起体验。
+主题驱动的可折叠分区抽屉（`VBoxContainer`）： 封装顶部切换标题按钮、原生 `GodotCollapsibleContainer` 内容宿主与内层 `CollapsibleSectionDrawer.Body`， 仅在过渡动画期间临时裁剪、展开静止态自动释放 `ClipContents` 并在全局字号缩放或语言变更后自动重测换行高度。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CollapsibleSectionDrawer()` | 无参构造（遵循 Godot 节点生命周期，不在构造函数中实例化子节点；请使用 `CollapsibleSectionDrawer.Create(string, bool, StringName, StringName, StringName)` 工厂）。 |
 | 属性 | `bool IsExpanded { get; }` | 获取当前抽屉是否处于展开态。 |
 | 属性 | `Button HeaderButton { get; }` | 获取抽屉顶部切换按钮。 |
+| 属性 | `GodotCollapsibleContainer ContentHost { get; }` | 获取承载 `CollapsibleSectionDrawer.Body` 的原生可折叠容器宿主。 |
 | 属性 | `VBoxContainer Body { get; }` | 获取用于挂载抽屉内容的纵向容器。 |
 | 方法 | `CollapsibleSectionDrawer Create(string title, bool initiallyExpanded, StringName? headerVariation, StringName? bodyVariation, StringName? drawerVariation)` | 创建并装配一个主题驱动的可折叠分区抽屉实例。 返回：已完成内部节点树装配的 `CollapsibleSectionDrawer`。 |
 | 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
 | 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void BindLocalization(ILocalizationService localization)` | 绑定本地化服务以在语言切换后自动重测抽屉正文换行高度。 |
+| 方法 | `void RefreshLayout()` | 强制按当前抽屉宽度、字号与正文内容重新测量并刷新展开布局。 |
 | 方法 | `void SetExpanded(bool expanded, bool animate)` | 设置抽屉展开状态，并可选以动画过渡。 |
 | 方法 | `void SetTitle(string title)` | 更新抽屉标题文本（保留当前展开/收起指示箭头）。 |
 | 方法 | `void Toggle()` | 切换展开与收起状态。 |
@@ -5337,13 +5350,11 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 字段 | `static readonly StringName _Ready` | — |
 | 字段 | `static readonly StringName BuildNodes` | — |
 | 字段 | `static readonly StringName Create` | — |
+| 字段 | `static readonly StringName RefreshLayout` | — |
 | 字段 | `static readonly StringName SetExpanded` | — |
 | 字段 | `static readonly StringName SetTitle` | — |
-| 字段 | `static readonly StringName SyncExpandedLayout` | — |
 | 字段 | `static readonly StringName Toggle` | — |
-| 字段 | `static readonly StringName UnwireLayoutHooks` | — |
 | 字段 | `static readonly StringName UpdateHeaderText` | — |
-| 字段 | `static readonly StringName WireLayoutHooks` | — |
 
 ### `CollapsibleSectionDrawer.PropertyName` {#type-gframework-godot-ui-collapsiblesectiondrawer-propertyname}
 
@@ -5352,14 +5363,13 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
-| 字段 | `static readonly StringName _activeTween` | — |
 | 字段 | `static readonly StringName _body` | — |
-| 字段 | `static readonly StringName _clipHost` | — |
+| 字段 | `static readonly StringName _contentHost` | — |
 | 字段 | `static readonly StringName _expanded` | — |
 | 字段 | `static readonly StringName _headerButton` | — |
-| 字段 | `static readonly StringName _layoutHooksWired` | — |
 | 字段 | `static readonly StringName _title` | — |
 | 字段 | `static readonly StringName Body` | — |
+| 字段 | `static readonly StringName ContentHost` | — |
 | 字段 | `static readonly StringName HeaderButton` | — |
 | 字段 | `static readonly StringName IsExpanded` | — |
 
@@ -5542,6 +5552,107 @@ CJK 字体图集与 OpenType 变体管理工具： 提供 `1.0` / `1.5` / `2.0` 
 | 方法 | `GodotButtonFeedback AttachLuminance(BaseButton button, float hoverBrightness, float pressedBrightness, Func<bool>? reducedMotion)` | 绑定零缩放锐利亮度调制反馈预设（通过调整 `CanvasItem.SelfModulate` 实现悬停提亮与按压压暗）， 完全不改动控件 `Scale` 与 `PivotOffset`，彻底避免像素或位图字体的次像素模糊与边缘抖动。 返回：已有或新建的反馈绑定实例。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Reset()` | 立即取消按压反馈，可在切换减少动态选项时调用。 |
+
+### `GodotCollapsibleContainer` {#type-gframework-godot-ui-godotcollapsiblecontainer}
+
+`public class GodotCollapsibleContainer`
+
+原生 `Container` 可折叠内容宿主：仅在展开/收起补间期间临时开启 `ClipContents` 并按补间高度驱动最小尺寸； 展开静止态立即关闭 `ClipContents` 并经由 `_GetMinimumSize()` 原生透传子内容真实高度， 在 `NotificationSortChildren` 中按宿主宽度同步自动换行并铺满子控件，彻底消除静止裁切与 `AnchorRight` 破坏。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotCollapsibleContainer()` | 无参构造（遵循 Godot 节点生命周期，请通过 `GodotCollapsibleContainer.MountContent(Control, bool)` 挂载唯一子内容）。 |
+| 属性 | `Action<float>? BeforeMeasureContent { get; set; }` | 获取或设置在按目标宽度测量子内容前触发的可选预热回调（如自定义排版防断行预处理）。 |
+| 属性 | `bool IsAnimating { get; }` | 获取当前是否正处于折叠/展开过渡补间中（仅此期间开启 `ClipContents`）。 |
+| 属性 | `bool IsExpanded { get; }` | 获取当前容器逻辑上是否处于展开态。 |
+| 属性 | `Control? Content { get; }` | 获取当前挂载的内容子控件；未挂载时为 `null`。 |
+| 方法 | `Vector2 _GetMinimumSize()` | 继承自基类或接口文档。 |
+| 方法 | `void _EnterTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _ExitTree()` | 继承自基类或接口文档。 |
+| 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
+| 方法 | `void _Ready()` | 继承自基类或接口文档。 |
+| 方法 | `void BindLocalization(ILocalizationService localization)` | 绑定本地化服务以在语言切换时自动重测子内容换行宽度与高度（随进/退树生命周期自动管理订阅，重复调用会安全替换旧绑定）。 |
+| 方法 | `void InvalidateContentLayout()` | 清空宽度缓存并强制按当前宿主宽度与字号重新测量子内容布局。 |
+| 方法 | `void MountContent(Control content, bool initiallyExpanded)` | 挂载唯一子内容控件并初始化静默展开/折叠状态。 |
+| 方法 | `void NotifyContentChanged()` | 标记子内容文案或行结构已变更，立即同步换行宽度并触发容器重测与延迟复核。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SetExpanded(bool expanded, bool animate, float slideOffsetY, Action? onCompleted)` | 切换或设定展开状态，支持补间中途无缝反向、隐藏态零高度起步、暂停/慢动作推进与无障碍减少动态即时落位。 |
+| 事件 | `event EventHandler? AnimatedHeightChanged` | 补间步进高度或落位状态变化时触发（供外层浮板实时同步停靠边界）。 |
+| 事件 | `event EventHandler? ExpandedHeightChanged` | 展开静止态下子内容测量高度发生显著变化时触发。 |
+
+### `GodotCollapsibleContainer.GodotInternal` {#type-gframework-godot-ui-godotcollapsiblecontainer-godotinternal}
+
+`protected static class GodotCollapsibleContainer.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotCollapsibleContainer.MethodName` {#type-gframework-godot-ui-godotcollapsiblecontainer-methodname}
+
+`public class GodotCollapsibleContainer.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _EnterTree` | — |
+| 字段 | `static readonly StringName _ExitTree` | — |
+| 字段 | `static readonly StringName _GetMinimumSize` | — |
+| 字段 | `static readonly StringName _Notification` | — |
+| 字段 | `static readonly StringName _Ready` | — |
+| 字段 | `static readonly StringName ApplySteadyState` | — |
+| 字段 | `static readonly StringName BindContentSignal` | — |
+| 字段 | `static readonly StringName DeferredRefreshLayout` | — |
+| 字段 | `static readonly StringName InvalidateContentLayout` | — |
+| 字段 | `static readonly StringName KillActiveTween` | — |
+| 字段 | `static readonly StringName MeasureContentHeight` | — |
+| 字段 | `static readonly StringName MountContent` | — |
+| 字段 | `static readonly StringName NotifyContentChanged` | — |
+| 字段 | `static readonly StringName OnContentMinSizeChanged` | — |
+| 字段 | `static readonly StringName ResolveChildFitRect` | — |
+| 字段 | `static readonly StringName ResolveCurrentWidth` | — |
+| 字段 | `static readonly StringName ResolveExpandOrCollapseStartHeight` | — |
+| 字段 | `static readonly StringName ResolveMinimumHeight` | — |
+| 字段 | `static readonly StringName ShouldAnimateTransition` | — |
+| 字段 | `static readonly StringName SortContentChild` | — |
+| 字段 | `static readonly StringName UnbindContentSignal` | — |
+
+### `GodotCollapsibleContainer.PropertyName` {#type-gframework-godot-ui-godotcollapsiblecontainer-propertyname}
+
+`public class GodotCollapsibleContainer.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _animatedHeight` | — |
+| 字段 | `static readonly StringName _animatedOffsetY` | — |
+| 字段 | `static readonly StringName _animGeneration` | — |
+| 字段 | `static readonly StringName _content` | — |
+| 字段 | `static readonly StringName _contentDirty` | — |
+| 字段 | `static readonly StringName _contentSignalBound` | — |
+| 字段 | `static readonly StringName _expanded` | — |
+| 字段 | `static readonly StringName _hasRestingModulate` | — |
+| 字段 | `static readonly StringName _isSorting` | — |
+| 字段 | `static readonly StringName _lastMeasuredHeight` | — |
+| 字段 | `static readonly StringName _lastSortedWidth` | — |
+| 字段 | `static readonly StringName _restingModulate` | — |
+| 字段 | `static readonly StringName _textScaleBound` | — |
+| 字段 | `static readonly StringName _tween` | — |
+| 字段 | `static readonly StringName Content` | — |
+| 字段 | `static readonly StringName IsAnimating` | — |
+| 字段 | `static readonly StringName IsExpanded` | — |
+
+### `GodotCollapsibleContainer.SignalName` {#type-gframework-godot-ui-godotcollapsiblecontainer-signalname}
+
+`public class GodotCollapsibleContainer.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
 
 ### `GodotConfirmDialog` {#type-gframework-godot-ui-godotconfirmdialog}
 
@@ -5833,7 +5944,7 @@ Godot 模态焦点陷阱与焦点保存/恢复辅助工具： 支持在活动模
 | 方法 | `bool CanReceiveFocus(Control? control)` | 判断控件当前是否有效、在场景树内可见（含全部祖先 `CanvasLayer.Visible`）、未被禁用且允许接收焦点。 返回：可安全调用 `Control.GrabFocus()` 时返回 `true`。 |
 | 方法 | `bool FocusFirstControl(Node root)` | 将焦点聚焦到指定子树的首选初始控件或首个可聚焦控件。 返回：成功聚焦到某个控件返回 `true`。 |
 | 方法 | `bool HandleFocusTrapInput(Node modalRoot, InputEvent inputEvent)` | 拦截模态子树内的 Tab / Shift+Tab（`ui_focus_next` / `ui_focus_prev`）以及方向焦点导航 （`ui_up` / `ui_down` / `ui_left` / `ui_right`）输入事件并执行焦点陷阱约束。 返回：已消费该事件并在模态内保持焦点时返回 `true`。 |
-| 方法 | `bool RestoreFocusOrFallback(Control? previousOwner, Node? fallbackRoot, Node? sceneMountRoot, Node? viewportContext)` | 在模态关闭后尝试恢复先前焦点；若原焦点已失效或不可见，依次回退至 `fallbackRoot` 与 `sceneMountRoot`（例如挂载于玩法场景根节点下的 HUD 控件），全部不可用时释放残留无效焦点。 返回：成功恢复到有效焦点控件返回 `true`。 |
+| 方法 | `bool RestoreFocusOrFallback(Control? previousOwner, Node? fallbackRoot, Node? sceneMountRoot, Node? viewportContext)` | 在模态关闭后尝试恢复先前焦点；若原焦点已失效或不可见，依次回退至 `fallbackRoot` 与 `sceneMountRoot`（例如挂载于玩法场景根节点下的 HUD 控件），全部不可用时释放残留无效焦点。 当焦点离开文本输入控件时同步在非无头环境下关闭窗口 IME，防止残余输入法状态拦截后续快捷键。 返回：成功恢复到有效焦点控件返回 `true`。 |
 | 方法 | `bool TryCycleFocusInSubtree(Node modalRoot, bool backwards)` | 在模态子树内将焦点向前（Tab）或向后（Shift+Tab）循环移动一个位置；若当前焦点落在子树外则强制拉回子树首/末控件。 返回：成功将焦点移动至子树内有效控件时返回 `true`。 |
 | 方法 | `Control? CaptureFocusOwner(Node? contextNode)` | 捕获当前视口中有效的焦点持有控件，供模态打开前保存。 返回：当前有效焦点控件；无焦点或未入树时返回 `null`。 |
 | 方法 | `IDisposable AttachFocusScrollTracking(ScrollContainer scrollContainer, IEnumerable<Control>? controls)` | 以纯事件驱动方式将焦点变更绑定到 `ScrollContainer.EnsureControlVisible(Control)`： 当 `controls` 为空时订阅 `Viewport.GuiFocusChanged`（O(深度) 祖先检查，零逐帧开销、零全树 DFS）； 提供 `controls` 时订阅各控件的 `Control.FocusEntered`； 在容器触发 `Node.TreeExiting` 或释放返回句柄时自动解绑全部信号。 返回：可用于提前解除事件绑定的 `IDisposable` 句柄。 |
@@ -6782,10 +6893,12 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `float ComputeConvergedRichTextHeight(float pass1ContentHeight, float pass2ContentHeight, float minHeight)` | 根据两趟测量得到的 `RichTextLabel` 内容高度计算无棘轮收敛高度（纯托管数学函数）。 当第二趟返回有效高度时优先采纳第二趟结果（允许从过高的首趟估算自然收缩），否则回退首趟高度并应用 `minHeight`。 返回：向上取整的收敛内容高度（像素）。 |
+| 方法 | `float ComputeEffectiveViewportHeightPx(float logicalViewportHeightPx, int windowHeightPx, bool isSubViewport, bool isHeadless, float referenceHeightPx)` | 根据逻辑视口高度、物理窗口高度、是否为 `SubViewport` 及无头标志计算用于跨分辨率缩放 LOD 归一化的等效视口高度（纯托管数学函数）。 对根窗口按 `canvas_items` 拉伸比（`windowHeightPx / logicalViewportHeightPx`）折算真实屏幕像素密度， 对无头哑渲染器（如 `64×64`）安全回落至基准高度，对独立 `SubViewport` 直接使用其自身逻辑高度。 返回：用于缩放 LOD 归一化的正有限等效视口高度（像素）。 |
 | 方法 | `float ComputePreservedHeight(float currentHeight, float customMinHeight, float combinedMinHeight)` | 计算在宽度同步重排期间应保留的有效非零高度，避免设置 `Size.Y = 0` 导致首帧坍缩（纯托管数学函数）。 返回：不小于 `1f` 的安全保留高度。 |
 | 方法 | `float ComputeWrappedWidth(float targetWidth, float customMinWidth, float scaleX)` | 根据目标可用宽度、自定义最小宽度与局部水平缩放计算安全的自动换行标签局部宽度（纯托管数学函数）。 返回：不小于 `1f` 的目标局部宽度。 |
 | 方法 | `float MeasurePanelHeightForWidth(PanelContainer panel, float panelWidth, float minHeight)` | 按目标面板总宽度同步预热面板子树内自动换行标签，并返回不小于 `minHeight` 的精确容器高度。 返回：预热后的面板最小高度（像素）。 |
 | 方法 | `float MeasureRichTextHeightForWidth(RichTextLabel label, float width, float minHeight)` | 按目标宽度通过两趟无棘轮（zero-ratchet）收敛策略同步测量 `RichTextLabel` 的内容高度， 消除隐藏态、初次赋值或宽度由窄变宽时残留 `CustomMinimumSize.Y` 引起的高度只增不减棘轮现象。 返回：不小于 `minHeight` 的收敛内容高度（像素）。 |
+| 方法 | `float ResolveEffectiveViewportHeightPx(Viewport? viewport, float referenceHeightPx)` | 解析 Godot `Viewport` 用于跨分辨率缩放 LOD 归一化的等效物理像素高度， 可直接传入 `ZoomLodEvaluator.Evaluate(ZoomLodTier, float, float, float, ZoomLodMode, bool, ZoomLodOptions)`。 返回：等效视口高度（像素）。 |
 | 方法 | `float ResolveModalTierWidth(ModalWidthTier tier, float viewportWidth, float margin)` | 根据 `ModalWidthTier`、当前逻辑视口宽度与四边安全留白解析响应式目标模态宽度（纯托管数学函数）。 返回：严格落在视口安全宽度内的目标逻辑宽度（像素）。 |
 | 方法 | `Rect2 ClampAndResetModal(Control modal, float margin, bool center)` | 使用控件当前组合最小尺寸/现有尺寸将模态面板夹取至逻辑视口安全区并复位变换。 返回：应用后的逻辑模态矩形。 |
 | 方法 | `Rect2 ClampAndResetModal(Control modal, ModalWidthTier widthTier, float preferredHeight, float margin, bool center)` | 按指定 `ModalWidthTier` 宽度档位将模态面板夹取至当前逻辑视口安全区内并复位变换。 返回：应用后的逻辑模态矩形；控件未入树或视口无效时返回空矩形。 |
@@ -6823,6 +6936,7 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 方法 | `float NormalizeScale(float scale)` | 规范化缩放比例；非法或非正值回退为 `1f`。 返回：大于 0 的有限缩放比例。 |
 | 方法 | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, bool reducedMotion, double stepSeconds, double durationSeconds, float initialScale, float initialAlpha, Action<Control>? onItemRevealed)` | 按序交错揭示一组卡片或列表控件，并在减少动态模式下立即落位并同步触发可选回调。 返回：已创建的补间列表；减少动态模式或无有效入树控件时为空集合。 |
 | 方法 | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, GodotUiMotionOptions options, Action<Control>? onItemRevealed)` | 按指定动效选项交错揭示一组卡片或列表控件，并在减少动态模式下立即落位并同步触发可选回调。 返回：已创建的补间列表；减少动态模式或无有效入树控件时为空集合。 |
+| 方法 | `Tween CreateUiTween(Node owner)` | 为 UI 控件创建配置了 `GodotUiMotion.UiTweenPauseMode` 与 `GodotUiMotion.UiTweenIgnoreTimeScale` 的 `Tween`， 确保暂停态与 `Engine.TimeScale == 0` 下所有 UI 动效和按钮反馈均不冻结。 返回：已配置暂停与非缩放时间策略的补间实例。 |
 | 方法 | `Tween? AnimateCollapsible(Node owner, Control clipHost, Control content, bool expand, ref Tween? activeTween, bool reducedMotion, float slideOffsetY, Control? settleBounceTarget, Action? onCompleted)` | 为支持折叠/展开的裁剪面板执行弹性弹簧展开或收起动画（自动同步自动换行标签宽度、隐藏态从零高度起步并尊重减少动态偏好）。 返回：创建的补间对象；减少动态模式或节点未入树时返回 `null`。 |
 | 方法 | `Tween? AnimateEntrance(Control control, bool reducedMotion, float offsetY, double durationSeconds, float initialAlpha)` | 为面板或页面容器执行淡入与微幅垂直位移动画；在减少动态模式下直接落位至终态。 返回：创建的补间对象；减少动态模式或节点未入树时返回 `null`。 |
 | 方法 | `Tween? AnimateEntrance(Control control, GodotUiMotionOptions options)` | 为面板或页面容器执行淡入与微幅垂直位移动画；在减少动态模式下直接落位至终态。 返回：创建的补间对象；减少动态模式或节点未入树时返回 `null`。 |

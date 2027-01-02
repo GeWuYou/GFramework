@@ -507,6 +507,8 @@ def run_check_ui_layout(cfg: GameToolsConfig, *, as_json: bool = False) -> int:
         min_cs_scroll_inner_right_padding=lay.min_cs_scroll_inner_right_padding,
         forbid_raw_create_tween=lay.forbid_raw_create_tween,
         tween_facade_files=lay.tween_facade_files,
+        forbid_raw_collapsible_clip_host=lay.forbid_raw_collapsible_clip_host,
+        collapsible_host_allowlist=lay.collapsible_host_allowlist,
     )
     extra_rule_fns = load_extra_rules(cfg.root, lay.extra_rules)
     diags, stats = ui_layout_guards.check_ui_layout_guards(cfg.root, layout_cfg, extra_rules=extra_rule_fns or None)

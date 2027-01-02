@@ -65,6 +65,101 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         }
     }
 
+    /// <summary>从物理键码构造绑定描述符（不依赖当前键盘布局且在 CJK IME 激活时仍可命中），不需要初始化引擎。</summary>
+    /// <param name="key">不含修饰符的有效物理键码。</param>
+    /// <param name="location">可选左右键位位置（默认 <see cref="KeyLocation.Unspecified" />）。</param>
+    /// <returns>可传给重绑存储的物理键盘绑定描述。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">键值或键位位置未定义或为空时抛出。</exception>
+    public static InputBindingDescriptor PhysicalKey(Key key, KeyLocation location = KeyLocation.Unspecified)
+    {
+        if (key is Key.None or Key.Unknown || !Enum.IsDefined(key))
+        {
+            throw new ArgumentOutOfRangeException(nameof(key));
+        }
+
+        if (!Enum.IsDefined(location))
+        {
+            throw new ArgumentOutOfRangeException(nameof(location));
+        }
+
+        var binding = new GodotKeyboardBinding(key, GodotKeyboardBinding.MatchMode.Physical, Location: location);
+        return new InputBindingDescriptor(
+            InputDeviceKind.KeyboardMouse,
+            InputBindingKind.Key,
+            binding.ToCode(),
+            key.ToString());
+    }
+
+    /// <summary>尝试从输入绑定描述符提取不含修饰符的物理键码。</summary>
+    /// <param name="binding">待解析的绑定描述。</param>
+    /// <param name="key">成功时返回物理键码，否则为 <see cref="Key.None" />。</param>
+    /// <returns>属于无修饰物理键绑定时返回 <see langword="true" />。</returns>
+    public static bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key) =>
+        TryGetPhysicalKey(binding, out key, out _);
+
+    /// <summary>尝试从输入绑定描述符提取不含修饰符的物理键码及可选左右键位位置。</summary>
+    /// <param name="binding">待解析的绑定描述。</param>
+    /// <param name="key">成功时返回物理键码，否则为 <see cref="Key.None" />。</param>
+    /// <param name="location">成功时返回物理键位位置，否则为 <see cref="KeyLocation.Unspecified" />。</param>
+    /// <returns>属于无修饰物理键绑定时返回 <see langword="true" />。</returns>
+    public static bool TryGetPhysicalKey(InputBindingDescriptor? binding, out Key key, out KeyLocation location)
+    {
+        key = Key.None;
+        location = KeyLocation.Unspecified;
+        if (binding is not { DeviceKind: InputDeviceKind.KeyboardMouse, BindingKind: InputBindingKind.Key })
+        {
+            return false;
+        }
+
+        if (!GodotKeyboardBinding.TryParse(binding.Code, out var parsed) ||
+            parsed.Mode != GodotKeyboardBinding.MatchMode.Physical ||
+            parsed.Modifiers != (KeyModifierMask)0 ||
+            parsed.Code is Key.None or Key.Unknown ||
+            !Enum.IsDefined(parsed.Code))
+        {
+            return false;
+        }
+
+        key = parsed.Code;
+        location = parsed.Location;
+        return true;
+    }
+
+    /// <summary>尝试从输入绑定描述符提取不含修饰符、未限定左右位置的单键码（同时兼容逻辑键与物理键绑定）。</summary>
+    /// <param name="binding">待解析的绑定描述。</param>
+    /// <param name="key">成功时返回键码，否则为 <see cref="Key.None" />。</param>
+    /// <returns>属于无修饰单键绑定时返回 <see langword="true" />。</returns>
+    public static bool TryGetKey(InputBindingDescriptor? binding, out Key key)
+    {
+        if (TryGetLogicalKey(binding, out key))
+        {
+            return true;
+        }
+
+        if (TryGetPhysicalKey(binding, out var physicalKey, out var location) &&
+            location == KeyLocation.Unspecified)
+        {
+            key = physicalKey;
+            return true;
+        }
+
+        key = Key.None;
+        return false;
+    }
+
+    /// <summary>
+    ///     为逻辑键盘绑定构造独立的伴生纯物理键 <see cref="InputEventKey" />（<c>Keycode = Key.None, PhysicalKeycode = key</c>），
+    ///     便于在自定义 <c>InputMap</c> 装配流程中为动作附加 CJK IME 兜底事件；非逻辑键盘绑定返回 <see langword="null" />。
+    /// </summary>
+    /// <param name="binding">原始逻辑键盘绑定描述符。</param>
+    /// <returns>纯物理键原生事件；不适用时返回 <see langword="null" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEventKey instances.")]
+    public static InputEventKey? CreatePhysicalFallbackEvent(InputBindingDescriptor binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        return GodotInputBindingCodec.TryCreatePhysicalFallbackEvent(binding);
+    }
+
     /// <summary>从 Godot 鼠标按键构造绑定描述符，无需初始化原生引擎。</summary>
     /// <param name="button">有效的鼠标按键枚举（不能为 <see cref="global::Godot.MouseButton.None" />）。</param>
     /// <returns>可传给重绑存储的鼠标按键绑定描述。</returns>
@@ -132,7 +227,9 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     /// </summary>
     /// <param name="options">可选的重绑作用域与保留键配置。</param>
     public GodotInputBindingStore(InputRebindOptions? options)
-        : this(new GodotInputMapBackend(), options)
+        : this(
+            new GodotInputMapBackend(options is GodotInputRebindOptions { AppendPhysicalKeyFallbackForLogicalKeys: true }),
+            options)
     {
     }
 
@@ -373,6 +470,18 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         _backend.ResetAll();
         ReloadFromBackend();
         NotifyIfChanged(before);
+    }
+
+    /// <summary>
+    ///     当通过 <see cref="GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys" /> 启用了物理键兜底模式时，
+    ///     为作用域内尚未经重绑改写且缺少伴生纯物理键事件的默认逻辑键动作非破坏性地补齐兜底事件（不触发 <see cref="BindingsChanged" />）。
+    /// </summary>
+    /// <returns>本次实际补齐了伴生纯物理键事件的动作数量；未启用兜底模式或全部动作已齐全时返回 <c>0</c>。</returns>
+    public int EnsurePhysicalKeyFallbacks()
+    {
+        return _backend is GodotInputMapBackend.IPhysicalKeyFallbackBackend fallbackBackend
+            ? fallbackBackend.EnsurePhysicalKeyFallbacks(_options?.AllowedActions)
+            : 0;
     }
 
     /// <summary>

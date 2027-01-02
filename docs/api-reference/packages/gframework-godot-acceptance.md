@@ -624,13 +624,17 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool CheckCornerRadiusOverflow { get; set; }` | — |
 | Property | `bool CheckFocusRingHollow { get; set; }` | — |
 | Property | `bool CheckSiblingBorderOverlap { get; set; }` | — |
+| Property | `bool CheckStationaryClipOverflow { get; set; }` | — |
 | Property | `bool CheckSubpixelBorders { get; set; }` | — |
 | Property | `float ButtonMarginParityTolerancePx { get; set; }` | — |
+| Property | `float ClipOverflowTolerancePx { get; set; }` | — |
 | Property | `float ContentScaleFactor { get; set; }` | — |
 | Property | `float MaxCornerRadiusRatio { get; set; }` | — |
 | Property | `float OverlapThreshold { get; set; }` | — |
 | Property | `float SubpixelTolerancePx { get; set; }` | — |
+| Property | `IReadOnlyCollection<string> ExemptClipHostNames { get; set; }` | — |
 | Property | `IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; }` | — |
+| Property | `string ClipExemptMetaKey { get; set; }` | — |
 | Method | `UiBorderAuditOptions CreateDefault()` | — |
 | Method | `UiBorderAuditOptions CreateHighDpi(float contentScaleFactor)` | — |
 | Method | `UiBorderAuditOptions CreateStrict()` | — |
@@ -646,7 +650,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | — |
 | Method | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | — |
+| Method | `IReadOnlyList<UiReadabilityIssue> InspectStationaryClipOverflow(Node root, UiBorderAuditOptions? options)` | — |
 | Method | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | — |
+| Method | `UiReadabilityIssue? EvaluateStationaryClipOverflow(string childPath, Rect2 childRect, string clipHostPath, Rect2 clipHostRect, float tolerancePx)` | — |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 

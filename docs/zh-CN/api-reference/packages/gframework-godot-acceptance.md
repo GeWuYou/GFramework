@@ -682,13 +682,17 @@ generated: true
 | 属性 | `bool CheckCornerRadiusOverflow { get; set; }` | 获取或设置是否检查圆角半径越界或相邻圆角碰撞裁剪（默认 `true`）。 |
 | 属性 | `bool CheckFocusRingHollow { get; set; }` | 获取或设置是否检查按钮聚焦框为空心描边 `UIB006`（默认 `true`）。 |
 | 属性 | `bool CheckSiblingBorderOverlap { get; set; }` | 获取或设置是否检查同层相邻带边框面板的重叠冲突（默认 `true`）。 |
+| 属性 | `bool CheckStationaryClipOverflow { get; set; }` | 获取或设置是否检查非滚动、非动画态静止 `ClipContents = true` 祖先对内部文本/交互子控件的静默裁切（默认 `false`，在 `UiBorderAuditOptions.CreateStrict()` 中启用）。 |
 | 属性 | `bool CheckSubpixelBorders { get; set; }` | 获取或设置是否检查亚像素边框与整像素位置对齐（默认 `true`）。 |
 | 属性 | `float ButtonMarginParityTolerancePx { get; set; }` | 获取或设置按钮多状态内容边距差异容差（像素，默认 `0.5f`）。 |
+| 属性 | `float ClipOverflowTolerancePx { get; set; }` | 获取或设置静止 `ClipContents` 越界检测的像素容差（像素，默认 `2f`）。 |
 | 属性 | `float ContentScaleFactor { get; set; }` | 获取或设置有效内容/像素缩放系数（默认 `1f`）。 |
 | 属性 | `float MaxCornerRadiusRatio { get; set; }` | 获取或设置单个圆角半径占控件最短边长的最大建议比例（默认 `0.5f`）。 |
 | 属性 | `float OverlapThreshold { get; set; }` | 获取或设置相邻边框面板触发重叠告警的交集面积占比阈值（默认 `0.05f`）。 |
 | 属性 | `float SubpixelTolerancePx { get; set; }` | 获取或设置亚像素边框与坐标整像素对齐容差（像素，默认 `0.01f`）。 |
+| 属性 | `IReadOnlyCollection<string> ExemptClipHostNames { get; set; }` | 获取或设置按节点名称豁免静止 `ClipContents` 裁剪检查的宿主白名单（例如自定义视口/画布容器）。 |
 | 属性 | `IReadOnlyCollection<string> IgnoredSubtreeNames { get; set; }` | 获取或设置跳过检查的子树节点名称集合。 |
+| 属性 | `string ClipExemptMetaKey { get; set; }` | 获取或设置用于声明节点豁免静止 `ClipContents` 越界检测的 Godot 元数据键名（默认 `"gf_clip_exempt"`）。 |
 | 方法 | `UiBorderAuditOptions CreateDefault()` | 创建标准默认 UI 边框审计配置。 返回：默认配置实例。 |
 | 方法 | `UiBorderAuditOptions CreateHighDpi(float contentScaleFactor)` | 创建适用于高 DPI / 非整倍缩放显示环境的 UI 边框审计预设。 返回：高 DPI 配置实例。 |
 | 方法 | `UiBorderAuditOptions CreateStrict()` | 创建用于 CI 严格视觉门禁的 UI 边框审计预设。 返回：严格模式配置实例。 |
@@ -706,7 +710,9 @@ generated: true
 | 方法 | `IReadOnlyList<UiReadabilityIssue> EvaluateSiblingBorderOverlaps(IReadOnlyList<UiOverlapCandidate<string>> borderedBoxes, UiBorderAuditOptions? options)` | 检测同一渲染作用域内相邻带边框容器是否存在超出阈值的重叠冲突（纯托管可测试辅助）。 返回：发现的所有边框重叠问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, float contentScaleFactor, float tolerancePx, IReadOnlyCollection<string>? ignoredSubtreeNames)` | 扫描场景子树内全部可见面板与按钮，综合检测亚像素边框、九宫格坍塌与实心聚焦框（`UIB006`）。 返回：发现的所有边框合规问题列表。 |
 | 方法 | `IReadOnlyList<UiReadabilityIssue> Inspect(Node root, UiBorderAuditOptions? options)` | 使用结构化 `UiBorderAuditOptions` 扫描场景子树内全部可见面板与按钮的边框、圆角、九宫格、聚焦环与重叠合规性。 返回：发现的所有边框合规问题列表。 |
+| 方法 | `IReadOnlyList<UiReadabilityIssue> InspectStationaryClipOverflow(Node root, UiBorderAuditOptions? options)` | 扫描场景子树内全部可见交互与文本控件，检测静止态非滚动 `ClipContents = true` 祖先导致的静默裁切越界。 自动跳过内置滚动/编辑控件、正处于过渡动画中的 `GodotCollapsibleContainer`、携带豁免元数据或位于名称白名单中的宿主。 返回：发现的所有静止态裁剪越界问题列表。 |
 | 方法 | `string FormatDiagnostics(IReadOnlyList<UiReadabilityIssue> issues)` | 将边框审计问题列表格式化为便于 CI 与日志阅读的结构化诊断报告。 返回：人类可读的诊断报告文本。 |
+| 方法 | `UiReadabilityIssue? EvaluateStationaryClipOverflow(string childPath, Rect2 childRect, string clipHostPath, Rect2 clipHostRect, float tolerancePx)` | 评估单个子控件的全局矩形是否超出其静止态 `ClipContents = true` 祖先裁剪边界（纯托管可测试辅助）。 返回：存在越界裁切时返回严重级别为 `error` 的 `UiReadabilityIssue`；合规时返回 `null`。 |
 
 ### `UiBoxMargins` {#type-gframework-godot-acceptance-uiboxmargins}
 

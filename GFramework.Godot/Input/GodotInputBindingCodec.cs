@@ -88,6 +88,57 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
     }
 
     /// <summary>
+    ///     尝试为逻辑键盘绑定构造伴生纯物理键兜底描述符（保留原修饰符且不限定键位位置）；非逻辑键盘绑定返回 <see langword="null" />。
+    /// </summary>
+    /// <param name="binding">原始输入绑定描述符。</param>
+    /// <returns>伴生纯物理键绑定描述符；不适用时返回 <see langword="null" />。</returns>
+    internal static InputBindingDescriptor? TryCreatePhysicalFallbackDescriptor(InputBindingDescriptor? binding)
+    {
+        if (binding is not { DeviceKind: InputDeviceKind.KeyboardMouse, BindingKind: InputBindingKind.Key })
+        {
+            return null;
+        }
+
+        if (!GodotKeyboardBinding.TryParse(binding.Code, out var parsed) ||
+            parsed.Mode != GodotKeyboardBinding.MatchMode.Logical ||
+            parsed.Code is Key.None or Key.Unknown)
+        {
+            return null;
+        }
+
+        var fallback = parsed.CreatePhysicalFallback();
+        return new InputBindingDescriptor(
+            InputDeviceKind.KeyboardMouse,
+            InputBindingKind.Key,
+            fallback.ToCode(),
+            binding.DisplayName);
+    }
+
+    /// <summary>
+    ///     尝试为逻辑键盘绑定构造独立的纯物理键原生事件（<c>Keycode = Key.None, PhysicalKeycode = key</c>）；
+    ///     非逻辑键盘绑定返回 <see langword="null" />。
+    /// </summary>
+    /// <param name="binding">原始输入绑定描述符。</param>
+    /// <returns>可追加到 Godot <c>InputMap</c> 的物理键兜底事件；不适用时返回 <see langword="null" />。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEventKey instances.")]
+    internal static InputEventKey? TryCreatePhysicalFallbackEvent(InputBindingDescriptor? binding)
+    {
+        if (binding is not { DeviceKind: InputDeviceKind.KeyboardMouse, BindingKind: InputBindingKind.Key })
+        {
+            return null;
+        }
+
+        if (!GodotKeyboardBinding.TryParse(binding.Code, out var parsed) ||
+            parsed.Mode != GodotKeyboardBinding.MatchMode.Logical ||
+            parsed.Code is Key.None or Key.Unknown)
+        {
+            return null;
+        }
+
+        return parsed.CreatePhysicalFallback().CreateEvent();
+    }
+
+    /// <summary>
     ///     从原生输入事件推断当前设备上下文。
     /// </summary>
     /// <param name="inputEvent">原生输入事件。</param>

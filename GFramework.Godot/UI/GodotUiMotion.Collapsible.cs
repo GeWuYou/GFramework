@@ -95,12 +95,70 @@ public static partial class GodotUiMotion
         Action snapState,
         Action<float, float> startExpandTween,
         Action<float> startCollapseTween,
+        Action onSnapped) =>
+        ExecuteCollapsibleTransition(
+            expand,
+            reducedMotion,
+            globalReducedMotion,
+            ownerReady,
+            readWasHidden,
+            readCustomMinY,
+            readSizeY,
+            prepareContent,
+            writeCustomMinY,
+            setClipContents: null,
+            restoreContentLayout: null,
+            initializeHiddenReveal,
+            snapState,
+            startExpandTween,
+            startCollapseTween,
+            onSnapped);
+
+    /// <summary>
+    ///     执行折叠面板展开/收起编排逻辑（含过渡期临时 <c>ClipContents</c> 切换与原始水平布局恢复，纯托管可测核心），
+    ///     保证仅在补间进行期间开启裁剪掩码，立即落位或收尾时恢复原始水平锚点与偏移并释放静止裁剪。
+    /// </summary>
+    /// <param name="expand">为 <see langword="true" /> 时展开，为 <see langword="false" /> 时收起。</param>
+    /// <param name="reducedMotion">调用方是否请求减少动态模式。</param>
+    /// <param name="globalReducedMotion">全局减少动态开关状态。</param>
+    /// <param name="ownerReady">宿主节点是否有效且已入树。</param>
+    /// <param name="readWasHidden">在修改可见性之前读取宿主或内容是否处于隐藏态的回调。</param>
+    /// <param name="readCustomMinY">读取宿主当前 <c>CustomMinimumSize.Y</c> 的回调。</param>
+    /// <param name="readSizeY">读取宿主当前 <c>Size.Y</c> 的回调。</param>
+    /// <param name="prepareContent">显示内容并测量目标高度的回调。</param>
+    /// <param name="writeCustomMinY">写入宿主 <c>CustomMinimumSize.Y</c> 的回调。</param>
+    /// <param name="setClipContents">切换宿主 <c>ClipContents</c> 的可选回调。</param>
+    /// <param name="restoreContentLayout">恢复内容控件原始水平锚点与左右偏移的可选回调。</param>
+    /// <param name="initializeHiddenReveal">起始高度小于 1 像素时初始化淡入与滑动起势的回调。</param>
+    /// <param name="snapState">无需补间时立即落位至终态的回调。</param>
+    /// <param name="startExpandTween">启动展开补间的回调，入参为 <c>(startH, targetH)</c>。</param>
+    /// <param name="startCollapseTween">启动收起补间的回调，入参为 <c>startH</c>。</param>
+    /// <param name="onSnapped">立即落位完成后的回调。</param>
+    /// <returns>若启动了补间返回 <see langword="true" />；若已立即落位返回 <see langword="false" />。</returns>
+    internal static bool ExecuteCollapsibleTransition(
+        bool expand,
+        bool reducedMotion,
+        bool globalReducedMotion,
+        bool ownerReady,
+        Func<bool> readWasHidden,
+        Func<float> readCustomMinY,
+        Func<float> readSizeY,
+        Func<float> prepareContent,
+        Action<float> writeCustomMinY,
+        Action<bool>? setClipContents,
+        Action? restoreContentLayout,
+        Action initializeHiddenReveal,
+        Action snapState,
+        Action<float, float> startExpandTween,
+        Action<float> startCollapseTween,
         Action onSnapped)
     {
         var wasHidden = readWasHidden();
         if (reducedMotion || globalReducedMotion || !ownerReady || (!expand && wasHidden))
         {
             snapState();
+            restoreContentLayout?.Invoke();
+            setClipContents?.Invoke(false);
             onSnapped();
             return false;
         }
@@ -111,6 +169,7 @@ public static partial class GodotUiMotion
         {
             var targetH = prepareContent();
             var startH = ResolveCollapsibleExpandStartHeight(wasHidden, prevMinY, prevSizeY);
+            setClipContents?.Invoke(true);
             writeCustomMinY(startH);
             if (startH < 1f)
             {
@@ -122,6 +181,7 @@ public static partial class GodotUiMotion
         else
         {
             var startH = ResolveCollapsibleCollapseStartHeight(wasHidden, prevMinY, prevSizeY);
+            setClipContents?.Invoke(true);
             writeCustomMinY(startH);
             startCollapseTween(startH);
         }
@@ -165,7 +225,14 @@ public static partial class GodotUiMotion
 
         activeTween = null;
         var state = GetOrCreateTrackState(content);
-        var (restingModulate, restoreScale) = state.BeginCollapsible(content.Modulate, KillTrackedTween);
+        var currentLayout = new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(
+            content.AnchorRight,
+            content.OffsetLeft,
+            content.OffsetRight);
+        var (restingModulate, restoreScale, restingLayout) = state.BeginCollapsible(
+            content.Modulate,
+            currentLayout,
+            KillTrackedTween);
         if (restoreScale is { } restingScale)
         {
             content.Scale = restingScale;
@@ -179,6 +246,7 @@ public static partial class GodotUiMotion
             reducedMotion,
             slideOffsetY,
             restingModulate,
+            restingLayout,
             settleBounceTarget,
             state,
             onCompleted);
@@ -202,6 +270,7 @@ public static partial class GodotUiMotion
         bool reducedMotion,
         float slideOffsetY,
         Color restingModulate,
+        GodotUiMotionTrackState.CollapsibleLayoutSnapshot restingLayout,
         Control? settleBounceTarget,
         GodotUiMotionTrackState state,
         Action? onCompleted)
@@ -218,17 +287,44 @@ public static partial class GodotUiMotion
             readSizeY: () => clipHost.Size.Y,
             prepareContent: () => PrepareCollapsibleContent(clipHost, content),
             writeCustomMinY: height => clipHost.CustomMinimumSize = new Vector2(preservedMinX, height),
+            setClipContents: enabled =>
+            {
+                if (GodotObject.IsInstanceValid(clipHost))
+                {
+                    clipHost.ClipContents = enabled;
+                }
+            },
+            restoreContentLayout: () => RestoreCollapsibleContentLayout(content, restingLayout),
             initializeHiddenReveal: () => InitializeHiddenCollapsibleReveal(content, restingModulate, slideOffsetY),
             snapState: () => SnapCollapsibleState(clipHost, content, expand, restingModulate),
             startExpandTween: (startH, targetH) =>
             {
                 createdTween = CreateUiTween(owner);
-                ConfigureExpandCollapsibleTween(createdTween, clipHost, content, preservedMinX, startH, targetH, restingModulate, onCompleted);
+                ConfigureExpandCollapsibleTween(
+                    createdTween,
+                    clipHost,
+                    content,
+                    preservedMinX,
+                    startH,
+                    targetH,
+                    restingModulate,
+                    restingLayout,
+                    onCompleted);
             },
             startCollapseTween: startH =>
             {
                 createdTween = CreateUiTween(owner);
-                ConfigureCollapseCollapsibleTween(createdTween, clipHost, content, preservedMinX, startH, restingModulate, slideOffsetY, settleBounceTarget, onCompleted);
+                ConfigureCollapseCollapsibleTween(
+                    createdTween,
+                    clipHost,
+                    content,
+                    preservedMinX,
+                    startH,
+                    restingModulate,
+                    restingLayout,
+                    slideOffsetY,
+                    settleBounceTarget,
+                    onCompleted);
             },
             onSnapped: () =>
             {
@@ -237,6 +333,21 @@ public static partial class GodotUiMotion
             });
 
         return animated ? createdTween : null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]
+    private static void RestoreCollapsibleContentLayout(
+        Control content,
+        GodotUiMotionTrackState.CollapsibleLayoutSnapshot layout)
+    {
+        if (!GodotObject.IsInstanceValid(content))
+        {
+            return;
+        }
+
+        content.AnchorRight = layout.AnchorRight;
+        content.OffsetLeft = layout.OffsetLeft;
+        content.OffsetRight = layout.OffsetRight;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]
@@ -315,6 +426,7 @@ public static partial class GodotUiMotion
         float startH,
         float targetH,
         Color restingModulate,
+        GodotUiMotionTrackState.CollapsibleLayoutSnapshot restingLayout,
         Action? onCompleted)
     {
         tween.SetParallel(parallel: true);
@@ -337,6 +449,8 @@ public static partial class GodotUiMotion
         {
             if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
             {
+                RestoreCollapsibleContentLayout(content, restingLayout);
+                clipHost.ClipContents = false;
                 clipHost.CustomMinimumSize = new Vector2(preservedMinX, MathF.Max(1f, content.GetCombinedMinimumSize().Y));
                 content.Position = Vector2.Zero;
                 content.Modulate = restingModulate;
@@ -354,6 +468,7 @@ public static partial class GodotUiMotion
         float preservedMinX,
         float startH,
         Color restingModulate,
+        GodotUiMotionTrackState.CollapsibleLayoutSnapshot restingLayout,
         float slideOffsetY,
         Control? settleBounceTarget,
         Action? onCompleted)
@@ -378,6 +493,8 @@ public static partial class GodotUiMotion
         {
             if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
             {
+                RestoreCollapsibleContentLayout(content, restingLayout);
+                clipHost.ClipContents = false;
                 clipHost.Visible = false;
                 content.Visible = false;
                 clipHost.CustomMinimumSize = new Vector2(preservedMinX, 0f);
@@ -391,7 +508,7 @@ public static partial class GodotUiMotion
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
-    private static void PlayCollapsibleSettleBounce(Control? target)
+    internal static void PlayCollapsibleSettleBounce(Control? target)
     {
         if (target is null || !GodotObject.IsInstanceValid(target) || !target.IsInsideTree())
         {

@@ -102,13 +102,36 @@ internal readonly record struct GodotKeyboardBinding(
     /// <exception cref="ArgumentException">The code does not describe a supported keyboard binding.</exception>
     public static GodotKeyboardBinding Parse(string code)
     {
+        if (TryParse(code, out var binding))
+        {
+            return binding;
+        }
+
+        throw new ArgumentException($"Binding code '{code}' is not a valid Godot keyboard code.", nameof(code));
+    }
+
+    /// <summary>
+    ///     尝试无异常解析键盘绑定编码（兼容旧版未修饰逻辑键码与完整五段编码）。
+    /// </summary>
+    /// <param name="code">绑定描述符中的键盘编码字符串。</param>
+    /// <param name="binding">解析成功时输出键盘匹配结构，否则为默认值。</param>
+    /// <returns>编码有效返回 <see langword="true" />。</returns>
+    public static bool TryParse(string? code, out GodotKeyboardBinding binding)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            binding = default;
+            return false;
+        }
+
         var parts = code.Split(':', StringSplitOptions.TrimEntries);
         if (parts.Length >= 2 && string.Equals(parts[0], Prefix, StringComparison.Ordinal) &&
             TryParseNumber(parts[1], out var value))
         {
             if (parts.Length == 2)
             {
-                return new GodotKeyboardBinding((Key)value, MatchMode.Logical);
+                binding = new GodotKeyboardBinding((Key)value, MatchMode.Logical);
+                return true;
             }
 
             if (parts.Length == 5 &&
@@ -117,13 +140,23 @@ internal readonly record struct GodotKeyboardBinding(
                 TryParseNumber(parts[4], out var location) &&
                 IsValidCombination((MatchMode)mode, (KeyModifierMask)modifiers, (KeyLocation)location))
             {
-                return new GodotKeyboardBinding((Key)value, (MatchMode)mode, (KeyModifierMask)modifiers,
+                binding = new GodotKeyboardBinding((Key)value, (MatchMode)mode, (KeyModifierMask)modifiers,
                     (KeyLocation)location);
+                return true;
             }
         }
 
-        throw new ArgumentException($"Binding code '{code}' is not a valid Godot keyboard code.", nameof(code));
+        binding = default;
+        return false;
     }
+
+    /// <summary>
+    ///     构造保留相同键值与修饰符的纯物理键匹配兜底绑定（不限定左右键位置），
+    ///     用于在 CJK IME 激活导致 <c>Keycode == Key.None</c> 时维持快捷键命中。
+    /// </summary>
+    /// <returns>物理键模式的伴生绑定。</returns>
+    public GodotKeyboardBinding CreatePhysicalFallback() =>
+        new(Code, MatchMode.Physical, Modifiers, KeyLocation.Unspecified);
 
     /// <summary>
     ///     Builds a native action mapping with only the selected matching field populated.

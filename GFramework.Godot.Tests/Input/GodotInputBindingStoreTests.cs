@@ -2,8 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using Godot;
+using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Setting;
+using GFramework.Game.Storage;
 using GFramework.Godot.Input;
+using GFramework.Godot.Setting;
+using GFramework.Godot.UI;
 
 namespace GFramework.Godot.Tests.Input;
 
@@ -586,6 +593,180 @@ public sealed class GodotInputBindingStoreTests
         {
             Assert.That(binding.Bindings[0].Code, Is.EqualTo("key:65"));
             Assert.That(backend.GetActionNamesCalls, Is.EqualTo(scansAfterCtor));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotInputBindingStore.PhysicalKey" />、<see cref="GodotInputBindingStore.TryGetPhysicalKey(InputBindingDescriptor?, out Key)" />
+    ///     与 <see cref="GodotInputBindingStore.TryGetKey" /> 的构造、解析与非法键值拒绝契约。
+    /// </summary>
+    [Test]
+    public void PhysicalKeyHelpers_Should_RoundTripAndRejectInvalidValues()
+    {
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+        var physicalLeftShift = GodotInputBindingStore.PhysicalKey(Key.Shift, KeyLocation.Left);
+        var logicalE = GodotInputBindingStore.LogicalKey(Key.E);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotInputBindingStore.TryGetPhysicalKey(physicalQ, out var qKey, out var qLoc), Is.True);
+            Assert.That(qKey, Is.EqualTo(Key.Q));
+            Assert.That(qLoc, Is.EqualTo(KeyLocation.Unspecified));
+            Assert.That(GodotInputBindingStore.TryGetLogicalKey(physicalQ, out _), Is.False);
+            Assert.That(GodotInputBindingStore.TryGetKey(physicalQ, out var anyQ), Is.True);
+            Assert.That(anyQ, Is.EqualTo(Key.Q));
+
+            Assert.That(GodotInputBindingStore.TryGetPhysicalKey(physicalLeftShift, out var shiftKey, out var shiftLoc), Is.True);
+            Assert.That(shiftKey, Is.EqualTo(Key.Shift));
+            Assert.That(shiftLoc, Is.EqualTo(KeyLocation.Left));
+            Assert.That(GodotInputBindingStore.TryGetKey(physicalLeftShift, out _), Is.False);
+
+            Assert.That(GodotInputBindingStore.TryGetPhysicalKey(logicalE, out _), Is.False);
+            Assert.That(GodotInputBindingStore.TryGetKey(logicalE, out var anyE), Is.True);
+            Assert.That(anyE, Is.EqualTo(Key.E));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => GodotInputBindingStore.PhysicalKey(Key.None));
+            Assert.Throws<ArgumentOutOfRangeException>(() => GodotInputBindingStore.PhysicalKey(Key.Unknown));
+            Assert.Throws<ArgumentOutOfRangeException>(() => GodotInputBindingStore.PhysicalKey(Key.Q, (KeyLocation)999));
+        });
+    }
+
+    /// <summary>
+    ///     验证启用 <see cref="GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys" /> 时：
+    ///     读取自动折叠逻辑键伴生纯物理键、保留独立物理键与带位置物理键，且 <see cref="GodotInputBindingStore.EnsurePhysicalKeyFallbacks" /> 幂等补齐默认动作。
+    /// </summary>
+    [Test]
+    public void PhysicalKeyFallbackMode_Should_FoldOnReadPreserveExplicitPhysicalAndEnsureIdempotently()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var logicalQ = GodotInputBindingStore.LogicalKey(Key.Q);
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+        var logicalW = GodotInputBindingStore.LogicalKey(Key.W);
+        var physicalE = GodotInputBindingStore.PhysicalKey(Key.E);
+        var physicalLeftShift = GodotInputBindingStore.PhysicalKey(Key.Shift, KeyLocation.Left);
+        var nonCodecEvent = new FakeNativeEvent(CodecBinding: null, Tag: "touch-button");
+
+        nativeMap.SeedAction("action_paired", 0.25f, [new FakeNativeEvent(logicalQ, "log-q"), new FakeNativeEvent(physicalQ, "phys-q")]);
+        nativeMap.SeedAction("action_default_only", 0.40f, [new FakeNativeEvent(logicalW, "log-w"), nonCodecEvent]);
+        nativeMap.SeedAction("action_physical_only", 0.20f, [new FakeNativeEvent(physicalE, "phys-e"), new FakeNativeEvent(physicalLeftShift, "phys-lshift")]);
+        nativeMap.SeedAction("ui_accept", 0.20f, [new FakeNativeEvent(GodotInputBindingStore.LogicalKey(Key.Enter), "log-enter")]);
+
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = ["action_paired", "action_default_only", "action_physical_only"],
+            SingleBindingPerAction = true,
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+        };
+        var store = new GodotInputBindingStore(GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true), options);
+
+        var bindingChangedCount = 0;
+        store.BindingsChanged += (_, _) => bindingChangedCount++;
+
+        using var labelCache = new GodotInputActionLabelCache(store);
+        var ensuredFirst = store.EnsurePhysicalKeyFallbacks();
+        var ensuredSecond = store.EnsurePhysicalKeyFallbacks();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("action_paired").Bindings, Has.Count.EqualTo(1));
+            Assert.That(store.GetBindings("action_paired").Bindings[0].Code, Is.EqualTo(logicalQ.Code));
+            Assert.That(labelCache.GetAllLabels("action_paired"), Is.EqualTo((string[])["Q"]));
+            Assert.That(store.GetBindings("action_physical_only").Bindings.Select(static b => b.Code), Is.EqualTo((string[])[physicalE.Code, physicalLeftShift.Code]));
+
+            Assert.That(ensuredFirst, Is.EqualTo(1));
+            Assert.That(ensuredSecond, Is.Zero);
+            Assert.That(bindingChangedCount, Is.Zero);
+            Assert.That(nativeMap.ActionGetDeadzone("action_default_only"), Is.EqualTo(0.40f));
+            Assert.That(nativeMap.ActionGetEvents("action_default_only").Select(static e => e.Tag), Does.Contain("touch-button"));
+            Assert.That(nativeMap.ActionGetEvents("action_default_only").Select(static e => e.CodecBinding?.Code), Does.Contain(GodotInputBindingStore.PhysicalKey(Key.W).Code));
+            Assert.That(nativeMap.ActionGetEvents("ui_accept"), Has.Count.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    ///     验证启用物理键兜底模式后重绑修饰组合键、防重复展开以及 <see cref="GodotInputBindingStore.ResetAction" /> 恢复默认逻辑+物理对的完整闭环。
+    /// </summary>
+    [Test]
+    public void PhysicalKeyFallbackMode_Should_RebindChordsDeduplicateAndRestoreOnReset()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var logicalQ = GodotInputBindingStore.LogicalKey(Key.Q);
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+        var logicalCtrlRCode = new GodotKeyboardBinding(Key.R, GodotKeyboardBinding.MatchMode.Logical, KeyModifierMask.MaskCtrl).ToCode();
+        var logicalCtrlR = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, logicalCtrlRCode, "Ctrl+R");
+        var physicalCtrlRCode = new GodotKeyboardBinding(Key.R, GodotKeyboardBinding.MatchMode.Physical, KeyModifierMask.MaskCtrl).ToCode();
+
+        nativeMap.SeedAction("action_paired", 0.25f, [new FakeNativeEvent(logicalQ, "log-q"), new FakeNativeEvent(physicalQ, "phys-q")]);
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = ["action_paired"],
+            SingleBindingPerAction = true,
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+        };
+        var store = new GodotInputBindingStore(GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true), options);
+
+        var rebindResult = store.TrySetPrimaryBinding("action_paired", logicalCtrlR);
+        var rawPairedCodes = nativeMap.ActionGetEvents("action_paired").Select(static e => e.CodecBinding?.Code).ToArray();
+        var expandedNoDup = GodotInputMapBackend.ExpandBindingsWithPhysicalFallback([logicalQ, physicalQ]);
+        var overridesAfterRebind = store.ExportOverrides();
+        store.ResetAction("action_paired");
+        var resetCodes = nativeMap.ActionGetEvents("action_paired").Select(static e => e.CodecBinding?.Code).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rebindResult.Changed, Is.True);
+            Assert.That(rawPairedCodes, Is.EqualTo((string?[])[logicalCtrlRCode, physicalCtrlRCode]));
+            Assert.That(overridesAfterRebind.Keys, Is.EqualTo((string[])["action_paired"]));
+            Assert.That(expandedNoDup, Has.Count.EqualTo(2));
+            Assert.That(resetCodes, Is.EqualTo((string?[])[logicalQ.Code, physicalQ.Code]));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotInputBindingsSettings.ApplyAsync" /> 在覆盖表为空时也能通过
+    ///     <see cref="GodotInputBindingStore.EnsurePhysicalKeyFallbacks" /> 为默认逻辑键补齐物理键兜底，
+    ///     并验证 <see cref="GodotImeKeyHelper.ShouldDeactivateWindowIme" /> 与 <see cref="GodotFocusHelper.ShouldDeactivateImeForFocusTarget" />。
+    /// </summary>
+    [Test]
+    public async Task SettingsApplyAndImeHygieneHelpers_Should_EnsureFallbacksAndGuardHeadless()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        nativeMap.SeedAction("quick_save", 0.2f, [new FakeNativeEvent(GodotInputBindingStore.LogicalKey(Key.F5), "log-f5")]);
+
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = ["quick_save"],
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+        };
+        var backend = GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true);
+        var store = new GodotInputBindingStore(backend, options);
+        var serializer = GodotTestsJsonContext.CreateSerializer();
+        var storage = new InMemoryStorage(serializer);
+        var repository = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+        var model = new SettingsModel<UnifiedSettingsDataRepository>(new DefaultSettingsLocationProvider(), repository);
+        var settings = new GodotInputBindingsSettings(model, store);
+
+        await settings.ApplyAsync().ConfigureAwait(false);
+
+        var codes = nativeMap.ActionGetEvents("quick_save").Select(static e => e.CodecBinding?.Code).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(codes, Does.Contain(GodotInputBindingStore.LogicalKey(Key.F5).Code));
+            Assert.That(codes, Does.Contain(GodotInputBindingStore.PhysicalKey(Key.F5).Code));
+
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme(displayServerName: null), Is.False);
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme("   "), Is.False);
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme("headless"), Is.False);
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme("Headless"), Is.False);
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme("x11"), Is.True);
+            Assert.That(GodotImeKeyHelper.ShouldDeactivateWindowIme("Windows"), Is.True);
+
+            Assert.That(GodotFocusHelper.ShouldDeactivateImeForFocusTarget(isTextInputControl: true), Is.False);
+            Assert.That(GodotFocusHelper.ShouldDeactivateImeForFocusTarget(isTextInputControl: false), Is.True);
         });
     }
 

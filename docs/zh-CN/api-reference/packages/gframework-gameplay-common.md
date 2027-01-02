@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Common` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 7 |
-| 已记录类型数 | 37 |
+| 已记录类型数 | 42 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-gameplay-common)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 20 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
-| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
+| [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 8 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
 | [`GFramework.Gameplay.Common.Input`](#ns-gframework-gameplay-common-input) | 3 |
 | [`GFramework.Gameplay.Common.Localization`](#ns-gframework-gameplay-common-localization) | 4 |
@@ -514,6 +514,79 @@ generated: true
 | 字段 | `ExtraLarge` | 超大字号模式，适合超紧凑掌机或远距客厅显示场景（档位索引 `2`）。 |
 | 字段 | `Large` | 大字号模式，适合小尺寸高分屏或近距掌机设备（档位索引 `1`）。 |
 | 字段 | `Standard` | 标准桌面可读字号（档位索引 `0`）。 |
+
+### `ZoomLodEvaluator` {#type-gframework-gameplay-common-display-zoomlodevaluator}
+
+`public static class ZoomLodEvaluator`
+
+跨分辨率归一化的四档滞回二维缩放 LOD 求值器（纯托管、零分配）： 按当前等效视口高度将相机缩放折算至基准分辨率（默认 1080p），结合用户画质/性能偏好与外部帧率压力 （例如 `FrameBudgetGovernor.CurrentTier` &gt; 0）输出防抖动档位，同时支持大幅跳变缩放一步到位。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `float ComputeEffectiveZoom(float actualCameraZoom, float effectiveViewportHeightPx, float referenceViewportHeightPx)` | 将实际相机缩放倍率按等效视口高度归一化至基准分辨率高度（纯托管数学辅助）。 返回：归一化后的等效缩放倍率；输入无效时安全回退为 `1f`。 |
+| 方法 | `ZoomLodSnapshot Evaluate(ZoomLodTier previousTier, float actualCameraZoom, float unitWorldPx, float effectiveViewportHeightPx, ZoomLodMode mode, bool underFramePressure, ZoomLodOptions? options)` | 基于上一帧档位、当前相机缩放、世界参考单元像素尺寸、等效视口高度、模式偏好及帧率压力求值最新缩放 LOD 快照。 返回：本帧零分配缩放 LOD 求值快照。 |
+
+### `ZoomLodMode` {#type-gframework-gameplay-common-display-zoomlodmode}
+
+`public enum ZoomLodMode`
+
+二维缩放细节分级（Zoom-LOD）用户策略偏好：在自动均衡、高细节优先与性能优先之间调节分级阈值偏移。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Auto` | 自动均衡模式：使用标准等效缩放阈值，并可响应持续帧率压力提前收紧细节档位。 |
+| 字段 | `HighDetail` | 高细节优先：下移降级阈值，使更远镜头仍保留精细纹理、阴影与微装饰。 |
+| 字段 | `Performance` | 性能优先：上移降级阈值，更早切入轻量合批与宏观战略视角以稳住帧率。 |
+
+### `ZoomLodOptions` {#type-gframework-gameplay-common-display-zoomlodoptions}
+
+`public sealed class ZoomLodOptions`
+
+配置 `ZoomLodEvaluator` 的基准分辨率高度、四档缩放阈值、滞回死区宽度以及模式/帧率压力偏移。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ZoomLodOptions()` | — |
+| 属性 | `float CloseToMediumThreshold { get; init; }` | 获取或设置 `ZoomLodTier.Close` 与 `ZoomLodTier.Medium` 的分界等效缩放（默认 `0.72f`）。 |
+| 属性 | `float FarToStrategicThreshold { get; init; }` | 获取或设置 `ZoomLodTier.Far` 与 `ZoomLodTier.Strategic` 的分界等效缩放（默认 `0.33f`）。 |
+| 属性 | `float FramePressureThresholdBias { get; init; }` | 获取或设置外部帧率压力（如 `FrameBudgetGovernor.CurrentTier` 大于 0）生效时的附加阈值偏移（默认 `0.10f`）。 |
+| 属性 | `float HighDetailThresholdBias { get; init; }` | 获取或设置 `ZoomLodMode.HighDetail` 模式的阈值偏移（负值表示更晚降级，默认 `-0.15f`）。 |
+| 属性 | `float HysteresisMargin { get; init; }` | 获取或设置升降级滞回死区半宽（等效缩放单位，默认 `0.04f`），避免镜头临界抖动导致闪档。 |
+| 属性 | `float MediumToFarThreshold { get; init; }` | 获取或设置 `ZoomLodTier.Medium` 与 `ZoomLodTier.Far` 的分界等效缩放（默认 `0.48f`）。 |
+| 属性 | `float PerformanceThresholdBias { get; init; }` | 获取或设置 `ZoomLodMode.Performance` 模式的阈值偏移（正值表示更早降级，默认 `0.12f`）。 |
+| 属性 | `float ReferenceViewportHeightPx { get; init; }` | 获取或设置用于跨分辨率归一化等效缩放的基准视口高度（像素，默认 `1080f`）。 |
+| 属性 | `ZoomLodOptions Default { get; }` | 获取默认共享只读配置实例（1080p 基准、0.72 / 0.48 / 0.33 分档、0.04 滞回死区）。 |
+
+### `ZoomLodSnapshot` {#type-gframework-gameplay-common-display-zoomlodsnapshot}
+
+`public readonly struct ZoomLodSnapshot`
+
+单帧只读二维缩放细节分级（Zoom-LOD）求值快照：零分配承载当前档位、等效缩放倍率、单世界单元屏幕像素与帧率压力状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ZoomLodSnapshot(ZoomLodTier Tier, ZoomLodMode Mode, float ActualZoom, float EffectiveZoom, float UnitScreenPx, bool UnderFramePressure)` | 单帧只读二维缩放细节分级（Zoom-LOD）求值快照：零分配承载当前档位、等效缩放倍率、单世界单元屏幕像素与帧率压力状态。 |
+| 属性 | `bool UnderFramePressure { get; init; }` | 本次求值是否叠加了持续帧率压力偏移。 |
+| 属性 | `float ActualZoom { get; init; }` | 原始相机缩放倍率。 |
+| 属性 | `float EffectiveZoom { get; init; }` | 按基准视口高度归一化后的等效缩放倍率。 |
+| 属性 | `float UnitScreenPx { get; init; }` | 单个参考世界单元在当前物理/等效视口下占据的屏幕像素宽度。 |
+| 属性 | `int TierIndex { get; }` | 获取便于传递至着色器 Uniform（如 `u_lod_tier`）的整数档位索引（`0..3`）。 |
+| 属性 | `ZoomLodMode Mode { get; init; }` | 当前生效的用户分级策略偏好。 |
+| 属性 | `ZoomLodSnapshot FullDetail { get; }` | 获取默认近景全细节快照（1.0x 缩放、32px 参考单元）。 |
+| 属性 | `ZoomLodTier Tier { get; init; }` | 当前生效的缩放细节档位。 |
+
+### `ZoomLodTier` {#type-gframework-gameplay-common-display-zoomlodtier}
+
+`public enum ZoomLodTier`
+
+分辨率归一化的四档二维缩放细节层级（从近景全细节到极远景战略清晰模式）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Close` | 近景全细节档：保留完整材质细节、微装饰、完整光照与逐帧动效。 |
+| 字段 | `Far` | 远景战区档：关闭高开销阴影、天气与细碎摆件，降低着色器采样与更新频率。 |
+| 字段 | `Medium` | 中景运行档：裁剪次级微装饰并对低频地表/环境层适度降频。 |
+| 字段 | `Strategic` | 极远景战略档：切入低开销宏观底图与等屏尺寸战略图标，旁路高开销离屏光照与体积特效。 |
 
 ## `GFramework.Gameplay.Common.Feedback` {#ns-gframework-gameplay-common-feedback}
 

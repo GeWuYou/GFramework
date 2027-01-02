@@ -563,6 +563,7 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             "escape_handler_excluded_prefixes", "escape_handler_allowlist",
             "escape_consumed_patterns", "min_cs_scroll_inner_right_padding",
             "forbid_raw_create_tween", "tween_facade_files",
+            "forbid_raw_collapsible_clip_host", "collapsible_host_allowlist",
         },
         "gates.ui_layout",
     )
@@ -737,6 +738,8 @@ def _parse_gates(raw: Mapping[str, Any]) -> GatesConfig:
             min_cs_scroll_inner_right_padding=_expect_int(lay_tbl["min_cs_scroll_inner_right_padding"], "gates.ui_layout.min_cs_scroll_inner_right_padding", min_value=0) if "min_cs_scroll_inner_right_padding" in lay_tbl else None,
             forbid_raw_create_tween=_expect_bool(lay_tbl.get("forbid_raw_create_tween", False), "gates.ui_layout.forbid_raw_create_tween"),
             tween_facade_files=_expect_str_tuple(lay_tbl["tween_facade_files"], "gates.ui_layout.tween_facade_files", allow_single_str=True) if "tween_facade_files" in lay_tbl else (),
+            forbid_raw_collapsible_clip_host=_expect_bool(lay_tbl.get("forbid_raw_collapsible_clip_host", False), "gates.ui_layout.forbid_raw_collapsible_clip_host"),
+            collapsible_host_allowlist=_expect_str_tuple(lay_tbl["collapsible_host_allowlist"], "gates.ui_layout.collapsible_host_allowlist", allow_single_str=True) if "collapsible_host_allowlist" in lay_tbl else (),
         ),
         audio=AudioConfig(
             enabled=aud_en,
