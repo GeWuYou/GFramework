@@ -11,7 +11,7 @@ namespace GFramework.Godot.Acceptance;
 ///     统一 UI 边框、九宫格与空心聚焦环（<c>UIB001</c>–<c>UIB006</c>）运行态审计探针：
 ///     纯托管核心规则支持 NUnit 离线单元测试，场景树遍历入口可在 Godot 冒烟与视觉验收中直接调用。
 /// </summary>
-public static class UiBorderAuditProbe
+public static partial class UiBorderAuditProbe
 {
     /// <summary>
     ///     对单个控件的边框、九宫格切片与聚焦环样式执行纯托管规则校验（覆盖亚像素边宽、九宫格坍塌与实心聚焦遮挡 <c>UIB006</c>）。
@@ -281,6 +281,11 @@ public static class UiBorderAuditProbe
         if (opt.CheckSiblingBorderOverlap)
         {
             issues.AddRange(EvaluateSiblingBorderOverlaps(siblingPanels, opt));
+        }
+
+        if (opt.CheckStationaryClipOverflow)
+        {
+            issues.AddRange(InspectStationaryClipOverflow(root, opt));
         }
 
         return issues;

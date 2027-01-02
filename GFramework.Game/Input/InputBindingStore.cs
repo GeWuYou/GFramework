@@ -28,6 +28,7 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
     private readonly Func<string, string, bool>? _areActionsMutuallyExclusive;
+    private readonly Func<InputBindingDescriptor, InputBindingDescriptor, bool>? _areBindingsConflicting;
     private readonly InputBindingDescriptor[]? _reservedBindings;
     private readonly InputRebindOptions? _options;
 
@@ -54,6 +55,7 @@ public sealed class InputBindingStore : IInputBindingStore
         _allowedDeviceKinds = options?.AllowedDeviceKinds is { Count: > 0 } devices ? [.. devices] : null;
         _isReserved = options?.IsReserved;
         _areActionsMutuallyExclusive = options?.AreActionsMutuallyExclusive;
+        _areBindingsConflicting = options?.AreBindingsConflicting;
         _reservedBindings = BuildReservedBindings(options?.ReservedBindings);
         _singleBinding = options?.SingleBindingPerAction == true;
     }
@@ -407,7 +409,7 @@ public sealed class InputBindingStore : IInputBindingStore
                 // 仅剥离其他允许动作的次级绑定（索引 >= 1），防止默认次键静默遮蔽或双触发新主键。
                 for (var j = pair.Value.Count - 1; j >= 1; j--)
                 {
-                    if (AreEquivalent(pair.Value[j], primaryBinding))
+                    if (AreConflicting(pair.Value[j], primaryBinding))
                     {
                         pair.Value.RemoveAt(j);
                     }
@@ -689,12 +691,12 @@ public sealed class InputBindingStore : IInputBindingStore
         return true;
     }
 
-    private static void AssignSlotWithoutDuplicates(
+    private void AssignSlotWithoutDuplicates(
         List<InputBindingDescriptor> targetBindings,
         int slotIndex,
         InputBindingDescriptor binding)
     {
-        var existingDuplicateIndex = targetBindings.FindIndex(existing => AreEquivalent(existing, binding));
+        var existingDuplicateIndex = targetBindings.FindIndex(existing => AreConflicting(existing, binding));
         if (slotIndex < targetBindings.Count)
         {
             if (existingDuplicateIndex >= 0 && existingDuplicateIndex != slotIndex)
@@ -704,23 +706,31 @@ public sealed class InputBindingStore : IInputBindingStore
             }
 
             targetBindings[slotIndex] = binding;
+            for (var i = targetBindings.Count - 1; i >= 0; i--)
+            {
+                if (i != slotIndex && AreConflicting(targetBindings[i], binding))
+                {
+                    targetBindings.RemoveAt(i);
+                }
+            }
+
             return;
         }
 
         if (existingDuplicateIndex >= 0)
         {
-            targetBindings.RemoveAt(existingDuplicateIndex);
+            targetBindings.RemoveAll(existing => AreConflicting(existing, binding));
         }
 
         targetBindings.Add(binding);
     }
 
-    private static void ReplaceBindingWithoutDuplicates(
+    private void ReplaceBindingWithoutDuplicates(
         List<InputBindingDescriptor> ownerBindings,
         InputBindingDescriptor bindingToReplace,
         InputBindingDescriptor? replacement)
     {
-        var conflictIndex = ownerBindings.FindIndex(existing => AreEquivalent(existing, bindingToReplace));
+        var conflictIndex = ownerBindings.FindIndex(existing => AreConflicting(existing, bindingToReplace));
         if (conflictIndex < 0)
         {
             return;
@@ -728,18 +738,25 @@ public sealed class InputBindingStore : IInputBindingStore
 
         if (replacement is null)
         {
-            ownerBindings.RemoveAt(conflictIndex);
+            ownerBindings.RemoveAll(existing => AreConflicting(existing, bindingToReplace));
             return;
         }
 
-        var alreadyHasReplacement = ownerBindings.FindIndex(existing => AreEquivalent(existing, replacement));
-        if (alreadyHasReplacement >= 0)
+        var alreadyHasReplacement = ownerBindings.FindIndex(existing => AreConflicting(existing, replacement));
+        if (alreadyHasReplacement >= 0 && alreadyHasReplacement != conflictIndex)
         {
-            ownerBindings.RemoveAt(conflictIndex);
+            ownerBindings.RemoveAll(existing => AreConflicting(existing, bindingToReplace));
             return;
         }
 
         ownerBindings[conflictIndex] = replacement;
+        for (var i = ownerBindings.Count - 1; i >= 0; i--)
+        {
+            if (i != conflictIndex && AreConflicting(ownerBindings[i], bindingToReplace))
+            {
+                ownerBindings.RemoveAt(i);
+            }
+        }
     }
 
     private bool TrySanitizeSlotOverrideList(
@@ -921,7 +938,7 @@ public sealed class InputBindingStore : IInputBindingStore
 
         for (var i = 0; i < _reservedBindings.Length; i++)
         {
-            if (AreEquivalent(_reservedBindings[i], binding))
+            if (AreConflicting(_reservedBindings[i], binding))
             {
                 return true;
             }
@@ -1004,27 +1021,41 @@ public sealed class InputBindingStore : IInputBindingStore
             StringComparer.Ordinal);
     }
 
-    private static void RemoveBinding(List<InputBindingDescriptor> bindings, InputBindingDescriptor binding)
+    private void RemoveBinding(List<InputBindingDescriptor> bindings, InputBindingDescriptor binding)
     {
-        bindings.RemoveAll(existing => AreEquivalent(existing, binding));
+        bindings.RemoveAll(existing => AreConflicting(existing, binding));
     }
 
-    private static void ReplaceBinding(
+    private void ReplaceBinding(
         List<InputBindingDescriptor> bindings,
         InputBindingDescriptor bindingToReplace,
         InputBindingDescriptor? replacement)
     {
-        var index = bindings.FindIndex(existing => AreEquivalent(existing, bindingToReplace));
+        var index = bindings.FindIndex(existing => AreConflicting(existing, bindingToReplace));
         if (index < 0)
         {
             return;
         }
 
         bindings.RemoveAt(index);
-        if (replacement is not null)
+        if (replacement is not null && !bindings.Exists(existing => AreConflicting(existing, replacement)))
         {
             bindings.Insert(index, replacement);
         }
+
+        for (var i = bindings.Count - 1; i >= 0; i--)
+        {
+            if (i != index && AreConflicting(bindings[i], bindingToReplace))
+            {
+                bindings.RemoveAt(i);
+            }
+        }
+    }
+
+    private bool AreConflicting(InputBindingDescriptor left, InputBindingDescriptor right)
+    {
+        return AreEquivalent(left, right)
+               || (_areBindingsConflicting is not null && _areBindingsConflicting(left, right));
     }
 
     private static bool AreEquivalent(InputBindingDescriptor left, InputBindingDescriptor right)
@@ -1063,7 +1094,7 @@ public sealed class InputBindingStore : IInputBindingStore
                 continue;
             }
 
-            if (pair.Value.Exists(existing => AreEquivalent(existing, binding)))
+            if (pair.Value.Exists(existing => AreConflicting(existing, binding)))
             {
                 owners.Add(pair.Key);
             }

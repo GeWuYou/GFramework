@@ -17,7 +17,7 @@ Grid coordinates, spatial indexing, FlowFieldWorkspace, FlatAStarWorkspace, and 
 | Assembly | `GFramework.Gameplay.Grid` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 20 |
+| Documented Types | 21 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-grid) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 20 |
+| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 21 |
 
 ## `GFramework.Gameplay.Grid` {#ns-gframework-gameplay-grid}
 
@@ -347,6 +347,28 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int GridHeight { get; }` | — |
 | Property | `int GridWidth { get; }` | — |
 | Property | `int LastEvaluatedAbstractNodeCount { get; }` | — |
+
+### `QuantizedGridCullWindow` {#type-gframework-gameplay-grid-quantizedgridcullwindow}
+
+`public struct QuantizedGridCullWindow`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `QuantizedGridCullWindow(int chunkSize, int hysteresisMarginChunks, int maxSlackChunks, int minQuantizeViewportCells)` | — |
+| Property | `bool HasCachedWindow { get; }` | — |
+| Property | `GridRect CachedCells { get; }` | — |
+| Property | `int ChunkSize { get; }` | — |
+| Property | `int HysteresisMarginChunks { get; }` | — |
+| Property | `int MaxSlackChunks { get; }` | — |
+| Property | `int MinQuantizeViewportCells { get; }` | — |
+| Method | `GridRect Resolve(int gridWidth, int gridHeight, float cellSize, float viewLeft, float viewTop, float viewWidth, float viewHeight)` | — |
+| Method | `GridRect ResolveAll(int gridWidth, int gridHeight)` | — |
+| Method | `ValueTuple<float, float, float, float> ToWorldBounds(GridRect cells, float cellSize)` | — |
+| Method | `void Reset()` | — |
+| Field | `const int DefaultChunkSize` | — |
+| Field | `const int DefaultHysteresisMarginChunks` | — |
+| Field | `const int DefaultMaxSlackChunks` | — |
+| Field | `const int DefaultMinQuantizeViewportCells` | — |
 
 ### `SparseGridIndex<T>` {#type-gframework-gameplay-grid-sparsegridindex-1}
 

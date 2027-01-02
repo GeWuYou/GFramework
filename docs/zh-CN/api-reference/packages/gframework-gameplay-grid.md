@@ -15,13 +15,13 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Grid` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 20 |
+| 已记录类型数 | 21 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 20 |
+| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 21 |
 
 ## `GFramework.Gameplay.Grid` {#ns-gframework-gameplay-grid}
 
@@ -387,6 +387,30 @@ generated: true
 | 属性 | `int GridHeight { get; }` | 获取工作区绑定的网格高度。 |
 | 属性 | `int GridWidth { get; }` | 获取工作区绑定的网格宽度。 |
 | 属性 | `int LastEvaluatedAbstractNodeCount { get; }` | 获取最近一次查询在抽象图上弹出并评估的节点数量。 |
+
+### `QuantizedGridCullWindow` {#type-gframework-gameplay-grid-quantizedgridcullwindow}
+
+`public struct QuantizedGridCullWindow`
+
+分块对齐且带滞回余量的二维网格可视裁剪窗口： 将连续平滑平移/缩放下的世界视口矩形量化为 `ChunkSize × ChunkSize` 对齐的半开 `GridRect`， 消除逐像素视口变动造成的静态网格/投影/批量缓冲频繁重建，同时对极小探针视口保留精确格级裁剪。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `QuantizedGridCullWindow(int chunkSize, int hysteresisMarginChunks, int maxSlackChunks, int minQuantizeViewportCells)` | 使用自定义分块与滞回参数初始化量化网格裁剪窗口。 |
+| 属性 | `bool HasCachedWindow { get; }` | 获取当前是否持有已缓存的分块裁剪窗口。 |
+| 属性 | `GridRect CachedCells { get; }` | 获取当前缓存的半开网格裁剪矩形；未缓存时返回 `GridRect.Empty`。 |
+| 属性 | `int ChunkSize { get; }` | 获取生效的分块边长（单元格数）。 |
+| 属性 | `int HysteresisMarginChunks { get; }` | 获取生效的滞回扩张分块数。 |
+| 属性 | `int MaxSlackChunks { get; }` | 获取生效的最大冗余分块数。 |
+| 属性 | `int MinQuantizeViewportCells { get; }` | 获取启用分块量化的最小视口跨度（单元格数）。 |
+| 方法 | `GridRect Resolve(int gridWidth, int gridHeight, float cellSize, float viewLeft, float viewTop, float viewWidth, float viewHeight)` | 将世界空间视口矩形解析为半开网格区间；真实视口自动对齐至分块网格并维持滞回窗口， 极小探针视口（宽或高小于 `QuantizedGridCullWindow.MinQuantizeViewportCells`）直接返回保守覆盖边界瓦片的格级区间 `[Floor(left / cellSize), Ceiling(right / cellSize)]` 且不污染缓存，完全离图或非法参数返回 `GridRect.Empty`。 返回：当前帧应参与绘制或更新的半开网格矩形。 |
+| 方法 | `GridRect ResolveAll(int gridWidth, int gridHeight)` | 返回覆盖整张网格的半开矩形（无视口裁剪时使用）。 返回：完整网格矩形；尺寸非正时返回 `GridRect.Empty`。 |
+| 方法 | `ValueTuple<float, float, float, float> ToWorldBounds(GridRect cells, float cellSize)` | 将半开网格区间转换回世界坐标边界四元组 `(X, Y, Width, Height)`，供对象级相交剔除复用。 返回：世界空间边界；输入为空或尺寸非法时返回全零。 |
+| 方法 | `void Reset()` | 清空当前滞回缓存（切换地图或重置场景时调用）。 |
+| 字段 | `const int DefaultChunkSize` | 默认分块边长（单元格数）。 |
+| 字段 | `const int DefaultHysteresisMarginChunks` | 默认向四边预留的滞回缓冲分块数。 |
+| 字段 | `const int DefaultMaxSlackChunks` | 默认允许缓存窗口超出当前视口的最大冗余分块数。 |
+| 字段 | `const int DefaultMinQuantizeViewportCells` | 默认启用分块量化的最小视口跨度（单元格数）；小于该跨度时返回精确格级区间。 |
 
 ### `SparseGridIndex<T>` {#type-gframework-gameplay-grid-sparsegridindex-1}
 

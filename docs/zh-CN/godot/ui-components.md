@@ -293,10 +293,11 @@ public static class TypographyAtlasSetup
 - `AnimatePopup(panel, reducedMotion)`：弹窗居中微缩放弹出。
 - `StaggerReveal(items, reducedMotion)`：列表或卡组交错揭示。
 - `PulseHighlight(control, flashColor, baseColor, reducedMotion)`：数值变动高亮闪烁。
-- `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`：折叠面板弹性展开/收起。
-- `CancelAndRestore(control)`：随时中止在途补间并干净还原初始位置、缩放与透明度。
+- `CreateUiTween(owner)`：公开底层工厂方法，自动启用 `TweenPauseMode.Process` 与 `SetIgnoreTimeScale(true)`，确保自定义容器在暂停与慢动作期间动效不冻结（该方法**不会**自动检查 `GlobalReducedMotion`，自定义动效调用方需自行判断 `GodotUiMotion.GlobalReducedMotion`）。
+- `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`：折叠面板弹性展开/收起；过渡期间临时开启 `ClipContents`，完成或取消后自动恢复原始 `AnchorRight`/偏移并释放静止裁剪。新控件建议优先使用原生容器 **`GodotCollapsibleContainer`**。
+- `CancelAndRestore(control)`：随时中止在途补间并干净还原初始位置、缩放、水平布局与透明度。
 
-当 `reducedMotion` 或进程级开关 **`GodotUiMotion.GlobalReducedMotion`**（由 `GodotAccessibilitySettings` 自动同步）为 `true` 时，所有入口都不创建任何 `Tween`，直接把控件落位到清晰可见的终态——既照顾晕动敏感玩家，也让自动化冒烟测试零抖动。
+当 `reducedMotion` 或进程级开关 **`GodotUiMotion.GlobalReducedMotion`**（由 `GodotAccessibilitySettings` 自动同步）为 `true` 时，所有高层动效入口（`AnimateEntrance`、`AnimatePopup`、`StaggerReveal`、`PulseHighlight`、`AnimateCollapsible`）都不创建任何 `Tween`，直接把控件落位到清晰可见的终态——既照顾晕动敏感玩家，也让自动化冒烟测试零抖动。
 
 ### 按钮缩放与材质反馈（`GodotButtonFeedback`） {#button-feedback}
 
@@ -370,7 +371,7 @@ public sealed partial class ExampleModal : Control
 - **关闭与释放所有权**：`GodotModalShell.OnOpen()` / `OnClose()` 成对维护焦点捕获/恢复与可选 `UiModalStackCoordinator` 栈条目（仅注销本外壳成功压栈的条目）；一次性视图在永久销毁时调用 `_shell.Dispose()`，保留型弹窗（`RegisterGodotRetained`）仅需在关闭时调用 `OnClose()`，其内部 `UiSubscriptionScope` 会在退树时解绑、重新入树时自动恢复可重绑订阅。
 - **零分配高频 HUD**：不要把 `BindableProperty<T>` 塞进纯 C# 确定性仿真核；将每帧快照推入 `UiDirtySlot<T>.Update(...)`，切语言或切字号时调用一次 `_dirty.InvalidateAll()` 即可。
 - **可组合设置弹窗与慢速状态绑定**：使用 `GodotSettingsModal`（组合 `GodotModalShell`、`SegmentedChoiceBar`、`InlineConfirmButtonController`、`GodotRebindRowGroup` 互斥按键监听协调器、`IGameSettingsSection<TDraft>.ResetTransientState` 页签瞬态复位、`SettingsShellCloseCoordinator` 与 `SettingsShellOperationTracker`）构建多页签设置弹窗而无需重复手写外壳样板。可通过 `GodotSettingsModalSpec` 按需启用 `ShowHeaderCloseButton`、`ShowStatusBanner`（搭配 `SetStatusMessage` / `ClearStatusMessage`）与 `EnableShoulderTabSwitch`（自动守卫展开中的 `OptionButton` 弹窗与改键监听态），并通过 `*VariationName` 属性或 `WithThemeVariations(...)` 将源生成的 `StringName` 主题变体直接传入 `SettingsRowFactoryOptions`、`GodotConfirmDialogOptions` 与 `GodotRebindRowOptions`（配置 `LabelColumnVariation` 或 `LabelColumnVariationName` 时自动跳过内联 `separation=2` 覆写）。对设置/元进度等慢速状态，在 `UiSubscriptionScope` 上链式调用 `Bind`、`BindSelected`、`BindTwoWay`、`BindLocalizedText`，或用 `node.Signal(...).ToDisposable(...)` 托管 Godot 原生信号；`GodotUiView` 与 `RegisterGodotScene` 持有控件时会在树内调 `QueueFree()`、离树时自动改调 `Free()` 避免原生节点泄漏。
-- **共用工艺控件与验收审计探针**：使用 `CollapsibleSectionDrawer.Create(...)`、`HoverCardHost` + `HudAvoidRectRegistry`、`GodotUiMotionTokens` 与 `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` 构建一致交互，并在冒烟中运行 `GFramework.Godot.Acceptance` 内的 `UiBorderAuditProbe`、`ModalTightnessAudit` 与 `FormWidthAudit`。
+- **共用工艺控件与验收审计探针**：使用原生容器 `GodotCollapsibleContainer`（仅补间期临时裁剪、展开静止态由 `_GetMinimumSize()` 原生撑开并自动响应 `GodotTextScaleCoordinator.GlobalScaleFactorChanged` 与可选 `BindLocalization`）或基于其实现的 `CollapsibleSectionDrawer.Create(...)`（提供 `ContentHost`、`RefreshLayout()` 与 `BindLocalization(...)`）、`HoverCardHost` + `HudAvoidRectRegistry`、`GodotUiMotionTokens`、`GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx` 与 `GodotFocusHelper.WireFocusRow` / `WireFocusColumn` / `WireTabPageBridge` 构建一致交互，并在冒烟中运行 `GFramework.Godot.Acceptance` 内的 `UiBorderAuditProbe`（含 `CreateStrict()` 默认启用的静止 `ClipContents` 越界审计 `CheckStationaryClipOverflow` / `InspectStationaryClipOverflow`）、`ModalTightnessAudit` 与 `FormWidthAudit`。
 
 ## 模态栈协调、对象池列表与停靠 HUD 避让 {#modal-stack-lists-docking}
 

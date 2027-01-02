@@ -2,24 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Core.Abstractions.Localization;
 
 namespace GFramework.Godot.UI;
 
 /// <summary>
 ///     主题驱动的可折叠分区抽屉（<see cref="VBoxContainer" />）：
-///     封装顶部切换标题按钮、裁剪承载容器与内层 <see cref="Body" />，通过 <see cref="GodotUiMotion.AnimateCollapsible" />
-///     提供尊重 <c>ReducedMotion</c> 且自动同步换行宽度的平滑展开/收起体验。
+///     封装顶部切换标题按钮、原生 <see cref="GodotCollapsibleContainer" /> 内容宿主与内层 <see cref="Body" />，
+///     仅在过渡动画期间临时裁剪、展开静止态自动释放 <c>ClipContents</c> 并在全局字号缩放或语言变更后自动重测换行高度。
 /// </summary>
-[ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and runs GodotUiMotion tweens.")]
+[ExcludeFromCodeCoverage(Justification = "Allocates live Godot Control nodes and runs GodotCollapsibleContainer transitions.")]
 public sealed partial class CollapsibleSectionDrawer : VBoxContainer
 {
     private Button? _headerButton;
-    private Control? _clipHost;
+    private GodotCollapsibleContainer? _contentHost;
     private VBoxContainer? _body;
-    private Tween? _activeTween;
     private string _title = string.Empty;
     private bool _expanded = true;
-    private bool _layoutHooksWired;
 
     /// <summary>无参构造（遵循 Godot 节点生命周期，不在构造函数中实例化子节点；请使用 <see cref="Create" /> 工厂）。</summary>
     public CollapsibleSectionDrawer()
@@ -31,6 +30,9 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
 
     /// <summary>获取用于挂载抽屉内容的纵向容器。</summary>
     public VBoxContainer Body => _body!;
+
+    /// <summary>获取承载 <see cref="Body" /> 的原生可折叠容器宿主。</summary>
+    public GodotCollapsibleContainer ContentHost => _contentHost!;
 
     /// <summary>获取当前抽屉是否处于展开态。</summary>
     public bool IsExpanded => _expanded;
@@ -90,26 +92,34 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
 
         _expanded = expanded;
         UpdateHeaderText();
-        if (_clipHost is not null && _body is not null)
+        if (_contentHost is not null)
         {
-            _ = GodotUiMotion.AnimateCollapsible(
-                owner: this,
-                clipHost: _clipHost,
-                content: _body,
-                expand: _expanded,
-                activeTween: ref _activeTween,
-                reducedMotion: !animate,
-                settleBounceTarget: _headerButton);
+            var bounceHeader = !expanded && animate && !GodotUiMotion.GlobalReducedMotion;
+            _contentHost.SetExpanded(
+                _expanded,
+                animate: animate,
+                onCompleted: bounceHeader ? () => GodotUiMotion.PlayCollapsibleSettleBounce(_headerButton) : null);
         }
 
         ExpandedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>强制按当前抽屉宽度、字号与正文内容重新测量并刷新展开布局。</summary>
+    public void RefreshLayout() => _contentHost?.InvalidateContentLayout();
+
+    /// <summary>绑定本地化服务以在语言切换后自动重测抽屉正文换行高度。</summary>
+    /// <param name="localization">本地化服务实例。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="localization" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void BindLocalization(ILocalizationService localization)
+    {
+        ArgumentNullException.ThrowIfNull(localization);
+        _contentHost?.BindLocalization(localization);
     }
 
     /// <inheritdoc />
     public override void _EnterTree()
     {
         base._EnterTree();
-        WireLayoutHooks();
     }
 
     /// <inheritdoc />
@@ -121,81 +131,16 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
             BuildNodes(headerVariation: null, bodyVariation: null);
         }
 
-        WireLayoutHooks();
-        if (_expanded && _clipHost is not null && _body is not null)
+        if (_expanded)
         {
-            _ = GodotUiMotion.AnimateCollapsible(
-                owner: this,
-                clipHost: _clipHost,
-                content: _body,
-                expand: true,
-                activeTween: ref _activeTween,
-                reducedMotion: true);
+            _contentHost?.InvalidateContentLayout();
         }
     }
 
     /// <inheritdoc />
     public override void _ExitTree()
     {
-        UnwireLayoutHooks();
-        if (_activeTween is not null && GodotObject.IsInstanceValid(_activeTween))
-        {
-            _activeTween.Kill();
-        }
-
-        _activeTween = null;
         base._ExitTree();
-    }
-
-    private void WireLayoutHooks()
-    {
-        if (_layoutHooksWired || _body is null)
-        {
-            return;
-        }
-
-        _layoutHooksWired = true;
-        Resized += SyncExpandedLayout;
-        _body.MinimumSizeChanged += SyncExpandedLayout;
-    }
-
-    private void UnwireLayoutHooks()
-    {
-        if (!_layoutHooksWired)
-        {
-            return;
-        }
-
-        _layoutHooksWired = false;
-        Resized -= SyncExpandedLayout;
-        if (_body is not null && GodotObject.IsInstanceValid(_body))
-        {
-            _body.MinimumSizeChanged -= SyncExpandedLayout;
-        }
-    }
-
-    private void SyncExpandedLayout()
-    {
-        if (!_expanded || !IsInsideTree() || _clipHost is null || _body is null)
-        {
-            return;
-        }
-
-        if (_activeTween is not null && GodotObject.IsInstanceValid(_activeTween) && _activeTween.IsRunning())
-        {
-            return;
-        }
-
-        var hostW = _clipHost.Size.X > 1f ? _clipHost.Size.X : Size.X;
-        if (hostW <= 1f)
-        {
-            return;
-        }
-
-        GodotUiLayoutMeasure.SyncWrappedLabelWidths(_body, hostW);
-        var targetH = MathF.Max(1f, _body.GetCombinedMinimumSize().Y);
-        _body.Size = new Vector2(hostW, targetH);
-        _clipHost.CustomMinimumSize = new Vector2(_clipHost.CustomMinimumSize.X, targetH);
     }
 
     private void BuildNodes(StringName? headerVariation, StringName? bodyVariation)
@@ -206,19 +151,15 @@ public sealed partial class CollapsibleSectionDrawer : VBoxContainer
         _headerButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         AddChild(_headerButton);
 
-        _clipHost = new Control
+        _contentHost = new GodotCollapsibleContainer
         {
             Name = "DrawerClipHost",
-            ClipContents = true,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Visible = _expanded,
         };
-        AddChild(_clipHost);
+        AddChild(_contentHost);
 
         _body = Ui.VBox(bodyVariation).WithName("DrawerBody");
         _body.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _body.Visible = _expanded;
-        _clipHost.AddChild(_body);
+        _contentHost.MountContent(_body, initiallyExpanded: _expanded);
 
         UpdateHeaderText();
     }

@@ -513,8 +513,16 @@ public static partial class GodotFocusHelper
     }
 
     /// <summary>
+    ///     判定在焦点切换或恢复至目标控件时是否应主动关闭窗口级 IME（目标不是文本输入控件时返回 <see langword="true" />，纯托管可测）。
+    /// </summary>
+    /// <param name="isTextInputControl">目标焦点控件是否为文本输入控件（<see cref="LineEdit" />、<see cref="TextEdit" /> 或 <see cref="CodeEdit" />）。</param>
+    /// <returns>应关闭窗口 IME 返回 <see langword="true" />。</returns>
+    internal static bool ShouldDeactivateImeForFocusTarget(bool isTextInputControl) => !isTextInputControl;
+
+    /// <summary>
     ///     在模态关闭后尝试恢复先前焦点；若原焦点已失效或不可见，依次回退至 <paramref name="fallbackRoot" /> 与
     ///     <paramref name="sceneMountRoot" />（例如挂载于玩法场景根节点下的 HUD 控件），全部不可用时释放残留无效焦点。
+    ///     当焦点离开文本输入控件时同步在非无头环境下关闭窗口 IME，防止残余输入法状态拦截后续快捷键。
     /// </summary>
     /// <param name="previousOwner">打开前保存的原焦点控件。</param>
     /// <param name="fallbackRoot">可选下层活动 UI 子树根节点。</param>
@@ -539,17 +547,38 @@ public static partial class GodotFocusHelper
         if (selected is not null)
         {
             selected.GrabFocus();
+            var actualOwner = selected.GetViewport()?.GuiGetFocusOwner() ?? selected;
+            if (ShouldDeactivateImeForFocusTarget(actualOwner is LineEdit or TextEdit or CodeEdit))
+            {
+                var windowId = actualOwner.GetWindow()?.GetWindowId()
+                               ?? selected.GetWindow()?.GetWindowId()
+                               ?? (int)DisplayServer.MainWindowId;
+                _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme(windowId);
+            }
+
             return true;
         }
 
         var context = viewportContext ?? fallbackRoot ?? sceneMountRoot;
+        var currentOwnerIsText = false;
+        var fallbackWindowId = (int)DisplayServer.MainWindowId;
         if (context is not null && GodotObject.IsInstanceValid(context) && context.IsInsideTree())
         {
+            fallbackWindowId = context.GetWindow()?.GetWindowId() ?? (int)DisplayServer.MainWindowId;
             var currentOwner = context.GetViewport()?.GuiGetFocusOwner();
             if (currentOwner is null || !CanReceiveFocus(currentOwner))
             {
                 context.GetViewport()?.GuiReleaseFocus();
             }
+            else
+            {
+                currentOwnerIsText = currentOwner is LineEdit or TextEdit or CodeEdit;
+            }
+        }
+
+        if (ShouldDeactivateImeForFocusTarget(currentOwnerIsText))
+        {
+            _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme(fallbackWindowId);
         }
 
         return false;

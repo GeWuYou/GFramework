@@ -703,6 +703,7 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | Constructor | `InputRebindOptions()` | — |
 | Property | `bool SingleBindingPerAction { get; init; }` | — |
 | Property | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | — |
+| Property | `Func<InputBindingDescriptor, InputBindingDescriptor, bool>? AreBindingsConflicting { get; init; }` | — |
 | Property | `Func<string, string, bool>? AreActionsMutuallyExclusive { get; init; }` | — |
 | Property | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | — |
 | Property | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | — |

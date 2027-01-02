@@ -193,6 +193,8 @@ class UiLayoutConfig:
     min_cs_scroll_inner_right_padding: int | None = None
     forbid_raw_create_tween: bool = False
     tween_facade_files: tuple[str, ...] = ()
+    forbid_raw_collapsible_clip_host: bool = False
+    collapsible_host_allowlist: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

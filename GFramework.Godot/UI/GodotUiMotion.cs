@@ -48,7 +48,7 @@ public static partial class GodotUiMotion
     /// <param name="owner">宿主节点。</param>
     /// <returns>已配置暂停与非缩放时间策略的补间实例。</returns>
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Node.CreateTween and Tween configuration APIs.")]
-    internal static Tween CreateUiTween(Node owner)
+    public static Tween CreateUiTween(Node owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
         var tween = owner.CreateTween();
@@ -353,6 +353,7 @@ public static partial class GodotUiMotion
         }
 
         var state = GetOrCreateTrackState(control);
+        RestorePendingCollapsibleLayout(control, state);
         var (targetColor, targetPosition, restoreScale) =
             state.BeginEntrance(control.Modulate, control.Position, KillTrackedTween);
         if (restoreScale is { } restingScale)
@@ -391,6 +392,7 @@ public static partial class GodotUiMotion
         Tween.EaseType ease)
     {
         var state = GetOrCreateTrackState(control);
+        RestorePendingCollapsibleLayout(control, state);
         var (targetColor, targetScale, _) = state.BeginPopupOrStagger(control.Modulate, KillTrackedTween);
         container.QueueSort();
 
@@ -439,6 +441,7 @@ public static partial class GodotUiMotion
         }
 
         var state = GetOrCreateTrackState(panel);
+        RestorePendingCollapsibleLayout(panel, state);
         var (targetColor, targetScale, restorePosition) =
             state.BeginPopupOrStagger(panel.Modulate, KillTrackedTween);
         if (restorePosition is { } restingPosition)
@@ -499,6 +502,7 @@ public static partial class GodotUiMotion
             foreach (var item in liveItems)
             {
                 var state = GetOrCreateTrackState(item);
+                RestorePendingCollapsibleLayout(item, state);
                 var (targetColor, targetScale, restorePosition) =
                     state.BeginPopupOrStagger(item.Modulate, KillTrackedTween);
                 if (restorePosition is { } restingPosition)
@@ -547,6 +551,7 @@ public static partial class GodotUiMotion
         Action<Control>? onItemRevealed)
     {
         var state = GetOrCreateTrackState(card);
+        RestorePendingCollapsibleLayout(card, state);
         var (targetColor, targetScale, restorePosition) =
             state.BeginPopupOrStagger(card.Modulate, KillTrackedTween);
         if (restorePosition is { } restingPosition)
@@ -594,6 +599,7 @@ public static partial class GodotUiMotion
         }
 
         var state = GetOrCreateTrackState(control);
+        RestorePendingCollapsibleLayout(control, state);
         var (restorePosition, restoreScale) = state.BeginPulse(baseColor, KillTrackedTween);
         if (restorePosition is { } restingPosition)
         {
@@ -650,7 +656,20 @@ public static partial class GodotUiMotion
             control.Scale = scale;
         }
 
+        RestorePendingCollapsibleLayout(control, state);
+        state.RunAndClearCollapsibleHostCleanup();
         state.Reset();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control layout property setters.")]
+    private static void RestorePendingCollapsibleLayout(Control control, GodotUiMotionTrackState state)
+    {
+        if (state.RestingCollapsibleLayout is { } collapsibleLayout)
+        {
+            control.AnchorRight = collapsibleLayout.AnchorRight;
+            control.OffsetLeft = collapsibleLayout.OffsetLeft;
+            control.OffsetRight = collapsibleLayout.OffsetRight;
+        }
     }
 
     private static GodotUiMotionTrackState GetOrCreateTrackState(Control control)

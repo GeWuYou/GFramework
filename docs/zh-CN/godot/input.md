@@ -24,6 +24,8 @@ difficulty: "intermediate"
 - 界面展示使用 `InputBindingDescriptor.DisplayName`（或使用 `GodotKeyFormatting.FormatKey` 生成紧凑键帽文本），持久化时原样保存 `InputBindingDescriptor.Code`。
 - 旧版未修饰的键盘编码仍按逻辑键码兼容读取。
 - 使用 `InputEvent.IsActionPressed(action, exactMatch: true)` 检查按键，即可准确区分裸键与组合键（例如 `R` 与 `Ctrl+R`）。
+- 使用 `GodotInputBindingStore.PhysicalKey(key, location)`、`TryGetPhysicalKey(...)` 与 `TryGetKey(...)` 可直接构造与读取纯物理键绑定。若希望保留逻辑键展示并在标准键盘布局下补充 CJK 输入法 `Keycode == Key.None` 物理键兜底，可在 `GodotInputRebindOptions` 中开启 `AppendPhysicalKeyFallbackForLogicalKeys = true`（写入时自动附加独立 `Keycode = Key.None, PhysicalKeycode = key` 兜底事件，读回时自动折叠以保持单槽位与 `ExportOverrides()` 干净；由于伴生事件直接使用逻辑键码作为物理键码，若需在 AZERTY/Dvorak 等非 QWERTY 布局上保持固定物理键位，建议改用显式 `PhysicalKey(...)` 绑定）。若项目未通过 `GodotInputBindingsSettings.ApplyAsync()` 应用绑定，请在注册默认动作并构造 `GodotInputBindingStore` 后主动调用一次 `EnsurePhysicalKeyFallbacks()`。
+- 退出文本输入弹窗或进入玩法场景时，可调用 `GodotImeKeyHelper.SanitizeGameplayInputAndFocus(context, actionsToRelease)` 统一释放 GUI 焦点、在非无头环境下关闭窗口 IME（`TryDeactivateWindowIme()`）并清空按住动作；`GodotFocusHelper.RestoreFocusOrFallback(...)` 亦会在焦点离开文本输入控件时自动关闭窗口 IME。
 - 交互式录键时可借助 `GodotKeyFormatting.IsModifierKey` 与 `GodotKeyFormatting.IsStandardSystemKey` 过滤纯修饰键或系统保留键；`GodotKeyFormatting.FormatKeyCombo` 与 `GodotKeyFormatting.FormatMouseButton` 支持组合键与鼠标按键紧凑标签；使用 `GodotImeKeyHelper` 识别中文/日文/韩文输入法合成态按键事件，避免误触快捷动作。
 - 热路径 UI 提示可使用 `GodotInputActionLabelCache` 订阅 `IInputBindingStore.BindingsChanged` 并以 O(1) 读取缓存后的主按键键帽文本；如需限制特定动作只允许键鼠或手柄绑定，可配置 `InputRebindOptions.AllowedDeviceKinds`。
 

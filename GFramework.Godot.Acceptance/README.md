@@ -8,7 +8,7 @@
 
 - **验收隔离上下文**：`GodotAcceptance`、`IAcceptanceContext` 与 `AddGodotAcceptance(...)` 解析命令行验收参数并提供隔离存储与静默设置，支持互斥参数组（`AcceptanceFlagSpec.ExclusiveGroup`）、空白参数值拒绝与非抛异常 `GodotAcceptance.TryParse(...)`。
 - **开发脚本与控制台**：`GodotDevScriptRunner` / `GodotDevScriptParser` 驱动可复现验收脚本，`GodotDebugConsoleOverlay` 提供内嵌命令面板、自动补全、受保护的视觉树/主题定制钩子与 `_ExitTree` 信号对称清理。
-- **UI 可读性审计与 4 套预设选项集**：`GodotUiReadabilityProbe`（`UiReadabilityOptions` 预设）、`UiBorderAuditProbe`（`UiBorderAuditOptions`）、`ModalTightnessAudit`（`ModalTightnessAuditOptions`）与 `FormWidthAudit`（`FormWidthAuditOptions` / `FormRowWidthMetrics`）检测越界、重叠、圆角裁剪、九宫格/空心聚焦环、模态紧致度、表单列宽对齐、行高比与对比度问题并输出结构化诊断报告。
+- **UI 可读性审计与 4 套预设选项集**：`GodotUiReadabilityProbe`（`UiReadabilityOptions` 预设）、`UiBorderAuditProbe`（`UiBorderAuditOptions`，含静止 `ClipContents` 越界审计 `CheckStationaryClipOverflow` / `InspectStationaryClipOverflow`）、`ModalTightnessAudit`（`ModalTightnessAuditOptions`）与 `FormWidthAudit`（`FormWidthAuditOptions` / `FormRowWidthMetrics`）检测越界、重叠、圆角裁剪、静止裁剪溢出、九宫格/空心聚焦环、模态紧致度、表单列宽对齐、行高比与对比度问题并输出结构化诊断报告。
 
 已包含在聚合元包 `GeWuYou.GFramework.Godot.All` 中；如仅需无头场景驱动单测，请使用 `GeWuYou.GFramework.Godot.Testing`。
 
@@ -20,7 +20,7 @@ Runtime acceptance isolation, scripted dev-command replay, UI readability auditi
 
 - **Acceptance isolation**: `GodotAcceptance`, `IAcceptanceContext`, and `AddGodotAcceptance(...)` parse CLI acceptance flags with mutually-exclusive flag groups (`AcceptanceFlagSpec.ExclusiveGroup`), blank-value rejection, non-throwing `GodotAcceptance.TryParse(...)`, and isolated storage/audio helpers.
 - **Dev scripts & console**: `GodotDevScriptRunner` / `GodotDevScriptParser` execute repeatable verification scripts, and `GodotDebugConsoleOverlay` provides an interactive slash-command panel with protected visual-tree/theme hooks and symmetric `_ExitTree` signal cleanup.
-- **UI readability audit & 4 preset option suites**: `GodotUiReadabilityProbe` (`UiReadabilityOptions` presets), `UiBorderAuditProbe` (`UiBorderAuditOptions`), `ModalTightnessAudit` (`ModalTightnessAuditOptions`), and `FormWidthAudit` (`FormWidthAuditOptions` / `FormRowWidthMetrics`) detect overflow, overlap, corner-radius clipping, 9-slice/hollow focus rings, modal tightness, form column drift, line-height ratio, and contrast defects with structured diagnostics.
+- **UI readability audit & 4 preset option suites**: `GodotUiReadabilityProbe` (`UiReadabilityOptions` presets), `UiBorderAuditProbe` (`UiBorderAuditOptions`, including stationary `ClipContents` overflow auditing via `CheckStationaryClipOverflow` / `InspectStationaryClipOverflow`), `ModalTightnessAudit` (`ModalTightnessAuditOptions`), and `FormWidthAudit` (`FormWidthAuditOptions` / `FormRowWidthMetrics`) detect overflow, overlap, corner-radius clipping, stationary clip overflow, 9-slice/hollow focus rings, modal tightness, form column drift, line-height ratio, and contrast defects with structured diagnostics.
 
 Included in `GeWuYou.GFramework.Godot.All`; for unit-test headless scene stepping, see `GeWuYou.GFramework.Godot.Testing`.
 

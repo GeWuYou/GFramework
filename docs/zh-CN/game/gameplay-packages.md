@@ -109,6 +109,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 - **`EmbeddedRules`**：通过 `ReadBytes` 与零反射 NativeAOT `ReadJson<T>(..., JsonTypeInfo<T>)` 读取程序集内嵌规则资源。
 - **`FrameBudgetOptions` / `FrameBudgetGovernor`**：通过 `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按 30/60/120/144 Hz 屏幕自动推导帧预算降级与恢复阈值。
+- **`ZoomLodEvaluator` / `ZoomLodOptions` / `ZoomLodSnapshot`**：位于 `GFramework.Gameplay.Common.Display`，提供跨分辨率（720p/1080p/1440p/4K）归一化的四档滞回二维缩放 LOD 求值（`Close` / `Medium` / `Far` / `Strategic`），支持 `Auto` / `HighDetail` / `Performance` 偏好偏移与 `FrameBudgetGovernor.CurrentTier > 0` 帧率压力联动；在 Godot 侧可搭配 `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx(viewport)` 自动折算拉伸视口、独立 `SubViewport` 与无头哑渲染器高度。
 - **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，支持自定义数值函数（`BoundedExpressionFunctionResolver`）、字符串字面量参数函数（`BoundedExpressionStringFunctionResolver`）与静态语法预算校验 `TryValidate(expression, out error)`，防止畸形模组公式打爆栈或 CPU。
 - **`SlashCommandRegistry`**：斜杠命令解析与自动补全注册表，支持隐藏命令（`IsHidden`）与参数补全（`ArgumentCompleter`）。
 
@@ -221,7 +222,7 @@ int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 
 做战棋、塔防、生存建造或大群割草游戏时，每帧分配一堆列表和坐标对象会让 GC 卡成幻灯片。`GFramework.Gameplay.Grid` 面向热路径设计了一套零稳态分配的网格基建：
 
-- **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`Zero`、`CardinalDirections`、`AllDirections`、`Center`、`+`/`-`、`EuclideanTo`、`NormalizeCardinal`/`NormalizeOctant` 与零分配 `WriteNeighbors`）、多格占地（`IsMultiTile`、`GetOrigin`、`ClosestEdgePoint`、`DistanceBetween`、连续几何重叠分离）与预计算圆盘行跨度。
+- **`GridPoint` / `GridFootprint` / `QuantizedGridCullWindow` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`Zero`、`CardinalDirections`、`AllDirections`、`Center`、`+`/`-`、`EuclideanTo`、`NormalizeCardinal`/`NormalizeOctant` 与零分配 `WriteNeighbors`）、多格占地（`IsMultiTile`、`GetOrigin`、`ClosestEdgePoint`、`DistanceBetween`、连续几何重叠分离）、分块对齐带滞回余量的视口裁剪窗口 `QuantizedGridCullWindow`（平滑平移/缩放期间稳定缓存 `GridRect`，避免逐像素重建静态批次）与预计算圆盘行跨度。
 - **`BoundedSpatialGrid<TItem>` 与 `UniformSpatialHashGrid<TItem>`**：固定 `[0..Width) × [0..Height)` 边界网格首选零哈希碰撞的 `BoundedSpatialGrid<TItem>`（值类型 `QueryCell` 枚举器 + 零闭包 `QueryRect<TState>`/`QueryRadius<TState>`）；无界连续世界使用 `UniformSpatialHashGrid<TItem>`，提供 `O(1)` 代际清空、单格确定性 FIFO 顺序及零闭包 `Action<TItem, TState>` / `Span<TItem>` 查询。
 - **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（含精确浮点半径 `RevealFieldOfView(GridPoint, float, ...)` 与连续圆心 `RevealCircle(float cx, float cy, float radius)`）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`；需要仅揭示已探索区域而不赋予实时视野（或检测首次探索）时，可直接调用零分配的 `TryMarkVisible`、`MarkExplored`、`RevealExploredRect` 与整数/浮点 `RevealExploredCircle`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
 - **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 暴露只读 `Distances` 切片视图，支持可选 8 向邻域传播与防穿角（默认保持 4 向兼容）、中心差分方向烘焙及加权增量流场松弛。

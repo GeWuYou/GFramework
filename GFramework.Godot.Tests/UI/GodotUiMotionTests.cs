@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.CompilerServices;
+using GFramework.Godot.Typography;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -395,6 +396,218 @@ public sealed class GodotUiMotionTests
             Assert.That(revealInitialized, Is.False);
             Assert.That(reverseMinY, Is.EqualTo(64f));
             Assert.That(reverseStart, Is.EqualTo(64f));
+        });
+    }
+
+    /// <summary>
+    ///     验证折叠动效在中途反向切换时只捕获一次原始水平布局，且立即落位会复原水平布局并关闭静止裁剪，
+    ///     正常播放补间期间则先开启裁剪掩码。
+    /// </summary>
+    [Test]
+    public void CollapsibleLayoutSnapshotAndClipToggle_Should_PreserveOriginalAnchorsAndReleaseStaticClip()
+    {
+        var state = new GodotUiMotionTrackState();
+        var originalLayout = new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 1f, OffsetLeft: 4f, OffsetRight: -4f);
+        var clobberedLayout = new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 0f, OffsetLeft: 0f, OffsetRight: 0f);
+        var (_, _, firstLayout) = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null);
+        state.AttachActive(new object());
+        var (_, _, reversedLayout) = state.BeginCollapsible(new Color(1f, 1f, 1f, 0.4f), clobberedLayout, cancelActive: null);
+
+        var clipHistory = new List<bool>();
+        var restoredCount = 0;
+        var snappedAnimated = GodotUiMotion.ExecuteCollapsibleTransition(
+            expand: true, reducedMotion: true, globalReducedMotion: false, ownerReady: true,
+            readWasHidden: () => true, readCustomMinY: () => 0f, readSizeY: () => 0f, prepareContent: () => 120f,
+            writeCustomMinY: _ => { }, setClipContents: clipHistory.Add, restoreContentLayout: () => restoredCount++,
+            initializeHiddenReveal: () => { }, snapState: () => { },
+            startExpandTween: (_, _) => Assert.Fail("减少动态模式不应启动补间。"),
+            startCollapseTween: _ => Assert.Fail("展开不应启动收起补间。"),
+            onSnapped: () => { });
+
+        var tweenClipHistory = new List<bool>();
+        var tweenAnimated = GodotUiMotion.ExecuteCollapsibleTransition(
+            expand: true, reducedMotion: false, globalReducedMotion: false, ownerReady: true,
+            readWasHidden: () => true, readCustomMinY: () => 0f, readSizeY: () => 0f, prepareContent: () => 140f,
+            writeCustomMinY: _ => { }, setClipContents: tweenClipHistory.Add,
+            restoreContentLayout: () => Assert.Fail("补间启动阶段不应提前恢复布局。"),
+            initializeHiddenReveal: () => { }, snapState: () => Assert.Fail("动画模式不应直接落位。"),
+            startExpandTween: (_, _) => { }, startCollapseTween: _ => Assert.Fail("展开不应启动收起补间。"),
+            onSnapped: () => Assert.Fail("动画模式不应触发落位回调。"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstLayout, Is.EqualTo(originalLayout));
+            Assert.That(reversedLayout, Is.EqualTo(originalLayout));
+            Assert.That(state.RestingCollapsibleLayout, Is.EqualTo(originalLayout));
+            Assert.That(snappedAnimated, Is.False);
+            Assert.That(restoredCount, Is.EqualTo(1));
+            Assert.That(clipHistory, Is.EqualTo((bool[])[false]));
+            Assert.That(tweenAnimated, Is.True);
+            Assert.That(tweenClipHistory, Is.EqualTo((bool[])[true]));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotCollapsibleContainer" /> 纯托管最小高度、子控件矩形、起势高度与动画门控逻辑。
+    /// </summary>
+    [Test]
+    public void GodotCollapsibleContainer_PureLayoutHelpers_Should_ComputeDeterministicGeometry()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: false, isVisible: true, contentVisible: true, isExpanded: true, -1f, 80f), Is.Zero);
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: true, isVisible: false, contentVisible: true, isExpanded: true, -1f, 80f), Is.Zero);
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: true, isVisible: true, contentVisible: true, isExpanded: false, -1f, 80f), Is.Zero);
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: true, isVisible: true, contentVisible: true, isExpanded: true, 42f, 80f), Is.EqualTo(42f));
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: true, isVisible: true, contentVisible: true, isExpanded: true, -1f, 80f), Is.EqualTo(80f));
+            Assert.That(GodotCollapsibleContainer.ResolveMinimumHeight(hasContent: true, isVisible: true, contentVisible: true, isExpanded: true, -1f, 0f), Is.EqualTo(1f));
+
+            Assert.That(GodotCollapsibleContainer.ResolveChildFitRect(260f, 120f, animatedHeight: -1f, animatedOffsetY: -8f), Is.EqualTo(new Rect2(0f, 0f, 260f, 120f)));
+            Assert.That(GodotCollapsibleContainer.ResolveChildFitRect(260f, 120f, animatedHeight: 40f, animatedOffsetY: -6f), Is.EqualTo(new Rect2(0f, -6f, 260f, 120f)));
+
+            Assert.That(GodotCollapsibleContainer.ResolveExpandOrCollapseStartHeight(isVisible: false, 50f, 120f, 100f), Is.Zero);
+            Assert.That(GodotCollapsibleContainer.ResolveExpandOrCollapseStartHeight(isVisible: true, 48f, 120f, 100f), Is.EqualTo(48f));
+            Assert.That(GodotCollapsibleContainer.ResolveExpandOrCollapseStartHeight(isVisible: true, -1f, 120f, 100f), Is.EqualTo(120f));
+            Assert.That(GodotCollapsibleContainer.ResolveExpandOrCollapseStartHeight(isVisible: true, -1f, 0f, 100f), Is.EqualTo(100f));
+
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: false, isInsideTree: true, 0f, 100f), Is.True);
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: false, reducedMotion: false, globalReducedMotion: false, isInsideTree: true, 0f, 100f), Is.False);
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: true, globalReducedMotion: false, isInsideTree: true, 0f, 100f), Is.False);
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: true, isInsideTree: true, 0f, 100f), Is.False);
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: false, isInsideTree: false, 0f, 100f), Is.False);
+            Assert.That(GodotCollapsibleContainer.ShouldAnimateTransition(animate: true, reducedMotion: false, globalReducedMotion: false, isInsideTree: true, 100f, 100.5f), Is.False);
+
+            var restingTint = new Color(0.9f, 0.95f, 1f, 0.85f);
+            var settledCollapsed = GodotCollapsibleContainer.ResolveSettledVisualState(isExpanded: false, restingTint);
+            var settledExpanded = GodotCollapsibleContainer.ResolveSettledVisualState(isExpanded: true, restingTint);
+            Assert.That(settledCollapsed, Is.EqualTo((false, false, restingTint)));
+            Assert.That(settledExpanded, Is.EqualTo((true, true, restingTint)));
+        });
+    }
+
+    /// <summary>
+    ///     验证折叠动效在取消或被其他动效/新折叠宿主替换时会执行旧宿主 <c>ClipContents</c> 清理回调，
+    ///     而在正常完成（<see cref="GodotUiMotionTrackState.CompleteIfCurrent(object)" /> / <see cref="GodotUiMotionTrackState.Reset" />）时不重复触发清理。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_CollapsibleHostCleanup_Should_RunOnCancelOrReplacementAndClearOnNormalCompletion()
+    {
+        var state = new GodotUiMotionTrackState();
+        var originalLayout = new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 1f, OffsetLeft: 2f, OffsetRight: -2f);
+        var hostACleanups = 0;
+        var hostBCleanups = 0;
+
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => hostACleanups++);
+        state.AttachActive(new object());
+
+        // 中途取消应释放宿主 A 裁剪且幂等（二次调用不重复触发）。
+        state.RunAndClearCollapsibleHostCleanup();
+        state.RunAndClearCollapsibleHostCleanup();
+
+        // 重新启动后被另一个宿主替换应先释放宿主 A，并保留原始水平布局快照；随后被入场动效替换应释放宿主 B。
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => hostACleanups++);
+        state.AttachActive(new object());
+        var (_, _, preservedLayout) = state.BeginCollapsible(
+            new Color(1f, 1f, 1f, 0.5f),
+            new GodotUiMotionTrackState.CollapsibleLayoutSnapshot(AnchorRight: 0f, OffsetLeft: 0f, OffsetRight: 0f),
+            cancelActive: null,
+            () => hostBCleanups++);
+        state.AttachActive(new object());
+        _ = state.BeginEntrance(Colors.White, Vector2.Zero, cancelActive: null);
+
+        // 正常完成应清空清理回调而不重复调用。
+        var completedCleanups = 0;
+        var completionToken = new object();
+        _ = state.BeginCollapsible(Colors.White, originalLayout, cancelActive: null, () => completedCleanups++);
+        state.AttachActive(completionToken);
+        state.CompleteIfCurrent(completionToken);
+        state.RunAndClearCollapsibleHostCleanup();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostACleanups, Is.EqualTo(2));
+            Assert.That(hostBCleanups, Is.EqualTo(1));
+            Assert.That(preservedLayout, Is.EqualTo(originalLayout));
+            Assert.That(completedCleanups, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotTextScaleCoordinator.GlobalScaleFactorChanged" /> 仅在缩放系数实际变更时触发，并随协调器档位切换联动广播。
+    /// </summary>
+    [Test]
+    public void GodotTextScaleCoordinator_GlobalScaleFactorChanged_Should_FireOnlyOnRealChange()
+    {
+        var previousScale = GodotTextScaleCoordinator.GlobalScaleFactor;
+        var notifications = 0;
+        void OnScaleChanged(object? sender, EventArgs e) => notifications++;
+
+        GodotTextScaleCoordinator.GlobalScaleFactorChanged += OnScaleChanged;
+        try
+        {
+            GodotTextScaleCoordinator.SetGlobalScaleFactor(1.0f, applyToControls: false);
+            notifications = 0;
+
+            GodotTextScaleCoordinator.SetGlobalScaleFactor(1.0f, applyToControls: false);
+            Assert.That(notifications, Is.Zero);
+
+            GodotTextScaleCoordinator.SetGlobalScaleFactor(1.25f, applyToControls: false);
+            Assert.That(notifications, Is.EqualTo(1));
+
+            using var coordinator = GodotTextScaleCoordinator.CreateDefault();
+            coordinator.SetPreset(GodotTextScalePreset.ExtraLarge, applyToSceneTree: false);
+            Assert.That(notifications, Is.EqualTo(2));
+        }
+        finally
+        {
+            GodotTextScaleCoordinator.GlobalScaleFactorChanged -= OnScaleChanged;
+            GodotTextScaleCoordinator.SetGlobalScaleFactor(previousScale, applyToControls: false);
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx" /> 正确区分独立 <see cref="SubViewport" />、
+    ///     无头哑渲染器与不同物理窗口拉伸倍率（720p/1080p/1440p/4K）。
+    /// </summary>
+    [Test]
+    public void GodotUiLayoutMeasure_ComputeEffectiveViewportHeightPx_Should_NormalizeStretchSubViewportAndHeadless()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(512f, 2160, isSubViewport: true, isHeadless: false), Is.EqualTo(512f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 64, isSubViewport: false, isHeadless: true), Is.EqualTo(1080f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 64, isSubViewport: false, isHeadless: false), Is.EqualTo(1080f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 720, isSubViewport: false, isHeadless: false), Is.EqualTo(720f).Within(0.01f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 1080, isSubViewport: false, isHeadless: false), Is.EqualTo(1080f).Within(0.01f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 1440, isSubViewport: false, isHeadless: false), Is.EqualTo(1440f).Within(0.01f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 2160, isSubViewport: false, isHeadless: false), Is.EqualTo(2160f).Within(0.01f));
+            Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 4320, isSubViewport: false, isHeadless: false), Is.EqualTo(3240f).Within(0.01f));
+
+            // 1920x1080 逻辑视口在 1600x1200 物理窗口下：Keep 黑边模式按宽度 0.8333 缩放 -> 900f；KeepHeight 保持 1200f。
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.Keep,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(900f).Within(0.01f));
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.KeepHeight,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(1200f).Within(0.01f));
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.KeepWidth,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(900f).Within(0.01f));
         });
     }
 
