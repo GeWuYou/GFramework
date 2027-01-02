@@ -20,10 +20,12 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
         /// <summary>为作用域内缺少伴生纯物理键兜底事件的逻辑键动作非破坏性地补齐物理键事件（跳过已被其他互斥动作显式占用的物理键）。</summary>
         /// <param name="allowedActions">可选允许补齐的动作白名单；为空时覆盖全部动作。</param>
         /// <param name="areActionsMutuallyExclusive">可选动作互斥判定谓词；为空时默认所有动作两两互斥。</param>
+        /// <param name="actionFilter">可选附加动作作用域过滤谓词（例如来自受作用域保护的设置应用器）；返回 <see langword="false" /> 的动作不补齐。</param>
         /// <returns>本次实际补充了至少一条物理键兜底事件的动作数量。</returns>
         int EnsurePhysicalKeyFallbacks(
             IReadOnlyCollection<string>? allowedActions,
-            Func<string, string, bool>? areActionsMutuallyExclusive = null);
+            Func<string, string, bool>? areActionsMutuallyExclusive = null,
+            Func<string, bool>? actionFilter = null);
     }
     /// <summary>
     ///     封装 Godot <see cref="InputMap" /> 底层操作的内部适配契约，便于在无原生引擎环境下验证非破坏性替换、死区与默认快照恢复语义。
@@ -254,8 +256,9 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
     /// <inheritdoc />
     public int EnsurePhysicalKeyFallbacks(
         IReadOnlyCollection<string>? allowedActions,
-        Func<string, string, bool>? areActionsMutuallyExclusive = null) =>
-        _fallbackCore?.EnsurePhysicalKeyFallbacks(allowedActions, areActionsMutuallyExclusive) ?? 0;
+        Func<string, string, bool>? areActionsMutuallyExclusive = null,
+        Func<string, bool>? actionFilter = null) =>
+        _fallbackCore?.EnsurePhysicalKeyFallbacks(allowedActions, areActionsMutuallyExclusive, actionFilter) ?? 0;
 
     private sealed class GodotInputMapBackendCore<TEvent> : IGodotInputMapBackend, IPhysicalKeyFallbackBackend
     {
@@ -352,7 +355,8 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
         /// <inheritdoc />
         public int EnsurePhysicalKeyFallbacks(
             IReadOnlyCollection<string>? allowedActions,
-            Func<string, string, bool>? areActionsMutuallyExclusive = null)
+            Func<string, string, bool>? areActionsMutuallyExclusive = null,
+            Func<string, bool>? actionFilter = null)
         {
             if (!_appendPhysicalKeyFallback)
             {
@@ -368,7 +372,8 @@ internal sealed class GodotInputMapBackend : IGodotInputMapBackend, GodotInputMa
             for (var i = 0; i < allActions.Count; i++)
             {
                 var actionName = allActions[i];
-                if (allowedSet is not null && !allowedSet.Contains(actionName))
+                if ((allowedSet is not null && !allowedSet.Contains(actionName)) ||
+                    (actionFilter is not null && !actionFilter(actionName)))
                 {
                     continue;
                 }

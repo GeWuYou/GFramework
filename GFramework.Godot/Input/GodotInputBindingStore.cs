@@ -544,10 +544,21 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     ///     为作用域内尚未经重绑改写且缺少伴生纯物理键事件的默认逻辑键动作非破坏性地补齐兜底事件（不触发 <see cref="BindingsChanged" />）。
     /// </summary>
     /// <returns>本次实际补齐了伴生纯物理键事件的动作数量；未启用兜底模式或全部动作已齐全时返回 <c>0</c>。</returns>
-    public int EnsurePhysicalKeyFallbacks()
+    public int EnsurePhysicalKeyFallbacks() =>
+        EnsurePhysicalKeyFallbacks(actionFilter: null);
+
+    /// <summary>
+    ///     按附加作用域过滤器（与存储自身 <see cref="InputRebindOptions.AllowedActions" /> 取交集）补齐默认逻辑键的伴生纯物理键兜底事件。
+    /// </summary>
+    /// <param name="actionFilter">可选附加动作过滤谓词（例如来自 <see cref="ScopedInputBindingsApplicator.IsActionInScope" />）。</param>
+    /// <returns>本次实际补齐了伴生纯物理键事件的动作数量。</returns>
+    internal int EnsurePhysicalKeyFallbacks(Func<string, bool>? actionFilter)
     {
         return _backend is GodotInputMapBackend.IPhysicalKeyFallbackBackend fallbackBackend
-            ? fallbackBackend.EnsurePhysicalKeyFallbacks(_options?.AllowedActions, _options?.AreActionsMutuallyExclusive)
+            ? fallbackBackend.EnsurePhysicalKeyFallbacks(
+                _options?.AllowedActions,
+                _options?.AreActionsMutuallyExclusive,
+                actionFilter)
             : 0;
     }
 

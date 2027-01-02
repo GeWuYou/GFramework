@@ -201,11 +201,20 @@ public static partial class UiBorderAuditProbe
             return;
         }
 
-        if (node is Control ctrl)
+        if (node is CanvasLayer or Window or SubViewport)
+        {
+            activeClip = null;
+        }
+        else if (node is Control ctrl)
         {
             if (!ctrl.IsVisibleInTree())
             {
                 return;
+            }
+
+            if (ctrl.TopLevel)
+            {
+                activeClip = null;
             }
 
             var ctrlPath = GodotUiReadabilityProbe.GetControlNodePath(ctrl);

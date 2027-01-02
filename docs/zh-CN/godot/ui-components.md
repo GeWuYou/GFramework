@@ -293,11 +293,11 @@ public static class TypographyAtlasSetup
 - `AnimatePopup(panel, reducedMotion)`：弹窗居中微缩放弹出。
 - `StaggerReveal(items, reducedMotion)`：列表或卡组交错揭示。
 - `PulseHighlight(control, flashColor, baseColor, reducedMotion)`：数值变动高亮闪烁。
-- `CreateUiTween(owner)`：公开工厂方法，自动启用 `TweenPauseMode.Process` 与 `SetIgnoreTimeScale(true)`，确保自定义容器在暂停与慢动作期间动效不冻结。
+- `CreateUiTween(owner)`：公开底层工厂方法，自动启用 `TweenPauseMode.Process` 与 `SetIgnoreTimeScale(true)`，确保自定义容器在暂停与慢动作期间动效不冻结（该方法**不会**自动检查 `GlobalReducedMotion`，自定义动效调用方需自行判断 `GodotUiMotion.GlobalReducedMotion`）。
 - `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`：折叠面板弹性展开/收起；过渡期间临时开启 `ClipContents`，完成或取消后自动恢复原始 `AnchorRight`/偏移并释放静止裁剪。新控件建议优先使用原生容器 **`GodotCollapsibleContainer`**。
 - `CancelAndRestore(control)`：随时中止在途补间并干净还原初始位置、缩放、水平布局与透明度。
 
-当 `reducedMotion` 或进程级开关 **`GodotUiMotion.GlobalReducedMotion`**（由 `GodotAccessibilitySettings` 自动同步）为 `true` 时，所有入口都不创建任何 `Tween`，直接把控件落位到清晰可见的终态——既照顾晕动敏感玩家，也让自动化冒烟测试零抖动。
+当 `reducedMotion` 或进程级开关 **`GodotUiMotion.GlobalReducedMotion`**（由 `GodotAccessibilitySettings` 自动同步）为 `true` 时，所有高层动效入口（`AnimateEntrance`、`AnimatePopup`、`StaggerReveal`、`PulseHighlight`、`AnimateCollapsible`）都不创建任何 `Tween`，直接把控件落位到清晰可见的终态——既照顾晕动敏感玩家，也让自动化冒烟测试零抖动。
 
 ### 按钮缩放与材质反馈（`GodotButtonFeedback`） {#button-feedback}
 

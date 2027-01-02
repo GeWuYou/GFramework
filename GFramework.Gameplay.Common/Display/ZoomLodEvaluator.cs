@@ -12,9 +12,6 @@ namespace GFramework.Gameplay.Common.Display;
 /// </summary>
 public static class ZoomLodEvaluator
 {
-    private const float MinThresholdFloor = 0.05f;
-    private const float MinThresholdGap = 0.02f;
-
     /// <summary>
     ///     将实际相机缩放倍率按等效视口高度归一化至基准分辨率高度（纯托管数学辅助）。
     /// </summary>
@@ -27,7 +24,7 @@ public static class ZoomLodEvaluator
         float effectiveViewportHeightPx,
         float referenceViewportHeightPx = 1080f)
     {
-        var safeZoom = float.IsFinite(actualCameraZoom) && actualCameraZoom > 0.0001f ? actualCameraZoom : 1f;
+        var safeZoom = float.IsFinite(actualCameraZoom) && actualCameraZoom > 0f ? actualCameraZoom : 1f;
         var safeRef = float.IsFinite(referenceViewportHeightPx) && referenceViewportHeightPx > 1f ? referenceViewportHeightPx : 1080f;
         var safeHeight = float.IsFinite(effectiveViewportHeightPx) && effectiveViewportHeightPx > 1f ? effectiveViewportHeightPx : safeRef;
         return safeZoom * (safeHeight / safeRef);
@@ -62,7 +59,7 @@ public static class ZoomLodEvaluator
 
         var safeMode = Enum.IsDefined(mode) ? mode : ZoomLodMode.Auto;
         var safePrevious = Enum.IsDefined(previousTier) ? previousTier : ZoomLodTier.Close;
-        var safeZoom = float.IsFinite(actualCameraZoom) && actualCameraZoom > 0.0001f ? actualCameraZoom : 1f;
+        var safeZoom = float.IsFinite(actualCameraZoom) && actualCameraZoom > 0f ? actualCameraZoom : 1f;
         var safeUnit = float.IsFinite(unitWorldPx) && unitWorldPx > 0f ? unitWorldPx : 0f;
         var safeHeight = float.IsFinite(effectiveViewportHeightPx) && effectiveViewportHeightPx > 1f
             ? effectiveViewportHeightPx
@@ -98,9 +95,11 @@ public static class ZoomLodEvaluator
 
     private static (float T01, float T12, float T23) ResolveOrderedThresholds(ZoomLodOptions options, float bias)
     {
-        var t23 = MathF.Max(MinThresholdFloor, options.FarToStrategicThreshold + bias);
-        var t12 = MathF.Max(t23 + MinThresholdGap, options.MediumToFarThreshold + bias);
-        var t01 = MathF.Max(t12 + MinThresholdGap, options.CloseToMediumThreshold + bias);
+        var t23 = MathF.Max(float.Epsilon, options.FarToStrategicThreshold + bias);
+        var rawT12 = options.MediumToFarThreshold + bias;
+        var rawT01 = options.CloseToMediumThreshold + bias;
+        var t12 = rawT12 > t23 ? rawT12 : MathF.BitIncrement(t23);
+        var t01 = rawT01 > t12 ? rawT01 : MathF.BitIncrement(t12);
         return (t01, t12, t23);
     }
 

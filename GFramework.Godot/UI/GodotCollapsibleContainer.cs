@@ -193,7 +193,9 @@ public partial class GodotCollapsibleContainer : Container
         Color restingModulate) =>
         (isExpanded, isExpanded, restingModulate);
 
-    /// <summary>挂载唯一子内容控件并初始化静默展开/折叠状态。</summary>
+    /// <summary>
+    ///     挂载唯一子内容控件并初始化静默展开/折叠状态；若先前已挂载其他内容子节点会先将其从本容器分离（调用方保留旧节点释放权）。
+    /// </summary>
     /// <param name="content">待承载的内容控件。</param>
     /// <param name="initiallyExpanded">初始是否展开（默认 <see langword="true" />）。</param>
     /// <exception cref="ArgumentNullException"><paramref name="content" /> 为 <see langword="null" /> 时抛出。</exception>
@@ -203,6 +205,15 @@ public partial class GodotCollapsibleContainer : Container
         ArgumentNullException.ThrowIfNull(content);
         UnbindContentSignal();
         KillActiveTween();
+        var previous = _content;
+        if (previous is not null &&
+            !ReferenceEquals(previous, content) &&
+            GodotObject.IsInstanceValid(previous) &&
+            previous.GetParent() == this)
+        {
+            RemoveChild(previous);
+        }
+
         _content = content;
         _restingModulate = GodotUiMotion.ComputeRestingModulate(content.Modulate);
         _hasRestingModulate = true;
@@ -333,7 +344,7 @@ public partial class GodotCollapsibleContainer : Container
     {
         base._EnterTree();
         BindContentSignal();
-        if (_expanded && _content is not null && GodotObject.IsInstanceValid(_content))
+        if (_expanded && Visible && _content is not null && GodotObject.IsInstanceValid(_content) && _content.Visible)
         {
             _contentDirty = true;
             UpdateMinimumSize();
@@ -373,18 +384,19 @@ public partial class GodotCollapsibleContainer : Container
         _animatedOffsetY = 0f;
         ClipContents = false;
 
-        var (hostVisible, contentVisible, contentModulate) = ResolveSettledVisualState(
-            _expanded,
-            _hasRestingModulate ? _restingModulate : Colors.White);
-        Visible = hostVisible;
-        if (_content is not null && GodotObject.IsInstanceValid(_content))
-        {
-            _content.Visible = contentVisible;
-            _content.Modulate = contentModulate;
-        }
-
+        // 仅在补间中途退树时落位目标可见性与静止透明度；静止态常规移除/重挂保留调用方自定义状态。
         if (wasAnimating)
         {
+            var (hostVisible, contentVisible, contentModulate) = ResolveSettledVisualState(
+                _expanded,
+                _hasRestingModulate ? _restingModulate : Colors.White);
+            Visible = hostVisible;
+            if (_content is not null && GodotObject.IsInstanceValid(_content))
+            {
+                _content.Visible = contentVisible;
+                _content.Modulate = contentModulate;
+            }
+
             _contentDirty = true;
             _lastSortedWidth = 0f;
             UpdateMinimumSize();
@@ -466,7 +478,7 @@ public partial class GodotCollapsibleContainer : Container
         UpdateMinimumSize();
         QueueSort();
 
-        var startOffsetY = expanded ? _animatedOffsetY : 0f;
+        var startOffsetY = _animatedOffsetY;
         var targetOffsetY = expanded ? 0f : slideOffsetY;
         _tween = ConfigureTransitionTween(
             content,

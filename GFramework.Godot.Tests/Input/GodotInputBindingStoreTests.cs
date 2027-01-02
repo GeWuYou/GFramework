@@ -813,6 +813,53 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotInputBindingsSettings.ApplyAsync" /> 在启用 <see cref="ScopedInputBindingsApplicatorOptions" /> 且
+    ///     存储自身 <c>AllowedActions == null</c> 时遵守应用器作用域（保护 <c>ui_*</c> 不被补齐），
+    ///     同时验证多槽位模式下从逻辑键切换为显式物理键时不会残留被折叠的旧逻辑键。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task ScopedSettingsApplyAndMultiSlotPhysicalRebind_Should_PreserveScopeAndPhysicalIdentity()
+    {
+        var nativeMap = new FakeNativeInputMap();
+        var logicalF5 = GodotInputBindingStore.LogicalKey(Key.F5);
+        var logicalEnter = GodotInputBindingStore.LogicalKey(Key.Enter);
+        var logicalQ = GodotInputBindingStore.LogicalKey(Key.Q);
+        var physicalQ = GodotInputBindingStore.PhysicalKey(Key.Q);
+
+        nativeMap.SeedAction("quick_save", 0.2f, [new FakeNativeEvent(logicalF5, "log-f5")]);
+        nativeMap.SeedAction("ui_accept", 0.2f, [new FakeNativeEvent(logicalEnter, "log-enter")]);
+        nativeMap.SeedAction("cast_skill", 0.2f, [new FakeNativeEvent(logicalQ, "log-q"), new FakeNativeEvent(physicalQ, "phys-q")]);
+
+        var options = new GodotInputRebindOptions
+        {
+            AllowedActions = null,
+            SingleBindingPerAction = false,
+            AppendPhysicalKeyFallbackForLogicalKeys = true,
+        };
+        var store = new GodotInputBindingStore(GodotInputMapBackend.CreateForTesting(nativeMap, appendPhysicalKeyFallback: true), options);
+        var serializer = GodotTestsJsonContext.CreateSerializer();
+        var repository = new UnifiedSettingsDataRepository(
+            new InMemoryStorage(serializer),
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+        var model = new SettingsModel<UnifiedSettingsDataRepository>(new DefaultSettingsLocationProvider(), repository);
+        var settings = new GodotInputBindingsSettings(model, store, new ScopedInputBindingsApplicatorOptions());
+
+        await settings.ApplyAsync().ConfigureAwait(false);
+        var switchToPhysical = store.TrySetPrimaryBinding("cast_skill", physicalQ);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nativeMap.ActionGetEvents("quick_save").Select(static e => e.CodecBinding?.Code), Does.Contain(GodotInputBindingStore.PhysicalKey(Key.F5).Code));
+            Assert.That(nativeMap.ActionGetEvents("ui_accept").Select(static e => e.CodecBinding?.Code), Is.EqualTo((string?[])[logicalEnter.Code]));
+            Assert.That(switchToPhysical.Changed, Is.True);
+            Assert.That(store.GetBindings("cast_skill").Bindings.Select(static b => b.Code), Is.EqualTo((string[])[physicalQ.Code]));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="GodotInputBindingsSettings.ApplyAsync" /> 在覆盖表为空时也能通过
     ///     <see cref="GodotInputBindingStore.EnsurePhysicalKeyFallbacks" /> 为默认逻辑键补齐物理键兜底，
     ///     并验证 <see cref="GodotImeKeyHelper.ShouldDeactivateWindowIme" /> 与 <see cref="GodotFocusHelper.ShouldDeactivateImeForFocusTarget" />。

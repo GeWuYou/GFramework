@@ -97,7 +97,8 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
 
         if (_bindingStore is GodotInputBindingStore { RebindOptions: GodotInputRebindOptions { AppendPhysicalKeyFallbackForLogicalKeys: true } } godotStore)
         {
-            _ = godotStore.EnsurePhysicalKeyFallbacks();
+            _ = godotStore.EnsurePhysicalKeyFallbacks(
+                _scopedApplicator is null ? null : _scopedApplicator.IsActionInScope);
         }
 
         return Task.CompletedTask;

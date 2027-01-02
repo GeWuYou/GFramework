@@ -582,6 +582,32 @@ public sealed class GodotUiMotionTests
             Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 1440, isSubViewport: false, isHeadless: false), Is.EqualTo(1440f).Within(0.01f));
             Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 2160, isSubViewport: false, isHeadless: false), Is.EqualTo(2160f).Within(0.01f));
             Assert.That(GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(1080f, 4320, isSubViewport: false, isHeadless: false), Is.EqualTo(3240f).Within(0.01f));
+
+            // 1920x1080 逻辑视口在 1600x1200 物理窗口下：Keep 黑边模式按宽度 0.8333 缩放 -> 900f；KeepHeight 保持 1200f。
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.Keep,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(900f).Within(0.01f));
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.KeepHeight,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(1200f).Within(0.01f));
+            Assert.That(
+                GodotUiLayoutMeasure.ComputeEffectiveViewportHeightPx(
+                    new Vector2(1920f, 1080f),
+                    new Vector2I(1600, 1200),
+                    Window.ContentScaleAspectEnum.KeepWidth,
+                    isSubViewport: false,
+                    isHeadless: false),
+                Is.EqualTo(900f).Within(0.01f));
         });
     }
 

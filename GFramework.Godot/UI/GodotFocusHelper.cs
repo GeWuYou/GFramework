@@ -547,9 +547,13 @@ public static partial class GodotFocusHelper
         if (selected is not null)
         {
             selected.GrabFocus();
-            if (ShouldDeactivateImeForFocusTarget(selected is LineEdit or TextEdit or CodeEdit))
+            var actualOwner = selected.GetViewport()?.GuiGetFocusOwner() ?? selected;
+            if (ShouldDeactivateImeForFocusTarget(actualOwner is LineEdit or TextEdit or CodeEdit))
             {
-                _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme();
+                var windowId = actualOwner.GetWindow()?.GetWindowId()
+                               ?? selected.GetWindow()?.GetWindowId()
+                               ?? (int)DisplayServer.MainWindowId;
+                _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme(windowId);
             }
 
             return true;
@@ -557,8 +561,10 @@ public static partial class GodotFocusHelper
 
         var context = viewportContext ?? fallbackRoot ?? sceneMountRoot;
         var currentOwnerIsText = false;
+        var fallbackWindowId = (int)DisplayServer.MainWindowId;
         if (context is not null && GodotObject.IsInstanceValid(context) && context.IsInsideTree())
         {
+            fallbackWindowId = context.GetWindow()?.GetWindowId() ?? (int)DisplayServer.MainWindowId;
             var currentOwner = context.GetViewport()?.GuiGetFocusOwner();
             if (currentOwner is null || !CanReceiveFocus(currentOwner))
             {
@@ -572,7 +578,7 @@ public static partial class GodotFocusHelper
 
         if (ShouldDeactivateImeForFocusTarget(currentOwnerIsText))
         {
-            _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme();
+            _ = GFramework.Godot.Input.GodotImeKeyHelper.TryDeactivateWindowIme(fallbackWindowId);
         }
 
         return false;

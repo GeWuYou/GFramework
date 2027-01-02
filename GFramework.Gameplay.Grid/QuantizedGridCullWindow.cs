@@ -213,12 +213,16 @@ public struct QuantizedGridCullWindow
         int rawC0Y,
         int rawC1Y)
     {
-        var maxChunkX = (gridWidth - 1) / chunkSize;
-        var maxChunkY = (gridHeight - 1) / chunkSize;
-        var minX = Math.Max(0, rawC0X - margin) * chunkSize;
-        var minY = Math.Max(0, rawC0Y - margin) * chunkSize;
-        var endX = Math.Min(gridWidth, (Math.Min(maxChunkX, rawC1X + margin) + 1) * chunkSize);
-        var endY = Math.Min(gridHeight, (Math.Min(maxChunkY, rawC1Y + margin) + 1) * chunkSize);
+        var maxChunkX = (long)((gridWidth - 1) / chunkSize);
+        var maxChunkY = (long)((gridHeight - 1) / chunkSize);
+        var minChunkX = Math.Max(0L, (long)rawC0X - margin);
+        var minChunkY = Math.Max(0L, (long)rawC0Y - margin);
+        var maxBoundChunkX = Math.Min(maxChunkX, (long)rawC1X + margin);
+        var maxBoundChunkY = Math.Min(maxChunkY, (long)rawC1Y + margin);
+        var minX = (int)Math.Min(gridWidth, minChunkX * chunkSize);
+        var minY = (int)Math.Min(gridHeight, minChunkY * chunkSize);
+        var endX = (int)Math.Min(gridWidth, (maxBoundChunkX + 1L) * chunkSize);
+        var endY = (int)Math.Min(gridHeight, (maxBoundChunkY + 1L) * chunkSize);
         return new GridRect(minX, minY, Math.Max(0, endX - minX), Math.Max(0, endY - minY));
     }
 
@@ -259,13 +263,13 @@ public struct QuantizedGridCullWindow
             return false;
         }
 
-        var cachedC0X = cached.X / chunkSize;
-        var cachedC1X = (cached.Right - 1) / chunkSize;
-        var cachedC0Y = cached.Y / chunkSize;
-        var cachedC1Y = (cached.Bottom - 1) / chunkSize;
-        return cachedC0X >= rawC0X - maxSlackChunks &&
-               cachedC1X <= rawC1X + maxSlackChunks &&
-               cachedC0Y >= rawC0Y - maxSlackChunks &&
-               cachedC1Y <= rawC1Y + maxSlackChunks;
+        var cachedC0X = (long)(cached.X / chunkSize);
+        var cachedC1X = (long)((cached.Right - 1) / chunkSize);
+        var cachedC0Y = (long)(cached.Y / chunkSize);
+        var cachedC1Y = (long)((cached.Bottom - 1) / chunkSize);
+        return cachedC0X >= (long)rawC0X - maxSlackChunks &&
+               cachedC1X <= (long)rawC1X + maxSlackChunks &&
+               cachedC0Y >= (long)rawC0Y - maxSlackChunks &&
+               cachedC1Y <= (long)rawC1Y + maxSlackChunks;
     }
 }

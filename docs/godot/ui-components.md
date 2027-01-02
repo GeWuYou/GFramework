@@ -293,11 +293,11 @@ Call `GodotUiMotion` **after** a control is inside the scene tree (`_Ready()` or
 - `AnimatePopup(panel, reducedMotion)`: Centered micro-scale + fade popup.
 - `StaggerReveal(items, reducedMotion)`: Staggered list or card reveal.
 - `PulseHighlight(control, flashColor, baseColor, reducedMotion)`: Brief value-change highlight pulse.
-- `CreateUiTween(owner)`: Public factory that configures `TweenPauseMode.Process` and `SetIgnoreTimeScale(true)` so custom UI containers stay animated while paused or slow-mo.
+- `CreateUiTween(owner)`: Public low-level factory that configures `TweenPauseMode.Process` and `SetIgnoreTimeScale(true)` so custom UI containers stay animated while paused or slow-mo (does **not** check `GlobalReducedMotion` automatically; custom callers should branch on `GodotUiMotion.GlobalReducedMotion` themselves).
 - `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`: Spring-eased collapsible panel expand/collapse; enables `ClipContents` only during transitions and restores original `AnchorRight`/offsets while releasing static clipping at rest. Prefer the native **`GodotCollapsibleContainer`** for new collapsible hosts.
 - `CancelAndRestore(control)`: Stop an in-flight tween and cleanly restore resting position, scale, horizontal anchors, and modulate.
 
-Whenever `reducedMotion` or the process-wide **`GodotUiMotion.GlobalReducedMotion`** flag (synced automatically by `GodotAccessibilitySettings`) is `true`, every entry skips creating `Tween`s and snaps directly to the crisp resting state—respecting motion-sensitive players and keeping smoke tests deterministic.
+Whenever `reducedMotion` or the process-wide **`GodotUiMotion.GlobalReducedMotion`** flag (synced automatically by `GodotAccessibilitySettings`) is `true`, every high-level animation entry (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`, `AnimateCollapsible`) skips creating `Tween`s and snaps directly to the crisp resting state—respecting motion-sensitive players and keeping smoke tests deterministic.
 
 ### Button scale & surface feedback (`GodotButtonFeedback`) {#button-feedback}
 

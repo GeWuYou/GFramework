@@ -160,8 +160,29 @@ public sealed class QuantizedGridCullAndZoomLodTests
     public void ZoomLodEvaluator_WhenInputsOrOptionsInvalid_Should_SanitizeOrThrow()
     {
         var fallback = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, float.NaN, 32f, -100f);
+        // 极小正缩放（0.0001f）与紧凑自定义阈值（无滞回）不得被静默改写或错误回退为 Close。
+        var tinyZoom = ZoomLodEvaluator.Evaluate(ZoomLodTier.Strategic, 0.0001f, 32f, 1080f);
+        var tightOptions = new ZoomLodOptions
+        {
+            CloseToMediumThreshold = 0.50f,
+            MediumToFarThreshold = 0.49f,
+            FarToStrategicThreshold = 0.48f,
+            HysteresisMargin = 0f,
+        };
+        var tightStayClose = ZoomLodEvaluator.Evaluate(ZoomLodTier.Close, 0.51f, 32f, 1080f, options: tightOptions);
+        var largeMarginWindow = new QuantizedGridCullWindow(
+            chunkSize: 16,
+            hysteresisMarginChunks: int.MaxValue,
+            maxSlackChunks: int.MaxValue);
+        var clampedFullGrid = largeMarginWindow.Resolve(128, 128, 1f, 40f, 40f, 20f, 20f);
+
         Assert.Multiple(() =>
         {
+            Assert.That(tinyZoom.ActualZoom, Is.EqualTo(0.0001f));
+            Assert.That(tinyZoom.Tier, Is.EqualTo(ZoomLodTier.Strategic));
+            Assert.That(tightStayClose.Tier, Is.EqualTo(ZoomLodTier.Close));
+            Assert.That(clampedFullGrid, Is.EqualTo(new GridRect(0, 0, 128, 128)));
+
             Assert.That(ZoomLodSnapshot.FullDetail.Tier, Is.EqualTo(ZoomLodTier.Close));
             Assert.That(fallback.ActualZoom, Is.EqualTo(1f));
             Assert.That(fallback.EffectiveZoom, Is.EqualTo(1f));

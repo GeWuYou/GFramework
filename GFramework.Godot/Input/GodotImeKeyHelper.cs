@@ -212,38 +212,49 @@ public static class GodotImeKeyHelper
         !string.Equals(displayServerName.Trim(), "headless", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    ///     在非无头环境下安全关闭当前窗口的系统 IME 激活状态，防止关闭文本输入弹窗或重载存档后残余中文/日文/韩文输入法拦截局内快捷键。
+    ///     在非无头环境下安全关闭主窗口的系统 IME 激活状态，防止关闭文本输入弹窗或重载存档后残余中文/日文/韩文输入法拦截局内快捷键。
     /// </summary>
     /// <returns>实际向原生显示服务器发出了关闭请求返回 <see langword="true" />；无头环境下跳过返回 <see langword="false" />。</returns>
     [ExcludeFromCodeCoverage(Justification = "Calls live Godot DisplayServer IME APIs.")]
-    public static bool TryDeactivateWindowIme()
+    public static bool TryDeactivateWindowIme() =>
+        TryDeactivateWindowIme((int)DisplayServer.MainWindowId);
+
+    /// <summary>
+    ///     在非无头环境下安全关闭指定原生窗口的系统 IME 激活状态，兼容多窗口与独立子窗口场景。
+    /// </summary>
+    /// <param name="windowId">目标原生窗口编号（例如 <c>node.GetWindow()?.GetWindowId() ?? (int)DisplayServer.MainWindowId</c>）。</param>
+    /// <returns>实际向原生显示服务器发出了关闭请求返回 <see langword="true" />；无头环境下跳过返回 <see langword="false" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Calls live Godot DisplayServer IME APIs.")]
+    public static bool TryDeactivateWindowIme(int windowId)
     {
         if (!ShouldDeactivateWindowIme(DisplayServer.GetName()))
         {
             return false;
         }
 
-        DisplayServer.WindowSetImeActive(active: false);
+        DisplayServer.WindowSetImeActive(active: false, windowId);
         return true;
     }
 
     /// <summary>
     ///     在进入玩法场景、关闭文本弹窗或重载会话时执行统一输入与焦点卫生屏障：
-    ///     释放残留 GUI 焦点、在非无头环境下主动关闭窗口 IME，并可选释放卡住的持续按住动作（如镜头平移或按住显示覆层）。
+    ///     释放残留 GUI 焦点、在非无头环境下主动关闭目标所属窗口的 IME，并可选释放卡住的持续按住动作（如镜头平移或按住显示覆层）。
     /// </summary>
-    /// <param name="context">场景树中的参考节点（用于获取所属视口释放焦点）；为空或未入树时跳过焦点释放。</param>
+    /// <param name="context">场景树中的参考节点（用于获取所属视口释放焦点与解析目标原生窗口）；为空或未入树时回落至主窗口并跳过焦点释放。</param>
     /// <param name="actionsToRelease">可选需要调用 <c>Input.ActionRelease</c> 清理的持续按住动作名称列表。</param>
     [ExcludeFromCodeCoverage(Justification = "Calls live Godot Viewport, DisplayServer, InputMap, and Input APIs.")]
     public static void SanitizeGameplayInputAndFocus(
         Node? context,
         IReadOnlyList<StringName>? actionsToRelease = null)
     {
+        var windowId = (int)DisplayServer.MainWindowId;
         if (context is not null && GodotObject.IsInstanceValid(context) && context.IsInsideTree())
         {
             context.GetViewport()?.GuiReleaseFocus();
+            windowId = context.GetWindow()?.GetWindowId() ?? (int)DisplayServer.MainWindowId;
         }
 
-        _ = TryDeactivateWindowIme();
+        _ = TryDeactivateWindowIme(windowId);
 
         if (actionsToRelease is null)
         {
