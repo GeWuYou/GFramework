@@ -1135,33 +1135,36 @@ generated: true
 
 `public sealed class GodotPingPongBlurBuffer`
 
-通用双 `SubViewport` 乒乓 Kawase 模糊缓冲管线（适配 `gl_compatibility` 渲染后端）： 提供纯托管降采样尺寸与双 Kawase 通道调度计算，以及确定性零 RID 泄漏的 Godot 视口装配与释放封装。
+通用多级 `SubViewport` 双 Kawase 模糊缓冲管线（适配 `gl_compatibility` 渲染后端）： 按 `GodotPingPongBlurBuffer.Iterations` 真实装配并逐级执行全部降采样与升采样通道（共 `Iterations * 2` 级离屏视口）， 提供纯托管尺寸/通道计划计算与确定性零 RID 泄漏的释放封装。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotPingPongBlurBuffer(int downsampleFactor, int iterations, float baseBlurOffset, int minDimension, int maxDimension)` | 初始化双 `SubViewport` 乒乓模糊缓冲配置。 |
-| 属性 | `bool IsAttached { get; }` | 获取一个值，指示双缓冲视口是否已挂载且有效。 |
+| 构造函数 | `GodotPingPongBlurBuffer(int downsampleFactor, int iterations, float baseBlurOffset, int minDimension, int maxDimension)` | 初始化多级 `SubViewport` 双 Kawase 模糊缓冲配置。 |
+| 属性 | `bool IsAttached { get; }` | 获取一个值，指示全部多级模糊视口是否已挂载且有效。 |
 | 属性 | `bool IsDisposed { get; }` | 获取一个值，指示当前缓冲是否已释放。 |
 | 属性 | `float BaseBlurOffset { get; }` | 获取基准 Kawase 采样像素偏移。 |
-| 属性 | `int DownsampleFactor { get; }` | 获取降采样倍率。 |
+| 属性 | `int DownsampleFactor { get; }` | 获取首级降采样倍率。 |
 | 属性 | `int Iterations { get; }` | 获取双 Kawase 迭代组数。 |
+| 属性 | `int LastExecutedPassCount { get; }` | 获取最近一次 `GodotPingPongBlurBuffer.Execute(Texture2D, Vector2I?)` 实际调度的通道数量。 |
 | 属性 | `int MaxDimension { get; }` | 获取离屏缓冲最大像素边长。 |
 | 属性 | `int MinDimension { get; }` | 获取离屏缓冲最小像素边长。 |
-| 属性 | `Vector2I CurrentBufferSize { get; }` | 获取当前生效的离屏缓冲尺寸；尚未装配或已释放时为 `Vector2I.Zero`。 |
+| 属性 | `int PassCount { get; }` | 获取配置的完整通道总数（`Iterations * 2`）。 |
+| 属性 | `Vector2I CurrentBufferSize { get; }` | 获取当前生效的基准输出离屏缓冲尺寸；尚未装配或已释放时为 `Vector2I.Zero`。 |
 | 属性 | `ViewportTexture? OutputTexture { get; }` | 获取最近一次渲染输出的 `ViewportTexture`；尚未执行渲染或已释放时为 `null`。 |
-| 方法 | `bool EnsureSize(Vector2I sourceSize)` | 按源画面尺寸惰性调整双离屏缓冲尺寸；尺寸未变化时零操作。 返回：实际发生了尺寸调整时返回 `true`。 |
+| 方法 | `bool EnsureSize(Vector2I sourceSize)` | 按源画面尺寸惰性调整全部多级离屏缓冲尺寸；源尺寸未变化时零操作。 返回：实际发生了尺寸调整时返回 `true`。 |
 | 方法 | `bool ShouldResizeBuffer(Vector2I currentSize, Vector2I desiredSize)` | 判断缓冲是否需要执行重建/调尺寸操作（纯托管静态方法，避免每帧重复触发视口重建）。 返回：目标尺寸有效且与当前尺寸不同时返回 `true`。 |
+| 方法 | `ValueTuple<int, float, Vector2I>[] ComputeDualKawasePassPlan(Vector2I sourceSize, int downsampleFactor, int iterations, float baseOffset, float stepIncrement, int minDimension, int maxDimension)` | 计算完整多级双 Kawase 模糊计划（每级通道模式、像素偏移及逐级减半/回升的离屏视口尺寸，纯托管静态方法）。 返回：按执行顺序排列的各级通道参数与视口尺寸数组。 |
 | 方法 | `ValueTuple<int, float>[] ComputeDualKawaseSchedule(int iterations, float baseOffset, float stepIncrement)` | 生成对称双 Kawase 降采样（`PassMode = 0`）与升采样（`PassMode = 1`）通道调度序列（纯托管静态方法）。 返回：长度为 `iterations * 2` 的通道模式与偏移数组。 |
 | 方法 | `Vector2I ComputeBufferSize(Vector2I sourceSize, int downsampleFactor, int minDimension, int maxDimension)` | 根据源视口像素尺寸与降采样倍率计算安全的离屏缓冲尺寸（纯托管静态方法，便于单元测试）。 返回：夹取至安全范围的缓冲像素尺寸。 |
-| 方法 | `ViewportTexture? Execute(Texture2D? sourceTexture, Vector2I? sourceSizeOverride)` | 将源纹理送入双缓冲乒乓管线并触发一次降采样（A 槽）与升采样（B 槽）更新，返回最终模糊输出纹理。 返回：最终输出的 `ViewportTexture`；未挂载或输入无效时返回 `null`。 |
-| 方法 | `void Attach(Node hostParent, Vector2I initialSourceSize)` | 在宿主父节点下挂载双 `SubViewport` 与配套双 Kawase 全屏矩形（幂等调用）。 |
+| 方法 | `ViewportTexture? Execute(Texture2D? sourceTexture, Vector2I? sourceSizeOverride)` | 将源纹理送入完整多级双 Kawase 通道管线（共 `GodotPingPongBlurBuffer.PassCount` 个降/升采样通道）并触发单帧链式渲染，返回最终模糊输出纹理。 返回：最终输出的 `ViewportTexture`；未挂载或输入无效时返回 `null`。 |
+| 方法 | `void Attach(Node hostParent, Vector2I initialSourceSize)` | 在宿主父节点下按 `GodotPingPongBlurBuffer.PassCount` 挂载完整多级 `SubViewport` 与配套双 Kawase 全屏矩形（幂等调用）。 |
 | 方法 | `void Dispose()` | 释放全部受管 `SubViewport`、矩形节点与材质引用（幂等，防止孤儿节点与 RID 泄漏）。 |
 
 ### `GodotVisualAssetRegistry<TAsset>` {#type-gframework-godot-vfx-rendering-godotvisualassetregistry-1}
 
 `public sealed class GodotVisualAssetRegistry<TAsset>`
 
-线程安全的通用视觉资源注册与缓存表：统一管理贴图、图集、材质与着色器等表现资源的键值注册、路径别名解析、 可选有界 LRU 淘汰、缺失资源占位回退以及所有权安全的清理释放。
+线程安全的通用视觉资源注册与缓存表：统一管理贴图、图集、材质与着色器等表现资源的键值注册、路径别名解析、 可选有界 LRU 淘汰、缺失资源占位回退以及按对象引用身份计数的所有权安全释放。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -1174,13 +1177,13 @@ generated: true
 | 属性 | `long HitCount { get; }` | 获取累计缓存命中次数。 |
 | 属性 | `long MissCount { get; }` | 获取累计缓存未命中次数。 |
 | 方法 | `bool ContainsKey(string key)` | 判定指定键当前是否已存在于缓存中。 返回：命中缓存时返回 `true`。 |
-| 方法 | `bool Invalidate(string key)` | 使单个视觉资源键失效并移除其缓存条目（若注册表拥有该条目生命周期则触发释放）。 返回：移除成功返回 `true`。 |
+| 方法 | `bool Invalidate(string key)` | 使单个视觉资源键失效并移除其缓存条目（仅在没有其余键引用同一受管实例时触发释放）。 返回：移除成功返回 `true`。 |
 | 方法 | `bool TryGet(string key, out TAsset? asset)` | 尝试仅从既有缓存读取视觉资源（不触发按需加载或回退，命中时刷新 LRU 活跃顺序）。 返回：缓存命中时返回 `true`。 |
 | 方法 | `int InvalidateFallbacks()` | 移除全部处于回退占位状态的缓存条目（适用于热重载补齐缺失贴图后重新尝试加载真实资源）。 返回：被清除的回退条目数量。 |
-| 方法 | `TAsset? GetOrLoad(string key, bool ownsLoadedLifetime)` | 获取视觉资源：依次查询内存缓存、通过已注册路径别名或原键调用按需加载器，若仍缺失则调用回退占位工厂。 返回：解析到的视觉资源或回退实例；若加载器与回退工厂均未提供结果则返回 `null`。 |
-| 方法 | `void Clear()` | 清空全部缓存条目并释放受管资源（保留路径别名表以便后续按需重新加载）。 |
-| 方法 | `void Dispose()` | 释放注册表并清理全部缓存条目、路径别名与受管资源（幂等）。 |
-| 方法 | `void Register(string key, TAsset asset, bool ownsLifetime)` | 显式注册一个视觉资源实例至缓存表；若同键已有旧受管资源则安全释放旧实例。 |
+| 方法 | `TAsset? GetOrLoad(string key, bool ownsLoadedLifetime)` | 获取视觉资源：依次查询内存缓存、通过已注册路径别名或原键调用按需加载器，若仍缺失则调用回退占位工厂。 若在加载期间注册表被并发释放，将安全释放新加载的受管实例并抛出 `ObjectDisposedException`，绝不返回已销毁对象。 返回：解析到的视觉资源或回退实例；若加载器与回退工厂均未提供结果则返回 `null`。 |
+| 方法 | `void Clear()` | 清空全部缓存条目并按对象身份去重释放受管资源（保留路径别名表以便后续按需重新加载）。 |
+| 方法 | `void Dispose()` | 释放注册表并按对象身份去重清理全部缓存条目、路径别名与受管资源（幂等）。 |
+| 方法 | `void Register(string key, TAsset asset, bool ownsLifetime)` | 显式注册一个视觉资源实例至缓存表；若多个键共享同一受管对象引用，仅在最后一个引用移除时释放一次。 |
 | 方法 | `void RegisterPath(string key, string resourcePath)` | 注册逻辑键到资源路径的别名映射，供按需加载器解析。 |
 
 ### `HollowRingMeshData` {#type-gframework-godot-vfx-rendering-hollowringmeshdata}

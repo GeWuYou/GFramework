@@ -120,7 +120,10 @@ public sealed partial class SteamPeerTransport<TEnvelope>
     private PeerTransportDiagnosticsSnapshot BuildPeerDiagnosticsSnapshot(int peerId, uint connection)
     {
         var telemetry = GetOrCreateTelemetry(connection);
-        var deferredCount = _deferredInbound.TryGetValue(connection, out var queue) ? queue.Count : 0;
+
+        // Steam SDR 仅报告出站待发字节数而不暴露出站报文条数；绝不可把入站延迟队列计入 SendQueueDepth，
+        // 避免高入站流量在出站空闲时误触发 PeerBackpressureController 节流或断开保护。
+        const int outboundQueueDepth = 0;
 
         if (!_backend.TryGetConnectionDiagnostics(connection, out var backendDiag))
         {
@@ -130,7 +133,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
                 telemetry.LastPingMs,
                 telemetry.JitterMs,
                 PacketLossRatio: null,
-                deferredCount,
+                outboundQueueDepth,
                 0L,
                 0.0,
                 0.0,
@@ -161,7 +164,7 @@ public sealed partial class SteamPeerTransport<TEnvelope>
             rttMs,
             telemetry.JitterMs,
             lossRatio,
-            deferredCount,
+            outboundQueueDepth,
             pendingBytes,
             outRate,
             inRate,

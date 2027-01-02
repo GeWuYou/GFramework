@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
+using GFramework.Networking.Reliability;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
@@ -151,6 +152,61 @@ public sealed class Wave1SteamUgcAndDiagnosticsTests
             Assert.That(fallbackSnap.ConnectionState, Is.EqualTo(PeerConnectionState.Connected));
             Assert.That(fallbackSnap.PacketLossRatio, Is.Null);
             Assert.That(fallbackSnap.PendingSendBytes, Is.EqualTo(0L));
+        });
+    }
+
+    /// <summary>
+    ///     验证高入站流量导致的延迟入站缓冲积压绝不会计入 <see cref="PeerTransportDiagnosticsSnapshot.SendQueueDepth" />，
+    ///     避免在出站队列空闲时误触发 <see cref="PeerBackpressureController" /> 节流或断开保护。
+    /// </summary>
+    [Test]
+    public void SteamPeerTransport_DeferredInboundTraffic_ShouldNotThrottleOutboundBackpressure()
+    {
+        var backend = new DiagnosticsSocketsBackend();
+        using var client = new SteamPeerTransport<string>(
+            Utf8Codec,
+            backend,
+            new SteamPeerTransportOptions
+            {
+                MaxPacketsPerPoll = 1,
+                MaxDeferredInboundPacketsPerPeer = 64,
+            });
+
+        Assert.That(client.JoinHost(76561198000040201UL), Is.True);
+        backend.Events.Enqueue(new SteamSocketEvent(
+            2u,
+            0u,
+            76561198000040201UL,
+            SteamConnectionState.Connecting,
+            SteamConnectionState.Connected));
+        client.Poll();
+
+        var inbound = new Queue<byte[]>();
+        for (var i = 0; i < 20; i++)
+        {
+            inbound.Enqueue(Encoding.UTF8.GetBytes("burst"));
+        }
+
+        backend.InboundPayloads[2u] = inbound;
+        client.Poll();
+
+        Assert.That(client.TryCapturePeerDiagnostics(NetworkingConstants.HostPeerId, out var peerSnapshot), Is.True);
+        var aggregate = client.CaptureTransportDiagnostics();
+        var controller = new PeerBackpressureController(new PeerBackpressureOptions
+        {
+            LowWatermarkMessages = 2,
+            HighWatermarkMessages = 5,
+            DropNonCriticalMessages = 10,
+            DisconnectMessages = 15,
+        });
+        var backpressure = controller.Update(peerSnapshot);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(peerSnapshot.SendQueueDepth, Is.EqualTo(0));
+            Assert.That(peerSnapshot.PendingSendBytes, Is.EqualTo(0L));
+            Assert.That(aggregate.SendQueueDepth, Is.EqualTo(0));
+            Assert.That(backpressure.Action, Is.EqualTo(BackpressureAction.Normal));
         });
     }
 

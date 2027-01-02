@@ -369,23 +369,25 @@ def _inspect_wav_spectral(
     need_onset = cfg.max_onset_ms is not None
     if not need_spectral and not need_onset:
         return None
-    mono = _downmix_mono(samples, channels)
+    # Always compute onset latency on raw interleaved multi-channel samples so
+    # anti-phase stereo effects (L = -R) never cancel out during mono downmix.
+    onset_ms = audio_analysis.compute_onset_ms(
+        samples,
+        sample_rate,
+        channels=channels,
+        threshold_ratio=cfg.onset_threshold_ratio,
+        threshold_dbfs=cfg.onset_threshold_dbfs,
+    )
     if need_spectral:
+        mono = _downmix_mono(samples, channels)
         metrics = compute_wav_spectral_metrics(
             mono,
             sample_rate,
             onset_threshold_ratio=cfg.onset_threshold_ratio,
             onset_threshold_dbfs=cfg.onset_threshold_dbfs,
         )
-        onset_ms = metrics["onset_ms"]
     else:
         metrics = {}
-        onset_ms = audio_analysis.compute_onset_ms(
-            mono,
-            sample_rate,
-            threshold_ratio=cfg.onset_threshold_ratio,
-            threshold_dbfs=cfg.onset_threshold_dbfs,
-        )
 
     if cfg.max_onset_ms is not None and not _matches_any_pattern(rel, cfg.onset_skip_patterns):
         if onset_ms > cfg.max_onset_ms:

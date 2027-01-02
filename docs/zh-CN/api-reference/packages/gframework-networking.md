@@ -322,7 +322,7 @@ generated: true
 | 方法 | `AutoReconnectDecision ScheduleNextAttempt(PeerDisconnectReason? reason)` | 按当前状态与可选断连原因调度下一次自动重连。 返回：包含是否继续重试、尝试编号、本次退避时长与新状态的裁决。 |
 | 方法 | `bool Advance(double deltaSeconds)` | 以秒数推进退避倒计时；仅在本次调用恰好将状态从 `AutoReconnectState.WaitingBackoff` 推进至 `AutoReconnectState.Attempting` 时返回 `true`。 返回：退避刚到期并允许发起重连时返回 `true`；否则返回 `false`。 |
 | 方法 | `bool Advance(TimeSpan delta)` | 推进退避倒计时；仅在本次调用恰好将状态从 `AutoReconnectState.WaitingBackoff` 推进至 `AutoReconnectState.Attempting` 时返回 `true`。 返回：退避刚到期并允许发起重连时返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryResetCooldownIfStable()` | 检查连接稳定在线时长是否已达到冷却重置阈值；达到后自动清零重试计数与当前退避记录。 返回：本次调用触发了冷却重置时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryResetCooldownIfStable()` | 基于单调时钟检查连接稳定在线时长是否已达到冷却重置阈值；达到后自动清零重试计数与当前退避记录。 返回：本次调用触发了冷却重置时返回 `true`；否则返回 `false`。 |
 | 方法 | `void NotifyConnected()` | 通知策略底层连接已恢复；若配置的稳定重置时长为 0 则立即清零重试计数，否则开始稳定在线冷却计时。 |
 | 方法 | `void Reset()` | 完全重置策略状态、重试计数与计时器，恢复到初始 `AutoReconnectState.Idle` 状态。 |
 | 方法 | `void Stop()` | 主动停止后续自动重连调度，直至显式调用 `AutoReconnectPolicy.Reset()`。 |
@@ -426,7 +426,7 @@ generated: true
 
 支持可注入时钟的确定性对等心跳监控器：负责心跳发送调度、疑似失联/超时判定与防倒退 RTT/抖动样本追踪。
 
-> 面向单线程轮询循环设计。内部对时钟倒退与极端时间跳变进行饱和钳位，避免系统校时导致误超时、负 RTT 或 `TimeSpan` 溢出。
+> 面向单线程轮询循环设计。内部经过时长全部基于单调时间戳（`TimeProvider.GetTimestamp()`）计算， 仅在快照展示字段记录 UTC 壁钟时间，避免系统校时向前或向后跳变导致误超时、负 RTT 或 `TimeSpan` 溢出。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
@@ -439,9 +439,9 @@ generated: true
 | 方法 | `bool RecordHeartbeatReceived(long? acknowledgedSequence)` | 记录收到对端心跳响应或保活报文；若携带与在途探测匹配的 `acknowledgedSequence` 则同步更新 RTT 与抖动统计。 返回：当成功匹配在途序号并记录新 RTT 样本时返回 `true`；仅刷新活跃时间时返回 `false`。 |
 | 方法 | `bool TryConsumeDueHeartbeat(out long sequence)` | 检查当前是否已到达心跳发送时机；若已到期则分配下一个单调递增序号并记录发送时间。 返回：应立即发送一次心跳返回 `true`；否则返回 `false`。 |
 | 方法 | `PeerHeartbeatSnapshot CaptureSnapshot()` | 捕获当前心跳监控器的完整只读诊断快照。 返回：包含健康状态、序号、RTT、抖动与时间戳的不可变快照。 |
-| 方法 | `PeerHeartbeatStatus Evaluate()` | 按当前时钟评估对端健康状态。 返回：当前的心跳健康状态。 |
+| 方法 | `PeerHeartbeatStatus Evaluate()` | 按当前单调时钟评估对端健康状态。 返回：当前的心跳健康状态。 |
 | 方法 | `void RecordActivity()` | 记录收到任意业务入站报文以刷新对端活跃时间，不改动心跳确认序号与 RTT 统计。 |
-| 方法 | `void Reset()` | 重置心跳状态与样本统计，并以当前时钟重新锚定计时起点。 |
+| 方法 | `void Reset()` | 重置心跳状态与样本统计，并以当前单调时钟重新锚定计时起点。 |
 
 ### `PeerHeartbeatOptions` {#type-gframework-networking-reliability-peerheartbeatoptions}
 

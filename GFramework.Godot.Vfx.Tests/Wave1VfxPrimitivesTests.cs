@@ -138,8 +138,35 @@ public sealed partial class Wave1VfxPrimitivesTests
             Assert.That(schedule[3], Is.EqualTo((1, 2.0f)));
             Assert.That(schedule[5], Is.EqualTo((1, 1.0f)));
             Assert.That(emptySchedule, Is.Empty);
+            Assert.That(buffer.PassCount, Is.EqualTo(4));
             Assert.That(buffer.IsDisposed, Is.True);
             Assert.That(buffer.IsAttached, Is.False);
+        });
+    }
+
+    /// <summary>验证多级双 Kawase 模糊计划按迭代组数生成逐级降/升采样尺寸并实际执行全部 scheduled passes。</summary>
+    [Test]
+    public void GodotPingPongBlurBuffer_MultiIterationPassPlan_Should_ScaleWithIterationsAndExecuteAllStages()
+    {
+        var planOne = GodotPingPongBlurBuffer.ComputeDualKawasePassPlan(new Vector2I(1920, 1080), downsampleFactor: 2, iterations: 1);
+        var planThree = GodotPingPongBlurBuffer.ComputeDualKawasePassPlan(new Vector2I(1920, 1080), downsampleFactor: 2, iterations: 3, baseOffset: 1.0f, stepIncrement: 0.5f);
+
+        List<(int PassIndex, int InputStage, int PassMode, float Offset, Vector2I Size)> executed = [];
+        var ranCount = GodotPingPongBlurBuffer.ExecuteScheduledPasses(
+            planThree,
+            (passIndex, inputStage, passMode, offset, size) => executed.Add((passIndex, inputStage, passMode, offset, size)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(planOne, Has.Length.EqualTo(2));
+            Assert.That(planThree, Has.Length.EqualTo(6));
+            Assert.That(ranCount, Is.EqualTo(6));
+            Assert.That(executed[0], Is.EqualTo((0, -1, 0, 1.0f, new Vector2I(960, 540))));
+            Assert.That(executed[1], Is.EqualTo((1, 0, 0, 1.5f, new Vector2I(480, 270))));
+            Assert.That(executed[2], Is.EqualTo((2, 1, 0, 2.0f, new Vector2I(240, 135))));
+            Assert.That(executed[3], Is.EqualTo((3, 2, 1, 2.0f, new Vector2I(480, 270))));
+            Assert.That(executed[4], Is.EqualTo((4, 3, 1, 1.5f, new Vector2I(960, 540))));
+            Assert.That(executed[5], Is.EqualTo((5, 4, 1, 1.0f, new Vector2I(960, 540))));
         });
     }
 
@@ -196,6 +223,71 @@ public sealed partial class Wave1VfxPrimitivesTests
         });
     }
 
+    /// <summary>验证多键共享同一受管资源时仅在最后一个引用移除后释放一次，且 <c>Clear</c>/<c>Dispose</c> 不产生二次释放。</summary>
+    [Test]
+    public void GodotVisualAssetRegistry_SharedOwnedAsset_Should_DisposeOnceOnlyAfterLastReferenceRemoved()
+    {
+        var disposeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        using var registry = new GodotVisualAssetRegistry<StubAsset>(
+            disposer: asset => disposeCounts[asset.Id] = disposeCounts.TryGetValue(asset.Id, out var c) ? c + 1 : 1);
+
+        var shared = new StubAsset("shared_atlas");
+        registry.Register("alias_a", shared, ownsLifetime: true);
+        registry.Register("alias_b", shared, ownsLifetime: false);
+        registry.Register("alias_c", shared, ownsLifetime: true);
+
+        // 失效 alias_a 与 alias_c 后，alias_b 仍存活，不得提前释放。
+        var removedA = registry.Invalidate("alias_a");
+        var removedC = registry.Invalidate("alias_c");
+        var disposedWhileAliased = disposeCounts.ContainsKey("shared_atlas");
+        var stillReadable = registry.TryGet("alias_b", out var remaining);
+
+        // 最后一个引用 alias_b 移除后才释放一次。
+        var removedB = registry.Invalidate("alias_b");
+        var countAfterLast = disposeCounts.GetValueOrDefault("shared_atlas");
+
+        // 同一受管对象挂在多个键上后执行 Clear 与 Dispose 也仅释放一次。
+        var batchShared = new StubAsset("batch_shared");
+        registry.Register("k1", batchShared, ownsLifetime: true);
+        registry.Register("k2", batchShared, ownsLifetime: true);
+        registry.Clear();
+        registry.Dispose();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(removedA, Is.True);
+            Assert.That(removedC, Is.True);
+            Assert.That(disposedWhileAliased, Is.False);
+            Assert.That(stillReadable, Is.True);
+            Assert.That(remaining, Is.SameAs(shared));
+            Assert.That(removedB, Is.True);
+            Assert.That(countAfterLast, Is.EqualTo(1));
+            Assert.That(disposeCounts.GetValueOrDefault("batch_shared"), Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>验证加载期间注册表并发释放时，新创建的受管资源会被安全释放并抛出 <see cref="ObjectDisposedException" /> 而绝不返回已销毁对象。</summary>
+    [Test]
+    public void GodotVisualAssetRegistry_DisposeDuringLoad_Should_DisposeLoadedAssetAndThrowObjectDisposed()
+    {
+        List<string> disposed = [];
+        GodotVisualAssetRegistry<StubAsset>? registry = null;
+        registry = new GodotVisualAssetRegistry<StubAsset>(
+            loader: key =>
+            {
+                registry!.Dispose();
+                return new StubAsset($"in_flight:{key}");
+            },
+            disposer: asset => disposed.Add(asset.Id));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => registry.GetOrLoad("late_tex", ownsLoadedLifetime: true), Throws.TypeOf<ObjectDisposedException>());
+            Assert.That(disposed, Has.Count.EqualTo(1));
+            Assert.That(disposed[0], Is.EqualTo("in_flight:late_tex"));
+        });
+    }
+
     /// <summary>验证 3 套 Wave 1 通用着色器满足 <c>gl_compatibility</c> 安全契约与全量 uniform 常量同步。</summary>
     [Test]
     public void Wave1VisualShaders_Should_SatisfyGlCompatibilityContractsAndUniformRegistration()
@@ -246,6 +338,8 @@ public sealed partial class Wave1VfxPrimitivesTests
             Assert.That(GodotVisualShaders.ScreenSpaceAcrylicBlurShaderCode, Does.Contain("uniform float blur_radius_px"));
             Assert.That(GodotVisualShaders.PixelGridDissolveShaderCode, Does.Contain("TEXTURE_PIXEL_SIZE"));
             Assert.That(GodotVisualShaders.PixelGridDissolveShaderCode, Does.Contain("uniform float pixel_block_size"));
+            Assert.That(GodotVisualShaders.PixelGridDissolveShaderCode, Does.Contain("vec2 quantized_uv = ((grid_cell + vec2(0.5)) * block_px) / tex_dims;"));
+            Assert.That(GodotVisualShaders.PixelGridDissolveShaderCode, Does.Contain("vec2 local_uv = clamp((quantized_uv - region_uv_rect.xy) / region_size, vec2(0.0), vec2(1.0));"));
         });
     }
 

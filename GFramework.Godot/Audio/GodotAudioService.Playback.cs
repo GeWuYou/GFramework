@@ -38,7 +38,7 @@ public partial class GodotAudioService
                     "frame_deduplicated",
                     request.BusOverride,
                     request.Priority,
-                    _activePlaybackTag);
+                    request.Tag);
             }
 
             return kept;
@@ -51,7 +51,7 @@ public partial class GodotAudioService
     {
         if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "unregistered", request.BusOverride, request.Priority, _activePlaybackTag);
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "unregistered", request.BusOverride, request.Priority, request.Tag);
             return false;
         }
 
@@ -62,13 +62,13 @@ public partial class GodotAudioService
 
         if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbOffset))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "voice_pool_rejected", request.BusOverride, request.Priority, _activePlaybackTag);
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "voice_pool_rejected", request.BusOverride, request.Priority, request.Tag);
             return false;
         }
 
         if (!TryResolveStream(request.CueId, out var stream))
         {
-            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "missing_stream", request.BusOverride, request.Priority, _activePlaybackTag);
+            RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, request.Pan, isSpatial2D: false, "missing_stream", request.BusOverride, request.Priority, request.Tag);
             return false;
         }
 
@@ -99,7 +99,7 @@ public partial class GodotAudioService
             suppressed,
             effectiveBus,
             request.Priority,
-            _activePlaybackTag);
+            request.Tag);
         return true;
     }
 
@@ -117,7 +117,7 @@ public partial class GodotAudioService
             return true;
         }
 
-        RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, pan, isSpatial2D, "frame_deduplicated", request.BusOverride, request.Priority, _activePlaybackTag);
+        RecordRejectedPlay(request.CueId, request.VoiceGroup, request.GainDb, pan, isSpatial2D, "frame_deduplicated", request.BusOverride, request.Priority, request.Tag);
         return false;
     }
 

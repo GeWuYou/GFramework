@@ -19,8 +19,8 @@ public sealed class AutoReconnectPolicy
     private readonly Func<double> _jitterProvider;
     private readonly TimeProvider _timeProvider;
 
-    private DateTimeOffset? _connectedAnchorUtc;
-    private DateTimeOffset _lastObservedUtc;
+    private bool _trackingStableConnection;
+    private long _lastStableTimestamp;
     private TimeSpan _stableConnectedElapsed;
 
     /// <summary>
@@ -43,7 +43,7 @@ public sealed class AutoReconnectPolicy
         _options = resolved;
         _jitterProvider = jitterProvider ?? (static () => Random.Shared.NextDouble());
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _lastObservedUtc = _timeProvider.GetUtcNow();
+        _lastStableTimestamp = _timeProvider.GetTimestamp();
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ public sealed class AutoReconnectPolicy
     /// <returns>包含是否继续重试、尝试编号、本次退避时长与新状态的裁决。</returns>
     public AutoReconnectDecision ScheduleNextAttempt(PeerDisconnectReason? reason = null)
     {
-        _connectedAnchorUtc = null;
+        _trackingStableConnection = false;
         _stableConnectedElapsed = TimeSpan.Zero;
 
         if (State == AutoReconnectState.Stopped)
@@ -176,9 +176,8 @@ public sealed class AutoReconnectPolicy
     /// </summary>
     public void NotifyConnected()
     {
-        var now = _timeProvider.GetUtcNow();
-        _lastObservedUtc = now;
-        _connectedAnchorUtc = now;
+        _lastStableTimestamp = _timeProvider.GetTimestamp();
+        _trackingStableConnection = true;
         _stableConnectedElapsed = TimeSpan.Zero;
         RemainingBackoff = TimeSpan.Zero;
         State = AutoReconnectState.Idle;
@@ -191,27 +190,27 @@ public sealed class AutoReconnectPolicy
     }
 
     /// <summary>
-    ///     检查连接稳定在线时长是否已达到冷却重置阈值；达到后自动清零重试计数与当前退避记录。
+    ///     基于单调时钟检查连接稳定在线时长是否已达到冷却重置阈值；达到后自动清零重试计数与当前退避记录。
     /// </summary>
     /// <returns>本次调用触发了冷却重置时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
     public bool TryResetCooldownIfStable()
     {
-        if (_connectedAnchorUtc is null || AttemptCount == 0)
+        if (!_trackingStableConnection || AttemptCount == 0)
         {
             return false;
         }
 
-        var now = _timeProvider.GetUtcNow();
-        if (now > _lastObservedUtc)
+        var nowTimestamp = _timeProvider.GetTimestamp();
+        var delta = ComputeSafeElapsed(_timeProvider, _lastStableTimestamp, nowTimestamp);
+        if (delta > TimeSpan.Zero)
         {
-            var delta = now - _lastObservedUtc;
             var remainingTicks = TimeSpan.MaxValue.Ticks - _stableConnectedElapsed.Ticks;
             _stableConnectedElapsed = delta.Ticks >= remainingTicks
                 ? TimeSpan.MaxValue
                 : new TimeSpan(_stableConnectedElapsed.Ticks + delta.Ticks);
         }
 
-        _lastObservedUtc = now;
+        _lastStableTimestamp = nowTimestamp;
         if (_stableConnectedElapsed < _options.StableConnectionResetDuration)
         {
             return false;
@@ -229,7 +228,7 @@ public sealed class AutoReconnectPolicy
     {
         State = AutoReconnectState.Stopped;
         RemainingBackoff = TimeSpan.Zero;
-        _connectedAnchorUtc = null;
+        _trackingStableConnection = false;
         _stableConnectedElapsed = TimeSpan.Zero;
     }
 
@@ -242,9 +241,32 @@ public sealed class AutoReconnectPolicy
         AttemptCount = 0;
         CurrentDelay = null;
         RemainingBackoff = TimeSpan.Zero;
-        _connectedAnchorUtc = null;
+        _trackingStableConnection = false;
         _stableConnectedElapsed = TimeSpan.Zero;
-        _lastObservedUtc = _timeProvider.GetUtcNow();
+        _lastStableTimestamp = _timeProvider.GetTimestamp();
+    }
+
+    private static TimeSpan ComputeSafeElapsed(TimeProvider timeProvider, long startTimestamp, long endTimestamp)
+    {
+        if (endTimestamp <= startTimestamp)
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (unchecked((ulong)(endTimestamp - startTimestamp)) > (ulong)long.MaxValue)
+        {
+            return TimeSpan.MaxValue;
+        }
+
+        try
+        {
+            var delta = timeProvider.GetElapsedTime(startTimestamp, endTimestamp);
+            return delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
+        }
+        catch (OverflowException)
+        {
+            return TimeSpan.MaxValue;
+        }
     }
 
     private TimeSpan ComputeBackoffDelay(int attemptNumber)

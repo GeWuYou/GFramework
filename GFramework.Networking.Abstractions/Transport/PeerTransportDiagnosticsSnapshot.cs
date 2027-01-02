@@ -17,7 +17,7 @@ namespace GFramework.Networking.Abstractions.Transport;
 /// <param name="RoundTripTimeMs">测得的往返延迟（毫秒）；底层未提供或尚无样本时为 <see langword="null" />。</param>
 /// <param name="JitterMs">估算的往返延迟抖动（毫秒）；尚无足够样本或不可用时为 <see langword="null" />。</param>
 /// <param name="PacketLossRatio">估算的丢包率，范围 <c>[0.0, 1.0]</c>；不可用时为 <see langword="null" />。</param>
-/// <param name="SendQueueDepth">当前排队等待发送或延迟处理的报文数量（非负）。</param>
+/// <param name="SendQueueDepth">当前排队等待发送的出站报文数量（非负；底层仅报告待发字节时为 <c>0</c>）。</param>
 /// <param name="PendingSendBytes">当前排队等待发送或等待确认的出站字节数（非负）。</param>
 /// <param name="OutBytesPerSecond">当前出站吞吐速率（字节/秒，非负）。</param>
 /// <param name="InBytesPerSecond">当前入站吞吐速率（字节/秒，非负）。</param>

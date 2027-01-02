@@ -159,9 +159,10 @@ public static partial class GodotVisualShaders
             vec2 tex_dims = vec2(1.0) / max(TEXTURE_PIXEL_SIZE, vec2(0.00001));
             float block_px = max(1.0, floor(pixel_block_size + 0.5));
             vec2 grid_cell = floor((UV * tex_dims) / block_px);
+            vec2 quantized_uv = ((grid_cell + vec2(0.5)) * block_px) / tex_dims;
 
             vec2 region_size = max(region_uv_rect.zw, vec2(0.0001));
-            vec2 local_uv = clamp((UV - region_uv_rect.xy) / region_size, vec2(0.0), vec2(1.0));
+            vec2 local_uv = clamp((quantized_uv - region_uv_rect.xy) / region_size, vec2(0.0), vec2(1.0));
             vec2 dir = length(dissolve_direction) > 0.0001 ? normalize(dissolve_direction) : vec2(0.0, 1.0);
             float dir_grad = clamp(dot(local_uv - vec2(0.5), dir) + 0.5, 0.0, 1.0);
 

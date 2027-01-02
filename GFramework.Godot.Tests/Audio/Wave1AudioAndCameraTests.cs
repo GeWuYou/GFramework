@@ -170,6 +170,43 @@ public sealed class Wave1AudioAndCameraTests
         });
     }
 
+    /// <summary>验证试听请求将 <c>"preview"</c> 标签随请求保留至帧批派发，且不把按总线隔离的试听间隔透传进通用声道池。</summary>
+    [Test]
+    public void GodotAudioService_BuildPreviewPlayRequest_Should_PreserveTagInFrameBatchAndCatalogCooldown()
+    {
+        var catalog = new AudioCueCatalog();
+        catalog.Register(new AudioCueDefinition
+        {
+            CueId = "ui.slider",
+            VoiceGroup = AudioVoiceGroups.Interface,
+            MinIntervalMsec = 0UL,
+            GainDb = -3f,
+        });
+
+        var sfxPreview = GodotAudioService.BuildPreviewPlayRequest(catalog, "ui.slider", busOverride: "SFX", gainDb: 1f, voiceGroup: null);
+        var uiPreview = GodotAudioService.BuildPreviewPlayRequest(catalog, "ui.slider", busOverride: "UI", gainDb: 0f, voiceGroup: null);
+
+        var dedup = new AudioCueFrameDeduplicator();
+        dedup.BeginFrame();
+        _ = dedup.EnqueueStandard(sfxPreview);
+        AudioCuePlayRequest? flushed = null;
+        var dispatched = dedup.EndFrame(request => flushed = request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sfxPreview.Tag, Is.EqualTo("preview"));
+            Assert.That(sfxPreview.BusOverride, Is.EqualTo("SFX"));
+            Assert.That(sfxPreview.MinIntervalMsec, Is.Zero);
+            Assert.That(sfxPreview.GainDb, Is.EqualTo(-2f).Within(1e-4f));
+            Assert.That(uiPreview.Tag, Is.EqualTo("preview"));
+            Assert.That(uiPreview.BusOverride, Is.EqualTo("UI"));
+            Assert.That(uiPreview.MinIntervalMsec, Is.Zero);
+            Assert.That(dispatched, Is.EqualTo(1));
+            Assert.That(flushed.HasValue, Is.True);
+            Assert.That(flushed!.Value.Tag, Is.EqualTo("preview"));
+        });
+    }
+
     private static bool EvaluatePreview(
         bool isDummyDriver,
         bool allowWhenDummyDriver,
@@ -312,6 +349,51 @@ public sealed class Wave1AudioAndCameraTests
             Assert.That(followNextPosition.X, Is.GreaterThan(500f));
             Assert.That(edgeStillFollowing, Is.False);
             Assert.That(edgeNextPosition.X, Is.LessThan(500f));
+        });
+    }
+
+    /// <summary>验证确定性推进探针在 <c>isInputBlocked</c> 或外部 <c>PanSuppressPredicate</c> 激活时同样冻结目标跟随，与 <c>_Process</c> 对齐。</summary>
+    [Test]
+    public void GodotTopDownCamera2D_DeterministicStep_Should_FreezeFollowWhenInputOrPredicateBlocked()
+    {
+        var bounds = new Rect2(0f, 0f, 1600f, 1200f);
+        var startPos = new Vector2(500f, 500f);
+        var followTarget = new Vector2(900f, 700f);
+
+        var (blockedPos, _, _, blockedStillFollowing) = GodotTopDownCamera2D.StepDeterministicFrameWithFollowAndHud(
+            startPos,
+            zoom: 1f,
+            targetZoom: 1f,
+            bounds,
+            new GodotTopDownCameraOptions
+            {
+                FollowSmoothSpeed = 12f,
+                FollowDeadzonePx = 0f,
+            },
+            deltaSeconds: 0.05,
+            followTargetWorld: followTarget,
+            isInputBlocked: true);
+        var (suppressedPos, _, _, suppressedStillFollowing) = GodotTopDownCamera2D.StepDeterministicFrameWithFollowAndHud(
+            startPos,
+            zoom: 1f,
+            targetZoom: 1f,
+            bounds,
+            new GodotTopDownCameraOptions
+            {
+                FollowSmoothSpeed = 12f,
+                FollowDeadzonePx = 0f,
+                PanSuppressPredicate = static () => true,
+            },
+            deltaSeconds: 0.05,
+            followTargetWorld: followTarget,
+            isInputBlocked: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(blockedPos, Is.EqualTo(startPos));
+            Assert.That(blockedStillFollowing, Is.True);
+            Assert.That(suppressedPos, Is.EqualTo(startPos));
+            Assert.That(suppressedStillFollowing, Is.True);
         });
     }
 

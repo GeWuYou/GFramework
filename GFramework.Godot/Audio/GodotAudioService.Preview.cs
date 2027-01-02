@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
-using GFramework.Game.Abstractions.Audio;
 
 namespace GFramework.Godot.Audio;
 
@@ -18,7 +17,6 @@ public partial class GodotAudioService
     public const ulong DefaultPreviewMinIntervalMsec = 120UL;
 
     private readonly Dictionary<string, ulong> _previewLastPlayedMsec = new(StringComparer.Ordinal);
-    private string? _activePlaybackTag;
 
     /// <summary>
     ///     获取一个值，指示当前 Godot <see cref="AudioServer" /> 是否运行在无头虚拟音频驱动（<c>--audio-driver Dummy</c>）上。
@@ -89,28 +87,54 @@ public partial class GodotAudioService
             return false;
         }
 
-        var previousTag = _activePlaybackTag;
-        _activePlaybackTag = "preview";
-        try
+        var request = BuildPreviewPlayRequest(_catalog, cueId, busOverride, gainDb, voiceGroup);
+        var admitted = PlaySfx(request);
+        if (admitted)
         {
-            var admitted = PlayCue(cueId, new AudioCueOptions
-            {
-                VoiceGroup = !string.IsNullOrWhiteSpace(voiceGroup) ? voiceGroup : AudioVoiceGroups.Interface,
-                BusOverride = busOverride,
-                GainDb = float.IsFinite(gainDb) ? gainDb : 0f,
-                MinIntervalMsec = minIntervalMsec,
-            });
-            if (admitted)
-            {
-                _previewLastPlayedMsec[throttleKey] = nowMsec;
-            }
+            _previewLastPlayedMsec[throttleKey] = nowMsec;
+        }
 
-            return admitted;
-        }
-        finally
+        return admitted;
+    }
+
+    /// <summary>
+    ///     构造设置试听专用音效请求（纯托管静态辅助）：
+    ///     将 <c>"preview"</c> 标签直接附着在请求载荷上以兼容 <see cref="BeginFrame" />/<see cref="EndFrame" /> 批处理，
+    ///     并保留音效清单目录自身声明的 <see cref="AudioCueDefinition.MinIntervalMsec" />，不把按总线隔离的试听冷却写入通用声道池。
+    /// </summary>
+    /// <param name="catalog">音效清单目录。</param>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="busOverride">可选目标音频总线覆写。</param>
+    /// <param name="gainDb">可选附加分贝增益偏移（dB）。</param>
+    /// <param name="voiceGroup">可选声道组覆写。</param>
+    /// <returns>带有 <c>"preview"</c> 标签的试听播放请求。</returns>
+    internal static AudioCuePlayRequest BuildPreviewPlayRequest(
+        AudioCueCatalog catalog,
+        string cueId,
+        string? busOverride,
+        float gainDb,
+        string? voiceGroup)
+    {
+        var hasDef = catalog.TryGetDefinition(cueId, out var def);
+        var resolvedGroup = !string.IsNullOrWhiteSpace(voiceGroup)
+            ? voiceGroup
+            : catalog.ResolveVoiceGroup(cueId, AudioVoiceGroups.Interface);
+        var safeGain = float.IsFinite(gainDb) ? gainDb : 0f;
+        var defPitchBias = hasDef && float.IsFinite(def!.PitchScaleBias) ? def.PitchScaleBias : 0f;
+        return new AudioCuePlayRequest(
+            cueId,
+            resolvedGroup,
+            hasDef ? def!.Priority : 0,
+            hasDef ? def!.MinIntervalMsec : 0UL,
+            (hasDef ? def!.GainDb : 0f) + safeGain,
+            hasDef ? def!.PitchJitter : 0f,
+            busOverride ?? (hasDef ? def!.BusOverride : null))
         {
-            _activePlaybackTag = previousTag;
-        }
+            VolumeJitterDb = hasDef ? def!.VolumeJitterDb : 0f,
+            MaxConcurrentSameCue = hasDef ? def!.MaxConcurrentSameCue : 0,
+            PitchScaleBias = defPitchBias,
+            Tag = "preview",
+        };
     }
 
     /// <summary>

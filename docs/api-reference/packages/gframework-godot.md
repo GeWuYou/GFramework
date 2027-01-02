@@ -265,6 +265,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string CueId { get; init; }` | — |
 | Property | `string VoiceGroup { get; init; }` | — |
 | Property | `string? BusOverride { get; init; }` | — |
+| Property | `string? Tag { get; init; }` | — |
 | Property | `ulong MinIntervalMsec { get; init; }` | — |
 
 ### `AudioDualVoiceCrossfader` {#type-gframework-godot-audio-audiodualvoicecrossfader}
@@ -747,7 +748,6 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
-| Field | `static readonly StringName _activePlaybackTag` | Cached name for the '_activePlaybackTag' field. |
 | Field | `static readonly StringName _ambientPlayer` | Cached name for the '_ambientPlayer' field. |
 | Field | `static readonly StringName _hasExplicitMuteRequest` | Cached name for the '_hasExplicitMuteRequest' field. |
 | Field | `static readonly StringName _initialized` | Cached name for the '_initialized' field. |

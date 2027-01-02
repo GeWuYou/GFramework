@@ -116,7 +116,7 @@ public partial class GodotAudioService
                 "spatial_culled",
                 cueOptions?.BusOverride,
                 cueOptions?.Priority ?? 0,
-                _activePlaybackTag);
+                tag: null);
             return false;
         }
 
@@ -370,7 +370,7 @@ public partial class GodotAudioService
         var effectiveBus = string.IsNullOrWhiteSpace(request.BusOverride)
             ? _voicePool.GetChannelDefaultBus(channel)
             : request.BusOverride;
-        RecordAdmittedPlay(request.CueId, request.VoiceGroup, channel, effectiveGainDb, pitchScale, spatial.Pan, isSpatial2D: true, suppressed, effectiveBus, request.Priority, _activePlaybackTag ?? "spatial2d");
+        RecordAdmittedPlay(request.CueId, request.VoiceGroup, channel, effectiveGainDb, pitchScale, spatial.Pan, isSpatial2D: true, suppressed, effectiveBus, request.Priority, request.Tag ?? "spatial2d");
         return true;
     }
 

@@ -1069,12 +1069,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float BaseBlurOffset { get; }` | — |
 | Property | `int DownsampleFactor { get; }` | — |
 | Property | `int Iterations { get; }` | — |
+| Property | `int LastExecutedPassCount { get; }` | — |
 | Property | `int MaxDimension { get; }` | — |
 | Property | `int MinDimension { get; }` | — |
+| Property | `int PassCount { get; }` | — |
 | Property | `Vector2I CurrentBufferSize { get; }` | — |
 | Property | `ViewportTexture? OutputTexture { get; }` | — |
 | Method | `bool EnsureSize(Vector2I sourceSize)` | — |
 | Method | `bool ShouldResizeBuffer(Vector2I currentSize, Vector2I desiredSize)` | — |
+| Method | `ValueTuple<int, float, Vector2I>[] ComputeDualKawasePassPlan(Vector2I sourceSize, int downsampleFactor, int iterations, float baseOffset, float stepIncrement, int minDimension, int maxDimension)` | — |
 | Method | `ValueTuple<int, float>[] ComputeDualKawaseSchedule(int iterations, float baseOffset, float stepIncrement)` | — |
 | Method | `Vector2I ComputeBufferSize(Vector2I sourceSize, int downsampleFactor, int minDimension, int maxDimension)` | — |
 | Method | `ViewportTexture? Execute(Texture2D? sourceTexture, Vector2I? sourceSizeOverride)` | — |

@@ -10,7 +10,7 @@ namespace GFramework.Godot.Vfx.Rendering;
 
 /// <summary>
 ///     线程安全的通用视觉资源注册与缓存表：统一管理贴图、图集、材质与着色器等表现资源的键值注册、路径别名解析、
-///     可选有界 LRU 淘汰、缺失资源占位回退以及所有权安全的清理释放。
+///     可选有界 LRU 淘汰、缺失资源占位回退以及按对象引用身份计数的所有权安全释放。
 /// </summary>
 /// <typeparam name="TAsset">受管的视觉资源引用类型（如 <c>Texture2D</c>、<c>Material</c>、<c>SpriteFrames</c> 或纯托管测试桩）。</typeparam>
 public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
@@ -22,6 +22,8 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
     private readonly Action<TAsset>? _disposer;
     private readonly Dictionary<string, Entry> _entries;
     private readonly Dictionary<string, string> _pathAliases;
+    private readonly Dictionary<TAsset, int> _liveRefCounts = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TAsset> _ownedAssets = new(ReferenceEqualityComparer.Instance);
     private readonly LinkedList<string> _lruOrder = new();
     private bool _disposed;
 
@@ -126,11 +128,11 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
     }
 
     /// <summary>
-    ///     显式注册一个视觉资源实例至缓存表；若同键已有旧受管资源则安全释放旧实例。
+    ///     显式注册一个视觉资源实例至缓存表；若多个键共享同一受管对象引用，仅在最后一个引用移除时释放一次。
     /// </summary>
     /// <param name="key">视觉资源标识键。</param>
     /// <param name="asset">视觉资源实例。</param>
-    /// <param name="ownsLifetime">为 <see langword="true" /> 时由注册表在淘汰、失效或释放时调用释放委托。</param>
+    /// <param name="ownsLifetime">为 <see langword="true" /> 时由注册表在最后一个引用失效、淘汰或释放时调用释放委托。</param>
     /// <exception cref="ObjectDisposedException">注册表已释放时抛出。</exception>
     /// <exception cref="ArgumentException"><paramref name="key" /> 为空白时抛出。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="asset" /> 为 <see langword="null" /> 时抛出。</exception>
@@ -193,11 +195,12 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
 
     /// <summary>
     ///     获取视觉资源：依次查询内存缓存、通过已注册路径别名或原键调用按需加载器，若仍缺失则调用回退占位工厂。
+    ///     若在加载期间注册表被并发释放，将安全释放新加载的受管实例并抛出 <see cref="ObjectDisposedException" />，绝不返回已销毁对象。
     /// </summary>
     /// <param name="key">视觉资源键。</param>
     /// <param name="ownsLoadedLifetime">加载器或回退工厂新创建的实例是否由注册表托管生命周期。</param>
     /// <returns>解析到的视觉资源或回退实例；若加载器与回退工厂均未提供结果则返回 <see langword="null" />。</returns>
-    /// <exception cref="ObjectDisposedException">注册表已释放时抛出。</exception>
+    /// <exception cref="ObjectDisposedException">注册表在调用前或加载期间已释放时抛出。</exception>
     /// <exception cref="ArgumentException"><paramref name="key" /> 为空白时抛出。</exception>
     public TAsset? GetOrLoad(string key, bool ownsLoadedLifetime = false)
     {
@@ -227,6 +230,11 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
 
         if (loaded is null)
         {
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+            }
+
             return null;
         }
 
@@ -236,11 +244,13 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
     private TAsset CommitLoadedAsset(string key, TAsset loaded, bool ownsLoadedLifetime, bool isFallback)
     {
         List<TAsset>? toDispose = null;
+        var disposedDuringLoad = false;
         lock (_sync)
         {
             if (_disposed)
             {
-                if (ownsLoadedLifetime)
+                disposedDuringLoad = true;
+                if (ownsLoadedLifetime && !_liveRefCounts.ContainsKey(loaded))
                 {
                     toDispose = [loaded];
                 }
@@ -248,7 +258,14 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
             else if (_entries.TryGetValue(key, out var raced))
             {
                 TouchLocked(raced);
-                if (ownsLoadedLifetime && !ReferenceEquals(raced.Asset, loaded))
+                if (ReferenceEquals(raced.Asset, loaded))
+                {
+                    if (ownsLoadedLifetime)
+                    {
+                        _ownedAssets.Add(loaded);
+                    }
+                }
+                else if (ownsLoadedLifetime && !_liveRefCounts.ContainsKey(loaded))
                 {
                     toDispose = [loaded];
                 }
@@ -267,10 +284,11 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
         }
 
         DisposeAssets(toDispose);
+        ObjectDisposedException.ThrowIf(disposedDuringLoad, this);
         return loaded;
     }
 
-    /// <summary>使单个视觉资源键失效并移除其缓存条目（若注册表拥有该条目生命周期则触发释放）。</summary>
+    /// <summary>使单个视觉资源键失效并移除其缓存条目（仅在没有其余键引用同一受管实例时触发释放）。</summary>
     /// <param name="key">视觉资源键。</param>
     /// <returns>移除成功返回 <see langword="true" />。</returns>
     public bool Invalidate(string key)
@@ -280,7 +298,7 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
             return false;
         }
 
-        TAsset? owned = null;
+        List<TAsset>? toDispose = null;
         lock (_sync)
         {
             if (_disposed || !_entries.Remove(key, out var removed))
@@ -289,17 +307,10 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
             }
 
             _lruOrder.Remove(removed.LruNode);
-            if (removed.OwnsLifetime)
-            {
-                owned = removed.Asset;
-            }
+            ReleaseReferenceLocked(removed.Asset, ref toDispose);
         }
 
-        if (owned is not null)
-        {
-            DisposeAsset(owned);
-        }
-
+        DisposeAssets(toDispose);
         return true;
     }
 
@@ -337,11 +348,7 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
                 {
                     _lruOrder.Remove(entry.LruNode);
                     removedCount++;
-                    if (entry.OwnsLifetime)
-                    {
-                        toDispose ??= [];
-                        toDispose.Add(entry.Asset);
-                    }
+                    ReleaseReferenceLocked(entry.Asset, ref toDispose);
                 }
             }
         }
@@ -350,7 +357,7 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
         return removedCount;
     }
 
-    /// <summary>清空全部缓存条目并释放受管资源（保留路径别名表以便后续按需重新加载）。</summary>
+    /// <summary>清空全部缓存条目并按对象身份去重释放受管资源（保留路径别名表以便后续按需重新加载）。</summary>
     public void Clear()
     {
         List<TAsset>? toDispose = null;
@@ -361,15 +368,13 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
                 return;
             }
 
-            CollectOwnedEntriesLocked(ref toDispose);
-            _entries.Clear();
-            _lruOrder.Clear();
+            ReleaseAllEntriesLocked(ref toDispose);
         }
 
         DisposeAssets(toDispose);
     }
 
-    /// <summary>释放注册表并清理全部缓存条目、路径别名与受管资源（幂等）。</summary>
+    /// <summary>释放注册表并按对象身份去重清理全部缓存条目、路径别名与受管资源（幂等）。</summary>
     public void Dispose()
     {
         List<TAsset>? toDispose = null;
@@ -381,10 +386,8 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
             }
 
             _disposed = true;
-            CollectOwnedEntriesLocked(ref toDispose);
-            _entries.Clear();
+            ReleaseAllEntriesLocked(ref toDispose);
             _pathAliases.Clear();
-            _lruOrder.Clear();
         }
 
         DisposeAssets(toDispose);
@@ -397,18 +400,16 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
         bool isFallback,
         ref List<TAsset>? toDispose)
     {
+        AddReferenceLocked(asset, ownsLifetime);
+
         if (_entries.TryGetValue(key, out var existing))
         {
             _lruOrder.Remove(existing.LruNode);
-            if (existing.OwnsLifetime && !ReferenceEquals(existing.Asset, asset))
-            {
-                toDispose ??= [];
-                toDispose.Add(existing.Asset);
-            }
+            ReleaseReferenceLocked(existing.Asset, ref toDispose);
         }
 
         var node = _lruOrder.AddFirst(key);
-        _entries[key] = new Entry(asset, ownsLifetime, isFallback, node);
+        _entries[key] = new Entry(asset, isFallback, node);
 
         while (MaxEntries > 0 && _entries.Count > MaxEntries && _lruOrder.Last is { } oldest)
         {
@@ -417,13 +418,53 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
             if (_entries.Remove(oldestKey, out var evicted))
             {
                 EvictionCount++;
-                if (evicted.OwnsLifetime)
-                {
-                    toDispose ??= [];
-                    toDispose.Add(evicted.Asset);
-                }
+                ReleaseReferenceLocked(evicted.Asset, ref toDispose);
             }
         }
+    }
+
+    private void AddReferenceLocked(TAsset asset, bool ownsLifetime)
+    {
+        if (ownsLifetime)
+        {
+            _ownedAssets.Add(asset);
+        }
+
+        _liveRefCounts[asset] = _liveRefCounts.TryGetValue(asset, out var count) ? count + 1 : 1;
+    }
+
+    private void ReleaseReferenceLocked(TAsset asset, ref List<TAsset>? toDispose)
+    {
+        if (!_liveRefCounts.TryGetValue(asset, out var count))
+        {
+            return;
+        }
+
+        if (count > 1)
+        {
+            _liveRefCounts[asset] = count - 1;
+            return;
+        }
+
+        _liveRefCounts.Remove(asset);
+        if (_ownedAssets.Remove(asset))
+        {
+            toDispose ??= [];
+            toDispose.Add(asset);
+        }
+    }
+
+    private void ReleaseAllEntriesLocked(ref List<TAsset>? toDispose)
+    {
+        foreach (var entry in _entries.Values)
+        {
+            ReleaseReferenceLocked(entry.Asset, ref toDispose);
+        }
+
+        _entries.Clear();
+        _lruOrder.Clear();
+        _liveRefCounts.Clear();
+        _ownedAssets.Clear();
     }
 
     private void TouchLocked(Entry entry)
@@ -432,18 +473,6 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
         {
             _lruOrder.Remove(entry.LruNode);
             _lruOrder.AddFirst(entry.LruNode);
-        }
-    }
-
-    private void CollectOwnedEntriesLocked(ref List<TAsset>? toDispose)
-    {
-        foreach (var entry in _entries.Values)
-        {
-            if (entry.OwnsLifetime)
-            {
-                toDispose ??= [];
-                toDispose.Add(entry.Asset);
-            }
         }
     }
 
@@ -472,11 +501,9 @@ public sealed class GodotVisualAssetRegistry<TAsset> : IDisposable
         }
     }
 
-    private sealed class Entry(TAsset asset, bool ownsLifetime, bool isFallback, LinkedListNode<string> lruNode)
+    private sealed class Entry(TAsset asset, bool isFallback, LinkedListNode<string> lruNode)
     {
         public TAsset Asset { get; } = asset;
-
-        public bool OwnsLifetime { get; } = ownsLifetime;
 
         public bool IsFallback { get; } = isFallback;
 

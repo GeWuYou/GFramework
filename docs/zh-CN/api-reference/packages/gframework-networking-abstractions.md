@@ -409,7 +409,7 @@ generated: true
 | 属性 | `double? PacketLossRatio { get; init; }` | 估算的丢包率，范围 `[0.0, 1.0]`；不可用时为 `null`。 |
 | 属性 | `double? RoundTripTimeMs { get; init; }` | 测得的往返延迟（毫秒）；底层未提供或尚无样本时为 `null`。 |
 | 属性 | `int PeerId { get; init; }` | 目标对等体标识；客户端到主机连接为 `NetworkingConstants.HostPeerId`，主机侧远端客机为对应对等体标识， 传输级汇总快照或尚未连接时为 `0`。 |
-| 属性 | `int SendQueueDepth { get; init; }` | 当前排队等待发送或延迟处理的报文数量（非负）。 |
+| 属性 | `int SendQueueDepth { get; init; }` | 当前排队等待发送的出站报文数量（非负；底层仅报告待发字节时为 `0`）。 |
 | 属性 | `long PendingSendBytes { get; init; }` | 当前排队等待发送或等待确认的出站字节数（非负）。 |
 | 属性 | `PeerConnectionState ConnectionState { get; init; }` | 当前观察到的传输连接状态。 |
 

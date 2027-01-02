@@ -121,7 +121,7 @@ public sealed class Wave1NetworkingReliabilityTests
         Assert.That(monitor.RecordHeartbeatReceived(seq1), Is.True);
         Assert.That(monitor.LastRttMs, Is.EqualTo(0.0).Within(1e-9));
 
-        clock.SetUtcNow(DateTimeOffset.MaxValue);
+        clock.SetTimestamp(long.MaxValue);
         var snapshot = monitor.CaptureSnapshot();
         Assert.Multiple(() =>
         {
@@ -135,6 +135,77 @@ public sealed class Wave1NetworkingReliabilityTests
             Assert.That(monitor.LastSentSequence, Is.EqualTo(0L));
             Assert.That(monitor.LastRttMs, Is.Null);
             Assert.That(monitor.Evaluate(), Is.EqualTo(PeerHeartbeatStatus.Healthy));
+        });
+    }
+
+    /// <summary>
+    ///     验证系统 UTC 壁钟向前或向后跳变时，<see cref="PeerHeartbeatMonitor" /> 基于单调时钟不会误判健康连接超时或污染 RTT。
+    /// </summary>
+    [Test]
+    public void HeartbeatMonitor_WallClockJumps_ShouldNotDisconnectHealthyPeerOrSkewRtt()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        var monitor = new PeerHeartbeatMonitor(
+            new PeerHeartbeatOptions
+            {
+                Interval = TimeSpan.FromSeconds(2),
+                SuspectThreshold = TimeSpan.FromSeconds(5),
+                TimeoutThreshold = TimeSpan.FromSeconds(10),
+            },
+            clock);
+
+        Assert.That(monitor.TryConsumeDueHeartbeat(out var seq1), Is.True);
+        clock.JumpWallClock(TimeSpan.FromSeconds(60));
+        Assert.That(monitor.Evaluate(), Is.EqualTo(PeerHeartbeatStatus.Healthy));
+
+        clock.Advance(TimeSpan.FromMilliseconds(25));
+        clock.JumpWallClock(TimeSpan.FromSeconds(-120));
+        Assert.That(monitor.RecordHeartbeatReceived(seq1), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(monitor.LastRttMs, Is.EqualTo(25.0).Within(1e-6));
+            Assert.That(monitor.Evaluate(), Is.EqualTo(PeerHeartbeatStatus.Healthy));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="PeerHeartbeatMonitor" /> 在长会话高频确认及未确认突发下严格约束在途历史队列上界且支持乱序确认。
+    /// </summary>
+    [Test]
+    public void HeartbeatMonitor_LongRunningSession_ShouldKeepPendingHistoryBounded()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
+        var monitor = new PeerHeartbeatMonitor(
+            new PeerHeartbeatOptions
+            {
+                Interval = TimeSpan.FromMilliseconds(10),
+                MaxTrackedPendingPings = 4,
+            },
+            clock);
+
+        for (var i = 0; i < 1000; i++)
+        {
+            Assert.That(monitor.TryConsumeDueHeartbeat(out var seq), Is.True);
+            clock.Advance(TimeSpan.FromMilliseconds(10));
+            Assert.That(monitor.RecordHeartbeatReceived(seq), Is.True);
+        }
+
+        // 连续发送 6 条未确认探测，超过 MaxTrackedPendingPings = 4，最旧的 2 条应被淘汰。
+        var unacked = new long[6];
+        for (var i = 0; i < unacked.Length; i++)
+        {
+            Assert.That(monitor.TryConsumeDueHeartbeat(out unacked[i]), Is.True);
+            clock.Advance(TimeSpan.FromMilliseconds(10));
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[0]), Is.False);
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[1]), Is.False);
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[4]), Is.True);
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[2]), Is.True);
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[5]), Is.True);
+            Assert.That(monitor.RecordHeartbeatReceived(unacked[3]), Is.True);
         });
     }
 
@@ -222,6 +293,9 @@ public sealed class Wave1NetworkingReliabilityTests
         Assert.That(policy.Advance(1.0), Is.False);
 
         policy.NotifyConnected();
+        clock.JumpWallClock(TimeSpan.FromSeconds(60));
+        Assert.That(policy.TryResetCooldownIfStable(), Is.False);
+
         clock.Advance(TimeSpan.FromSeconds(-10));
         Assert.That(policy.TryResetCooldownIfStable(), Is.False);
 
@@ -322,17 +396,28 @@ public sealed class Wave1NetworkingReliabilityTests
     private sealed class ManualTimeProvider(DateTimeOffset initialUtc) : TimeProvider
     {
         private DateTimeOffset _utcNow = initialUtc;
+        private long _timestamp = 1_000_000L;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public override long GetTimestamp() => _timestamp;
 
         public void Advance(TimeSpan delta)
         {
             _utcNow = _utcNow.Add(delta);
+            _timestamp += delta.Ticks;
         }
 
-        public void SetUtcNow(DateTimeOffset value)
+        public void JumpWallClock(TimeSpan delta)
         {
-            _utcNow = value;
+            _utcNow = _utcNow.Add(delta);
+        }
+
+        public void SetTimestamp(long timestamp)
+        {
+            _timestamp = timestamp;
         }
     }
 }

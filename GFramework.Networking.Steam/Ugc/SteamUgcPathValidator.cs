@@ -16,6 +16,10 @@ internal static class SteamUgcPathValidator
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
 
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
     /// <summary>
     ///     规范化并解析位于 <paramref name="installRoot" /> 内部的目标相对路径，拒绝根路径、盘符、空字节、
     ///     <c>.</c>/<c>..</c> 穿越片段以及指向根目录外部的符号链接。
@@ -101,7 +105,8 @@ internal static class SteamUgcPathValidator
 
         var rootFull = NormalizeRootDirectory(installRoot);
         var results = new List<string>();
-        CollectFilesRecursively(rootFull, targetDirectory, results);
+        var visitedDirectories = new HashSet<string>(PathComparer);
+        CollectFilesRecursively(rootFull, targetDirectory, visitedDirectories, results);
         results.Sort(StringComparer.Ordinal);
         return results;
     }
@@ -236,12 +241,14 @@ internal static class SteamUgcPathValidator
                 break;
             }
 
-            if (File.Exists(current) && !IsTargetContainedIfLink(rootFull, new FileInfo(current)))
+            var fileInfo = new FileInfo(current);
+            if (fileInfo.LinkTarget is not null && !IsTargetContainedIfLink(rootFull, fileInfo))
             {
                 return false;
             }
 
-            if (Directory.Exists(current) && !IsTargetContainedIfLink(rootFull, new DirectoryInfo(current)))
+            var dirInfo = new DirectoryInfo(current);
+            if (dirInfo.LinkTarget is not null && !IsTargetContainedIfLink(rootFull, dirInfo))
             {
                 return false;
             }
@@ -260,7 +267,7 @@ internal static class SteamUgcPathValidator
 
     private static bool IsTargetContainedIfLink(string rootFull, FileSystemInfo info)
     {
-        if (!info.Exists || info.LinkTarget is null)
+        if (info.LinkTarget is null)
         {
             return true;
         }
@@ -304,8 +311,18 @@ internal static class SteamUgcPathValidator
         return resolved is null ? null : NormalizeRootDirectory(resolved.FullName);
     }
 
-    private static void CollectFilesRecursively(string rootFull, string currentDirectory, List<string> results)
+    private static void CollectFilesRecursively(
+        string rootFull,
+        string currentDirectory,
+        HashSet<string> visitedDirectories,
+        List<string> results)
     {
+        var canonicalCurrent = ResolveCanonicalDirectory(currentDirectory) ?? NormalizeRootDirectory(currentDirectory);
+        if (!visitedDirectories.Add(canonicalCurrent))
+        {
+            return;
+        }
+
         foreach (var filePath in Directory.EnumerateFiles(currentDirectory))
         {
             var fileInfo = new FileInfo(filePath);
@@ -321,12 +338,13 @@ internal static class SteamUgcPathValidator
         foreach (var subDirectory in Directory.EnumerateDirectories(currentDirectory))
         {
             var dirInfo = new DirectoryInfo(subDirectory);
-            if (!IsTargetContainedIfLink(rootFull, dirInfo))
+            // 跳过目录符号链接与重解析点，防止条目内部指向父目录或根目录的循环链接引发无限递归。
+            if (dirInfo.LinkTarget is not null || dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 continue;
             }
 
-            CollectFilesRecursively(rootFull, dirInfo.FullName, results);
+            CollectFilesRecursively(rootFull, dirInfo.FullName, visitedDirectories, results);
         }
     }
 }

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace GFramework.Networking.Reliability;
 
@@ -10,16 +11,17 @@ namespace GFramework.Networking.Reliability;
 ///     支持可注入时钟的确定性对等心跳监控器：负责心跳发送调度、疑似失联/超时判定与防倒退 RTT/抖动样本追踪。
 /// </summary>
 /// <remarks>
-///     面向单线程轮询循环设计。内部对时钟倒退与极端时间跳变进行饱和钳位，避免系统校时导致误超时、负 RTT 或 <see cref="TimeSpan" /> 溢出。
+///     面向单线程轮询循环设计。内部经过时长全部基于单调时间戳（<see cref="TimeProvider.GetTimestamp" />）计算，
+///     仅在快照展示字段记录 UTC 壁钟时间，避免系统校时向前或向后跳变导致误超时、负 RTT 或 <see cref="TimeSpan" /> 溢出。
 /// </remarks>
 public sealed class PeerHeartbeatMonitor
 {
     private readonly PeerHeartbeatOptions _options;
     private readonly TimeProvider _timeProvider;
-    private readonly Dictionary<long, TimeSpan> _pendingPings = [];
-    private readonly Queue<long> _pendingPingOrder = new();
+    private readonly Dictionary<long, PendingPingEntry> _pendingPings = [];
+    private readonly LinkedList<long> _pendingPingOrder = new();
 
-    private DateTimeOffset _lastObservedUtc;
+    private long _lastTimestamp;
     private TimeSpan _monotonicElapsed;
     private TimeSpan _lastReceiveElapsed;
     private TimeSpan _lastSendElapsed;
@@ -44,7 +46,7 @@ public sealed class PeerHeartbeatMonitor
 
         _options = resolved;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _lastObservedUtc = _timeProvider.GetUtcNow();
+        _lastTimestamp = _timeProvider.GetTimestamp();
     }
 
     /// <summary>
@@ -73,12 +75,12 @@ public sealed class PeerHeartbeatMonitor
     public long LastAcknowledgedSequence => _lastAcknowledgedSequence;
 
     /// <summary>
-    ///     按当前时钟评估对端健康状态。
+    ///     按当前单调时钟评估对端健康状态。
     /// </summary>
     /// <returns>当前的心跳健康状态。</returns>
     public PeerHeartbeatStatus Evaluate()
     {
-        AdvanceClock();
+        AdvanceMonotonicClock();
         return ComputeStatus(ComputeTimeSinceLastReceive());
     }
 
@@ -89,7 +91,7 @@ public sealed class PeerHeartbeatMonitor
     /// <returns>应立即发送一次心跳返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
     public bool TryConsumeDueHeartbeat(out long sequence)
     {
-        var now = AdvanceClock();
+        AdvanceMonotonicClock();
         if (_hasSentAny && SafeSubtract(_monotonicElapsed, _lastSendElapsed) < _options.Interval)
         {
             sequence = 0;
@@ -104,7 +106,7 @@ public sealed class PeerHeartbeatMonitor
 
         _hasSentAny = true;
         _lastSendElapsed = _monotonicElapsed;
-        _lastSentUtc = now;
+        _lastSentUtc = _timeProvider.GetUtcNow();
         _lastSentSequence++;
         sequence = _lastSentSequence;
         TrackPendingPing(sequence, _monotonicElapsed);
@@ -118,9 +120,9 @@ public sealed class PeerHeartbeatMonitor
     /// <returns>当成功匹配在途序号并记录新 RTT 样本时返回 <see langword="true" />；仅刷新活跃时间时返回 <see langword="false" />。</returns>
     public bool RecordHeartbeatReceived(long? acknowledgedSequence = null)
     {
-        var now = AdvanceClock();
+        AdvanceMonotonicClock();
         _lastReceiveElapsed = _monotonicElapsed;
-        _lastReceivedUtc = now;
+        _lastReceivedUtc = _timeProvider.GetUtcNow();
 
         if (!acknowledgedSequence.HasValue)
         {
@@ -133,12 +135,13 @@ public sealed class PeerHeartbeatMonitor
             _lastAcknowledgedSequence = sequence;
         }
 
-        if (!_pendingPings.Remove(sequence, out var sentElapsed))
+        if (!_pendingPings.Remove(sequence, out var entry))
         {
             return false;
         }
 
-        var rttMs = Math.Max(0.0, SafeSubtract(_monotonicElapsed, sentElapsed).TotalMilliseconds);
+        _pendingPingOrder.Remove(entry.OrderNode);
+        var rttMs = Math.Max(0.0, SafeSubtract(_monotonicElapsed, entry.SentElapsed).TotalMilliseconds);
         RecordRttSampleCore(rttMs);
         return true;
     }
@@ -148,9 +151,9 @@ public sealed class PeerHeartbeatMonitor
     /// </summary>
     public void RecordActivity()
     {
-        var now = AdvanceClock();
+        AdvanceMonotonicClock();
         _lastReceiveElapsed = _monotonicElapsed;
-        _lastReceivedUtc = now;
+        _lastReceivedUtc = _timeProvider.GetUtcNow();
     }
 
     /// <summary>
@@ -159,7 +162,7 @@ public sealed class PeerHeartbeatMonitor
     /// <returns>包含健康状态、序号、RTT、抖动与时间戳的不可变快照。</returns>
     public PeerHeartbeatSnapshot CaptureSnapshot()
     {
-        AdvanceClock();
+        AdvanceMonotonicClock();
         var silence = ComputeTimeSinceLastReceive();
         return new PeerHeartbeatSnapshot(
             ComputeStatus(silence),
@@ -174,13 +177,13 @@ public sealed class PeerHeartbeatMonitor
     }
 
     /// <summary>
-    ///     重置心跳状态与样本统计，并以当前时钟重新锚定计时起点。
+    ///     重置心跳状态与样本统计，并以当前单调时钟重新锚定计时起点。
     /// </summary>
     public void Reset()
     {
         _pendingPings.Clear();
         _pendingPingOrder.Clear();
-        _lastObservedUtc = _timeProvider.GetUtcNow();
+        _lastTimestamp = _timeProvider.GetTimestamp();
         _monotonicElapsed = TimeSpan.Zero;
         _lastReceiveElapsed = TimeSpan.Zero;
         _lastSendElapsed = TimeSpan.Zero;
@@ -194,28 +197,31 @@ public sealed class PeerHeartbeatMonitor
         _lastReceivedUtc = null;
     }
 
-    private DateTimeOffset AdvanceClock()
+    private void AdvanceMonotonicClock()
     {
-        var now = _timeProvider.GetUtcNow();
-        if (now > _lastObservedUtc)
+        var nowTimestamp = _timeProvider.GetTimestamp();
+        var delta = ComputeSafeElapsed(_timeProvider, _lastTimestamp, nowTimestamp);
+        if (delta > TimeSpan.Zero)
         {
-            var delta = now - _lastObservedUtc;
             _monotonicElapsed = SaturatingAdd(_monotonicElapsed, delta);
         }
 
-        // 时钟倒退时将观测锚点重设到当前值，避免后续正向推进被吞噬或产生负增量。
-        _lastObservedUtc = now;
-        return now;
+        _lastTimestamp = nowTimestamp;
     }
 
     private void TrackPendingPing(long sequence, TimeSpan sentElapsed)
     {
-        _pendingPings[sequence] = sentElapsed;
-        _pendingPingOrder.Enqueue(sequence);
-        while (_pendingPings.Count > _options.MaxTrackedPendingPings && _pendingPingOrder.Count > 0)
+        if (_pendingPings.Remove(sequence, out var existing))
         {
-            var oldest = _pendingPingOrder.Dequeue();
-            _pendingPings.Remove(oldest);
+            _pendingPingOrder.Remove(existing.OrderNode);
+        }
+
+        var node = _pendingPingOrder.AddLast(sequence);
+        _pendingPings[sequence] = new PendingPingEntry(sentElapsed, node);
+        while (_pendingPings.Count > _options.MaxTrackedPendingPings && _pendingPingOrder.First is { } oldest)
+        {
+            _pendingPingOrder.RemoveFirst();
+            _pendingPings.Remove(oldest.Value);
         }
     }
 
@@ -257,6 +263,29 @@ public sealed class PeerHeartbeatMonitor
             : PeerHeartbeatStatus.Healthy;
     }
 
+    private static TimeSpan ComputeSafeElapsed(TimeProvider timeProvider, long startTimestamp, long endTimestamp)
+    {
+        if (endTimestamp <= startTimestamp)
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (unchecked((ulong)(endTimestamp - startTimestamp)) > (ulong)long.MaxValue)
+        {
+            return TimeSpan.MaxValue;
+        }
+
+        try
+        {
+            var delta = timeProvider.GetElapsedTime(startTimestamp, endTimestamp);
+            return delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
+        }
+        catch (OverflowException)
+        {
+            return TimeSpan.MaxValue;
+        }
+    }
+
     private static TimeSpan SaturatingAdd(TimeSpan left, TimeSpan right)
     {
         if (right <= TimeSpan.Zero)
@@ -274,4 +303,7 @@ public sealed class PeerHeartbeatMonitor
     {
         return current <= earlier ? TimeSpan.Zero : current - earlier;
     }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct PendingPingEntry(TimeSpan SentElapsed, LinkedListNode<long> OrderNode);
 }

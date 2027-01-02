@@ -25,6 +25,7 @@ public sealed class Wave1LoopbackDirectoryUgcIntegrationTests
     private static readonly string[] ExpectedArenaTags = ["Map", "Coop"];
     private static readonly string[] ExpectedArenaFiles = ["maps/arena.json", "readme.txt"];
     private static readonly string[] ExpectedMapsFiles = ["maps/arena.json"];
+    private static readonly string[] ExpectedCyclicFiles = ["real.txt"];
 
     /// <summary>
     ///     验证 <see cref="LoopbackDirectoryUgcClient" /> 完整生命周期：预置未安装条目、订阅、下载安装、
@@ -210,6 +211,96 @@ public sealed class Wave1LoopbackDirectoryUgcIntegrationTests
     }
 
     /// <summary>
+    ///     验证 <see cref="LoopbackDirectoryUgcClient" /> 拒绝通过符号链接元数据文件读取或覆写条目目录外的任意文件。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackDirectoryUgcClient_MetadataSymlink_ShouldNeverReadOrOverwriteOutsideFile()
+    {
+        var root = CreateTempDirectory("gframework-ugc-meta-symlink-");
+        try
+        {
+            var outsideFile = Path.Combine(root, "outside-metadata-target.txt");
+            await File.WriteAllTextAsync(outsideFile, "untouched-secret").ConfigureAwait(false);
+
+            var itemDir = Path.Combine(root, "3004");
+            Directory.CreateDirectory(itemDir);
+            var metadataLink = Path.Combine(itemDir, ".gframework-ugc-item.json");
+            if (!TryCreateSymbolicLink(metadataLink, outsideFile))
+            {
+                return;
+            }
+
+            var client = new LoopbackDirectoryUgcClient(root);
+            var sub = await client.SubscribeItemAsync(3004UL).ConfigureAwait(false);
+            var unsub = await client.UnsubscribeItemAsync(3004UL).ConfigureAwait(false);
+            var disabled = client.SetItemLocallyDisabled(3004UL, disabled: true);
+            Assert.Throws<IOException>(() => client.SeedItem(3004UL, "OverwriteAttempt"));
+
+            var outsideContent = await File.ReadAllTextAsync(outsideFile).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(sub.Success, Is.False);
+                Assert.That(sub.FailureKind, Is.EqualTo(SteamUgcFailureKind.InvalidRequest));
+                Assert.That(unsub.Success, Is.False);
+                Assert.That(unsub.FailureKind, Is.EqualTo(SteamUgcFailureKind.InvalidRequest));
+                Assert.That(disabled, Is.False);
+                Assert.That(outsideContent, Is.EqualTo("untouched-secret"));
+            });
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="LoopbackDirectoryUgcClient" /> 遇到指向条目根目录的循环目录符号链接时安全跳过，
+    ///     不会触发无限递归且能准确返回真实文件列表与磁盘体积。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackDirectoryUgcClient_CyclicDirectorySymlink_ShouldTerminateCleanly()
+    {
+        var root = CreateTempDirectory("gframework-ugc-cyclic-");
+        try
+        {
+            var client = new LoopbackDirectoryUgcClient(root);
+            var itemDir = client.SeedItem(
+                publishedFileId: 3005UL,
+                title: "Cyclic Test",
+                files: new Dictionary<string, byte[]>(StringComparer.Ordinal)
+                {
+                    ["real.txt"] = Encoding.UTF8.GetBytes("abc"),
+                });
+
+            var loopDirLink = Path.Combine(itemDir, "loop-to-root");
+            if (!TryCreateDirectorySymbolicLink(loopDirLink, itemDir))
+            {
+                return;
+            }
+
+            var files = client.ListContentFiles(3005UL);
+            var installed = client.TryGetItemInstallInfo(3005UL, out var info);
+            var query = await client.QueryItemsAsync([3005UL]).ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(files, Is.EqualTo(ExpectedCyclicFiles));
+                Assert.That(installed, Is.True);
+                Assert.That(info.SizeOnDiskBytes, Is.EqualTo(3UL));
+                Assert.That(query.Success, Is.True);
+                Assert.That(query.Items, Has.Count.EqualTo(1));
+                Assert.That(query.Items[0].TotalFileSizeBytes, Is.EqualTo(3UL));
+            });
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    /// <summary>
     ///     验证 <see cref="LoopbackSteamPlatform.Ugc" /> 与手工放置的无清单条目文件夹无缝集成，
     ///     并在平台未初始化时安全返回不可用结果。
     /// </summary>
@@ -275,6 +366,19 @@ public sealed class Wave1LoopbackDirectoryUgcIntegrationTests
         try
         {
             File.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryCreateDirectorySymbolicLink(string linkPath, string targetDirectory)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(linkPath, targetDirectory);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)

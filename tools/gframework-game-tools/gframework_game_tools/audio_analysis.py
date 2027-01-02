@@ -28,35 +28,59 @@ class WavAcousticProfile:
 
 
 def compute_onset_ms(
-    mono: Sequence[float],
+    samples: Sequence[float],
     sample_rate: int,
     *,
+    channels: int = 1,
     threshold_ratio: float = 0.05,
     threshold_dbfs: float | None = None,
 ) -> float:
     """Return attack onset latency (leading silence before signal onset) in milliseconds.
 
-    When ``threshold_dbfs`` is provided, onset triggers at the first sample with
-    ``abs(sample) >= 10 ** (threshold_dbfs / 20)``. Otherwise it triggers relative to the
-    file's peak amplitude at ``peak * threshold_ratio`` (default 5% / -26 dB below peak).
+    For multi-channel interleaved PCM (``channels > 1``), computes the per-frame peak amplitude
+    across channels (``max(abs(ch))``) rather than a signed mono average so anti-phase stereo
+    signals (e.g. ``L = -R``) never cancel out to false silence.
+
+    When ``threshold_dbfs`` is provided, onset triggers at the first frame with amplitude
+    ``>= 10 ** (threshold_dbfs / 20)``. Otherwise it triggers relative to the file's peak
+    amplitude at ``peak * threshold_ratio`` (default 5% / -26 dB below peak).
     """
-    n_samples = len(mono)
+    n_samples = len(samples)
     if n_samples == 0 or sample_rate <= 0:
         return 0.0
 
+    ch = max(1, int(channels))
+    if ch == 1:
+        frame_amps: Sequence[float] = [abs(s) for s in samples]
+    else:
+        frame_count = n_samples // ch
+        if frame_count == 0:
+            return 0.0
+        if ch == 2:
+            frame_amps = [
+                a if (a := abs(samples[i])) >= (b := abs(samples[i + 1])) else b
+                for i in range(0, frame_count * 2, 2)
+            ]
+        else:
+            frame_amps = [
+                max(abs(samples[base + c]) for c in range(ch))
+                for base in range(0, frame_count * ch, ch)
+            ]
+
+    n_frames = len(frame_amps)
     if threshold_dbfs is not None:
         threshold = 10.0 ** (threshold_dbfs / 20.0)
     else:
-        peak = max(abs(s) for s in mono)
+        peak = max(frame_amps)
         if peak <= 1e-12:
-            return (n_samples / float(sample_rate)) * 1000.0
+            return (n_frames / float(sample_rate)) * 1000.0
         clamped_ratio = max(0.0, min(1.0, threshold_ratio))
         threshold = peak * clamped_ratio
 
-    for idx, sample in enumerate(mono):
-        if abs(sample) >= threshold:
+    for idx, amp in enumerate(frame_amps):
+        if amp >= threshold:
             return (idx / float(sample_rate)) * 1000.0
-    return (n_samples / float(sample_rate)) * 1000.0
+    return (n_frames / float(sample_rate)) * 1000.0
 
 
 def compute_three_band_ratios(

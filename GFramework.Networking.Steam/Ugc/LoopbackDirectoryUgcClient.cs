@@ -109,7 +109,11 @@ public sealed class LoopbackDirectoryUgcClient : ISteamUgcClient
                 subscribed,
                 disabledLocally,
                 installed);
-            WriteMetadata(itemDir, metadata);
+            if (!TryWriteMetadata(itemDir, metadata))
+            {
+                throw new IOException("UGC metadata file path is invalid or escapes the item directory.");
+            }
+
             return itemDir;
         }
     }
@@ -134,12 +138,11 @@ public sealed class LoopbackDirectoryUgcClient : ISteamUgcClient
                 return false;
             }
 
-            WriteMetadata(itemDir, metadata with
+            return TryWriteMetadata(itemDir, metadata with
             {
                 DisabledLocally = disabled,
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
             });
-            return true;
         }
     }
 
@@ -448,7 +451,14 @@ public sealed class LoopbackDirectoryUgcClient : ISteamUgcClient
                     $"Loopback UGC item {publishedFileId} was not found."));
             }
 
-            WriteMetadata(itemDir, updater(metadata));
+            if (!TryWriteMetadata(itemDir, updater(metadata)))
+            {
+                return Task.FromResult(SteamUgcOperationResult.Failed(
+                    publishedFileId,
+                    SteamUgcFailureKind.InvalidRequest,
+                    "UGC metadata file path is invalid or escapes the item directory."));
+            }
+
             return Task.FromResult(SteamUgcOperationResult.Succeeded(publishedFileId));
         }
     }
@@ -468,8 +478,8 @@ public sealed class LoopbackDirectoryUgcClient : ISteamUgcClient
             return false;
         }
 
-        var metadataPath = Path.Combine(itemDir, MetadataFileName);
-        if (File.Exists(metadataPath))
+        if (SteamUgcPathValidator.TryResolveContainedPath(itemDir, MetadataFileName, out _, out var metadataPath) &&
+            File.Exists(metadataPath))
         {
             try
             {
@@ -524,11 +534,24 @@ public sealed class LoopbackDirectoryUgcClient : ISteamUgcClient
         }
     }
 
-    private static void WriteMetadata(string itemDir, LoopbackUgcItemMetadata metadata)
+    private static bool TryWriteMetadata(string itemDir, LoopbackUgcItemMetadata metadata)
     {
-        var metadataPath = Path.Combine(itemDir, MetadataFileName);
+        if (!SteamUgcPathValidator.TryResolveContainedPath(itemDir, MetadataFileName, out _, out var metadataPath))
+        {
+            return false;
+        }
+
+        // 若元数据路径本身为符号链接（含悬空符号链接或指向目录内），均拒绝覆盖以防篡改外部或内容文件。
+        var info = new FileInfo(metadataPath);
+        if (info.LinkTarget is not null ||
+            (info.Attributes != (FileAttributes)(-1) && info.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+        {
+            return false;
+        }
+
         var json = JsonSerializer.Serialize(metadata, SteamUgcJsonContext.Default.LoopbackUgcItemMetadata);
         File.WriteAllText(metadataPath, json);
+        return true;
     }
 
     private static SteamUgcItemState ComputeState(LoopbackUgcItemMetadata metadata)

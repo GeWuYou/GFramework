@@ -289,6 +289,7 @@ generated: true
 | 属性 | `string CueId { get; init; }` | 音效资源标识键。 |
 | 属性 | `string VoiceGroup { get; init; }` | 目标声道组名称，默认 `AudioVoiceGroups.Interface`。 |
 | 属性 | `string? BusOverride { get; init; }` | 可选的单次播放音频总线覆写；为空时使用声道组默认总线。 |
+| 属性 | `string? Tag { get; init; }` | 可选的调用方诊断或分类标签（例如 `"preview"`），将随请求保留至帧批派发并写入播放历史记录。 |
 | 属性 | `ulong MinIntervalMsec { get; init; }` | 同一 `CueId` 两次播放之间的最小限流间隔（毫秒）。 |
 
 ### `AudioDualVoiceCrossfader` {#type-gframework-godot-audio-audiodualvoicecrossfader}
@@ -811,7 +812,6 @@ Godot 音频总线动态效果控制器：统一驱动指定总线上的低通�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
-| 字段 | `static readonly StringName _activePlaybackTag` | — |
 | 字段 | `static readonly StringName _ambientPlayer` | — |
 | 字段 | `static readonly StringName _hasExplicitMuteRequest` | — |
 | 字段 | `static readonly StringName _initialized` | — |

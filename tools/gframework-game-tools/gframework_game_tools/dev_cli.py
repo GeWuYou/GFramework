@@ -1280,6 +1280,10 @@ def run_game(
             extra_client_env=extra_client_env or None,
             client_delay=client_delay,
             error_line_re=ERROR_LINE,
+            track_runtime=True,
+            runtime_kind="run",
+            extra_receipt_fields={"mode": "coop"},
+            max_buffer_chars=MAX_CAPTURED_OUTPUT_CHARS,
         )
     return 0
 

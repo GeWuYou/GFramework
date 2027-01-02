@@ -8,11 +8,14 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import math
+import os
 from pathlib import Path
 import random
 import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 import wave
@@ -30,6 +33,7 @@ from gframework_game_tools import (
     config_models,
     dev_cli,
     png_io,
+    runtime,
     test_runners,
     windows_pe_icon,
 )
@@ -294,6 +298,65 @@ max_variant_rms_spread_db = 6.0
             self.assertIn("AUD010", codes)
             self.assertIn("AUD011", codes)
 
+    def test_aud010_anti_phase_and_hard_panned_stereo_do_not_false_positive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sr = 22050
+            tone_frames = int(sr * 0.12)
+
+            # Anti-phase stereo (L = -R): signed mono average is 0.0 everywhere, yet audio starts immediately at 0ms.
+            anti_phase_immediate: list[float] = []
+            for i in range(tone_frames):
+                v = 0.45 * math.cos(2.0 * math.pi * 660.0 * (i / sr))
+                anti_phase_immediate.extend((v, -v))
+            _write_wav_samples(
+                root / "game/assets/audio/sfx/stereo_antiphase_ok.wav",
+                anti_phase_immediate,
+                sample_rate=sr,
+                channels=2,
+            )
+
+            # Anti-phase stereo with 55ms real leading silence must still trigger AUD010.
+            silence_frames = int(round(sr * 0.055))
+            anti_phase_delayed: list[float] = [0.0, 0.0] * silence_frames + anti_phase_immediate
+            _write_wav_samples(
+                root / "game/assets/audio/sfx/stereo_antiphase_slow.wav",
+                anti_phase_delayed,
+                sample_rate=sr,
+                channels=2,
+            )
+
+            # Hard-panned stereo (left silent, right immediate -12 dBFS ~= 0.25) must report ~0ms onset.
+            hard_panned: list[float] = []
+            for i in range(tone_frames):
+                v = 0.25 * math.cos(2.0 * math.pi * 440.0 * (i / sr))
+                hard_panned.extend((0.0, v))
+            self.assertAlmostEqual(
+                audio_analysis.compute_onset_ms(hard_panned, sr, channels=2, threshold_dbfs=-15.0),
+                0.0,
+                delta=0.1,
+            )
+            self.assertAlmostEqual(
+                audio_analysis.compute_onset_ms(anti_phase_immediate, sr, channels=2),
+                0.0,
+                delta=0.1,
+            )
+            self.assertAlmostEqual(
+                audio_analysis.compute_onset_ms(anti_phase_delayed, sr, channels=2),
+                55.0,
+                delta=0.5,
+            )
+
+            for spectral_flag in (False, True):
+                cfg = audio_gate.AudioGateConfig(
+                    audio_dirs=("game/assets/audio",),
+                    check_spectral_quality=spectral_flag,
+                    max_onset_ms=25.0,
+                )
+                diags, _ = audio_gate.check_audio_gate(root, cfg)
+                aud010 = [d for d in diags if d.code == "AUD010"]
+                self.assertEqual([d.path for d in aud010], ["game/assets/audio/sfx/stereo_antiphase_slow.wav"])
+
 
 class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
     def test_build_steam_mock_args_is_idempotent(self) -> None:
@@ -420,6 +483,9 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
             self.assertIn("--steam-mock", client_cmd)
             self.assertEqual(captured["host_data_dir"], root.resolve() / ".local" / "user-data-coop" / "host")
             self.assertEqual(captured["client_data_dir"], root.resolve() / ".local" / "user-data-coop" / "client")
+            self.assertTrue(captured["track_runtime"])
+            self.assertEqual(captured["runtime_kind"], "run")
+            self.assertEqual(captured["extra_receipt_fields"], {"mode": "coop"})
 
     def test_run_dual_process_session_stops_sibling_on_clean_exit_and_fails_on_crash_or_timeout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -469,6 +535,135 @@ class NetSmokeSteamMockAndCoopTests(unittest.TestCase):
                     client_delay=0.0,
                 )
             self.assertIn("timed out after 1s", str(timeout_ctx.exception))
+
+    def test_run_dual_process_session_bounds_memory_tail_and_detects_evicted_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+
+            # 1. Verbose output stays strictly bounded in memory while full log streams to disk
+            host_log = logs / "bounded-host.log"
+            client_log = logs / "bounded-client.log"
+            host_tail, _client_tail = test_runners.run_dual_process_session(
+                root=root,
+                environment={},
+                timeout=15,
+                label="coop-bounded",
+                host_cmd=[
+                    sys.executable,
+                    "-c",
+                    "for i in range(200): print(f'LINE_{i:04d}_PAYLOAD', flush=True)",
+                ],
+                client_cmd=[sys.executable, "-c", "import time; time.sleep(30)"],
+                host_log=host_log,
+                client_log=client_log,
+                client_delay=0.0,
+                error_line_re=dev_cli.ERROR_LINE,
+                max_buffer_chars=128,
+            )
+            self.assertLessEqual(len(host_tail), 128)
+            self.assertIn("LINE_0199_PAYLOAD", host_tail)
+            self.assertNotIn("LINE_0000_PAYLOAD", host_tail)
+            disk_text = host_log.read_text(encoding="utf-8")
+            self.assertIn("LINE_0000_PAYLOAD", disk_text)
+            self.assertIn("LINE_0199_PAYLOAD", disk_text)
+
+            # 2. Early native error evicted from bounded tail is still caught incrementally
+            err_log = logs / "evicted-err-host.log"
+            with self.assertRaises(ToolError) as err_ctx:
+                test_runners.run_dual_process_session(
+                    root=root,
+                    environment={},
+                    timeout=15,
+                    label="coop-evicted-err",
+                    host_cmd=[
+                        sys.executable,
+                        "-c",
+                        "print('ERROR: early native failure', flush=True)\n"
+                        "for i in range(200): print(f'FILLER_{i:04d}_LINE', flush=True)\n",
+                    ],
+                    client_cmd=[sys.executable, "-c", "import time; time.sleep(30)"],
+                    host_log=err_log,
+                    client_log=logs / "evicted-err-client.log",
+                    client_delay=0.0,
+                    error_line_re=dev_cli.ERROR_LINE,
+                    max_buffer_chars=128,
+                )
+            self.assertIn("host logged native errors", str(err_ctx.exception))
+            self.assertIn("ERROR: early native failure", err_log.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or os.name == "nt", "runtime ownership requires Linux or Windows")
+    def test_run_dual_process_session_tracks_runtime_ownership_and_supports_stop_and_destroy(self) -> None:
+        for action in ("stop", "destroy"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                logs = root / "logs"
+                errors: list[BaseException] = []
+
+                def _run_session() -> None:
+                    try:
+                        test_runners.run_dual_process_session(
+                            root=root,
+                            environment={},
+                            timeout=30,
+                            label=f"coop-runtime-{action}",
+                            host_cmd=[sys.executable, "-c", "import time; time.sleep(30)"],
+                            client_cmd=[sys.executable, "-c", "import time; time.sleep(30)"],
+                            host_log=logs / "rt-host.log",
+                            client_log=logs / "rt-client.log",
+                            client_delay=0.0,
+                            track_runtime=True,
+                            runtime_kind="run",
+                            extra_receipt_fields={"mode": "coop"},
+                        )
+                    except BaseException as exc:  # pragma: no cover - asserted empty below
+                        errors.append(exc)
+
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("PREVIEW_TASK_ID", None)
+                    worker = threading.Thread(target=_run_session, daemon=True)
+                    worker.start()
+                    try:
+                        deadline = time.monotonic() + 10.0
+                        active_status: dict[str, object] = {}
+                        while time.monotonic() < deadline and not errors:
+                            st = runtime.status(root)
+                            if st.get("status") == "running" and st.get("children"):
+                                active_status = st
+                                break
+                            time.sleep(0.05)
+
+                        self.assertEqual(errors, [])
+                        self.assertEqual(active_status.get("status"), "running")
+                        self.assertEqual(active_status.get("mode"), "coop")
+                        host_pid = active_status["pid"]
+                        children = active_status["children"]
+                        assert isinstance(host_pid, int) and isinstance(children, list) and len(children) >= 1
+                        client_pid = children[0]["pid"]
+                        assert isinstance(client_pid, int)
+                        instance_id = str(active_status["instance"])
+
+                        if action == "stop":
+                            result = runtime.stop(root, instance_id)
+                            self.assertEqual(result["status"], "stopped")
+                        else:
+                            result = runtime.destroy(root, instance_id, False)
+                            self.assertEqual(result["status"], "destroyed")
+                            self.assertFalse(result["resources_created"])
+
+                        worker.join(timeout=10.0)
+                        self.assertFalse(worker.is_alive(), "Co-op session thread did not exit after runtime cleanup")
+                        self.assertEqual(errors, [])
+                        self.assertIsNone(runtime.process_identity(host_pid))
+                        self.assertIsNone(runtime.process_identity(client_pid))
+                        final_status = runtime.status(root)
+                        self.assertEqual(final_status["status"], "destroyed" if action == "destroy" else "stopped")
+                    finally:
+                        if worker.is_alive():
+                            st = runtime.status(root)
+                            if st.get("status") == "running":
+                                runtime.stop(root, str(st["instance"]))
+                            worker.join(timeout=5.0)
 
 
 class WindowsPeIconTests(unittest.TestCase):

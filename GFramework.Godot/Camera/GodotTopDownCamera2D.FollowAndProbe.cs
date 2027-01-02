@@ -410,7 +410,7 @@ public partial class GodotTopDownCamera2D
             ref nextPos, ref stillFollowing, opt, minZoom, nextZoom, dt, keyboardDirection, injectedViewportSize, injectedMousePosition, isInputBlocked, externalSuppressed, edgePanEnabled);
 
         var activeZoom = MathF.Max(minZoom, nextZoom);
-        if (!manualPanned && stillFollowing && followTargetWorld.HasValue)
+        if (!isInputBlocked && !externalSuppressed && !manualPanned && stillFollowing && followTargetWorld.HasValue)
         {
             var desiredCenter = ComputeHudCompensatedCameraPosition(
                 followTargetWorld.Value, activeZoom, opt.HudMarginLeftPx, opt.HudMarginTopPx, opt.HudMarginRightPx, opt.HudMarginBottomPx);
