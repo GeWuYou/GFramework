@@ -217,6 +217,69 @@ public sealed class Wave0SteamReliabilityIntegrationTests
         }
     }
 
+    /// <summary>
+    ///     验证新建大厅回滚在文件锁被占用的情况下绝不无锁强删大厅文件，而是登记为待重试清理，
+    ///     在锁释放后的 <see cref="LoopbackSteamPlatform.RunCallbacks" /> 与 <see cref="LoopbackSteamPlatform.Shutdown" /> 中持锁完成清理。
+    /// </summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task LoopbackPlatform_DeferredRollback_ShouldNeverDeleteUnlockedAndRetryOnCallbacksAndShutdown()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-wave0-deferred-rollback-").FullName;
+        try
+        {
+            using var host = CreateInitializedLoopbackPeer(mockDir, 76561199000030701UL, TimeSpan.FromMilliseconds(40));
+            const ulong orphanByCallbacks = 109775240000990001UL;
+            const ulong orphanByShutdown = 109775240000990002UL;
+            var path1 = WriteMockHostedLobby(mockDir, orphanByCallbacks, host.LocalSteamId);
+            var path2 = WriteMockHostedLobby(mockDir, orphanByShutdown, host.LocalSteamId);
+            var lock1 = Path.Combine(mockDir, $"lobby_{orphanByCallbacks.ToString(CultureInfo.InvariantCulture)}.lock");
+            var lock2 = Path.Combine(mockDir, $"lobby_{orphanByShutdown.ToString(CultureInfo.InvariantCulture)}.lock");
+
+            await using (new FileStream(lock1, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None).ConfigureAwait(false))
+            {
+                host.TryRollbackCreatedLobby(orphanByCallbacks);
+                host.RunCallbacks();
+                Assert.That(File.Exists(path1), Is.True);
+                Assert.That(host.PendingRollbackLobbyCount, Is.EqualTo(1));
+            }
+
+            host.RunCallbacks();
+            Assert.That(File.Exists(path1), Is.False);
+            Assert.That(host.PendingRollbackLobbyCount, Is.Zero);
+
+            await using (new FileStream(lock2, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None).ConfigureAwait(false))
+            {
+                host.TryRollbackCreatedLobby(orphanByShutdown);
+                Assert.That(File.Exists(path2), Is.True);
+                Assert.That(host.PendingRollbackLobbyCount, Is.EqualTo(1));
+            }
+
+            host.Shutdown();
+            Assert.That(File.Exists(path2), Is.False);
+            Assert.That(host.PendingRollbackLobbyCount, Is.Zero);
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    private static string WriteMockHostedLobby(string mockDir, ulong lobbyId, ulong hostSteamId)
+    {
+        var path = Path.Combine(mockDir, $"lobby_{lobbyId.ToString(CultureInfo.InvariantCulture)}.json");
+        var record = new LoopbackSteamPlatform.MockLobbyRecord(
+            lobbyId,
+            hostSteamId,
+            Joinable: true,
+            MaxMembers: 4,
+            SteamLobbyVisibility.Public,
+            [hostSteamId],
+            new Dictionary<string, string>(StringComparer.Ordinal));
+        LoopbackSteamPlatform.WriteJsonAtomic(path, record, LoopbackSteamJsonContext.Default.MockLobbyRecord);
+        return path;
+    }
+
     private static LoopbackSteamPlatform CreateInitializedLoopbackPeer(
         string mockDir,
         ulong steamId,
