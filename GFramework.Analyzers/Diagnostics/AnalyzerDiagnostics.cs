@@ -109,7 +109,8 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.UncapturedResourceLease));
 
     /// <summary>
-    ///     Diagnostic reported when an event subscription, bindable-property registration, or pause scope handle is silently discarded.
+    ///     Diagnostic reported when an event subscription, bindable-property registration, store subscription, signal
+    ///     disposable, pause handle, or <c>UiSubscriptionScope</c> is discarded or left unbound/undisposed.
     /// </summary>
     public static readonly DiagnosticDescriptor DiscardedLifecycleHandle = new(
         id: AnalyzerDiagnosticIds.DiscardedLifecycleHandle,
@@ -118,7 +119,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.LifecycleCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Ignoring IEventBus, IEvent, IReadonlyBindableProperty, or IPauseStackManager handles leaks subscriptions or permanently holds pause stack frames.",
+        description: "Ignoring IEventBus, IEvent, IReadonlyBindableProperty, IReadonlyStore, IPauseStackManager, GodotPauseHandler.BindGroup, SignalBuilder.ToDisposable handles, or leaving UiSubscriptionScope unbound/undisposed leaks subscriptions or holds pause stack frames.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.DiscardedLifecycleHandle));
 
     /// <summary>
@@ -135,6 +136,34 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext));
 
     /// <summary>
+    ///     Diagnostic reported when production Godot code declares an <c>async void</c> method, local function, or lambda.
+    /// </summary>
+    public static readonly DiagnosticDescriptor AsyncVoidInGodotCode = new(
+        id: AnalyzerDiagnosticIds.AsyncVoidInGodotCode,
+        title: "Avoid async void in Godot production code",
+        messageFormat: "Avoid 'async void' in '{0}'; return 'Task' and observe exceptions through a safe host boundary instead",
+        category: AnalyzerDiagnosticIds.LifecycleCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "In Godot C# production code, async void methods, local functions, and lambdas bypass Task exception observation and cannot be awaited during scene shutdown. Return Task and invoke through a safe host observation boundary.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.AsyncVoidInGodotCode));
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when a <c>Godot.Node</c> subclass subscribes to a long-lived static,
+    ///     viewport/tree, or injected non-Node external service event without matching unsubscription or
+    ///     <c>UiSubscriptionScope</c> management.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ExternalEventSubscriptionLeak = new(
+        id: AnalyzerDiagnosticIds.ExternalEventSubscriptionLeak,
+        title: "Unsubscribe external or static events in Godot.Node subclasses",
+        messageFormat: "External event subscription '{0}' in Godot.Node '{1}' outlives the node; unsubscribe in _ExitTree()/Dispose() or manage it with UiSubscriptionScope",
+        category: AnalyzerDiagnosticIds.LifecycleCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: inside Godot.Node subclasses, subscribing with '+=' to static events, GetViewport()/GetTree() signals, or injected non-Node external service events retains strong references after the node exits the tree unless paired with '-=' in _ExitTree()/Dispose() or wrapped in UiSubscriptionScope.AddRebindable*.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ExternalEventSubscriptionLeak));
+
+    /// <summary>
     ///     Diagnostic reported when an <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> cannot be parsed.
     /// </summary>
     public static readonly DiagnosticDescriptor InvalidConfigurationOption = new(
@@ -148,17 +177,18 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InvalidConfigurationOption));
 
     /// <summary>
-    ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>
-    ///     or <c>GodotControlAnchors.Pin*</c>.
+    ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> or
+    ///     <c>SetAnchorsAndOffsetsPreset(..., Control.LayoutPresetMode.KeepSize)</c> instead of
+    ///     <c>SetAnchorsAndOffsetsPreset</c> (with <c>Minsize</c>) or <c>GodotControlAnchors.Pin*</c>.
     /// </summary>
     public static readonly DiagnosticDescriptor BareSetAnchorsPreset = new(
         id: AnalyzerDiagnosticIds.BareSetAnchorsPreset,
-        title: "Prefer SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin* over SetAnchorsPreset",
-        messageFormat: "Avoid bare SetAnchorsPreset on '{0}'; call SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin* instead so offsets are synchronized with the anchor preset",
+        title: "Prefer SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin* over SetAnchorsPreset/KeepSize",
+        messageFormat: "Avoid {0} on '{1}'; call SetAnchorsAndOffsetsPreset (with Minsize) or GodotControlAnchors.Pin* instead so offsets are synchronized without anchor clipping",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "SetAnchorsPreset retains stale offsets on programmatic controls and can collapse or misalign fullscreen overlays and modal containers. Prefer SetAnchorsAndOffsetsPreset or GodotControlAnchors.Pin*.",
+        description: "SetAnchorsPreset retains stale offsets and SetAnchorsAndOffsetsPreset(..., LayoutPresetMode.KeepSize) can clip or collapse controls against stale sizes. Prefer SetAnchorsAndOffsetsPreset (Minsize) or GodotControlAnchors.Pin*.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.BareSetAnchorsPreset));
 
     /// <summary>
@@ -189,16 +219,17 @@ public static class AnalyzerDiagnostics
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ForbiddenReflectionUsage));
 
     /// <summary>
-    ///     Opt-in diagnostic reported when UI code applies inline <c>Control.AddTheme*Override</c> calls instead of theme tokens/variations.
+    ///     Opt-in diagnostic reported when UI code applies inline <c>Control.AddTheme*Override</c> or
+    ///     <c>Window.AddTheme*Override</c> calls instead of theme tokens/variations.
     /// </summary>
     public static readonly DiagnosticDescriptor InlineThemeOverride = new(
         id: AnalyzerDiagnosticIds.InlineThemeOverride,
-        title: "Prefer shared Theme tokens over inline Control.AddTheme*Override calls",
+        title: "Prefer shared Theme tokens over inline Control/Window AddTheme*Override calls",
         messageFormat: "Avoid inline theme override '{0}'; prefer shared Theme resources, theme_type_variation, or centralized theme builders",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: inline AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates. Exempt centralized facade types or paths via gframework_theme_facade_types and gframework_theme_facade_paths.",
+        description: "Opt-in rule: inline Control.AddTheme*Override and Window.AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates. Exempt centralized facade types or paths via gframework_theme_facade_types and gframework_theme_facade_paths.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InlineThemeOverride));
 
     /// <summary>
@@ -211,7 +242,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, LINQ enumerators, or calling GD.Load/ResourceLoader.Load inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses and frame hitches. Set gframework_hotpath_check_input_methods = false to exclude _Input/_UnhandledInput.",
+        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, StringName, NodePath, arrays, LINQ enumerators, or calling GD.Load/ResourceLoader.Load inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_UnhandledKeyInput/_ShortcutInput/_GuiInput/_Draw causes avoidable GC pauses and frame hitches. Set gframework_hotpath_check_input_methods = false to exclude input callbacks.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
 
     /// <summary>
@@ -229,7 +260,8 @@ public static class AnalyzerDiagnostics
 
     /// <summary>
     ///     Opt-in diagnostic reported when game code performs direct <c>System.IO.File</c>, <c>System.IO.FileStream</c>,
-    ///     or <c>Godot.FileAccess</c> write or mutation calls.
+    ///     <c>System.IO.StreamWriter</c>, <c>System.IO.FileInfo</c>, <c>System.IO.Directory</c>,
+    ///     <c>Godot.FileAccess</c>, <c>Godot.DirAccess</c>, or <c>Godot.ResourceSaver.Save</c> write or mutation calls.
     /// </summary>
     public static readonly DiagnosticDescriptor RawFileWriteInGameCode = new(
         id: AnalyzerDiagnosticIds.RawFileWriteInGameCode,
@@ -238,8 +270,49 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: direct System.IO.File, System.IO.FileStream, and Godot.FileAccess write/mutation calls bypass atomic saves, schema migration, backup/recovery, and Godot user:// path handling provided by IStorage, GodotFileStorage, and VersionedDocumentStore<T>. Exempt storage or tooling paths via gframework_raw_file_write_allowed_paths.",
+        description: "Opt-in rule: direct System.IO.File, FileStream, StreamWriter(path), FileInfo, Directory, Godot.FileAccess, Godot.DirAccess, and Godot.ResourceSaver.Save write/mutation calls bypass atomic saves, schema migration, backup/recovery, and Godot user:// path handling provided by IStorage, GodotFileStorage, and VersionedDocumentStore<T>. Exempt storage or tooling paths via gframework_raw_file_write_allowed_paths.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
+
+    /// <summary>
+    ///     Diagnostic reported when a hardcoded string literal matches a generated theme token constant.
+    /// </summary>
+    public static readonly DiagnosticDescriptor HardcodedThemeToken = new(
+        id: AnalyzerDiagnosticIds.HardcodedThemeToken,
+        title: "Use generated theme token constant instead of hardcoded string",
+        messageFormat: "Replace hardcoded theme token literal \"{0}\" with {1}.{2}",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "When generated ThemeVariations, ThemeColors, ThemeConstants, ThemeFontSizes, or ThemeFonts constants are available, reference them instead of raw string literals to prevent theme token drift.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.HardcodedThemeToken));
+
+    /// <summary>
+    ///     Diagnostic reported when a localization formatting call passes a format argument count that does not match
+    ///     the <c>[LocalizationArity(N)]</c> metadata declared on the referenced <c>LocalizationKeys</c> constant.
+    /// </summary>
+    public static readonly DiagnosticDescriptor LocalizationFormatArityMismatch = new(
+        id: AnalyzerDiagnosticIds.LocalizationFormatArityMismatch,
+        title: "Localization format argument count does not match template arity",
+        messageFormat: "Localization key '{0}' expects {1} format argument(s), but {2} supplied",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "When generated LocalizationKeys constants carry [LocalizationArity(N)] metadata, verify that ILocalizationService.Get/Format/GetPlural and configured localization_methods pass the matching number of format arguments.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.LocalizationFormatArityMismatch));
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when code passes a raw string literal to
+    ///     <c>ShaderMaterial.SetShaderParameter</c> or <c>GetShaderParameter</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor HardcodedShaderParameter = new(
+        id: AnalyzerDiagnosticIds.HardcodedShaderParameter,
+        title: "Avoid raw string literals in ShaderMaterial parameter calls",
+        messageFormat: "Avoid hardcoded shader parameter literal \"{0}\" in '{1}'; {2}",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: passing raw string literals to ShaderMaterial.SetShaderParameter or GetShaderParameter allocates StringName instances and risks silent uniform typos. Prefer generated ShaderParams constants or cached static readonly StringName fields.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.HardcodedShaderParameter));
 
     /// <summary>
     ///     Opt-in diagnostic reported when code calls non-deterministic wall-clock, random, or GUID APIs.

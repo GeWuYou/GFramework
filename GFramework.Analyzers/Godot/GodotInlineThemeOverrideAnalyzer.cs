@@ -15,9 +15,9 @@ namespace GFramework.Analyzers.Godot;
 
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Godot_003</c>, disabled by default) flagging inline <c>Godot.Control.AddTheme*Override</c>
-///     calls so teams can enforce centralized theme tokens and <c>theme_type_variation</c> usage.
-///     Centralized theme facade types and paths can be exempted via <c>gframework_theme_facade_types</c> and
-///     <c>gframework_theme_facade_paths</c>.
+///     and <c>Godot.Window.AddTheme*Override</c> calls so teams can enforce centralized theme tokens and
+///     <c>theme_type_variation</c> usage. Centralized theme facade types and paths can be exempted via
+///     <c>gframework_theme_facade_types</c> and <c>gframework_theme_facade_paths</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
@@ -53,7 +53,8 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
         var controlSymbol = startContext.Compilation.GetTypeByMetadataName("Godot.Control");
-        if (controlSymbol is null)
+        var windowSymbol = startContext.Compilation.GetTypeByMetadataName("Godot.Window");
+        if (controlSymbol is null && windowSymbol is null)
         {
             return;
         }
@@ -62,13 +63,14 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
         var policyCache = new ConcurrentDictionary<string, ThemeFacadePolicy>(StringComparer.Ordinal);
         var treePolicyCache = new ConcurrentDictionary<SyntaxTree, ThemeFacadePolicy>();
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, controlSymbol, generatedTreeCache, treePolicyCache, policyCache),
+            ctx => AnalyzeInvocation(ctx, controlSymbol, windowSymbol, generatedTreeCache, treePolicyCache, policyCache),
             OperationKind.Invocation);
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
-        INamedTypeSymbol controlSymbol,
+        INamedTypeSymbol? controlSymbol,
+        INamedTypeSymbol? windowSymbol,
         ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
         ConcurrentDictionary<SyntaxTree, ThemeFacadePolicy> treePolicyCache,
         ConcurrentDictionary<string, ThemeFacadePolicy> policyCache)
@@ -84,7 +86,10 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingType, controlSymbol))
+        var containingType = method.OriginalDefinition.ContainingType;
+        var matchesOwner = (controlSymbol is not null && SymbolEqualityComparer.Default.Equals(containingType, controlSymbol))
+                           || (windowSymbol is not null && SymbolEqualityComparer.Default.Equals(containingType, windowSymbol));
+        if (!matchesOwner)
         {
             return;
         }

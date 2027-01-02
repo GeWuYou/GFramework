@@ -26,6 +26,27 @@ public readonly record struct GridFootprint(int Width, int Height)
     /// <summary>获取占用的单元格数量。</summary>
     public int CellCount => IsValid ? checked(Width * Height) : 0;
 
+    /// <summary>获取当前占地是否为合法的多格占地（宽或高大于 1）。</summary>
+    public bool IsMultiTile => IsValid && (Width > 1 || Height > 1);
+
+    /// <summary>
+    ///     根据锚点坐标与对齐方式解析占地左上角原点坐标。
+    ///     当 <paramref name="centeredAnchor" /> 为 <see langword="false" /> 时直接返回 <paramref name="anchor" />；
+    ///     为 <see langword="true" /> 时按 <c>(anchor.X - Width / 2, anchor.Y - Height / 2)</c> 计算左上角原点。
+    /// </summary>
+    /// <param name="anchor">放置锚点坐标。</param>
+    /// <param name="centeredAnchor">锚点是否表示中心格坐标（默认 <see langword="false" /> 表示左上角）。</param>
+    /// <returns>对应的左上角原点坐标。</returns>
+    /// <exception cref="InvalidOperationException">占地尺寸非法时抛出。</exception>
+    /// <exception cref="OverflowException">坐标计算超出 Int32 范围时抛出。</exception>
+    public GridPoint GetOrigin(GridPoint anchor, bool centeredAnchor = false)
+    {
+        EnsureValid();
+        return centeredAnchor
+            ? new GridPoint(checked(anchor.X - (Width / 2)), checked(anchor.Y - (Height / 2)))
+            : anchor;
+    }
+
     /// <summary>获取以给定锚点（左上角）放置时的占用矩形。</summary>
     /// <param name="origin">左上角锚点坐标。</param>
     /// <returns>对应的 <see cref="GridRect" />。</returns>
@@ -54,6 +75,32 @@ public readonly record struct GridFootprint(int Width, int Height)
     {
         EnsureValid();
         return x >= origin.X && x <= origin.X + Width && y >= origin.Y && y <= origin.Y + Height;
+    }
+
+    /// <summary>
+    ///     计算连续坐标点 <c>(px, py)</c> 在该占地矩形 <c>[origin.X, origin.X + Width] × [origin.Y, origin.Y + Height]</c>
+    ///     上的最近点（外部点投影到最近边界或顶点，内部点保持原位）。
+    /// </summary>
+    /// <param name="origin">左上角锚点坐标。</param>
+    /// <param name="px">目标连续横坐标。</param>
+    /// <param name="py">目标连续纵坐标。</param>
+    /// <returns>占地矩形上与 <c>(px, py)</c> 最近的连续坐标 <c>(X, Y)</c>。</returns>
+    /// <exception cref="InvalidOperationException">占地尺寸非法时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="px" /> 或 <paramref name="py" /> 为非有限数时抛出。</exception>
+    public (float X, float Y) ClosestEdgePoint(GridPoint origin, float px, float py)
+    {
+        EnsureValid();
+        if (!float.IsFinite(px))
+        {
+            throw new ArgumentOutOfRangeException(nameof(px), px, "Coordinate must be finite.");
+        }
+
+        if (!float.IsFinite(py))
+        {
+            throw new ArgumentOutOfRangeException(nameof(py), py, "Coordinate must be finite.");
+        }
+
+        return (Math.Clamp(px, origin.X, origin.X + Width), Math.Clamp(py, origin.Y, origin.Y + Height));
     }
 
     /// <summary>计算连续坐标点 <c>(x, y)</c> 到该占地矩形边界的最短欧氏距离（落在矩形内返回 <c>0</c>）。</summary>
@@ -239,6 +286,29 @@ public readonly record struct GridFootprint(int Width, int Height)
         return Math.Max(dx, dy);
     }
 
+    /// <summary>
+    ///     计算两个矩形占地之间的最短欧氏距离（单元格坐标语义：重叠时为 <c>0</c>，正交相邻为 <c>1</c>，
+    ///     对角相邻为 <c>√2</c>，与 <see cref="ManhattanDistanceBetween" />、<see cref="ChebyshevDistanceBetween" /> 及
+    ///     <see cref="EuclideanDistanceTo(GridPoint, GridPoint)" /> 保持一致）。
+    /// </summary>
+    /// <param name="originA">第一个占地左上角。</param>
+    /// <param name="footprintA">第一个占地尺寸。</param>
+    /// <param name="originB">第二个占地左上角。</param>
+    /// <param name="footprintB">第二个占地尺寸。</param>
+    /// <returns>最短单精度欧氏距离。</returns>
+    public static float DistanceBetween(
+        GridPoint originA,
+        GridFootprint footprintA,
+        GridPoint originB,
+        GridFootprint footprintB)
+    {
+        var rectA = footprintA.ToRect(originA);
+        var rectB = footprintB.ToRect(originB);
+        var dx = (double)AxisGapLong(rectA.X, (long)rectA.X + rectA.Width - 1L, rectB.X, (long)rectB.X + rectB.Width - 1L);
+        var dy = (double)AxisGapLong(rectA.Y, (long)rectA.Y + rectA.Height - 1L, rectB.Y, (long)rectB.Y + rectB.Height - 1L);
+        return (float)Math.Sqrt((dx * dx) + (dy * dy));
+    }
+
     private static int AxisGap(int minA, int maxA, int minB, int maxB)
     {
         if (maxA < minB)
@@ -249,6 +319,21 @@ public readonly record struct GridFootprint(int Width, int Height)
         if (maxB < minA)
         {
             return checked(minA - maxB);
+        }
+
+        return 0;
+    }
+
+    private static long AxisGapLong(long minA, long maxA, long minB, long maxB)
+    {
+        if (maxA < minB)
+        {
+            return minB - maxA;
+        }
+
+        if (maxB < minA)
+        {
+            return minA - maxB;
         }
 
         return 0;

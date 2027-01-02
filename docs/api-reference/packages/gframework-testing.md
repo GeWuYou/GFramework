@@ -16,8 +16,8 @@ Test-framework-agnostic, AOT-compatible test doubles and harnesses for GFramewor
 | NuGet Package | `GeWuYou.GFramework.Testing` |
 | Assembly | `GFramework.Testing` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 7 |
-| Documented Types | 24 |
+| Namespaces | 8 |
+| Documented Types | 31 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-testing) or IDE IntelliSense for those XML notes.
@@ -28,10 +28,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Testing.Architectures`](#ns-gframework-testing-architectures) | 1 |
+| [`GFramework.Testing.Contracts`](#ns-gframework-testing-contracts) | 5 |
 | [`GFramework.Testing.Events`](#ns-gframework-testing-events) | 1 |
 | [`GFramework.Testing.Fuzzing`](#ns-gframework-testing-fuzzing) | 9 |
 | [`GFramework.Testing.Settings`](#ns-gframework-testing-settings) | 1 |
-| [`GFramework.Testing.Simulation`](#ns-gframework-testing-simulation) | 7 |
+| [`GFramework.Testing.Simulation`](#ns-gframework-testing-simulation) | 9 |
 | [`GFramework.Testing.Storage`](#ns-gframework-testing-storage) | 4 |
 | [`GFramework.Testing.Time`](#ns-gframework-testing-time) | 1 |
 
@@ -72,6 +73,83 @@ Manages creation, service registration, startup, lookup, and deterministic teard
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
 | Method | `void Dispose()` | Synchronously destroys the managed architecture and releases its DI container. |
 | Method | `void Initialize()` | Synchronously initializes the managed architecture. |
+
+## `GFramework.Testing.Contracts` {#ns-gframework-testing-contracts}
+
+### `ReflectionGateContractAssert` {#type-gframework-testing-contracts-reflectiongatecontractassert}
+
+`public static class ReflectionGateContractAssert`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `ReflectionGateReport Evaluate(string rootDirectory, ReflectionGateOptions? options)` | — |
+| Method | `ReflectionGateReport EvaluateSource(string relativePath, string sourceText, ReflectionGateOptions? options)` | — |
+| Method | `ReflectionGateReport EvaluateSources(IEnumerable<KeyValuePair<string, string>> sources, ReflectionGateOptions? options)` | — |
+| Method | `void AssertAssemblyDoesNotReference(Assembly assembly, IEnumerable<string> forbiddenAssemblyPrefixes)` | — |
+| Method | `void AssertNoViolations(IEnumerable<KeyValuePair<string, string>> sources, ReflectionGateOptions? options)` | — |
+| Method | `void AssertNoViolations(string rootDirectory, ReflectionGateOptions? options)` | — |
+
+### `ReflectionGateOptions` {#type-gframework-testing-contracts-reflectiongateoptions}
+
+`public sealed class ReflectionGateOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ReflectionGateOptions()` | — |
+| Property | `bool ForbidDynamic { get; set; }` | — |
+| Property | `bool ForbidReflectionJsonSerializer { get; set; }` | — |
+| Property | `bool ForbidRuntimeReflection { get; set; }` | — |
+| Property | `bool SkipGeneratedFiles { get; set; }` | — |
+| Property | `Func<string, string, bool>? IsExempt { get; set; }` | — |
+| Property | `IReadOnlyList<string> AllowedJsonMetadataMarkers { get; set; }` | — |
+| Property | `IReadOnlyList<string> AllowedPathPrefixes { get; set; }` | — |
+| Property | `IReadOnlyList<string> AllowedRelativeFiles { get; set; }` | — |
+| Property | `IReadOnlyList<string> ExcludedDirectoryNames { get; set; }` | — |
+| Property | `IReadOnlyList<string> ForbiddenNamespacePrefixes { get; set; }` | — |
+| Method | `ReflectionGateOptions ForHostLayer()` | — |
+| Method | `ReflectionGateOptions ForPureDomainLayer(params string[] extraForbiddenNamespaces)` | — |
+| Field | `const string DynamicRuleId` | — |
+| Field | `const string ForbiddenNamespaceRuleId` | — |
+| Field | `const string ReflectionJsonRuleId` | — |
+| Field | `const string RuntimeReflectionRuleId` | — |
+
+### `ReflectionGateReport` {#type-gframework-testing-contracts-reflectiongatereport}
+
+`public sealed class ReflectionGateReport`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ReflectionGateReport(string RootDirectory, int ScannedFileCount, int SkippedFileCount, IReadOnlyList<ReflectionGateViolation> Violations)` | — |
+| Property | `bool Passed { get; }` | — |
+| Property | `int ScannedFileCount { get; init; }` | — |
+| Property | `int SkippedFileCount { get; init; }` | — |
+| Property | `IReadOnlyList<ReflectionGateViolation> Violations { get; init; }` | — |
+| Property | `string RootDirectory { get; init; }` | — |
+| Method | `string FormatSummary()` | — |
+
+### `ReflectionGateViolation` {#type-gframework-testing-contracts-reflectiongateviolation}
+
+`public sealed class ReflectionGateViolation`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ReflectionGateViolation(string RuleId, string RelativePath, int LineNumber, string MatchedText, string Message)` | — |
+| Property | `int LineNumber { get; init; }` | — |
+| Property | `string MatchedText { get; init; }` | — |
+| Property | `string Message { get; init; }` | — |
+| Property | `string RelativePath { get; init; }` | — |
+| Property | `string RuleId { get; init; }` | — |
+| Method | `string FormatLine()` | — |
+
+### `ReflectionGateViolationException` {#type-gframework-testing-contracts-reflectiongateviolationexception}
+
+`public sealed class ReflectionGateViolationException`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ReflectionGateViolationException(ReflectionGateReport report)` | — |
+| Constructor | `ReflectionGateViolationException(string message)` | — |
+| Property | `ReflectionGateReport? Report { get; }` | — |
 
 ## `GFramework.Testing.Events` {#ns-gframework-testing-events}
 
@@ -293,6 +371,25 @@ Fast, thread-safe in-memory implementation of `ISettingsDataRepository` for sett
 | Property | `string ScenarioName { get; init; }` | — |
 | Property | `TScenario Scenario { get; init; }` | — |
 
+### `SimulationDimensionSummary` {#type-gframework-testing-simulation-simulationdimensionsummary}
+
+`public sealed class SimulationDimensionSummary`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SimulationDimensionSummary(string DimensionKey, int TotalRuns, int WinCount, double WinRate, PercentileSummary ScorePercentiles, PercentileSummary DurationPercentiles, int AnomalyCount, IReadOnlyDictionary<string, double> CustomMetricMeans)` | — |
+| Property | `double P10 { get; }` | — |
+| Property | `double P50 { get; }` | — |
+| Property | `double P90 { get; }` | — |
+| Property | `double WinRate { get; init; }` | — |
+| Property | `int AnomalyCount { get; init; }` | — |
+| Property | `int TotalRuns { get; init; }` | — |
+| Property | `int WinCount { get; init; }` | — |
+| Property | `IReadOnlyDictionary<string, double> CustomMetricMeans { get; init; }` | — |
+| Property | `PercentileSummary DurationPercentiles { get; init; }` | — |
+| Property | `PercentileSummary ScorePercentiles { get; init; }` | — |
+| Property | `string DimensionKey { get; init; }` | — |
+
 ### `SimulationMatrixOptions` {#type-gframework-testing-simulation-simulationmatrixoptions}
 
 `public sealed class SimulationMatrixOptions`
@@ -319,6 +416,17 @@ Fast, thread-safe in-memory implementation of `ISettingsDataRepository` for sett
 | Property | `ulong BaseSeed { get; }` | — |
 | Method | `string ToJson(bool indented)` | — |
 | Method | `string ToMarkdownSummary()` | — |
+
+### `SimulationMatrixReportFormatter` {#type-gframework-testing-simulation-simulationmatrixreportformatter}
+
+`public static class SimulationMatrixReportFormatter`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `IReadOnlyList<SimulationDimensionSummary> GroupBy<TScenario, TResult>(SimulationMatrixReport<TScenario, TResult> report, Func<TScenario, string> dimensionKeySelector, Func<TResult, SimulationRunMetrics> metricsExtractor, Func<TResult, bool>? anomalyPredicate, IReadOnlyDictionary<string, Func<TResult, double>>? customMetricExtractors)` | — |
+| Method | `IReadOnlyList<SimulationDimensionSummary> GroupBy<TScenario, TResult>(SimulationMatrixReport<TScenario, TResult> report, Func<TScenario, TResult, string> dimensionKeySelector, Func<TResult, SimulationRunMetrics> metricsExtractor, Func<TResult, bool>? anomalyPredicate, IReadOnlyDictionary<string, Func<TResult, double>>? customMetricExtractors)` | — |
+| Method | `string RenderJson(IReadOnlyList<SimulationDimensionSummary> summaries, string dimensionName, bool indented)` | — |
+| Method | `string RenderMarkdown(IReadOnlyList<SimulationDimensionSummary> summaries, string dimensionHeader, string? title)` | — |
 
 ### `SimulationMatrixRunner<TScenario, TResult>` {#type-gframework-testing-simulation-simulationmatrixrunner-2}
 

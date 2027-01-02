@@ -17,7 +17,7 @@ Embedded JSON data and event buffers.
 | Assembly | `GFramework.Gameplay.Common` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 7 |
-| Documented Types | 36 |
+| Documented Types | 37 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-common) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 19 |
+| [`GFramework.Gameplay.Common`](#ns-gframework-gameplay-common) | 20 |
 | [`GFramework.Gameplay.Common.Commands`](#ns-gframework-gameplay-common-commands) | 3 |
 | [`GFramework.Gameplay.Common.Display`](#ns-gframework-gameplay-common-display) | 3 |
 | [`GFramework.Gameplay.Common.Feedback`](#ns-gframework-gameplay-common-feedback) | 2 |
@@ -92,6 +92,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `int NextInt(int minInclusive, int maxExclusive)` | — |
 | Method | `int PickWeightedIndex(ReadOnlySpan<float> weights)` | — |
 | Method | `int PickWeightedIndex(ReadOnlySpan<int> weights)` | — |
+| Method | `int PickWeightedIndex<TState>(int count, Func<int, TState, double> weightSelector, TState state)` | — |
+| Method | `int PickWeightedIndex<TState>(int count, Func<int, TState, int> weightSelector, TState state)` | — |
 | Method | `T Pick<T>(IReadOnlyList<T> items)` | — |
 | Method | `T Pick<T>(ReadOnlySpan<T> items)` | — |
 | Method | `ulong NextUInt64()` | — |
@@ -365,6 +367,14 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Property | `int Cursor { get; init; }` | — |
 | Property | `int LastIndex { get; init; }` | — |
 | Property | `int[] Order { get; init; }` | — |
+
+### `WeightedDraftSampler` {#type-gframework-gameplay-common-weighteddraftsampler}
+
+`public static class WeightedDraftSampler`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `int DrawDistinct<T, TState>(DeterministicRandom rng, ReadOnlySpan<T> candidates, Span<T> destination, Func<T, TState, int> weightSelector, TState state, Func<T, TState, bool>? guaranteePredicate)` | — |
 
 ## `GFramework.Gameplay.Common.Commands` {#ns-gframework-gameplay-common-commands}
 

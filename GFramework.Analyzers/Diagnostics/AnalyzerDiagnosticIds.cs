@@ -87,12 +87,23 @@ public static class AnalyzerDiagnosticIds
     public const string ConfigureAwaitFalseInHostContext = "GF_Life_003";
 
     /// <summary>
+    ///     Production Godot code declares an <c>async void</c> method, local function, or lambda.
+    /// </summary>
+    public const string AsyncVoidInGodotCode = "GF_Life_004";
+
+    /// <summary>
+    ///     A <c>Godot.Node</c> subclass subscribes to a long-lived static, viewport/tree, or external service event
+    ///     without matching unsubscription or <c>UiSubscriptionScope</c> management (opt-in).
+    /// </summary>
+    public const string ExternalEventSubscriptionLeak = "GF_Life_005";
+
+    /// <summary>
     ///     An <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> has an invalid value.
     /// </summary>
     public const string InvalidConfigurationOption = "GF_Config_001";
 
     /// <summary>
-    ///     Code calls bare <c>Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>.
+    ///     Code calls bare <c>Control.SetAnchorsPreset</c> or <c>SetAnchorsAndOffsetsPreset(..., LayoutPresetMode.KeepSize)</c>.
     /// </summary>
     public const string BareSetAnchorsPreset = "GF_Godot_001";
 
@@ -107,12 +118,14 @@ public static class AnalyzerDiagnosticIds
     public const string ForbiddenReflectionUsage = "GF_Reflect_001";
 
     /// <summary>
-    ///     Code calls inline <c>Godot.Control.AddTheme*Override</c> APIs instead of shared theme tokens or variations (opt-in).
+    ///     Code calls inline <c>Godot.Control</c> or <c>Godot.Window</c> <c>AddTheme*Override</c> APIs instead of shared
+    ///     theme tokens or variations (opt-in).
     /// </summary>
     public const string InlineThemeOverride = "GF_Godot_003";
 
     /// <summary>
-    ///     Code allocates collections, arrays, or LINQ enumerators inside <c>Godot.Node._Process</c> / <c>_PhysicsProcess</c> (opt-in).
+    ///     Code allocates collections, arrays, <c>StringName</c>/<c>NodePath</c>, or LINQ enumerators inside Godot hot-path
+    ///     callbacks (opt-in).
     /// </summary>
     public const string ProcessHotPathAllocation = "GF_Godot_004";
 
@@ -122,10 +135,27 @@ public static class AnalyzerDiagnosticIds
     public const string HardcodedLocalizationKey = "GF_Godot_005";
 
     /// <summary>
-    ///     Code calls <c>System.IO.File</c> write or mutation APIs directly instead of <c>IStorage</c>,
+    ///     Code calls direct filesystem write/mutation or <c>ResourceSaver.Save</c> APIs instead of <c>IStorage</c>,
     ///     <c>GodotFileStorage</c>, or <c>VersionedDocumentStore&lt;T&gt;</c> (opt-in).
     /// </summary>
     public const string RawFileWriteInGameCode = "GF_Godot_006";
+
+    /// <summary>
+    ///     Code uses a hardcoded theme token string literal matching generated <c>ThemeVariations</c>/<c>ThemeColors</c>/
+    ///     <c>ThemeConstants</c>/<c>ThemeFontSizes</c>/<c>ThemeFonts</c>.
+    /// </summary>
+    public const string HardcodedThemeToken = "GF_Godot_007";
+
+    /// <summary>
+    ///     Localization formatting call passes a format argument count that mismatches <c>[LocalizationArity(N)]</c>.
+    /// </summary>
+    public const string LocalizationFormatArityMismatch = "GF_Godot_008";
+
+    /// <summary>
+    ///     Code passes a raw string literal to <c>ShaderMaterial.SetShaderParameter</c> or
+    ///     <c>GetShaderParameter</c> instead of a cached <c>StringName</c> or generated <c>ShaderParams</c> constant (opt-in).
+    /// </summary>
+    public const string HardcodedShaderParameter = "GF_Godot_009";
 
     /// <summary>
     ///     Code calls non-deterministic wall-clock, random, or GUID runtime APIs in a determinism-guarded layer (opt-in).

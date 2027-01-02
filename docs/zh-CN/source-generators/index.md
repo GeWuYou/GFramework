@@ -51,8 +51,8 @@ flowchart LR
 | `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net10.0`） | 基于特性的 `IPrioritized` 自动实现 | [优先级属性生成器](./priority-generator.md) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | 任意 .NET（`net10.0`） | 从 `*.schema.json` 生成强类型配置类、配置表与 `GeneratedConfigCatalog`，并支持 `[GenerateSettingsData]`（`GF_SettingsData_001..006`） | [Schema 配置生成器](./schema-config-generator.md) |
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | 任意 .NET（`net10.0`） | 程序集级 CQRS 处理器注册表与零反射调用描述符 | [CQRS 处理器注册表生成器](./cqrs-handler-registry-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot`、`AudioBusLayout` 与 `Theme` `.tres` 生成 `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses` 及 `ThemeVariations` / `ThemeColors` / `ThemeConstants` / `ThemeFontSizes` / `ThemeFonts` | [Godot 项目元数据生成器](./godot-project-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `.po` 目录生成强类型 `LocalizationKeys` 与参数受检的 `TypedLocalizationAccessor` | [PO 本地化生成器](./po-localization-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot`、`AudioBusLayout`、`Theme` `.tres`、`.gdshader` 与 `*audio_manifest*.json` 生成 `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses`、`ThemeVariations` / `ThemeColors` / `ThemeConstants` / `ThemeFontSizes` / `ThemeFonts`（支持 `<GFrameworkPrimaryThemeFile>`）、`ShaderParams` 与 `AudioCues` | [Godot 项目元数据生成器](./godot-project-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `.po` 目录生成带 `[LocalizationArity(N)]` 元数据的强类型 `LocalizationKeys` 与参数受检的 `TypedLocalizationAccessor` | [PO 本地化生成器](./po-localization-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 解析 `.tscn` 生成强类型懒缓存 `Nodes` 访问器（`[SceneTree]`） | [场景树访问器生成器](./scene-tree-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 编译期 `GetNode` / `GetNodeOrNull` 字段注入与 `.tscn` 存在性/类型校验 | [节点查找生成器](./get-node-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 声明式 Godot CLR 信号订阅与退订代码 | [节点信号绑定生成器](./bind-node-signal-generator.md) |
@@ -87,7 +87,7 @@ flowchart LR
 
 ## 常见踩坑 {#pitfalls}
 
-1. **忘记开启 `.tscn` / `.tres` / `.po` 的 `AdditionalFiles` 自动收集**：`project.godot` 默认自动纳入，但 `.tscn`、`.tres` 与 `.po` 为按需开启（例如 `<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`），以免无需求工程承担额外 I/O。使用 `[SceneTree]`、`[GetNode]` 场景校验、`AudioBuses` 或 PO 本地化生成时请打开对应开关。
+1. **忘记开启 `.tscn` / `.tres` / `.po` / `.gdshader` / `*audio_manifest*.json` 的 `AdditionalFiles` 自动收集**：`project.godot` 默认自动纳入，但 `.tscn`、`.tres`、`.po`、`.gdshader` 与 `*audio_manifest*.json` 为按需开启（例如 `<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`、`<GFrameworkAutoIncludeGodotShaders>true</GFrameworkAutoIncludeGodotShaders>`），以免无需求工程承担额外 I/O。使用 `[SceneTree]`、`[GetNode]` 场景校验、`AudioBuses`、`ShaderParams`、`AudioCues` 或 PO 本地化生成时请打开对应开关或显式声明 `<AdditionalFiles>`。
 2. **指望基础库把生成器传递到上层工程**：在 `MyGame.Core` 中安装生成器不会作用于 `MyGame.Godot`。需要在每个声明特性类型或处理器的 `.csproj` 中直接安装生成器包。
 3. **修改 `project.godot` 或 `.tscn` 后未重新构建**：增量生成器依赖 Roslyn 监听 `AdditionalFiles` 变化；在 Godot 编辑器中改名节点或输入动作后，请执行一次 C# 构建让 IntelliSense 刷新生成符号。
 

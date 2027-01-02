@@ -17,7 +17,7 @@ Grid coordinates, spatial indexing, FlowFieldWorkspace, FlatAStarWorkspace, and 
 | Assembly | `GFramework.Gameplay.Grid` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 17 |
+| Documented Types | 20 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-grid) or IDE IntelliSense for those XML notes.
@@ -27,9 +27,47 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 17 |
+| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 20 |
 
 ## `GFramework.Gameplay.Grid` {#ns-gframework-gameplay-grid}
+
+### `BoundedSpatialGrid<TItem>` {#type-gframework-gameplay-grid-boundedspatialgrid-1}
+
+`public sealed class BoundedSpatialGrid<TItem>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `BoundedSpatialGrid(int width, int height, int initialCapacity)` | — |
+| Property | `int Count { get; }` | — |
+| Property | `int Height { get; }` | — |
+| Property | `int Width { get; }` | — |
+| Method | `bool Insert(GridPoint cell, TItem item)` | — |
+| Method | `bool Insert(int cellX, int cellY, TItem item)` | — |
+| Method | `BoundedSpatialGrid<TItem>.CellEnumerable QueryCell(GridPoint cell)` | — |
+| Method | `BoundedSpatialGrid<TItem>.CellEnumerable QueryCell(int x, int y)` | — |
+| Method | `int QueryRadius<TState>(GridPoint center, int radius, Action<TItem, TState> visitor, TState state)` | — |
+| Method | `int QueryRadius<TState>(int centerX, int centerY, int radius, Action<TItem, TState> visitor, TState state)` | — |
+| Method | `int QueryRect<TState>(GridRect rect, Action<TItem, TState> visitor, TState state)` | — |
+| Method | `int QueryRect<TState>(int minX, int minY, int maxX, int maxY, Action<TItem, TState> visitor, TState state)` | — |
+| Method | `void Clear()` | — |
+
+### `BoundedSpatialGrid<TItem>.CellEnumerable` {#type-gframework-gameplay-grid-boundedspatialgrid-1-cellenumerable}
+
+`public readonly struct BoundedSpatialGrid<TItem>.CellEnumerable`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsEmpty { get; }` | — |
+| Method | `BoundedSpatialGrid<TItem>.CellEnumerator GetEnumerator()` | — |
+
+### `BoundedSpatialGrid<TItem>.CellEnumerator` {#type-gframework-gameplay-grid-boundedspatialgrid-1-cellenumerator}
+
+`public struct BoundedSpatialGrid<TItem>.CellEnumerator`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `TItem Current { get; }` | — |
+| Method | `bool MoveNext()` | — |
 
 ### `CircleRowSpan` {#type-gframework-gameplay-grid-circlerowspan}
 
@@ -99,9 +137,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `FlowFieldWorkspace(int width, int height)` | — |
+| Constructor | `FlowFieldWorkspace(int width, int height, bool allowDiagonal, bool preventCornerCutting)` | — |
+| Property | `bool AllowDiagonal { get; }` | — |
 | Property | `bool HasBakedDirections { get; }` | — |
+| Property | `bool IsEightWay { get; }` | — |
+| Property | `bool PreventCornerCutting { get; }` | — |
 | Property | `int Height { get; }` | — |
 | Property | `int Width { get; }` | — |
+| Property | `ReadOnlySpan<int> Distances { get; }` | — |
 | Method | `bool TryGetBakedDirection(int x, int y, out float dirX, out float dirY)` | — |
 | Method | `int GetDistance(GridPoint point)` | — |
 | Method | `int GetDistance(int x, int y)` | — |
@@ -119,11 +162,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void BakeDirections(GridRect region, bool useCenteredDifference)` | — |
 | Method | `void Compute(IEnumerable<GridPoint> goals, Func<int, int, bool> isPassable)` | — |
 | Method | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable)` | — |
+| Method | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, bool allowDiagonal, bool preventCornerCutting)` | — |
 | Method | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds)` | — |
+| Method | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds, bool allowDiagonal, bool preventCornerCutting)` | — |
 | Method | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state)` | — |
+| Method | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, bool allowDiagonal, bool preventCornerCutting)` | — |
 | Method | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, GridRect activeBounds)` | — |
+| Method | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, GridRect activeBounds, bool allowDiagonal, bool preventCornerCutting)` | — |
+| Method | `void ComputeWeighted(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Func<int, int, int> getStepCost, bool allowDiagonal, bool preventCornerCutting, int maxStepCost, GridRect? activeBounds)` | — |
 | Method | `void ComputeWeighted(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Func<int, int, int> getStepCost, int maxStepCost, GridRect? activeBounds)` | — |
+| Method | `void ComputeWeighted<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, Func<int, int, TState, int> getStepCost, TState state, bool allowDiagonal, bool preventCornerCutting, int maxStepCost, GridRect? activeBounds)` | — |
 | Method | `void ComputeWeighted<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, Func<int, int, TState, int> getStepCost, TState state, int maxStepCost, GridRect? activeBounds)` | — |
+| Field | `const int DiagonalStepCost` | — |
+| Field | `const int StraightStepCost` | — |
 | Field | `const int UnreachableDistance` | — |
 
 ### `GridFootprint` {#type-gframework-gameplay-grid-gridfootprint}
@@ -133,6 +184,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GridFootprint(int Width, int Height)` | — |
+| Property | `bool IsMultiTile { get; }` | — |
 | Property | `bool IsValid { get; }` | — |
 | Property | `GridFootprint Unit { get; }` | — |
 | Property | `int CellCount { get; }` | — |
@@ -141,12 +193,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool ContainsContinuous(GridPoint origin, float x, float y)` | — |
 | Method | `bool TryResolveOverlapSeparation(GridPoint origin, float x, float y, float radius, out float pushX, out float pushY)` | — |
 | Method | `double EuclideanDistanceTo(GridPoint origin, GridPoint target)` | — |
+| Method | `float DistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | — |
 | Method | `float EuclideanDistanceToContinuous(GridPoint origin, float x, float y)` | — |
+| Method | `GridPoint GetOrigin(GridPoint anchor, bool centeredAnchor)` | — |
 | Method | `GridRect ToRect(GridPoint origin)` | — |
 | Method | `IEnumerable<GridPoint> EnumerateCells(GridPoint origin)` | — |
 | Method | `IEnumerable<GridPoint> EnumerateOrthogonalPerimeter(GridPoint origin)` | — |
 | Method | `int ChebyshevDistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | — |
 | Method | `int ManhattanDistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | — |
+| Method | `ValueTuple<float, float> ClosestEdgePoint(GridPoint origin, float px, float py)` | — |
 | Method | `ValueTuple<float, float> GetContinuousCenter(GridPoint origin)` | — |
 
 ### `GridLineOfSight` {#type-gframework-gameplay-grid-gridlineofsight}
@@ -167,9 +222,21 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GridPoint(int X, int Y)` | — |
+| Property | `bool IsDiagonal { get; }` | — |
+| Property | `GridPoint Zero { get; }` | — |
 | Property | `int X { get; init; }` | — |
 | Property | `int Y { get; init; }` | — |
+| Property | `ReadOnlySpan<GridPoint> AllDirections { get; }` | — |
+| Property | `ReadOnlySpan<GridPoint> CardinalDirections { get; }` | — |
+| Property | `ValueTuple<float, float> Center { get; }` | — |
+| Method | `float EuclideanTo(GridPoint other)` | — |
+| Method | `GridPoint NormalizeCardinal(int dx, int dy)` | — |
+| Method | `GridPoint NormalizeOctant(int dx, int dy)` | — |
+| Method | `GridPoint Offset(GridPoint delta)` | — |
 | Method | `GridPoint Offset(int dx, int dy)` | — |
+| Method | `GridPoint operator +(GridPoint left, GridPoint right)` | — |
+| Method | `GridPoint operator -(GridPoint left, GridPoint right)` | — |
+| Method | `GridPoint operator -(GridPoint point)` | — |
 | Method | `int ChebyshevTo(GridPoint other)` | — |
 | Method | `int DistanceSquaredTo(GridPoint other)` | — |
 | Method | `int ManhattanTo(GridPoint other)` | — |
@@ -331,7 +398,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)` | — |
 | Method | `int QueryRadius(float centerX, float centerY, float radius, ICollection<TItem> results)` | — |
 | Method | `int QueryRadius(float centerX, float centerY, float radius, Span<TItem> destination)` | — |
+| Method | `int QueryRadius<TState>(float centerX, float centerY, float radius, Action<TItem, TState> visitor, TState state)` | — |
 | Method | `int QueryRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)` | — |
+| Method | `int QueryRect<TState>(float minX, float minY, float maxX, float maxY, Action<TItem, TState> visitor, TState state)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Insert(TItem item, float x, float y)` | — |
 

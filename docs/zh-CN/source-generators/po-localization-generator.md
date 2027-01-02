@@ -65,8 +65,9 @@ string rawKey = LocalizationKeys.Hud.WaveStatus;
 
 ## 生成输出 {#generated-output}
 
-- `GFramework_Godot_Generated_LocalizationKeys.g.cs`：按首个 `.` 前缀生成 `LocalizationKeys.<Group>.<Key>` 常量（无前缀键归入 `General`）。
-- `GFramework_Godot_Generated_LocalizationAccessor.g.cs`（当编译包含 `GodotLocalizationService` 时）：生成 `service.Typed()` 扩展方法与零分配 `readonly struct` 分组访问器。占位符数量为 `0..8` 时生成定长参数重载；超过 8 个占位符时回退为 `params object?[] args`。
+- `LocalizationArityAttribute.g.cs`（通过 `RegisterPostInitializationOutput` 注入）：在 `GFramework.Godot.Generated` 命名空间生成零运行时依赖的 `internal sealed class LocalizationArityAttribute(int arity)`。
+- `GFramework_Godot_Generated_LocalizationKeys.g.cs`：按首个 `.` 前缀生成 `LocalizationKeys.<Group>.<Key>` 常量（无前缀键归入 `General`），并为每个常量标注 `[LocalizationArity(N)]`（记录参考语言中复合格式占位符的最大索引 + 1，支持 `{0:N1}`、`{1,-5}` 并忽略转义花括号 <code v-pre>{{</code> / <code v-pre>}}</code>，无占位符为 `0`），供 `GF_Godot_008` 在编译期校验格式化实参数量。
+- `GFramework_Godot_Generated_LocalizationAccessor.g.cs`（当编译包含 `ILocalizationService` 时）：生成 `service.Typed()` 扩展方法与零分配 `readonly struct` 分组访问器。占位符数量为 `0..8` 时生成定长参数重载；超过 8 个占位符时回退为 `params object?[] args`。
 
 ## 诊断规则 {#diagnostics}
 

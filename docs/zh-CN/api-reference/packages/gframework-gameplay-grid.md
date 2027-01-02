@@ -15,15 +15,61 @@ generated: true
 | 程序集 | `GFramework.Gameplay.Grid` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 1 |
-| 已记录类型数 | 17 |
+| 已记录类型数 | 20 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 17 |
+| [`GFramework.Gameplay.Grid`](#ns-gframework-gameplay-grid) | 20 |
 
 ## `GFramework.Gameplay.Grid` {#ns-gframework-gameplay-grid}
+
+### `BoundedSpatialGrid<TItem>` {#type-gframework-gameplay-grid-boundedspatialgrid-1}
+
+`public sealed class BoundedSpatialGrid<TItem>`
+
+固定边界 `[0..Width) × [0..Height)` 的零哈希碰撞二维扁平侵入式空间网格： 使用按格直址的桶头/桶尾/代际数组与扁平侵入式链表数组（`_bucketHead[]` / `_next[]` / `_items[]`）， 提供 `O(1)` 清空、单格确定性 FIFO 顺序、无装箱值类型单元格枚举器，以及零闭包矩形/圆盘范围查询。
+
+> 本类型不是线程安全的；完成容量预热后，每帧 `BoundedSpatialGrid<T>.Clear()`、`BoundedSpatialGrid<T>.Insert(int, int, T)`、 `BoundedSpatialGrid<T>.QueryCell(int, int)`、`BoundedSpatialGrid<T>.QueryRect<T>(int, int, int, int, Action<T, TMethod>, TMethod)` 与 `BoundedSpatialGrid<T>.QueryRadius<T>(int, int, int, Action<T, TMethod>, TMethod)` 均严格保持 0 字节托管堆分配。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `BoundedSpatialGrid(int width, int height, int initialCapacity)` | 为固定尺寸二维网格初始化零哈希碰撞空间索引。 |
+| 属性 | `int Count { get; }` | 获取当前帧已插入的条目总数。 |
+| 属性 | `int Height { get; }` | 获取网格高度。 |
+| 属性 | `int Width { get; }` | 获取网格宽度。 |
+| 方法 | `bool Insert(GridPoint cell, TItem item)` | 将 `item` 按确定性 FIFO 顺序插入指定单元格；越界时返回 `false`。 返回：位于有效网格范围内并成功插入返回 `true`。 |
+| 方法 | `bool Insert(int cellX, int cellY, TItem item)` | 将 `item` 按确定性 FIFO 顺序插入单元格 `(cellX, cellY)`； 坐标越界时安全忽略并返回 `false`。 返回：位于有效网格范围内并成功插入返回 `true`；越界返回 `false`。 |
+| 方法 | `BoundedSpatialGrid<TItem>.CellEnumerable QueryCell(GridPoint cell)` | 返回用于零分配 `foreach` 遍历指定单元格内全部条目的值类型枚举包装器。 返回：可零分配遍历的值类型 `CellEnumerable`。 |
+| 方法 | `BoundedSpatialGrid<TItem>.CellEnumerable QueryCell(int x, int y)` | 返回用于零分配 `foreach` 遍历指定单元格内全部条目的值类型枚举包装器； 越界或空单元格返回空枚举器。 返回：可零分配遍历的值类型 `CellEnumerable`。 |
+| 方法 | `int QueryRadius<TState>(GridPoint center, int radius, Action<TItem, TState> visitor, TState state)` | 零闭包、零堆分配地遍历以 `center` 为圆心、欧氏格距不超过 `radius` 的全部条目。 返回：本次查询访问的条目总数。 |
+| 方法 | `int QueryRadius<TState>(int centerX, int centerY, int radius, Action<TItem, TState> visitor, TState state)` | 零闭包、零堆分配地遍历以 `(centerX, centerY)` 为圆心、欧氏格距不超过 `radius` （满足 `dx*dx + dy*dy <= radius*radius`）的全部单元格条目并回调 `visitor`。 返回：本次查询访问的条目总数。 |
+| 方法 | `int QueryRect<TState>(GridRect rect, Action<TItem, TState> visitor, TState state)` | 零闭包、零堆分配地遍历左闭右开矩形 `rect` 内的全部单元格条目并回调 `visitor`。 返回：本次查询访问的条目总数。 |
+| 方法 | `int QueryRect<TState>(int minX, int minY, int maxX, int maxY, Action<TItem, TState> visitor, TState state)` | 零闭包、零堆分配地遍历闭区间矩形 `[minX, maxX] × [minY, maxY]` 内的全部单元格条目 （按行优先与单格 FIFO 顺序）并回调 `visitor`。 返回：本次查询访问的条目总数。 |
+| 方法 | `void Clear()` | 以 `O(1)` 代际递增清空当前帧索引（若 `TItem` 包含引用则清理已用区段避免滞留引用）。 |
+
+### `BoundedSpatialGrid<TItem>.CellEnumerable` {#type-gframework-gameplay-grid-boundedspatialgrid-1-cellenumerable}
+
+`public readonly struct BoundedSpatialGrid<TItem>.CellEnumerable`
+
+用于支持无装箱 `foreach` 遍历单个空间格条目的轻量值类型包装器。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsEmpty { get; }` | 获取该单元格当前是否不含任何条目。 |
+| 方法 | `BoundedSpatialGrid<TItem>.CellEnumerator GetEnumerator()` | 获取用于 `foreach` 迭代的值类型枚举器。 返回：指向该单元格首条目的值类型枚举器。 |
+
+### `BoundedSpatialGrid<TItem>.CellEnumerator` {#type-gframework-gameplay-grid-boundedspatialgrid-1-cellenumerator}
+
+`public struct BoundedSpatialGrid<TItem>.CellEnumerator`
+
+遍历单个空间格侵入式链表的值类型枚举器（无装箱、零堆分配、带并发修改守卫）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `TItem Current { get; }` | 获取当前迭代位置的条目。 |
+| 方法 | `bool MoveNext()` | 推进至该单元格的下一个条目。 返回：存在下一条目返回 `true`；否则返回 `false`。 |
 
 ### `CircleRowSpan` {#type-gframework-gameplay-grid-circlerowspan}
 
@@ -106,10 +152,15 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FlowFieldWorkspace(int width, int height)` | 为给定尺寸的二维网格分配流场工作区。 |
+| 构造函数 | `FlowFieldWorkspace(int width, int height)` | 为给定尺寸的二维网格分配默认 4 向正交邻域流场工作区。 |
+| 构造函数 | `FlowFieldWorkspace(int width, int height, bool allowDiagonal, bool preventCornerCutting)` | 为给定尺寸的二维网格分配流场工作区，并指定默认邻域模式（4 向正交或 8 向含对角）与防穿角策略。 |
+| 属性 | `bool AllowDiagonal { get; }` | 获取本工作区默认是否启用 8 向对角邻域传播。 |
 | 属性 | `bool HasBakedDirections { get; }` | 获取当前是否持有与距离场同步的烘焙方向向量场。 |
+| 属性 | `bool IsEightWay { get; }` | 获取最近一次已计算的距离场是否采用 8 向对角邻域模式。 |
+| 属性 | `bool PreventCornerCutting { get; }` | 获取本工作区在 8 向模式下默认是否启用防穿角检查。 |
 | 属性 | `int Height { get; }` | 获取网格高度。 |
 | 属性 | `int Width { get; }` | 获取网格宽度。 |
+| 属性 | `ReadOnlySpan<int> Distances { get; }` | 获取按行优先排列（索引 `y * Width + x`）的只读距离场视图（不可达单元为 `FlowFieldWorkspace.UnreachableDistance`）。 |
 | 方法 | `bool TryGetBakedDirection(int x, int y, out float dirX, out float dirY)` | 尝试读取指定单元格的已烘焙离散方向向量。 返回：若存在有效缓存且坐标在网格范围内则返回 `true`。 |
 | 方法 | `int GetDistance(GridPoint point)` | 获取指定单元格到最近目标源的距离。 返回：距离值或 `FlowFieldWorkspace.UnreachableDistance`。 |
 | 方法 | `int GetDistance(int x, int y)` | 获取指定单元格到最近目标源的距离；越界或不可达返回 `FlowFieldWorkspace.UnreachableDistance`。 返回：距离值或 `FlowFieldWorkspace.UnreachableDistance`。 |
@@ -125,13 +176,21 @@ generated: true
 | 方法 | `void BakeDirections()` | 为整张网格预计算并缓存离散单位方向向量，供后续 O(1) 查表访问。 向量缓存会在下次距离场重算或发生有效增量更新时自动失效。 |
 | 方法 | `void BakeDirections(bool useCenteredDifference)` | 为整张网格预计算并缓存单位方向向量；支持选择四邻最优离散方向或中心差分平滑梯度方向。 |
 | 方法 | `void BakeDirections(GridRect region, bool useCenteredDifference)` | 仅对指定矩形区域执行局部方向场烘焙更新，避免小范围地形变更后重算整张网格的方向缓存； 若尚未存在完整方向缓存，则先烘焙整张网格。 |
-| 方法 | `void Compute(IEnumerable<GridPoint> goals, Func<int, int, bool> isPassable)` | 从目标源枚举全量重算多源正交 BFS 距离场。 |
+| 方法 | `void Compute(IEnumerable<GridPoint> goals, Func<int, int, bool> isPassable)` | 从目标源枚举全量重算多源距离场（遵守工作区默认 4/8 向邻域设置）。 |
 | 方法 | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable)` | 从一组目标源单元格全量重算多源正交 BFS 距离场。 |
+| 方法 | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, bool allowDiagonal, bool preventCornerCutting)` | 按指定邻域模式（4 向或 8 向）全量重算多源无权距离场。 |
 | 方法 | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds)` | 在指定活动矩形边界内重算多源正交 BFS 距离场；边界外的单元格保持 `FlowFieldWorkspace.UnreachableDistance`。 |
+| 方法 | `void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds, bool allowDiagonal, bool preventCornerCutting)` | 在指定活动矩形边界内按指定邻域模式（4 向或 8 向）重算多源无权距离场。 |
 | 方法 | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state)` | 使用显式状态上下文从一组目标源单元格全量重算多源正交 BFS 距离场，避免闭包分配。 |
+| 方法 | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, bool allowDiagonal, bool preventCornerCutting)` | 使用显式状态上下文按指定邻域模式（4 向或 8 向）重算多源无权距离场，避免闭包分配。 |
 | 方法 | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, GridRect activeBounds)` | 使用显式状态上下文在指定活动矩形边界内重算多源正交 BFS 距离场，避免闭包分配。 |
+| 方法 | `void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, GridRect activeBounds, bool allowDiagonal, bool preventCornerCutting)` | 使用显式状态上下文在指定活动矩形边界内按指定邻域模式（4 向或 8 向）重算多源无权距离场。 |
+| 方法 | `void ComputeWeighted(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Func<int, int, int> getStepCost, bool allowDiagonal, bool preventCornerCutting, int maxStepCost, GridRect? activeBounds)` | 按指定邻域模式（4 向或 8 向）计算带正整数步进代价的多源最小剩余代价距离场。 在 8 向模式下，进入正交格代价为 `cost * 10`，进入对角格代价为 `cost * 14`。 |
 | 方法 | `void ComputeWeighted(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Func<int, int, int> getStepCost, int maxStepCost, GridRect? activeBounds)` | 使用 Dial 环形桶或二叉堆 Dijkstra 计算带正整数步进代价的多源正交最小剩余代价距离场（向目标反向传播）。 对于非目标格 `u`，经过邻居 `v` 朝目标移动需支付目标邻格的进入代价 `getStepCost(v)`， 因此目标格距离恒为 `0`，且 `FlowFieldWorkspace.GetDistance(int, int)` 返回从该格抵达最近目标的最小剩余代价。 预热后稳态调用（配合非捕获委托）不产生托管堆分配。 |
+| 方法 | `void ComputeWeighted<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, Func<int, int, TState, int> getStepCost, TState state, bool allowDiagonal, bool preventCornerCutting, int maxStepCost, GridRect? activeBounds)` | 使用显式状态上下文按指定邻域模式（4 向或 8 向）计算带正整数步进代价的多源最小剩余代价距离场。 |
 | 方法 | `void ComputeWeighted<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, Func<int, int, TState, int> getStepCost, TState state, int maxStepCost, GridRect? activeBounds)` | 使用显式状态上下文计算带正整数步进代价的多源正交最小剩余代价距离场，避免闭包分配。 |
+| 字段 | `const int DiagonalStepCost` | 8 向邻域模式下的对角单步基础代价缩放值（与 `FlatAStarWorkspace.DiagonalCost` 对齐）。 |
+| 字段 | `const int StraightStepCost` | 8 向邻域模式下的正交单步基础代价缩放值（与 `FlatAStarWorkspace.StraightCost` 对齐）。 |
 | 字段 | `const int UnreachableDistance` | 表示不可达单元格的哨兵距离值。 |
 
 ### `GridFootprint` {#type-gframework-gameplay-grid-gridfootprint}
@@ -143,6 +202,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GridFootprint(int Width, int Height)` | 描述矩形实体在正交网格上的占地尺寸（宽 × 高），并提供占地边界、中心偏移、 外圈邻格枚举以及到点/占地的多种网格距离计算。 |
+| 属性 | `bool IsMultiTile { get; }` | 获取当前占地是否为合法的多格占地（宽或高大于 1）。 |
 | 属性 | `bool IsValid { get; }` | 获取当前占地尺寸是否合法（宽、高均大于等于 1）。 |
 | 属性 | `GridFootprint Unit { get; }` | 获取 1×1 单格占地。 |
 | 属性 | `int CellCount { get; }` | 获取占用的单元格数量。 |
@@ -151,12 +211,15 @@ generated: true
 | 方法 | `bool ContainsContinuous(GridPoint origin, float x, float y)` | 判断连续网格坐标 `(x, y)` 是否落在占地矩形 `[origin.X, origin.X + Width] × [origin.Y, origin.Y + Height]` 内。 返回：落在矩形内（含边界）返回 `true`。 |
 | 方法 | `bool TryResolveOverlapSeparation(GridPoint origin, float x, float y, float radius, out float pushX, out float pushY)` | 检测圆心位于 `(x, y)`、半径为 `radius` 的圆形实体是否与该占地矩形重叠； 若重叠则输出将圆推出矩形所需的最小分离位移向量 `(pushX, pushY)`。 返回：存在重叠并计算出分离向量返回 `true`。 |
 | 方法 | `double EuclideanDistanceTo(GridPoint origin, GridPoint target)` | 计算从该占地到目标坐标的最短欧氏距离（单元格坐标语义，落在占地内为 0）。 返回：最短欧氏距离。 |
+| 方法 | `float DistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | 计算两个矩形占地之间的最短欧氏距离（单元格坐标语义：重叠时为 `0`，正交相邻为 `1`， 对角相邻为 `√2`，与 `GridFootprint.ManhattanDistanceBetween(GridPoint, GridFootprint, GridPoint, GridFootprint)`、`GridFootprint.ChebyshevDistanceBetween(GridPoint, GridFootprint, GridPoint, GridFootprint)` 及 `GridFootprint.EuclideanDistanceTo(GridPoint, GridPoint)` 保持一致）。 返回：最短单精度欧氏距离。 |
 | 方法 | `float EuclideanDistanceToContinuous(GridPoint origin, float x, float y)` | 计算连续坐标点 `(x, y)` 到该占地矩形边界的最短欧氏距离（落在矩形内返回 `0`）。 返回：最短欧氏距离。 |
+| 方法 | `GridPoint GetOrigin(GridPoint anchor, bool centeredAnchor)` | 根据锚点坐标与对齐方式解析占地左上角原点坐标。 当 `centeredAnchor` 为 `false` 时直接返回 `anchor`； 为 `true` 时按 `(anchor.X - Width / 2, anchor.Y - Height / 2)` 计算左上角原点。 返回：对应的左上角原点坐标。 |
 | 方法 | `GridRect ToRect(GridPoint origin)` | 获取以给定锚点（左上角）放置时的占用矩形。 返回：对应的 `GridRect`。 |
 | 方法 | `IEnumerable<GridPoint> EnumerateCells(GridPoint origin)` | 按行优先顺序枚举以 `origin` 为左上角的所有占用格。 返回：占用单元格坐标序列。 |
 | 方法 | `IEnumerable<GridPoint> EnumerateOrthogonalPerimeter(GridPoint origin)` | 枚举与占用矩形正交相邻的外部边缘单元格（不重复）。 返回：正交外圈单元格坐标序列。 |
 | 方法 | `int ChebyshevDistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | 计算两个矩形占地之间的最短切比雪夫距离（重叠时为 0，八向相邻时为 1）。 返回：最短切比雪夫距离。 |
 | 方法 | `int ManhattanDistanceBetween(GridPoint originA, GridFootprint footprintA, GridPoint originB, GridFootprint footprintB)` | 计算两个矩形占地之间的最短曼哈顿距离（重叠时为 0，正交相邻时为 1）。 返回：最短曼哈顿距离。 |
+| 方法 | `ValueTuple<float, float> ClosestEdgePoint(GridPoint origin, float px, float py)` | 计算连续坐标点 `(px, py)` 在该占地矩形 `[origin.X, origin.X + Width] × [origin.Y, origin.Y + Height]` 上的最近点（外部点投影到最近边界或顶点，内部点保持原位）。 返回：占地矩形上与 `(px, py)` 最近的连续坐标 `(X, Y)`。 |
 | 方法 | `ValueTuple<float, float> GetContinuousCenter(GridPoint origin)` | 计算占地几何中心在连续网格坐标系中的位置（单位：格，格心偏移 +0.5）。 返回：连续中心坐标 `(CenterX, CenterY)`。 |
 
 ### `GridLineOfSight` {#type-gframework-gameplay-grid-gridlineofsight}
@@ -183,9 +246,21 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GridPoint(int X, int Y)` | 正交网格中的整数坐标。 |
+| 属性 | `bool IsDiagonal { get; }` | 获取当前坐标或方向向量是否同时具有非零横纵分量（对角方向）。 |
+| 属性 | `GridPoint Zero { get; }` | 获取坐标原点 `(0, 0)`。 |
 | 属性 | `int X { get; init; }` | 横坐标。 |
 | 属性 | `int Y { get; init; }` | 纵坐标。 |
+| 属性 | `ReadOnlySpan<GridPoint> AllDirections { get; }` | 获取八个相邻单位方向（前四项为正交方向，后四项为对角方向）的只读零分配视图。 |
+| 属性 | `ReadOnlySpan<GridPoint> CardinalDirections { get; }` | 获取四个正交单位方向（右、左、下、上）的只读零分配视图。 |
+| 属性 | `ValueTuple<float, float> Center { get; }` | 获取当前单元格的连续几何中心坐标 `(X + 0.5f, Y + 0.5f)`。 |
+| 方法 | `float EuclideanTo(GridPoint other)` | 计算到目标坐标的欧氏直线距离。 返回：单精度欧氏距离。 |
+| 方法 | `GridPoint NormalizeCardinal(int dx, int dy)` | 将任意整数偏移量 `(dx, dy)` 量化为最接近的四个正交单位方向之一； 零向量返回 `GridPoint.Zero`，横纵绝对值相等时确定性优先水平轴。 返回：单位正交方向或 `GridPoint.Zero`。 |
+| 方法 | `GridPoint NormalizeOctant(int dx, int dy)` | 将任意整数偏移量 `(dx, dy)` 按 8 个 45° 方位扇区（各占 ±22.5°）量化为最接近的八向单位方向； 零向量返回 `GridPoint.Zero`。 返回：八向单位方向（每分量位于 `[-1, 1]`）或 `GridPoint.Zero`。 |
+| 方法 | `GridPoint Offset(GridPoint delta)` | 按位移坐标平移当前坐标。 返回：平移后的坐标。 |
 | 方法 | `GridPoint Offset(int dx, int dy)` | 平移坐标。 返回：平移后的坐标。 |
+| 方法 | `GridPoint operator +(GridPoint left, GridPoint right)` | 计算两个坐标分量之和（受溢出检查保护）。 返回：相加后的坐标。 |
+| 方法 | `GridPoint operator -(GridPoint left, GridPoint right)` | 计算两个坐标分量之差（受溢出检查保护）。 返回：相减后的位移坐标。 |
+| 方法 | `GridPoint operator -(GridPoint point)` | 计算坐标的逐分量取反结果（受溢出检查保护）。 返回：取反后的坐标。 |
 | 方法 | `int ChebyshevTo(GridPoint other)` | 计算切比雪夫距离。 返回：切比雪夫距离。 |
 | 方法 | `int DistanceSquaredTo(GridPoint other)` | 计算欧氏距离平方。 返回：欧氏距离平方。 |
 | 方法 | `int ManhattanTo(GridPoint other)` | 计算曼哈顿距离。 返回：曼哈顿距离。 |
@@ -371,7 +446,9 @@ generated: true
 | 方法 | `int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)` | 零堆分配地查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的所有实体并按确定性 FIFO 顺序回调 `visitor`。 返回：本次查询命中的实体总数。 |
 | 方法 | `int QueryRadius(float centerX, float centerY, float radius, ICollection<TItem> results)` | 查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的所有实体并写入 `results`。 返回：本次查询追加的命中实体数。 |
 | 方法 | `int QueryRadius(float centerX, float centerY, float radius, Span<TItem> destination)` | 零堆分配地查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的实体，并按确定性 FIFO 顺序写入调用方 `destination` 切片（写满即停止）。 返回：实际写入 `destination` 的实体数（不超过 `destination.Length`）。 |
+| 方法 | `int QueryRadius<TState>(float centerX, float centerY, float radius, Action<TItem, TState> visitor, TState state)` | 使用显式状态上下文零闭包、零堆分配地查询与圆心 `(centerX, centerY)` 距离不超过 `radius` 的所有实体并按确定性 FIFO 顺序回调 `visitor`。 返回：本次查询命中的实体总数。 |
 | 方法 | `int QueryRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)` | 查询落在轴对齐矩形 `[minX, maxX] × [minY, maxY]` 内的所有实体并写入 `results`。 返回：本次查询追加的命中实体数；矩形倒置（`maxX < minX` 或 `maxY < minY`）时返回 `0`。 |
+| 方法 | `int QueryRect<TState>(float minX, float minY, float maxX, float maxY, Action<TItem, TState> visitor, TState state)` | 使用显式状态上下文零闭包、零堆分配地查询落在轴对齐矩形 `[minX, maxX] × [minY, maxY]` 内的所有实体并按确定性 FIFO 顺序回调 `visitor`。 返回：本次查询命中的实体总数；矩形倒置时返回 `0`。 |
 | 方法 | `void Clear()` | 以 `O(1)` 代际递增清空当前帧索引（当条目为引用类型时清理引用避免内存滞留）。 |
 | 方法 | `void Insert(TItem item, float x, float y)` | 将指定实体按确定性 FIFO 顺序追加至其世界坐标 `(x, y)` 对应的空间哈希桶。 |
 

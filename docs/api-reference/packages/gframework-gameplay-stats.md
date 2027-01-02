@@ -154,6 +154,8 @@ A single step in an ordered stat calculation.
 | Property | `float Operand { get; init; }` | The operand combined with the current value. |
 | Property | `StatOperationKind Kind { get; init; }` | The operation applied to the current value. |
 | Method | `StatOperation Add(float operand)` | Creates an additive operation that adds `operand` to the running value. Returns: An additive `StatOperation`. |
+| Method | `StatOperation Ceiling(float value)` | Creates an upper-bound (ceiling) clamping operation that guarantees the running value is at most `value` (equivalent to `MathF.Min(current, value)`, i.e. `StatOperationKind.Minimum`). Returns: An upper-bound clamping `StatOperation`. |
+| Method | `StatOperation Floor(float value)` | Creates a lower-bound (floor) clamping operation that guarantees the running value is at least `value` (equivalent to `MathF.Max(current, value)`, i.e. `StatOperationKind.Maximum`). Returns: A lower-bound clamping `StatOperation`. |
 | Method | `StatOperation Max(float operand)` | Creates a lower-bound operation that keeps the larger of the running value and `operand`. Returns: A maximum-clamping `StatOperation`. |
 | Method | `StatOperation Min(float operand)` | Creates an upper-bound operation that keeps the smaller of the running value and `operand`. Returns: A minimum-clamping `StatOperation`. |
 | Method | `StatOperation Multiply(float operand)` | Creates a multiplicative operation that scales the running value by `operand`. Returns: A multiplicative `StatOperation`. |

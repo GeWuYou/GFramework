@@ -15,9 +15,10 @@ namespace GFramework.Analyzers.Godot;
 
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Godot_004</c>, disabled by default) flagging obvious collection,
-///     <c>Godot.Collections.*</c>, <c>StringBuilder</c>, array, LINQ heap allocations, and synchronous
-///     <c>GD.Load</c> / <c>ResourceLoader.Load</c> invocations directly inside
-///     <c>Godot.Node._Process</c>, <c>_PhysicsProcess</c>, <c>_Input</c>, <c>_UnhandledInput</c>, and
+///     <c>Godot.Collections.*</c>, <c>StringBuilder</c>, <c>StringName</c>, <c>NodePath</c>, array, LINQ heap
+///     allocations, and synchronous <c>GD.Load</c> / <c>ResourceLoader.Load</c> invocations directly inside
+///     <c>Godot.Node._Process</c>, <c>_PhysicsProcess</c>, <c>_Input</c>, <c>_UnhandledInput</c>,
+///     <c>_UnhandledKeyInput</c>, <c>_ShortcutInput</c>, <c>Godot.Control._GuiInput</c>, and
 ///     <c>Godot.CanvasItem._Draw</c> overrides.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -129,7 +130,7 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             ctx => ValidateSyntaxTreeOptions(ctx, generatedTreeCache, checkInputMethodsCache));
 
         var symbols = HotPathSymbols.Create(startContext.Compilation);
-        if (symbols.NodeSymbol is null && symbols.CanvasItemSymbol is null)
+        if (symbols.NodeSymbol is null && symbols.CanvasItemSymbol is null && symbols.ControlSymbol is null)
         {
             return;
         }
@@ -258,7 +259,9 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         if (SymbolEqualityComparer.Default.Equals(original, symbols.ListSymbol)
             || SymbolEqualityComparer.Default.Equals(original, symbols.DictionarySymbol)
             || SymbolEqualityComparer.Default.Equals(original, symbols.HashSetSymbol)
-            || SymbolEqualityComparer.Default.Equals(original, symbols.StringBuilderSymbol))
+            || SymbolEqualityComparer.Default.Equals(original, symbols.StringBuilderSymbol)
+            || SymbolEqualityComparer.Default.Equals(original, symbols.StringNameSymbol)
+            || SymbolEqualityComparer.Default.Equals(original, symbols.NodePathSymbol))
         {
             return true;
         }
@@ -448,13 +451,25 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
     private static bool IsGodotInputOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)
     {
-        return symbols.NodeSymbol is not null
-               && symbols.InputEventSymbol is not null
-               && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.NodeSymbol)
-               && overriddenMethod.Parameters.Length == 1
-               && SymbolEqualityComparer.Default.Equals(overriddenMethod.Parameters[0].Type, symbols.InputEventSymbol)
-               && (string.Equals(overriddenMethod.Name, "_Input", StringComparison.Ordinal)
-                   || string.Equals(overriddenMethod.Name, "_UnhandledInput", StringComparison.Ordinal));
+        if (symbols.InputEventSymbol is null
+            || overriddenMethod.Parameters.Length != 1
+            || !SymbolEqualityComparer.Default.Equals(overriddenMethod.Parameters[0].Type, symbols.InputEventSymbol))
+        {
+            return false;
+        }
+
+        if (symbols.NodeSymbol is not null
+            && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.NodeSymbol))
+        {
+            return string.Equals(overriddenMethod.Name, "_Input", StringComparison.Ordinal)
+                   || string.Equals(overriddenMethod.Name, "_UnhandledInput", StringComparison.Ordinal)
+                   || string.Equals(overriddenMethod.Name, "_UnhandledKeyInput", StringComparison.Ordinal)
+                   || string.Equals(overriddenMethod.Name, "_ShortcutInput", StringComparison.Ordinal);
+        }
+
+        return symbols.ControlSymbol is not null
+               && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.ControlSymbol)
+               && string.Equals(overriddenMethod.Name, "_GuiInput", StringComparison.Ordinal);
     }
 
     private static bool IsGodotDrawOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)
@@ -514,7 +529,10 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         {
             NodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
             CanvasItemSymbol = compilation.GetTypeByMetadataName("Godot.CanvasItem");
+            ControlSymbol = compilation.GetTypeByMetadataName("Godot.Control");
             InputEventSymbol = compilation.GetTypeByMetadataName("Godot.InputEvent");
+            StringNameSymbol = compilation.GetTypeByMetadataName("Godot.StringName");
+            NodePathSymbol = compilation.GetTypeByMetadataName("Godot.NodePath");
             GdSymbol = compilation.GetTypeByMetadataName("Godot.GD");
             ResourceLoaderSymbol = compilation.GetTypeByMetadataName("Godot.ResourceLoader");
             ListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1");
@@ -541,8 +559,26 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             get;
         }
 
+        /// <summary>Gets <c>Godot.Control</c>.</summary>
+        public INamedTypeSymbol? ControlSymbol
+        {
+            get;
+        }
+
         /// <summary>Gets <c>Godot.InputEvent</c>.</summary>
         public INamedTypeSymbol? InputEventSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.StringName</c>.</summary>
+        public INamedTypeSymbol? StringNameSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.NodePath</c>.</summary>
+        public INamedTypeSymbol? NodePathSymbol
         {
             get;
         }

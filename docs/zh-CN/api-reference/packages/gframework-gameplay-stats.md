@@ -132,6 +132,8 @@ generated: true
 | 属性 | `float Operand { get; init; }` | — |
 | 属性 | `StatOperationKind Kind { get; init; }` | — |
 | 方法 | `StatOperation Add(float operand)` | — |
+| 方法 | `StatOperation Ceiling(float value)` | — |
+| 方法 | `StatOperation Floor(float value)` | — |
 | 方法 | `StatOperation Max(float operand)` | — |
 | 方法 | `StatOperation Min(float operand)` | — |
 | 方法 | `StatOperation Multiply(float operand)` | — |

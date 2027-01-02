@@ -65,8 +65,9 @@ string rawKey = LocalizationKeys.Hud.WaveStatus;
 
 ## Generated output {#generated-output}
 
-- `GFramework_Godot_Generated_LocalizationKeys.g.cs`: emits `LocalizationKeys.<Group>.<Key>` constants grouped by the first dot segment (unprefixed keys are placed under `General`).
-- `GFramework_Godot_Generated_LocalizationAccessor.g.cs` (when `GodotLocalizationService` is in compilation): emits the `service.Typed()` extension method and zero-allocation `readonly struct` group accessors. Arities `0..8` emit fixed-parameter overloads; higher arities fall back to `params object?[] args`.
+- `LocalizationArityAttribute.g.cs` (via `RegisterPostInitializationOutput`): emits the zero-runtime-dependency `internal sealed class LocalizationArityAttribute(int arity)` in `GFramework.Godot.Generated`.
+- `GFramework_Godot_Generated_LocalizationKeys.g.cs`: emits `LocalizationKeys.<Group>.<Key>` constants grouped by the first dot segment (unprefixed keys are placed under `General`), each annotated with `[LocalizationArity(N)]` reflecting the reference locale's required composite format argument count (`0` when no positional placeholders exist, honoring `{0:N1}`, `{1,-5}`, and ignoring escaped braces <code v-pre>{{</code> / <code v-pre>}}</code>) for compile-time arity validation by `GF_Godot_008`.
+- `GFramework_Godot_Generated_LocalizationAccessor.g.cs` (when `ILocalizationService` is in compilation): emits the `service.Typed()` extension method and zero-allocation `readonly struct` group accessors. Arities `0..8` emit fixed-parameter overloads; higher arities fall back to `params object?[] args`.
 
 ## Diagnostics {#diagnostics}
 

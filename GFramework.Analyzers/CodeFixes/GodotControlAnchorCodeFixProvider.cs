@@ -19,7 +19,8 @@ namespace GFramework.Analyzers.CodeFixes;
 
 /// <summary>
 ///     Provides a Roslyn code fix for <c>GF_Godot_001</c> that replaces bare <c>Control.SetAnchorsPreset</c>
-///     invocations with <c>SetAnchorsAndOffsetsPreset</c>.
+///     or <c>SetAnchorsAndOffsetsPreset(..., Control.LayoutPresetMode.KeepSize)</c> invocations with safe
+///     <c>SetAnchorsAndOffsetsPreset</c> (<c>Minsize</c>) calls.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(GodotControlAnchorCodeFixProvider))]
 [Shared]
@@ -27,6 +28,7 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
 {
     private const string Title = "Use SetAnchorsAndOffsetsPreset";
     private const string ReplacementMethodName = "SetAnchorsAndOffsetsPreset";
+    private const string LegacyMethodName = "SetAnchorsPreset";
 
     /// <inheritdoc />
     public override ImmutableArray<string> FixableDiagnosticIds
@@ -71,9 +73,16 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
 
     private static bool CanRewriteInvocation(InvocationExpressionSyntax invocation)
     {
-        return invocation.Expression is MemberAccessExpressionSyntax
-            or MemberBindingExpressionSyntax
-            or IdentifierNameSyntax;
+        var methodName = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifierName => identifierName.Identifier.ValueText,
+            _ => null,
+        };
+
+        return string.Equals(methodName, LegacyMethodName, StringComparison.Ordinal)
+               || string.Equals(methodName, ReplacementMethodName, StringComparison.Ordinal);
     }
 
     private static async Task<Document> ReplaceInvocationAsync(
@@ -99,10 +108,6 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
         };
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-
-        // SetAnchorsPreset(LayoutPreset, bool keepOffsets) maps keepOffsets: true to
-        // SetAnchorsAndOffsetsPreset(LayoutPreset, Control.LayoutPresetMode.KeepSize) so UI layouts do not collapse
-        // to Minsize when applying the code fix.
         var updatedArgumentList = RewriteArgumentList(invocation, semanticModel, cancellationToken);
         var updatedInvocation = invocation
             .WithExpression(updatedExpression)
@@ -132,84 +137,37 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
             .WithNameColon(null)
             .WithLeadingTrivia(SyntaxTriviaList.Empty)
             .WithTrailingTrivia(SyntaxTriviaList.Empty);
+        var openParen = invocation.ArgumentList.OpenParenToken.WithTrailingTrivia(SyntaxTriviaList.Empty);
+        var closeParen = invocation.ArgumentList.CloseParenToken.WithLeadingTrivia(SyntaxTriviaList.Empty);
 
-        var resizeModeArgument = TryBuildResizeModeArgument(
-            invocation,
-            operation,
-            semanticModel);
-        if (resizeModeArgument is not null)
+        var marginArgument = FindMarginArgument(invocation, operation);
+        if (marginArgument is not null)
         {
-            return invocation.ArgumentList.WithArguments(
-                SyntaxFactory.SeparatedList<ArgumentSyntax>(
-                [
-                    normalizedPresetArgument,
-                    SyntaxFactory.Token(SyntaxKind.CommaToken)
-                        .WithTrailingTrivia(SyntaxFactory.Space),
-                    resizeModeArgument,
-                ]));
+            var modePrefix = ResolveLayoutPresetModePrefix(semanticModel, invocation);
+            var minsizeArgument = SyntaxFactory.Argument(SyntaxFactory.ParseExpression(modePrefix + ".Minsize"));
+            var normalizedMarginArgument = marginArgument
+                .WithLeadingTrivia(SyntaxTriviaList.Empty)
+                .WithTrailingTrivia(SyntaxTriviaList.Empty);
+            return invocation.ArgumentList
+                .WithOpenParenToken(openParen)
+                .WithCloseParenToken(closeParen)
+                .WithArguments(
+                    SyntaxFactory.SeparatedList<ArgumentSyntax>(
+                    [
+                        normalizedPresetArgument,
+                        SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
+                        minsizeArgument,
+                        SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
+                        normalizedMarginArgument,
+                    ]));
         }
 
-        return invocation.ArgumentList.WithArguments(
-            SyntaxFactory.SingletonSeparatedList(normalizedPresetArgument));
-    }
-
-    private static ArgumentSyntax? TryBuildResizeModeArgument(
-        InvocationExpressionSyntax invocation,
-        IInvocationOperation? operation,
-        SemanticModel? semanticModel)
-    {
-        if (!SupportsLayoutPresetModeParameter(semanticModel))
-        {
-            return null;
-        }
-
-        var keepOffsetsArg = FindKeepOffsetsArgument(invocation, operation);
-        if (keepOffsetsArg is null)
-        {
-            return null;
-        }
-
-        var constantValue = TryReadKeepOffsetsConstant(keepOffsetsArg, operation);
-        if (constantValue == false)
-        {
-            return null;
-        }
-
-        var modePrefix = ResolveLayoutPresetModePrefix(semanticModel, invocation);
-        if (constantValue == true)
-        {
-            return SyntaxFactory.Argument(SyntaxFactory.ParseExpression(modePrefix + ".KeepSize"));
-        }
-
-        var exprText = FormatConditionExpression(keepOffsetsArg.Expression);
-        var conditional = $"{exprText} ? {modePrefix}.KeepSize : {modePrefix}.Minsize";
-        return SyntaxFactory.Argument(SyntaxFactory.ParseExpression(conditional));
-    }
-
-    private static bool SupportsLayoutPresetModeParameter(SemanticModel? semanticModel)
-    {
-        if (semanticModel is null)
-        {
-            return true;
-        }
-
-        var controlSymbol = semanticModel.Compilation.GetTypeByMetadataName("Godot.Control");
-        var layoutPresetModeSymbol = semanticModel.Compilation.GetTypeByMetadataName("Godot.Control+LayoutPresetMode");
-        if (controlSymbol is null || layoutPresetModeSymbol is null)
-        {
-            return false;
-        }
-
-        foreach (var member in controlSymbol.GetMembers(ReplacementMethodName))
-        {
-            if (member is IMethodSymbol { Parameters.Length: >= 2 } method
-                && SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, layoutPresetModeSymbol))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // Omitting resizeMode defaults to Control.LayoutPresetMode.Minsize, avoiding both legacy keepOffsets
+        // and LayoutPresetMode.KeepSize anchor clipping (GF_Godot_001).
+        return invocation.ArgumentList
+            .WithOpenParenToken(openParen)
+            .WithCloseParenToken(closeParen)
+            .WithArguments(SyntaxFactory.SingletonSeparatedList(normalizedPresetArgument));
     }
 
     private static string ResolveLayoutPresetModePrefix(SemanticModel? semanticModel, SyntaxNode targetNode)
@@ -238,62 +196,25 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
         return "global::Godot.Control.LayoutPresetMode";
     }
 
-    private static string FormatConditionExpression(ExpressionSyntax expression)
-    {
-        var text = expression.WithoutTrivia().ToFullString().Trim();
-        return expression is IdentifierNameSyntax
-            or MemberAccessExpressionSyntax
-            or InvocationExpressionSyntax
-            or ParenthesizedExpressionSyntax
-            or PrefixUnaryExpressionSyntax
-            ? text
-            : $"({text})";
-    }
-
-    private static bool? TryReadKeepOffsetsConstant(ArgumentSyntax keepOffsetsArg, IInvocationOperation? operation)
-    {
-        if (operation is not null)
-        {
-            var semanticArg = operation.Arguments.FirstOrDefault(arg =>
-                !arg.IsImplicit && ReferenceEquals(arg.Syntax, keepOffsetsArg));
-            if (semanticArg?.Value.ConstantValue is { HasValue: true, Value: bool boolVal })
-            {
-                return boolVal;
-            }
-        }
-
-        if (keepOffsetsArg.Expression.IsKind(SyntaxKind.TrueLiteralExpression))
-        {
-            return true;
-        }
-
-        if (keepOffsetsArg.Expression.IsKind(SyntaxKind.FalseLiteralExpression))
-        {
-            return false;
-        }
-
-        return null;
-    }
-
-    private static ArgumentSyntax? FindKeepOffsetsArgument(
+    private static ArgumentSyntax? FindMarginArgument(
         InvocationExpressionSyntax invocation,
         IInvocationOperation? operation)
     {
         if (operation is not null)
         {
-            var namedKeepOffsets = operation.Arguments.FirstOrDefault(static arg =>
+            var namedMargin = operation.Arguments.FirstOrDefault(static arg =>
                 !arg.IsImplicit
                 && arg.Parameter is not null
-                && string.Equals(arg.Parameter.Name, "keepOffsets", StringComparison.Ordinal));
-            if (namedKeepOffsets?.Syntax is ArgumentSyntax namedSyntax)
+                && string.Equals(arg.Parameter.Name, "margin", StringComparison.Ordinal));
+            if (namedMargin?.Syntax is ArgumentSyntax namedSyntax)
             {
                 return namedSyntax;
             }
 
-            var ordinalOne = operation.Arguments.FirstOrDefault(static arg =>
+            var ordinalTwo = operation.Arguments.FirstOrDefault(static arg =>
                 !arg.IsImplicit
-                && arg.Parameter is { Ordinal: 1 });
-            if (ordinalOne?.Syntax is ArgumentSyntax ordinalSyntax)
+                && arg.Parameter is { Ordinal: 2 });
+            if (ordinalTwo?.Syntax is ArgumentSyntax ordinalSyntax)
             {
                 return ordinalSyntax;
             }
@@ -302,13 +223,13 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
         var syntaxArgs = invocation.ArgumentList.Arguments;
         var explicitNamed = syntaxArgs.FirstOrDefault(static arg =>
             arg.NameColon is not null
-            && string.Equals(arg.NameColon.Name.Identifier.ValueText, "keepOffsets", StringComparison.Ordinal));
+            && string.Equals(arg.NameColon.Name.Identifier.ValueText, "margin", StringComparison.Ordinal));
         if (explicitNamed is not null)
         {
             return explicitNamed;
         }
 
-        return syntaxArgs.Count >= 2 ? syntaxArgs[1] : null;
+        return syntaxArgs.Count >= 3 ? syntaxArgs[2] : null;
     }
 
     private static ArgumentSyntax? FindPresetArgument(
@@ -346,6 +267,8 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
 
         return syntaxArgs.FirstOrDefault(static arg =>
             arg.NameColon is null
-            || !string.Equals(arg.NameColon.Name.Identifier.ValueText, "keepOffsets", StringComparison.Ordinal));
+            || (!string.Equals(arg.NameColon.Name.Identifier.ValueText, "keepOffsets", StringComparison.Ordinal)
+                && !string.Equals(arg.NameColon.Name.Identifier.ValueText, "resizeMode", StringComparison.Ordinal)
+                && !string.Equals(arg.NameColon.Name.Identifier.ValueText, "margin", StringComparison.Ordinal)));
     }
 }

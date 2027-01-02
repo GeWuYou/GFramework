@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
 namespace GFramework.Godot.SourceGenerators.Tests.Core;
@@ -64,6 +66,25 @@ public static class AdditionalTextGeneratorTestDriver
         out Compilation outputCompilation)
         where TGenerator : IIncrementalGenerator, new()
     {
+        return RunAndCompile<TGenerator>(sources, additionalFiles, globalOptions: null, out outputCompilation);
+    }
+
+    /// <summary>
+    ///     运行指定增量生成器（支持透传 MSBuild 全局配置选项）并返回更新后的消费者编译对象。
+    /// </summary>
+    /// <typeparam name="TGenerator">要运行的生成器类型。</typeparam>
+    /// <param name="sources">带虚拟文件路径的 C# 源码集合。</param>
+    /// <param name="additionalFiles">附加文件集合。</param>
+    /// <param name="globalOptions">可选全局 <c>build_property.*</c> 配置项字典。</param>
+    /// <param name="outputCompilation">合并生成源码后的编译对象。</param>
+    /// <returns>生成器运行结果。</returns>
+    public static GeneratorDriverRunResult RunAndCompile<TGenerator>(
+        IReadOnlyList<(string Path, string Source)> sources,
+        IReadOnlyList<(string Path, string Content)> additionalFiles,
+        IReadOnlyDictionary<string, string>? globalOptions,
+        out Compilation outputCompilation)
+        where TGenerator : IIncrementalGenerator, new()
+    {
         var trees = sources
             .Select(static item => CSharpSyntaxTree.ParseText(item.Source, path: item.Path))
             .ToArray();
@@ -80,7 +101,8 @@ public static class AdditionalTextGeneratorTestDriver
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             generators: [new TGenerator().AsSourceGenerator()],
             additionalTexts: additionalTexts,
-            parseOptions: (CSharpParseOptions)trees[0].Options);
+            parseOptions: (CSharpParseOptions)trees[0].Options,
+            optionsProvider: globalOptions is null ? null : new InMemoryAnalyzerConfigOptionsProvider(globalOptions));
 
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out outputCompilation, out _);
         return driver.GetRunResult();
@@ -124,6 +146,32 @@ public static class AdditionalTextGeneratorTestDriver
         [
             .. trustedPlatformAssemblies.Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
         ];
+    }
+
+    private sealed class InMemoryAnalyzerConfigOptionsProvider(IReadOnlyDictionary<string, string> globalOptions)
+        : AnalyzerConfigOptionsProvider
+    {
+        private readonly AnalyzerConfigOptions _globalOptions = new InMemoryAnalyzerConfigOptions(globalOptions);
+        private readonly AnalyzerConfigOptions _emptyOptions =
+            new InMemoryAnalyzerConfigOptions(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        public override AnalyzerConfigOptions GlobalOptions => _globalOptions;
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => _emptyOptions;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => _emptyOptions;
+    }
+
+    private sealed class InMemoryAnalyzerConfigOptions(IReadOnlyDictionary<string, string> values)
+        : AnalyzerConfigOptions
+    {
+        private readonly Dictionary<string, string> _values =
+            new(values, StringComparer.OrdinalIgnoreCase);
+
+        public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value)
+        {
+            return _values.TryGetValue(key, out value);
+        }
     }
 
     /// <summary>

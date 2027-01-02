@@ -3,7 +3,7 @@ title: "测试游戏规则与用例"
 description: "结合纯 C# NUnit 单元测试、显式小型测试替身与 Godot 无头冒烟自检，分层验证业务规则与原生接线。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
 host: ".NET 10（单元测试）与 Godot 4.8 .NET（自检）"
-key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "HeadlessSceneHarness", "GodotInputSimulator"]
+key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "SimulationMatrixReportFormatter", "ReflectionGateContractAssert", "HeadlessSceneHarness", "GodotInputSimulator"]
 difficulty: "intermediate"
 ---
 
@@ -53,21 +53,23 @@ public async Task SaveFailurePreservesUnsavedChanges()
 - **跨 `await` 串行化**：在 `Store.SaveAsync` 中插入 `TaskCompletionSource` 屏障，证明排队中的 `StartAsync` 会等待旧保存完成且不会混淆局次代际。
 - **边界值校验**：`RunRules.ValidateSnapshot` 在进入引擎前拦截 `NaN` / `Infinity` 坐标或非法计分小数计时器。
 
-## 模式二：用反射单测守卫程序集依赖方向
+## 模式二：用静态契约断言守卫架构与 NativeAOT 边界
 
-只需五行测试代码，就能防止纯领域类库意外引入 `Godot` 或 `GFramework` 依赖：
+直接调用 `GeWuYou.GFramework.Testing`（`GFramework.Testing.Contracts`）中的 `ReflectionGateContractAssert`，一行即可同时校验程序集依赖方向与源码目录的 NativeAOT 契约（拦截未豁免的 `dynamic`、运行时 `System.Reflection` 危险调用、缺少 `JsonTypeInfo`/`JsonSerializerContext` 的 `JsonSerializer.*` 调用以及纯领域层中的 `using Godot`）：
 
 ```csharp
-[Test]
-public void CoreHasNoEngineOrFrameworkReferences()
-{
-    var forbidden = typeof(GameSession).Assembly.GetReferencedAssemblies()
-        .Select(static reference => reference.Name ?? string.Empty)
-        .Where(static name =>
-            name.StartsWith("Godot", StringComparison.Ordinal) ||
-            name.StartsWith("GFramework", StringComparison.Ordinal));
+using GFramework.Testing.Contracts;
 
-    Assert.That(forbidden, Is.Empty);
+[Test]
+public void CoreMeetsLayerAndAotContracts()
+{
+    ReflectionGateContractAssert.AssertAssemblyDoesNotReference(
+        typeof(GameSession).Assembly,
+        ["Godot", "GFramework.Godot"]);
+
+    ReflectionGateContractAssert.AssertNoViolations(
+        coreSourceDirectory,
+        ReflectionGateOptions.ForPureDomainLayer());
 }
 ```
 
@@ -81,7 +83,7 @@ dotnet add package GeWuYou.GFramework.Godot.Testing
 ```
 
 - **种子化模糊测试（`MonkeyFuzzRunner<TState, TAction>`）**：通过确定性 `FuzzRandom` 驱动动作序列，配合 `IInvariantOracle<TState>` 在每步校验不变量，并在触发违例时输出含种子与重放序列的 `FuzzReproLog<TAction>`。
-- **蒙特卡洛仿真矩阵（`SimulationMatrixRunner<TScenario, TResult>`）**：按场景并发运行确定性多样本仿真，输出各队列胜率区间（`SimulationWinBand`）与分位数统计（`PercentileSummary`：Min/Mean/P50/P90/P95/P99/Max）。
+- **蒙特卡洛仿真矩阵与维度平衡报告（`SimulationMatrixRunner<TScenario, TResult>` + `SimulationMatrixReportFormatter`）**：按场景并发运行确定性多样本仿真，输出各队列胜率区间（`SimulationWinBand`）与分位数统计（`PercentileSummary`：Min/Mean/P10/P50/P90/P95/P99/Max），并通过 `GroupBy` 按业务维度聚合生成 `SimulationDimensionSummary`（局数、胜率、P10/P50/P90、异常计数与自定义指标均值），支持渲染确定性 Markdown 表格（`RenderMarkdown`）与零反射 `Utf8JsonWriter` JSON（`RenderJson`）。
 - **无头场景与输入仿真（`HeadlessSceneHarness` + `GodotInputSimulator`）**：在纯 C# 单测中使用 `DeterministicSceneDriver` + `RecordingInputEventSink`，在真实 `godot --headless` 宿主持有 `SceneTree` 时替换为 `GodotSceneTreeDriver` + `GodotNativeInputEventSink`。职责分工清晰：`GeWuYou.GFramework.Godot.Testing` 专注单元测试场景与输入驱动，而运行时验收隔离（`GodotAcceptance`）、开发探测脚本、调试控制台与 UI 可读性探针独立位于 `GeWuYou.GFramework.Godot.Acceptance`（已包含在 `GeWuYou.GFramework.Godot.All` 中）。
 
 ```csharp

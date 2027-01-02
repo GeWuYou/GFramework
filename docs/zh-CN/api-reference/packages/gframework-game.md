@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 13 |
-| 已记录类型数 | 85 |
+| 已记录类型数 | 89 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
@@ -27,7 +27,7 @@ generated: true
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 38 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
@@ -223,6 +223,17 @@ generated: true
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
+### `AotJsonDocumentCodec` {#type-gframework-game-data-aotjsondocumentcodec}
+
+`public static class AotJsonDocumentCodec`
+
+提供面向 NativeAOT 与 IL 裁剪的零反射 UTF-8 JSON 版本化文档编解码辅助方法， 将根版本号预检、源生成反序列化与语义校验收敛为可直接接入 `VersionedDocumentStore<T>`、 `GuardedDocumentSlot<T>` 与 `CoalescedCheckpointSlot<T>` 的委托对。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `JsonSerializerOptions WithRelaxedUtf8Escaping(JsonSerializerOptions source)` | 基于已有 `JsonSerializerOptions` 创建启用 `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` 的可变副本， 避免非 ASCII 字符（如中文文本）在 UTF-8 持久化中被转义为 `\uXXXX` 造成体积膨胀。 返回：保留源配置并启用宽松 UTF-8 转义的新 `JsonSerializerOptions` 实例。 |
+| 方法 | `ValueTuple<Func<T, ReadOnlyMemory<byte>>, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>> CreateVersionedUtf8<T>(JsonTypeInfo<T> typeInfo, Func<T, int> getVersion, int currentVersion, Func<int, bool>? isCompatibleVersion, Action<T>? validate, string versionProperty)` | 使用源生成 `JsonTypeInfo<T>` 创建零反射 UTF-8 序列化与带根版本预检/语义校验的反序列化委托元组。 返回：可直接传入版本化文档存储与守卫槽的 `(SerializeUtf8, ParseUtf8)` 委托元组。 |
+
 ### `AutoSaveDebounceOptions` {#type-gframework-game-data-autosavedebounceoptions}
 
 `public sealed class AutoSaveDebounceOptions`
@@ -236,6 +247,62 @@ generated: true
 | 属性 | `double MaxDirtyAgeSeconds { get; init; }` | 数据处于脏状态的最长等待秒数（默认 `30.0` 秒；设为 `0` 表示不启用强制超时刷盘）， 防止持续高频变更导致自动存档无限期饥饿。 |
 | 属性 | `double MinIntervalSeconds { get; init; }` | 相邻两次常规自动存档刷盘之间的最小间隔秒数（默认 `5.0` 秒），用于限制磁盘写入频率。 |
 | 方法 | `void Validate(string paramName)` | 校验各项时间参数均为有限非负数。 |
+
+### `CoalescedCheckpointSlot<T>` {#type-gframework-game-data-coalescedcheckpointslot-1}
+
+`public sealed class CoalescedCheckpointSlot<T>`
+
+开箱即用的单文件持久化检查点门面：统一封装 `IStorage`、`VersionedDocumentStore<T>`、 `GuardedDocumentSlot<T>`、确定性防抖与最新优先合并写入以及 `.bak`/`.corrupt` 侧车保护， 将常见游戏局内断点与进度检查点服务壳收敛至极简调用面。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CoalescedCheckpointSlot(GuardedDocumentSlot<T> slot, bool ownsSlot, CoalescedCheckpointSlotOptions<T>? options)` | 包装既有的 `GuardedDocumentSlot<T>` 实例创建检查点门面。 |
+| 构造函数 | `CoalescedCheckpointSlot(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, CoalescedCheckpointSlotOptions<T>? options)` | 使用 `IStorage` 与零反射 UTF-8 编解码委托初始化检查点门面。 |
+| 构造函数 | `CoalescedCheckpointSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, CoalescedCheckpointSlotOptions<T>? options)` | 使用 `IStorage` 与文本编解码委托初始化检查点门面。 |
+| 构造函数 | `CoalescedCheckpointSlot(IStorage storage, string key, ValueTuple<Func<T, ReadOnlyMemory<byte>>, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>> codec, CoalescedCheckpointSlotOptions<T>? options)` | 使用 `IStorage` 与 `AotJsonDocumentCodec.CreateVersionedUtf8<T>(JsonTypeInfo<TMethod>, Func<TMethod, int>, int, Func<int, bool>, Action<TMethod>, string)` 返回的编解码元组初始化检查点门面。 |
+| 属性 | `bool HasPendingWrites { get; }` | 获取后台最新优先合并写入器当前是否存在在途或待写快照。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前是否存在尚未完成入队落盘的脏状态。 |
+| 属性 | `DocumentLoadResult<T>? Observed { get; }` | 获取最近一次完整观察到的加载结果（含 SHA-256 指纹与错误详情）。 |
+| 属性 | `DocumentLoadStatus Status { get; }` | 获取最近一次观察到的文档加载状态。 |
+| 属性 | `GuardedDocumentSlot<T> Slot { get; }` | 获取底层有状态守卫槽实例。 |
+| 属性 | `long LastFlushedRevision { get; }` | 获取最近一次通过合并写入通道成功提交的修订号；尚未成功提交时为 `0`。 |
+| 属性 | `string BackupSidecarKey { get; }` | 获取覆写前备份侧车存储键（默认 `<key>.bak`）。 |
+| 属性 | `string CorruptSidecarKey { get; }` | 获取损坏/被拒字节侧车存储键（默认 `<key>.corrupt`）。 |
+| 属性 | `T? Value { get; }` | 获取最近一次有效加载或保存的检查点文档实例。 |
+| 方法 | `bool TryEnqueueSave(T snapshot, bool confirmRecovery)` | 将一份不可变或独立检查点快照直接非阻塞入队至后台最新优先合并写入器。 返回：成功入队返回 `true`；被写前谓词拒绝返回 `false`。 |
+| 方法 | `bool TryStepAutosave(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery)` | 以非阻塞方式按确定性时间步长推进防抖计时器，并在满足刷盘条件时采样快照入队至后台合并写入器。 返回：成功入队返回 `true`；未到期、无脏变更或被门控谓词拒绝返回 `false`。 |
+| 方法 | `long MarkDirty(bool highPriority)` | 使用内部单调递增修订号将检查点标记为脏。 返回：分配的新修订号。 |
+| 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 异步等待截至调用时刻全部已入队的后台合并写入完成落盘。 返回：在待写快照完成落盘后完成的异步任务。 |
+| 方法 | `Task<bool> FlushAsync(Func<T> snapshotFactory, bool confirmRecovery, CancellationToken cancellationToken)` | 立即绕过防抖窗口刷盘当前脏态（若存在），并等待全部待写快照完成落盘。 当检查点非脏时不会调用 `snapshotFactory`，仅等待既有在途写入完成。 返回：实际触发并落盘了脏态快照返回 `true`；无脏态或被写前谓词阻止返回 `false`。 |
+| 方法 | `Task<bool> StepAutosaveAsync(double deltaSeconds, Func<T> snapshotFactory, bool confirmRecovery, CancellationToken cancellationToken)` | 按确定性时间步长推进防抖计时器；若满足刷盘条件则采样快照、通过最新优先合并通道落盘并等待本次写入完成。 返回：本次步进触发并完成落盘返回 `true`；未触发返回 `false`。 |
+| 方法 | `Task<DocumentDeleteResult> ClearAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 排空当前在途合并写入、清除待写脏态，并在确认观察指纹一致后安全删除磁盘检查点文档。 若目标文档本身缺失，则视为无操作成功。 返回：删除操作结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析主检查点文档，同时更新观察指纹；当启用损坏侧车且遇到损坏或不兼容文档时自动留存原始字节。 返回：包含状态、值、指纹与错误的加载结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析 `CoalescedCheckpointSlot<T>.BackupSidecarKey` 对应的备份侧车文档（不改变主文档当前观察指纹）。 返回：备份侧车加载结果。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? recoveryResolver, int maxRecoveryAttempts, CancellationToken cancellationToken)` | 异步加载主检查点文档，并在遇到损坏、不兼容或读取失败时通过恢复决策回调执行重试、保留、覆写或删除。 返回：恢复处置完成后的最新文档加载结果。 |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+| 方法 | `void MarkDirty(long revision, bool highPriority)` | 使用调用方维护的单调修订号将检查点标记为脏；若不高于最近已落盘修订号则自动短路跳过。 |
+
+### `CoalescedCheckpointSlotOptions<T>` {#type-gframework-game-data-coalescedcheckpointslotoptions-1}
+
+`public sealed class CoalescedCheckpointSlotOptions<T>`
+
+配置 `CoalescedCheckpointSlot<T>` 的防抖节流、底层版本化存储选项、 侧车快照保护、写前门控谓词与保存回调。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `CoalescedCheckpointSlotOptions()` | — |
+| 属性 | `Action<DocumentSaveResult>? OnSaveCompleted { get; set; }` | 获取或设置可选的每次合并保存结果回调。 |
+| 属性 | `Action<Exception>? OnSaveError { get; set; }` | 获取或设置可选的后台写入异常回调。 |
+| 属性 | `AutoSaveDebounceOptions? DebounceOptions { get; set; }` | 获取或设置自动存档防抖与节流参数；为 `null` 时使用默认 `AutoSaveDebounceOptions`。 |
+| 属性 | `bool ConfirmRecoveryOnWrite { get; set; }` | 获取或设置是否在后台写入与清理时默认允许覆盖损坏或不兼容旧档（默认 `false`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在常规覆写前将上一份已知内容尽力保留至 `.bak` 侧车（默认 `true`）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节时尽力保留原始字节至 `.corrupt` 侧车（默认 `true`）。 |
+| 属性 | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | 获取或设置可选的损坏/不兼容恢复决策回调。 |
+| 属性 | `Func<string, CancellationToken, Task>? DeleteOverride { get; set; }` | 获取或设置可选的自定义删除覆盖委托。 |
+| 属性 | `Func<T, bool>? CanWritePredicate { get; set; }` | 获取或设置可选的写前门控谓词；返回 `false` 时阻止保存并保持脏态以便后续重试。 |
+| 属性 | `ILogger? Logger { get; set; }` | 获取或设置可选日志记录器，用于记录底层存储与侧车警告。 |
+| 属性 | `VersionedDocumentStoreOptions<T>? StoreOptions { get; set; }` | 获取或设置可选的底层 `VersionedDocumentStore<T>` 选项 （支持配置 `SaveMigrationGraph`、兼容读取版本快路径与后台序列化卸载）。 |
 
 ### `CoalescingDocumentWriter` {#type-gframework-game-data-coalescingdocumentwriter}
 
@@ -370,7 +437,9 @@ generated: true
 | 属性 | `DocumentLoadResult<T>? Observed { get; }` | 继承自基类或接口文档。 |
 | 属性 | `DocumentLoadStatus Status { get; }` | 继承自基类或接口文档。 |
 | 属性 | `Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>? RecoveryResolver { get; set; }` | 获取或设置可选的恢复决策回调，供 `GuardedDocumentSlot<T>.LoadWithRecoveryAsync(Func<DocumentLoadResult<T>, CancellationToken, Task<GuardedDocumentRecoveryDecision<T>>>, int, CancellationToken)` 在遇到损坏、不兼容或读盘失败时交互决定处置方式。 |
+| 属性 | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | 获取或设置可选的兼容读取版本判定谓词（透传至底层 `VersionedDocumentStore<T>.IsCompatibleReadVersion`）。 |
 | 属性 | `Func<T, bool>? CanWritePredicate { get; set; }` | 获取或设置可选的写前门控谓词；返回 `false` 时阻止 `GuardedDocumentSlot<T>.SaveAsync(T, bool, CancellationToken)` 与合并刷盘写入。 |
+| 属性 | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | 获取或设置可选的反序列化后增量迁移钩子（透传至底层 `VersionedDocumentStore<T>.PostDeserializeMigrate`）。 |
 | 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `GuardedDocumentSlot<T>.MigrationGraph` 使用的目标架构版本号。 |
 | 属性 | `long LastFlushedRevision { get; }` | 获取最近一次通过合并写盘通道成功提交的修订号；尚未成功落盘时为 `0`。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图（透传至底层 `VersionedDocumentStore<T>.MigrationGraph`）。 |
@@ -743,7 +812,10 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | — |
+| 方法 | `bool TryPlan(int fromVersion, int toVersion, out IReadOnlyList<SaveMigrationStep> plan, IReadOnlyList<int>? versionPath)` | — |
 | 方法 | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | — |
+| 方法 | `SaveDataBlock ConvertInPlace(SaveDataBlock workingBlock, IReadOnlyList<SaveMigrationStep> path)` | — |
+| 方法 | `SaveMigrationGraph WithInPlaceStep(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | — |
 | 方法 | `Task<SaveDataBlock> ConvertAsync(SaveDataBlock source, IReadOnlyList<SaveMigrationStep> path, CancellationToken cancellationToken)` | — |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
@@ -752,11 +824,14 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
+| 构造函数 | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | — |
 | 构造函数 | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<SaveDataBlock, CancellationToken, Task<SaveDataBlock>> convertAsync, bool isLossy)` | — |
 | 属性 | `bool IsLossy { get; }` | — |
+| 属性 | `bool IsSynchronousInPlace { get; }` | — |
 | 属性 | `int FromVersion { get; }` | — |
 | 属性 | `int ToVersion { get; }` | — |
 | 属性 | `string Description { get; }` | — |
+| 方法 | `SaveMigrationStep InPlace(int fromVersion, int toVersion, string description, Func<JsonObject, JsonObject> convertInPlace, bool isLossy)` | — |
 
 ### `UnifiedSettingsDataRepository` {#type-gframework-game-data-unifiedsettingsdatarepository}
 
@@ -793,6 +868,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 基于 `IStorage` 创建使用 UTF-8 `ReadOnlyMemory<T>` 编解码委托的文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
+| 方法 | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 基于 `IStorage` 与显式 `VersionedDocumentStoreOptions<T>` 创建 UTF-8 文档存储实例。 返回：新的 `VersionedDocumentStore<T>` 实例。 |
 
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
 
@@ -806,11 +882,15 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | 使用零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托与 `IStorage` 初始化单文件版本化文档存储。 |
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用文本序列化/解析委托初始化单文件版本化文档存储。 |
+| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用显式配置选项与零 UTF-16 中转的 UTF-8 `ReadOnlyMemory<T>` 编解码委托初始化单文件版本化文档存储。 |
+| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, VersionedDocumentStoreOptions<T> options, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 使用显式配置选项与文本编解码委托初始化单文件版本化文档存储。 |
 | 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤（`SaveMigrationStep.IsLossy`）或降级步骤的迁移路径（默认 `false`）。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
 | 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在非恢复覆写主文档前，将上一份已知内容尽力保留至 `VersionedDocumentStore<T>.BackupSidecarKey` （默认 `false`，保持历史行为不变）。 |
 | 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节（以及确认恢复覆盖前）时，将原始字节尽力保留至 `VersionedDocumentStore<T>.CorruptSidecarKey`（默认 `false`，保持历史行为不变）。 |
-| 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
+| 属性 | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | 获取或设置可选的兼容读取版本判定谓词。 当磁盘文档的根版本号满足该谓词（例如仅新增向后兼容字段的旧版本）时，跳过全量 `JsonNode` DOM 迁移往返， 直接反序列化并在随后触发 `VersionedDocumentStore<T>.PostDeserializeMigrate` 完成轻量内存态升级。 |
+| 属性 | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | 获取或设置可选的反序列化后增量迁移钩子（接收反序列化得到的文档实例与原始磁盘版本号，返回升级后的文档实例）。 |
+| 属性 | `int? TargetVersion { get; set; }` | 获取或设置配合 `VersionedDocumentStore<T>.MigrationGraph` 或兼容版本快路径使用的目标架构版本号； 为 `null` 时自动推断迁移图中声明的最高目标版本。 |
 | 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的版本迁移有向图；配置后加载旧版本 JSON 文档时将自动规划并执行迁移管线， 返回迁移后解析出的文档对象并保留原磁盘快照指纹以支持后续受保护写回。 |
 | 属性 | `string BackupSidecarKey { get; }` | 获取当前主文档对应的最近有效备份侧车存储键。 |
 | 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
@@ -823,7 +903,29 @@ generated: true
 | 方法 | `Task<DocumentLoadResult<T>> LoadBackupAsync(CancellationToken cancellationToken)` | 异步读取并解析 `VersionedDocumentStore<T>.BackupSidecarKey` 对应的备份侧车文档，便于主文档损坏时进行显式回退恢复。 返回：备份侧车文档的完整加载结果（不存在时返回 `DocumentLoadStatus.Missing`）。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
+| 方法 | `void ApplyOptions(VersionedDocumentStoreOptions<T> options)` | 将 `VersionedDocumentStoreOptions<T>` 中的全部配置批量应用至当前存储器实例。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
+
+### `VersionedDocumentStoreOptions<T>` {#type-gframework-game-data-versioneddocumentstoreoptions-1}
+
+`public sealed class VersionedDocumentStoreOptions<T>`
+
+配置 `VersionedDocumentStore<T>` 的读取版本兼容性、反序列化后增量迁移、 结构迁移图、后台序列化与侧车快照保护选项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `VersionedDocumentStoreOptions()` | — |
+| 属性 | `bool AllowLossyAutoMigration { get; set; }` | 获取或设置是否允许自动执行包含有损步骤或降级步骤的迁移路径（默认 `false`）。 |
+| 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档阻塞宿主线程（默认 `false`）。 |
+| 属性 | `bool PreserveBackupSnapshot { get; set; }` | 获取或设置是否在常规覆写前将上一份已知内容尽力保留至备份侧车文件（默认 `false`）。 |
+| 属性 | `bool PreserveCorruptSnapshot { get; set; }` | 获取或设置是否在加载遇到损坏或不兼容字节时尽力保留原始字节至损坏侧车文件（默认 `false`）。 |
+| 属性 | `Func<int, bool>? IsCompatibleReadVersion { get; set; }` | 获取或设置可选的兼容读取版本判定谓词。 当磁盘文档的根版本号满足该谓词（例如纯增量字段版本升级）时，将跳过全量 `JsonNode` DOM 迁移往返， 直接反序列化为 `T` 并交由 `VersionedDocumentStoreOptions<T>.PostDeserializeMigrate` 完成轻量内存态升级。 |
+| 属性 | `Func<T, int, T>? PostDeserializeMigrate { get; set; }` | 获取或设置可选的反序列化后增量迁移钩子（接收已反序列化的文档实例与原始磁盘版本号，返回升级后的文档实例）。 与 `VersionedDocumentStoreOptions<T>.IsCompatibleReadVersion` 配合使用时，可在零 `JsonNode` 分配的前提下补齐新增字段默认值。 |
+| 属性 | `int? TargetVersion { get; set; }` | 获取或设置目标架构版本号；为 `null` 时尝试从 `VersionedDocumentStoreOptions<T>.MigrationGraph` 推断最高目标版本。 |
+| 属性 | `SaveMigrationGraph? MigrationGraph { get; set; }` | 获取或设置可选的文档结构迁移有向图，用于在版本存在结构性变更时执行 JSON 块转换。 |
+| 属性 | `string BackupSidecarSuffix { get; set; }` | 获取或设置覆写前备份侧车后缀（默认 `".bak"`）。 |
+| 属性 | `string CorruptSidecarSuffix { get; set; }` | 获取或设置损坏/被拒字节侧车后缀（默认 `".corrupt"`）。 |
+| 属性 | `string VersionPropertyName { get; set; }` | 获取或设置读取 JSON 文档版本号时优先检查的根属性名（默认 `"version"`，并兼容回退至 `"schemaVersion"`）。 |
 
 ## `GFramework.Game.Extensions` {#ns-gframework-game-extensions}
 

@@ -32,6 +32,22 @@ public readonly record struct StatOperation(StatOperationKind Kind, float Operan
     public static StatOperation Max(float operand) => new(StatOperationKind.Maximum, operand);
 
     /// <summary>
+    ///     Creates a lower-bound (floor) clamping operation that guarantees the running value is at least
+    ///     <paramref name="value" /> (equivalent to <c>MathF.Max(current, value)</c>, i.e. <see cref="StatOperationKind.Maximum" />).
+    /// </summary>
+    /// <param name="value">The minimum allowed value (lower bound).</param>
+    /// <returns>A lower-bound clamping <see cref="StatOperation" />.</returns>
+    public static StatOperation Floor(float value) => new(StatOperationKind.Maximum, value);
+
+    /// <summary>
+    ///     Creates an upper-bound (ceiling) clamping operation that guarantees the running value is at most
+    ///     <paramref name="value" /> (equivalent to <c>MathF.Min(current, value)</c>, i.e. <see cref="StatOperationKind.Minimum" />).
+    /// </summary>
+    /// <param name="value">The maximum allowed value (upper bound).</param>
+    /// <returns>An upper-bound clamping <see cref="StatOperation" />.</returns>
+    public static StatOperation Ceiling(float value) => new(StatOperationKind.Minimum, value);
+
+    /// <summary>
     ///     Creates an additive percentage operation (e.g. <c>0.25f</c> for <c>+25%</c>) that stacks additively
     ///     across consecutive <see cref="StatOperationKind.PercentAdd" /> entries.
     /// </summary>

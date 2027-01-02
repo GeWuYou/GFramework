@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Testing` |
 | 程序集 | `GFramework.Testing` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 7 |
-| 已记录类型数 | 24 |
+| 命名空间数 | 8 |
+| 已记录类型数 | 31 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-testing)或 IDE IntelliSense。
@@ -26,10 +26,11 @@ generated: true
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Testing.Architectures`](#ns-gframework-testing-architectures) | 1 |
+| [`GFramework.Testing.Contracts`](#ns-gframework-testing-contracts) | 5 |
 | [`GFramework.Testing.Events`](#ns-gframework-testing-events) | 1 |
 | [`GFramework.Testing.Fuzzing`](#ns-gframework-testing-fuzzing) | 9 |
 | [`GFramework.Testing.Settings`](#ns-gframework-testing-settings) | 1 |
-| [`GFramework.Testing.Simulation`](#ns-gframework-testing-simulation) | 7 |
+| [`GFramework.Testing.Simulation`](#ns-gframework-testing-simulation) | 9 |
 | [`GFramework.Testing.Storage`](#ns-gframework-testing-storage) | 4 |
 | [`GFramework.Testing.Time`](#ns-gframework-testing-time) | 1 |
 
@@ -66,6 +67,93 @@ generated: true
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | — |
 | 方法 | `void Initialize()` | — |
+
+## `GFramework.Testing.Contracts` {#ns-gframework-testing-contracts}
+
+### `ReflectionGateContractAssert` {#type-gframework-testing-contracts-reflectiongatecontractassert}
+
+`public static class ReflectionGateContractAssert`
+
+测试框架无关的纯 C# 反射、NativeAOT 与程序集边界静态源码扫描契约断言工具。 用于在单元测试或集成测试中以一行代码守卫 `dynamic`、运行时 `System.Reflection` 危险调用、 缺少 `JsonTypeInfo`/`JsonSerializerContext` 的 `JsonSerializer.*` 调用及受限命名空间引用（如纯领域层禁止 `using Godot`）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `ReflectionGateReport Evaluate(string rootDirectory, ReflectionGateOptions? options)` | 递归扫描 `rootDirectory` 下的全部 `.cs` 文件并返回结构化契约扫描报告。 返回：包含扫描计数与有序违规列表的 `ReflectionGateReport`。 |
+| 方法 | `ReflectionGateReport EvaluateSource(string relativePath, string sourceText, ReflectionGateOptions? options)` | 对单份内存 C# 源码执行静态契约检查并返回结构化报告。 返回：包含全部违规记录的扫描报告。 |
+| 方法 | `ReflectionGateReport EvaluateSources(IEnumerable<KeyValuePair<string, string>> sources, ReflectionGateOptions? options)` | 对多份内存 C# 源码执行静态契约检查并返回确定性排序的结构化报告。 返回：包含扫描计数与有序违规列表的 `ReflectionGateReport`。 |
+| 方法 | `void AssertAssemblyDoesNotReference(Assembly assembly, IEnumerable<string> forbiddenAssemblyPrefixes)` | 断言目标程序集的编译期引用列表中不包含任何以 `forbiddenAssemblyPrefixes` 开头的程序集。 |
+| 方法 | `void AssertNoViolations(IEnumerable<KeyValuePair<string, string>> sources, ReflectionGateOptions? options)` | 对内存中的源文件集合执行契约扫描并断言零违规（适合纯内存单元测试场景）。 |
+| 方法 | `void AssertNoViolations(string rootDirectory, ReflectionGateOptions? options)` | 扫描指定根目录下的全部 C# 源文件并断言不存在任何未豁免的契约违规；若存在违规则抛出携带完整明细的 `ReflectionGateViolationException`。 |
+
+### `ReflectionGateOptions` {#type-gframework-testing-contracts-reflectiongateoptions}
+
+`public sealed class ReflectionGateOptions`
+
+配置 `ReflectionGateContractAssert` 的源码扫描规则、目录排除项、白名单与自定义元数据标记。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ReflectionGateOptions()` | — |
+| 属性 | `bool ForbidDynamic { get; set; }` | 获取或设置是否禁止使用 `dynamic` 关键字（默认 `true`）。 |
+| 属性 | `bool ForbidReflectionJsonSerializer { get; set; }` | 获取或设置是否禁止未显式传入 `JsonTypeInfo` / `JsonSerializerContext` 的 `JsonSerializer.*` 调用（默认 `true`）。 |
+| 属性 | `bool ForbidRuntimeReflection { get; set; }` | 获取或设置是否禁止运行时 `System.Reflection` 导入与危险反射调用（默认 `true`）。 |
+| 属性 | `bool SkipGeneratedFiles { get; set; }` | 获取或设置是否自动跳过源码生成的 C# 文件（`*.g.cs`、`*.generated.cs`、`*.Designer.cs`，默认 `true`）。 |
+| 属性 | `Func<string, string, bool>? IsExempt { get; set; }` | 获取或设置可选的按文件与规则细粒度豁免谓词（接收归一化相对路径与规则 ID，返回 `true` 表示豁免该条违规）。 |
+| 属性 | `IReadOnlyList<string> AllowedJsonMetadataMarkers { get; set; }` | 获取或设置允许被识别为 AOT 安全 JSON 元数据实参的标识符片段（不区分大小写）。 |
+| 属性 | `IReadOnlyList<string> AllowedPathPrefixes { get; set; }` | 获取或设置完全豁免检查的相对路径前缀白名单（例如 `"Diagnostics/"`，不区分大小写）。 |
+| 属性 | `IReadOnlyList<string> AllowedRelativeFiles { get; set; }` | 获取或设置完全豁免检查的相对文件路径白名单（自动归一化为 `/` 分隔，不区分大小写）。 |
+| 属性 | `IReadOnlyList<string> ExcludedDirectoryNames { get; set; }` | 获取或设置扫描目录时跳过的子目录名称列表（不区分大小写）。 |
+| 属性 | `IReadOnlyList<string> ForbiddenNamespacePrefixes { get; set; }` | 获取或设置禁止引入或显式引用的命名空间前缀列表（默认包含 `"Godot"`，保护纯领域层零引擎依赖）。 |
+| 方法 | `ReflectionGateOptions ForHostLayer()` | 创建面向引擎宿主层（Host / Presentation）的默认配置：启用全部 AOT 反射检查并允许引用 `Godot` 命名空间。 返回：配置完成的 `ReflectionGateOptions` 实例。 |
+| 方法 | `ReflectionGateOptions ForPureDomainLayer(params string[] extraForbiddenNamespaces)` | 创建面向纯领域层（Pure Core）的默认配置：启用全部 AOT 反射检查并禁止引用 `Godot` 及额外指定的命名空间前缀。 返回：配置完成的 `ReflectionGateOptions` 实例。 |
+| 字段 | `const string DynamicRuleId` | 禁止未豁免 `dynamic` 关键字的规则标识。 |
+| 字段 | `const string ForbiddenNamespaceRuleId` | 禁止引用受限命名空间前缀（例如纯领域层中的 `Godot`）的规则标识。 |
+| 字段 | `const string ReflectionJsonRuleId` | 禁止缺少 `JsonTypeInfo` 或 `JsonSerializerContext` 的 `JsonSerializer.*` 调用的规则标识。 |
+| 字段 | `const string RuntimeReflectionRuleId` | 禁止未豁免运行时 `System.Reflection` 危险调用的规则标识。 |
+
+### `ReflectionGateReport` {#type-gframework-testing-contracts-reflectiongatereport}
+
+`public sealed class ReflectionGateReport`
+
+汇总一次反射、AOT 与程序集边界静态源码扫描的完整结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ReflectionGateReport(string RootDirectory, int ScannedFileCount, int SkippedFileCount, IReadOnlyList<ReflectionGateViolation> Violations)` | 汇总一次反射、AOT 与程序集边界静态源码扫描的完整结果。 |
+| 属性 | `bool Passed { get; }` | 获取本次扫描是否零违规通过。 |
+| 属性 | `int ScannedFileCount { get; init; }` | 实际扫描的源文件数量。 |
+| 属性 | `int SkippedFileCount { get; init; }` | 因白名单或生成文件规则跳过的源文件数量。 |
+| 属性 | `IReadOnlyList<ReflectionGateViolation> Violations { get; init; }` | 按路径、行号与规则标识确定性排序的全部违规记录。 |
+| 属性 | `string RootDirectory { get; init; }` | 被扫描的根目录路径或逻辑作用域标识。 |
+| 方法 | `string FormatSummary()` | 生成多行人类可读的扫描摘要与全部违规详情。 返回：格式化摘要文本。 |
+
+### `ReflectionGateViolation` {#type-gframework-testing-contracts-reflectiongateviolation}
+
+`public sealed class ReflectionGateViolation`
+
+表示 `ReflectionGateContractAssert` 在静态源码扫描中发现的单条契约违规记录。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ReflectionGateViolation(string RuleId, string RelativePath, int LineNumber, string MatchedText, string Message)` | 表示 `ReflectionGateContractAssert` 在静态源码扫描中发现的单条契约违规记录。 |
+| 属性 | `int LineNumber { get; init; }` | 从 `1` 开始的精确源码行号。 |
+| 属性 | `string MatchedText { get; init; }` | 触发违规的源码片段。 |
+| 属性 | `string Message { get; init; }` | 人类可读的违规说明与修复建议。 |
+| 属性 | `string RelativePath { get; init; }` | 使用正斜杠归一化的相对源文件路径。 |
+| 属性 | `string RuleId { get; init; }` | 违规规则标识（如 `AOT001`、`AOT002`、`AOT003`、`BOUNDARY001`）。 |
+| 方法 | `string FormatLine()` | 将单条违规记录格式化为标准 `path:line [RuleId] message (matched)` 诊断行。 返回：格式化后的单行诊断文本。 |
+
+### `ReflectionGateViolationException` {#type-gframework-testing-contracts-reflectiongateviolationexception}
+
+`public sealed class ReflectionGateViolationException`
+
+当 `ReflectionGateContractAssert` 断言检测到一条或多条反射、AOT 或程序集边界违规时抛出的异常。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ReflectionGateViolationException(ReflectionGateReport report)` | 使用结构化扫描报告初始化异常实例。 |
+| 构造函数 | `ReflectionGateViolationException(string message)` | 使用自定义消息初始化异常实例（供程序集引用边界断言复用）。 |
+| 属性 | `ReflectionGateReport? Report { get; }` | 获取触发本次异常的结构化扫描报告；由程序集引用边界断言抛出时为 `null`。 |
 
 ## `GFramework.Testing.Events` {#ns-gframework-testing-events}
 
@@ -305,6 +393,27 @@ generated: true
 | 属性 | `string ScenarioName { get; init; }` | 场景可读名称。 |
 | 属性 | `TScenario Scenario { get; init; }` | 场景定义实例。 |
 
+### `SimulationDimensionSummary` {#type-gframework-testing-simulation-simulationdimensionsummary}
+
+`public sealed class SimulationDimensionSummary`
+
+按指定业务维度（例如阵营、难度、地图或构筑流派）聚合后的蒙特卡洛仿真统计摘要， 包含总对局数、胜率、得分与耗时分位数（P10/P50/P90）、异常局计数及自定义数值指标均值。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SimulationDimensionSummary(string DimensionKey, int TotalRuns, int WinCount, double WinRate, PercentileSummary ScorePercentiles, PercentileSummary DurationPercentiles, int AnomalyCount, IReadOnlyDictionary<string, double> CustomMetricMeans)` | 按指定业务维度（例如阵营、难度、地图或构筑流派）聚合后的蒙特卡洛仿真统计摘要， 包含总对局数、胜率、得分与耗时分位数（P10/P50/P90）、异常局计数及自定义数值指标均值。 |
+| 属性 | `double P10 { get; }` | 获取本维度主评分的第 10 百分位数（P10）。 |
+| 属性 | `double P50 { get; }` | 获取本维度主评分的中位数（P50）。 |
+| 属性 | `double P90 { get; }` | 获取本维度主评分的第 90 百分位数（P90）。 |
+| 属性 | `double WinRate { get; init; }` | 本维度胜率（`[0, 1]`；总对局数为 `0` 时为 `0`）。 |
+| 属性 | `int AnomalyCount { get; init; }` | 命中异常判定谓词的仿真局数。 |
+| 属性 | `int TotalRuns { get; init; }` | 落入本维度的总仿真局数。 |
+| 属性 | `int WinCount { get; init; }` | 本维度内的胜利/达标局数。 |
+| 属性 | `IReadOnlyDictionary<string, double> CustomMetricMeans { get; init; }` | 按指标名映射的有限值算术平均结果。 |
+| 属性 | `PercentileSummary DurationPercentiles { get; init; }` | 本维度全部样本聚合后的时长/回合数百分位统计摘要。 |
+| 属性 | `PercentileSummary ScorePercentiles { get; init; }` | 本维度全部样本聚合后的主评分百分位统计摘要。 |
+| 属性 | `string DimensionKey { get; init; }` | 维度分组键值。 |
+
 ### `SimulationMatrixOptions` {#type-gframework-testing-simulation-simulationmatrixoptions}
 
 `public sealed class SimulationMatrixOptions`
@@ -337,6 +446,19 @@ generated: true
 | 属性 | `ulong BaseSeed { get; }` | 获取本次矩阵执行使用的 64 位基种子。 |
 | 方法 | `string ToJson(bool indented)` | 将矩阵统计摘要序列化为确定性、零反射（NativeAOT 兼容）的 JSON 字符串。 返回：JSON 字符串。 |
 | 方法 | `string ToMarkdownSummary()` | 将各队列胜率、区间状态及核心分位数格式化为 Markdown 表格摘要。 返回：Markdown 文本。 |
+
+### `SimulationMatrixReportFormatter` {#type-gframework-testing-simulation-simulationmatrixreportformatter}
+
+`public static class SimulationMatrixReportFormatter`
+
+面向 `SimulationMatrixReport<T1, T2>` 的维度聚合与平衡报告渲染工具： 支持按场景或单局结果维度分组统计胜率、P10/P50/P90 分位数、异常计数与自定义指标均值， 并输出确定性的 Markdown 表格与零反射 `Utf8JsonWriter` JSON 报告。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `IReadOnlyList<SimulationDimensionSummary> GroupBy<TScenario, TResult>(SimulationMatrixReport<TScenario, TResult> report, Func<TScenario, string> dimensionKeySelector, Func<TResult, SimulationRunMetrics> metricsExtractor, Func<TResult, bool>? anomalyPredicate, IReadOnlyDictionary<string, Func<TResult, double>>? customMetricExtractors)` | 按场景级维度键聚合仿真矩阵报告中的所有单局结果，生成按维度键字典序排列的 `SimulationDimensionSummary` 列表。 返回：按维度键 `StringComparer.Ordinal` 排序的聚合摘要只读列表。 |
+| 方法 | `IReadOnlyList<SimulationDimensionSummary> GroupBy<TScenario, TResult>(SimulationMatrixReport<TScenario, TResult> report, Func<TScenario, TResult, string> dimensionKeySelector, Func<TResult, SimulationRunMetrics> metricsExtractor, Func<TResult, bool>? anomalyPredicate, IReadOnlyDictionary<string, Func<TResult, double>>? customMetricExtractors)` | 按场景与单局结果联合维度键聚合仿真矩阵报告中的所有单局结果，生成按维度键字典序排列的 `SimulationDimensionSummary` 列表。 返回：按维度键 `StringComparer.Ordinal` 排序的聚合摘要只读列表。 |
+| 方法 | `string RenderJson(IReadOnlyList<SimulationDimensionSummary> summaries, string dimensionName, bool indented)` | 使用零反射 `Utf8JsonWriter` 将维度聚合摘要序列化为确定性、NativeAOT 兼容的 JSON 报告。 返回：UTF-8 编码解码后的 JSON 字符串。 |
+| 方法 | `string RenderMarkdown(IReadOnlyList<SimulationDimensionSummary> summaries, string dimensionHeader, string? title)` | 将维度聚合摘要列表渲染为确定性的 GitHub Flavored Markdown 表格（自动包含全部自定义指标列）。 返回：格式化后的 Markdown 报告文本。 |
 
 ### `SimulationMatrixRunner<TScenario, TResult>` {#type-gframework-testing-simulation-simulationmatrixrunner-2}
 

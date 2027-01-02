@@ -532,37 +532,92 @@ public sealed class AnalyzerCodeFixProviderTests
         }
         """;
 
+    private const string AnchorKeepSizeTwoArgSource = """
+        using Godot;
+
+        namespace SampleUi;
+
+        public sealed class KeepSizeOverlay
+        {
+            public void Apply(PanelContainer panel)
+            {
+                panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect, Control.LayoutPresetMode.KeepSize);
+            }
+        }
+        """;
+
+    private const string AnchorKeepSizeWithMarginSource = """
+        using Godot;
+
+        namespace SampleUi;
+
+        public sealed class KeepSizeMarginOverlay
+        {
+            public void Apply(PanelContainer panel)
+            {
+                panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.KeepSize, 8);
+            }
+        }
+        """;
+
+    private const string AnchorUnimportedKeepSizeWithMarginSource = """
+        namespace SampleUi;
+
+        public sealed class UnimportedKeepSizeOverlay
+        {
+            public void Apply(global::Godot.PanelContainer panel)
+            {
+                panel.SetAnchorsAndOffsetsPreset(
+                    global::Godot.Control.LayoutPreset.Center,
+                    global::Godot.Control.LayoutPresetMode.KeepSize,
+                    4);
+            }
+        }
+        """;
+
     /// <summary>
-    ///     Verifies <see cref="GodotControlAnchorCodeFixProvider" /> preserves <c>keepOffsets: true</c> intent by
-    ///     passing <c>Control.LayoutPresetMode.KeepSize</c> (and conditional mode for dynamic booleans), while
-    ///     omitting the mode argument when <c>keepOffsets</c> is <see langword="false" /> or omitted.
+    ///     Verifies <see cref="GodotControlAnchorCodeFixProvider" /> rewrites both legacy <c>SetAnchorsPreset</c>
+    ///     and clipping-prone <c>SetAnchorsAndOffsetsPreset(..., Control.LayoutPresetMode.KeepSize)</c> calls to
+    ///     safe <c>SetAnchorsAndOffsetsPreset</c> (<c>Minsize</c>) invocations without reintroducing <c>GF_Godot_001</c>.
     /// </summary>
     [Test]
-    public async Task GodotControlAnchorCodeFix_PreservesKeepOffsetsTrueWithLayoutPresetModeKeepSize()
+    public async Task GodotControlAnchorCodeFix_RewritesBarePresetAndKeepSizeToSafeMinsizeWithoutReintroducingDiagnostic()
     {
         var fixedPositionalTrue = await ApplyFullAnchorFixAsync("ui/KeepOffsetsOverlay.cs", AnchorPositionalTrueSource).ConfigureAwait(false);
         var fixedNamedTrue = await ApplyFullAnchorFixAsync("ui/NamedKeepOffsetsOverlay.cs", AnchorNamedTrueSource).ConfigureAwait(false);
         var fixedExplicitFalse = await ApplyFullAnchorFixAsync("ui/DropFalseOverlay.cs", AnchorExplicitFalseSource).ConfigureAwait(false);
         var fixedDynamicBool = await ApplyFullAnchorFixAsync("ui/DynamicKeepOffsetsOverlay.cs", AnchorDynamicBoolSource).ConfigureAwait(false);
         var fixedUnimported = await ApplyFullAnchorFixAsync("ui/UnimportedOverlay.cs", AnchorUnimportedGodotSource).ConfigureAwait(false);
+        var fixedKeepSizeTwoArg = await ApplyFullAnchorFixAsync("ui/KeepSizeOverlay.cs", AnchorKeepSizeTwoArgSource).ConfigureAwait(false);
+        var fixedKeepSizeMargin = await ApplyFullAnchorFixAsync("ui/KeepSizeMarginOverlay.cs", AnchorKeepSizeWithMarginSource).ConfigureAwait(false);
+        var fixedUnimportedMargin = await ApplyFullAnchorFixAsync("ui/UnimportedKeepSizeOverlay.cs", AnchorUnimportedKeepSizeWithMarginSource).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(
                 fixedPositionalTrue,
-                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.KeepSize);"));
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);"));
             Assert.That(
                 fixedNamedTrue,
-                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect, Control.LayoutPresetMode.KeepSize);"));
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);"));
             Assert.That(
                 fixedExplicitFalse,
                 Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);"));
             Assert.That(
                 fixedDynamicBool,
-                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, preserveSize ? Control.LayoutPresetMode.KeepSize : Control.LayoutPresetMode.Minsize);"));
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);"));
             Assert.That(
                 fixedUnimported,
-                Does.Contain("panel.SetAnchorsAndOffsetsPreset(global::Godot.Control.LayoutPreset.Center, global::Godot.Control.LayoutPresetMode.KeepSize);"));
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(global::Godot.Control.LayoutPreset.Center);"));
+            Assert.That(
+                fixedKeepSizeTwoArg,
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);"));
+            Assert.That(
+                fixedKeepSizeMargin,
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.Minsize, 8);"));
+            Assert.That(
+                fixedUnimportedMargin,
+                Does.Contain("panel.SetAnchorsAndOffsetsPreset(global::Godot.Control.LayoutPreset.Center, global::Godot.Control.LayoutPresetMode.Minsize, 4);"));
         });
     }
 

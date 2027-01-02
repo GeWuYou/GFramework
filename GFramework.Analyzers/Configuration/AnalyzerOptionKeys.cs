@@ -66,7 +66,8 @@ public static class AnalyzerOptionKeys
 
     /// <summary>
     ///     Optional comma-separated list of additional method names whose string literal arguments
-    ///     should be checked against generated <c>LocalizationKeys</c> (<c>GF_Godot_005</c>).
+    ///     should be checked against generated <c>LocalizationKeys</c> (<c>GF_Godot_005</c>) and
+    ///     <c>[LocalizationArity(N)]</c> metadata (<c>GF_Godot_008</c>).
     ///     Prefer commas in <c>.editorconfig</c> because semicolons begin inline comments.
     /// </summary>
     public const string LocalizationMethods = "gframework_godot.localization_methods";
@@ -131,7 +132,8 @@ public static class AnalyzerOptionKeys
     public const string RawFileWriteAllowedPaths = "gframework_raw_file_write_allowed_paths";
 
     /// <summary>
-    ///     Controls whether <c>GF_Godot_004</c> also checks <c>_Input</c> and <c>_UnhandledInput</c> overrides
+    ///     Controls whether <c>GF_Godot_004</c> also checks <c>_Input</c>, <c>_UnhandledInput</c>,
+    ///     <c>_UnhandledKeyInput</c>, <c>_ShortcutInput</c>, and <c>_GuiInput</c> overrides
     ///     in addition to <c>_Process</c>, <c>_PhysicsProcess</c>, and <c>_Draw</c> (default <see langword="true" />).
     /// </summary>
     public const string HotPathCheckInputMethods = "gframework_hotpath_check_input_methods";

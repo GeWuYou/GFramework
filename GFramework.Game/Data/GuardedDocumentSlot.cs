@@ -115,6 +115,24 @@ public sealed partial class GuardedDocumentSlot<T>(VersionedDocumentStore<T> sto
     }
 
     /// <summary>
+    ///     获取或设置可选的兼容读取版本判定谓词（透传至底层 <see cref="VersionedDocumentStore{T}.IsCompatibleReadVersion" />）。
+    /// </summary>
+    public Func<int, bool>? IsCompatibleReadVersion
+    {
+        get => _store.IsCompatibleReadVersion;
+        set => _store.IsCompatibleReadVersion = value;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的反序列化后增量迁移钩子（透传至底层 <see cref="VersionedDocumentStore{T}.PostDeserializeMigrate" />）。
+    /// </summary>
+    public Func<T, int, T>? PostDeserializeMigrate
+    {
+        get => _store.PostDeserializeMigrate;
+        set => _store.PostDeserializeMigrate = value;
+    }
+
+    /// <summary>
     ///     获取或设置是否在加载遇到损坏或不兼容字节时保留原始字节至损坏侧车文件（透传至底层 <see cref="VersionedDocumentStore{T}.PreserveCorruptSnapshot" />）。
     /// </summary>
     public bool PreserveCorruptSnapshot

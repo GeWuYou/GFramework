@@ -1,11 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using Microsoft.Extensions.Logging;
@@ -27,14 +24,6 @@ namespace GFramework.Game.Data;
 /// </remarks>
 public sealed partial class VersionedDocumentStore<T> : IDisposable
 {
-    private const string DefaultVersionPropertyName = "version";
-    private const string FallbackVersionPropertyName = "schemaVersion";
-    private static readonly JsonDocumentOptions _migrationJsonOptions = new()
-    {
-        AllowTrailingCommas = true,
-        CommentHandling = JsonCommentHandling.Skip,
-    };
-
     private readonly IStorage _storage;
     private readonly string _key;
     private readonly Func<T, string>? _serializeText;
@@ -43,7 +32,6 @@ public sealed partial class VersionedDocumentStore<T> : IDisposable
     private readonly Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>? _parseUtf8;
     private readonly ILogger _logger;
     private readonly Func<string, CancellationToken, Task>? _deleteOverride;
-    private string _versionPropertyName = DefaultVersionPropertyName;
     private bool _disposed;
 
     /// <summary>
@@ -110,6 +98,65 @@ public sealed partial class VersionedDocumentStore<T> : IDisposable
     {
     }
 
+    /// <summary>
+    ///     使用显式配置选项与零 UTF-16 中转的 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托初始化单文件版本化文档存储。
+    /// </summary>
+    /// <param name="storage">底层全异步存储实现。</param>
+    /// <param name="key">文档对应的存储键或路径。</param>
+    /// <param name="options">版本化文档存储选项（含兼容读取版本快路径、迁移图、侧车与后台序列化设置）。</param>
+    /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
+    /// <param name="parseUtf8">直接解析 UTF-8 字节序列为 <see cref="DocumentParseResult{T}" /> 的显式委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    public VersionedDocumentStore(
+        IStorage storage,
+        string key,
+        VersionedDocumentStoreOptions<T> options,
+        Func<T, ReadOnlyMemory<byte>> serializeUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null)
+        : this(
+            storage,
+            key,
+            serializeUtf8,
+            parseUtf8,
+            logger,
+            deleteOverride,
+            migrationGraph: null)
+    {
+        ApplyOptions(options);
+    }
+
+    /// <summary>
+    ///     使用显式配置选项与文本编解码委托初始化单文件版本化文档存储。
+    /// </summary>
+    /// <param name="storage">底层全异步存储实现。</param>
+    /// <param name="key">文档对应的存储键或路径。</param>
+    /// <param name="options">版本化文档存储选项（含兼容读取版本快路径、迁移图、侧车与后台序列化设置）。</param>
+    /// <param name="serialize">将业务模型序列化为文本的显式委托。</param>
+    /// <param name="parse">将文本解析为 <see cref="DocumentParseResult{T}" /> 的显式委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    public VersionedDocumentStore(
+        IStorage storage,
+        string key,
+        VersionedDocumentStoreOptions<T> options,
+        Func<T, string> serialize,
+        Func<string, DocumentParseResult<T>> parse,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null)
+        : this(
+            storage,
+            key,
+            serialize,
+            parse,
+            logger,
+            deleteOverride)
+    {
+        ApplyOptions(options);
+    }
+
     /// <summary>内部统一构造函数：按文本或 UTF-8 字节编解码通道初始化版本化文档存储器。</summary>
     internal VersionedDocumentStore(
         IStorage storage,
@@ -148,49 +195,24 @@ public sealed partial class VersionedDocumentStore<T> : IDisposable
     }
 
     /// <summary>
-    ///     获取或设置可选的版本迁移有向图；配置后加载旧版本 JSON 文档时将自动规划并执行迁移管线，
-    ///     返回迁移后解析出的文档对象并保留原磁盘快照指纹以支持后续受保护写回。
+    ///     将 <see cref="VersionedDocumentStoreOptions{T}" /> 中的全部配置批量应用至当前存储器实例。
     /// </summary>
-    public SaveMigrationGraph? MigrationGraph
+    /// <param name="options">待应用的选项对象。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    public void ApplyOptions(VersionedDocumentStoreOptions<T> options)
     {
-        get;
-        set;
-    }
-
-    /// <summary>
-    ///     获取或设置配合 <see cref="MigrationGraph" /> 使用的目标架构版本号；
-    ///     为 <see langword="null" /> 时自动推断迁移图中声明的最高目标版本。
-    /// </summary>
-    public int? TargetVersion
-    {
-        get;
-        set;
-    }
-
-    /// <summary>
-    ///     获取或设置是否允许自动执行包含有损步骤（<see cref="SaveMigrationStep.IsLossy" />）或降级步骤的迁移路径（默认 <see langword="false" />）。
-    /// </summary>
-    /// <remarks>
-    ///     为 <see langword="false" /> 时，若规划出的迁移路径包含有损转换或版本降级，加载将返回 <see cref="DocumentLoadStatus.IncompatibleVersion" />
-    ///     并保留原盘指纹，避免调用方在未经玩家确认的情况下直接覆写旧存档。
-    /// </remarks>
-    public bool AllowLossyAutoMigration
-    {
-        get;
-        set;
-    }
-
-    /// <summary>
-    ///     获取或设置读取 JSON 文档版本号时优先检查的根属性名（默认 <c>"version"</c>，不区分大小写，且默认兼容回退至 <c>"schemaVersion"</c>）。
-    /// </summary>
-    public string VersionPropertyName
-    {
-        get => _versionPropertyName;
-        set
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(value);
-            _versionPropertyName = value.Trim();
-        }
+        ArgumentNullException.ThrowIfNull(options);
+        OffloadSerialization = options.OffloadSerialization;
+        MigrationGraph = options.MigrationGraph;
+        TargetVersion = options.TargetVersion;
+        AllowLossyAutoMigration = options.AllowLossyAutoMigration;
+        VersionPropertyName = options.VersionPropertyName;
+        PreserveCorruptSnapshot = options.PreserveCorruptSnapshot;
+        PreserveBackupSnapshot = options.PreserveBackupSnapshot;
+        CorruptSidecarSuffix = options.CorruptSidecarSuffix;
+        BackupSidecarSuffix = options.BackupSidecarSuffix;
+        IsCompatibleReadVersion = options.IsCompatibleReadVersion;
+        PostDeserializeMigrate = options.PostDeserializeMigrate;
     }
 
     /// <summary>
@@ -441,267 +463,6 @@ public sealed partial class VersionedDocumentStore<T> : IDisposable
             : LoadTextSnapshotAsync(snapshot, cancellationToken);
     }
 
-    private async Task<DocumentLoadResult<T>> LoadUtf8SnapshotAsync(
-        StorageSnapshot snapshot,
-        CancellationToken cancellationToken)
-    {
-        var rawBytes = StripUtf8Bom(snapshot.ToArray());
-        if (IsUtf8Whitespace(rawBytes.Span))
-        {
-            return CreateEmptyCorruptResult(snapshot.Fingerprint);
-        }
-
-        var (payload, _, failure) = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
-            .ConfigureAwait(false);
-        if (failure is not null)
-        {
-            return failure;
-        }
-
-        return ParseSnapshotUtf8(payload, snapshot.Fingerprint);
-    }
-
-    private async Task<DocumentLoadResult<T>> LoadTextSnapshotAsync(
-        StorageSnapshot snapshot,
-        CancellationToken cancellationToken)
-    {
-        var raw = snapshot.ReadText();
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return CreateEmptyCorruptResult(snapshot.Fingerprint);
-        }
-
-        if (MigrationGraph is not null)
-        {
-            var rawBytes = StripUtf8Bom(snapshot.ToArray());
-            var (payload, migrated, failure) = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
-                .ConfigureAwait(false);
-            if (failure is not null)
-            {
-                return failure;
-            }
-
-            if (migrated)
-            {
-                raw = Encoding.UTF8.GetString(payload.Span);
-            }
-        }
-
-        return ParseSnapshotText(raw, snapshot.Fingerprint);
-    }
-
-    private async Task<(ReadOnlyMemory<byte> Payload, bool Migrated, DocumentLoadResult<T>? Failure)> TryMigrateUtf8Async(
-        ReadOnlyMemory<byte> utf8Payload,
-        string fingerprint,
-        CancellationToken cancellationToken)
-    {
-        var graph = MigrationGraph;
-        if (graph is null)
-        {
-            return (utf8Payload, false, null);
-        }
-
-        var targetVersion = TargetVersion ?? graph.InferHighestTargetVersion();
-        if (targetVersion is null or < 1)
-        {
-            return (utf8Payload, false, null);
-        }
-
-        // 先使用零堆分配的 Utf8JsonReader 探查根版本号，当存档已是目标版本时跳过 JsonNode 分配。
-        if (!TryReadRootVersion(utf8Payload.Span, _versionPropertyName, out var sourceVersion, out var matchedPropertyName))
-        {
-            return (utf8Payload, false, null);
-        }
-
-        if (sourceVersion == targetVersion.Value)
-        {
-            return (utf8Payload, false, null);
-        }
-
-        if (sourceVersion < 1)
-        {
-            return (
-                utf8Payload,
-                false,
-                new DocumentLoadResult<T>(
-                    DocumentLoadStatus.IncompatibleVersion,
-                    default,
-                    Fingerprint: fingerprint,
-                    Message: string.Create(CultureInfo.InvariantCulture, $"Unsupported document schema version '{sourceVersion}'.")));
-        }
-
-        return await ExecuteMigrationAsync(
-            graph,
-            utf8Payload,
-            sourceVersion,
-            targetVersion.Value,
-            matchedPropertyName,
-            fingerprint,
-            AllowLossyAutoMigration,
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<(ReadOnlyMemory<byte> Payload, bool Migrated, DocumentLoadResult<T>? Failure)> ExecuteMigrationAsync(
-        SaveMigrationGraph graph,
-        ReadOnlyMemory<byte> utf8Payload,
-        int sourceVersion,
-        int targetVersion,
-        string versionPropertyName,
-        string fingerprint,
-        bool allowLossyAutoMigration,
-        CancellationToken cancellationToken)
-    {
-        if (!TryPlanMigration(graph, sourceVersion, targetVersion, fingerprint, allowLossyAutoMigration, out var path, out var planFailure))
-        {
-            return (utf8Payload, false, planFailure);
-        }
-
-        if (!TryParseRootJsonObject(utf8Payload.Span, fingerprint, out var rootObject, out var parseFailure))
-        {
-            return (utf8Payload, false, parseFailure);
-        }
-
-        if (rootObject is null)
-        {
-            return (utf8Payload, false, null);
-        }
-
-        var (migrated, convertFailure) = await TryConvertBlockAsync(
-            sourceVersion,
-            rootObject,
-            path,
-            fingerprint,
-            cancellationToken).ConfigureAwait(false);
-        if (convertFailure is not null || migrated is null)
-        {
-            return (utf8Payload, false, convertFailure);
-        }
-
-        migrated.Data[versionPropertyName] = migrated.Version;
-        return (SerializeJsonObjectToUtf8(migrated.Data), true, null);
-    }
-
-    private static bool TryPlanMigration(
-        SaveMigrationGraph graph,
-        int sourceVersion,
-        int targetVersion,
-        string fingerprint,
-        bool allowLossyAutoMigration,
-        out IReadOnlyList<SaveMigrationStep> path,
-        out DocumentLoadResult<T>? failure)
-    {
-        try
-        {
-            path = graph.Plan(sourceVersion, targetVersion);
-            if (!allowLossyAutoMigration && PathRequiresConfirmation(path))
-            {
-                path = [];
-                failure = new DocumentLoadResult<T>(
-                    DocumentLoadStatus.IncompatibleVersion,
-                    default,
-                    Fingerprint: fingerprint,
-                    Message: string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Migration from version '{sourceVersion}' to '{targetVersion}' is lossy or a downgrade and requires explicit confirmation."));
-                return false;
-            }
-
-            failure = null;
-            return true;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-        {
-            path = [];
-            failure = new DocumentLoadResult<T>(
-                DocumentLoadStatus.IncompatibleVersion,
-                default,
-                Fingerprint: fingerprint,
-                Message: ex.Message,
-                Error: ex);
-            return false;
-        }
-    }
-
-    private static bool PathRequiresConfirmation(IReadOnlyList<SaveMigrationStep> path)
-    {
-        for (var i = 0; i < path.Count; i++)
-        {
-            var step = path[i];
-            if (step.IsLossy || step.ToVersion < step.FromVersion)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryParseRootJsonObject(
-        ReadOnlySpan<byte> utf8Payload,
-        string fingerprint,
-        out JsonObject? rootObject,
-        out DocumentLoadResult<T>? failure)
-    {
-        try
-        {
-            rootObject = JsonNode.Parse(utf8Payload, nodeOptions: null, documentOptions: _migrationJsonOptions) as JsonObject;
-            failure = null;
-            return true;
-        }
-        catch (JsonException ex)
-        {
-            rootObject = null;
-            failure = new DocumentLoadResult<T>(
-                DocumentLoadStatus.Corrupt,
-                default,
-                Fingerprint: fingerprint,
-                Message: ex.Message,
-                Error: ex);
-            return false;
-        }
-    }
-
-    private static async Task<(SaveDataBlock? Migrated, DocumentLoadResult<T>? Failure)> TryConvertBlockAsync(
-        int sourceVersion,
-        JsonObject rootObject,
-        IReadOnlyList<SaveMigrationStep> path,
-        string fingerprint,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var block = new SaveDataBlock
-            {
-                Version = sourceVersion,
-                Data = rootObject,
-            };
-            var migrated = await SaveMigrationGraph.ConvertAsync(block, path, cancellationToken).ConfigureAwait(false);
-            return (migrated, null);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FormatException or JsonException)
-        {
-            return (
-                null,
-                new DocumentLoadResult<T>(
-                    DocumentLoadStatus.IncompatibleVersion,
-                    default,
-                    Fingerprint: fingerprint,
-                    Message: ex.Message,
-                    Error: ex));
-        }
-    }
-
-    private static byte[] SerializeJsonObjectToUtf8(JsonObject jsonObject)
-    {
-        var buffer = new ArrayBufferWriter<byte>(256);
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            jsonObject.WriteTo(writer);
-        }
-
-        return buffer.WrittenSpan.ToArray();
-    }
-
     private DocumentLoadResult<T> ParseSnapshotUtf8(ReadOnlyMemory<byte> rawBytes, string fingerprint)
     {
         DocumentParseResult<T> parsed;
@@ -865,98 +626,6 @@ public sealed partial class VersionedDocumentStore<T> : IDisposable
 
         return true;
     }
-
-    private static bool TryReadRootVersion(
-        ReadOnlySpan<byte> utf8,
-        string preferredPropertyName,
-        out int version,
-        out string matchedPropertyName)
-    {
-        version = 0;
-        matchedPropertyName = preferredPropertyName;
-        var checkFallback = string.Equals(preferredPropertyName, DefaultVersionPropertyName, StringComparison.OrdinalIgnoreCase);
-
-        try
-        {
-            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            });
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            {
-                return false;
-            }
-
-            return ScanRootVersionProperties(
-                ref reader,
-                preferredPropertyName,
-                checkFallback,
-                out version,
-                out matchedPropertyName);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool ScanRootVersionProperties(
-        ref Utf8JsonReader reader,
-        string preferredPropertyName,
-        bool checkFallback,
-        out int version,
-        out string matchedPropertyName)
-    {
-        version = 0;
-        matchedPropertyName = preferredPropertyName;
-        var hasFallback = false;
-        var fallbackVersion = 0;
-        var fallbackName = FallbackVersionPropertyName;
-
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName)
-            {
-                continue;
-            }
-
-            var currentName = reader.GetString() ?? string.Empty;
-            var isPreferred = string.Equals(currentName, preferredPropertyName, StringComparison.OrdinalIgnoreCase);
-            var isFallback = !isPreferred && checkFallback &&
-                             string.Equals(currentName, FallbackVersionPropertyName, StringComparison.OrdinalIgnoreCase);
-
-            if (!reader.Read())
-            {
-                break;
-            }
-
-            if (isPreferred && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out version))
-            {
-                matchedPropertyName = currentName;
-                return true;
-            }
-
-            if (isFallback && !hasFallback && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out fallbackVersion))
-            {
-                hasFallback = true;
-                fallbackName = currentName;
-            }
-            else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
-            {
-                reader.Skip();
-            }
-        }
-
-        if (!hasFallback)
-        {
-            return false;
-        }
-
-        version = fallbackVersion;
-        matchedPropertyName = fallbackName;
-        return true;
-    }
 }
 
 /// <summary>
@@ -993,5 +662,36 @@ public static class VersionedDocumentStore
             logger,
             deleteOverride,
             migrationGraph);
+    }
+
+    /// <summary>
+    ///     基于 <see cref="IStorage" /> 与显式 <see cref="VersionedDocumentStoreOptions{T}" /> 创建 UTF-8 文档存储实例。
+    /// </summary>
+    /// <typeparam name="T">文档业务模型类型。</typeparam>
+    /// <param name="storage">底层全异步存储实现。</param>
+    /// <param name="key">文档对应的存储键或路径。</param>
+    /// <param name="options">文档存储配置选项。</param>
+    /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
+    /// <param name="parseUtf8">直接解析 UTF-8 字节序列的显式委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
+    public static VersionedDocumentStore<T> CreateUtf8<T>(
+        IStorage storage,
+        string key,
+        VersionedDocumentStoreOptions<T> options,
+        Func<T, ReadOnlyMemory<byte>> serializeUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null)
+    {
+        return new VersionedDocumentStore<T>(
+            storage,
+            key,
+            options,
+            serializeUtf8,
+            parseUtf8,
+            logger,
+            deleteOverride);
     }
 }

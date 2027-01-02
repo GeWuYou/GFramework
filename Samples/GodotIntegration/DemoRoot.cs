@@ -396,14 +396,17 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
     /// Retains the first quit request even during an action. Repeated requests share the same shutdown;
     /// cancellation stops startup, while an already accepted save or navigation is allowed to finish.
     /// </summary>
-    private async void RequestQuit()
+    private void RequestQuit() => _ = RequestQuitAsync();
+
+    /// <summary>Executes the observed asynchronous shutdown sequence and terminates the host tree.</summary>
+    private async Task RequestQuitAsync()
     {
         if (_stopping)
             return;
         _stopping = true;
         try
         {
-            _startupCancellation.Cancel();
+            await _startupCancellation.CancelAsync().ConfigureAwait(true);
             await _startupTask.ConfigureAwait(true);
             await _actionTask.ConfigureAwait(true);
             if (_architecture is not null)

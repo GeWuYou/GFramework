@@ -17,7 +17,7 @@ Fixed timing and deterministic simulation steps.
 | Assembly | `GFramework.Gameplay.Timing` |
 | Target Frameworks | `net10.0` |
 | Namespaces | 1 |
-| Documented Types | 16 |
+| Documented Types | 18 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-timing) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Namespace | Types |
 | --- | --- |
-| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 16 |
+| [`GFramework.Gameplay.Timing`](#ns-gframework-gameplay-timing) | 18 |
 
 ## `GFramework.Gameplay.Timing` {#ns-gframework-gameplay-timing}
 
@@ -130,6 +130,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Property | `double TimeScale { get; set; }` | — |
 | Property | `int MaxStepsPerAdvance { get; }` | — |
 | Property | `long TotalSteps { get; }` | — |
+| Method | `double StepOnce()` | — |
 | Method | `FixedTimestepState CaptureState()` | — |
 | Method | `int Advance(double deltaSeconds)` | — |
 | Method | `int Advance(double deltaSeconds, Action<double> onStep)` | — |
@@ -139,6 +140,7 @@ Tracks a grace ("coyote time") window immediately after leaving a grounded or va
 | Method | `int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep, int maxStepsOverride)` | — |
 | Method | `void Reset(long totalSteps, double accumulator)` | — |
 | Method | `void RestoreState(FixedTimestepState state)` | — |
+| Method | `void StepOnce(Action<double> onStep)` | — |
 
 ### `FixedTimestepOptions` {#type-gframework-gameplay-timing-fixedtimestepoptions}
 
@@ -221,6 +223,25 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `void Buffer(TAction action, double durationSeconds)` | Buffers `action` for `durationSeconds` seconds. If the action is already buffered with a longer remaining window, the longer remaining window is preserved. |
 | Method | `void Clear()` | Clears all currently buffered actions. |
 
+### `TimedEffectSlot<TKey, TMetadata>` {#type-gframework-gameplay-timing-timedeffectslot-2}
+
+`public struct TimedEffectSlot<TKey, TMetadata>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TimedEffectSlot(TKey key, int stacks, int maxStacks, double remainingSeconds, double intervalSeconds, double intervalAccumulatorSeconds, TMetadata metadata, bool decayStacksOnTick, int minStacksAfterDecay, long instanceId)` | — |
+| Property | `bool DecayStacksOnTick { get; set; }` | — |
+| Property | `double IntervalAccumulatorSeconds { get; set; }` | — |
+| Property | `double IntervalSeconds { get; set; }` | — |
+| Property | `double RemainingSeconds { get; set; }` | — |
+| Property | `int MaxStacks { get; set; }` | — |
+| Property | `int MinStacksAfterDecay { get; set; }` | — |
+| Property | `int Stacks { get; set; }` | — |
+| Property | `long InstanceId { get; set; }` | — |
+| Property | `TKey Key { get; set; }` | — |
+| Property | `TMetadata Metadata { get; set; }` | — |
+| Method | `TimedEffectSnapshot<TKey, TMetadata> ToSnapshot()` | — |
+
 ### `TimedEffectSnapshot<TKey, TMetadata>` {#type-gframework-gameplay-timing-timedeffectsnapshot-2}
 
 `public readonly struct TimedEffectSnapshot<TKey, TMetadata>`
@@ -266,6 +287,19 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Field | `RefreshDuration` | — |
 | Field | `Replace` | — |
 
+### `TimedEffectStepper` {#type-gframework-gameplay-timing-timedeffectstepper}
+
+`public static class TimedEffectStepper`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `bool Remove<TKey, TMetadata>(List<TimedEffectSlot<TKey, TMetadata>> slots, TKey key, IEqualityComparer<TKey>? comparer)` | — |
+| Method | `int FindIndex<TKey, TMetadata>(List<TimedEffectSlot<TKey, TMetadata>> slots, TKey key, IEqualityComparer<TKey>? comparer)` | — |
+| Method | `int Tick<TKey, TMetadata, TState>(List<TimedEffectSlot<TKey, TMetadata>> slots, double deltaSeconds, TState state, Action<TKey, int, TMetadata, TState>? onPeriodicTick, Action<TKey, TMetadata, TState>? onExpired, IEqualityComparer<TKey>? comparer)` | — |
+| Method | `int Tick<TKey, TMetadata>(List<TimedEffectSlot<TKey, TMetadata>> slots, double deltaSeconds, Action<TKey, int, TMetadata>? onPeriodicTick, Action<TKey, TMetadata>? onExpired, IEqualityComparer<TKey>? comparer)` | — |
+| Method | `void Apply<TKey, TMetadata>(List<TimedEffectSlot<TKey, TMetadata>> slots, TKey key, double durationSeconds, TMetadata metadata, ref long nextInstanceId, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds, int minStacksAfterDecay, bool updateMetadataOnRefresh, IEqualityComparer<TKey>? comparer)` | — |
+| Field | `const double MinimumIntervalSeconds` | — |
+
 ### `TimedEffectTracker<TKey, TMetadata>` {#type-gframework-gameplay-timing-timedeffecttracker-2}
 
 `public sealed class TimedEffectTracker<TKey, TMetadata>`
@@ -281,6 +315,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `bool TryGetMetadata(TKey key, out TMetadata metadata)` | — |
 | Method | `bool TrySetMetadata(TKey key, TMetadata metadata)` | — |
 | Method | `double GetRemaining(TKey key)` | — |
+| Method | `int CopyActiveTo(Span<TimedEffectSnapshot<TKey, TMetadata>> destination)` | — |
 | Method | `int GetMinStacksAfterDecay(TKey key)` | — |
 | Method | `int GetStacks(TKey key)` | — |
 | Method | `int Tick(double deltaSeconds, Action<TKey, int, TMetadata>? onPeriodicTick, Action<TKey, TMetadata>? onExpired)` | — |
@@ -288,6 +323,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `TMetadata? GetMetadataOrDefault(TKey key)` | — |
 | Method | `void Apply(TKey key, double durationSeconds, TMetadata metadata, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds, int minStacksAfterDecay, bool updateMetadataOnRefresh)` | — |
 | Method | `void Clear()` | — |
+| Method | `void ForEachActive<TState>(Action<TimedEffectSnapshot<TKey, TMetadata>, TState> visitor, TState state)` | — |
 | Method | `void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey, TMetadata>> snapshots)` | — |
 | Field | `const double MinimumIntervalSeconds` | — |
 
@@ -304,6 +340,7 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `bool TryAdjustStacks(TKey key, int delta)` | — |
 | Method | `bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)` | — |
 | Method | `double GetRemaining(TKey key)` | — |
+| Method | `int CopyActiveTo(Span<TimedEffectSnapshot<TKey>> destination)` | — |
 | Method | `int GetMinStacksAfterDecay(TKey key)` | — |
 | Method | `int GetStacks(TKey key)` | — |
 | Method | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | — |
@@ -311,5 +348,6 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 | Method | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds)` | — |
 | Method | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds, int minStacksAfterDecay)` | — |
 | Method | `void Clear()` | — |
+| Method | `void ForEachActive<TState>(Action<TimedEffectSnapshot<TKey>, TState> visitor, TState state)` | — |
 | Method | `void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey>> snapshots)` | — |
 | Field | `const double MinimumIntervalSeconds` | — |

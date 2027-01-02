@@ -443,7 +443,141 @@ public sealed class DeterministicRandom
         return lastPositive;
     }
 
-    private ulong NextUInt64Unbiased(ulong bound)
+    /// <summary>
+    ///     使用无闭包回调投影按非负整数权重分布执行零堆分配的无偏拒绝采样并返回一个索引。
+    /// </summary>
+    /// <typeparam name="TState">透传给权重投影回调的上下文状态类型。</typeparam>
+    /// <param name="count">候选总数（必须为正整数）。</param>
+    /// <param name="weightSelector">根据索引与上下文返回非负整数权重的无状态回调（权重为 <c>0</c> 的项被跳过）。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <returns>选中的正权重元素索引。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="weightSelector" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count" /> 小于 0 或任意权重小于 0 时抛出。</exception>
+    /// <exception cref="ArgumentException"><paramref name="count" /> 为 0 或权重总和为 0 时抛出。</exception>
+    public int PickWeightedIndex<TState>(int count, Func<int, TState, int> weightSelector, TState state)
+    {
+        ArgumentNullException.ThrowIfNull(weightSelector);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (count == 0)
+        {
+            throw new ArgumentException("Weights cannot be empty.", nameof(count));
+        }
+
+        ulong total = 0;
+        var lastPositive = -1;
+        for (var i = 0; i < count; i++)
+        {
+            var weight = weightSelector(i, state);
+            if (weight < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(weightSelector), weight, "Weights cannot be negative.");
+            }
+
+            if (weight > 0)
+            {
+                total = checked(total + (ulong)weight);
+                lastPositive = i;
+            }
+        }
+
+        if (lastPositive < 0 || total == 0)
+        {
+            throw new ArgumentException("Total weight must be positive.", nameof(weightSelector));
+        }
+
+        var threshold = NextUInt64Unbiased(total);
+        ulong cumulative = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var weight = weightSelector(i, state);
+            if (weight <= 0)
+            {
+                continue;
+            }
+
+            cumulative += (ulong)weight;
+            if (threshold < cumulative)
+            {
+                return i;
+            }
+        }
+
+        return lastPositive;
+    }
+
+    /// <summary>
+    ///     使用无闭包回调投影按非负有限双精度权重分布执行零堆分配抽样并返回一个索引。
+    /// </summary>
+    /// <typeparam name="TState">透传给权重投影回调的上下文状态类型。</typeparam>
+    /// <param name="count">候选总数（必须为正整数）。</param>
+    /// <param name="weightSelector">根据索引与上下文返回非负有限双精度权重的无状态回调（权重为 <c>0</c> 的项被跳过）。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <returns>选中的正权重元素索引。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="weightSelector" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="count" /> 小于 0，或任意权重为负数、<see cref="double.NaN" /> 或无穷大时抛出。
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="count" /> 为 0 或权重总和不为有限正数时抛出。</exception>
+    public int PickWeightedIndex<TState>(int count, Func<int, TState, double> weightSelector, TState state)
+    {
+        ArgumentNullException.ThrowIfNull(weightSelector);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (count == 0)
+        {
+            throw new ArgumentException("Weights cannot be empty.", nameof(count));
+        }
+
+        var total = 0.0;
+        var lastPositive = -1;
+        for (var i = 0; i < count; i++)
+        {
+            var weight = weightSelector(i, state);
+            if (!double.IsFinite(weight) || weight < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(weightSelector),
+                    weight,
+                    "Weights must be finite and non-negative.");
+            }
+
+            if (weight > 0.0)
+            {
+                total += weight;
+                lastPositive = i;
+            }
+        }
+
+        if (lastPositive < 0 || !double.IsFinite(total) || total <= 0.0)
+        {
+            throw new ArgumentException("Total weight must be positive.", nameof(weightSelector));
+        }
+
+        var roll = NextDouble() * total;
+        var cumulative = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            var weight = weightSelector(i, state);
+            if (!double.IsFinite(weight) || weight <= 0.0)
+            {
+                continue;
+            }
+
+            cumulative += weight;
+            if (roll < cumulative)
+            {
+                return i;
+            }
+        }
+
+        return lastPositive;
+    }
+
+    /// <summary>
+    ///     返回 <c>[0, bound)</c> 内无模偏置的 64 位无符号随机整数。
+    /// </summary>
+    /// <param name="bound">上界（必须大于 0）。</param>
+    /// <returns>均匀分布的随机整数。</returns>
+    internal ulong NextUInt64Unbiased(ulong bound)
     {
         var threshold = (0UL - bound) % bound;
         while (true)

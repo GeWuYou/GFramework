@@ -31,6 +31,9 @@ dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 | --- | --- | --- |
 | `GFrameworkAutoIncludeGodotProjectFile` | `true` | 设为 `false` 可关闭自动注入，改为手动管理 `AdditionalFiles`。 |
 | `GFrameworkGodotProjectFile` | `project.godot` | 相对于 `.csproj` 目录的 `project.godot` 路径；文件名本身必须保持为 `project.godot`。 |
+| `GFrameworkPrimaryThemeFile` | *（未设置）* | 显式指定主 `Theme` `.tres` 资源（支持 `res://...`、项目相对路径或绝对路径），优先级高于 `project.godot` 的 `[gui] theme/custom`，命中时可消除多主题 `GF_GodotTheme_004` 歧义告警。 |
+| `GFrameworkAutoIncludeGodotShaders` | `false` | 按需启用 `**/*.gdshader` 收集（可通过 `GFrameworkGodotShadersGlob` 定制）以生成 `ShaderParams`。显式 `<AdditionalFiles Include="**/*.gdshader" />` 始终生效。 |
+| `GFrameworkAutoIncludeGodotAudioManifests` | `false` | 按需启用 `**/*audio_manifest*.json` 收集（可通过 `GFrameworkGodotAudioManifestsGlob` 定制）以生成 `AudioCues`。显式 `<AdditionalFiles>` 始终生效。 |
 
 当 `.csproj` 位于子目录时（或采用项目引用而非 NuGet 时）：
 
@@ -162,9 +165,36 @@ public static partial class ThemeFonts
     public const string DisplayName = "display";
     public static readonly global::Godot.StringName Display = new(DisplayName);
 }
+
+// ShaderParams（将 .gdshader 加入 AdditionalFiles 或开启 GFrameworkAutoIncludeGodotShaders=true 时生成）
+public static partial class ShaderParams
+{
+    public static partial class Outline
+    {
+        public const string ResourcePath = "res://shaders/outline.gdshader";
+        public const string IntensityName = "intensity";
+        public static readonly global::Godot.StringName Intensity = new(IntensityName);
+        public static global::System.Collections.Generic.IReadOnlyList<string> AllUniforms { get; } = [IntensityName];
+    }
+}
+
+// AudioCues（从包含 schemaVersion 与 cues/bgm/ambient 的 *audio_manifest*.json 生成）
+public static partial class AudioCues
+{
+    public const string ManifestResPath = "res://assets/audio/audio_manifest.json";
+    public static global::System.Collections.Generic.IReadOnlyList<string> AllSfx { get; } = [Sfx.UiClick];
+    public static global::System.Collections.Generic.IReadOnlyList<string> AllBgm { get; } = [Bgm.TitleTheme];
+    public static global::System.Collections.Generic.IReadOnlyList<string> AllAmbient { get; } = [];
+
+    public static partial class Sfx { public const string UiClick = "ui.click"; }
+    public static partial class Bgm { public const string TitleTheme = "title_theme"; }
+    public static partial class Ambient { }
+}
 ```
 
-要启用主题元数据生成，请在 `.csproj` 中显式引入主题资源（如 `<AdditionalFiles Include="presentation\game_theme.tres" />`）或开启 `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`。生成器从 `ThemeTokens`、`UiPalette`、`UiSpacing`、`UiTypography` 与 `UiFonts` 令牌节提取 `colors`、`constants`、`font_sizes` 与 `fonts` 键名，并仅在存在字体条目时生成 `ThemeFonts`。当 `project.godot` 配置了 `[gui] theme/custom` 时，生成器会严格匹配对应主题文件，未匹配到（含 `AdditionalFiles` 中不存在任何 `Theme` `.tres`）时报告 `GF_GodotTheme_003` 警告而不静默回退；若未配置 `theme/custom` 但检测到多个 `Theme` `.tres`，则会报告 `GF_GodotTheme_004` 歧义警告并按路径字典序确定性选用首个主题。
+要启用主题元数据生成，请在 `.csproj` 中显式引入主题资源（如 `<AdditionalFiles Include="presentation\game_theme.tres" />`）或开启 `<GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>`。生成器从 `ThemeTokens`、`UiPalette`、`UiSpacing`、`UiTypography` 与 `UiFonts` 令牌节提取 `colors`、`constants`、`font_sizes` 与 `fonts` 键名，并仅在存在字体条目时生成 `ThemeFonts`。可通过 `<GFrameworkPrimaryThemeFile>`（最高优先级）或 `project.godot` 的 `[gui] theme/custom` 锁定主主题：未匹配到任何 `Theme` `.tres` 时报告 `GF_GodotTheme_003` 警告而不静默回退；两者均未配置且存在多个 `Theme` `.tres` 时报告 `GF_GodotTheme_004` 歧义警告并按路径字典序确定性选用首个主题。
+
+若需启用着色器参数（`ShaderParams`）与音频清单标识（`AudioCues`）生成，可将 `.gdshader` / `*audio_manifest*.json` 加入 `<AdditionalFiles>` 或开启 `<GFrameworkAutoIncludeGodotShaders>true</GFrameworkAutoIncludeGodotShaders>` / `<GFrameworkAutoIncludeGodotAudioManifests>true</GFrameworkAutoIncludeGodotAudioManifests>`。`AudioManifestGenerator` 严格校验文件名匹配 `*audio_manifest*.json` 且根对象同时包含整型 `schemaVersion` 与至少一个 `cues` / `bgm` / `ambient` 数组，绝不误扫普通规则表或美术清单 JSON；跨目录同名 `.gdshader` 将按相对路径前缀消歧并发射 `GF_GodotShader_001`。
 
 在[适配 Godot InputMap](../godot/input.md) 时直接引用 `InputActions` 常量；若代码可能在无活跃 `SceneTree` 的环境（如单元测试或工具脚本）中执行，请优先使用 `AutoLoads.TryGetAudioHub(out var hub)`。
 
@@ -200,8 +230,11 @@ public static partial class ThemeFonts
 | `GF_GodotProject_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
 | `GF_GodotTheme_001` | Warning | 多个主题变体名称归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题变体以消除歧义 |
 | `GF_GodotTheme_002` | Warning | 多个主题令牌键名归一化为同一标识符，已追加稳定数字后缀 | 重命名冲突的主题令牌键以消除歧义 |
-| `GF_GodotTheme_003` | Warning | `project.godot` 配置的 `[gui] theme/custom` 未匹配任何 `AdditionalFiles` 中的 `Theme` `.tres`（含无主题资源场景） | 将目标主题 `.tres` 加入 `<AdditionalFiles>` 或修正 `theme/custom` 路径 |
-| `GF_GodotTheme_004` | Warning | 未配置 `[gui] theme/custom` 且 `AdditionalFiles` 中存在多个 `Theme` `.tres`，已按路径字典序确定性选用首个主题 | 在 `project.godot` 配置 `[gui] theme/custom` 或仅将主主题加入 `<AdditionalFiles>` |
+| `GF_GodotTheme_003` | Warning | 配置的 `GFrameworkPrimaryThemeFile` 或 `project.godot` `[gui] theme/custom` 未匹配任何 `AdditionalFiles` 中的 `Theme` `.tres`（含无主题资源场景） | 将目标主题 `.tres` 加入 `<AdditionalFiles>` 或修正 `GFrameworkPrimaryThemeFile` / `theme/custom` 路径 |
+| `GF_GodotTheme_004` | Warning | 未配置 `GFrameworkPrimaryThemeFile` 或 `[gui] theme/custom` 且 `AdditionalFiles` 中存在多个 `Theme` `.tres`，已按路径字典序确定性选用首个主题 | 配置 `<GFrameworkPrimaryThemeFile>`、在 `project.godot` 配置 `[gui] theme/custom` 或仅将主主题加入 `<AdditionalFiles>` |
+| `GF_GodotShader_001` | Warning | 跨目录存在同名 `.gdshader` 文件，已按相对路径前缀消歧 | 重命名其中一个着色器或引用 `ShaderParams` 下消歧后的类名 |
+| `GF_GodotShader_002` | Warning | 同一 `.gdshader` 内多个 uniform 名称归一化为同一 C# 标识符，已追加稳定数字后缀 | 重命名冲突的 uniform 名称以获得更清晰的标识符 |
+| `GF_GodotAudio_001` | Warning | 同一音频分区内多个音效或音轨标识归一化为同一 C# 标识符，已追加稳定数字后缀 | 调整 `*audio_manifest*.json` 中冲突的标识命名 |
 
 ## 相关文档 {#related}
 

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -17,6 +18,10 @@ using FileAccess = System.IO.FileAccess;
 namespace GodotIntegration.GettingStarted;
 
 /// <summary>Creates local diagnostic packages with an allowlisted event buffer and an optional, size-capped attachment.</summary>
+[SuppressMessage(
+    "GFramework.Godot",
+    "GF_Godot_006",
+    Justification = "Demonstrates standalone local diagnostic ZIP archive creation and atomic File.Move outside gameplay save storage.")]
 internal sealed class LocalDiagnosticsExample
 {
     private const int MaxEvents = 200;

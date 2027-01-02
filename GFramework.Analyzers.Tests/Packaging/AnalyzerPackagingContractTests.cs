@@ -128,26 +128,45 @@ public sealed partial class AnalyzerPackagingContractTests
             Assert.That(godotConfig, Is.Not.Null);
             Assert.That(coreAotConfig, Is.Not.Null);
             Assert.That(godotGameStrictConfig, Is.Not.Null);
-            Assert.That(godotPresetText, Does.Contain("is_global = true"));
-            Assert.That(coreAotPresetText, Does.Contain("is_global = true"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("is_global = true"));
-            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = warning"));
-            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = warning"));
-            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = warning"));
-            Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = warning"));
-            Assert.That(coreAotPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
-            Assert.That(coreAotPresetText, Does.Contain("dotnet_diagnostic.GF_Det_001.severity = warning"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Det_001.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_001.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_002.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = error"));
-            Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = error"));
+            AssertPresetEntries(godotPresetText, coreAotPresetText, godotGameStrictPresetText);
         });
 
         await AssertPresetsActivateOptInRulesAsync(godotPresetText, coreAotPresetText, godotGameStrictPresetText).ConfigureAwait(false);
+    }
+
+    private static void AssertPresetEntries(
+        string godotPresetText,
+        string coreAotPresetText,
+        string godotGameStrictPresetText)
+    {
+        Assert.That(godotPresetText, Does.Contain("is_global = true"));
+        Assert.That(coreAotPresetText, Does.Contain("is_global = true"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("is_global = true"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_007.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_008.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_009.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Life_004.severity = warning"));
+        Assert.That(godotPresetText, Does.Contain("dotnet_diagnostic.GF_Life_005.severity = warning"));
+        Assert.That(coreAotPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
+        Assert.That(coreAotPresetText, Does.Contain("dotnet_diagnostic.GF_Det_001.severity = warning"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("gframework_reflection.forbid_reflection = true"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Det_001.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Size_003.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_001.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_002.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_003.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_004.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_005.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_006.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_007.severity = warning"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_008.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Godot_009.severity = warning"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Life_004.severity = error"));
+        Assert.That(godotGameStrictPresetText, Does.Contain("dotnet_diagnostic.GF_Life_005.severity = warning"));
     }
 
     /// <summary>
@@ -195,7 +214,7 @@ public sealed partial class AnalyzerPackagingContractTests
     }
 
     /// <summary>
-    ///     Verifies all 102 active analyzer and source-generator diagnostic IDs across the repository strictly follow
+    ///     Verifies all 111 active analyzer and source-generator diagnostic IDs across the repository strictly follow
     ///     <c>GF_&lt;Module&gt;_&lt;NNN&gt;</c> with unique identifiers and contiguous <c>001..N</c> numbering per module.
     /// </summary>
     [Test]
@@ -229,7 +248,7 @@ public sealed partial class AnalyzerPackagingContractTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(activeIds, Has.Count.EqualTo(102));
+            Assert.That(activeIds, Has.Count.EqualTo(111));
             Assert.That(duplicates, Is.Empty, $"Duplicate diagnostic IDs: {string.Join(", ", duplicates)}");
             Assert.That(nonConforming, Is.Empty, $"Non-conforming diagnostic IDs: {string.Join(", ", nonConforming)}");
         });
