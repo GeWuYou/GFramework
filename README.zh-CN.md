@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.7.0`）。**
+**为 C# 与 Godot 4.8 .NET 游戏打造的模块化开源架构（`v5.8.0`）。**
 
 把场景、物理和渲染留给 Godot，把生命周期、状态流转、玩法规则、类型化 YAML 配置、版本化存档、UI 路由、Arch ECS 与 ENet / Steam 联机交给 GFramework——全部建立在 `.NET 10` NativeAOT 核心、零反射 CQRS 与存储、独立测试替身、8 项 Roslyn 自动修复及随 NuGet 分发的离线 AI 技能之上。
 
@@ -36,11 +36,11 @@
 
 ---
 
-## v5.7.0 核心升级
+## v5.8.0 核心升级
 
-- **原生折叠容器、CJK IME 物理键兜底与静止裁剪审计**：新增原生 `GodotCollapsibleContainer`（仅过渡期开启 `ClipContents`、零 `AnchorRight` 覆写、自动响应 `GodotTextScaleCoordinator.GlobalScaleFactorChanged` 并支持通过 `BindLocalization` 响应语言切换）并无痛升级 `CollapsibleSectionDrawer`；公开 `GodotUiMotion.CreateUiTween` 并加固折叠布局快照/取消清理；新增 `InputRebindOptions.AreBindingsConflicting`、`GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys` 与作用域感知 `EnsurePhysicalKeyFallbacks()`、`GodotImeKeyHelper.TryDeactivateWindowIme` / `SanitizeGameplayInputAndFocus`、`UiBorderAuditProbe.InspectStationaryClipOverflow` 及 `gft 2.5.1` `UIL007` 静态门禁。
-- **零分配分块滞回裁剪与跨分辨率缩放 LOD**：新增 `QuantizedGridCullWindow`（`Gameplay.Grid` 分块对齐滞回视口裁剪与 `long` 防溢出边界）、`ZoomLodEvaluator` / `ZoomLodOptions` / `ZoomLodSnapshot`（`Gameplay.Common` 四档滞回缩放 LOD 并可联动 `FrameBudgetGovernor`）与 `GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx`（支持 `ContentScaleAspectEnum.Keep` 黑边、`SubViewport` 与无头窗口）。
-- **音频、2D 相机、VFX、联机可靠性、Steam UGC 与分析器（`v5.6.0`+`v5.7.0`）**：延续 111 条 `GF_*` 诊断规则、单向资产元数据生成器、`BgmSeekMode`、缩放感知 `AudioSpatialCalculator`、`GodotTopDownCamera2D` 目标跟随与 HUD 边距补偿、`CombatFeelCoordinator` 瞬时位移冲击、`GodotPingPongBlurBuffer`、`GodotVisualAssetRegistry<TAsset>`、`PeerHeartbeatMonitor`、`AutoReconnectPolicy`、`PeerBackpressureController`、`ISteamUgcClient` 与 `gframework-game-tools 2.5.1`（`AUD010`/`AUD011`、`UIL007`、`net-smoke --steam-mock`、`run --coop`、`windows_pe_icon`）。
+- **俯视相机输入自愈加固与高分屏战略 Zoom-LOD 封顶**：加固 `GodotTopDownCamera2D`——支持键盘来源平移动作失步自愈（保留合成动作、`KeyLabel` 绑定与仍按住的共享输入）、右键拖拽抬起事件身份消费与拖拽后边缘滚屏短冷却、`_rightPending` 及非嵌入式非限窗 OS 窗口矩形校验、以及沿 `Control` 父链的 `MouseFilter.Stop` 滚轮阻断；`ZoomLodOptions` 新增可选 `MaxStrategicHeightRatio`，使高分屏在保留近中档清晰度归一化的同时在相机最小缩放处直达 `Strategic` 概览档位。
+- **原生折叠容器、CJK IME 物理键兜底与分块裁剪（`v5.7.0`）**：延续 `GodotCollapsibleContainer` / `CollapsibleSectionDrawer`、`GodotUiMotion.CreateUiTween`、`GodotInputRebindOptions.AppendPhysicalKeyFallbackForLogicalKeys` 与 `EnsurePhysicalKeyFallbacks()`、`GodotImeKeyHelper.TryDeactivateWindowIme` / `SanitizeGameplayInputAndFocus`、`QuantizedGridCullWindow`、`ZoomLodEvaluator`、`GodotUiLayoutMeasure.ResolveEffectiveViewportHeightPx` 与 `UiBorderAuditProbe.InspectStationaryClipOverflow`。
+- **音频、2D 相机、VFX、联机可靠性、Steam UGC 与分析器（`v5.6.0`–`v5.8.0`）**：延续 111 条 `GF_*` 诊断规则、单向资产元数据生成器、`BgmSeekMode`、缩放感知 `AudioSpatialCalculator`、`GodotTopDownCamera2D` 目标跟随与 HUD 边距补偿、`CombatFeelCoordinator` 瞬时位移冲击、`GodotPingPongBlurBuffer`、`GodotVisualAssetRegistry<TAsset>`、`PeerHeartbeatMonitor`、`AutoReconnectPolicy`、`PeerBackpressureController`、`ISteamUgcClient` 与 `gframework-game-tools 2.5.1`（`AUD010`/`AUD011`、`UIL007`、`net-smoke --steam-mock`、`run --coop`、`windows_pe_icon`）。
 
 从 `v4.x` 升级？请直接对照 [v5.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v5.html) 逐步完成迁移。
 
