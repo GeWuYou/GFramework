@@ -1,6 +1,6 @@
 ---
 title: GFramework
-description: A modular C# framework for Godot 4.8 .NET and engine-independent game projects (v5.5.0) — .NET 10 NativeAOT core, zero-reflection CQRS & storage, Godot.All, Godot.Acceptance, Game.Modding, 8 Roslyn CodeFixes, gft 2.5.0 unified QA gates & run-suite, and offline NuGet AI skills.
+description: A modular C# framework for Godot 4.8 .NET and engine-independent game projects (v5.6.0) — .NET 10 NativeAOT core, zero-reflection CQRS & storage, Godot.All, Godot.Acceptance, Game.Modding, 8 Roslyn CodeFixes, gft 2.5.0 unified QA gates & run-suite, and offline NuGet AI skills.
 layout: page
 sidebar: false
 ---
